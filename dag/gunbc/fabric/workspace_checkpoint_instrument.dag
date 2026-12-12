@@ -1,6 +1,7 @@
 module gunbc.fabric.workspace_checkpoint_instrument
 
 import std.types { String, NonEmptyStr, Int, Bool, List, FilePath, Map }
+import std.delivery { Answered, ProvenNotSent, Uncertain }
 import std.optional { Present, Absent }
 import std.algebra { Cons, Empty, MapIntroductionEntry, map_from_entries }
 import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
@@ -11,7 +12,9 @@ import std.fabric_blob {
   FabricBlobAddress, FabricBlobReading, fabric_blob_address_eq, fabric_blob_object_name,
   fabric_blob_reading_digest, fabric_blob_reading_size, fabric_blob_reading_path,
   FabricBlobRead, FabricBlobReadRefused, read_staged_fabric_blob, fabric_blob_fault_text,
-  FabricBlobPut, FabricBlobStored, FabricBlobOccupied, FabricBlobPutRefused, FabricBlobPutOutcomeUnknown, FabricBlobPutRefusedTooLarge,
+  FabricBlobPut, FabricBlobStored, FabricBlobOccupied, FabricBlobRejected,
+  FabricBlobPutStep, FabricBlobPutPreconditionRefused, fabric_blob_precondition_words,
+  FabricBlobPutVerdict, FabricBlobOverBound, fabric_blob_put_delivered, fabric_blob_put_verdict_landed,
   FabricBlobFetched, FabricBlobAbsent, FabricBlobGetUnavailable,
 }
 import std.fabric_storage {
@@ -60,12 +63,12 @@ import gunbc.fabric.fabric_blob_r2 {
 import gunbc.fabric.fabric_blob_placement { fabric_workspace_object_bound }
 import gunbc.fabric.fabric_object_r2 {
   put_fabric_object_r2, get_fabric_object_r2,
-  FabricObjectR2PutVerdict, FabricObjectR2Stored, FabricObjectR2PresentVerified, FabricObjectR2OccupiedByOther, FabricObjectR2Refused, FabricObjectR2OutcomeUnknown,
+  FabricObjectR2PutVerdict, FabricObjectR2Answer, FabricObjectR2Unanswered, FabricObjectR2PreconditionRefused, FabricObjectR2PutStep, FabricObjectR2Stored, FabricObjectR2PresentVerified, FabricObjectR2AlreadyPresent, FabricObjectR2Verification, FabricObjectR2Verified, FabricObjectR2Foreign, FabricObjectR2VerificationUnresolved, FabricObjectR2OccupiedByOther, FabricObjectR2TargetRefused,
 }
 import gunbc.fabric.workspace_source { fabric_workspace_source_key, workspace_put_words, workspace_put_landed, workspace_transcript_caveat }
 import gunbc.fabric.fabric_storage_r2_head {
   R2HeadBinding, R2HeadCredential, r2_head_binding, r2_head_read, r2_head_advance, r2_head_fabric_advance,
-  R2HeadAdvanceResult, R2HeadAdvanceKnown, R2HeadAdvanceOutcomeUnknown, R2HeadStagingCustody, r2_head_staging_of,
+  R2HeadAdvance, R2HeadAdvanceStep, R2HeadPreconditionRefused, R2HeadStagingCustody, r2_head_staging_of,
   R2HeadCasAdmission, R2HeadCasAdmittedArm, R2HeadCasNotGrounded, R2HeadCasAdmitted, r2_head_cas_admission, r2_head_cas_ground,
 }
 import gunbc.hostname_read { hostname_short_read, HostnameShortCaptured, HostnameShortCaptureRefused }
@@ -278,11 +281,8 @@ fn workspace_custody_of_r2_staging(s: R2StagingCustody) -> WorkspaceCustody {
   workspace_custody_of_staging(s: r2_head_staging_of(custody: s))
 }
 
-fn workspace_custody_of_head_advance(r: R2HeadAdvanceResult) -> WorkspaceCustody {
-  match r {
-    R2HeadAdvanceKnown { settled: _, credential: c, staging: s } => workspace_custody_join(a: workspace_custody_of_credential(c: c), b: workspace_custody_of_staging(s: s))
-    R2HeadAdvanceOutcomeUnknown { expected: _, attempted_successor: _, cause: _, credential: c, staging: s } => workspace_custody_join(a: workspace_custody_of_credential(c: c), b: workspace_custody_of_staging(s: s))
-  }
+fn workspace_custody_of_head_advance(r: R2HeadAdvance) -> WorkspaceCustody {
+  workspace_custody_join(a: workspace_custody_of_credential(c: r.credential), b: workspace_custody_of_staging(s: r.staging))
 }
 
 fn workspace_custody_is_clean(c: WorkspaceCustody) -> Bool {
@@ -317,7 +317,7 @@ fn workspace_exit_with_custody(outcome: ProcessExit, custody: WorkspaceCustody) 
 type WorkspaceInstrumentCommit
   = InstrumentCommitCasNotGrounded { read_obligation: NonEmptyStr }
   | InstrumentCommitObjectUnput { verdict: FabricObjectR2PutVerdict }
-  | InstrumentCommitOutcomeUnknown { cause: NonEmptyStr }
+  | InstrumentCommitHeadAdvance { advance: R2HeadAdvance }
   | InstrumentCommitClassified { commit: WorkspaceCommit, state: WorkspaceDurabilityState }
 
 type WorkspaceCommitAttempt {
@@ -349,7 +349,7 @@ fn workspace_instrument_commit_admitted(admitted: R2HeadCasAdmitted, plan: Works
       let result = r2_head_advance(binding: binding, expected: workspace_plan_expected(plan: plan), to: stored, token_source: token_source)
       let advance_custody = workspace_custody_join(a: put_custody, b: workspace_custody_of_head_advance(r: result))
       match r2_head_fabric_advance(admitted: admitted, result: result) {
-        Absent => WorkspaceCommitAttempt { commit: InstrumentCommitOutcomeUnknown { cause: "the head put's outcome is unknown; the next head read decides whether it committed" }, custody: advance_custody }
+        Absent => WorkspaceCommitAttempt { commit: InstrumentCommitHeadAdvance { advance: result }, custody: advance_custody }
         Present { value: advance } => {
           let observed = workspace_observed_entry(binding: binding, token_source: token_source)
           let commit = workspace_commit_classify(plan: plan, advance: advance, observed_entry: observed.entry)
@@ -365,21 +365,26 @@ fn workspace_instrument_commit_admitted(admitted: R2HeadCasAdmitted, plan: Works
 
 fn workspace_put_stored_object(verdict: FabricObjectR2PutVerdict) -> FabricObjectRef? {
   match verdict {
-    FabricObjectR2Stored { object: o } => Present { value: o }
-    FabricObjectR2PresentVerified { object: o } => Present { value: o }
-    FabricObjectR2OccupiedByOther { object: _, fault: _ } => none
-    FabricObjectR2Refused { fault: _ } => none
-    FabricObjectR2OutcomeUnknown { object: _, cause: _ } => none
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2Stored { object: o }, running: _ } } => Present { value: o }
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2PresentVerified { object: o }, running: _ } } => Present { value: o }
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2AlreadyPresent { object: o, verification: FabricObjectR2Verified { object: _ } }, running: _ } } => Present { value: o }
+    FabricObjectR2PreconditionRefused { object: _, cause: _ } => none
+    FabricObjectR2PutStep { delivery: _ } => none
   }
 }
 
 fn workspace_object_put_words(v: FabricObjectR2PutVerdict) -> String {
   match v {
-    FabricObjectR2Stored { object: _ } => "stored"
-    FabricObjectR2PresentVerified { object: _ } => "present-verified"
-    FabricObjectR2OccupiedByOther { object: _, fault: f } => join(["occupied-by-other-bytes ", fabric_storage_fault_wire(fault: f)], "")
-    FabricObjectR2Refused { fault: f } => join(["refused ", fabric_storage_fault_wire(fault: f)], "")
-    FabricObjectR2OutcomeUnknown { object: _, cause: c } => join(["outcome-unknown ", c as String], "")
+    FabricObjectR2PreconditionRefused { object: _, cause: c } => join(["precondition-refused ", c as String], "")
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2Stored { object: _ }, running: _ } } => "stored"
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2PresentVerified { object: _ }, running: _ } } => "present-verified"
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2AlreadyPresent { object: _, verification: FabricObjectR2Verified { object: _ } }, running: _ } } => "already-present-verified"
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2AlreadyPresent { object: _, verification: FabricObjectR2Foreign { detail: d } }, running: _ } } => join(["already-present-foreign ", d as String], "")
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2AlreadyPresent { object: _, verification: FabricObjectR2VerificationUnresolved { cause: c } }, running: _ } } => join(["already-present-unverified ", c as String], "")
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2OccupiedByOther { object: _, fault: f }, running: _ } } => join(["occupied-by-other-bytes ", fabric_storage_fault_wire(fault: f)], "")
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2TargetRefused { fault: f }, running: _ } } => join(["target-refused ", fabric_storage_fault_wire(fault: f)], "")
+    FabricObjectR2PutStep { delivery: ProvenNotSent { cause: u } } => join(["not-sent ", u.cause as String], "")
+    FabricObjectR2PutStep { delivery: Uncertain { cause: u } } => join(["outcome-unknown ", u.cause as String], "")
   }
 }
 
@@ -412,7 +417,14 @@ fn workspace_commit_words(c: WorkspaceInstrumentCommit) -> String {
   match c {
     InstrumentCommitCasNotGrounded { read_obligation: o } => join(["refused-cas-not-grounded read_obligation=", o as String], "")
     InstrumentCommitObjectUnput { verdict: v } => join(["refused-revision-object-unput ", workspace_object_put_words(v: v)], "")
-    InstrumentCommitOutcomeUnknown { cause: c } => join(["outcome-unknown ", c as String], "")
+    InstrumentCommitHeadAdvance { advance: a } =>
+      match a.verdict {
+        R2HeadPreconditionRefused { cause: c } => join(["head-advance-precondition-refused ", c as String], "")
+        R2HeadAdvanceUnwritten { settled: _ } => "head-advance-unwritten"
+        R2HeadAdvanceStep { delivery: Uncertain { cause: c } } => join(["head-advance-outcome-unknown ", c as String], "")
+        R2HeadAdvanceStep { delivery: ProvenNotSent { cause: c } } => join(["head-advance-not-sent ", c as String], "")
+        R2HeadAdvanceStep { delivery: Answered { answer: _, running: _ } } => "head-advance-answered"
+      }
     InstrumentCommitClassified { commit: k, state: _ } =>
       match k {
         WorkspaceCommitted { receipt: r } => join(["committed revision=", fabric_object_ref_wire(object: workspace_receipt_revision(receipt: r)) as String], "")
@@ -431,7 +443,7 @@ fn workspace_commit_is_committed(c: WorkspaceInstrumentCommit) -> Bool {
     InstrumentCommitClassified { commit: _, state: _ } => false
     InstrumentCommitCasNotGrounded { read_obligation: _ } => false
     InstrumentCommitObjectUnput { verdict: _ } => false
-    InstrumentCommitOutcomeUnknown { cause: _ } => false
+    InstrumentCommitHeadAdvance { advance: _ } => false
   }
 }
 
@@ -728,11 +740,15 @@ fn workspace_chunk_of_file(root: NonEmptyStr, relative: String, token_source: Ac
       let put = put_workspace_chunk(address: address, reading: r, token_source: token_source)
       let custody = workspace_custody_of_credential(c: put.credential)
       match put.verdict {
-        FabricBlobStored { address: _ } => ChunkStored { entry: entry, custody: custody }
-        FabricBlobOccupied { address: _ } => ChunkOccupied { entry: entry, custody: custody }
-        FabricBlobPutRefused { address: _, fault: _ } => ChunkRefused { detail: join([relative, ": ", workspace_put_words(put: put.verdict)], ""), custody: custody }
-        FabricBlobPutOutcomeUnknown { address: _, cause: _ } => ChunkRefused { detail: join([relative, ": ", workspace_put_words(put: put.verdict)], ""), custody: custody }
-        FabricBlobPutRefusedTooLarge { address: _, size: _, bound: _ } => ChunkRefused { detail: join([relative, ": ", workspace_put_words(put: put.verdict)], ""), custody: custody }
+        FabricBlobPutPreconditionRefused { precondition: p } =>
+          ChunkRefused { detail: join([relative, ": ", fabric_blob_precondition_words(p: p)], ""), custody: custody }
+        FabricBlobPutStep { delivery: delivery } => match delivery {
+          Answered { answer: FabricBlobStored { address: _ }, running: _ } => ChunkStored { entry: entry, custody: custody }
+          Answered { answer: FabricBlobOccupied { address: _ }, running: _ } => ChunkOccupied { entry: entry, custody: custody }
+          Answered { answer: FabricBlobRejected { address: _, fault: _ }, running: _ } => ChunkRefused { detail: join([relative, ": ", workspace_put_words(put: put.verdict)], ""), custody: custody }
+          ProvenNotSent { cause: _ } => ChunkRefused { detail: join([relative, ": ", workspace_put_words(put: put.verdict)], ""), custody: custody }
+          Uncertain { cause: _ } => ChunkRefused { detail: join([relative, ": ", workspace_put_words(put: put.verdict)], ""), custody: custody }
+        }
       }
     }
   }

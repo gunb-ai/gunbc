@@ -1,0 +1,597 @@
+module test.claim.dispatch_attempt_report_surface_witness
+
+// THE ATTEMPT REPORT AT THE ROUTE THAT SERVES IT.
+//
+// WHAT THIS PROVES. gunbc.roadmap.roadmap_served_observation served_observation_attempts_surface_for_instance
+// is the function the attempts route answers with: it lists the attempt branches with git, then GATHERS each
+// listed attempt's records from the lab's per-attempt store and hands them to the projection. This module
+// drives THAT function over a real repository, a real branch and a real attempt-state directory, so the
+// gather inside it is load-bearing at the consumer: delete the gather (pass the projection []) and every
+// claim here goes red -- the four outcome standings fall to unreadable, "no per-attempt outcome records were
+// gathered for this attempt" -- while the report's own helpers still look healthy in isolation, which is
+// exactly the failure a helper-level test cannot see.
+//
+// THE STANDINGS, TOLD APART AT THE ROUTE. An attempt whose records are the lab's own reads recorded with the
+// words those records carry; an attempt that provisioned its directory and recorded nothing reads unrecorded
+// with the reason each absence was established; an attempt whose audit verdict is present but is not the
+// document the audit writes reads unreadable, NOT unrecorded -- a corrupt record never passes as a quiet
+// attempt, and the review lane beside it, which really does hold nothing, stays unrecorded. And the
+// publication lane is judged by what its RECEIPT SAYS, not by the name of the file it was written to: the
+// last two claims plant the publication module's own encoded receipts -- a bound pull request, a branch that
+// was never pushed, a refused observation, a half-written document, an empty file, and a receipt about
+// somebody else -- and assert the six standings the report must give them.
+//
+// WHY WET, AND WHY IT IS HEAVY. The route lists branches by running git in the instance's repository, and
+// it reads the lab's records through the attempt-state store, so the claim builds both for real in a
+// temporary root. Its dependency closure is the served route's own (the page, standings and authority
+// modules ride along), which is larger than the report reader's alone; see the receipt in the PR thread for
+// what the bounded container can build.
+//
+// LOCAL RECIPE.
+//   gunbc test --wet \
+//     --source-root dag --source-root src/v1 --source-root src/v2 \
+//     //test/claim/dispatch_attempt_report_surface_witness:all
+// Each claim makes its stage with mktemp -d, writes records only through attempt_state_write_at, and removes
+// the stage before it answers.
+
+import std.types { Bool, FilePath, Int, String }
+import std.optional { Present }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import extdeps.shell
+import extdeps.languages.json.emit { serialize_json }
+import extdeps.filesystem.filesystem_io { FilesystemWriteOutcome, FilesystemWritten, FilesystemWriteRefused }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, srv1_dashboard_lab_id,
+}
+import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_branch_name, host_exec_argv }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_served_observation { served_observation_attempts_surface_for_instance }
+import gunbc.roadmap.roadmap_attempt_state_store {
+  AttemptAuditVerdict, AttemptCommitOutcomeLast, AttemptDirectoryAudit, AttemptDirectoryPublication,
+  AttemptDirectoryReview, AttemptPublicationReceipt, AttemptReviewVerdict,
+  attempt_state_provision, attempt_state_provision_directory, attempt_state_write_at,
+  AttemptStateMember, AttemptStateDirectory,
+}
+import gunbc.roadmap.roadmap_belt_actuate {
+  belt_exec, ExecOk, ExecFailed, ExecRefused,
+  belt_commit_outcome_receipt, belt_commit_outcome_receipt_json, BeltCommitOutcome, CommitRecorded,
+}
+import gunbc.roadmap.roadmap_review_role { review_verdict_schema }
+import gunbc.repository { gunbc_repository }
+import gunbc.roadmap.roadmap_publish {
+  RoadmapPublicationSubject, PublicationReceipt, PublicationReceiptOutcome,
+  ReceiptBound, ReceiptBranchNotPublished, ReceiptObservationRefused,
+  publication_receipt_json,
+}
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data surface_head: String = "0123456789abcdef0123456789abcdef01234567"
+data surface_criterion_approved: String = "criteria-met"
+data surface_criterion_refused: String = "tests-run"
+data surface_pr_number: Int = 4321
+data surface_pr_url: String = "https://github.com/gunb-ai/gunbc/pull/4321"
+data surface_observation_refusal: String = "the open pull requests could not be read: no credential"
+
+// THE RECEIPTS, BUILT BY THE LANE THAT WRITES THEM. `publication_receipt_json` is the publication module's own
+// encoder, so the success fixture is a schema-v2 document with the six-field subject the matcher compares and a
+// typed outcome -- not a filename carrying a v1 stub, which is all an earlier cut of this witness planted and
+// which the decoder refuses outright. Which outcome each attempt's receipt carries is the difference between
+// the claims below; the fixtures write bytes and the served report decides what they mean.
+fn surface_publication_subject_at(node: String, key: String, head: String) -> RoadmapPublicationSubject {
+  RoadmapPublicationSubject {
+    node_id: node,
+    attempt_key: key,
+    repository: gunbc_repository,
+    branch: dispatch_branch_name(node_id: node as NonEmptyStr as RoadmapNodeId, attempt_key: key) as NonEmptyStr,
+    expected_base: "main" as NonEmptyStr,
+    expected_head: head,
+  }
+}
+
+fn surface_receipt_with_outcome(
+  node: String,
+  key: String,
+  head: String,
+  outcome: PublicationReceiptOutcome,
+) -> String {
+  publication_receipt_json(
+    receipt: PublicationReceipt {
+      subject: surface_publication_subject_at(node: node, key: key, head: head),
+      outcome: outcome,
+    },
+  )
+}
+
+fn surface_bound_receipt(node: String, key: String, head: String) -> String {
+  surface_receipt_with_outcome(
+    node: node,
+    key: key,
+    head: head,
+    outcome: ReceiptBound {
+      pr_number: surface_pr_number,
+      url: surface_pr_url as NonEmptyStr,
+      draft: false,
+    },
+  )
+}
+
+fn surface_branch_not_published_receipt(node: String, key: String, head: String) -> String {
+  surface_receipt_with_outcome(
+    node: node, key: key, head: head,
+    outcome: ReceiptBranchNotPublished { remote_branches_seen: 3 },
+  )
+}
+
+fn surface_observation_refused_receipt(node: String, key: String, head: String) -> String {
+  surface_receipt_with_outcome(
+    node: node, key: key, head: head,
+    outcome: ReceiptObservationRefused { detail: surface_observation_refusal as NonEmptyStr },
+  )
+}
+
+fn surface_instance(root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "attempt-report-surface"),
+    instance_id: srv1_dashboard_lab_id,
+    layout: srv1_host_layout(),
+    root: root,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18199,
+    source_anchor_ref: "HEAD" as NonEmptyStr,
+    actuation: DashboardActuating {},
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+fn surface_written(o: FilesystemWriteOutcome) -> Bool {
+  match o {
+    FilesystemWritten { path: _ } => true
+    FilesystemWriteRefused { path: _, error: _ } => false
+  }
+}
+
+fn surface_approve_verdict(summary: String) -> String {
+  join([
+    "{\"schema\": \"", review_verdict_schema, "\", \"verdict\": \"approve\", \"summary\": \"", summary, "\"}",
+  ], "")
+}
+
+fn surface_changes_requested_verdict(path: String, reason: String) -> String {
+  join([
+    "{\"schema\": \"", review_verdict_schema, "\", \"verdict\": \"request_changes\", \"reasons\": [",
+    "{\"path\": \"", path, "\", \"reason\": \"", reason, "\"}]}",
+  ], "")
+}
+
+fn surface_member_written_at(
+  instance: HostDashboardInstance,
+  node: String,
+  key: String,
+  member: AttemptStateMember,
+  content: String,
+) -> Bool {
+  surface_written(
+    attempt_state_write_at(
+      instance: instance,
+      node: node,
+      attempt_key: key,
+      member: member,
+      content: content,
+    )
+  )
+}
+
+fn surface_directory_made_at(
+  instance: HostDashboardInstance,
+  node: String,
+  key: String,
+  directory: AttemptStateDirectory,
+) -> Bool {
+  shell.Mkdir.Parents(
+    path: attempt_state_provision_directory(
+      provision: attempt_state_provision(instance: instance, node: node, attempt_key: key),
+      directory: directory,
+    ) as FilePath
+  ).success
+}
+
+fn surface_empty_attempt_made_at(instance: HostDashboardInstance, node: String, key: String) -> Bool {
+  shell.Mkdir.Parents(
+    path: attempt_state_provision(instance: instance, node: node, attempt_key: key).directory as FilePath
+  ).success
+}
+
+// THE LAB'S OWN RECORDS, written through the store's own writes so the names, directories and bytes are
+// what a published attempt leaves behind: the commit step's outcome record at the head it settled, the
+// post-work goal audit verdict, two review verdicts of which one requested changes, and the publication
+// receipt.
+fn surface_records_written_at(instance: HostDashboardInstance, node: String, key: String) -> Bool {
+  surface_records_written_with_publication(
+    instance: instance, node: node, key: key,
+    receipt: surface_bound_receipt(node: node, key: key, head: surface_head),
+  )
+}
+
+fn surface_records_written_with_publication(
+  instance: HostDashboardInstance,
+  node: String,
+  key: String,
+  receipt: String,
+) -> Bool {
+  let commit_record = serialize_json(v: belt_commit_outcome_receipt_json(r: belt_commit_outcome_receipt(
+    o: CommitRecorded { node_id: node, message: "the attempt's change" },
+    attempt_key: key,
+    settled_head: Present { value: surface_head },
+  )))
+  surface_directory_made_at(instance: instance, node: node, key: key, directory: AttemptDirectoryAudit)
+    && surface_member_written_at(
+      instance: instance, node: node, key: key, member: AttemptCommitOutcomeLast, content: commit_record,
+    )
+    && surface_member_written_at(
+      instance: instance,
+      node: node,
+      key: key,
+      member: AttemptAuditVerdict { head_sha: surface_head },
+      content: surface_approve_verdict(summary: "the change meets its criteria"),
+    )
+    && surface_directory_made_at(instance: instance, node: node, key: key, directory: AttemptDirectoryReview)
+    && surface_member_written_at(
+      instance: instance,
+      node: node,
+      key: key,
+      member: AttemptReviewVerdict { head_sha: surface_head, criterion_key: surface_criterion_approved },
+      content: surface_approve_verdict(summary: "the criteria the node declares are met"),
+    )
+    && surface_member_written_at(
+      instance: instance,
+      node: node,
+      key: key,
+      member: AttemptReviewVerdict { head_sha: surface_head, criterion_key: surface_criterion_refused },
+      content: surface_changes_requested_verdict(
+        path: "dag/gunbc/roadmap/roadmap_belt_actuate.dag",
+        reason: "the report does not read the records",
+      ),
+    )
+    && surface_directory_made_at(instance: instance, node: node, key: key, directory: AttemptDirectoryPublication)
+    && surface_member_written_at(
+      instance: instance,
+      node: node,
+      key: key,
+      member: AttemptPublicationReceipt { head_sha: surface_head },
+      content: receipt,
+    )
+}
+
+data surface_recorded_node: String = "attempt-surface-recorded"
+data surface_recorded_key: String = "aabbccddeeff0011"
+data surface_unrecorded_node: String = "attempt-surface-empty"
+data surface_unrecorded_key: String = "1122334455667788"
+data surface_unreadable_node: String = "attempt-surface-corrupt"
+data surface_unreadable_key: String = "99aabbccddeeff00"
+
+// git runs in the instance's own repo root, through the belt's own exec (the same authority the route
+// uses to list the branches). A bare repository with one empty commit is enough: the route only reads
+// ref names, and the attempt's records come from the attempt-state store, not the repository.
+fn report_git(instance: HostDashboardInstance, args: List<String>) -> Bool {
+  match belt_exec(cmd: host_exec_argv(program: "git", args: args), workdir: instance.repo_root) {
+    ExecOk { stdout: _ } => true
+    ExecFailed { program: _, exit_code: _, stderr: _ } => false
+    ExecRefused { program: _, reason: _ } => false
+  }
+}
+
+fn report_repo_seeded(instance: HostDashboardInstance) -> Bool {
+  shell.Mkdir.Parents(path: instance.repo_root as FilePath).success
+    && report_git(instance: instance, args: ["init", "-q"])
+    && report_git(
+      instance: instance,
+      args: ["-c", "user.email=lab@invalid", "-c", "user.name=lab", "-c", "commit.gpgsign=false",
+             "commit", "-q", "--allow-empty", "-m", "the surface seed"],
+    )
+}
+
+fn report_branch_made(instance: HostDashboardInstance, node: String, key: String) -> Bool {
+  report_git(
+    instance: instance,
+    args: ["branch", dispatch_branch_name(node_id: node as NonEmptyStr as RoadmapNodeId, attempt_key: key)],
+  )
+}
+
+// THE SURFACE, AT THE ROUTE. An attempt the branch listing can see and whose records are the lab's own:
+// the body the route serves names all four standings as recorded, with the words those records carry.
+// Remove the gather from served_observation_attempts_surface_for_instance and this goes RED -- the four
+// standings fall to unreadable ("no per-attempt outcome records were gathered"), because the report can
+// no longer tell anything about an attempt it was never shown the records of.
+test fn attempts_served_surface_carries_each_attempt_recorded_outcome() -> Bool {
+  let stage = shell.Mktemp.Dir()
+  let instance = surface_instance(root: stage.path as String)
+  let observed = if !stage.success {
+    false
+  } else if !report_repo_seeded(instance: instance) {
+    false
+  } else if !report_branch_made(instance: instance, node: surface_recorded_node, key: surface_recorded_key) {
+    false
+  } else if !surface_records_written_at(instance: instance, node: surface_recorded_node, key: surface_recorded_key) {
+    false
+  } else {
+    let surface = served_observation_attempts_surface_for_instance(instance: instance)
+    string_contains(s: surface.body, pattern: surface_recorded_key)
+      && string_contains(s: surface.body, pattern: "\"change_standing\": \"recorded\"")
+      && string_contains(s: surface.body, pattern: "change produced")
+      && string_contains(s: surface.body, pattern: "\"audit_standing\": \"recorded\"")
+      && string_contains(s: surface.body, pattern: "approved")
+      && string_contains(s: surface.body, pattern: "the change meets its criteria")
+      && string_contains(s: surface.body, pattern: "\"review_standing\": \"recorded\"")
+      && string_contains(s: surface.body, pattern: "changes_requested")
+      && string_contains(s: surface.body, pattern: surface_criterion_refused)
+      && string_contains(s: surface.body, pattern: "\"publication_standing\": \"recorded\"")
+      && string_contains(s: surface.body, pattern: "published")
+      && string_contains(s: surface.body, pattern: "publication-bound")
+      && string_contains(s: surface.body, pattern: surface_pr_url)
+      && !string_contains(s: surface.body, pattern: "branch-not-published")
+      && !string_contains(s: surface.body, pattern: "publication-observation-refused")
+      && string_contains(s: surface.body, pattern: "\"audit_standing_basis\": \"historical")
+      && string_contains(s: surface.body, pattern: "\"review_standing_basis\": \"historical")
+      && !string_contains(s: surface.body, pattern: "\"change_standing\": \"unrecorded\"")
+      && !string_contains(s: surface.body, pattern: "\"change_standing\": \"unreadable\"")
+      && !string_contains(s: surface.body, pattern: "\"audit_standing\": \"unrecorded\"")
+      && !string_contains(s: surface.body, pattern: "\"audit_standing\": \"unreadable\"")
+      && !string_contains(s: surface.body, pattern: "\"review_standing\": \"unrecorded\"")
+      && !string_contains(s: surface.body, pattern: "\"review_standing\": \"unreadable\"")
+      && !string_contains(s: surface.body, pattern: "\"publication_standing\": \"unrecorded\"")
+      && !string_contains(s: surface.body, pattern: "\"publication_standing\": \"unreadable\"")
+  }
+  let cleaned = shell.Remove.RecursiveForce(path: stage.path)
+  observed && cleaned.success
+}
+
+// THE SURFACE, NOTHING RECORDED. The route sees the branch and the attempt recorded nothing: the body
+// reads all four standings unrecorded, each with the reason its absence was established, and claims no
+// verdict, no change and no publication. Same route, same shape as the claim above -- the difference in
+// what the dashboard shows is entirely the records, which is what a constant cannot survive.
+test fn attempts_served_surface_reads_an_unrecorded_outcome_as_unrecorded() -> Bool {
+  let stage = shell.Mktemp.Dir()
+  let instance = surface_instance(root: stage.path as String)
+  let observed = if !stage.success {
+    false
+  } else if !report_repo_seeded(instance: instance) {
+    false
+  } else if !report_branch_made(instance: instance, node: surface_unrecorded_node, key: surface_unrecorded_key) {
+    false
+  } else if !surface_empty_attempt_made_at(
+    instance: instance,
+    node: surface_unrecorded_node,
+    key: surface_unrecorded_key,
+  ) {
+    false
+  } else {
+    let surface = served_observation_attempts_surface_for_instance(instance: instance)
+    string_contains(s: surface.body, pattern: surface_unrecorded_key)
+      && string_contains(s: surface.body, pattern: "\"change_standing\": \"unrecorded\"")
+      && string_contains(s: surface.body, pattern: "the commit step wrote no outcome record")
+      && string_contains(s: surface.body, pattern: "\"audit_standing\": \"unrecorded\"")
+      && string_contains(s: surface.body, pattern: "no audit verdict is recorded for this attempt")
+      && string_contains(s: surface.body, pattern: "\"review_standing\": \"unrecorded\"")
+      && string_contains(s: surface.body, pattern: "no review verdict is recorded for this attempt")
+      && string_contains(s: surface.body, pattern: "\"publication_standing\": \"unrecorded\"")
+      && string_contains(s: surface.body, pattern: "the attempt recorded no publication directory")
+      && !string_contains(s: surface.body, pattern: ": \"recorded\"")
+      && !string_contains(s: surface.body, pattern: ": \"unreadable\"")
+  }
+  let cleaned = shell.Remove.RecursiveForce(path: stage.path)
+  observed && cleaned.success
+}
+
+// THE SURFACE, A RECORD THAT CANNOT BE READ. An unrecorded outcome and an unreadable one are different
+// facts and must never collapse: here the attempt's audit verdict member is present but is not the
+// document the audit writes, so the audit standing reads unreadable with the store's own reason in the
+// detail -- NOT unrecorded, which would let a corrupt record pass as a quiet attempt. The review lane,
+// which really does have no records, stays unrecorded beside it: the two words are chosen per lane, from
+// what that lane's records actually did.
+test fn attempts_served_surface_reads_an_unreadable_record_as_unreadable() -> Bool {
+  let stage = shell.Mktemp.Dir()
+  let instance = surface_instance(root: stage.path as String)
+  let observed = if !stage.success {
+    false
+  } else if !report_repo_seeded(instance: instance) {
+    false
+  } else if !report_branch_made(instance: instance, node: surface_unreadable_node, key: surface_unreadable_key) {
+    false
+  } else if !surface_directory_made_at(
+    instance: instance,
+    node: surface_unreadable_node,
+    key: surface_unreadable_key,
+    directory: AttemptDirectoryAudit,
+  ) {
+    false
+  } else if !surface_member_written_at(
+    instance: instance,
+    node: surface_unreadable_node,
+    key: surface_unreadable_key,
+    member: AttemptAuditVerdict { head_sha: surface_head },
+    content: "{ this is not the document the audit writes",
+  ) {
+    false
+  } else {
+    let surface = served_observation_attempts_surface_for_instance(instance: instance)
+    string_contains(s: surface.body, pattern: surface_unreadable_key)
+      && string_contains(s: surface.body, pattern: "\"audit_standing\": \"unreadable\"")
+      && string_contains(s: surface.body, pattern: join([surface_head, ".json"], ""))
+      && !string_contains(s: surface.body, pattern: "\"audit_standing\": \"unrecorded\"")
+      && !string_contains(s: surface.body, pattern: "\"audit_standing\": \"recorded\"")
+      && string_contains(s: surface.body, pattern: "\"review_standing\": \"unrecorded\"")
+  }
+  let cleaned = shell.Remove.RecursiveForce(path: stage.path)
+  observed && cleaned.success
+}
+
+// ---------------------------------------------------------------------------
+// THE PUBLICATION LANE READS THE RECEIPT, NOT ITS FILENAME.
+//
+// WHY THESE CLAIMS EXIST. An earlier cut of the reader listed the attempt's publication directory, saw files
+// whose names decoded as receipts, and answered `published` for every one of them -- without opening any of
+// them. gunbc.roadmap.roadmap_publish distinguishes eight receipt outcomes, and four of them
+// (ReceiptBranchNotPublished, ReceiptHeadDiverged, ReceiptBindingAmbiguous, ReceiptObservationRefused) are
+// refusals: states where NOTHING was published. All four were served to the lab as a publication that
+// happened, and the witness that should have caught it planted a `roadmap-publication-receipt/v1` stub -- a
+// document the decoder rejects on its schema line -- as the proof of success, because a filename was enough
+// to turn the lamp green. These claims plant the lane's OWN encoded receipts, one outcome per attempt, and
+// assert what the served body says about each.
+// ---------------------------------------------------------------------------
+
+data surface_bound_node: String = "attempt-surface-bound"
+data surface_bound_key: String = "b0und00000000001"
+data surface_unpushed_node: String = "attempt-surface-unpushed"
+data surface_unpushed_key: String = "unpush0000000001"
+data surface_refused_node: String = "attempt-surface-obsrefused"
+data surface_refused_key: String = "obsref0000000001"
+data surface_malformed_node: String = "attempt-surface-malformed"
+data surface_malformed_key: String = "malfor0000000001"
+data surface_empty_receipt_node: String = "attempt-surface-emptyreceipt"
+data surface_empty_receipt_key: String = "emptyr0000000001"
+data surface_mismatch_node: String = "attempt-surface-mismatch"
+data surface_mismatch_key: String = "mismat0000000001"
+// The impostor differs from the attempt whose directory holds the receipt in ONE subject field -- its
+// attempt_key, the field two attempts of the SAME node collide on more readily than a head does. The matcher
+// names the field it tripped on and prints the value it found, so the report is required to show a key that
+// is not this attempt's: that string appearing is the evidence the six-field comparison ran.
+data surface_impostor_key: String = "impost0000000001"
+
+// One attempt, one receipt of the caller's choosing, in its own stage: an instance per fixture, so each served
+// body describes exactly one attempt and every assertion below is about the receipt it was planted with --
+// never about a neighbour's row in a shared table.
+fn surface_publication_case_prepared(
+  stage: String,
+  node: String,
+  key: String,
+  receipt: String,
+) -> Bool {
+  let instance = surface_instance(root: stage)
+  report_repo_seeded(instance: instance)
+    && report_branch_made(instance: instance, node: node, key: key)
+    && surface_records_written_with_publication(instance: instance, node: node, key: key, receipt: receipt)
+}
+
+fn surface_publication_body(stage: String) -> String {
+  served_observation_attempts_surface_for_instance(instance: surface_instance(root: stage)).body
+}
+
+// The only receipt that earns `published` is the one whose head is on offer: a bound pull request, with the
+// binding it recorded -- the pr number's URL -- carried into the report.
+fn surface_shows_publication(body: String) -> Bool {
+  string_contains(s: body, pattern: "\"publication_standing\": \"recorded\"")
+    && string_contains(s: body, pattern: "published")
+    && string_contains(s: body, pattern: "publication-bound")
+    && string_contains(s: body, pattern: surface_pr_url)
+    && !string_contains(s: body, pattern: "\"publication_standing\": \"unrecorded\"")
+    && !string_contains(s: body, pattern: "\"publication_standing\": \"unreadable\"")
+    && !string_contains(s: body, pattern: "\"publication_standing\": \"refused\"")
+}
+
+// A refusal the receipt RECORDED: the standing is recorded, the word is the publication lane's own outcome
+// key, and the binding a publication would have carried is absent -- because there is no pull request to
+// carry it. Unrecorded would say nobody answered; somebody answered "no".
+fn surface_shows_receipt_standing(body: String, word: String) -> Bool {
+  string_contains(s: body, pattern: "\"publication_standing\": \"recorded\"")
+    && string_contains(s: body, pattern: word)
+    && !string_contains(s: body, pattern: "publication-bound")
+    && !string_contains(s: body, pattern: surface_pr_url)
+    && !string_contains(s: body, pattern: "\"publication_standing\": \"unrecorded\"")
+    && !string_contains(s: body, pattern: "\"publication_standing\": \"unreadable\"")
+}
+
+fn surface_shows_unreadable_receipt(body: String) -> Bool {
+  string_contains(s: body, pattern: "\"publication_standing\": \"unreadable\"")
+    && !string_contains(s: body, pattern: "published")
+    && !string_contains(s: body, pattern: "\"publication_standing\": \"recorded\"")
+    && !string_contains(s: body, pattern: "\"publication_standing\": \"unrecorded\"")
+}
+
+// The arm that looks entirely healthy: a document that decodes cleanly and is about another attempt. It is
+// refused, and the reason names the field that differs -- the impostor's attempt key, which is NOT this
+// attempt's, appearing in the detail is the evidence the comparison ran.
+fn surface_shows_mismatched_receipt(body: String) -> Bool {
+  string_contains(s: body, pattern: "\"publication_standing\": \"refused\"")
+    && string_contains(s: body, pattern: "another subject")
+    && string_contains(s: body, pattern: "attempt_key")
+    && string_contains(s: body, pattern: surface_impostor_key)
+    && !string_contains(s: body, pattern: "published")
+    && !string_contains(s: body, pattern: "\"publication_standing\": \"recorded\"")
+    && !string_contains(s: body, pattern: "\"publication_standing\": \"unrecorded\"")
+}
+
+// THREE RECEIPTS THE LANE DISTINGUISHES, SERVED APART.
+test fn attempts_served_surface_reports_a_refusing_receipt_as_no_publication() -> Bool {
+  let bound = shell.Mktemp.Dir()
+  let unpushed = shell.Mktemp.Dir()
+  let refused = shell.Mktemp.Dir()
+  let prepared = bound.success && unpushed.success && refused.success
+    && surface_publication_case_prepared(
+         stage: bound.path as String, node: surface_bound_node, key: surface_bound_key,
+         receipt: surface_bound_receipt(node: surface_bound_node, key: surface_bound_key, head: surface_head),
+       )
+    && surface_publication_case_prepared(
+         stage: unpushed.path as String, node: surface_unpushed_node, key: surface_unpushed_key,
+         receipt: surface_branch_not_published_receipt(
+           node: surface_unpushed_node, key: surface_unpushed_key, head: surface_head,
+         ),
+       )
+    && surface_publication_case_prepared(
+         stage: refused.path as String, node: surface_refused_node, key: surface_refused_key,
+         receipt: surface_observation_refused_receipt(
+           node: surface_refused_node, key: surface_refused_key, head: surface_head,
+         ),
+       )
+  let observed = prepared
+    && surface_shows_publication(body: surface_publication_body(stage: bound.path as String))
+    && surface_shows_receipt_standing(
+         body: surface_publication_body(stage: unpushed.path as String), word: "branch-not-published",
+       )
+    && surface_shows_receipt_standing(
+         body: surface_publication_body(stage: refused.path as String),
+         word: "publication-observation-refused",
+       )
+    && string_contains(
+         s: surface_publication_body(stage: refused.path as String), pattern: surface_observation_refusal,
+       )
+  let cleaned = shell.Remove.RecursiveForce(path: bound.path)
+    && shell.Remove.RecursiveForce(path: unpushed.path)
+    && shell.Remove.RecursiveForce(path: refused.path)
+  observed && cleaned
+}
+
+// A RECEIPT THAT CANNOT BE READ, AND A RECEIPT ABOUT SOMEBODY ELSE. A half-written document and an empty one
+// are unreadable -- an empty file is not an absent one, and reading it as "nothing was published" is the
+// fail-open gunbc.roadmap.roadmap_publish records at its own ReceiptSource seam. A receipt that decodes
+// perfectly but names ANOTHER attempt is refused as mismatched evidence. The v1 stub this witness used to
+// plant as its success fixture is a special case of the first arm -- a schema the decoder refuses -- so the
+// reader that once called it published now reports it unreadable.
+test fn attempts_served_surface_refuses_a_receipt_it_cannot_read_or_that_names_another_subject() -> Bool {
+  let malformed = shell.Mktemp.Dir()
+  let emptied = shell.Mktemp.Dir()
+  let mismatch = shell.Mktemp.Dir()
+  let prepared = malformed.success && emptied.success && mismatch.success
+    && surface_publication_case_prepared(
+         stage: malformed.path as String, node: surface_malformed_node, key: surface_malformed_key,
+         receipt: "{ this is not a receipt",
+       )
+    && surface_publication_case_prepared(
+         stage: emptied.path as String, node: surface_empty_receipt_node, key: surface_empty_receipt_key,
+         receipt: "",
+       )
+    && surface_publication_case_prepared(
+         stage: mismatch.path as String, node: surface_mismatch_node, key: surface_mismatch_key,
+         receipt: surface_bound_receipt(node: surface_mismatch_node, key: surface_impostor_key, head: surface_head),
+       )
+  let observed = prepared
+    && surface_shows_unreadable_receipt(body: surface_publication_body(stage: malformed.path as String))
+    && surface_shows_unreadable_receipt(body: surface_publication_body(stage: emptied.path as String))
+    && surface_shows_mismatched_receipt(body: surface_publication_body(stage: mismatch.path as String))
+  let cleaned = shell.Remove.RecursiveForce(path: malformed.path)
+    && shell.Remove.RecursiveForce(path: emptied.path)
+    && shell.Remove.RecursiveForce(path: mismatch.path)
+  observed && cleaned
+}

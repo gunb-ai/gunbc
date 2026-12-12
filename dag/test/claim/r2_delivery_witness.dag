@@ -1,0 +1,78 @@
+module test.claim.r2_delivery_witness
+
+// HERMETIC CONTROLS for the R2 write family's migration onto the one std.delivery carrier
+// (node execution-uncertainty-one-carrier, S4a). R2PutVerdict is no longer a domain coproduct: it IS
+// std.delivery Delivery<R2PutAnswer, NonEmptyStr>. These controls pin the delivery knowledge that was
+// factored OUT of the old R2PutRefused/R2PutOutcomeUnknown arms: a lost PUT reply is Uncertain and is
+// NEVER re-issued (reconcile by fetching the key back); a transfer that never LEFT is ProvenNotSent and a
+// clean re-put IS licensed; a 4xx the TARGET answered is Answered and is NOT a re-send licence (re-sending
+// gets the same answer); stored is settled, already-present is settled yet still owes a CONTENT readback.
+
+import std.types { Bool, NonEmptyStr }
+import std.optional { Absent }
+import std.delivery { settled_by_answer, proven_not_sent, uncertain, may_resend_non_idempotent, is_settled, is_open }
+import gunbc.cloudflare.r2_staged_transfer {
+  R2ObjectStored, R2ObjectAlreadyPresent, R2PutStoreRefused, r2_put_verdict_needs_readback,
+}
+import gunbc.cloudflare.r2_origin_object {
+  OriginObjectStored, OriginObjectAlreadyPresent, OriginPutStoreRefused, OriginPutUnanswered,
+  origin_put_outcome_admitted,
+}
+
+// A lost PUT reply is Uncertain: NOT settled, NOT re-issuable (reconcile by fetching), and it DOES open a
+// readback. RED CONTROL: answer the carrier's Uncertain arm as re-sending and this goes red.
+test fn an_unknown_r2_put_is_carried_and_never_re_issued() -> Bool {
+  let v = uncertain(cause: "the PUT may have committed, no verdict" as NonEmptyStr)
+  !is_settled(d: v)
+    && !may_resend_non_idempotent(d: v)
+    && is_open(d: v)
+    && r2_put_verdict_needs_readback(verdict: v)
+}
+
+// A transfer that never left (no transport / netrc refused) is PROVEN-NOT-SENT: nothing can have committed,
+// so a clean re-put is licensed and no readback is owed. POSITIVE CONTROL.
+test fn a_transport_absent_r2_put_is_proven_not_sent_and_re_triable() -> Bool {
+  let v = proven_not_sent(cause: "the transport was absent; the PUT never left" as NonEmptyStr)
+  may_resend_non_idempotent(d: v)
+    && !is_open(d: v)
+    && !r2_put_verdict_needs_readback(verdict: v)
+}
+
+// A non-ambiguous 4xx the TARGET answered before committing is ANSWERED, not a re-send licence: re-sending
+// gets the same answer. This is the fork the old single R2PutRefused arm conflated; the split is the point.
+test fn a_target_refused_r2_put_is_answered_not_a_resend_licence() -> Bool {
+  let v = settled_by_answer(answer: R2PutStoreRefused { cause: "the store refused the PUT with 403" as NonEmptyStr })
+  !may_resend_non_idempotent(d: v)
+    && !is_open(d: v)
+    && !r2_put_verdict_needs_readback(verdict: v)
+}
+
+// A stored answer is settled and owes no readback; an already-present object is settled (a delivered fact)
+// yet STILL owes the domain's content readback -- composed beside the carrier, not folded into the state.
+test fn stored_is_settled_and_already_present_owes_a_content_readback() -> Bool {
+  let stored = settled_by_answer(answer: R2ObjectStored { tag: Absent })
+  let occupied = settled_by_answer(answer: R2ObjectAlreadyPresent)
+  is_settled(d: stored)
+    && !may_resend_non_idempotent(d: stored)
+    && !r2_put_verdict_needs_readback(verdict: stored)
+    && is_settled(d: occupied)
+    && r2_put_verdict_needs_readback(verdict: occupied)
+}
+
+// The origin "admitted" fact is the carrier's is_settled: stored/already-present establish the key; a
+// refusal or a lost reply do not (the latter is reconciled by reading the key back, never by re-putting).
+test fn origin_admitted_is_the_carriers_settled_fact() -> Bool {
+  let stored = settled_by_answer(answer: OriginObjectStored { key: "k" as NonEmptyStr })
+  let occupied = settled_by_answer(answer: OriginObjectAlreadyPresent { key: "k" as NonEmptyStr })
+  let target_refused = settled_by_answer(answer: OriginPutStoreRefused { key: "k" as NonEmptyStr, cause: "refused" as NonEmptyStr })
+  let not_sent = proven_not_sent(cause: OriginPutUnanswered { key: "k" as NonEmptyStr, cause: "absent" as NonEmptyStr })
+  let lost = uncertain(cause: OriginPutUnanswered { key: "k" as NonEmptyStr, cause: "lost" as NonEmptyStr })
+  origin_put_outcome_admitted(d: stored)
+    && origin_put_outcome_admitted(d: occupied)
+    && !origin_put_outcome_admitted(d: target_refused)
+    && !origin_put_outcome_admitted(d: not_sent)
+    && !origin_put_outcome_admitted(d: lost)
+    && !may_resend_non_idempotent(d: lost)
+    && may_resend_non_idempotent(d: not_sent)
+    && !may_resend_non_idempotent(d: target_refused)
+}

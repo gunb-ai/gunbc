@@ -25,6 +25,13 @@ import std.types { Bool, List, NonEmptyStr, String }
 import std.optional { Absent, Present }
 import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
 import std.algebra { string_contains }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_read }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.tokenize { PreparedLexRules }
+import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.node { symbol_lexeme }
 import std.host_text { concat_separated }
 import std.markdown { MarkdownBlock, MarkdownInline }
 import gunbc.plans.fleet_machine_authority { fleet_machine_authority_plan }
@@ -841,6 +848,327 @@ fn leg_cites(module_path: String, decl: String, leg: TransitionLeg) -> Bool {
 // (gunbc.design_argument::guarantee_ladder: an inflated class never ranks for climbing;
 // gunbc.design_argument::fail_closed: a plausible output is never fabricated).
 // ─────────────────────────────────────────────────────────────────────────────────────────────
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// THE CITATIONS ARE ANSWERED BY THE READER, NOT BY THIS FILE -- restored on the keyed read.
+//
+// Layer 0 (3839fd3e9b7 / gunbc#17517, node layer-zero-bounded-checks-are-ported-to-the-keyed-read)
+// deleted `every_real_route_citation_is_a_declaration_the_corpus_declares` because it reached the
+// tree through `v2.std.decl_index.decl_facts_at` over the pool root "dag/gunbc". That root is not
+// what the claim was about: the claim asked about TWENTY-FIVE NAMED DECLARATIONS IN SIXTEEN NAMED
+// HOMES -- the producers the O4 route legs cite. A bounded population over named files is a PORT,
+// not a retirement, so the observation comes back on `v2.compiler.module_file_read.home_module_read`
+// (which since gunbc#17623 refuses a file whose own header names a DIFFERENT module than the one
+// asked for, so a sibling file cannot stand in for a promised home). No deleted host reader returns
+// here and no pool root is passed anywhere: the homes are derived from the keyed list below, one
+// module path per citation, and each is read EXACTLY ONCE.
+//
+// SHAPE (gunbc.design_argument::witness_one_interface). `every_real_route_citation_is_a_declaration_the_corpus_declares`
+// is this module's ONE inhabitance claim: the only claim that reads a real home, and it reads each of
+// the sixteen homes exactly once under ONE prepared front end, per
+// gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run -- sixteen homes is one
+// preparation plus sixteen parses. There is no cache, no memo and no module-scope data row of read
+// output: `route_pool_observations` is called from that claim alone. The module's two restored
+// controls judge SUPPLIED populations shaped exactly like what the read hands over.
+//
+// WHAT IS ESTABLISHED LIVE: every one of the sixteen homes reads (`HomeModuleUnread` on any of them
+// is a refusal, never an observed absence); every pinned citation's declaration appears among that
+// home's root bindings, which is where a declaration really is (`v2.compiler.lexical_scope`'s binding
+// edge, not an atom inside a node); and every leg of every O4 transition either cites one of those
+// answered citations, is a shaped planned leg whose PLAN citation is itself answered, or reports a
+// deficit no step of this plan owns. The pinned list is checked BOTH ways, as before: a leg that
+// starts citing something outside it cannot be answered, so drift is a red claim rather than silence.
+//
+// WHAT THIS PORT DOES NOT CLAIM: the read answers DECLARATION EXISTENCE in the named home, not the
+// declaration's kind or signature. The deleted reader returned `DeclFact` rows; a keyed-read root
+// binding carries the name and the declaration node, and the fn-vs-data kind question is withheld at
+// roadmap node keyed-read-conserves-declaration-kind-fn-vs-data (rn_Y1BZ15Z8YBS7G0R09D2GJVEUP8). No
+// leg here is credited with a kind, so no claim is made across that gap -- the citations this claim
+// restores are all cited as value producers by the route model, and existence in the named home is
+// what the deleted claim's `row_declares` decided.
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+
+// ONE PINNED CITATION: the home it names and the declaration it expects there. Spelled out per entry
+// (carried verbatim from the deleted `route_citation_keys`, split into its two parts): a route that
+// starts citing something else fails the pinned conjunct until it is asked for here.
+type RouteCitationKey {
+  home: String
+  decl: String
+}
+
+data route_citation_keys: List<RouteCitationKey> = [
+  RouteCitationKey { home: "gunbc.fleet.fleet_enrollment", decl: "fleet_enrollments" },
+  RouteCitationKey { home: "gunbc.fleet.fleet_enrollment", decl: "hosts_enrolled_among" },
+  RouteCitationKey { home: "gunbc.fleet.fleet_host_backing", decl: "backing_converge_realization" },
+  RouteCitationKey { home: "gunbc.fleet.fleet_host_backing", decl: "provisioning_over_bmc_via_ram_image" },
+  RouteCitationKey { home: "gunbc.fleet.fleet_machine_unit_binding", decl: "admit_machine_units" },
+  RouteCitationKey { home: "gunbc.fleet.fleet_machine_unit_binding", decl: "machine_unit_standing" },
+  RouteCitationKey { home: "gunbc.fleet.fleet_naming", decl: "linux_hostname" },
+  RouteCitationKey { home: "gunbc.fleet.site_pxe_edge_converge", decl: "site_pxe_edge_request_admission" },
+  RouteCitationKey { home: "gunbc.fleet.machine_lifecycle", decl: "machine_is_retired" },
+  RouteCitationKey { home: "gunbc.fleet.machine_lifecycle", decl: "retired_ledger_with" },
+  RouteCitationKey { home: "gunbc.fleet.machine_lifecycle", decl: "retirement_artifacts" },
+  RouteCitationKey { home: "gunbc.host.network_install", decl: "network_install_run" },
+  RouteCitationKey { home: "gunbc.host.physical_machine_binding", decl: "physical_machine_admission" },
+  RouteCitationKey { home: "gunbc.hostname_allocation", decl: "canonical_hostname_for_fleet_slot" },
+  RouteCitationKey { home: "gunbc.hostname_allocation", decl: "fleet_machine_registry" },
+  RouteCitationKey { home: "gunbc.hostname_allocation", decl: "hostname_allocation_admission" },
+  RouteCitationKey { home: "gunbc.hostname_allocation", decl: "next_name_for_fleet_slot" },
+  RouteCitationKey { home: "gunbc.hostname_set", decl: "hostname_set_fleet_ssh" },
+  RouteCitationKey { home: "gunbc.machine_intake.subject", decl: "bind_unit_key" },
+  RouteCitationKey { home: "gunbc.plans.fleet_machine_authority", decl: "fleet_machine_authority_plan" },
+  RouteCitationKey { home: "gunbc.provisioning.provisioning_arm", decl: "derive_virtual_media" },
+  RouteCitationKey { home: "gunbc.provisioning.provisioning_arm", decl: "provisioning_arm_derive" },
+  RouteCitationKey { home: "gunbc.provisioning.install_target_disk", decl: "admit_install_target_disk" },
+  RouteCitationKey { home: "gunbc.runner.runner_host_deploy", decl: "runner_host_resolutions_among" },
+  RouteCitationKey { home: "gunbc.tailscale_machine_name_converge", decl: "tailscale_machine_name_plan" },
+]
+
+// THE SIXTEEN HOMES, DERIVED from the citations rather than spelled beside them: the population that
+// gets read is exactly the population the citations name, so a citation can never be asked about a
+// home that was never opened. Deduplicated by module path, so two citations into one home produce ONE
+// read of that home.
+fn route_citation_homes(keys: List<RouteCitationKey>) -> List<String> {
+  fold(keys, init: [], f: fn(acc, key) {
+    if any(acc, h => (h as String) == (key.home as String)) {
+      acc
+    } else {
+      Cons { head: key.home, tail: acc }
+    }
+  })
+}
+
+// WHAT ONE READ ESTABLISHES. A root binding's NAME is where a declaration lives
+// (`v2.compiler.lexical_scope.module_node_root_bindings` reads it off the declaration edge), so the
+// observation carries every root binding name the home declares -- fn, data and type alike. No kind
+// filter is applied here: the kind question is withheld above, and a name the home binds is a name the
+// home declares. An unread read contributes NO names and is marked `read: false`, so a refusal can
+// only ever make the claim fail; an unread home is never credited as an absence of citations.
+type RouteHomeObservation {
+  home: String
+  read: Bool
+  declarations: List<String>
+}
+
+// THE POPULATION IS WHAT THE HOME DECLARES, by provenance and not by spelling: the edges whose own
+// `declaration` field is DeclaresAt, through v2.compiler.lexical_scope module_root_declaration_bindings
+// (built on v2.std.node edge_declared). v2.compiler.module_root_bindings keeps every AUTHORED-labelled
+// root edge, which resolution needs and a bounded declaration claim does not: an edge the surface parse
+// stamped carries no declaring token, so it may not be credited as a declaration the file authors.
+fn route_declaration_names(declarations: List<ModuleRootBinding>) -> List<String> {
+  fold(declarations, init: [], f: fn(acc, binding) {
+    Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
+  })
+}
+
+fn route_observe_read(home: String, read: HomeModuleRead) -> RouteHomeObservation {
+  match read {
+    HomeModuleUnread { home: h, file: _, cause: _ } =>
+      RouteHomeObservation { home: h, read: false, declarations: [] }
+    HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } =>
+      RouteHomeObservation { home: h, read: true, declarations: route_declaration_names(declarations: module_root_declaration_bindings(root: root)) }
+  }
+}
+
+// ONE keyed read of ONE named home. Called from `route_pool_observations`, which is called from the
+// inhabitance claim alone -- no other claim in this module opens a file.
+fn route_observe_home(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> RouteHomeObservation {
+  route_observe_read(home: home, read: home_module_read(home: home, prepared: prepared, lex: lex))
+}
+
+fn route_pool_observations(
+  homes: List<String>,
+  prepared: PreparedGrammar,
+  lex: PreparedLexRules
+) -> List<RouteHomeObservation> {
+  fold(homes, init: [], f: fn(acc, home) {
+    Cons { head: route_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
+  })
+}
+
+// THE SHARED DECISION, used by the live claim and by both supplied controls alike, so a control can
+// never be judged by a different rule than the one that decides the wall.
+fn route_key_is_declared(observations: List<RouteHomeObservation>, key: RouteCitationKey) -> Bool {
+  any(observations, observation =>
+    (observation.home as String) == (key.home as String)
+      && observation.read
+      && any(observation.declarations, name => (name as String) == (key.decl as String)),
+  )
+}
+
+// EVERY KEY ANSWERED: the replacement for the deleted `rows.length() == route_citation_keys.length()`,
+// which was the deleted claim's proof that the read had really been made rather than silently finding
+// nothing. Over the keyed read it is stated per key: the home was opened, it read, and it binds the
+// name. A pool that lost a home, or a home that refused, fails here.
+fn route_pool_answers(observations: List<RouteHomeObservation>) -> Bool {
+  all(route_citation_keys, key => route_key_is_declared(observations: observations, key: key))
+}
+
+// ONE LEG, judged against the acquired pool. Shape checks are the surviving ones from the deleted
+// claim (`declaration_ref_is_shaped`, `plan_landing_is_shaped`, `deficit_has_no_owning_step`); only the
+// "is it declared" half changes hands, from this file's opinion to the reader.
+fn leg_citation_is_answered(leg: TransitionLeg, observations: List<RouteHomeObservation>) -> Bool {
+  match leg.producer {
+    RealProducer { ref: r, detail: _ } =>
+      route_key_is_declared(
+        observations: observations,
+        key: RouteCitationKey { home: r.module_path as String, decl: r.decl_name as String },
+      )
+    PlannedProducer { site: s, lands_in: l } =>
+      declaration_ref_is_shaped(reference: s)
+        && plan_landing_is_shaped(landing: l)
+        && route_key_is_declared(
+          observations: observations,
+          key: RouteCitationKey { home: l.plan.module_path as String, decl: l.plan.decl_name as String },
+        )
+    UnmodeledLeg { reason: r } => deficit_has_no_owning_step(standing: r)
+  }
+}
+
+// AND STILL PINNED: the citation has to be one this file asked the reader about. A leg that drifts onto
+// a producer nobody looked up is not coverage, which is the direction the deleted claim leant too.
+fn leg_citation_is_pinned(leg: TransitionLeg) -> Bool {
+  match leg.producer {
+    RealProducer { ref: r, detail: _ } =>
+      any(route_citation_keys, key =>
+        (key.home as String) == (r.module_path as String)
+          && (key.decl as String) == (r.decl_name as String),
+      )
+    PlannedProducer { site: _, lands_in: l } =>
+      any(route_citation_keys, key =>
+        (key.home as String) == (l.plan.module_path as String)
+          && (key.decl as String) == (l.plan.decl_name as String),
+      )
+    UnmodeledLeg { reason: _ } => true
+  }
+}
+
+// THE ONE INHABITANCE CLAIM OF THIS SECTION. Restored identity (layer 0 deleted it under this name).
+test fn every_real_route_citation_is_a_declaration_the_corpus_declares() -> Bool {
+  let swap = fixture_board_swap_evidence(
+    machine: operator_host_mtcollins1,
+    endpoint: fixture_mtcollins1_bmc_endpoint,
+    swapped_serial: swapped_board_serial,
+  )
+  let transitions = o4_transition_population(
+    machine: operator_host_mtcollins1,
+    replacement: swap,
+    held_receipts: [receipt_for(unit: current_unit_key())],
+    successor: operator_host_srv14,
+  )
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let homes = route_citation_homes(keys: route_citation_keys)
+      let pool = route_pool_observations(homes: homes, prepared: prepared, lex: lex)
+      // the population read is exactly the population cited, and every read really read
+      length(xs: pool) == length(xs: homes)
+        && length(xs: homes) == 16
+        && all(pool, observation => observation.read)
+        // every pinned citation answered by the home that owns it
+        && route_pool_answers(observations: pool)
+        // every leg of every O4 transition answered, and nothing cited that was never asked about
+        && all(transitions, t =>
+          all(route_legs(r: machine_transition_route(t: t)), leg =>
+            leg_citation_is_answered(leg: leg, observations: pool)
+              && leg_citation_is_pinned(leg: leg),
+          ),
+        )
+    }
+  }
+}
+
+// ---- SUPPLIED CONTROLS for the restored wall: the same shared decisions, over supplied populations
+// shaped exactly like what `route_observe_read` hands over. These are what make the live wall more than
+// a walk that collected nothing: each one is a population under which the wall must REFUSE.
+
+// A supplied observation, shaped exactly like the read's output.
+fn route_supplied_home(home: String, read: Bool, declarations: List<String>) -> RouteHomeObservation {
+  RouteHomeObservation { home: home, read: read, declarations: declarations }
+}
+
+// THE CITATION THAT WAS NEVER ANSWERED IS NOT COVERAGE, in both directions the read can come up
+// short: the home opened and does not bind the name, and the home refused to read at all. A deleted
+// row silently finding nothing used to be able to pass as coverage; neither of these can.
+test fn a_citation_the_read_never_answered_is_not_coverage() -> Bool {
+  let declared = RouteCitationKey { home: "gunbc.fleet.machine_lifecycle", decl: "machine_is_retired" }
+  let leg = TransitionLeg {
+    what: "read the retirement ledger" as NonEmptyStr,
+    producer: RealProducer {
+      ref: decl_ref(module_path: "gunbc.fleet.machine_lifecycle", decl_name: "machine_is_retired"),
+      detail: "the ledger the retire leg consumes",
+    },
+  }
+  let answered = [
+    route_supplied_home(
+      home: "gunbc.fleet.machine_lifecycle",
+      read: true,
+      declarations: ["machine_is_retired", "retired_ledger_with", "retirement_artifacts"],
+    ),
+  ]
+  let name_absent = [
+    route_supplied_home(
+      home: "gunbc.fleet.machine_lifecycle",
+      read: true,
+      declarations: ["retired_ledger_with", "retirement_artifacts"],
+    ),
+  ]
+  let home_unread = [
+    route_supplied_home(home: "gunbc.fleet.machine_lifecycle", read: false, declarations: []),
+  ]
+  let pool_missing_home = [
+    route_supplied_home(home: "gunbc.hostname_allocation", read: true, declarations: ["fleet_machine_registry"]),
+  ]
+  leg_citation_is_answered(leg: leg, observations: answered)
+    && (leg_citation_is_answered(leg: leg, observations: name_absent) == false)
+    && (leg_citation_is_answered(leg: leg, observations: home_unread) == false)
+    && (leg_citation_is_answered(leg: leg, observations: pool_missing_home) == false)
+    && (route_pool_answers(observations: name_absent) == false)
+    && (route_pool_answers(observations: home_unread) == false)
+}
+
+// A CITATION OUTSIDE THE PINNED LIST IS NOT CREDITED, even when some home really declares the name:
+// the reader is only ever asked about what this file names, so an unasked-for producer has no answer
+// to be found and the leg must not read as coverage. This is the conjunct that turns route drift into
+// a red claim instead of silent coverage.
+test fn a_citation_outside_the_pinned_list_is_not_credited() -> Bool {
+  let drift = TransitionLeg {
+    what: "an unplanned producer" as NonEmptyStr,
+    producer: real_producer(
+      module_path: "gunbc.fleet.machine_lifecycle",
+      decl: "machine_is_registered",
+      detail: "a producer no citation asked the reader about",
+    ),
+  }
+  let answered_as_usual = [
+    route_supplied_home(
+      home: "gunbc.fleet.machine_lifecycle",
+      read: true,
+      declarations: ["machine_is_retired", "machine_is_registered"],
+    ),
+  ]
+  (leg_citation_is_pinned(leg: drift) == false)
+    // and the pinned set is really the population the read is asked about: the drift name is absent
+    // from it, while a real citation is present.
+    && (any(route_citation_keys, key => (key.decl as String) == "machine_is_registered") == false)
+    && any(route_citation_keys, key =>
+      (key.home as String) == "gunbc.fleet.machine_lifecycle"
+        && (key.decl as String) == "machine_is_retired",
+    )
+    // the answered pool still credits the PINNED leg, so the refusal above is the pin and not the read
+    && leg_citation_is_answered(
+      leg: TransitionLeg {
+        what: "read the retirement ledger" as NonEmptyStr,
+        producer: real_producer(
+          module_path: "gunbc.fleet.machine_lifecycle",
+          decl: "machine_is_retired",
+          detail: "the ledger the retire leg consumes",
+        ),
+      },
+      observations: answered_as_usual,
+    )
+}
 
 fn planned_leg_key(leg: TransitionLeg) -> String {
   match leg.producer {

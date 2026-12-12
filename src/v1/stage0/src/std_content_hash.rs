@@ -98,10 +98,10 @@ pub enum ContentHash {
 
 pub fn content_hash_family(hash: Rc<ContentHash>) -> HashFamily {
     match (*hash.clone()).clone() {
-        crate::std_content_hash::ContentHash::Fnv1a64(_) => HashFamily::Fnv1a64StructuralFamily,
-        crate::std_content_hash::ContentHash::Sha256Hash(_) => HashFamily::Sha256Family,
-        crate::std_content_hash::ContentHash::Sha1Hash(_) => HashFamily::Sha1Family,
-        crate::std_content_hash::ContentHash::Sha512Hash(_) => HashFamily::Sha512Family,
+        ContentHash::Fnv1a64(_) => HashFamily::Fnv1a64StructuralFamily,
+        ContentHash::Sha256Hash(_) => HashFamily::Sha256Family,
+        ContentHash::Sha1Hash(_) => HashFamily::Sha1Family,
+        ContentHash::Sha512Hash(_) => HashFamily::Sha512Family,
     }
 }
 
@@ -186,7 +186,7 @@ pub fn sha256_hex_digest(hex: String) -> Option<Rc<Sha256Digest>> {
 }
 
 pub fn sha256_hex_of_text(text: String) -> String {
-    panic!("unrealized host seam 'sha256_hex_of_text' in std.content_hash: this declaration's whole body is a self-call, so it has no behaviour on this target. It compiles as a refusal rather than as recursion. Give it a row in std.primitive_projection projecting it, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers.")
+    v1_rt::sha256_hex_of_text(text)
 }
 
 pub fn sha1_hex_digest(hex: String) -> Option<Rc<Sha1Digest>> {
@@ -307,9 +307,9 @@ pub enum ContentHashComparison {
 
 pub fn content_hash_equal(left: Rc<ContentHash>, right: Rc<ContentHash>) -> bool {
     match compare_content_hash(left, right) {
-        crate::std_content_hash::ContentHashComparison::ContentHashEqual => true,
-        crate::std_content_hash::ContentHashComparison::ContentHashDifferent => false,
-        crate::std_content_hash::ContentHashComparison::ContentHashCrossFamilyIncomparable => false,
+        ContentHashComparison::ContentHashEqual => true,
+        ContentHashComparison::ContentHashDifferent => false,
+        ContentHashComparison::ContentHashCrossFamilyIncomparable => false,
     }
 }
 
@@ -318,95 +318,63 @@ pub fn compare_content_hash(
     right: Rc<ContentHash>,
 ) -> ContentHashComparison {
     match (*left.clone()).clone() {
-        crate::std_content_hash::ContentHash::Fnv1a64(left_structural) => match (*right.clone())
-            .clone()
-        {
-            crate::std_content_hash::ContentHash::Fnv1a64(right_structural) => {
+        ContentHash::Fnv1a64(left_structural) => match (*right.clone()).clone() {
+            ContentHash::Fnv1a64(right_structural) => {
                 if content_hash_eq_structural(left_structural.clone(), right_structural.clone()) {
                     ContentHashComparison::ContentHashEqual
                 } else {
                     ContentHashComparison::ContentHashDifferent
                 }
             }
-            crate::std_content_hash::ContentHash::Sha256Hash(_) => {
-                ContentHashComparison::ContentHashCrossFamilyIncomparable
-            }
-            crate::std_content_hash::ContentHash::Sha1Hash(_) => {
-                ContentHashComparison::ContentHashCrossFamilyIncomparable
-            }
-            crate::std_content_hash::ContentHash::Sha512Hash(_) => {
-                ContentHashComparison::ContentHashCrossFamilyIncomparable
-            }
+            ContentHash::Sha256Hash(_) => ContentHashComparison::ContentHashCrossFamilyIncomparable,
+            ContentHash::Sha1Hash(_) => ContentHashComparison::ContentHashCrossFamilyIncomparable,
+            ContentHash::Sha512Hash(_) => ContentHashComparison::ContentHashCrossFamilyIncomparable,
         },
-        crate::std_content_hash::ContentHash::Sha256Hash(left_digest) => {
-            match (*right.clone()).clone() {
-                crate::std_content_hash::ContentHash::Sha256Hash(right_digest) => {
-                    if content_hash_eq_cryptographic(left_digest.clone(), right_digest.clone()) {
-                        ContentHashComparison::ContentHashEqual
-                    } else {
-                        ContentHashComparison::ContentHashDifferent
-                    }
-                }
-                crate::std_content_hash::ContentHash::Fnv1a64(_) => {
-                    ContentHashComparison::ContentHashCrossFamilyIncomparable
-                }
-                crate::std_content_hash::ContentHash::Sha1Hash(_) => {
-                    ContentHashComparison::ContentHashCrossFamilyIncomparable
-                }
-                crate::std_content_hash::ContentHash::Sha512Hash(_) => {
-                    ContentHashComparison::ContentHashCrossFamilyIncomparable
+        ContentHash::Sha256Hash(left_digest) => match (*right.clone()).clone() {
+            ContentHash::Sha256Hash(right_digest) => {
+                if content_hash_eq_cryptographic(left_digest.clone(), right_digest.clone()) {
+                    ContentHashComparison::ContentHashEqual
+                } else {
+                    ContentHashComparison::ContentHashDifferent
                 }
             }
-        }
-        crate::std_content_hash::ContentHash::Sha1Hash(left_digest) => {
-            match (*right.clone()).clone() {
-                crate::std_content_hash::ContentHash::Sha1Hash(right_digest) => {
-                    if content_hash_eq_sha1(left_digest.clone(), right_digest.clone()) {
-                        ContentHashComparison::ContentHashEqual
-                    } else {
-                        ContentHashComparison::ContentHashDifferent
-                    }
-                }
-                crate::std_content_hash::ContentHash::Fnv1a64(_) => {
-                    ContentHashComparison::ContentHashCrossFamilyIncomparable
-                }
-                crate::std_content_hash::ContentHash::Sha256Hash(_) => {
-                    ContentHashComparison::ContentHashCrossFamilyIncomparable
-                }
-                crate::std_content_hash::ContentHash::Sha512Hash(_) => {
-                    ContentHashComparison::ContentHashCrossFamilyIncomparable
+            ContentHash::Fnv1a64(_) => ContentHashComparison::ContentHashCrossFamilyIncomparable,
+            ContentHash::Sha1Hash(_) => ContentHashComparison::ContentHashCrossFamilyIncomparable,
+            ContentHash::Sha512Hash(_) => ContentHashComparison::ContentHashCrossFamilyIncomparable,
+        },
+        ContentHash::Sha1Hash(left_digest) => match (*right.clone()).clone() {
+            ContentHash::Sha1Hash(right_digest) => {
+                if content_hash_eq_sha1(left_digest.clone(), right_digest.clone()) {
+                    ContentHashComparison::ContentHashEqual
+                } else {
+                    ContentHashComparison::ContentHashDifferent
                 }
             }
-        }
-        crate::std_content_hash::ContentHash::Sha512Hash(left_digest) => {
-            match (*right.clone()).clone() {
-                crate::std_content_hash::ContentHash::Sha512Hash(right_digest) => {
-                    if content_hash_eq_sha512(left_digest.clone(), right_digest.clone()) {
-                        ContentHashComparison::ContentHashEqual
-                    } else {
-                        ContentHashComparison::ContentHashDifferent
-                    }
-                }
-                crate::std_content_hash::ContentHash::Fnv1a64(_) => {
-                    ContentHashComparison::ContentHashCrossFamilyIncomparable
-                }
-                crate::std_content_hash::ContentHash::Sha256Hash(_) => {
-                    ContentHashComparison::ContentHashCrossFamilyIncomparable
-                }
-                crate::std_content_hash::ContentHash::Sha1Hash(_) => {
-                    ContentHashComparison::ContentHashCrossFamilyIncomparable
+            ContentHash::Fnv1a64(_) => ContentHashComparison::ContentHashCrossFamilyIncomparable,
+            ContentHash::Sha256Hash(_) => ContentHashComparison::ContentHashCrossFamilyIncomparable,
+            ContentHash::Sha512Hash(_) => ContentHashComparison::ContentHashCrossFamilyIncomparable,
+        },
+        ContentHash::Sha512Hash(left_digest) => match (*right.clone()).clone() {
+            ContentHash::Sha512Hash(right_digest) => {
+                if content_hash_eq_sha512(left_digest.clone(), right_digest.clone()) {
+                    ContentHashComparison::ContentHashEqual
+                } else {
+                    ContentHashComparison::ContentHashDifferent
                 }
             }
-        }
+            ContentHash::Fnv1a64(_) => ContentHashComparison::ContentHashCrossFamilyIncomparable,
+            ContentHash::Sha256Hash(_) => ContentHashComparison::ContentHashCrossFamilyIncomparable,
+            ContentHash::Sha1Hash(_) => ContentHashComparison::ContentHashCrossFamilyIncomparable,
+        },
     }
 }
 
 pub fn serialize_content_hash(hash: Rc<ContentHash>) -> String {
     match (*hash.clone()).clone() {
-        crate::std_content_hash::ContentHash::Fnv1a64(s) => s.digest.clone(),
-        crate::std_content_hash::ContentHash::Sha256Hash(d) => sha256_digest_wire_form(d.clone()),
-        crate::std_content_hash::ContentHash::Sha1Hash(d) => d.hex.clone(),
-        crate::std_content_hash::ContentHash::Sha512Hash(d) => sha512_digest_wire_form(d.clone()),
+        ContentHash::Fnv1a64(s) => s.digest.clone(),
+        ContentHash::Sha256Hash(d) => sha256_digest_wire_form(d.clone()),
+        ContentHash::Sha1Hash(d) => d.hex.clone(),
+        ContentHash::Sha512Hash(d) => sha512_digest_wire_form(d.clone()),
     }
 }
 

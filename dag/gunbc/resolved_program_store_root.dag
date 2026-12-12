@@ -1,0 +1,29 @@
+module gunbc.resolved_program_store_root
+
+import std.types { String, NonEmptyStr, FilePath }
+
+// WHERE A `gunbc run` FINDS ITS RESOLVED-PROGRAM STORE: THE DIRECTORY BESIDE THE BINARY IT RUNS (roadmap
+// node demand-serve-program-image; gunbc.design_ruling
+// resolved_program_store_beside_the_binary_operator_ruled_2026_12_10: no CLI flag and no environment
+// surface names the store). Every unit that runs gunbc already names its binary -- the forced command and the
+// hand-off (gunbc.compute.remote_build_wire remote_build_run_words), an instance's serve line
+// (HostDashboardInstance.serve_binary) -- so naming the binary names the store. The seed reads the same leaf
+// beside its own executable (v1_compiler.cli_run.resolved_program_store STORE_LEAF, a stated copy held to this
+// row by test.claim.resolved_program_materialization_witness), and it uses a store only where the directory
+// already exists: it never creates one. So the directory is a provisioning demand, read from here by the
+// restricted-compile setup (gunbc.compute.restricted_compile_setup rcs_account_directories), whose instance's
+// binary is executed by one account. The dashboard instances (the srv1 lab and live) are NOT provisioned here:
+// their binary is also executed by accounts other than the directory owner, so whose store it is -- its one
+// writing account and its readers -- is declared by roadmap node host-accounts-are-trust-boundaries from the
+// access model, and roadmap node instances-deploy-only-through-the-release-pair-route (R3) converges what that
+// node declares and reads it back. Until then they have no store.
+//
+// A leaf module with no imports beyond the base types, so the setup and the witness that pins the seed's copy
+// read the row without reaching the instance model through it.
+data resolved_program_store_leaf: NonEmptyStr = "resolved-programs"
+
+// The store beside a binary: the binary's directory joined with the leaf.
+fn resolved_program_store_root(serve_binary: FilePath) -> FilePath {
+  let parts = split(s: serve_binary as String, delimiter: "/")
+  join(concat(take(parts, count(parts) - 1), [resolved_program_store_leaf as String]), "/") as FilePath
+}

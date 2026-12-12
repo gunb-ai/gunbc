@@ -1,0 +1,46 @@
+module test.claim.nullary_row_competing_trap
+
+import std.types { Bool, Int, List }
+import v2.std.node { Symbol }
+import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import v2.std.node_reflection { coproduct_nullary_inhabitants }
+import test.claim.nullary_row_competing_alpha { AlphaSum }
+
+// THE COMPETING VALUE BINDING, LEGALLY EXPRESSIBLE. `Idle` is the spelling of an AlphaSum arm; this
+// module-scope data value is a competing VALUE binding of that name in the module that CALLS the route
+// -- the very module the synthesized `fn coproduct_nullary_inhabitants_test_claim_nullary_row_competing_alpha___alpha_sum`
+// is compiled INTO. An arm reference that reached the environment as an unbound name (the pre-fix
+// binding_kind:none ExprVar) would resolve HERE, to the Int 42, and the synthesized list would fail to
+// type against its own declared return -- the WHOLE module then refuses at prepare and this witness's
+// claim never runs. It holds green precisely because the arm reference now carries its declaration
+// identity (ExprData::ExprVar with a stamped VariantValueBinding whose parent_identity keys on AlphaSum's
+// DeclarationRef), which variant_reference_inferred_node honours without consulting spellings. No
+// pattern in this module reads arm spellings, so the trap cannot silently degrade a tag: this claim is
+// the discriminator against capture, and nullary_row_competing_witness's exact ordered sequences are
+// the sibling half of the control (a sequence check is NOT expressible HERE -- see the claim comment).
+data Idle: Int = 42
+
+fn alpha_discriminant(value: AlphaSum) -> Symbol {
+  ^Disj
+}
+
+// THE PREDICATE IS CARDINALITY PLUS SUCCESSFUL EXECUTION -- HONESTLY STATED. An exact ordered-sequence
+// check is NOT expressible in THIS module: the legal competing value `data Idle: Int` shadows the arm
+// spelling even in a pattern position (a bare `Idle` pattern here is a host integer, not an arm), which
+// is the same capture this trap exists to expose. The positional sequence comparison against each sum's
+// DECLARATION ORDER lives in the sibling test.claim.nullary_row_competing_witness, where no competing
+// binding exists; the two together are the control. Here, a degraded (unbound) arm reference could only
+// type by capturing `Idle` -- which fails the Outcome typing against the declared list element -- so
+// reaching `Accepted` with three inhabitants IS the identity-conservation signal this module can express.
+test fn witness_nullary_row_arm_identity_survives_a_competing_value_binding() -> Bool {
+  match coproduct_nullary_inhabitants(type_name: ^AlphaSum, discriminant_of: alpha_discriminant) {
+    Accepted { value: inhabitants, diagnostics: _ } =>
+      count(inhabitants) == 3
+        && fold(
+          map(xs: inhabitants, f: fn(v) { 1 }),
+          init: 0,
+          f: (acc, x) => acc + x
+        ) == 3
+    Rejected { diagnostics: _ } => false
+  }
+}

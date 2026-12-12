@@ -508,6 +508,11 @@ pub fn compile_dag_multi_module_fixture(
     MultiModuleCompileFixtureOutcome::CompileCompleted {
         module_count,
         emitted_files: result.files.iter().map(|f| f.path.clone()).collect(),
+        emitted_file_contents: result
+            .files
+            .iter()
+            .map(|f| (f.path.clone(), f.content.clone()))
+            .collect(),
         resolved_rust_functions,
         diagnostics: rows,
         source_digest,

@@ -167,6 +167,21 @@ test fn only_the_first_day_priority_answers_first_day() -> Bool {
     && !reading_priority_is_first_day(pr: WhenItBites)
 }
 
+// HOW TO WORK IS FIRST-DAY READING (node how-to-work-names-contributor-ownership). Its tells are
+// the reviewer's own questions and its ownership duty is owed the moment a premise is disproved, so
+// the reader needs it before the first diff, not when it first bites. RED on main: how_to_work is
+// filed WhenItBites, so its label is absent from the first-day readings and its priority is not
+// first-day. GREEN once gunbc.contributor_onboarding_path moves it to FirstDay. The label is the
+// row's own symbol (rendered by design_reading_label from its cite), so the test names the claim by
+// symbol, never by a position in the list.
+test fn how_to_work_is_read_on_the_first_day() -> Bool {
+  let marker = "gunbc.design_argument::how_to_work"
+  any(first_day_readings(), r => string_contains(s: design_reading_label(r: r), pattern: marker))
+    && any(onboarding_design_reading, r =>
+         string_contains(s: design_reading_label(r: r), pattern: marker)
+           && reading_priority_is_first_day(pr: r.priority))
+}
+
 // THE READING ORDER NAMES DESIGN BY REFERENCE, AND THE RENDERED PATH CARRIES IT. Each reading's label is
 // rendered from its parts (a claim row's title and citation, or a named part's heading and citation),
 // and the projected onboarding document must contain every one of them -- so a reading cannot drift

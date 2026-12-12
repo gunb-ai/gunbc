@@ -55,6 +55,22 @@ test fn documentary_refs_generated_document_renders_the_rows() -> Bool {
   all(generated_refs(), r => string_contains(s: md, pattern: documentary_ref_symbol_text(reference: r)))
 }
 
+// THE PROJECTION CARRIES THE CONTRIBUTOR-OWNERSHIP CLAIM (node how-to-work-names-contributor-ownership).
+// expected_design_md() is the authority DESIGN.md is regenerated to and equals byte-for-byte
+// (gunbc.instruments.generated_artifact_gate main), so a how_to_work edit reaching the projection is the
+// precondition for DESIGN.md carrying it. RED on main: none of this text is rendered yet. GREEN once
+// gunbc.design_argument::how_to_work states the responsibility and gunbc.design_document renders the
+// transactional tells. The upstream-fix tell and the ownership bullet cite the claims they consume by
+// symbol, so the projection names gunbc.design_argument::earliest_unjustified_boundary rather than
+// restating that claim.
+test fn the_projection_carries_the_contributor_ownership_claim() -> Bool {
+  let md = expected_design_md()
+  string_contains(s: md, pattern: "once there is concrete evidence a premise is wrong")
+    && string_contains(s: md, pattern: "a brief forced through against the evidence the change itself contains")
+    && string_contains(s: md, pattern: "a repair chosen by one number on one axis")
+    && string_contains(s: md, pattern: "gunbc.design_argument::earliest_unjustified_boundary")
+}
+
 // The citation grammar, in ONE place for the parser: gunbc.design_document ruling(r:) renders each
 // citation as "(ruling `<std.decl_ref display key>`)". The open delimiter ends the surrounding prose;
 // the display key runs up to the closing backtick-and-paren. This mirrors ruling(r:) exactly -- the

@@ -1,9 +1,43 @@
 module test.claim.decl_facts_reflection_witness
 
+import std.algebra { Empty, fold_list, list_append }
+import std.optional { Absent, Optional, Present, optional_absent, optional_present }
+import std.types { Bool, List }
+import v2.std.integer { Int }
+import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.std.decl_facts_skeleton {
   decl_facts_nullary_variant_value_identity_gap_note,
-  decl_facts_outer_record_constructor_lexeme_authority_note
+  decl_facts_outer_record_constructor_lexeme_authority_note,
+  skeleton_contains_marshal_atom_lexeme,
+  skeleton_contains_outer_record_constructor_lexeme,
 }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.node {
+  Atom,
+  Authored,
+  Conj,
+  Edge,
+  Node,
+  NotADeclaration,
+  OccurrenceSynthetic,
+  Positional,
+  Symbol,
+  TypeNode,
+  symbol_intern_lexeme,
+  named_edge_sort_key,
+  node_subtree_nodes,
+}
+import v2.std.node_query {
+  NamedChildAmbiguous,
+  NamedChildFound,
+  NamedChildLookup,
+  NamedChildMissing,
+  child_lookup_step,
+  node_labeled_child_edges,
+}
+import v2.std.text { String }
 
 // Step-1 prerequisite (#7796), PARTIAL: outer record-constructor SPELLING
 // (OuterRecordConstructorLexeme) is reflected and tested via executing witnesses. Nullary variant
@@ -34,3 +68,583 @@ test fn w_authority_note_names_constructor_lexeme_not_variant_identity() -> Bool
     pattern: "not variant identity",
   )
 }
+
+// ---- RESTORED (layer 0 repair of #17517 / 3839fd3e9b7):
+// gunbc.plans.interpreter_back_doors, node layer-zero-bounded-checks-are-ported-to-the-keyed-read. ----
+// Ten identities were deleted with the host decl_facts scanner. They return under their ORIGINAL NAMES,
+// each independently selectable (standing ruling: acquisition may consolidate, claim identity may not).
+// ONE inhabitance claim -- the original w_fixture_pool_decl_facts_nonempty, strengthened -- makes the
+// single keyed read of the fixture home and runs every live predicate (witness_one_interface; a second
+// read of the same home in this module is forbidden; no cache, no memo, no module-scope data row). The
+// other restored identities are separately selectable claims over SUPPLIED nodes shaped like the read's
+// output, consuming the SAME pure predicates (dfi_*), so each verdict is attributable on its own.
+//
+// Ledger by claim identity (4 PORT / 2 PARTIAL / 4 WITHHELD, per the side-chat accounting):
+//   w_fixture_pool_decl_facts_nonempty                        PORT      inhabitance: one keyed read, live roster
+//                                                                  (each name UNIQUE -- the original qualified
+//                                                                  lookup refused ambiguity), positives,
+//                                                                  negatives, structural split, live PARTIAL
+//                                                                  shapes below.
+//   w_plain_int_specimen_has_no_coproduct_constructor_lexemes PORT      original predicate (same four forbidden
+//                                                                  lexemes) over a supplied plain-int-shaped node;
+//                                                                  live half is a conjunct of the read claim.
+//   w_fn_body_param_reference_does_not_gain_constructor_lexemes  PORT   same, param-only shape.
+//   w_fn_body_local_bindings_do_not_gain_constructor_lexemes   PORT     same, local-binding shape.
+//   w_declaration_ref_bind_fields_surface_in_scaffold_specimen PARTIAL  the STRUCTURAL fields the original
+//                                                                  helper tested: module_path AND decl_name UNDER
+//                                                                  bind (not merely present somewhere), plus the
+//                                                                  DeclarationRef atom lexeme in the bind subtree.
+//                                                                  The original ALSO required the resolved
+//                                                                  parent "std.decl_ref.DeclarationRef" and
+//                                                                  plain-record-projection class on the host
+//                                                                  projection tree -- those halves are WITHHELD
+//                                                                  at rn_FOQ0Z9CZGH36I3I05TX04PWO36.
+//   w_named_field_declaration_ref_surfaces                     PARTIAL  field_name UNDER field plus NamedField
+//                                                                  and DeclarationRef atom lexemes; the resolved
+//                                                                  variant-label half is WITHHELD at the same node.
+//   w_outer_record_constructor_scaffold_lexeme_surfaces        WITHHELD  the original read the RESOLVED variant
+//                                                                  name (decl_facts_reflection_constructor_variant
+//                                                                  == "Scaffold"), not a lexeme; see below.
+//   w_outer_record_constructor_terminal_lexeme_surfaces        WITHHELD  same, "Terminal".
+//   w_nullary_variant_value_absent_without_infer_stamping_top_level    WITHHELD (resolved nullary variant name).
+//   w_nullary_variant_value_absent_without_infer_stamping_nested       WITHHELD (resolved variant under dissolves_to).
+// NEW controls, credited to NO deleted identity: w_control_scaffold_constructor_lexemes_present_on_supplied_shape,
+// w_control_terminal_constructor_lexeme_present_on_supplied_shape. They pin the surviving lexeme detectors
+// on supplied shapes; they are NOT the original variant-resolution claims.
+//
+// Executed classification (throwaway probe module test.claim.lzb_pr6_dfi_probe, run one label per
+// invocation at a9d62f1ea92; the probe is NOT part of the tree):
+//   DID-NOT-HOLD (projection-shape readers -- the frontier's red):
+//   dfi_p1_scaffold_variant           DID-NOT-HOLD outcome=Fail eval_steps=2492944 cpu_ms=7933
+//   dfi_p2_terminal_variant           DID-NOT-HOLD outcome=Fail eval_steps=2492955 cpu_ms=7881
+//   dfi_p3_bind_fields                DID-NOT-HOLD outcome=Fail eval_steps=2492940 cpu_ms=7634
+//   dfi_p4_named_field_ref            DID-NOT-HOLD outcome=Fail eval_steps=2492876 cpu_ms=9207
+//   dfi_p5_nullary_top_level          DID-NOT-HOLD outcome=Fail eval_steps=2492865 cpu_ms=7927
+//   dfi_p6_nullary_nested             DID-NOT-HOLD outcome=Fail eval_steps=2492940 cpu_ms=7894
+//   dfi_p7_scaffold_tag_parse_level   DID-NOT-HOLD outcome=Fail eval_steps=2492903 cpu_ms=7801
+//   dfi_p8_terminal_tag_parse_level   DID-NOT-HOLD outcome=Fail eval_steps=2492914 cpu_ms=8271
+//   dfi_p10_nullary_atom_lexeme       DID-NOT-HOLD outcome=Fail eval_steps=2492862 cpu_ms=7832
+//   HELD (structure + surviving detectors -- non-vacuity controls):
+//   dfi_p9_scaffold_positive_lexeme   HELD outcome=Pass eval_steps=2494654 cpu_ms=7468
+//   dfi_n1_plain_int_negatives        HELD outcome=Pass eval_steps=2494381 cpu_ms=7274
+//   dfi_n2_uses_param_only_negatives  HELD outcome=Pass eval_steps=2494170 cpu_ms=7662
+//   dfi_n3_uses_local_negatives       HELD outcome=Pass eval_steps=2494419 cpu_ms=8033
+//   dfi_a1_structural_field_split     HELD outcome=Pass eval_steps=2500117 cpu_ms=7589
+//   dfi_a2_positive_lexeme_pins       HELD outcome=Pass eval_steps=2499014 cpu_ms=7922
+// The keyed read conserves STRUCTURE (labeled edges; the surviving skeleton lexeme detectors) and not
+// the host-marshaled projection tree (constructor_identity -> parent_type/constructor -> variant_name,
+// projection_kind, value_identity): src/v1/stage0/src/data_initializer_identity.rs:1022,1102 build those
+// only from the interpreter's typechecked ctx, and roadmap_authority.dag:4428 (DP-M3b, #16609) records
+// that root cause as measured.
+
+data decl_facts_reflection_home: String = "test.fixture.decl_facts_reflection.specimens"
+
+fn dfi_symbol(text: String) -> Symbol {
+  symbol_intern_lexeme(lexeme: text)
+}
+
+fn dfi_atom(name: String) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: dfi_symbol(text: name) } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic,
+  }
+}
+
+fn dfi_edge(label: String, target: Node) -> Edge {
+  Edge {
+    label: Authored { name: dfi_symbol(text: label) },
+    target: target,
+    declaration: NotADeclaration,
+  }
+}
+
+fn dfi_record(children: List<Edge>) -> Node {
+  Node { kind: TypeNode { connective: Conj }, children: children, occurrence_id: OccurrenceSynthetic }
+}
+
+// UNIQUE lookup: the original decl_facts_reflection_lookup / resolve_decl_fact_by_qualified_name refused
+// ambiguity (DeclFactResolvedAmbiguous). A name with zero OR more than one declaring binding yields
+// Absent; nothing takes the first match.
+fn dfi_subject_count(bindings: List<ModuleRootBinding>, name: String) -> Int {
+  match bindings {
+    Empty => 0
+    Cons { head: b, tail: t } =>
+      if (b.name as String) == name {
+        1 + dfi_subject_count(bindings: t, name: name)
+      } else {
+        dfi_subject_count(bindings: t, name: name)
+      }
+  }
+}
+
+fn dfi_subject(bindings: List<ModuleRootBinding>, name: String) -> Optional<Node> {
+  if dfi_subject_count(bindings: bindings, name: name) != 1 {
+    optional_absent()
+  } else {
+    match bindings {
+      Empty => optional_absent()
+      Cons { head: b, tail: t } =>
+        if (b.name as String) == name { optional_present(value: b.declaration) } else { dfi_subject(bindings: t, name: name) }
+    }
+  }
+}
+
+fn dfi_all_unique_present(names: List<String>, bindings: List<ModuleRootBinding>) -> Bool {
+  match names {
+    Empty => true
+    Cons { head: n, tail: t } =>
+      dfi_subject_count(bindings: bindings, name: n) == 1
+        && dfi_all_unique_present(names: t, bindings: bindings)
+  }
+}
+
+fn dfi_roster_present(bindings: List<ModuleRootBinding>) -> Bool {
+  length(xs: bindings) > 0
+    && dfi_all_unique_present(
+      names: [
+        "whole_declaration_anchor",
+        "named_field_anchor",
+        "planted_scaffold_specimen",
+        "planted_named_field_ref_specimen",
+        "planted_terminal_specimen",
+        "planted_nullary_disposition_specimen",
+        "planted_plain_int_specimen",
+        "uses_param_only",
+        "uses_local",
+        "local_a_scaffold",
+        "local_a_shared_nullary",
+      ],
+      bindings: bindings,
+    )
+}
+
+// SHARED PURE PREDICATES. Both the live (read-claim) and supplied (per-identity) observations run these
+// same functions, so the supplied twins test exactly what the live tree is held to.
+
+fn dfi_lexeme_present(node: Node, lexeme: String) -> Bool {
+  skeleton_contains_outer_record_constructor_lexeme(node: node, lexeme: lexeme)
+    && skeleton_contains_marshal_atom_lexeme(node: node, lexeme: lexeme)
+}
+
+fn dfi_silent(node: Node, lexemes: List<String>) -> Bool {
+  match lexemes {
+    Empty => true
+    Cons { head: l, tail: t } =>
+      !skeleton_contains_outer_record_constructor_lexeme(node: node, lexeme: l)
+        && !skeleton_contains_marshal_atom_lexeme(node: node, lexeme: l)
+        && dfi_silent(node: node, lexemes: t)
+  }
+}
+
+fn dfi_labels(node: Node) -> List<String> {
+  fold_list(
+    xs: node_subtree_nodes(root: node),
+    empty: std.algebra.Empty,
+    cons: fn(acc, n) {
+      list_append(
+        left: acc,
+        right: map(xs: node_labeled_child_edges(node: n), f: fn(e) { named_edge_sort_key(e: e) })
+      )
+    }
+  )
+}
+
+fn dfi_child_labels(node: Node) -> List<String> {
+  map(xs: node_labeled_child_edges(node: node), f: fn(e) { named_edge_sort_key(e: e) })
+}
+
+fn dfi_member(needle: String, hay: List<String>) -> Bool {
+  match hay {
+    Empty => false
+    Cons { head: h, tail: t } => if h == needle { true } else { dfi_member(needle: needle, hay: t) }
+  }
+}
+
+// The UNIQUE labeled child, via the SHARED lookup step child_lookup_step (NamedChildFound /
+// NamedChildAmbiguous / NamedChildMissing): a label that appears more than once is refused rather than
+// first-winned. The label comparison is named_edge_sort_key, i.e. the whole label space: the read's
+// normalized record-field edges are STRUCTURAL labels (measured at this head: an Authored-only lookup does
+// not find "bind"), so the comparison is arm-agnostic and the ambiguity authority is shared, not minted
+// here.
+fn dfi_unique_child(node: Node, label: String) -> Optional<Node> {
+  match dfi_child_lookup(node: node, label: label) {
+    NamedChildFound { target: t } => optional_present(value: t)
+    NamedChildAmbiguous => optional_absent()
+    NamedChildMissing => optional_absent()
+  }
+}
+
+fn dfi_child_lookup(node: Node, label: String) -> NamedChildLookup {
+  dfi_child_step(edges: node_labeled_child_edges(node: node), label: label, acc: NamedChildMissing)
+}
+
+// The shared step is called at top level (not inside a fold closure): a cross-module call through a
+// closure fails the effect-join analysis ("no established callee identity"), so the walk is plain
+// recursion over the edge list while the Found/Ambiguous/Missing algebra stays the shared one.
+fn dfi_child_step(edges: List<v2.std.node.Edge>, label: String, acc: NamedChildLookup) -> NamedChildLookup {
+  match edges {
+    Empty => acc
+    Cons { head: e, tail: t } =>
+      // `tgt` bound outside the call: the named-argument form `target: e.target` misparses the field
+      // access as a generic field on an unresolved type ('T'); hoisting the access avoids it (executed
+      // diagnostic at this head: "no field 'target' on type 'T'" at the inline form).
+      let tgt = e.target
+      dfi_child_step(
+        edges: t,
+        label: label,
+        acc: child_lookup_step(acc: acc, hit: named_edge_sort_key(e: e) == label, target: tgt),
+      )
+  }
+}
+
+// PARTIAL shape of the original decl_facts_reflection_bind_is_declaration_ref_projection: a record node
+// carrying bind AND dissolves_to (the Scaffold literal), whose UNIQUE bind child leads to a subtree with a
+// single record node co-locating module_path, decl_name and field (the DeclarationRef literal), and the
+// DeclarationRef atom lexeme inside the bind subtree. Shape is located by CO-LOCATED OWN FIELD LABELS
+// rather than by depth: measured at this head, the read hangs the value record beneath the declaration
+// binding node (executed probes p_scaf_own_keys_expected DID-NOT-HOLD at 2492954 steps,
+// p_fields_under_any_target_any_key HELD at 2494105 -- the record's fields are not immediate labeled
+// children of the binding node), so an immediate-children test would be the wrong grain. Co-location in
+// ONE record node still refuses fields scattered beside bind. The original ALSO demanded the resolved
+// parent "std.decl_ref.DeclarationRef" and the plain-record-projection class on the host projection tree;
+// those halves are withheld.
+fn dfi_bind_is_declaration_ref_shape(node: Node) -> Bool {
+  match dfi_find_record(nodes: node_subtree_nodes(root: node), keys: ["bind", "dissolves_to"]) {
+    Absent => false
+    Present { value: rec } =>
+      match dfi_unique_child(node: rec, label: "bind") {
+        Absent => false
+        Present { value: bind } =>
+          match dfi_find_record(nodes: node_subtree_nodes(root: bind), keys: ["module_path", "decl_name", "field"]) {
+            Absent => false
+            Present { value: _ } => dfi_lexeme_present(node: bind, lexeme: "DeclarationRef")
+          }
+      }
+  }
+}
+
+// PARTIAL shape of the original decl_facts_reflection_named_field_projection_surfaces: a record node
+// co-locating module_path, decl_name and field (the DeclarationRef literal) whose UNIQUE field child leads
+// to a subtree with a record node carrying field_name, plus the NamedField and DeclarationRef atom lexemes.
+// Same conserved grain as above. The original's resolved variant-label check on the projection tree is
+// withheld.
+fn dfi_named_field_projection_shape(node: Node) -> Bool {
+  dfi_lexeme_present(node: node, lexeme: "DeclarationRef")
+    && match dfi_find_record(nodes: node_subtree_nodes(root: node), keys: ["module_path", "decl_name", "field"]) {
+      Absent => false
+      Present { value: rec } =>
+        match dfi_unique_child(node: rec, label: "field") {
+          Absent => false
+          Present { value: field } =>
+            match dfi_find_record(nodes: node_subtree_nodes(root: field), keys: ["field_name"]) {
+              Absent => false
+              Present { value: _ } => dfi_lexeme_present(node: field, lexeme: "NamedField")
+            }
+        }
+    }
+}
+
+// A node in the subtree whose OWN labeled children include every key.
+fn dfi_find_record(nodes: List<Node>, keys: List<String>) -> Optional<Node> {
+  match nodes {
+    Empty => optional_absent()
+    Cons { head: n, tail: t } =>
+      if dfi_all_members(needles: keys, hay: dfi_child_labels(node: n)) {
+        optional_present(value: n)
+      } else {
+        dfi_find_record(nodes: t, keys: keys)
+      }
+  }
+}
+
+fn dfi_record_with_own_fields_in(subtree_root: Node, fields: List<String>) -> Bool {
+  match dfi_find_record(nodes: node_subtree_nodes(root: subtree_root), keys: fields) {
+    Absent => false
+    Present { value: _ } => true
+  }
+}
+
+fn dfi_all_members(needles: List<String>, hay: List<String>) -> Bool {
+  match needles {
+    Empty => true
+    Cons { head: h, tail: t } => dfi_member(needle: h, hay: hay) && dfi_all_members(needles: t, hay: hay)
+  }
+}
+
+fn dfi_positive_lexemes(bindings: List<ModuleRootBinding>) -> Bool {
+  match dfi_subject(bindings: bindings, name: "planted_scaffold_specimen") {
+    Absent => false
+    Present { value: scaf } =>
+      dfi_lexeme_present(node: scaf, lexeme: "Scaffold")
+        && dfi_lexeme_present(node: scaf, lexeme: "DeclarationRef")
+        && match dfi_subject(bindings: bindings, name: "planted_terminal_specimen") {
+          Absent => false
+          Present { value: term } =>
+            dfi_lexeme_present(node: term, lexeme: "Terminal")
+              && match dfi_subject(bindings: bindings, name: "planted_nullary_disposition_specimen") {
+                Absent => false
+                Present { value: nul } => dfi_lexeme_present(node: nul, lexeme: "SingleAuthority")
+              }
+        }
+  }
+}
+
+fn dfi_negative_lexemes(bindings: List<ModuleRootBinding>) -> Bool {
+  let forbidden = ["Scaffold", "Terminal", "SingleAuthority", "DeclarationRef"]
+  match dfi_subject(bindings: bindings, name: "planted_plain_int_specimen") {
+    Absent => false
+    Present { value: plain } =>
+      dfi_silent(node: plain, lexemes: forbidden)
+        && match dfi_subject(bindings: bindings, name: "uses_param_only") {
+          Absent => false
+          Present { value: param } =>
+            dfi_silent(node: param, lexemes: forbidden)
+              && match dfi_subject(bindings: bindings, name: "uses_local") {
+                Absent => false
+                Present { value: local } => dfi_silent(node: local, lexemes: forbidden)
+              }
+        }
+  }
+}
+
+fn dfi_structural_split(bindings: List<ModuleRootBinding>) -> Bool {
+  match dfi_subject(bindings: bindings, name: "planted_scaffold_specimen") {
+    Absent => false
+    Present { value: scaf } =>
+      dfi_member(needle: "dissolves_to", hay: dfi_labels(node: scaf))
+        && dfi_member(needle: "bind", hay: dfi_labels(node: scaf))
+        && !dfi_member(needle: "tag", hay: dfi_labels(node: scaf))
+        && match dfi_subject(bindings: bindings, name: "planted_terminal_specimen") {
+          Absent => false
+          Present { value: term } =>
+            dfi_member(needle: "reason", hay: dfi_labels(node: term))
+              && !dfi_member(needle: "bind", hay: dfi_labels(node: term))
+              && !dfi_member(needle: "dissolves_to", hay: dfi_labels(node: term))
+              && match dfi_subject(bindings: bindings, name: "planted_named_field_ref_specimen") {
+                Absent => false
+                Present { value: nfr } =>
+                  dfi_member(needle: "field_name", hay: dfi_labels(node: nfr))
+                    && !dfi_member(needle: "field_name", hay: dfi_labels(node: scaf))
+                    && match dfi_subject(bindings: bindings, name: "local_a_scaffold") {
+                      Absent => false
+                      Present { value: rec } =>
+                        dfi_member(needle: "tag", hay: dfi_labels(node: rec))
+                          && match dfi_subject(bindings: bindings, name: "local_a_shared_nullary") {
+                            Absent => false
+                            Present { value: nul } => !dfi_member(needle: "tag", hay: dfi_labels(node: nul))
+                          }
+                    }
+              }
+        }
+  }
+}
+
+// THE ONE INHABITANCE CLAIM -- the original identity, strengthened. One keyed read of the fixture home;
+// every LIVE observation (roster with uniqueness, positives, negatives, structural split, and the live
+// halves of the two PARTIAL shapes) is a conjunct here. No other claim in this module reads the home.
+test fn w_fixture_pool_decl_facts_nonempty() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: decl_facts_reflection_home, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleUnread { home: _, file: _, cause: _ } => false
+        HomeModuleParsed { home: _, file: _, root: root, imported: _, bindings: _ } =>
+          let named = module_root_declaration_bindings(root: root)
+          dfi_roster_present(bindings: named)
+            && dfi_positive_lexemes(bindings: named)
+            && dfi_negative_lexemes(bindings: named)
+            && dfi_structural_split(bindings: named)
+            && match dfi_subject(bindings: named, name: "planted_scaffold_specimen") {
+              Absent => false
+              Present { value: scaf } =>
+                dfi_bind_is_declaration_ref_shape(node: scaf)
+                  && match dfi_subject(bindings: named, name: "planted_named_field_ref_specimen") {
+                    Absent => false
+                    Present { value: nfr } => dfi_named_field_projection_shape(node: nfr)
+                  }
+            }
+      }
+  }
+}
+
+// ---- SUPPLIED SHAPES, mirroring the read's normalized output for this fixture. Constructor atoms appear
+// as positional atom children the way normalization surfaces ExprRecordLit-authored names (marshal atom
+// spine); the named construction-spelling edge is deliberately NOT authored here -- its provenance is the
+// withheld construction-spelling obligation at record_construction_census_witness / the prerequisite node.
+
+fn supplied_plain_int_shaped() -> Node {
+  dfi_record([dfi_edge("type", dfi_atom(name: "Int")), dfi_edge("value", dfi_atom(name: "42"))])
+}
+
+fn supplied_param_only_shaped() -> Node {
+  dfi_record([
+    dfi_edge("param", dfi_atom(name: "x")),
+    Edge { label: Positional, target: dfi_atom(name: "x"), declaration: NotADeclaration },
+  ])
+}
+
+fn supplied_local_shaped() -> Node {
+  dfi_record([
+    dfi_edge("param", dfi_atom(name: "y")),
+    dfi_edge("z", dfi_atom(name: "y")),
+  ])
+}
+
+// A shape that DOES carry a forbidden atom: the negatives' non-vacuity witness. dfi_silent must refuse it.
+fn supplied_bearing_forbidden() -> Node {
+  dfi_record([
+    dfi_edge("param", dfi_atom(name: "x")),
+    Edge { label: Positional, target: dfi_atom(name: "SetAccountPassword"), declaration: NotADeclaration },
+    Edge { label: Positional, target: dfi_atom(name: "Scaffold"), declaration: NotADeclaration },
+  ])
+}
+
+fn supplied_scaffold_shaped() -> Node {
+  dfi_record([
+    Edge { label: Positional, target: dfi_atom(name: "Scaffold"), declaration: NotADeclaration },
+    dfi_edge("dissolves_to", dfi_atom(name: "SingleAuthority")),
+    dfi_edge(
+      label: "bind",
+      target: dfi_record([
+        Edge { label: Positional, target: dfi_atom(name: "DeclarationRef"), declaration: NotADeclaration },
+        dfi_edge("module_path", dfi_atom(name: "test.fixture.decl_facts_reflection.specimens")),
+        dfi_edge("decl_name", dfi_atom(name: "whole_declaration_anchor")),
+        dfi_edge("field", dfi_atom(name: "WholeDeclaration")),
+      ])
+    ),
+  ])
+}
+
+// The fields exist but NOT under bind: the PARTIAL bind predicate must refuse this, which is what makes
+// it stronger than "bind and the field names appear somewhere".
+fn supplied_scaffold_fields_misplaced() -> Node {
+  dfi_record([
+    Edge { label: Positional, target: dfi_atom(name: "Scaffold"), declaration: NotADeclaration },
+    dfi_edge("dissolves_to", dfi_atom(name: "SingleAuthority")),
+    dfi_edge(
+      label: "bind",
+      target: dfi_record([
+        Edge { label: Positional, target: dfi_atom(name: "DeclarationRef"), declaration: NotADeclaration },
+      ])
+    ),
+    dfi_edge("module_path", dfi_atom(name: "test.fixture.decl_facts_reflection.specimens")),
+    dfi_edge("decl_name", dfi_atom(name: "whole_declaration_anchor")),
+  ])
+}
+
+fn supplied_named_field_shaped() -> Node {
+  dfi_record([
+    Edge { label: Positional, target: dfi_atom(name: "DeclarationRef"), declaration: NotADeclaration },
+    dfi_edge("module_path", dfi_atom(name: "test.fixture.decl_facts_reflection.specimens")),
+    dfi_edge("decl_name", dfi_atom(name: "planted_scaffold_specimen")),
+    dfi_edge(
+      label: "field",
+      target: dfi_record([
+        Edge { label: Positional, target: dfi_atom(name: "NamedField"), declaration: NotADeclaration },
+        dfi_edge("field_name", dfi_atom(name: "dissolves_to")),
+      ])
+    ),
+  ])
+}
+
+fn supplied_named_field_misplaced() -> Node {
+  dfi_record([
+    Edge { label: Positional, target: dfi_atom(name: "DeclarationRef"), declaration: NotADeclaration },
+    dfi_edge(
+      label: "field",
+      target: dfi_record([
+        Edge { label: Positional, target: dfi_atom(name: "NamedField"), declaration: NotADeclaration },
+      ])
+    ),
+    dfi_edge("field_name", dfi_atom(name: "dissolves_to")),
+  ])
+}
+
+// ---- RESTORED IDENTITIES, independently selectable over supplied observations (same pure predicates). ----
+
+// PORT. Original predicate (:69 at 3839fd3e9b7^): the four forbidden coproduct/marshal lexemes absent from
+// the plain-int skeleton. Live half: conjunct of the read claim (planted_plain_int_specimen).
+test fn w_plain_int_specimen_has_no_coproduct_constructor_lexemes() -> Bool {
+  let forbidden = ["Scaffold", "Terminal", "SingleAuthority", "DeclarationRef"]
+  dfi_silent(node: supplied_plain_int_shaped(), lexemes: forbidden)
+    && !dfi_silent(node: supplied_bearing_forbidden(), lexemes: forbidden)
+}
+
+// PORT. Original predicate (:112 at 3839fd3e9b7^): a fn body that only references its parameter gains no
+// constructor lexemes. Live half: conjunct of the read claim (uses_param_only).
+test fn w_fn_body_param_reference_does_not_gain_constructor_lexemes() -> Bool {
+  let forbidden = ["Scaffold", "Terminal", "SingleAuthority", "DeclarationRef"]
+  dfi_silent(node: supplied_param_only_shaped(), lexemes: forbidden)
+    && !dfi_silent(node: supplied_bearing_forbidden(), lexemes: forbidden)
+}
+
+// PORT. Original predicate (:125 at 3839fd3e9b7^): local bindings gain no constructor lexemes.
+// Live half: conjunct of the read claim (uses_local).
+test fn w_fn_body_local_bindings_do_not_gain_constructor_lexemes() -> Bool {
+  let forbidden = ["Scaffold", "Terminal", "SingleAuthority", "DeclarationRef"]
+  dfi_silent(node: supplied_local_shaped(), lexemes: forbidden)
+    && !dfi_silent(node: supplied_bearing_forbidden(), lexemes: forbidden)
+}
+
+// PARTIAL PORT. The original helper required, on the HOST projection tree: plain-record-projection class,
+// resolved parent "std.decl_ref.DeclarationRef", and projection_has_named_child(bind, "module_path") and
+// (bind, "decl_name") -- fields UNDER bind. This claim restores exactly those structural fields on the
+// keyed read's conserved shape (bind's own children; a node whose fields merely sit beside bind is refused
+// below), plus the DeclarationRef atom lexeme. The resolved-parent and projection-class halves are WITHHELD
+// at resolved-data-initializer-projection-is-compiler-output (rn_FOQ0Z9CZGH36I3I05TX04PWO36) and must be
+// restored here when that compiler-output producer is available (see the withheld paragraph).
+test fn w_declaration_ref_bind_fields_surface_in_scaffold_specimen() -> Bool {
+  dfi_bind_is_declaration_ref_shape(node: supplied_scaffold_shaped())
+    && !dfi_bind_is_declaration_ref_shape(node: supplied_scaffold_fields_misplaced())
+}
+
+// PARTIAL PORT. The original required, on the host projection tree: plain-record class, resolved parent
+// "std.decl_ref.DeclarationRef", and the field's RESOLVED variant label == "NamedField". This claim
+// restores the structural counterpart the keyed read conserves -- field_name under field, NamedField and
+// DeclarationRef atom lexemes -- and refuses the misplaced-field twin. The resolved variant label half is
+// withheld at rn_FOQ0Z9CZGH36I3I05TX04PWO36.
+test fn w_named_field_declaration_ref_surfaces() -> Bool {
+  dfi_named_field_projection_shape(node: supplied_named_field_shaped())
+    && !dfi_named_field_projection_shape(node: supplied_named_field_misplaced())
+}
+
+// NEW controls, credited to no deleted identity: the surviving lexeme detectors, pinned on supplied shapes.
+// These are NOT w_outer_record_constructor_*_lexeme_surfaces: those read the RESOLVED variant name and
+// stay withheld below.
+test fn w_control_scaffold_constructor_lexemes_present_on_supplied_shape() -> Bool {
+  dfi_lexeme_present(node: supplied_scaffold_shaped(), lexeme: "Scaffold")
+    && dfi_lexeme_present(node: supplied_scaffold_shaped(), lexeme: "DeclarationRef")
+    && !dfi_lexeme_present(node: supplied_plain_int_shaped(), lexeme: "Scaffold")
+}
+
+fn supplied_terminal_shaped() -> Node {
+  dfi_record([
+    Edge { label: Positional, target: dfi_atom(name: "Terminal"), declaration: NotADeclaration },
+    dfi_edge("reason", dfi_atom(name: "fixture terminal arm")),
+  ])
+}
+
+test fn w_control_terminal_constructor_lexeme_present_on_supplied_shape() -> Bool {
+  dfi_lexeme_present(node: supplied_terminal_shaped(), lexeme: "Terminal")
+    && !dfi_lexeme_present(node: supplied_plain_int_shaped(), lexeme: "Terminal")
+}
+
+// WITHHELD, at its named prerequisite (gunbc.design_argument::fail_closed; never ported around):
+// w_outer_record_constructor_scaffold_lexeme_surfaces, w_outer_record_constructor_terminal_lexeme_surfaces,
+// w_nullary_variant_value_absent_without_infer_stamping_top_level,
+// w_nullary_variant_value_absent_without_infer_stamping_nested, and the projection-identity HALVES of
+// w_declaration_ref_bind_fields_surface_in_scaffold_specimen and w_named_field_declaration_ref_surfaces.
+// They read the host-marshaled DeclFact projection shape (constructor_identity -> parent_type/constructor
+// -> variant_name; projection_kind; value_identity), which is resolution output built by the host bridge
+// from TYPECHECKED subjects (src/v1/stage0/src/data_initializer_identity.rs:1022,1102 take the interpreter
+// ctx; roadmap_authority.dag:4428 records the measured root cause). It is NOT a parse/normalize loss a
+// keyed read should paper over: resolution facts arrive as compiler output, never rebuilt by the reader.
+// Prerequisite: roadmap node resolved-data-initializer-projection-is-compiler-output
+// (rn_FOQ0Z9CZGH36I3I05TX04PWO36). Its red is the executed DID-NOT-HOLD set above (dfi_p1, p2, p3, p4,
+// p5, p6, p7, p8, p10); its non-vacuity controls are the executed HELD set (dfi_p9, n1, n2, n3, a1, a2).
+// This is an explicit COMPILER-OUTPUT DEPENDENCY, not an automatic execution tripwire: nothing in this
+// file interrogates a projection producer (the keyed read stays parse-only, per #17751), so no predicate
+// here goes red on its own when the prerequisite lands. When that producer becomes available, the six
+// rows named above must be restored in this module by name -- that restoration is an outstanding
+// obligation of this node, not something this file enforces.

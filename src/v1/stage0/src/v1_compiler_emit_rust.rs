@@ -12,6 +12,7 @@ pub use crate::extdeps_languages_rust_emit::{rust_trait_derive_attr_from_traits,
 pub use crate::extdeps_languages_rust_representation::{rust_exact_type_checkpoint};
 pub use crate::extdeps_rust_cargo::{CargoFeature};
 pub use crate::extdeps_rust_version::{render_cargo_package_header_prefix};
+pub use crate::gunbc_cli_dispatch_surface::{CliOperandArity};
 pub use crate::gunbc_cli_dispatch_surface::{admitted_bootstrap_operation_declaration, CliArmRealization, CliBootstrapDagOperationBinding, CliOperandRow, CliOptionRow, CliOptionValue, CliSubcommandRow, cli_subcommand_generated_dispatch_operands, cli_subcommand_generated_dispatch_options, dispatch_local_binding_names, gunbc_cli_dispatch_executor_binding_prefix, gunbc_cli_about, gunbc_cli_binary_name, gunbc_cli_generated_dispatch_subcommands, modeled_subcommand_bound_fields, CliBootstrapExecutionClass, CliOptionArity};
 pub use crate::gunbc_namespace_cut_reference_derived_candidate::{ReferenceDerivedCandidateDisposition, ReferenceDerivedCandidateRow};
 pub use crate::gunbc_rust_decl_type_overlay::{rust_decl_type_container_overlay_is_admitted};
@@ -51,6 +52,7 @@ pub use crate::v1_compiler_dag_collect_support::{connective_name};
 pub use crate::v1_compiler_emit::{render_target_name, BlockEmitState, TcoFrame, TcoReassignInput, InterpPart, rust_literal_for_pattern, emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type, emit_container, emit_keyed_container_type, keyed_container_has_target_inhabitant, render_tuple_parts, emit_ident, emit_let_binding, emit_let_binding_annotated, emit_return, emit_unary_op, emit_lambda, emit_error_expr, emit_lambda_params, emit_null_coalesce, emit_list_lit_expr, emit_shared_expr, emit_typed_cast_shared, emit_string_literal, emit_simple_expr, escape_rust_interp_text, empty_emit_scope, module_emit_scope, scope_after_expr, lookup_item_by_identity, has_nested_records_node, emit_data_value_json, emit_declared_optional_row_json, EmitterOutcome, is_null_coalesce, has_service_items, order_typed_call_args_from_semantics, is_tco_eligible, is_self_recursive, emit_shared_tco_expr, tco_reassign_core, shared_tco_reassign, tco_loop_slot_name, tco_loop_iteration_lets, service_fallback_transport, effective_operation_transport, ServiceFieldSet, compute_service_fields, service_field_decls, service_field_ctors, extract_modifier_names, seed_bindings, emit_typed_if_shared, emit_typed_let_shared, child_from_key, BoundOperation, ShellResultField, ShellResultChannel, shell_emission_refusal_fact, shell_result_channel_key, shell_channel_is_capture_accounting, operation_declares_required_stderr_capture_policy, bind_operation_transport, transport_binding_refusal_fact, emit_unbound_operation_refusal, NativeEffectRealizationAdmission, NativeEffectDeclSite, native_effect_resolution, admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal, FileVerb, FileResultField, FileResultChannel, ShellEmissionRefusal, NativeEffectContract, NativeEffectHandler};
 pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection, escape_json_string, module_filename_collision_diagnostics, emitted_symbol_collision_diagnostics, make_indent, to_snake, to_screaming_snake, is_upper, sanitize_service_name, capitalize_first, service_var_name, to_pascal, escape_string_literal_body, unique_strings, to_string, to_string_helper, test_function_name, apply_type_template1, apply_type_template2, apply_type_template3, apply_named_template, language_spec, is_type_alias_return_node, is_type_def_item, is_type_alias_item, is_type_decl_item, is_leaf_type_item, has_mock_prefix, extract_test_projections};
 pub use crate::v1_compiler_infer::{is_lambda_expr, InferScope, build_params_scope, extend_scope, build_emit_graph_info, build_value_ref_graph_info, imported_owner_of_bare_ref, declared_return_type_node, match_unguarded_absent_arm_index, optional_match_arm_sees_present_value, expr_span, resolved_type_name, expand_type_for_field_access, is_where_refinement_type, call_args_by_name, caller_resource_requirements, established_resource_binding};
+pub use crate::v1_compiler_infer_emit_info::{TypeDeclOccurrenceBinding};
 pub use crate::v1_compiler_infer_emit_info::{declaring_span_key, type_decl_occurrence_binding, type_decl_resolution_at_identity, EmitGraphInfo, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identity, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
 pub use crate::v1_compiler_infer_env::{UnitVariantContribution};
 pub use crate::v1_compiler_infer_env::{is_static_width_index_arm, static_width_index_arm_name, static_width_index_declaring_module, lookup_unit_variant_phantom_type, type_reference_declaration_reading, TypeEnv, TypeBinding, authored_name, lookup_type_by_name, lookup_binding_by_name, lookup_type_for, GlobalBareLookupState, empty_symbol_index, empty_type_env, declaration_ref_of_declaration_node, bare_occurrence_binding, overlay_skips_kernel_name, BareOccurrenceBinding, binding_declares_span, type_reference_declaration_ref, symbol_index_lookup, UnitVariantPhantomLookup, TypeReferenceDeclarationReading};
@@ -66,12 +68,13 @@ pub use crate::v1_compiler_resolve::{get_exported_names};
 pub use crate::v1_compiler_rest_cause_text::{rest_body_read_refused_cause_text, rest_body_uninhabited_declared_phrase, rest_body_uninhabited_located_withheld, rest_declared_cause_text};
 pub use crate::v1_compiler_runtime_rust::{rust_runtime_source, rust_runtime_cargo_features};
 pub use crate::v1_compiler_trait_bound_witness::{v1_rc_match_scrutinee_clone_bound_param_names, v1_union_bound_param_names, v1_call_forwarding_bound_wrapper_param_names, v1_equality_bound_param_name};
-pub use crate::v1_compiler_trait_derive_emit::{v1_emit_enum_derives, v1_emit_struct_from_capability_table, v1_emit_enum_supplemental_impls, v1_fn_signature_set_element_param_names, v1_set_element_bound_spellings, v1_generic_params_needing_clone_bound, v1_emit_type_params_with_clone_bounds, v1_emit_type_params_with_bounds, v1_clone_bounded_type_params, v1_item_clone_bounded_param_names, v1_item_clone_undecided_head, v1_item_wf_propagated_clone_bounded_param_names, v1_map_key_required_type_names, v1_item_field_type_exprs, v1_with_map_key_requirement, v1_map_key_head_names_in_type_expr, v1_wf_child_type_node, v1_type_expr_wf_needs_clone_param, v1_map_key_nested_names_in_type_expr, v1_map_key_bounded_type_params, v1_item_map_key_bounded_param_names, v1_emit_type_params_with_map_key_bounds, v1_clone_impl_required_type_params, v1_trait_derive_refuse, v1_type_exprs_ambiguous_declared_head, v1_ambiguous_declared_head_refusal, trait_derive_emit_fn_clone_bound_keyed_carrier_module, rust_nominal_identity_carrier_shape_eligible, rust_symbol_wrapped_ord_carrier_shape_eligible};
+pub use crate::v1_compiler_trait_derive_emit::{v1_emit_enum_derives, v1_shared_codec_impls_source, v1_trait_derive_refuse, v1_emit_struct_from_capability_table, v1_emit_enum_supplemental_impls, v1_fn_signature_set_element_param_names, v1_set_element_bound_spellings, v1_generic_params_needing_clone_bound, v1_emit_type_params_with_clone_bounds, v1_emit_type_params_with_bounds, v1_clone_bounded_type_params, v1_item_clone_bounded_param_names, v1_item_clone_undecided_head, v1_item_wf_propagated_clone_bounded_param_names, v1_map_key_required_type_names, v1_item_field_type_exprs, v1_with_map_key_requirement, v1_map_key_head_names_in_type_expr, v1_wf_child_type_node, v1_type_expr_wf_needs_clone_param, v1_map_key_nested_names_in_type_expr, v1_map_key_bounded_type_params, v1_item_map_key_bounded_param_names, v1_emit_type_params_with_map_key_bounds, v1_clone_impl_required_type_params, v1_type_exprs_ambiguous_declared_head, v1_ambiguous_declared_head_refusal, trait_derive_emit_fn_clone_bound_keyed_carrier_module, rust_nominal_identity_carrier_shape_eligible, rust_symbol_wrapped_ord_carrier_shape_eligible};
 pub use crate::v1_std_core::{expr_literal_string_optional, item_generic_param_names, expr_literal_int_optional, call_semantics_target, ParsedModuleItemKind, resolved_node_is_kernel_identity_for_name, match_pattern_is_irrefutable, declaration_provenance_of, type_reference_provenance, Node, InferredNode, is_compiler_error, import_is_all, import_specific_names_at, module_imports, module_items, param_node_type_expr, param_node_default_value, authored_name_at, NewlineIndex, find_child_named, tuple_type_name, render_span_location, qualified_last_segment, expr_var_name_at, expr_call_func_at, field_access_field_at, param_node_name_at, resource_use_name_at, field_binding_name_at, field_node_name_at, field_node_type_expr, generic_param_name_at, ExprData, make_expr_node, FieldSummary, VarBindingKind, CallTargetIdentity, DeclaredCallableIdentity, CallSemantics, ResolvedCallFormal, MethodSemantics, MatchPattern, field_binding_pattern, TextFile, ErrorNode, make_error_node, is_error_diagnostic, resource_use_resource, UnaryOpKind, unaryop_operand, StringPart, transport_base_url, transport_has_auth, transport_auth_token, transport_auth_header_name, transport_headers, transport_env, transport_method, transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file, transport_response_format, transport_auth_basic, transport_tls_posture, service_config_auth, service_config_auth_input, service_config_auth_source, service_config_endpoint, expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at, expr_method_name_at, let_binding_name_at, record_lit_type_name_at, arg_name_at, arg_value, arm_body, arm_pattern, arm_guard, field_init_node_name_at, field_init_node_value, record_lit_named_field_value_optional, find_property, make_arg_node, make_named_expr_node, let_value, let_body, lambda_body, field_from_key_property_name, lambda_param_names_at, foreach_collection, foreach_body, method_receiver, method_arg_nodes, match_scrutinee, match_arm_nodes, if_condition, if_then_branch, if_else_branch, index_base, index_expr, slice_base, slice_start, slice_end, cast_target, cast_expr, return_value, binop_left, binop_right, no_span, with_required_cardinality, Connective, Cardinality, is_rest_transport, transport_base_path, empty_intern_table, LeafOwner, DeclarationMarker, FieldAccessStyle, FieldValueShape, CompilerDiagnostic};
 use crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::{SeamRealized, NotAHostSeam, AmbiguousHostSeam, HostSeamRealizationAbsent};
 use crate::extdeps_languages_rust_emit::RustHostSeamCallShape::{CarriesDeclaration, CarriesNoDeclaration};
 use crate::gunbc_cli_dispatch_surface::CliArmRealization::{CliDelegatesToHostFn, CliInvokesBootstrapDagOperation, CliInvokesBoundTargetProducer, CliKnownOperationNoRealization, CliRefusesUnwired, CliRetainedHostKernel};
 use crate::gunbc_cli_dispatch_surface::CliBootstrapExecutionClass::{BootstrapSuccessorOperation};
+use crate::gunbc_cli_dispatch_surface::CliOperandArity::*;
 use crate::gunbc_cli_dispatch_surface::CliOptionArity::{CliAtMostOne, CliRepeated, CliRequired};
 use crate::gunbc_cli_dispatch_surface::CliOptionValue::{CliMillisecondValue, CliPortValue, CliTextValue, CliToggleValue};
 use crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::{CandidateSurvived, CandidateOwnModule, CandidateVariantDelegatedToParent, CandidateVariantParentUnresolved, CandidateRegistryAbsent, CandidateLeafAmbiguous, CandidateExportProofFailed};
@@ -112,6 +115,7 @@ use crate::v1_compiler_emit::NativeEffectRealizationAdmission::{NativeEffectHand
 use crate::v1_compiler_emit::ShellEmissionRefusal::{ShellChannelNotRealizedByTarget, ShellCapturePolicyInputAbsent};
 use crate::v1_compiler_emit::ShellResultChannel::{ShellChanStdout, ShellChanStderr, ShellChanExitSuccess, ShellChanExitCode, ShellChanStdoutLines, ShellChanStderrTruncated, ShellChanStderrTotalBytes, ShellChanStderrRetainedBytes, ShellChanOverran, ShellChanWallDeadlineSeconds};
 use crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::{DataVariantSpellingRefused};
+use crate::v1_compiler_infer_emit_info::TypeDeclOccurrenceBinding::*;
 use crate::v1_compiler_infer_emit_info::TypeDeclResolution::{TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared};
 use crate::v1_compiler_infer_emit_info::TypeRepr::{StructRepr, EnumRepr};
 use crate::v1_compiler_infer_emit_info::TypeSummaryLookup::{TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared};
@@ -211,7 +215,7 @@ pub fn render_rust_type(
             return render_rust_diagnostics_carrier_applied(shared_types.clone());
         }
         match n.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::TypeVariable { id: tv, .. }) => {
+            Some(InferredNode::TypeVariable { id: tv, .. }) => {
                 if type_var_in_fn_generic_scope(
                     tv.clone(),
                     emit_info.fn_generic_param_names.clone(),
@@ -300,16 +304,14 @@ pub fn render_rust_arrow_type_in_scope(
         let param_str = param_strs.clone().join(&repr.param_separator.clone());
         let spec = crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Rust);
         let ret_str = match n.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
-                render_rust_fn_sig_type(
-                    rt.clone(),
-                    generic_param_names.clone(),
-                    shared_types.clone(),
-                    source_indices.clone(),
-                    variant_to_enum.clone(),
-                    env.clone(),
-                )
-            }
+            Some(InferredNode::Resolved { node: rt, .. }) => render_rust_fn_sig_type(
+                rt.clone(),
+                generic_param_names.clone(),
+                shared_types.clone(),
+                source_indices.clone(),
+                variant_to_enum.clone(),
+                env.clone(),
+            ),
             _ => spec.void_type.clone(),
         };
         match spec.callable_type_template.clone() {
@@ -790,12 +792,18 @@ pub fn summary_declares_grounded_coproduct_native_alias(summary: Rc<TypeSummary>
 }
 
 pub fn rust_declaration_realizes_as_native_alias(module_path: String, decl_name: String) -> bool {
-    match (*crate::v1_compiler_coercion::rust_lookup_exact_binding(Some(crate::std_decl_ref::decl_ref(module_path, decl_name)))).clone() {
-    crate::std_target_representation::ExactBindingResolution::ResolvedExactBinding { binding: _, .. } => true,
-    crate::std_target_representation::ExactBindingResolution::ExactBindingAbsent => false,
-    crate::std_target_representation::ExactBindingResolution::ExactBindingAmbiguous { candidate_count: _, .. } => false,
-    crate::std_target_representation::ExactBindingResolution::ExactSourceIdentityUnavailable { cause: _, .. } => false,
-}
+    match (*crate::v1_compiler_coercion::rust_lookup_exact_binding(Some(
+        crate::std_decl_ref::decl_ref(module_path, decl_name),
+    )))
+    .clone()
+    {
+        ExactBindingResolution::ResolvedExactBinding { binding: _, .. } => true,
+        ExactBindingResolution::ExactBindingAbsent => false,
+        ExactBindingResolution::ExactBindingAmbiguous {
+            candidate_count: _, ..
+        } => false,
+        ExactBindingResolution::ExactSourceIdentityUnavailable { cause: _, .. } => false,
+    }
 }
 
 pub fn declaration_owns_host_option(module_path: String, decl_name: String) -> bool {
@@ -806,12 +814,9 @@ pub fn declaration_owns_host_option(module_path: String, decl_name: String) -> b
     ))
     .clone()
     {
-        crate::std_literal_elaboration::KernelMintOwnership::DeclarationOwnsTheMint => true,
-        crate::std_literal_elaboration::KernelMintOwnership::DeclarationDoesNotOwnTheMint => false,
-        crate::std_literal_elaboration::KernelMintOwnership::KernelMintOwnershipAmbiguous {
-            row_count: _,
-            ..
-        } => false,
+        KernelMintOwnership::DeclarationOwnsTheMint => true,
+        KernelMintOwnership::DeclarationDoesNotOwnTheMint => false,
+        KernelMintOwnership::KernelMintOwnershipAmbiguous { row_count: _, .. } => false,
     }
 }
 
@@ -822,17 +827,51 @@ pub fn unstamped_reference_is_host_option(
 ) -> bool {
     {
         let leaf = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
-        match (*crate::v1_compiler_infer_env::bare_occurrence_binding(env.symbol_index.clone(), leaf.clone(), n.clone())).clone() {
-    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceDeclaredInItsFile { declaration: decl, .. } => declaration_node_owns_host_option(decl.clone(), source_indices.clone(), env.clone()),
-    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportedByName { module_path: from_module, declaration: decl, .. } => (declaration_owns_host_option(from_module.clone(), leaf.clone()) || declaration_node_owns_host_option(decl.clone(), source_indices.clone(), env.clone())),
-    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceIsKernelName => match (*crate::std_literal_elaboration::kernel_mint_declaration_for(kernel_mint_declaration_rows(), leaf.clone())).clone() {
-    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationFound { declaration: d, .. } => declaration_owns_host_option(d.module_path.clone(), d.decl_name.clone()),
-    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationAbsent => false,
-    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationAmbiguous { row_count: _, .. } => false,
-},
-    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceUnbound => false,
-    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceUndecided => false,
-}
+        match (*crate::v1_compiler_infer_env::bare_occurrence_binding(
+            env.symbol_index.clone(),
+            leaf.clone(),
+            n.clone(),
+        ))
+        .clone()
+        {
+            BareOccurrenceBinding::BareOccurrenceDeclaredInItsFile {
+                declaration: decl, ..
+            } => {
+                declaration_node_owns_host_option(decl.clone(), source_indices.clone(), env.clone())
+            }
+            BareOccurrenceBinding::BareOccurrenceImportedByName {
+                module_path: from_module,
+                declaration: decl,
+                ..
+            } => {
+                (declaration_owns_host_option(from_module.clone(), leaf.clone())
+                    || declaration_node_owns_host_option(
+                        decl.clone(),
+                        source_indices.clone(),
+                        env.clone(),
+                    ))
+            }
+            BareOccurrenceBinding::BareOccurrenceIsKernelName => {
+                match (*crate::std_literal_elaboration::kernel_mint_declaration_for(
+                    kernel_mint_declaration_rows(),
+                    leaf.clone(),
+                ))
+                .clone()
+                {
+                    KernelMintDeclarationLookup::KernelMintDeclarationFound {
+                        declaration: d,
+                        ..
+                    } => declaration_owns_host_option(d.module_path.clone(), d.decl_name.clone()),
+                    KernelMintDeclarationLookup::KernelMintDeclarationAbsent => false,
+                    KernelMintDeclarationLookup::KernelMintDeclarationAmbiguous {
+                        row_count: _,
+                        ..
+                    } => false,
+                }
+            }
+            BareOccurrenceBinding::BareOccurrenceUnbound => false,
+            BareOccurrenceBinding::BareOccurrenceUndecided => false,
+        }
     }
 }
 
@@ -858,7 +897,7 @@ pub fn is_host_optional_carrier_type(
 ) -> bool {
     match n.declaration.clone() {
         Some(d) => match (*d.field.clone()).clone() {
-            crate::std_decl_ref::DeclField::WholeDeclaration => {
+            DeclField::WholeDeclaration => {
                 declaration_owns_host_option(d.module_path.clone(), d.decl_name.clone())
             }
             _ => false,
@@ -1057,12 +1096,18 @@ pub fn rust_opaque_kernel_alias_carrier(name: String) -> Option<String> {
 }
 
 pub fn rust_opaque_declaration_has_exact_row(module_path: String, name: String) -> bool {
-    match (*crate::v1_compiler_coercion::rust_lookup_exact_binding(Some(crate::std_decl_ref::decl_ref(module_path, name)))).clone() {
-    crate::std_target_representation::ExactBindingResolution::ExactBindingAbsent => false,
-    crate::std_target_representation::ExactBindingResolution::ExactSourceIdentityUnavailable { cause: _, .. } => false,
-    crate::std_target_representation::ExactBindingResolution::ResolvedExactBinding { binding: _, .. } => true,
-    crate::std_target_representation::ExactBindingResolution::ExactBindingAmbiguous { candidate_count: _, .. } => true,
-}
+    match (*crate::v1_compiler_coercion::rust_lookup_exact_binding(Some(
+        crate::std_decl_ref::decl_ref(module_path, name),
+    )))
+    .clone()
+    {
+        ExactBindingResolution::ExactBindingAbsent => false,
+        ExactBindingResolution::ExactSourceIdentityUnavailable { cause: _, .. } => false,
+        ExactBindingResolution::ResolvedExactBinding { binding: _, .. } => true,
+        ExactBindingResolution::ExactBindingAmbiguous {
+            candidate_count: _, ..
+        } => true,
+    }
 }
 
 pub fn rust_opaque_kernel_alias_type_decl(name: String, module_path: String) -> String {
@@ -1169,7 +1214,7 @@ pub fn type_reference_provenance_in_env(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<TypeDeclarationProvenance> {
     match n.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: _, .. }) => {
+        Some(InferredNode::Resolved { node: _, .. }) => {
             crate::v1_std_core::type_reference_provenance(n.clone())
         }
         _ => {
@@ -1214,7 +1259,7 @@ pub fn type_reference_realization_in_env(
 ) -> Rc<TypeRealizationDecision> {
     {
         let resolved = match n.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => rt.clone(),
+            Some(InferredNode::Resolved { node: rt, .. }) => rt.clone(),
             _ => match crate::v1_compiler_infer_env::lookup_type_for(env.clone(), n.clone()) {
                 Some(d) => d.clone(),
                 std::option::Option::None => n.clone(),
@@ -1300,18 +1345,35 @@ pub fn rust_exact_binding_spelling(
     grounding: bool,
 ) -> Option<String> {
     match (*crate::v1_compiler_coercion::rust_lookup_exact_binding(source)).clone() {
-    crate::std_target_representation::ExactBindingResolution::ResolvedExactBinding { binding: b, .. } => match crate::extdeps_languages_rust_representation::rust_exact_type_checkpoint(b.clone()) {
-    Some(cp) => Some(if grounding.clone() {
-        cp.grounding_type.clone()
-    } else {
-        cp.target_type.clone()
-    }),
-    std::option::Option::None => Some(emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat("declaration '".to_string(), b.source.decl_name.clone()), "' is bound to a Rust representation with no realization row".to_string()))),
-},
-    crate::std_target_representation::ExactBindingResolution::ExactBindingAmbiguous { candidate_count: k, .. } => Some(emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat("ambiguous exact Rust binding: ".to_string(), crate::v1_compiler_emit_core_support::to_string(k.clone())), " rows for one declaration".to_string()))),
-    crate::std_target_representation::ExactBindingResolution::ExactBindingAbsent => std::option::Option::None,
-    crate::std_target_representation::ExactBindingResolution::ExactSourceIdentityUnavailable { cause: _, .. } => std::option::Option::None,
-}
+        ExactBindingResolution::ResolvedExactBinding { binding: b, .. } => {
+            match crate::extdeps_languages_rust_representation::rust_exact_type_checkpoint(
+                b.clone(),
+            ) {
+                Some(cp) => Some(if grounding.clone() {
+                    cp.grounding_type.clone()
+                } else {
+                    cp.target_type.clone()
+                }),
+                std::option::Option::None => Some(emit_rust_compile_error_expr(v1_rt::concat(
+                    v1_rt::concat("declaration '".to_string(), b.source.decl_name.clone()),
+                    "' is bound to a Rust representation with no realization row".to_string(),
+                ))),
+            }
+        }
+        ExactBindingResolution::ExactBindingAmbiguous {
+            candidate_count: k, ..
+        } => Some(emit_rust_compile_error_expr(v1_rt::concat(
+            v1_rt::concat(
+                "ambiguous exact Rust binding: ".to_string(),
+                crate::v1_compiler_emit_core_support::to_string(k.clone()),
+            ),
+            " rows for one declaration".to_string(),
+        ))),
+        ExactBindingResolution::ExactBindingAbsent => std::option::Option::None,
+        ExactBindingResolution::ExactSourceIdentityUnavailable { cause: _, .. } => {
+            std::option::Option::None
+        }
+    }
 }
 
 pub fn rust_exact_reference_spelling(
@@ -1417,10 +1479,10 @@ pub fn is_host_text_carrier_type(
                     false
                 } else {
                     match (*crate::v1_std_core::type_reference_provenance(n.clone())).clone() {
-    crate::std_coercion::TypeDeclarationProvenance::CorpusDeclared { decl_file: _, .. } => false,
-    crate::std_coercion::TypeDeclarationProvenance::KernelMinted { minted_name: _, .. } => true,
-    crate::std_coercion::TypeDeclarationProvenance::DeclarationIdentityAbsent => true,
-}
+                        TypeDeclarationProvenance::CorpusDeclared { decl_file: _, .. } => false,
+                        TypeDeclarationProvenance::KernelMinted { minted_name: _, .. } => true,
+                        TypeDeclarationProvenance::DeclarationIdentityAbsent => true,
+                    }
                 }
             } else {
                 false
@@ -1876,7 +1938,7 @@ pub fn closed_alias_declared_binding(
 ) -> Option<Rc<Node>> {
     match n.declaration.clone() {
         Some(d) => match (*d.field.clone()).clone() {
-            crate::std_decl_ref::DeclField::WholeDeclaration => {
+            DeclField::WholeDeclaration => {
                 if (d.decl_name.clone() == name.clone()) {
                     crate::v1_compiler_infer_env::symbol_index_lookup(
                         env.symbol_index.clone(),
@@ -1907,9 +1969,9 @@ pub enum AliasDeclArityVerdict {
 
 pub fn closed_alias_peels_zero_param(env: Rc<TypeEnv>, n: Rc<Node>) -> bool {
     match closed_alias_peel_verdict(env, n) {
-        crate::v1_compiler_emit_rust::ClosedAliasPeelVerdict::ClosedAliasPeelZeroParam => true,
-        crate::v1_compiler_emit_rust::ClosedAliasPeelVerdict::ClosedAliasHasParams => false,
-        crate::v1_compiler_emit_rust::ClosedAliasPeelVerdict::ClosedAliasBindingAbsent => false,
+        ClosedAliasPeelVerdict::ClosedAliasPeelZeroParam => true,
+        ClosedAliasPeelVerdict::ClosedAliasHasParams => false,
+        ClosedAliasPeelVerdict::ClosedAliasBindingAbsent => false,
     }
 }
 
@@ -2031,13 +2093,29 @@ pub fn type_leaf_variant_ownership(
     if crate::v1_compiler_infer_env::overlay_skips_kernel_name(name.clone()) {
         Rc::new(TypeLeafVariantOwnership::TypeLeafIsNotValueVariant)
     } else {
-        match (*crate::v1_compiler_infer_env::bare_occurrence_binding(env.symbol_index.clone(), name.clone(), n)).clone() {
-    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceDeclaredInItsFile { declaration: _, .. } => Rc::new(TypeLeafVariantOwnership::TypeLeafIsNotValueVariant),
-    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportedByName { .. } => Rc::new(TypeLeafVariantOwnership::TypeLeafIsNotValueVariant),
-    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceIsKernelName => Rc::new(TypeLeafVariantOwnership::TypeLeafIsNotValueVariant),
-    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceUnbound => type_leaf_ownership_from_visible_unit_arms(name.clone(), env.clone()),
-    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceUndecided => type_leaf_ownership_conflict(name.clone(), env.clone()),
-}
+        match (*crate::v1_compiler_infer_env::bare_occurrence_binding(
+            env.symbol_index.clone(),
+            name.clone(),
+            n,
+        ))
+        .clone()
+        {
+            BareOccurrenceBinding::BareOccurrenceDeclaredInItsFile { declaration: _, .. } => {
+                Rc::new(TypeLeafVariantOwnership::TypeLeafIsNotValueVariant)
+            }
+            BareOccurrenceBinding::BareOccurrenceImportedByName { .. } => {
+                Rc::new(TypeLeafVariantOwnership::TypeLeafIsNotValueVariant)
+            }
+            BareOccurrenceBinding::BareOccurrenceIsKernelName => {
+                Rc::new(TypeLeafVariantOwnership::TypeLeafIsNotValueVariant)
+            }
+            BareOccurrenceBinding::BareOccurrenceUnbound => {
+                type_leaf_ownership_from_visible_unit_arms(name.clone(), env.clone())
+            }
+            BareOccurrenceBinding::BareOccurrenceUndecided => {
+                type_leaf_ownership_conflict(name.clone(), env.clone())
+            }
+        }
     }
 }
 
@@ -2046,22 +2124,22 @@ pub fn type_leaf_ownership_conflict(
     env: Rc<TypeEnv>,
 ) -> Rc<TypeLeafVariantOwnership> {
     match (*type_leaf_ownership_from_visible_unit_arms(name, env)).clone() {
-        crate::v1_compiler_emit_rust::TypeLeafVariantOwnership::TypeLeafIsValueVariantOf {
-            owner: owner,
-            ..
-        } => Rc::new(TypeLeafVariantOwnership::TypeLeafOwnershipUndecided {
-            cause_tag: v1_rt::concat(
-                v1_rt::concat(
-                    "the unit-arm index claims it as an arm of ".to_string(),
-                    owner.clone(),
+        TypeLeafVariantOwnership::TypeLeafIsValueVariantOf { owner: owner, .. } => {
+            Rc::new(TypeLeafVariantOwnership::TypeLeafOwnershipUndecided {
+                cause_tag: v1_rt::concat(
+                    v1_rt::concat(
+                        "the unit-arm index claims it as an arm of ".to_string(),
+                        owner.clone(),
+                    ),
+                    " while this file's constructor namespace binds the name ambiguously"
+                        .to_string(),
                 ),
-                " while this file's constructor namespace binds the name ambiguously".to_string(),
-            ),
-        }),
-        crate::v1_compiler_emit_rust::TypeLeafVariantOwnership::TypeLeafIsNotValueVariant => {
+            })
+        }
+        TypeLeafVariantOwnership::TypeLeafIsNotValueVariant => {
             Rc::new(TypeLeafVariantOwnership::TypeLeafIsNotValueVariant)
         }
-        crate::v1_compiler_emit_rust::TypeLeafVariantOwnership::TypeLeafOwnershipUndecided {
+        TypeLeafVariantOwnership::TypeLeafOwnershipUndecided {
             cause_tag: cause_tag,
             ..
         } => Rc::new(TypeLeafVariantOwnership::TypeLeafIsNotValueVariant),
@@ -2179,29 +2257,63 @@ pub fn rust_type_arg_identity_spelling(
         } {
             std::option::Option::None
         } else {
-            match (*crate::v1_compiler_infer_env::lookup_unit_variant_phantom_type(env.clone(), name.clone())).clone() {
-    crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomPresent { variant: _, .. } => Some(name.clone()),
-    crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomAbsent => if (crate::v1_compiler_infer_resolve::is_width_nat_type_literal(n.clone()) && !width_position.clone()) {
-                Some(emit_width_type_arg_identity_refusal(n.clone(), name.clone(), source_indices.clone()))
-            } else {
-                if crate::v1_compiler_infer_resolve::is_width_nat_type_literal(n.clone()) {
-                    match crate::v1_std_core::expr_literal_int_optional(n.clone()) {
+            match (*crate::v1_compiler_infer_env::lookup_unit_variant_phantom_type(
+                env.clone(),
+                name.clone(),
+            ))
+            .clone()
+            {
+                UnitVariantPhantomLookup::UnitVariantPhantomPresent { variant: _, .. } => {
+                    Some(name.clone())
+                }
+                UnitVariantPhantomLookup::UnitVariantPhantomAbsent => {
+                    if (crate::v1_compiler_infer_resolve::is_width_nat_type_literal(n.clone())
+                        && !width_position.clone())
+                    {
+                        Some(emit_width_type_arg_identity_refusal(
+                            n.clone(),
+                            name.clone(),
+                            source_indices.clone(),
+                        ))
+                    } else {
+                        if crate::v1_compiler_infer_resolve::is_width_nat_type_literal(n.clone()) {
+                            match crate::v1_std_core::expr_literal_int_optional(n.clone()) {
     Some(v) => match crate::v1_compiler_infer_env::static_width_index_declaring_module(env.clone()) {
     Some(declaring) => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("crate::".to_string(), crate::gunbc_rust_emitted_edge::module_to_filename(declaring.clone())), "::".to_string()), crate::v1_compiler_infer_env::static_width_index_arm_name()), "<".to_string()), crate::v1_compiler_emit_core_support::to_string(v.clone())), ">".to_string())),
     std::option::Option::None => Some(emit_width_type_arg_identity_refusal(n.clone(), name.clone(), source_indices.clone())),
 },
     std::option::Option::None => Some(emit_width_type_arg_identity_refusal(n.clone(), name.clone(), source_indices.clone())),
 }
-                } else {
-                    if is_machine_width_phantom_token(name.clone()) {
-                        Some(emit_width_type_arg_identity_refusal(n.clone(), name.clone(), source_indices.clone()))
-                    } else {
-                        std::option::Option::None
+                        } else {
+                            if is_machine_width_phantom_token(name.clone()) {
+                                Some(emit_width_type_arg_identity_refusal(
+                                    n.clone(),
+                                    name.clone(),
+                                    source_indices.clone(),
+                                ))
+                            } else {
+                                std::option::Option::None
+                            }
+                        }
                     }
                 }
-            },
-    crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomEvidenceUnavailable => Some(emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat(v1_rt::concat("unit-variant marker identity evidence unavailable for ".to_string(), name.clone()), " at ".to_string()), crate::v1_std_core::render_span_location(n.span.clone(), source_indices.clone())))),
-}
+                UnitVariantPhantomLookup::UnitVariantPhantomEvidenceUnavailable => {
+                    Some(emit_rust_compile_error_expr(v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                "unit-variant marker identity evidence unavailable for "
+                                    .to_string(),
+                                name.clone(),
+                            ),
+                            " at ".to_string(),
+                        ),
+                        crate::v1_std_core::render_span_location(
+                            n.span.clone(),
+                            source_indices.clone(),
+                        ),
+                    )))
+                }
+            }
         }
     }
 }
@@ -2312,31 +2424,74 @@ pub fn type_node_unit_variant_ownership(
             let mut __found = false;
             for a in child_answers.iter().cloned() {
                 if match (*a.clone()).clone() {
-    crate::v1_compiler_emit_rust::TypeNodeUnitVariantOwnership::TypeNodeHasUnitVariantArgument => true,
-    crate::v1_compiler_emit_rust::TypeNodeUnitVariantOwnership::TypeNodeHasNoUnitVariantArgument => false,
-    crate::v1_compiler_emit_rust::TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided { cause_tag: _, .. } => false,
-} { __found = true; break; }
+                    TypeNodeUnitVariantOwnership::TypeNodeHasUnitVariantArgument => true,
+                    TypeNodeUnitVariantOwnership::TypeNodeHasNoUnitVariantArgument => false,
+                    TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided {
+                        cause_tag: _,
+                        ..
+                    } => false,
+                } {
+                    __found = true;
+                    break;
+                }
             }
             __found
         } {
             Rc::new(TypeNodeUnitVariantOwnership::TypeNodeHasUnitVariantArgument)
         } else {
-            match Rc::new({ let mut __result = Vec::new(); for a in child_answers.iter().cloned() { if match (*a.clone()).clone() {
-    crate::v1_compiler_emit_rust::TypeNodeUnitVariantOwnership::TypeNodeHasUnitVariantArgument => false,
-    crate::v1_compiler_emit_rust::TypeNodeUnitVariantOwnership::TypeNodeHasNoUnitVariantArgument => false,
-    crate::v1_compiler_emit_rust::TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided { cause_tag: _, .. } => true,
-} { __result.push(a); } } __result }).first().cloned().as_deref().cloned() {
-    Some(crate::v1_compiler_emit_rust::TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided { cause_tag: child_tag, .. }) => Rc::new(TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided {
-    cause_tag: child_tag.clone(),
-}),
-    _ => match (*type_leaf_variant_ownership_at_type_arg(n.clone(), generic_param_names.clone(), env.clone(), type_leaf_name_for_collapse(n.clone(), source_indices.clone()))).clone() {
-    crate::v1_compiler_emit_rust::TypeLeafVariantOwnership::TypeLeafIsValueVariantOf { owner: _, .. } => Rc::new(TypeNodeUnitVariantOwnership::TypeNodeHasUnitVariantArgument),
-    crate::v1_compiler_emit_rust::TypeLeafVariantOwnership::TypeLeafIsNotValueVariant => Rc::new(TypeNodeUnitVariantOwnership::TypeNodeHasNoUnitVariantArgument),
-    crate::v1_compiler_emit_rust::TypeLeafVariantOwnership::TypeLeafOwnershipUndecided { cause_tag: cause_tag, .. } => Rc::new(TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided {
-    cause_tag: cause_tag.clone(),
-}),
-},
-}
+            match Rc::new({
+                let mut __result = Vec::new();
+                for a in child_answers.iter().cloned() {
+                    if match (*a.clone()).clone() {
+                        TypeNodeUnitVariantOwnership::TypeNodeHasUnitVariantArgument => false,
+                        TypeNodeUnitVariantOwnership::TypeNodeHasNoUnitVariantArgument => false,
+                        TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided {
+                            cause_tag: _,
+                            ..
+                        } => true,
+                    } {
+                        __result.push(a);
+                    }
+                }
+                __result
+            })
+            .first()
+            .cloned()
+            .as_deref()
+            .cloned()
+            {
+                Some(TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided {
+                    cause_tag: child_tag,
+                    ..
+                }) => Rc::new(
+                    TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided {
+                        cause_tag: child_tag.clone(),
+                    },
+                ),
+                _ => match (*type_leaf_variant_ownership_at_type_arg(
+                    n.clone(),
+                    generic_param_names.clone(),
+                    env.clone(),
+                    type_leaf_name_for_collapse(n.clone(), source_indices.clone()),
+                ))
+                .clone()
+                {
+                    TypeLeafVariantOwnership::TypeLeafIsValueVariantOf { owner: _, .. } => {
+                        Rc::new(TypeNodeUnitVariantOwnership::TypeNodeHasUnitVariantArgument)
+                    }
+                    TypeLeafVariantOwnership::TypeLeafIsNotValueVariant => {
+                        Rc::new(TypeNodeUnitVariantOwnership::TypeNodeHasNoUnitVariantArgument)
+                    }
+                    TypeLeafVariantOwnership::TypeLeafOwnershipUndecided {
+                        cause_tag: cause_tag,
+                        ..
+                    } => Rc::new(
+                        TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided {
+                            cause_tag: cause_tag.clone(),
+                        },
+                    ),
+                },
+            }
         }
     })
 }
@@ -2474,7 +2629,7 @@ pub fn render_rust_applied_type_arg(
                 "_".to_string()
             } else {
                 match n.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::TypeVariable { id: tv, .. }) => {
+                    Some(InferredNode::TypeVariable { id: tv, .. }) => {
                         if type_var_in_fn_generic_scope(tv.clone(), generic_param_names.clone()) {
                             rust_carrier_optional_wrap(
                                 n.clone(),
@@ -2554,20 +2709,68 @@ pub fn render_rust_applied_type(
                 ),
             }
         } else {
-            match rust_reference_checkpoint_spelling_at(n.clone(), source_indices.clone(), env.clone()) {
-    Some(scalar) => scalar.clone(),
-    std::option::Option::None => match closed_alias_peel_verdict(env.clone(), n.clone()) {
-    crate::v1_compiler_emit_rust::ClosedAliasPeelVerdict::ClosedAliasPeelZeroParam => {
-                let bare = match rust_seed_host_container_base_of_head(n.clone(), base_name.clone(), source_indices.clone()) {
-    Some(host) => host.clone(),
-    std::option::Option::None => rust_qualified_type_reference_spelling(n.clone(), rust_applied_type_base(base_name.clone(), crate::v1_compiler_coercion::type_reference_realization(n.clone(), base_name.clone(), RenderTarget::Rust)), source_indices.clone(), env.clone()),
-};
-render_rust_shared_type_if_needed(base_name.clone(), bare, shared_types.clone())
-},
-    crate::v1_compiler_emit_rust::ClosedAliasPeelVerdict::ClosedAliasHasParams => render_rust_applied_nonpeeling_type(n.clone(), base_name.clone(), generic_param_names.clone(), shared_types.clone(), source_indices.clone(), variant_to_enum.clone(), env.clone()),
-    crate::v1_compiler_emit_rust::ClosedAliasPeelVerdict::ClosedAliasBindingAbsent => render_rust_applied_nonpeeling_type(n.clone(), base_name.clone(), generic_param_names.clone(), shared_types.clone(), source_indices.clone(), variant_to_enum.clone(), env.clone()),
-},
-}
+            match rust_reference_checkpoint_spelling_at(
+                n.clone(),
+                source_indices.clone(),
+                env.clone(),
+            ) {
+                Some(scalar) => scalar.clone(),
+                std::option::Option::None => {
+                    match closed_alias_peel_verdict(env.clone(), n.clone()) {
+                        ClosedAliasPeelVerdict::ClosedAliasPeelZeroParam => {
+                            let bare = match rust_seed_host_container_base_of_head(
+                                n.clone(),
+                                base_name.clone(),
+                                source_indices.clone(),
+                            ) {
+                                Some(host) => host.clone(),
+                                std::option::Option::None => {
+                                    rust_qualified_type_reference_spelling(
+                                        n.clone(),
+                                        rust_applied_type_base(
+                                            base_name.clone(),
+                                            crate::v1_compiler_coercion::type_reference_realization(
+                                                n.clone(),
+                                                base_name.clone(),
+                                                RenderTarget::Rust,
+                                            ),
+                                        ),
+                                        source_indices.clone(),
+                                        env.clone(),
+                                    )
+                                }
+                            };
+                            render_rust_shared_type_if_needed(
+                                base_name.clone(),
+                                bare,
+                                shared_types.clone(),
+                            )
+                        }
+                        ClosedAliasPeelVerdict::ClosedAliasHasParams => {
+                            render_rust_applied_nonpeeling_type(
+                                n.clone(),
+                                base_name.clone(),
+                                generic_param_names.clone(),
+                                shared_types.clone(),
+                                source_indices.clone(),
+                                variant_to_enum.clone(),
+                                env.clone(),
+                            )
+                        }
+                        ClosedAliasPeelVerdict::ClosedAliasBindingAbsent => {
+                            render_rust_applied_nonpeeling_type(
+                                n.clone(),
+                                base_name.clone(),
+                                generic_param_names.clone(),
+                                shared_types.clone(),
+                                source_indices.clone(),
+                                variant_to_enum.clone(),
+                                env.clone(),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -3082,11 +3285,27 @@ pub fn render_rust_fn_sig_type(
         if is_host_diagnostics_carrier_type(n.clone(), source_indices.clone()) {
             return render_rust_diagnostics_carrier_applied(shared_types.clone());
         }
-        match (*type_node_unit_variant_ownership(n.clone(), generic_param_names.clone(), env.clone(), source_indices.clone())).clone() {
-    crate::v1_compiler_emit_rust::TypeNodeUnitVariantOwnership::TypeNodeHasUnitVariantArgument => (),
-    crate::v1_compiler_emit_rust::TypeNodeUnitVariantOwnership::TypeNodeHasNoUnitVariantArgument => (),
-    crate::v1_compiler_emit_rust::TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided { cause_tag: cause_tag, .. } => return type_leaf_ownership_refusal_type(cause_tag.clone(), type_leaf_name_for_collapse(n.clone(), source_indices.clone()), env.module_path.clone()),
-}
+        match (*type_node_unit_variant_ownership(
+            n.clone(),
+            generic_param_names.clone(),
+            env.clone(),
+            source_indices.clone(),
+        ))
+        .clone()
+        {
+            TypeNodeUnitVariantOwnership::TypeNodeHasUnitVariantArgument => {}
+            TypeNodeUnitVariantOwnership::TypeNodeHasNoUnitVariantArgument => {}
+            TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided {
+                cause_tag: cause_tag,
+                ..
+            } => {
+                return type_leaf_ownership_refusal_type(
+                    cause_tag.clone(),
+                    type_leaf_name_for_collapse(n.clone(), source_indices.clone()),
+                    env.module_path.clone(),
+                )
+            }
+        }
         if type_node_has_value_variant_arg(
             n.clone(),
             generic_param_names.clone(),
@@ -3208,19 +3427,16 @@ pub fn rust_decl_type_container_arg_needs_resolved_overlay(
     {
         let authored_is_leaf = ((arg.connective.clone() == Connective::NoConnective)
             && ((arg.children.clone().len() as i64) == 0));
-        let closed_alias =
-            if authored_is_leaf.clone() {
-                match closed_alias_peel_verdict(env, arg.clone()) {
-    crate::v1_compiler_emit_rust::ClosedAliasPeelVerdict::ClosedAliasPeelZeroParam => true,
-    _ => false,
-}
-            } else {
-                false
-            };
-        let resolved_child_count = match arg.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
-                (rt.children.clone().len() as i64)
+        let closed_alias = if authored_is_leaf.clone() {
+            match closed_alias_peel_verdict(env, arg.clone()) {
+                ClosedAliasPeelVerdict::ClosedAliasPeelZeroParam => true,
+                _ => false,
             }
+        } else {
+            false
+        };
+        let resolved_child_count = match arg.inferred.clone().as_deref().cloned() {
+            Some(InferredNode::Resolved { node: rt, .. }) => (rt.children.clone().len() as i64),
             _ => 0,
         };
         crate::gunbc_rust_decl_type_overlay::rust_decl_type_container_overlay_is_admitted(
@@ -3248,7 +3464,7 @@ pub fn alias_rhs_container_arg(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Node> {
     match arg.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+        Some(InferredNode::Resolved { node: rt, .. }) => {
             if crate::v1_compiler_infer_types::node_is_collection(rt.clone(), source_indices) {
                 rt.clone()
             } else {
@@ -3287,7 +3503,7 @@ pub fn rust_qualified_type_reference_spelling(
                 env.clone(),
             ) {
                 Some(d) => match (*d.field.clone()).clone() {
-                    crate::std_decl_ref::DeclField::WholeDeclaration => {
+                    DeclField::WholeDeclaration => {
                         if ((d.module_path.clone() == env.module_path.clone())
                             || (d.decl_name.clone() != leaf.clone()))
                         {
@@ -3653,46 +3869,121 @@ break render_rust_shared_type_if_needed(leaf.clone(), rendered, shared_types.clo
                             }
                         };
                         match closed_alias_peel_verdict(scope.type_env.clone(), n.clone()) {
-    crate::v1_compiler_emit_rust::ClosedAliasPeelVerdict::ClosedAliasPeelZeroParam => { if (v1_rt::set_contains(&shared_types, leaf.clone()) && !rust_type_is_rc_wrapped(base.clone())) {
-                        break crate::v1_compiler_languages::wrap_shared_type(RenderTarget::Rust, base.clone());
-} else {
-                        break base.clone();
-} },
-    crate::v1_compiler_emit_rust::ClosedAliasPeelVerdict::ClosedAliasBindingAbsent => { match alias_decl_arity_verdict(leaf.clone(), def_mod.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone(), scope.type_env.clone()) {
-    crate::v1_compiler_emit_rust::AliasDeclArityVerdict::AliasDeclArityZeroParam => { if (v1_rt::set_contains(&shared_types, leaf.clone()) && !rust_type_is_rc_wrapped(base.clone())) {
-                        break crate::v1_compiler_languages::wrap_shared_type(RenderTarget::Rust, base.clone());
-} else {
-                        break base.clone();
-} },
-    crate::v1_compiler_emit_rust::AliasDeclArityVerdict::AliasDeclArityHasParams => { let peel = is_parametric_opaque_type_base(leaf.clone(), def_mod.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone());
-let arg_list = Rc::new({ let mut __result = Vec::new(); for arg in n.children.clone().iter().cloned() { __result.push(if peel.clone() {
+                            ClosedAliasPeelVerdict::ClosedAliasPeelZeroParam => {
+                                if (v1_rt::set_contains(&shared_types, leaf.clone())
+                                    && !rust_type_is_rc_wrapped(base.clone()))
+                                {
+                                    break crate::v1_compiler_languages::wrap_shared_type(
+                                        RenderTarget::Rust,
+                                        base.clone(),
+                                    );
+                                } else {
+                                    break base.clone();
+                                }
+                            }
+                            ClosedAliasPeelVerdict::ClosedAliasBindingAbsent => {
+                                match alias_decl_arity_verdict(
+                                    leaf.clone(),
+                                    def_mod.clone(),
+                                    typed_modules.clone(),
+                                    source_indices.clone(),
+                                    module_index.clone(),
+                                    scope.type_env.clone(),
+                                ) {
+                                    AliasDeclArityVerdict::AliasDeclArityZeroParam => {
+                                        if (v1_rt::set_contains(&shared_types, leaf.clone())
+                                            && !rust_type_is_rc_wrapped(base.clone()))
+                                        {
+                                            break crate::v1_compiler_languages::wrap_shared_type(
+                                                RenderTarget::Rust,
+                                                base.clone(),
+                                            );
+                                        } else {
+                                            break base.clone();
+                                        }
+                                    }
+                                    AliasDeclArityVerdict::AliasDeclArityHasParams => {
+                                        let peel = is_parametric_opaque_type_base(
+                                            leaf.clone(),
+                                            def_mod.clone(),
+                                            typed_modules.clone(),
+                                            source_indices.clone(),
+                                            module_index.clone(),
+                                        );
+                                        let arg_list = Rc::new({
+                                            let mut __result = Vec::new();
+                                            for arg in n.children.clone().iter().cloned() {
+                                                __result.push(if peel.clone() {
                         render_rust_phantom_opaque_applied_type_arg(arg.clone(), generic_param_names.clone(), shared_types.clone(), source_indices.clone(), scope.clone(), imports.clone(), registry.clone(), module_name.clone(), export_sets.clone(), typed_modules.clone(), module_index.clone(), variant_to_enum.clone(), crate::v1_compiler_infer_resolve::applied_arg_is_width_resolution_position(n.clone(), arg.clone(), scope.type_env.clone()))
                     } else {
                         render_rust_alias_rhs_applied_arg(alias_rhs_container_arg(arg.clone(), source_indices.clone()), generic_param_names.clone(), shared_types.clone(), source_indices.clone(), scope.clone(), imports.clone(), registry.clone(), module_name.clone(), export_sets.clone(), typed_modules.clone(), module_index.clone(), variant_to_enum.clone(), crate::v1_compiler_infer_resolve::applied_arg_is_width_resolution_position(n.clone(), arg.clone(), scope.type_env.clone()))
-                    }); } __result });
-let args = arg_list.clone().join(&", ".to_string());
-let applied_ty = rust_alias_rhs_applied_container_or_base(n.clone(), leaf.clone(), base.clone(), arg_list.clone(), source_indices.clone());
-if (v1_rt::set_contains(&shared_types, leaf.clone()) && !rust_type_is_rc_wrapped(applied_ty.clone())) {
-                        break crate::v1_compiler_languages::wrap_shared_type(RenderTarget::Rust, applied_ty.clone());
-} else {
-                        break applied_ty.clone();
-} },
-    crate::v1_compiler_emit_rust::AliasDeclArityVerdict::AliasDeclArityAbsent => { break alias_decl_arity_refusal_expr(leaf.clone()); },
-} },
-    crate::v1_compiler_emit_rust::ClosedAliasPeelVerdict::ClosedAliasHasParams => { let peel = is_parametric_opaque_type_base(leaf.clone(), def_mod.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone());
-let arg_list = Rc::new({ let mut __result = Vec::new(); for arg in n.children.clone().iter().cloned() { __result.push(if peel.clone() {
+                    });
+                                            }
+                                            __result
+                                        });
+                                        let args = arg_list.clone().join(&", ".to_string());
+                                        let applied_ty = rust_alias_rhs_applied_container_or_base(
+                                            n.clone(),
+                                            leaf.clone(),
+                                            base.clone(),
+                                            arg_list.clone(),
+                                            source_indices.clone(),
+                                        );
+                                        if (v1_rt::set_contains(&shared_types, leaf.clone())
+                                            && !rust_type_is_rc_wrapped(applied_ty.clone()))
+                                        {
+                                            break crate::v1_compiler_languages::wrap_shared_type(
+                                                RenderTarget::Rust,
+                                                applied_ty.clone(),
+                                            );
+                                        } else {
+                                            break applied_ty.clone();
+                                        }
+                                    }
+                                    AliasDeclArityVerdict::AliasDeclArityAbsent => {
+                                        break alias_decl_arity_refusal_expr(leaf.clone());
+                                    }
+                                }
+                            }
+                            ClosedAliasPeelVerdict::ClosedAliasHasParams => {
+                                let peel = is_parametric_opaque_type_base(
+                                    leaf.clone(),
+                                    def_mod.clone(),
+                                    typed_modules.clone(),
+                                    source_indices.clone(),
+                                    module_index.clone(),
+                                );
+                                let arg_list = Rc::new({
+                                    let mut __result = Vec::new();
+                                    for arg in n.children.clone().iter().cloned() {
+                                        __result.push(if peel.clone() {
                         render_rust_phantom_opaque_applied_type_arg(arg.clone(), generic_param_names.clone(), shared_types.clone(), source_indices.clone(), scope.clone(), imports.clone(), registry.clone(), module_name.clone(), export_sets.clone(), typed_modules.clone(), module_index.clone(), variant_to_enum.clone(), crate::v1_compiler_infer_resolve::applied_arg_is_width_resolution_position(n.clone(), arg.clone(), scope.type_env.clone()))
                     } else {
                         render_rust_alias_rhs_applied_arg(alias_rhs_container_arg(arg.clone(), source_indices.clone()), generic_param_names.clone(), shared_types.clone(), source_indices.clone(), scope.clone(), imports.clone(), registry.clone(), module_name.clone(), export_sets.clone(), typed_modules.clone(), module_index.clone(), variant_to_enum.clone(), crate::v1_compiler_infer_resolve::applied_arg_is_width_resolution_position(n.clone(), arg.clone(), scope.type_env.clone()))
-                    }); } __result });
-let args = arg_list.clone().join(&", ".to_string());
-let applied_ty = rust_alias_rhs_applied_container_or_base(n.clone(), leaf.clone(), base.clone(), arg_list.clone(), source_indices.clone());
-if (v1_rt::set_contains(&shared_types, leaf.clone()) && !rust_type_is_rc_wrapped(applied_ty.clone())) {
-                        break crate::v1_compiler_languages::wrap_shared_type(RenderTarget::Rust, applied_ty.clone());
-} else {
-                        break applied_ty.clone();
-} },
-}
+                    });
+                                    }
+                                    __result
+                                });
+                                let args = arg_list.clone().join(&", ".to_string());
+                                let applied_ty = rust_alias_rhs_applied_container_or_base(
+                                    n.clone(),
+                                    leaf.clone(),
+                                    base.clone(),
+                                    arg_list.clone(),
+                                    source_indices.clone(),
+                                );
+                                if (v1_rt::set_contains(&shared_types, leaf.clone())
+                                    && !rust_type_is_rc_wrapped(applied_ty.clone()))
+                                {
+                                    break crate::v1_compiler_languages::wrap_shared_type(
+                                        RenderTarget::Rust,
+                                        applied_ty.clone(),
+                                    );
+                                } else {
+                                    break applied_ty.clone();
+                                }
+                            }
+                        }
                     } else {
                         break render_rust_type(
                             n.clone(),
@@ -3740,7 +4031,7 @@ pub fn type_variable_node(id: String) -> Rc<Node> {
 
 pub fn is_type_variable(inferred: Rc<InferredNode>) -> bool {
     match (*inferred.clone()).clone() {
-        crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => true,
+        InferredNode::TypeVariable { id: _, .. } => true,
         _ => false,
     }
 }
@@ -3950,14 +4241,14 @@ pub fn type_leaf_is_unbound_in_closure_scope(
 
 pub fn type_node_is_declaration_structure(n: Rc<Node>) -> bool {
     match n.module_item_kind.clone() {
-        crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration => true,
+        ParsedModuleItemKind::ModuleItemTypeDeclaration => true,
         _ => (n.connective.clone() == Connective::Disj),
     }
 }
 
 pub fn type_node_is_declaration_item(n: Rc<Node>) -> bool {
     match n.module_item_kind.clone() {
-        crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration => true,
+        ParsedModuleItemKind::ModuleItemTypeDeclaration => true,
         _ => false,
     }
 }
@@ -4034,12 +4325,12 @@ pub fn type_node_has_closure_unbound_generic_atom(
         }
         if (n.inferred.clone() != std::option::Option::None) {
             match (*n.inferred.clone().clone().unwrap()).clone() {
-                crate::v1_std_core::InferredNode::TypeVariable { id: tv, .. } => {
+                InferredNode::TypeVariable { id: tv, .. } => {
                     if !type_var_in_fn_generic_scope(tv.clone(), generic_param_names.clone()) {
                         return true;
                     }
                 }
-                crate::v1_std_core::InferredNode::Resolved { node: rt, .. } => {
+                InferredNode::Resolved { node: rt, .. } => {
                     if (!type_node_is_declaration_structure(rt.clone())
                         && type_node_has_closure_unbound_generic_atom(
                             rt.clone(),
@@ -4088,12 +4379,12 @@ pub fn type_node_has_unbound_type_variable(
         }
         if (n.inferred.clone() != std::option::Option::None) {
             match (*n.inferred.clone().clone().unwrap()).clone() {
-                crate::v1_std_core::InferredNode::TypeVariable { id: tv, .. } => {
+                InferredNode::TypeVariable { id: tv, .. } => {
                     if !type_var_in_fn_generic_scope(tv.clone(), generic_param_names.clone()) {
                         return true;
                     }
                 }
-                crate::v1_std_core::InferredNode::Resolved { node: rt, .. } => {
+                InferredNode::Resolved { node: rt, .. } => {
                     if (!type_node_is_declaration_structure(rt.clone())
                         && type_node_has_unbound_type_variable(
                             rt.clone(),
@@ -4174,9 +4465,7 @@ pub fn rust_source_ext() -> String {
 
 pub fn rust_visibility_prefix() -> String {
     match (*crate::v1_compiler_languages::visibility_for_target(RenderTarget::Rust)).clone() {
-        crate::v1_compiler_languages::VisibilitySpec::KeywordVisibility { prefix: p, .. } => {
-            p.clone()
-        }
+        VisibilitySpec::KeywordVisibility { prefix: p, .. } => p.clone(),
         _ => "__VISIBILITY_SPEC_MISMATCH__".to_string(),
     }
 }
@@ -4229,12 +4518,23 @@ pub fn rust_nominal_ord_type_ref_eligible(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> bool {
-    (((((elem_node.children.clone().len() as i64) == 0) && ((elem_node.params.clone().len() as i64) == 0)) && (elem_node.connective.clone() == Connective::NoConnective)) && match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(emit_info.type_decl_items.clone(), elem_node.clone(), source_indices.clone())).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { decl, .. } => rust_nominal_ord_type_decl_ord_eligible(decl.clone(), source_indices.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => false,
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => false,
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => false,
-})
+    (((((elem_node.children.clone().len() as i64) == 0)
+        && ((elem_node.params.clone().len() as i64) == 0))
+        && (elem_node.connective.clone() == Connective::NoConnective))
+        && match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(
+            emit_info.type_decl_items.clone(),
+            elem_node.clone(),
+            source_indices.clone(),
+        ))
+        .clone()
+        {
+            TypeDeclResolution::TypeDeclResolved { decl, .. } => {
+                rust_nominal_ord_type_decl_ord_eligible(decl.clone(), source_indices.clone())
+            }
+            TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => false,
+            TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => false,
+            TypeDeclResolution::TypeDeclNotDeclared => false,
+        })
 }
 
 pub fn rust_set_element_ineligibility_reason(
@@ -4242,12 +4542,29 @@ pub fn rust_set_element_ineligibility_reason(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(emit_info.type_decl_items.clone(), elem_node, source_indices)).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: leaf, .. } => v1_rt::concat(v1_rt::concat(" names a type more than one module of this closure declares ('".to_string(), leaf.clone()), "') and carries no declaration identity, so its Ord eligibility is not decided".to_string()),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { .. } => " is not Ord-eligible for BTreeSet".to_string(),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => " is not Ord-eligible for BTreeSet".to_string(),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => " is not Ord-eligible for BTreeSet".to_string(),
-}
+    match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(
+        emit_info.type_decl_items.clone(),
+        elem_node,
+        source_indices,
+    ))
+    .clone()
+    {
+        TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: leaf, .. } => v1_rt::concat(
+            v1_rt::concat(
+                " names a type more than one module of this closure declares ('".to_string(),
+                leaf.clone(),
+            ),
+            "') and carries no declaration identity, so its Ord eligibility is not decided"
+                .to_string(),
+        ),
+        TypeDeclResolution::TypeDeclResolved { .. } => {
+            " is not Ord-eligible for BTreeSet".to_string()
+        }
+        TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => {
+            " is not Ord-eligible for BTreeSet".to_string()
+        }
+        TypeDeclResolution::TypeDeclNotDeclared => " is not Ord-eligible for BTreeSet".to_string(),
+    }
 }
 
 pub fn rust_nominal_ord_type_eligible(
@@ -4390,12 +4707,10 @@ pub fn field_value_by_name(
 
 pub fn literal_string_value(n: Rc<Node>) -> Option<String> {
     match (*n.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLiteral { value: lv, .. } => {
-            match (*lv.clone()).clone() {
-                crate::std_syntax::LiteralValue::LitStr { value: s, .. } => Some(s.clone()),
-                _ => std::option::Option::None,
-            }
-        }
+        ExprData::ExprLiteral { value: lv, .. } => match (*lv.clone()).clone() {
+            LiteralValue::LitStr { value: s, .. } => Some(s.clone()),
+            _ => std::option::Option::None,
+        },
         _ => std::option::Option::None,
     }
 }
@@ -4704,7 +5019,7 @@ pub fn resolve_wire_serde_policy(
     match wire_item.body.clone() {
     Some(ve) => resolve_wire_serde_policy_from_encoding_node(ve.clone(), source_indices.clone()),
     std::option::Option::None => match (*wire_item.expr_data.clone()).clone() {
-    crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => resolve_wire_serde_policy_from_encoding_node(wire_item.clone(), source_indices.clone()),
+    ExprData::ExprRecordLit { parent_enum: _, .. } => resolve_wire_serde_policy_from_encoding_node(wire_item.clone(), source_indices.clone()),
     _ => rust_serde_error_policy("wire_contract: VariantEncoding could not be resolved (no initializer body and not a record literal)".to_string()),
 },
 }
@@ -4770,18 +5085,14 @@ pub fn resolve_wire_serde_policy_for_coproduct_seen(
                                     );
                                 }
                                 Some(init) => match (*init.expr_data.clone()).clone() {
-                                    crate::v1_std_core::ExprData::ExprRecordLit {
-                                        parent_enum: _,
-                                        ..
-                                    } => {
+                                    ExprData::ExprRecordLit { parent_enum: _, .. } => {
                                         break resolve_wire_serde_policy(
                                             init.clone(),
                                             source_indices.clone(),
                                         );
                                     }
-                                    crate::v1_std_core::ExprData::ExprVar {
-                                        binding_kind: _,
-                                        ..
+                                    ExprData::ExprVar {
+                                        binding_kind: _, ..
                                     } => {
                                         let alias_name = crate::v1_std_core::expr_var_name_at(
                                             init.clone(),
@@ -4832,8 +5143,8 @@ pub fn resolve_wire_serde_policy_for_coproduct_seen(
                                                     match init.inferred.clone() {
     std::option::Option::None => { break rust_serde_error_policy("wire_contract: missing type inference on initializer (cannot resolve VariantEncoding alias)".to_string()); },
     Some(inf) => { match (*inf.clone()).clone() {
-    crate::v1_std_core::InferredNode::Divergent => { break rust_serde_error_policy("wire_contract: initializer diverges, so it names no VariantEncoding alias".to_string()); },
-    crate::v1_std_core::InferredNode::Resolved { node: node, .. } => { if (node.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue) {
+    InferredNode::Divergent => { break rust_serde_error_policy("wire_contract: initializer diverges, so it names no VariantEncoding alias".to_string()); },
+    InferredNode::Resolved { node: node, .. } => { if (node.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue) {
                         {
                             let __tco_0 = Some(node.clone());
 let __tco_1 = source_indices;
@@ -4850,8 +5161,8 @@ continue;
 } else {
                         break resolve_wire_serde_policy(node.clone(), source_indices.clone());
 } },
-    crate::v1_std_core::InferredNode::CompilerError { message, .. } => { break rust_serde_error_policy(v1_rt::concat("wire_contract: ".to_string(), message.clone())); },
-    crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => { break rust_serde_error_policy("wire_contract: unresolved type variable in wire_contract initializer".to_string()); },
+    InferredNode::CompilerError { message, .. } => { break rust_serde_error_policy(v1_rt::concat("wire_contract: ".to_string(), message.clone())); },
+    InferredNode::TypeVariable { id: _, .. } => { break rust_serde_error_policy("wire_contract: unresolved type variable in wire_contract initializer".to_string()); },
 } },
 }
                                                 }
@@ -4863,13 +5174,10 @@ continue;
                                             break rust_serde_error_policy("wire_contract: missing type inference on initializer (cannot resolve VariantEncoding alias)".to_string());
                                         }
                                         Some(inf) => match (*inf.clone()).clone() {
-                                            crate::v1_std_core::InferredNode::Divergent => {
+                                            InferredNode::Divergent => {
                                                 break rust_serde_error_policy("wire_contract: initializer diverges, so it names no VariantEncoding alias".to_string());
                                             }
-                                            crate::v1_std_core::InferredNode::Resolved {
-                                                node: node,
-                                                ..
-                                            } => {
+                                            InferredNode::Resolved { node: node, .. } => {
                                                 if (node.module_item_kind.clone()
                                                     == ParsedModuleItemKind::ModuleItemDataValue)
                                                 {
@@ -4893,19 +5201,13 @@ continue;
                                                     );
                                                 }
                                             }
-                                            crate::v1_std_core::InferredNode::CompilerError {
-                                                message,
-                                                ..
-                                            } => {
+                                            InferredNode::CompilerError { message, .. } => {
                                                 break rust_serde_error_policy(v1_rt::concat(
                                                     "wire_contract: ".to_string(),
                                                     message.clone(),
                                                 ));
                                             }
-                                            crate::v1_std_core::InferredNode::TypeVariable {
-                                                id: _,
-                                                ..
-                                            } => {
+                                            InferredNode::TypeVariable { id: _, .. } => {
                                                 break rust_serde_error_policy("wire_contract: unresolved type variable in wire_contract initializer".to_string());
                                             }
                                         },
@@ -5372,23 +5674,39 @@ pub fn data_variant_wire_spelling_eq(
     b: Rc<DataVariantWireSpelling>,
 ) -> bool {
     match (*a.clone()).clone() {
-    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantInternalTagged { tag_field: a_tf, tag: a_t, .. } => match (*b.clone()).clone() {
-    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantInternalTagged { tag_field: b_tf, tag: b_t, .. } => ((a_tf.clone() == b_tf.clone()) && (a_t.clone() == b_t.clone())),
-    _ => false,
-},
-    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantBareString { tag: a_t, .. } => match (*b.clone()).clone() {
-    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantBareString { tag: b_t, .. } => (a_t.clone() == b_t.clone()),
-    _ => false,
-},
-    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantUntagged => match (*b.clone()).clone() {
-    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantUntagged => true,
-    _ => false,
-},
-    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantSpellingRefused { reason: a_r, .. } => match (*b.clone()).clone() {
-    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantSpellingRefused { reason: b_r, .. } => (a_r.clone() == b_r.clone()),
-    _ => false,
-},
-}
+        DataVariantWireSpelling::DataVariantInternalTagged {
+            tag_field: a_tf,
+            tag: a_t,
+            ..
+        } => match (*b.clone()).clone() {
+            DataVariantWireSpelling::DataVariantInternalTagged {
+                tag_field: b_tf,
+                tag: b_t,
+                ..
+            } => ((a_tf.clone() == b_tf.clone()) && (a_t.clone() == b_t.clone())),
+            _ => false,
+        },
+        DataVariantWireSpelling::DataVariantBareString { tag: a_t, .. } => {
+            match (*b.clone()).clone() {
+                DataVariantWireSpelling::DataVariantBareString { tag: b_t, .. } => {
+                    (a_t.clone() == b_t.clone())
+                }
+                _ => false,
+            }
+        }
+        DataVariantWireSpelling::DataVariantUntagged => match (*b.clone()).clone() {
+            DataVariantWireSpelling::DataVariantUntagged => true,
+            _ => false,
+        },
+        DataVariantWireSpelling::DataVariantSpellingRefused { reason: a_r, .. } => {
+            match (*b.clone()).clone() {
+                DataVariantWireSpelling::DataVariantSpellingRefused { reason: b_r, .. } => {
+                    (a_r.clone() == b_r.clone())
+                }
+                _ => false,
+            }
+        }
+    }
 }
 
 pub fn insert_data_variant_spelling(
@@ -5564,7 +5882,7 @@ pub fn lookup_item_by_leaf(
 ) -> Rc<ItemLookup> {
     match v1_rt::map_get(&emit_info.item_leaf_owner_modules.clone(), leaf.clone()) {
         Some(owner) => match (*owner.clone()).clone() {
-            crate::v1_std_core::LeafOwner::SingleOwner { module: m, .. } => {
+            LeafOwner::SingleOwner { module: m, .. } => {
                 item_lookup_of_optional(crate::v1_compiler_emit::lookup_item_by_identity(
                     registry,
                     Rc::new(DeclaredCallableIdentity {
@@ -5573,7 +5891,7 @@ pub fn lookup_item_by_leaf(
                     }),
                 ))
             }
-            crate::v1_std_core::LeafOwner::LeafAmbiguous => {
+            LeafOwner::LeafAmbiguous => {
                 Rc::new(ItemLookup::ItemLeafAmbiguous { leaf: leaf.clone() })
             }
         },
@@ -5589,12 +5907,8 @@ pub fn lookup_item_for_value_ref(
     emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<ItemLookup> {
     match binding_kind.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::VarBindingKind::LocalValueBinding) => {
-            Rc::new(ItemLookup::ItemNotFound)
-        }
-        Some(crate::v1_std_core::VarBindingKind::MatchBoundBinding) => {
-            Rc::new(ItemLookup::ItemNotFound)
-        }
+        Some(VarBindingKind::LocalValueBinding) => Rc::new(ItemLookup::ItemNotFound),
+        Some(VarBindingKind::MatchBoundBinding) => Rc::new(ItemLookup::ItemNotFound),
         _ => lookup_item_for_declared_value_ref(resolved_name, self_module, registry, emit_info),
     }
 }
@@ -5773,7 +6087,7 @@ pub fn ambiguous_leaf_value_ref_nodes(
 ) -> Rc<Vec<Rc<Node>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let here = match (*node.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprVar {
+            ExprData::ExprVar {
                 binding_kind: _, ..
             } => Rc::new(vec![node.clone()]),
             _ => Rc::new(vec![]),
@@ -5810,7 +6124,7 @@ pub fn ambiguous_leaf_value_ref_refusal_for_node(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     match (*node.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprVar {
+        ExprData::ExprVar {
             binding_kind: binding_kind,
             ..
         } => match (*classify_value_ref(
@@ -5823,13 +6137,13 @@ pub fn ambiguous_leaf_value_ref_refusal_for_node(
         ))
         .clone()
         {
-            crate::v1_compiler_emit_rust::ValueRefRouting::ValueRefRoutingItem {
+            ValueRefRouting::ValueRefRoutingItem {
                 resolved_name,
                 name,
                 lookup,
                 ..
             } => match (*lookup.clone()).clone() {
-                crate::v1_compiler_infer_items::ItemLookup::ItemLeafAmbiguous {
+                ItemLookup::ItemLeafAmbiguous {
                     leaf: ambiguous_leaf,
                     ..
                 } => Rc::new(vec![crate::v1_std_core::make_error_node(
@@ -6184,7 +6498,7 @@ pub fn emit_rust_init_block_stmts(
                                 1024,
                             );
                             let is_let = match (*stmt.expr_data.clone()).clone() {
-                                crate::v1_std_core::ExprData::ExprLet => true,
+                                ExprData::ExprLet => true,
                                 _ => false,
                             };
                             let line = if is_let.clone() {
@@ -6223,17 +6537,14 @@ pub fn emit_rust_init_block_stmts(
 
 pub fn rust_qualify_type_leaf_name(n: Rc<Node>, name: String, env: Rc<TypeEnv>) -> String {
     match (*type_leaf_variant_ownership(n, name.clone(), env.clone())).clone() {
-        crate::v1_compiler_emit_rust::TypeLeafVariantOwnership::TypeLeafIsValueVariantOf {
-            owner: owner,
-            ..
-        } => rust_variant_path(
-            crate::v1_std_core::qualified_last_segment(owner.clone()),
-            name.clone(),
-        ),
-        crate::v1_compiler_emit_rust::TypeLeafVariantOwnership::TypeLeafIsNotValueVariant => {
-            name.clone()
+        TypeLeafVariantOwnership::TypeLeafIsValueVariantOf { owner: owner, .. } => {
+            rust_variant_path(
+                crate::v1_std_core::qualified_last_segment(owner.clone()),
+                name.clone(),
+            )
         }
-        crate::v1_compiler_emit_rust::TypeLeafVariantOwnership::TypeLeafOwnershipUndecided {
+        TypeLeafVariantOwnership::TypeLeafIsNotValueVariant => name.clone(),
+        TypeLeafVariantOwnership::TypeLeafOwnershipUndecided {
             cause_tag: cause_tag,
             ..
         } => type_leaf_ownership_refusal_type(
@@ -6249,13 +6560,22 @@ pub fn rust_render_type_leaf_name(n: Rc<Node>, name: String, env: Rc<TypeEnv>) -
         "()".to_string()
     } else {
         match (*type_leaf_variant_ownership(n, name.clone(), env.clone())).clone() {
-    crate::v1_compiler_emit_rust::TypeLeafVariantOwnership::TypeLeafIsValueVariantOf { owner: _, .. } => "()".to_string(),
-    crate::v1_compiler_emit_rust::TypeLeafVariantOwnership::TypeLeafIsNotValueVariant => match rust_opaque_kernel_alias_carrier(name.clone()) {
-    Some(carrier) => carrier.clone(),
-    std::option::Option::None => name.clone(),
-},
-    crate::v1_compiler_emit_rust::TypeLeafVariantOwnership::TypeLeafOwnershipUndecided { cause_tag: cause_tag, .. } => type_leaf_ownership_refusal_type(cause_tag.clone(), name.clone(), env.module_path.clone()),
-}
+            TypeLeafVariantOwnership::TypeLeafIsValueVariantOf { owner: _, .. } => "()".to_string(),
+            TypeLeafVariantOwnership::TypeLeafIsNotValueVariant => {
+                match rust_opaque_kernel_alias_carrier(name.clone()) {
+                    Some(carrier) => carrier.clone(),
+                    std::option::Option::None => name.clone(),
+                }
+            }
+            TypeLeafVariantOwnership::TypeLeafOwnershipUndecided {
+                cause_tag: cause_tag,
+                ..
+            } => type_leaf_ownership_refusal_type(
+                cause_tag.clone(),
+                name.clone(),
+                env.module_path.clone(),
+            ),
+        }
     }
 }
 
@@ -6287,11 +6607,11 @@ pub fn phantom_marker_decision(
     emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<PhantomMarkerDecision> {
     match (*crate::v1_compiler_infer_emit_info::type_decl_occurrence_binding(emit_info.type_decl_items.clone(), vname.clone(), arm.clone())).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclOccurrenceBinding::OccurrenceDeclaredHere { identity: identity, .. } => phantom_marker_for_bound_arm(identity.clone(), coproduct.clone(), arm.clone(), vname.clone(), env.clone(), emit_info.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclOccurrenceBinding::OccurrenceImported { identity: identity, .. } => phantom_marker_for_bound_arm(identity.clone(), coproduct.clone(), arm.clone(), vname.clone(), env.clone(), emit_info.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclOccurrenceBinding::OccurrenceIsKernelName => phantom_marker_for_unbound_arm(coproduct.clone(), arm.clone(), vname.clone(), env.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclOccurrenceBinding::OccurrenceUnbound => phantom_marker_for_unbound_arm(coproduct.clone(), arm.clone(), vname.clone(), env.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclOccurrenceBinding::OccurrenceUndecided => Rc::new(PhantomMarkerDecision::PhantomMarkerUndecided {
+    TypeDeclOccurrenceBinding::OccurrenceDeclaredHere { identity: identity, .. } => phantom_marker_for_bound_arm(identity.clone(), coproduct.clone(), arm.clone(), vname.clone(), env.clone(), emit_info.clone()),
+    TypeDeclOccurrenceBinding::OccurrenceImported { identity: identity, .. } => phantom_marker_for_bound_arm(identity.clone(), coproduct.clone(), arm.clone(), vname.clone(), env.clone(), emit_info.clone()),
+    TypeDeclOccurrenceBinding::OccurrenceIsKernelName => phantom_marker_for_unbound_arm(coproduct.clone(), arm.clone(), vname.clone(), env.clone()),
+    TypeDeclOccurrenceBinding::OccurrenceUnbound => phantom_marker_for_unbound_arm(coproduct.clone(), arm.clone(), vname.clone(), env.clone()),
+    TypeDeclOccurrenceBinding::OccurrenceUndecided => Rc::new(PhantomMarkerDecision::PhantomMarkerUndecided {
     cause: "the arm's name binds ambiguously, or binds a declaration the type-declaration index does not identify".to_string(),
 }),
 }
@@ -6305,22 +6625,49 @@ pub fn phantom_marker_for_bound_arm(
     env: Rc<TypeEnv>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<PhantomMarkerDecision> {
-    match (*crate::v1_compiler_infer_emit_info::type_decl_resolution_at_identity(emit_info.type_decl_items.clone(), identity)).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { decl, .. } => if ((decl.connective.clone() == Connective::Disj) && { let mut __found = false; for c in decl.children.clone().iter().cloned() { if (((c.children.clone().len() as i64) == 0) && (crate::v1_std_core::authored_name_at(env.source_indices.clone(), c.clone()) == vname.clone())) { __found = true; break; } } __found }) {
-        phantom_marker_for_unbound_arm(coproduct, arm, vname.clone(), env.clone())
-    } else {
-        Rc::new(PhantomMarkerDecision::PhantomMarkerArmDenotesDeclaration)
-    },
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: leaf, .. } => Rc::new(PhantomMarkerDecision::PhantomMarkerUndecided {
-    cause: v1_rt::concat("more than one declaration of ".to_string(), leaf.clone()),
-}),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: leaf, .. } => Rc::new(PhantomMarkerDecision::PhantomMarkerUndecided {
-    cause: v1_rt::concat("kernel spelling undecided for ".to_string(), leaf.clone()),
-}),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => Rc::new(PhantomMarkerDecision::PhantomMarkerUndecided {
-    cause: "the scope binding names no indexed declaration".to_string(),
-}),
-}
+    match (*crate::v1_compiler_infer_emit_info::type_decl_resolution_at_identity(
+        emit_info.type_decl_items.clone(),
+        identity,
+    ))
+    .clone()
+    {
+        TypeDeclResolution::TypeDeclResolved { decl, .. } => {
+            if ((decl.connective.clone() == Connective::Disj) && {
+                let mut __found = false;
+                for c in decl.children.clone().iter().cloned() {
+                    if (((c.children.clone().len() as i64) == 0)
+                        && (crate::v1_std_core::authored_name_at(
+                            env.source_indices.clone(),
+                            c.clone(),
+                        ) == vname.clone()))
+                    {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            }) {
+                phantom_marker_for_unbound_arm(coproduct, arm, vname.clone(), env.clone())
+            } else {
+                Rc::new(PhantomMarkerDecision::PhantomMarkerArmDenotesDeclaration)
+            }
+        }
+        TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: leaf, .. } => {
+            Rc::new(PhantomMarkerDecision::PhantomMarkerUndecided {
+                cause: v1_rt::concat("more than one declaration of ".to_string(), leaf.clone()),
+            })
+        }
+        TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: leaf, .. } => {
+            Rc::new(PhantomMarkerDecision::PhantomMarkerUndecided {
+                cause: v1_rt::concat("kernel spelling undecided for ".to_string(), leaf.clone()),
+            })
+        }
+        TypeDeclResolution::TypeDeclNotDeclared => {
+            Rc::new(PhantomMarkerDecision::PhantomMarkerUndecided {
+                cause: "the scope binding names no indexed declaration".to_string(),
+            })
+        }
+    }
 }
 
 pub fn phantom_marker_for_unbound_arm(
@@ -6329,21 +6676,41 @@ pub fn phantom_marker_for_unbound_arm(
     vname: String,
     env: Rc<TypeEnv>,
 ) -> Rc<PhantomMarkerDecision> {
-    match (*crate::v1_compiler_infer_env::lookup_unit_variant_phantom_type(env.clone(), vname.clone())).clone() {
-    crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomPresent { variant: variant, .. } => if (crate::v1_compiler_infer_emit_info::declaring_span_key(variant.span.clone()) == crate::v1_compiler_infer_emit_info::declaring_span_key(arm.span.clone())) {
-        Rc::new(PhantomMarkerDecision::PhantomMarkerOwed {
-    indexed: crate::v1_compiler_infer_env::is_static_width_index_arm(env.clone(), coproduct, vname.clone()),
-})
-    } else {
-        Rc::new(PhantomMarkerDecision::PhantomMarkerUndecided {
-    cause: "the unit-variant index names a different variant of this name".to_string(),
-})
-    },
-    crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomAbsent => Rc::new(PhantomMarkerDecision::PhantomMarkerNotDemanded),
-    crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomEvidenceUnavailable => Rc::new(PhantomMarkerDecision::PhantomMarkerUndecided {
-    cause: "unit-variant evidence unavailable".to_string(),
-}),
-}
+    match (*crate::v1_compiler_infer_env::lookup_unit_variant_phantom_type(
+        env.clone(),
+        vname.clone(),
+    ))
+    .clone()
+    {
+        UnitVariantPhantomLookup::UnitVariantPhantomPresent {
+            variant: variant, ..
+        } => {
+            if (crate::v1_compiler_infer_emit_info::declaring_span_key(variant.span.clone())
+                == crate::v1_compiler_infer_emit_info::declaring_span_key(arm.span.clone()))
+            {
+                Rc::new(PhantomMarkerDecision::PhantomMarkerOwed {
+                    indexed: crate::v1_compiler_infer_env::is_static_width_index_arm(
+                        env.clone(),
+                        coproduct,
+                        vname.clone(),
+                    ),
+                })
+            } else {
+                Rc::new(PhantomMarkerDecision::PhantomMarkerUndecided {
+                    cause: "the unit-variant index names a different variant of this name"
+                        .to_string(),
+                })
+            }
+        }
+        UnitVariantPhantomLookup::UnitVariantPhantomAbsent => {
+            Rc::new(PhantomMarkerDecision::PhantomMarkerNotDemanded)
+        }
+        UnitVariantPhantomLookup::UnitVariantPhantomEvidenceUnavailable => {
+            Rc::new(PhantomMarkerDecision::PhantomMarkerUndecided {
+                cause: "unit-variant evidence unavailable".to_string(),
+            })
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -6363,12 +6730,8 @@ impl PhantomZstMarker {
 
 pub fn phantom_zst_marker_name(marker: Rc<PhantomZstMarker>) -> String {
     match (*marker.clone()).clone() {
-        crate::v1_compiler_emit_rust::PhantomZstMarker::PhantomZstMarkerOwed { name, .. } => {
-            name.clone()
-        }
-        crate::v1_compiler_emit_rust::PhantomZstMarker::PhantomZstMarkerRefused {
-            name, ..
-        } => name.clone(),
+        PhantomZstMarker::PhantomZstMarkerOwed { name, .. } => name.clone(),
+        PhantomZstMarker::PhantomZstMarkerRefused { name, .. } => name.clone(),
     }
 }
 
@@ -6377,39 +6740,108 @@ pub fn collect_phantom_zst_markers(
     env: Rc<TypeEnv>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<Vec<Rc<PhantomZstMarker>>> {
-    Rc::new({ let mut __result = Vec::new(); for item in items.iter().cloned() { if ((crate::v1_compiler_emit_core_support::is_type_def_item(item.clone()) && (item.connective.clone() == Connective::Disj)) && { let mut __all = true; for c in item.children.clone().iter().cloned() { if !(((c.children.clone().len() as i64) == 0)) { __all = false; break; } } __all }) { __result.push(item); } } __result }).iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<PhantomZstMarker>>>, item: Rc<Node>| item.children.clone().iter().cloned().fold(acc, |inner: Rc<Vec<Rc<PhantomZstMarker>>>, child: Rc<Node>| if ((child.children.clone().len() as i64) == 0) {
-        {
-            let vname = crate::v1_compiler_infer_env::authored_name(env.clone(), child.clone());
-if { let mut __found = false; for m in inner.iter().cloned() { if (phantom_zst_marker_name(m.clone()) == vname.clone()) { __found = true; break; } } __found } {
-                inner.clone()
-            } else {
-                match (*phantom_marker_decision(item.clone(), child.clone(), vname.clone(), env.clone(), emit_info.clone())).clone() {
-    crate::v1_compiler_emit_rust::PhantomMarkerDecision::PhantomMarkerOwed { indexed: indexed, .. } => v1_rt::concat(inner.clone(), Rc::new(vec![Rc::new(PhantomZstMarker::PhantomZstMarkerOwed {
-    name: vname.clone(),
-    indexed: indexed.clone(),
-})])),
-    crate::v1_compiler_emit_rust::PhantomMarkerDecision::PhantomMarkerUndecided { cause: cause, .. } => v1_rt::concat(inner.clone(), Rc::new(vec![Rc::new(PhantomZstMarker::PhantomZstMarkerRefused {
-    name: vname.clone(),
-    cause: cause.clone(),
-})])),
-    crate::v1_compiler_emit_rust::PhantomMarkerDecision::PhantomMarkerArmDenotesDeclaration => inner.clone(),
-    crate::v1_compiler_emit_rust::PhantomMarkerDecision::PhantomMarkerNotDemanded => inner.clone(),
-}
+    Rc::new({
+        let mut __result = Vec::new();
+        for item in items.iter().cloned() {
+            if ((crate::v1_compiler_emit_core_support::is_type_def_item(item.clone())
+                && (item.connective.clone() == Connective::Disj))
+                && {
+                    let mut __all = true;
+                    for c in item.children.clone().iter().cloned() {
+                        if !((c.children.clone().len() as i64) == 0) {
+                            __all = false;
+                            break;
+                        }
+                    }
+                    __all
+                })
+            {
+                __result.push(item);
             }
-}
-    } else {
-        inner.clone()
-    }))
+        }
+        __result
+    })
+    .iter()
+    .cloned()
+    .fold(
+        Rc::new(vec![]),
+        |acc: Rc<Vec<Rc<PhantomZstMarker>>>, item: Rc<Node>| {
+            item.children.clone().iter().cloned().fold(
+                acc,
+                |inner: Rc<Vec<Rc<PhantomZstMarker>>>, child: Rc<Node>| {
+                    if ((child.children.clone().len() as i64) == 0) {
+                        {
+                            let vname = crate::v1_compiler_infer_env::authored_name(
+                                env.clone(),
+                                child.clone(),
+                            );
+                            if {
+                                let mut __found = false;
+                                for m in inner.iter().cloned() {
+                                    if (phantom_zst_marker_name(m.clone()) == vname.clone()) {
+                                        __found = true;
+                                        break;
+                                    }
+                                }
+                                __found
+                            } {
+                                inner.clone()
+                            } else {
+                                match (*phantom_marker_decision(
+                                    item.clone(),
+                                    child.clone(),
+                                    vname.clone(),
+                                    env.clone(),
+                                    emit_info.clone(),
+                                ))
+                                .clone()
+                                {
+                                    PhantomMarkerDecision::PhantomMarkerOwed {
+                                        indexed: indexed,
+                                        ..
+                                    } => v1_rt::concat(
+                                        inner.clone(),
+                                        Rc::new(vec![Rc::new(
+                                            PhantomZstMarker::PhantomZstMarkerOwed {
+                                                name: vname.clone(),
+                                                indexed: indexed.clone(),
+                                            },
+                                        )]),
+                                    ),
+                                    PhantomMarkerDecision::PhantomMarkerUndecided {
+                                        cause: cause,
+                                        ..
+                                    } => v1_rt::concat(
+                                        inner.clone(),
+                                        Rc::new(vec![Rc::new(
+                                            PhantomZstMarker::PhantomZstMarkerRefused {
+                                                name: vname.clone(),
+                                                cause: cause.clone(),
+                                            },
+                                        )]),
+                                    ),
+                                    PhantomMarkerDecision::PhantomMarkerArmDenotesDeclaration => {
+                                        inner.clone()
+                                    }
+                                    PhantomMarkerDecision::PhantomMarkerNotDemanded => {
+                                        inner.clone()
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        inner.clone()
+                    }
+                },
+            )
+        },
+    )
 }
 
 pub fn phantom_zst_marker_owed_name(marker: Rc<PhantomZstMarker>) -> Rc<Vec<String>> {
     match (*marker.clone()).clone() {
-        crate::v1_compiler_emit_rust::PhantomZstMarker::PhantomZstMarkerOwed { name, .. } => {
-            Rc::new(vec![name.clone()])
-        }
-        crate::v1_compiler_emit_rust::PhantomZstMarker::PhantomZstMarkerRefused { .. } => {
-            Rc::new(vec![])
-        }
+        PhantomZstMarker::PhantomZstMarkerOwed { name, .. } => Rc::new(vec![name.clone()]),
+        PhantomZstMarker::PhantomZstMarkerRefused { .. } => Rc::new(vec![]),
     }
 }
 
@@ -6425,22 +6857,18 @@ pub fn phantom_zst_marker_owed_names(markers: Rc<Vec<Rc<PhantomZstMarker>>>) -> 
 
 pub fn rust_phantom_zst_marker_item(marker: Rc<PhantomZstMarker>) -> String {
     match (*marker.clone()).clone() {
-        crate::v1_compiler_emit_rust::PhantomZstMarker::PhantomZstMarkerOwed {
-            name,
-            indexed,
-            ..
-        } => rust_phantom_zst_marker_def(name.clone(), indexed.clone()),
-        crate::v1_compiler_emit_rust::PhantomZstMarker::PhantomZstMarkerRefused {
-            name,
-            cause,
-            ..
-        } => emit_rust_compile_error_item(v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat("whether unit variant ".to_string(), name.clone()),
-                " owes a phantom marker is undecided: ".to_string(),
-            ),
-            cause.clone(),
-        )),
+        PhantomZstMarker::PhantomZstMarkerOwed { name, indexed, .. } => {
+            rust_phantom_zst_marker_def(name.clone(), indexed.clone())
+        }
+        PhantomZstMarker::PhantomZstMarkerRefused { name, cause, .. } => {
+            emit_rust_compile_error_item(v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat("whether unit variant ".to_string(), name.clone()),
+                    " owes a phantom marker is undecided: ".to_string(),
+                ),
+                cause.clone(),
+            ))
+        }
     }
 }
 
@@ -6515,14 +6943,14 @@ pub fn is_type_constant(
         let is_recursive = v1_rt::set_contains(&recursive_type_set, summary.name.clone());
         let has_generics = ((summary.generic_param_names.clone().len() as i64) > 0);
         match (*summary.repr.clone()).clone() {
-            crate::v1_compiler_infer_emit_info::TypeRepr::EnumRepr {
+            TypeRepr::EnumRepr {
                 unit_only: unit_only,
                 ..
             } => {
                 (((unit_only.clone() && !is_recursive.clone()) && !has_generics.clone())
                     && !summary.has_fn_fields.clone())
             }
-            crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => {
+            TypeRepr::StructRepr => {
                 if ((is_recursive.clone() || has_generics.clone()) || summary.has_fn_fields.clone())
                 {
                     false
@@ -6569,8 +6997,8 @@ pub fn maybe_mark_shared_type(
     {
         let needs_sharing = (target_needs_sharing.clone()
             && match (*summary.repr.clone()).clone() {
-                crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => true,
-                crate::v1_compiler_infer_emit_info::TypeRepr::EnumRepr {
+                TypeRepr::StructRepr => true,
+                TypeRepr::EnumRepr {
                     unit_only: unit_only,
                     ..
                 } => (unit_only.clone() == false),
@@ -6872,7 +7300,7 @@ pub fn group_unlisted_type_names(
                 .clone())
             .clone()
             {
-                crate::v1_std_core::CompilerDiagnostic::UnlistedImportUse { name: nm, .. } => {
+                CompilerDiagnostic::UnlistedImportUse { name: nm, .. } => {
                     let existing = match v1_rt::map_get(&acc, en.module_name.clone()) {
                         Some(v) => v.clone(),
                         std::option::Option::None => Rc::new(vec![]),
@@ -7528,6 +7956,10 @@ pub fn emit_rust_selected(
         } else {
             Rc::new(vec![])
         };
+        let shared_codec_impls_file = Rc::new(vec![emit_shared_codec_impls_module(
+            ctx.emit_info.type_decl_items.clone(),
+            merged_module_source_indices(typed.modules.clone()),
+        )]);
         let dry_run_file = if has_services.clone() {
             Rc::new(vec![emit_dry_run_module()])
         } else {
@@ -7609,8 +8041,17 @@ pub fn emit_rust_selected(
         let emitted_paths = v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
-                    Rc::new(vec![lib_file.path.clone(), main_file.path.clone()]),
-                    all_mod_paths.clone(),
+                    v1_rt::concat(
+                        Rc::new(vec![lib_file.path.clone(), main_file.path.clone()]),
+                        all_mod_paths.clone(),
+                    ),
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for f in shared_codec_impls_file.iter().cloned() {
+                            __result.push(f.path.clone());
+                        }
+                        __result
+                    }),
                 ),
                 Rc::new({
                     let mut __result = Vec::new();
@@ -7626,8 +8067,11 @@ pub fn emit_rust_selected(
         let emitted_files = v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
-                    Rc::new(vec![lib_file.clone(), main_file.clone()]),
-                    all_mod_files.clone(),
+                    v1_rt::concat(
+                        Rc::new(vec![lib_file.clone(), main_file.clone()]),
+                        all_mod_files.clone(),
+                    ),
+                    shared_codec_impls_file.clone(),
                 ),
                 compiler_tests_file.clone(),
             ),
@@ -7795,8 +8239,8 @@ pub fn rust_module_render_selection_renders(
     module_name: String,
 ) -> bool {
     match (*selection.clone()).clone() {
-        crate::v1_compiler_artifact::RustModuleRenderSelection::RenderEveryModule => true,
-        crate::v1_compiler_artifact::RustModuleRenderSelection::RenderSelectedMirrors {
+        RustModuleRenderSelection::RenderEveryModule => true,
+        RustModuleRenderSelection::RenderSelectedMirrors {
             basenames: basenames,
             ..
         } => {
@@ -7882,6 +8326,22 @@ pub fn emit_compiler_tests_module() -> Rc<TextFile> {
             rust_source_ext(),
         ),
         content: crate::v1_compiler_compiler_tests_rust::compiler_tests_source(),
+    })
+}
+
+pub fn emit_shared_codec_impls_module(
+    type_decl_items: Rc<TypeDeclIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<TextFile> {
+    Rc::new(TextFile {
+        path: v1_rt::concat(
+            v1_rt::concat(rust_source_root(), "shared_codec_impls".to_string()),
+            rust_source_ext(),
+        ),
+        content: crate::v1_compiler_trait_derive_emit::v1_shared_codec_impls_source(
+            type_decl_items,
+            source_indices,
+        ),
     })
 }
 
@@ -8456,7 +8916,7 @@ pub fn emit_inferred_type_leaf_name(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     match n.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+        Some(InferredNode::Resolved { node: rt, .. }) => {
             let is_optional = (rt.return_cardinality.clone() == Cardinality::CardOptional);
             if is_optional.clone() {
                 crate::v1_std_core::authored_name_at(
@@ -8494,7 +8954,7 @@ pub fn anonymous_record_lit_surface_name(
                     crate::v1_std_core::field_init_node_name_at(f.clone(), source_indices.clone());
                 let fval = crate::v1_std_core::field_init_node_value(f.clone());
                 match fval.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::Resolved {
+                    Some(InferredNode::Resolved {
                         node: type_node, ..
                     }) => v1_rt::rc_map_insert(
                         acc.clone(),
@@ -8570,7 +9030,7 @@ pub fn record_lit_variant_payload_struct_surfaces(
                             {
                                 if ((ft.clone() != "".to_string()) && match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries.clone(), ft.clone()) {
     Some(fts) => match (*fts.repr.clone()).clone() {
-    crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => true,
+    TypeRepr::StructRepr => true,
     _ => false,
 },
     std::option::Option::None => false,
@@ -8597,7 +9057,7 @@ pub fn record_lit_field_type_hints(
                 crate::v1_std_core::field_init_node_name_at(f.clone(), source_indices.clone());
             let fval = crate::v1_std_core::field_init_node_value(f.clone());
             match fval.inferred.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::InferredNode::Resolved {
+                Some(InferredNode::Resolved {
                     node: type_node, ..
                 }) => v1_rt::rc_map_insert(
                     acc.clone(),
@@ -8670,7 +9130,7 @@ pub fn record_lit_ref_names(
     variant_to_enum: Rc<HashMap<String, String>>,
 ) -> Rc<Vec<String>> {
     match (*n.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprRecordLit {
+        ExprData::ExprRecordLit {
             parent_enum: pe, ..
         } => {
             let tn_list = match crate::v1_std_core::record_lit_type_name_at(
@@ -8773,7 +9233,7 @@ pub fn collect_items_field_import_surface_names(
 match summary_lookup.clone() {
     Some(summary) => Rc::new({ let mut __result = Vec::new(); for field_type in summary.field_import_surface_names.clone().iter().cloned() { if ((field_type.clone() != "".to_string()) && match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries.clone(), field_type.clone()) {
     Some(ft) => match (*ft.repr.clone()).clone() {
-    crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => true,
+    TypeRepr::StructRepr => true,
     _ => false,
 },
     std::option::Option::None => false,
@@ -8793,7 +9253,7 @@ pub fn collect_pattern_ref_names(
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*pattern.clone()).clone() {
-            crate::v1_std_core::MatchPattern::VariantPattern {
+            MatchPattern::VariantPattern {
                 name: n,
                 parent_enum,
                 field_bindings: fbs,
@@ -8845,10 +9305,10 @@ pub fn collect_value_ref_names(
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let self_name = match (*n.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprVar {
+            ExprData::ExprVar {
                 binding_kind: bk, ..
             } => match bk.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding) => {
+                Some(VarBindingKind::FunctionValueBinding) => {
                     let nm =
                         crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
                     if (nm.clone() != "".to_string()) {
@@ -8859,7 +9319,7 @@ pub fn collect_value_ref_names(
                 }
                 _ => Rc::new(vec![]),
             },
-            crate::v1_std_core::ExprData::ExprCall {
+            ExprData::ExprCall {
                 call_semantics: cs, ..
             } => {
                 let nm = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
@@ -8870,14 +9330,12 @@ pub fn collect_value_ref_names(
                     Rc::new(vec![nm.clone()])
                 }
             }
-            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
-                record_lit_ref_names(
-                    n.clone(),
-                    source_indices.clone(),
-                    type_summaries.clone(),
-                    variant_to_enum.clone(),
-                )
-            }
+            ExprData::ExprRecordLit { parent_enum: _, .. } => record_lit_ref_names(
+                n.clone(),
+                source_indices.clone(),
+                type_summaries.clone(),
+                variant_to_enum.clone(),
+            ),
             _ => Rc::new(vec![]),
         };
         let list_fields = v1_rt::concat(
@@ -9022,7 +9480,7 @@ pub fn collect_item_type_surface_names(
             __result
         });
         let from_inferred = match item.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+            Some(InferredNode::Resolved { node: rt, .. }) => {
                 crate::v1_compiler_infer_emit_info::collect_type_node_import_surface_names(
                     rt.clone(),
                     source_indices.clone(),
@@ -9077,7 +9535,7 @@ pub fn collect_item_type_surface_occurrences(
             __result
         });
         let from_inferred = match item.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+            Some(InferredNode::Resolved { node: rt, .. }) => {
                 crate::v1_compiler_infer_emit_info::collect_type_node_import_surface_occurrences(
                     rt.clone(),
                     false,
@@ -9138,7 +9596,7 @@ pub fn collect_pattern_rc_prelude_parent_enums(
     type_summaries: Rc<TypeSummaryIndex>,
 ) -> Rc<Vec<String>> {
     match (*pattern.clone()).clone() {
-        crate::v1_std_core::MatchPattern::VariantPattern {
+        MatchPattern::VariantPattern {
             name: n,
             parent_enum,
             ..
@@ -9169,7 +9627,7 @@ pub fn collect_rc_pattern_prelude_parent_enums(
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*pattern.clone()).clone() {
-            crate::v1_std_core::MatchPattern::VariantPattern {
+            MatchPattern::VariantPattern {
                 name: n,
                 parent_enum,
                 field_bindings: fbs,
@@ -9281,7 +9739,7 @@ pub fn collect_match_pattern_parent_enums(
     emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<Vec<String>> {
     match (*expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprMatch => {
+        ExprData::ExprMatch => {
             let scrut = crate::v1_std_core::match_scrutinee(expr.clone());
             let scrut_type = emit_scrutinee_type_name(scrut, source_indices.clone());
             let from_scrut = if (scrut_type.clone() != "".to_string()) {
@@ -9351,7 +9809,7 @@ pub fn variant_record_lit_summary_key(
     variant_to_enum: Rc<HashMap<String, String>>,
 ) -> String {
     match (*n.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprRecordLit {
+        ExprData::ExprRecordLit {
             parent_enum: pe, ..
         } => {
             let variant_name = match crate::v1_std_core::record_lit_type_name_at(
@@ -9401,7 +9859,7 @@ pub fn collect_record_lit_field_struct_surfaces(
             {
                 let field_value = crate::v1_std_core::field_init_node_value(field_init.clone());
                 match (*field_value.expr_data.clone()).clone() {
-                    crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+                    ExprData::ExprRecordLit { parent_enum: _, .. } => {
                         let summary_key = variant_record_lit_summary_key(
                             parent,
                             source_indices.clone(),
@@ -9414,7 +9872,7 @@ pub fn collect_record_lit_field_struct_surfaces(
     Some(summary) => match v1_rt::map_get(&summary.field_type_map.clone(), field_name.clone()) {
     Some(ft) => if ((ft.clone() != "".to_string()) && match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries.clone(), ft.clone()) {
     Some(fts) => match (*fts.repr.clone()).clone() {
-    crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => true,
+    TypeRepr::StructRepr => true,
     _ => false,
 },
     std::option::Option::None => false,
@@ -9445,22 +9903,20 @@ pub fn collect_value_emit_type_surface_names(
         let variant_to_enum = emit_info.variant_to_enum.clone();
         let type_summaries = emit_info.type_summaries.clone();
         let self_names = match (*n.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
-                record_lit_ref_names(
-                    n.clone(),
-                    source_indices.clone(),
-                    type_summaries.clone(),
-                    variant_to_enum.clone(),
-                )
-            }
-            crate::v1_std_core::ExprData::ExprMatch => collect_match_pattern_parent_enums(
+            ExprData::ExprRecordLit { parent_enum: _, .. } => record_lit_ref_names(
+                n.clone(),
+                source_indices.clone(),
+                type_summaries.clone(),
+                variant_to_enum.clone(),
+            ),
+            ExprData::ExprMatch => collect_match_pattern_parent_enums(
                 n.clone(),
                 source_indices.clone(),
                 emit_info.clone(),
             ),
             _ => {
                 let from_inferred_list = match n.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+                    Some(InferredNode::Resolved { node: rt, .. }) => {
                         let is_optional =
                             (rt.return_cardinality.clone() == Cardinality::CardOptional);
                         let peeled_rt = if is_optional.clone() {
@@ -9495,7 +9951,7 @@ pub fn collect_value_emit_type_surface_names(
             }
         };
         let child_names = match (*n.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => v1_rt::concat(
+            ExprData::ExprRecordLit { parent_enum: _, .. } => v1_rt::concat(
                 Rc::new({
                     let mut __result = Vec::new();
                     for c in n.children.clone().iter().cloned() {
@@ -9756,7 +10212,7 @@ pub fn expand_variant_payload_struct_imports(
         match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries.clone(), crate::v1_compiler_infer_emit_info::variant_summary_key(enum_name.clone(), n.clone())) {
     Some(summary) => Rc::new({ let mut __result = Vec::new(); for ft in Rc::new(v1_rt::map_values(&summary.field_type_map.clone())).iter().cloned() { if ((ft.clone() != "".to_string()) && match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries.clone(), ft.clone()) {
     Some(fts) => match (*fts.repr.clone()).clone() {
-    crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => true,
+    TypeRepr::StructRepr => true,
     _ => false,
 },
     std::option::Option::None => false,
@@ -9992,7 +10448,7 @@ pub fn collect_item_realized_surface_names(
             __result
         });
         let from_inferred = match item.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+            Some(InferredNode::Resolved { node: rt, .. }) => {
                 collect_type_node_realized_surface_names(
                     rt.clone(),
                     shared_types.clone(),
@@ -10093,10 +10549,10 @@ pub fn reference_derived_candidate_disposition(
         }
     } else {
         match (*lookup_item_by_leaf(name.clone(), registry, emit_info)).clone() {
-            crate::v1_compiler_infer_items::ItemLookup::ItemLeafAmbiguous { leaf: _, .. } => {
+            ItemLookup::ItemLeafAmbiguous { leaf: _, .. } => {
                 Rc::new(ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous)
             }
-            crate::v1_compiler_infer_items::ItemLookup::ItemFound { info: info, .. } => {
+            ItemLookup::ItemFound { info: info, .. } => {
                 if (info.module_name.clone() == this_module_name.clone()) {
                     Rc::new(ReferenceDerivedCandidateDisposition::CandidateOwnModule)
                 } else {
@@ -10120,7 +10576,7 @@ pub fn reference_derived_candidate_disposition(
                     }
                 }
             }
-            crate::v1_compiler_infer_items::ItemLookup::ItemNotFound => {
+            ItemLookup::ItemNotFound => {
                 Rc::new(ReferenceDerivedCandidateDisposition::CandidateRegistryAbsent)
             }
         }
@@ -10135,24 +10591,52 @@ pub fn reference_derived_row_diagnostics(
     Rc::new({
         let mut __result = Vec::new();
         for r in rows.iter().cloned() {
-            __result.extend((*match (*r.disposition.clone()).clone() {
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateExportProofFailed { provider_module: p, .. } => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::ReferenceDerivedImportExportUnproven {
-    name: r.name.clone(),
-    referencing_module: r.module_name.clone(),
-    provider_module: p.clone(),
-    span: module_span.clone(),
-}), r.module_name.clone())]),
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateSurvived { provider_module: _, .. } => Rc::new(vec![]),
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateOwnModule => Rc::new(vec![]),
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateVariantDelegatedToParent { parent_enum: _, .. } => Rc::new(vec![]),
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateVariantParentUnresolved => Rc::new(vec![]),
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateRegistryAbsent => Rc::new(vec![]),
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::AmbiguousReference {
-    name: r.name.clone(),
-    candidates: canonical_string_set(ambiguous_leaf_owner_candidates(r.name.clone(), registry.clone())),
-    span: module_span.clone(),
-}), r.module_name.clone())]),
-}).iter().cloned());
+            __result.extend(
+                (*match (*r.disposition.clone()).clone() {
+                    ReferenceDerivedCandidateDisposition::CandidateExportProofFailed {
+                        provider_module: p,
+                        ..
+                    } => Rc::new(vec![crate::v1_std_core::make_error_node(
+                        Rc::new(CompilerDiagnostic::ReferenceDerivedImportExportUnproven {
+                            name: r.name.clone(),
+                            referencing_module: r.module_name.clone(),
+                            provider_module: p.clone(),
+                            span: module_span.clone(),
+                        }),
+                        r.module_name.clone(),
+                    )]),
+                    ReferenceDerivedCandidateDisposition::CandidateSurvived {
+                        provider_module: _,
+                        ..
+                    } => Rc::new(vec![]),
+                    ReferenceDerivedCandidateDisposition::CandidateOwnModule => Rc::new(vec![]),
+                    ReferenceDerivedCandidateDisposition::CandidateVariantDelegatedToParent {
+                        parent_enum: _,
+                        ..
+                    } => Rc::new(vec![]),
+                    ReferenceDerivedCandidateDisposition::CandidateVariantParentUnresolved => {
+                        Rc::new(vec![])
+                    }
+                    ReferenceDerivedCandidateDisposition::CandidateRegistryAbsent => {
+                        Rc::new(vec![])
+                    }
+                    ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous => {
+                        Rc::new(vec![crate::v1_std_core::make_error_node(
+                            Rc::new(CompilerDiagnostic::AmbiguousReference {
+                                name: r.name.clone(),
+                                candidates: canonical_string_set(ambiguous_leaf_owner_candidates(
+                                    r.name.clone(),
+                                    registry.clone(),
+                                )),
+                                span: module_span.clone(),
+                            }),
+                            r.module_name.clone(),
+                        )])
+                    }
+                })
+                .iter()
+                .cloned(),
+            );
         }
         __result
     })
@@ -10162,14 +10646,28 @@ pub fn reference_derived_disposition_name(
     disposition: Rc<ReferenceDerivedCandidateDisposition>,
 ) -> String {
     match (*disposition.clone()).clone() {
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateSurvived { provider_module: _, .. } => "survived".to_string(),
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateOwnModule => "own-module".to_string(),
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateVariantDelegatedToParent { parent_enum: _, .. } => "variant-delegated-to-parent".to_string(),
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateVariantParentUnresolved => "variant-parent-unresolved".to_string(),
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateRegistryAbsent => "registry-absent".to_string(),
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous => "leaf-ambiguous".to_string(),
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateExportProofFailed { provider_module: _, .. } => "export-proof-failed".to_string(),
-}
+        ReferenceDerivedCandidateDisposition::CandidateSurvived {
+            provider_module: _, ..
+        } => "survived".to_string(),
+        ReferenceDerivedCandidateDisposition::CandidateOwnModule => "own-module".to_string(),
+        ReferenceDerivedCandidateDisposition::CandidateVariantDelegatedToParent {
+            parent_enum: _,
+            ..
+        } => "variant-delegated-to-parent".to_string(),
+        ReferenceDerivedCandidateDisposition::CandidateVariantParentUnresolved => {
+            "variant-parent-unresolved".to_string()
+        }
+        ReferenceDerivedCandidateDisposition::CandidateRegistryAbsent => {
+            "registry-absent".to_string()
+        }
+        ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous => {
+            "leaf-ambiguous".to_string()
+        }
+        ReferenceDerivedCandidateDisposition::CandidateExportProofFailed {
+            provider_module: _,
+            ..
+        } => "export-proof-failed".to_string(),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -10187,87 +10685,114 @@ pub struct ReferenceDerivedCensus {
 pub fn reference_derived_census(
     rows: Rc<Vec<Rc<ReferenceDerivedCandidateRow>>>,
 ) -> ReferenceDerivedCensus {
-    rows.iter().cloned().fold(ReferenceDerivedCensus {
-    candidates: 0,
-    survived: 0,
-    own_module: 0,
-    variant_delegated_to_parent: 0,
-    variant_parent_unresolved: 0,
-    registry_absent: 0,
-    leaf_ambiguous: 0,
-    export_proof_failed: 0,
-}, |acc: ReferenceDerivedCensus, r: Rc<ReferenceDerivedCandidateRow>| match (*r.disposition.clone()).clone() {
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateSurvived { provider_module: _, .. } => ReferenceDerivedCensus {
-    candidates: v1_rt::int_add(acc.candidates.clone(), 1),
-    survived: v1_rt::int_add(acc.survived.clone(), 1),
-    own_module: acc.own_module.clone(),
-    variant_delegated_to_parent: acc.variant_delegated_to_parent.clone(),
-    variant_parent_unresolved: acc.variant_parent_unresolved.clone(),
-    registry_absent: acc.registry_absent.clone(),
-    leaf_ambiguous: acc.leaf_ambiguous.clone(),
-    export_proof_failed: acc.export_proof_failed.clone(),
-},
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateOwnModule => ReferenceDerivedCensus {
-    candidates: v1_rt::int_add(acc.candidates.clone(), 1),
-    survived: acc.survived.clone(),
-    own_module: v1_rt::int_add(acc.own_module.clone(), 1),
-    variant_delegated_to_parent: acc.variant_delegated_to_parent.clone(),
-    variant_parent_unresolved: acc.variant_parent_unresolved.clone(),
-    registry_absent: acc.registry_absent.clone(),
-    leaf_ambiguous: acc.leaf_ambiguous.clone(),
-    export_proof_failed: acc.export_proof_failed.clone(),
-},
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateVariantDelegatedToParent { parent_enum: _, .. } => ReferenceDerivedCensus {
-    candidates: v1_rt::int_add(acc.candidates.clone(), 1),
-    survived: acc.survived.clone(),
-    own_module: acc.own_module.clone(),
-    variant_delegated_to_parent: v1_rt::int_add(acc.variant_delegated_to_parent.clone(), 1),
-    variant_parent_unresolved: acc.variant_parent_unresolved.clone(),
-    registry_absent: acc.registry_absent.clone(),
-    leaf_ambiguous: acc.leaf_ambiguous.clone(),
-    export_proof_failed: acc.export_proof_failed.clone(),
-},
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateVariantParentUnresolved => ReferenceDerivedCensus {
-    candidates: v1_rt::int_add(acc.candidates.clone(), 1),
-    survived: acc.survived.clone(),
-    own_module: acc.own_module.clone(),
-    variant_delegated_to_parent: acc.variant_delegated_to_parent.clone(),
-    variant_parent_unresolved: v1_rt::int_add(acc.variant_parent_unresolved.clone(), 1),
-    registry_absent: acc.registry_absent.clone(),
-    leaf_ambiguous: acc.leaf_ambiguous.clone(),
-    export_proof_failed: acc.export_proof_failed.clone(),
-},
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateRegistryAbsent => ReferenceDerivedCensus {
-    candidates: v1_rt::int_add(acc.candidates.clone(), 1),
-    survived: acc.survived.clone(),
-    own_module: acc.own_module.clone(),
-    variant_delegated_to_parent: acc.variant_delegated_to_parent.clone(),
-    variant_parent_unresolved: acc.variant_parent_unresolved.clone(),
-    registry_absent: v1_rt::int_add(acc.registry_absent.clone(), 1),
-    leaf_ambiguous: acc.leaf_ambiguous.clone(),
-    export_proof_failed: acc.export_proof_failed.clone(),
-},
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous => ReferenceDerivedCensus {
-    candidates: v1_rt::int_add(acc.candidates.clone(), 1),
-    survived: acc.survived.clone(),
-    own_module: acc.own_module.clone(),
-    variant_delegated_to_parent: acc.variant_delegated_to_parent.clone(),
-    variant_parent_unresolved: acc.variant_parent_unresolved.clone(),
-    registry_absent: acc.registry_absent.clone(),
-    leaf_ambiguous: v1_rt::int_add(acc.leaf_ambiguous.clone(), 1),
-    export_proof_failed: acc.export_proof_failed.clone(),
-},
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateExportProofFailed { provider_module: _, .. } => ReferenceDerivedCensus {
-    candidates: v1_rt::int_add(acc.candidates.clone(), 1),
-    survived: acc.survived.clone(),
-    own_module: acc.own_module.clone(),
-    variant_delegated_to_parent: acc.variant_delegated_to_parent.clone(),
-    variant_parent_unresolved: acc.variant_parent_unresolved.clone(),
-    registry_absent: acc.registry_absent.clone(),
-    leaf_ambiguous: acc.leaf_ambiguous.clone(),
-    export_proof_failed: v1_rt::int_add(acc.export_proof_failed.clone(), 1),
-},
-})
+    rows.iter().cloned().fold(
+        ReferenceDerivedCensus {
+            candidates: 0,
+            survived: 0,
+            own_module: 0,
+            variant_delegated_to_parent: 0,
+            variant_parent_unresolved: 0,
+            registry_absent: 0,
+            leaf_ambiguous: 0,
+            export_proof_failed: 0,
+        },
+        |acc: ReferenceDerivedCensus, r: Rc<ReferenceDerivedCandidateRow>| match (*r
+            .disposition
+            .clone())
+        .clone()
+        {
+            ReferenceDerivedCandidateDisposition::CandidateSurvived {
+                provider_module: _, ..
+            } => ReferenceDerivedCensus {
+                candidates: v1_rt::int_add(acc.candidates.clone(), 1),
+                survived: v1_rt::int_add(acc.survived.clone(), 1),
+                own_module: acc.own_module.clone(),
+                variant_delegated_to_parent: acc.variant_delegated_to_parent.clone(),
+                variant_parent_unresolved: acc.variant_parent_unresolved.clone(),
+                registry_absent: acc.registry_absent.clone(),
+                leaf_ambiguous: acc.leaf_ambiguous.clone(),
+                export_proof_failed: acc.export_proof_failed.clone(),
+            },
+            ReferenceDerivedCandidateDisposition::CandidateOwnModule => ReferenceDerivedCensus {
+                candidates: v1_rt::int_add(acc.candidates.clone(), 1),
+                survived: acc.survived.clone(),
+                own_module: v1_rt::int_add(acc.own_module.clone(), 1),
+                variant_delegated_to_parent: acc.variant_delegated_to_parent.clone(),
+                variant_parent_unresolved: acc.variant_parent_unresolved.clone(),
+                registry_absent: acc.registry_absent.clone(),
+                leaf_ambiguous: acc.leaf_ambiguous.clone(),
+                export_proof_failed: acc.export_proof_failed.clone(),
+            },
+            ReferenceDerivedCandidateDisposition::CandidateVariantDelegatedToParent {
+                parent_enum: _,
+                ..
+            } => ReferenceDerivedCensus {
+                candidates: v1_rt::int_add(acc.candidates.clone(), 1),
+                survived: acc.survived.clone(),
+                own_module: acc.own_module.clone(),
+                variant_delegated_to_parent: v1_rt::int_add(
+                    acc.variant_delegated_to_parent.clone(),
+                    1,
+                ),
+                variant_parent_unresolved: acc.variant_parent_unresolved.clone(),
+                registry_absent: acc.registry_absent.clone(),
+                leaf_ambiguous: acc.leaf_ambiguous.clone(),
+                export_proof_failed: acc.export_proof_failed.clone(),
+            },
+            ReferenceDerivedCandidateDisposition::CandidateVariantParentUnresolved => {
+                ReferenceDerivedCensus {
+                    candidates: v1_rt::int_add(acc.candidates.clone(), 1),
+                    survived: acc.survived.clone(),
+                    own_module: acc.own_module.clone(),
+                    variant_delegated_to_parent: acc.variant_delegated_to_parent.clone(),
+                    variant_parent_unresolved: v1_rt::int_add(
+                        acc.variant_parent_unresolved.clone(),
+                        1,
+                    ),
+                    registry_absent: acc.registry_absent.clone(),
+                    leaf_ambiguous: acc.leaf_ambiguous.clone(),
+                    export_proof_failed: acc.export_proof_failed.clone(),
+                }
+            }
+            ReferenceDerivedCandidateDisposition::CandidateRegistryAbsent => {
+                ReferenceDerivedCensus {
+                    candidates: v1_rt::int_add(acc.candidates.clone(), 1),
+                    survived: acc.survived.clone(),
+                    own_module: acc.own_module.clone(),
+                    variant_delegated_to_parent: acc.variant_delegated_to_parent.clone(),
+                    variant_parent_unresolved: acc.variant_parent_unresolved.clone(),
+                    registry_absent: v1_rt::int_add(acc.registry_absent.clone(), 1),
+                    leaf_ambiguous: acc.leaf_ambiguous.clone(),
+                    export_proof_failed: acc.export_proof_failed.clone(),
+                }
+            }
+            ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous => {
+                ReferenceDerivedCensus {
+                    candidates: v1_rt::int_add(acc.candidates.clone(), 1),
+                    survived: acc.survived.clone(),
+                    own_module: acc.own_module.clone(),
+                    variant_delegated_to_parent: acc.variant_delegated_to_parent.clone(),
+                    variant_parent_unresolved: acc.variant_parent_unresolved.clone(),
+                    registry_absent: acc.registry_absent.clone(),
+                    leaf_ambiguous: v1_rt::int_add(acc.leaf_ambiguous.clone(), 1),
+                    export_proof_failed: acc.export_proof_failed.clone(),
+                }
+            }
+            ReferenceDerivedCandidateDisposition::CandidateExportProofFailed {
+                provider_module: _,
+                ..
+            } => ReferenceDerivedCensus {
+                candidates: v1_rt::int_add(acc.candidates.clone(), 1),
+                survived: acc.survived.clone(),
+                own_module: acc.own_module.clone(),
+                variant_delegated_to_parent: acc.variant_delegated_to_parent.clone(),
+                variant_parent_unresolved: acc.variant_parent_unresolved.clone(),
+                registry_absent: acc.registry_absent.clone(),
+                leaf_ambiguous: acc.leaf_ambiguous.clone(),
+                export_proof_failed: v1_rt::int_add(acc.export_proof_failed.clone(), 1),
+            },
+        },
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -10512,13 +11037,20 @@ pub fn reference_derived_use_line_plan(
         let resolved = Rc::new({
             let mut __result = Vec::new();
             for r in rows.iter().cloned() {
-                __result.extend((*match (*r.disposition.clone()).clone() {
-    crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateSurvived { provider_module: provider, .. } => Rc::new(vec![Rc::new(ReferenceDerivedProviderBinding {
-    name: r.name.clone(),
-    provider_module: provider.clone(),
-})]),
-    _ => Rc::new(vec![]),
-}).iter().cloned());
+                __result.extend(
+                    (*match (*r.disposition.clone()).clone() {
+                        ReferenceDerivedCandidateDisposition::CandidateSurvived {
+                            provider_module: provider,
+                            ..
+                        } => Rc::new(vec![Rc::new(ReferenceDerivedProviderBinding {
+                            name: r.name.clone(),
+                            provider_module: provider.clone(),
+                        })]),
+                        _ => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned(),
+                );
             }
             __result
         });
@@ -10717,7 +11249,7 @@ pub fn bare_type_reference_bound_to_another_declaration(n: Rc<Node>, env: Rc<Typ
                 env.clone(),
             ) {
                 Some(d) => match (*d.field.clone()).clone() {
-                    crate::std_decl_ref::DeclField::WholeDeclaration => {
+                    DeclField::WholeDeclaration => {
                         if ((d.module_path.clone() == env.module_path.clone())
                             || (d.decl_name.clone() != authored.clone()))
                         {
@@ -11009,24 +11541,37 @@ pub fn qualified_type_reference_rows(
                             ))
                             .clone()
                             {
-                                crate::v1_compiler_infer_items::ItemLookup::ItemNotFound => {
+                                ItemLookup::ItemNotFound => {
                                     Rc::new(vec![Rc::new(ReferenceDerivedCandidateRow {
     module_name: this_module_name.clone(),
     name: name.clone(),
     disposition: Rc::new(ReferenceDerivedCandidateDisposition::CandidateRegistryAbsent),
 })])
                                 }
-                                crate::v1_compiler_infer_items::ItemLookup::ItemLeafAmbiguous {
-                                    leaf: _,
-                                    ..
-                                } => match crate::v1_compiler_emit::lookup_item_by_identity(
-                                    registry.clone(),
-                                    Rc::new(DeclaredCallableIdentity {
-                                        owner_module_path: qualifier.clone(),
-                                        decl_name: leaf.clone(),
-                                    }),
-                                ) {
-                                    Some(info) => qualified_type_reference_row_for_info(
+                                ItemLookup::ItemLeafAmbiguous { leaf: _, .. } => {
+                                    match crate::v1_compiler_emit::lookup_item_by_identity(
+                                        registry.clone(),
+                                        Rc::new(DeclaredCallableIdentity {
+                                            owner_module_path: qualifier.clone(),
+                                            decl_name: leaf.clone(),
+                                        }),
+                                    ) {
+                                        Some(info) => qualified_type_reference_row_for_info(
+                                            name.clone(),
+                                            leaf.clone(),
+                                            qualifier.clone(),
+                                            this_module_name.clone(),
+                                            info.clone(),
+                                            export_sets.clone(),
+                                            typed_modules.clone(),
+                                            source_indices.clone(),
+                                            module_index.clone(),
+                                        ),
+                                        std::option::Option::None => Rc::new(vec![]),
+                                    }
+                                }
+                                ItemLookup::ItemFound { info: info, .. } => {
+                                    qualified_type_reference_row_for_info(
                                         name.clone(),
                                         leaf.clone(),
                                         qualifier.clone(),
@@ -11036,23 +11581,8 @@ pub fn qualified_type_reference_rows(
                                         typed_modules.clone(),
                                         source_indices.clone(),
                                         module_index.clone(),
-                                    ),
-                                    std::option::Option::None => Rc::new(vec![]),
-                                },
-                                crate::v1_compiler_infer_items::ItemLookup::ItemFound {
-                                    info: info,
-                                    ..
-                                } => qualified_type_reference_row_for_info(
-                                    name.clone(),
-                                    leaf.clone(),
-                                    qualifier.clone(),
-                                    this_module_name.clone(),
-                                    info.clone(),
-                                    export_sets.clone(),
-                                    typed_modules.clone(),
-                                    source_indices.clone(),
-                                    module_index.clone(),
-                                ),
+                                    )
+                                }
                             }
                         }
                     }
@@ -11113,7 +11643,7 @@ pub fn registry_row_is_type_declared_in(info: Rc<ItemInfo>, module_name: String)
         false
     } else {
         match info.kind.clone() {
-            crate::v1_compiler_infer_items::ItemKind::TypeItem => true,
+            ItemKind::TypeItem => true,
             _ => false,
         }
     }
@@ -11916,24 +12446,42 @@ pub fn is_import_graph_type_name(
         } {
             true
         } else {
-            if match (*crate::v1_compiler_infer_emit_info::is_enum_in_summaries(type_summaries, name.clone())).clone() {
-    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionDecided { value: v, .. } => v.clone(),
-    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionNameAmbiguous { leaf: _, .. } => false,
-    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionNotDeclared => false,
-} {
+            if match (*crate::v1_compiler_infer_emit_info::is_enum_in_summaries(
+                type_summaries,
+                name.clone(),
+            ))
+            .clone()
+            {
+                TypeSummaryQuestion::QuestionDecided { value: v, .. } => v.clone(),
+                TypeSummaryQuestion::QuestionNameAmbiguous { leaf: _, .. } => false,
+                TypeSummaryQuestion::QuestionNotDeclared => false,
+            } {
                 false
             } else {
-                if crate::v1_compiler_infer_emit_info::is_known_variant(variant_to_enum, name.clone()) {
+                if crate::v1_compiler_infer_emit_info::is_known_variant(
+                    variant_to_enum,
+                    name.clone(),
+                ) {
                     false
                 } else {
                     match v1_rt::map_get(&export_sets, import_module.clone()) {
-    Some(exported) => if (v1_rt::map_get(&exported, name.clone()) == Some(true)) {
-                        type_name_is_rust_importable_in_module(name.clone(), import_module.clone(), typed_modules.clone(), registry.clone(), export_sets.clone(), source_indices.clone(), module_index.clone())
-                    } else {
-                        false
-                    },
-    std::option::Option::None => false,
-}
+                        Some(exported) => {
+                            if (v1_rt::map_get(&exported, name.clone()) == Some(true)) {
+                                type_name_is_rust_importable_in_module(
+                                    name.clone(),
+                                    import_module.clone(),
+                                    typed_modules.clone(),
+                                    registry.clone(),
+                                    export_sets.clone(),
+                                    source_indices.clone(),
+                                    module_index.clone(),
+                                )
+                            } else {
+                                false
+                            }
+                        }
+                        std::option::Option::None => false,
+                    }
                 }
             }
         }
@@ -11954,12 +12502,10 @@ pub fn item_defining_module_filename(
 ) -> String {
     match v1_rt::map_get(&module_index.leaf_owner_modules.clone(), name.clone()) {
         Some(owner) => match (*owner.clone()).clone() {
-            crate::v1_std_core::LeafOwner::SingleOwner { module: m, .. } => {
+            LeafOwner::SingleOwner { module: m, .. } => {
                 crate::gunbc_rust_emitted_edge::module_to_filename(m.clone())
             }
-            crate::v1_std_core::LeafOwner::LeafAmbiguous => {
-                ambiguous_leaf_module_refusal(name.clone())
-            }
+            LeafOwner::LeafAmbiguous => ambiguous_leaf_module_refusal(name.clone()),
         },
         std::option::Option::None => fallback,
     }
@@ -12565,18 +13111,20 @@ pub fn import_module_enum_scope(
             module_index.clone(),
         );
         let reexport_parents = match v1_rt::map_get(&export_sets, import_module.clone()) {
-            Some(exported) => Rc::new({
-                let mut __result = Vec::new();
-                for p in Rc::new({ let mut __result = Vec::new(); for n in Rc::new({ let mut __result = Vec::new(); for n in Rc::new(v1_rt::sorted_map_keys(&exported)).iter().cloned() { if (crate::v1_compiler_infer_emit_info::is_known_variant(variant_to_enum.clone(), n.clone()) && match (*crate::v1_compiler_infer_emit_info::is_enum_in_summaries(type_summaries.clone(), n.clone())).clone() {
-    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionDecided { value: v, .. } => (v.clone() == false),
-    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionNotDeclared => true,
-    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionNameAmbiguous { leaf: _, .. } => false,
+            Some(exported) => {
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for p in Rc::new({ let mut __result = Vec::new(); for n in Rc::new({ let mut __result = Vec::new(); for n in Rc::new(v1_rt::sorted_map_keys(&exported)).iter().cloned() { if (crate::v1_compiler_infer_emit_info::is_known_variant(variant_to_enum.clone(), n.clone()) && match (*crate::v1_compiler_infer_emit_info::is_enum_in_summaries(type_summaries.clone(), n.clone())).clone() {
+    TypeSummaryQuestion::QuestionDecided { value: v, .. } => (v.clone() == false),
+    TypeSummaryQuestion::QuestionNotDeclared => true,
+    TypeSummaryQuestion::QuestionNameAmbiguous { leaf: _, .. } => false,
 }) { __result.push(n); } } __result }).iter().cloned() { __result.push(match reexport_variant_parent_in_import_module(n.clone(), import_module.clone(), registry.clone(), type_summaries.clone(), typed_modules.clone(), export_sets.clone(), source_indices.clone(), module_index.clone()) {
     Some(parent) => parent.clone(),
     std::option::Option::None => "".to_string(),
 }); } __result }).iter().cloned() { if (p.clone() != "".to_string()) { __result.push(p); } }
-                __result
-            }),
+                    __result
+                })
+            }
             std::option::Option::None => Rc::new(vec![]),
         };
         crate::v1_compiler_emit_core_support::unique_strings(v1_rt::concat(
@@ -13238,7 +13786,7 @@ pub fn alias_rhs_base_module_filename(
         let owner_info =
             match v1_rt::map_get(&module_index.leaf_owner_modules.clone(), name.clone()) {
                 Some(owner) => match (*owner.clone()).clone() {
-                    crate::v1_std_core::LeafOwner::SingleOwner { module: m, .. } => {
+                    LeafOwner::SingleOwner { module: m, .. } => {
                         crate::v1_compiler_emit::lookup_item_by_identity(
                             registry.clone(),
                             Rc::new(DeclaredCallableIdentity {
@@ -13247,7 +13795,7 @@ pub fn alias_rhs_base_module_filename(
                             }),
                         )
                     }
-                    crate::v1_std_core::LeafOwner::LeafAmbiguous => std::option::Option::None,
+                    LeafOwner::LeafAmbiguous => std::option::Option::None,
                 },
                 std::option::Option::None => std::option::Option::None,
             };
@@ -13548,11 +14096,13 @@ pub fn type_item_has_rust_nominal_shell_authority(
 }
 
 pub fn is_phantom_unit_variant_type_arg(env: Rc<TypeEnv>, variant_name: String) -> bool {
-    match (*crate::v1_compiler_infer_env::lookup_unit_variant_phantom_type(env, variant_name)).clone() {
-    crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomPresent { variant: _, .. } => true,
-    crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomAbsent => false,
-    crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomEvidenceUnavailable => false,
-}
+    match (*crate::v1_compiler_infer_env::lookup_unit_variant_phantom_type(env, variant_name))
+        .clone()
+    {
+        UnitVariantPhantomLookup::UnitVariantPhantomPresent { variant: _, .. } => true,
+        UnitVariantPhantomLookup::UnitVariantPhantomAbsent => false,
+        UnitVariantPhantomLookup::UnitVariantPhantomEvidenceUnavailable => false,
+    }
 }
 
 pub fn rhs_base_has_rust_type_authority_in_module(
@@ -16454,7 +17004,7 @@ if (type_name.clone() == "".to_string()) {
             match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries.clone(), type_name.clone()) {
     Some(summary) => Rc::new({ let mut __result = Vec::new(); for field_type in summary.field_import_surface_names.clone().iter().cloned() { if (((field_type.clone() != "".to_string()) && name_in_transitive_export_surface(field_type.clone(), import_module.clone(), Rc::new(vec![]), export_sets.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone())) && match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries.clone(), field_type.clone()) {
     Some(ft) => match (*ft.repr.clone()).clone() {
-    crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => true,
+    TypeRepr::StructRepr => true,
     _ => false,
 },
     std::option::Option::None => false,
@@ -16500,7 +17050,7 @@ pub fn emit_prelude(module_name: String) -> String {
             for edge in edges.iter().cloned() {
                 __result.extend(
                     (*match edge.provenance.clone() {
-                        crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::RuntimePrelude => {
+                        EmittedEdgeProvenance::RuntimePrelude => {
                             crate::gunbc_rust_emitted_edge::emitted_edge_target_module(edge.clone())
                         }
                         _ => Rc::new(vec![]),
@@ -16515,7 +17065,7 @@ pub fn emit_prelude(module_name: String) -> String {
             let mut __found = false;
             for edge in edges.iter().cloned() {
                 if match edge.provenance.clone() {
-                    crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::ReexportFacade => true,
+                    EmittedEdgeProvenance::ReexportFacade => true,
                     _ => false,
                 } {
                     __found = true;
@@ -16579,9 +17129,9 @@ pub fn emit_non_empty_wrappers() -> String {
 
 pub fn rust_kernel_grounded_type_decl(module_name: String, item_text: String) -> Option<String> {
     match (*crate::std_literal_elaboration::kernel_grounding_for(kernel_grounding_rows(), LiteralSourceKind::KernelIntLiteral, crate::std_decl_ref::decl_ref(module_name.clone(), item_text.clone()))).clone() {
-    crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingAbsent => std::option::Option::None,
-    crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingAmbiguous { row_count: _, .. } => Some(emit_rust_compile_error_item(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("kernel grounding: ".to_string(), module_name.clone()), ".".to_string()), item_text.clone()), " has more than one gunbc.structural_realization_bindings kernel_grounding_rows row".to_string()))),
-    crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingFound { row: _, .. } => match Rc::new({ let mut __result = Vec::new(); for cp in crate::v1_compiler_coercion::target_checkpoints(RenderTarget::Rust).iter().cloned() { if (cp.dag_name.clone() == "Int".to_string()) { __result.push(cp); } } __result }).first().cloned() {
+    KernelGroundingLookup::KernelGroundingAbsent => std::option::Option::None,
+    KernelGroundingLookup::KernelGroundingAmbiguous { row_count: _, .. } => Some(emit_rust_compile_error_item(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("kernel grounding: ".to_string(), module_name.clone()), ".".to_string()), item_text.clone()), " has more than one gunbc.structural_realization_bindings kernel_grounding_rows row".to_string()))),
+    KernelGroundingLookup::KernelGroundingFound { row: _, .. } => match Rc::new({ let mut __result = Vec::new(); for cp in crate::v1_compiler_coercion::target_checkpoints(RenderTarget::Rust).iter().cloned() { if (cp.dag_name.clone() == "Int".to_string()) { __result.push(cp); } } __result }).first().cloned() {
     Some(cp) => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(rust_visibility_prefix(), "type ".to_string()), item_text.clone()), " = ".to_string()), cp.grounding_type.clone()), ";".to_string())),
     std::option::Option::None => Some(emit_rust_compile_error_item(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("kernel grounding: the Rust target declares no Int checkpoint to realize ".to_string(), module_name.clone()), ".".to_string()), item_text.clone()), " as".to_string()))),
 },
@@ -16612,7 +17162,7 @@ pub fn emit_typed_item(
         );
         let item_text = crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone());
         match item.module_item_kind.clone() {
-            crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration => {
+            ParsedModuleItemKind::ModuleItemTypeDeclaration => {
                 if (crate::v1_compiler_emit_core_support::is_type_def_item(item.clone())
                     && rust_declaration_realizes_as_native_alias(
                         module_name.clone(),
@@ -16885,8 +17435,7 @@ pub fn emit_typed_item(
                     }
                 }
             }
-            crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction => match item.body.clone()
-            {
+            ParsedModuleItemKind::ModuleItemFunction => match item.body.clone() {
                 Some(fn_body) => {
                     let fn_movable = match v1_rt::map_get(
                         &emit_info.ownership_index.clone(),
@@ -17022,31 +17571,29 @@ pub fn emit_typed_item(
                     "function item carries no body".to_string(),
                 ),
             },
-            crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue => {
-                match item.type_annotation.clone() {
-                    Some(data_anno) => match item.body.clone() {
-                        Some(data_value) => emit_data_def(
-                            item_text.clone(),
-                            data_anno.clone(),
-                            data_value.clone(),
-                            registry.clone(),
-                            scope.clone(),
-                            0,
-                            shared_types.clone(),
-                            emit_info.clone(),
-                        ),
-                        std::option::Option::None => emit_rust_item_refusal(
-                            item_text.clone(),
-                            "data item carries no value".to_string(),
-                        ),
-                    },
+            ParsedModuleItemKind::ModuleItemDataValue => match item.type_annotation.clone() {
+                Some(data_anno) => match item.body.clone() {
+                    Some(data_value) => emit_data_def(
+                        item_text.clone(),
+                        data_anno.clone(),
+                        data_value.clone(),
+                        registry.clone(),
+                        scope.clone(),
+                        0,
+                        shared_types.clone(),
+                        emit_info.clone(),
+                    ),
                     std::option::Option::None => emit_rust_item_refusal(
                         item_text.clone(),
-                        "data item carries no declared type".to_string(),
+                        "data item carries no value".to_string(),
                     ),
-                }
-            }
-            crate::v1_std_core::ParsedModuleItemKind::ModuleItemService => {
+                },
+                std::option::Option::None => emit_rust_item_refusal(
+                    item_text.clone(),
+                    "data item carries no declared type".to_string(),
+                ),
+            },
+            ParsedModuleItemKind::ModuleItemService => {
                 if ((item.children.clone().len() as i64) == 0) {
                     emit_rust_item_refusal(
                         item_text.clone(),
@@ -17068,16 +17615,14 @@ pub fn emit_typed_item(
                     )
                 }
             }
-            crate::v1_std_core::ParsedModuleItemKind::ModuleItemResource => {
+            ParsedModuleItemKind::ModuleItemResource => {
                 emit_resource_def(item.clone(), shared_types.clone(), env.clone())
             }
-            crate::v1_std_core::ParsedModuleItemKind::ModuleItemUnrecognized => {
-                emit_rust_item_refusal(
-                    item_text.clone(),
-                    "item form carries no item kind".to_string(),
-                )
-            }
-            crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem => emit_rust_item_refusal(
+            ParsedModuleItemKind::ModuleItemUnrecognized => emit_rust_item_refusal(
+                item_text.clone(),
+                "item form carries no item kind".to_string(),
+            ),
+            ParsedModuleItemKind::NotAModuleItem => emit_rust_item_refusal(
                 item_text.clone(),
                 "node in module-item position was not constructed by an item constructor"
                     .to_string(),
@@ -17760,29 +18305,59 @@ pub fn record_literal_phantom_field(
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<RecordLiteralPhantom> {
-    match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(emit_info.type_decl_items.clone(), resolved_type, source_indices.clone())).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { decl, .. } => if (decl.connective.clone() == Connective::Conj) {
-        {
-            let pnames = Rc::new({ let mut __result = Vec::new(); for p in decl.params.clone().iter().cloned() { __result.push(crate::v1_std_core::generic_param_name_at(p.clone(), source_indices.clone())); } __result });
-if ((struct_unused_param_names(pnames, decl.children.clone(), source_indices.clone()).len() as i64) > 0) {
-                Rc::new(RecordLiteralPhantom::RecordLiteralPhantomField)
+    match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(
+        emit_info.type_decl_items.clone(),
+        resolved_type,
+        source_indices.clone(),
+    ))
+    .clone()
+    {
+        TypeDeclResolution::TypeDeclResolved { decl, .. } => {
+            if (decl.connective.clone() == Connective::Conj) {
+                {
+                    let pnames = Rc::new({
+                        let mut __result = Vec::new();
+                        for p in decl.params.clone().iter().cloned() {
+                            __result.push(crate::v1_std_core::generic_param_name_at(
+                                p.clone(),
+                                source_indices.clone(),
+                            ));
+                        }
+                        __result
+                    });
+                    if ((struct_unused_param_names(
+                        pnames,
+                        decl.children.clone(),
+                        source_indices.clone(),
+                    )
+                    .len() as i64)
+                        > 0)
+                    {
+                        Rc::new(RecordLiteralPhantom::RecordLiteralPhantomField)
+                    } else {
+                        Rc::new(RecordLiteralPhantom::RecordLiteralNoPhantomField)
+                    }
+                }
             } else {
                 Rc::new(RecordLiteralPhantom::RecordLiteralNoPhantomField)
             }
-}
-    } else {
-        Rc::new(RecordLiteralPhantom::RecordLiteralNoPhantomField)
-    },
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: leaf, .. } => Rc::new(RecordLiteralPhantom::RecordLiteralDeclarationUnresolved {
-    cause: v1_rt::concat("more than one declaration of ".to_string(), leaf.clone()),
-}),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: leaf, .. } => Rc::new(RecordLiteralPhantom::RecordLiteralDeclarationUnresolved {
-    cause: v1_rt::concat("kernel spelling undecided for ".to_string(), leaf.clone()),
-}),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => Rc::new(RecordLiteralPhantom::RecordLiteralDeclarationUnresolved {
-    cause: "not declared".to_string(),
-}),
-}
+        }
+        TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: leaf, .. } => {
+            Rc::new(RecordLiteralPhantom::RecordLiteralDeclarationUnresolved {
+                cause: v1_rt::concat("more than one declaration of ".to_string(), leaf.clone()),
+            })
+        }
+        TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: leaf, .. } => {
+            Rc::new(RecordLiteralPhantom::RecordLiteralDeclarationUnresolved {
+                cause: v1_rt::concat("kernel spelling undecided for ".to_string(), leaf.clone()),
+            })
+        }
+        TypeDeclResolution::TypeDeclNotDeclared => {
+            Rc::new(RecordLiteralPhantom::RecordLiteralDeclarationUnresolved {
+                cause: "not declared".to_string(),
+            })
+        }
+    }
 }
 
 pub fn struct_unused_param_names(
@@ -17918,18 +18493,30 @@ pub fn type_reference_seal_reading(
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<SealReading> {
-    match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(emit_info.type_decl_items.clone(), type_expr, source_indices)).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { decl, .. } => if item_seals_construction(decl.clone()) {
-        Rc::new(SealReading::ReferenceSealsConstruction)
-    } else {
-        Rc::new(SealReading::ReferenceDoesNotSealConstruction)
-    },
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: leaf, .. } => Rc::new(SealReading::SealUndecidedForAmbiguousLeaf {
-    leaf: leaf.clone(),
-}),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => Rc::new(SealReading::ReferenceDoesNotSealConstruction),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => Rc::new(SealReading::ReferenceDoesNotSealConstruction),
-}
+    match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(
+        emit_info.type_decl_items.clone(),
+        type_expr,
+        source_indices,
+    ))
+    .clone()
+    {
+        TypeDeclResolution::TypeDeclResolved { decl, .. } => {
+            if item_seals_construction(decl.clone()) {
+                Rc::new(SealReading::ReferenceSealsConstruction)
+            } else {
+                Rc::new(SealReading::ReferenceDoesNotSealConstruction)
+            }
+        }
+        TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: leaf, .. } => {
+            Rc::new(SealReading::SealUndecidedForAmbiguousLeaf { leaf: leaf.clone() })
+        }
+        TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => {
+            Rc::new(SealReading::ReferenceDoesNotSealConstruction)
+        }
+        TypeDeclResolution::TypeDeclNotDeclared => {
+            Rc::new(SealReading::ReferenceDoesNotSealConstruction)
+        }
+    }
 }
 
 pub fn emit_sealed_struct_accessors(
@@ -18165,11 +18752,12 @@ pub fn emit_struct_from_children(
                     "".to_string()
                 };
                 let with_accessors = v1_rt::concat(struct_def.clone(), sealed_accessors.clone());
-                if (surface.impl_bodies.clone() == "".to_string()) {
+                let with_impls = if (surface.impl_bodies.clone() == "".to_string()) {
                     with_accessors.clone()
                 } else {
                     v1_rt::concat(with_accessors.clone(), surface.impl_bodies.clone())
-                }
+                };
+                with_impls
             }
         }
     }
@@ -18402,23 +18990,19 @@ pub fn emit_struct_field_from_child(
                     .clone())
                 .clone()
                 {
-                    crate::v1_std_core::ExprData::ExprLiteral { value: lv, .. } => {
-                        match (*lv.clone()).clone() {
-                            crate::std_syntax::LiteralValue::LitStr { value: key, .. } => {
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "    ".to_string(),
-                                        crate::v1_compiler_emit_core_support::apply_type_template1(
-                                            rust_serde_rename_template_text(),
-                                            key.clone(),
-                                        ),
-                                    ),
-                                    "\n".to_string(),
-                                )
-                            }
-                            _ => "".to_string(),
-                        }
-                    }
+                    ExprData::ExprLiteral { value: lv, .. } => match (*lv.clone()).clone() {
+                        LiteralValue::LitStr { value: key, .. } => v1_rt::concat(
+                            v1_rt::concat(
+                                "    ".to_string(),
+                                crate::v1_compiler_emit_core_support::apply_type_template1(
+                                    rust_serde_rename_template_text(),
+                                    key.clone(),
+                                ),
+                            ),
+                            "\n".to_string(),
+                        ),
+                        _ => "".to_string(),
+                    },
                     _ => "".to_string(),
                 },
                 std::option::Option::None => "".to_string(),
@@ -19572,10 +20156,10 @@ pub fn v1_fn_body_rc_match_clone_bound_param_names(
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let here = match (*body.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprMatch => {
+            ExprData::ExprMatch => {
                 let scrutinee = crate::v1_std_core::match_scrutinee(body.clone());
                 match scrutinee.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+                    Some(InferredNode::Resolved { node: rt, .. }) => {
                         let rc_match = analyze_rc_match(
                             scrutinee.clone(),
                             crate::v1_std_core::match_arm_nodes(body.clone()),
@@ -19809,7 +20393,7 @@ pub fn v1_fn_body_equality_bound_param_names(
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let here = match (*body.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprBinOp { op, .. } => {
+            ExprData::ExprBinOp { op, .. } => {
                 if is_equality_comparison(op.clone()) {
                     crate::v1_compiler_trait_bound_witness::v1_equality_bound_param_name(
                         v1_resolved_type_name_or_empty(
@@ -19846,8 +20430,8 @@ pub fn v1_fn_body_equality_bound_param_names(
 
 pub fn is_equality_comparison(op: BinOp) -> bool {
     match op.clone() {
-        crate::std_syntax::BinOp::Eq => true,
-        crate::std_syntax::BinOp::Ne => true,
+        BinOp::Eq => true,
+        BinOp::Ne => true,
         _ => false,
     }
 }
@@ -19857,7 +20441,7 @@ pub fn v1_resolved_type_name_or_empty(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     match e.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+        Some(InferredNode::Resolved { node: rt, .. }) => {
             crate::v1_std_core::authored_name_at(source_indices, rt.clone())
         }
         _ => "".to_string(),
@@ -19951,17 +20535,15 @@ pub fn v1_call_forwarding_clone_bound_param_names(
             return Rc::new(vec![]);
         }
         let here = match (*body.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprCall { .. } => {
-                v1_call_site_clone_forwarded_param_names(
-                    body.clone(),
-                    generic_param_names.clone(),
-                    fn_decl_items.clone(),
-                    emit_info.clone(),
-                    shared_types.clone(),
-                    source_indices.clone(),
-                    visited.clone(),
-                )
-            }
+            ExprData::ExprCall { .. } => v1_call_site_clone_forwarded_param_names(
+                body.clone(),
+                generic_param_names.clone(),
+                fn_decl_items.clone(),
+                emit_info.clone(),
+                shared_types.clone(),
+                source_indices.clone(),
+                visited.clone(),
+            ),
             _ => Rc::new(vec![]),
         };
         body.children.clone().iter().cloned().fold(
@@ -20167,17 +20749,15 @@ pub fn v1_positional_bound_forwarded_names(
 pub fn v1_fn_result_record_lits(body: Rc<Node>) -> Rc<Vec<Rc<Node>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*body.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
-                Rc::new(vec![body.clone()])
-            }
-            crate::v1_std_core::ExprData::ExprIf => v1_rt::concat(
+            ExprData::ExprRecordLit { parent_enum: _, .. } => Rc::new(vec![body.clone()]),
+            ExprData::ExprIf => v1_rt::concat(
                 v1_fn_result_record_lits(crate::v1_std_core::if_then_branch(body.clone())),
                 match crate::v1_std_core::if_else_branch(body.clone()) {
                     Some(e) => v1_fn_result_record_lits(e.clone()),
                     std::option::Option::None => Rc::new(vec![]),
                 },
             ),
-            crate::v1_std_core::ExprData::ExprMatch => Rc::new({
+            ExprData::ExprMatch => Rc::new({
                 let mut __result = Vec::new();
                 for arm_node in crate::v1_std_core::match_arm_nodes(body.clone())
                     .iter()
@@ -20191,19 +20771,15 @@ pub fn v1_fn_result_record_lits(body: Rc<Node>) -> Rc<Vec<Rc<Node>>> {
                 }
                 __result
             }),
-            crate::v1_std_core::ExprData::ExprLet => {
-                match crate::v1_std_core::let_body(body.clone()) {
-                    Some(b) => v1_fn_result_record_lits(b.clone()),
-                    std::option::Option::None => Rc::new(vec![]),
-                }
-            }
-            crate::v1_std_core::ExprData::ExprBlock => {
-                match body.children.clone().last().cloned() {
-                    Some(last_expr) => v1_fn_result_record_lits(last_expr.clone()),
-                    std::option::Option::None => Rc::new(vec![]),
-                }
-            }
-            crate::v1_std_core::ExprData::ExprReturn => Rc::new({
+            ExprData::ExprLet => match crate::v1_std_core::let_body(body.clone()) {
+                Some(b) => v1_fn_result_record_lits(b.clone()),
+                std::option::Option::None => Rc::new(vec![]),
+            },
+            ExprData::ExprBlock => match body.children.clone().last().cloned() {
+                Some(last_expr) => v1_fn_result_record_lits(last_expr.clone()),
+                std::option::Option::None => Rc::new(vec![]),
+            },
+            ExprData::ExprReturn => Rc::new({
                 let mut __result = Vec::new();
                 for child in body.children.clone().iter().cloned() {
                     __result.extend((*v1_fn_result_record_lits(child.clone())).iter().cloned());
@@ -20233,16 +20809,39 @@ pub fn v1_fn_result_fn_value_clone_forwarded_param_names(
         let ret_head = crate::v1_std_core::qualified_last_segment(
             crate::v1_std_core::authored_name_at(si.clone(), ret.clone()),
         );
-        match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(emit_info.type_decl_items.clone(), ret.clone(), si.clone())).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => Rc::new(vec![]),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => Rc::new(vec![]),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => Rc::new(vec![]),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { decl, .. } => {
-            let forwarded = Rc::new({ let mut __result = Vec::new(); for record in Rc::new({ let mut __result = Vec::new(); for record in v1_fn_result_record_lits(body).iter().cloned() { if (crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(si.clone(), record.clone())) == ret_head.clone()) { __result.push(record); } } __result }).iter().cloned() { __result.extend((*Rc::new({ let mut __result = Vec::new(); for fi in record.children.clone().iter().cloned() { __result.extend((*{
+        match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(
+            emit_info.type_decl_items.clone(),
+            ret.clone(),
+            si.clone(),
+        ))
+        .clone()
+        {
+            TypeDeclResolution::TypeDeclNotDeclared => Rc::new(vec![]),
+            TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => Rc::new(vec![]),
+            TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => Rc::new(vec![]),
+            TypeDeclResolution::TypeDeclResolved { decl, .. } => {
+                let forwarded = Rc::new({
+                    let mut __result = Vec::new();
+                    for record in Rc::new({
+                        let mut __result = Vec::new();
+                        for record in v1_fn_result_record_lits(body).iter().cloned() {
+                            if (crate::v1_std_core::qualified_last_segment(
+                                crate::v1_std_core::authored_name_at(si.clone(), record.clone()),
+                            ) == ret_head.clone())
+                            {
+                                __result.push(record);
+                            }
+                        }
+                        __result
+                    })
+                    .iter()
+                    .cloned()
+                    {
+                        __result.extend((*Rc::new({ let mut __result = Vec::new(); for fi in record.children.clone().iter().cloned() { __result.extend((*{
                 let value = crate::v1_std_core::field_init_node_value(fi.clone());
 let callee_name = match (*value.expr_data.clone()).clone() {
-    crate::v1_std_core::ExprData::ExprVar { binding_kind: bk, .. } => match bk.clone().as_deref().cloned() {
-    Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding) => crate::v1_std_core::authored_name_at(si.clone(), value.clone()),
+    ExprData::ExprVar { binding_kind: bk, .. } => match bk.clone().as_deref().cloned() {
+    Some(VarBindingKind::FunctionValueBinding) => crate::v1_std_core::authored_name_at(si.clone(), value.clone()),
     _ => "".to_string(),
 },
     _ => "".to_string(),
@@ -20261,10 +20860,16 @@ if ((callee_name.clone() == "".to_string()) || { let mut __found = false; for v 
 },
 }
                 }
-}).iter().cloned()); } __result })).iter().cloned()); } __result });
-crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(Rc::new(vec![]), forwarded)
-},
-}
+}).iter().cloned()); } __result })).iter().cloned());
+                    }
+                    __result
+                });
+                crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
+                    Rc::new(vec![]),
+                    forwarded,
+                )
+            }
+        }
     }
 }
 
@@ -20346,16 +20951,14 @@ pub fn v1_call_forwarding_static_bound_param_names(
             return Rc::new(vec![]);
         }
         let here = match (*body.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprCall { .. } => {
-                v1_call_site_static_forwarded_param_names(
-                    body.clone(),
-                    generic_param_names.clone(),
-                    fn_decl_items.clone(),
-                    emit_info.clone(),
-                    source_indices.clone(),
-                    visited.clone(),
-                )
-            }
+            ExprData::ExprCall { .. } => v1_call_site_static_forwarded_param_names(
+                body.clone(),
+                generic_param_names.clone(),
+                fn_decl_items.clone(),
+                emit_info.clone(),
+                source_indices.clone(),
+                visited.clone(),
+            ),
             _ => Rc::new(vec![]),
         };
         body.children.clone().iter().cloned().fold(
@@ -20459,7 +21062,7 @@ pub fn v1_call_forwarding_bound_param_names(
             return Rc::new(vec![]);
         }
         let here = match (*body.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprCall { .. } => v1_call_site_forwarded_param_names(
+            ExprData::ExprCall { .. } => v1_call_site_forwarded_param_names(
                 body.clone(),
                 generic_param_names.clone(),
                 fn_decl_items.clone(),
@@ -20711,7 +21314,7 @@ pub fn rust_body_is_bare_self_call(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match (*body.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprCall { .. } => {
+        ExprData::ExprCall { .. } => {
             (crate::v1_std_core::qualified_last_segment(crate::v1_std_core::expr_call_func_at(
                 body.clone(),
                 source_indices,
@@ -20773,7 +21376,7 @@ pub fn projected_declaration_is_the_primitives_seam(
         ),
     ) {
         Some(row) => match (*row.fidelity.clone()).clone() {
-            crate::std_primitive_projection::ProjectionFidelity::HostRealizedSeam => {
+            ProjectionFidelity::HostRealizedSeam => {
                 (crate::std_primitive_projection::primitive_identity_runtime_name(
                     row.primitive.clone(),
                 ) == primitive_name.clone())
@@ -20788,14 +21391,14 @@ pub fn rust_host_seam_call_target_shape(
     call_target: Rc<CallTargetIdentity>,
 ) -> Rc<RustHostSeamCallShape> {
     match (*call_target.clone()).clone() {
-        crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
+        CallTargetIdentity::SourceDeclarationCall {
             owner_module_path: seam_owner,
             decl_name: seam_decl,
             ..
         } => Rc::new(RustHostSeamCallShape::CarriesDeclaration {
             declaration: crate::std_decl_ref::decl_ref(seam_owner.clone(), seam_decl.clone()),
         }),
-        crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall {
+        CallTargetIdentity::RuntimePrimitiveCall {
             projected_from: Some(declared),
             ..
         } => Rc::new(RustHostSeamCallShape::CarriesDeclaration {
@@ -20804,14 +21407,14 @@ pub fn rust_host_seam_call_target_shape(
                 declared.decl_name.clone(),
             ),
         }),
-        crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall {
+        CallTargetIdentity::RuntimePrimitiveCall {
             projected_from: std::option::Option::None,
             ..
         } => Rc::new(RustHostSeamCallShape::CarriesNoDeclaration),
-        crate::v1_std_core::CallTargetIdentity::LocallyBoundCall { name: _, .. } => {
+        CallTargetIdentity::LocallyBoundCall { name: _, .. } => {
             Rc::new(RustHostSeamCallShape::CarriesNoDeclaration)
         }
-        crate::v1_std_core::CallTargetIdentity::CallableTargetUndetermined => {
+        CallTargetIdentity::CallableTargetUndetermined => {
             Rc::new(RustHostSeamCallShape::CarriesNoDeclaration)
         }
     }
@@ -20826,7 +21429,7 @@ pub fn rust_host_seam_call_bridge(
     .as_deref()
     .cloned()
     {
-        Some(crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::SeamRealized {
+        Some(RustHostSeamBridgeDecision::SeamRealized {
             bridge: realized_bridge,
             ..
         }) => Some(realized_bridge.clone()),
@@ -21406,7 +22009,7 @@ pub fn rust_callable_return_wrap(
 ) -> String {
     {
         let is_lambda_body = match (*texpr.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprLambda => true,
+            ExprData::ExprLambda => true,
             _ => false,
         };
         let wrap_template = crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Rust)
@@ -21462,7 +22065,7 @@ pub fn emit_rust_fn_body_expr(
 
 pub fn inferred_expr_is_optional(texpr: Rc<Node>) -> bool {
     match texpr.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+        Some(InferredNode::Resolved { node: rt, .. }) => {
             (rt.return_cardinality.clone() == Cardinality::CardOptional)
         }
         _ => false,
@@ -21478,14 +22081,14 @@ pub fn emit_rust_unit_discarding_optional_typed(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*texpr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLiteral { value: v, .. } => match (*v.clone()).clone() {
-            crate::std_syntax::LiteralValue::LitNull => "()".to_string(),
+        ExprData::ExprLiteral { value: v, .. } => match (*v.clone()).clone() {
+            LiteralValue::LitNull => "()".to_string(),
             _ => crate::v1_compiler_emit::emit_error_expr(
                 "unit-discard: optional literal with unexpected value shape".to_string(),
                 RenderTarget::Rust,
             ),
         },
-        crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+        ExprData::ExprRecordLit { parent_enum: _, .. } => {
             match (texpr.children.clone().len() as i64) {
                 0 => "()".to_string(),
                 1 => match texpr.children.clone().first().cloned() {
@@ -21526,7 +22129,7 @@ pub fn emit_rust_unit_discarding_stmt(
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let si = scope.type_env.source_indices.clone();
         match (*texpr.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprLet => {
+            ExprData::ExprLet => {
                 let v = crate::v1_std_core::let_value(texpr.clone());
                 let inner = crate::v1_std_core::let_body(texpr.clone());
                 if inferred_expr_is_optional(v.clone()) {
@@ -21595,7 +22198,7 @@ pub fn emit_rust_unit_discarding_stmt(
                     }
                 }
             }
-            crate::v1_std_core::ExprData::ExprBlock => Rc::new({
+            ExprData::ExprBlock => Rc::new({
                 let mut __result = Vec::new();
                 for child in texpr.children.clone().iter().cloned() {
                     __result.push(emit_rust_unit_discarding_stmt(
@@ -21610,7 +22213,7 @@ pub fn emit_rust_unit_discarding_stmt(
                 __result
             })
             .join(&"\n".to_string()),
-            crate::v1_std_core::ExprData::ExprIf => {
+            ExprData::ExprIf => {
                 let c = crate::v1_std_core::if_condition(texpr.clone());
                 let t = crate::v1_std_core::if_then_branch(texpr.clone());
                 let e = crate::v1_std_core::if_else_branch(texpr.clone());
@@ -21689,7 +22292,7 @@ pub fn emit_rust_unit_discarding_stmt(
                     ),
                 }
             }
-            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+            ExprData::ExprRecordLit { parent_enum: _, .. } => {
                 if inferred_expr_is_optional(texpr.clone()) {
                     emit_rust_unit_discarding_optional_typed(
                         texpr.clone(),
@@ -21714,7 +22317,7 @@ pub fn emit_rust_unit_discarding_stmt(
                     )
                 }
             }
-            crate::v1_std_core::ExprData::ExprLiteral { value: v, .. } => {
+            ExprData::ExprLiteral { value: v, .. } => {
                 if inferred_expr_is_optional(texpr.clone()) {
                     emit_rust_unit_discarding_optional_typed(
                         texpr.clone(),
@@ -21726,7 +22329,7 @@ pub fn emit_rust_unit_discarding_stmt(
                     )
                 } else {
                     match (*v.clone()).clone() {
-                        crate::std_syntax::LiteralValue::LitNull => "()".to_string(),
+                        LiteralValue::LitNull => "()".to_string(),
                         _ => v1_rt::concat(
                             emit_typed_expr(
                                 texpr.clone(),
@@ -21742,7 +22345,7 @@ pub fn emit_rust_unit_discarding_stmt(
                     }
                 }
             }
-            crate::v1_std_core::ExprData::ExprVar {
+            ExprData::ExprVar {
                 binding_kind: _, ..
             } => v1_rt::concat(
                 emit_typed_expr(
@@ -22083,7 +22686,7 @@ pub fn emit_func_body(
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let si = scope.type_env.source_indices.clone();
         match (*body.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprLet => {
+            ExprData::ExprLet => {
                 let n = crate::v1_std_core::let_binding_name_at(body.clone(), si);
                 let v = crate::v1_std_core::let_value(body.clone());
                 let inner = crate::v1_std_core::let_body(body.clone());
@@ -22122,7 +22725,7 @@ pub fn emit_func_body(
                     std::option::Option::None => let_line.clone(),
                 }
             }
-            crate::v1_std_core::ExprData::ExprBlock => {
+            ExprData::ExprBlock => {
                 let ss = body.children.clone();
                 if ((ss.clone().len() as i64) == 0) {
                     "Ok(())".to_string()
@@ -22140,7 +22743,7 @@ pub fn emit_func_body(
                         let last_stmt = ss.clone().last().cloned();
                         let last_str = match last_stmt.clone() {
                             Some(s) => match (*s.expr_data.clone()).clone() {
-                                crate::v1_std_core::ExprData::ExprReturn => v1_rt::concat(
+                                ExprData::ExprReturn => v1_rt::concat(
                                     v1_rt::concat(
                                         "return Ok(".to_string(),
                                         emit_typed_expr(
@@ -22187,7 +22790,7 @@ pub fn emit_func_body(
                     }
                 }
             }
-            crate::v1_std_core::ExprData::ExprReturn => v1_rt::concat(
+            ExprData::ExprReturn => v1_rt::concat(
                 v1_rt::concat(
                     "return Ok(".to_string(),
                     emit_typed_expr(
@@ -22447,20 +23050,18 @@ pub fn rust_resource_use_type_spelling(
                         }),
                     ) {
                         Some(info) => match info.kind.clone() {
-                            crate::v1_compiler_infer_items::ItemKind::ResourceItem => {
+                            ItemKind::ResourceItem => v1_rt::concat(
                                 v1_rt::concat(
                                     v1_rt::concat(
-                                        v1_rt::concat(
-                                            "crate::".to_string(),
-                                            crate::gunbc_rust_emitted_edge::module_to_filename(
-                                                declaring.clone(),
-                                            ),
+                                        "crate::".to_string(),
+                                        crate::gunbc_rust_emitted_edge::module_to_filename(
+                                            declaring.clone(),
                                         ),
-                                        "::".to_string(),
                                     ),
-                                    leaf.clone(),
-                                )
-                            }
+                                    "::".to_string(),
+                                ),
+                                leaf.clone(),
+                            ),
                             _ => rust_qualified_type_reference_spelling(
                                 n.clone(),
                                 rendered.clone(),
@@ -22523,16 +23124,14 @@ pub fn v1_body_forwarded_static_fn_param_names(
             return Rc::new(vec![]);
         }
         let here = match (*body.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprCall { .. } => {
-                v1_call_site_forwarded_static_fn_param_names(
-                    body.clone(),
-                    candidates.clone(),
-                    fn_decl_items.clone(),
-                    emit_info.clone(),
-                    source_indices.clone(),
-                    visited.clone(),
-                )
-            }
+            ExprData::ExprCall { .. } => v1_call_site_forwarded_static_fn_param_names(
+                body.clone(),
+                candidates.clone(),
+                fn_decl_items.clone(),
+                emit_info.clone(),
+                source_indices.clone(),
+                visited.clone(),
+            ),
             _ => Rc::new(vec![]),
         };
         body.children.clone().iter().cloned().fold(
@@ -22611,9 +23210,8 @@ pub fn v1_call_site_forwarded_static_fn_param_names(
                                 } {
                                     match v1_rt::map_get(&arg_by_name, cp_name.clone()) {
                                         Some(arg) => match (*arg.expr_data.clone()).clone() {
-                                            crate::v1_std_core::ExprData::ExprVar {
-                                                binding_kind: _,
-                                                ..
+                                            ExprData::ExprVar {
+                                                binding_kind: _, ..
                                             } => {
                                                 let arg_name = crate::v1_std_core::expr_var_name_at(
                                                     arg.clone(),
@@ -22802,16 +23400,14 @@ pub fn emit_rust_param_type(
             });
             let param_str = param_types.clone().join(&", ".to_string());
             let ret_str = match n.inferred.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
-                    render_rust_fn_sig_type(
-                        rt.clone(),
-                        generic_param_names.clone(),
-                        shared_types.clone(),
-                        source_indices.clone(),
-                        variant_to_enum.clone(),
-                        env.clone(),
-                    )
-                }
+                Some(InferredNode::Resolved { node: rt, .. }) => render_rust_fn_sig_type(
+                    rt.clone(),
+                    generic_param_names.clone(),
+                    shared_types.clone(),
+                    source_indices.clone(),
+                    variant_to_enum.clone(),
+                    env.clone(),
+                ),
                 _ => "()".to_string(),
             };
             let static_bound = if fn_param_needs_static.clone() {
@@ -22929,9 +23525,8 @@ pub fn needs_reference_node(
 
 pub fn is_string_lit_pattern(p: Rc<MatchPattern>) -> bool {
     match (*p.clone()).clone() {
-        crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => match (*v.clone()).clone()
-        {
-            crate::std_syntax::LiteralValue::LitStr { value: _, .. } => true,
+        MatchPattern::LitPattern { value: v, .. } => match (*v.clone()).clone() {
+            LiteralValue::LitStr { value: _, .. } => true,
             _ => false,
         },
         _ => false,
@@ -22966,16 +23561,11 @@ pub fn pattern_string_binding_name(path: Rc<Vec<String>>) -> String {
 
 pub fn positional_payload_string_guard(fb_pat: Rc<MatchPattern>, bind_name: String) -> String {
     match (*fb_pat.clone()).clone() {
-        crate::v1_std_core::MatchPattern::LitPattern {
+        MatchPattern::LitPattern {
             value: ref __rc_value,
             ..
-        } if matches!(
-            __rc_value.as_ref(),
-            crate::std_syntax::LiteralValue::LitStr { value: _, .. }
-        ) =>
-        {
-            let crate::std_syntax::LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref()
-            else {
+        } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+            let LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else {
                 unreachable!()
             };
             v1_rt::concat(
@@ -23060,7 +23650,7 @@ pub fn collect_pattern_string_guards(
             #[allow(unused_mut)]
             let mut source_indices = __tco_loop_source_indices;
             match (*pattern.clone()).clone() {
-                crate::v1_std_core::MatchPattern::VariantPattern {
+                MatchPattern::VariantPattern {
                     name: n,
                     parent_enum: parent,
                     field_bindings: fbs,
@@ -23075,21 +23665,16 @@ pub fn collect_pattern_string_guards(
                                 let fb_pat = crate::v1_std_core::field_binding_pattern(fb.clone());
                                 if is_string_lit_pattern(fb_pat.clone()) {
                                     match (*fb_pat.clone()).clone() {
-                                        crate::v1_std_core::MatchPattern::LitPattern {
+                                        MatchPattern::LitPattern {
                                             value: ref __rc_value,
                                             ..
                                         } if matches!(
                                             __rc_value.as_ref(),
-                                            crate::std_syntax::LiteralValue::LitStr {
-                                                value: _,
-                                                ..
-                                            }
+                                            LiteralValue::LitStr { value: _, .. }
                                         ) =>
                                         {
-                                            let crate::std_syntax::LiteralValue::LitStr {
-                                                value: s,
-                                                ..
-                                            } = __rc_value.as_ref()
+                                            let LiteralValue::LitStr { value: s, .. } =
+                                                __rc_value.as_ref()
                                             else {
                                                 unreachable!()
                                             };
@@ -23192,7 +23777,7 @@ pub fn collect_pattern_string_guards_outside(
         collect_pattern_string_guards(pattern.clone(), path_prefix.clone(), source_indices.clone())
     } else {
         match (*pattern.clone()).clone() {
-            crate::v1_std_core::MatchPattern::VariantPattern {
+            MatchPattern::VariantPattern {
                 name: n,
                 parent_enum: parent,
                 field_bindings: fbs,
@@ -23253,13 +23838,11 @@ pub fn all_arms_are_string_lit(arms: Rc<Vec<Rc<Node>>>) -> bool {
         let mut __all = true;
         for arm in arms.iter().cloned() {
             if !(match (*crate::v1_std_core::arm_pattern(arm.clone())).clone() {
-                crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => {
-                    match (*v.clone()).clone() {
-                        crate::std_syntax::LiteralValue::LitStr { value: _, .. } => true,
-                        _ => false,
-                    }
-                }
-                crate::v1_std_core::MatchPattern::Wildcard => true,
+                MatchPattern::LitPattern { value: v, .. } => match (*v.clone()).clone() {
+                    LiteralValue::LitStr { value: _, .. } => true,
+                    _ => false,
+                },
+                MatchPattern::Wildcard => true,
                 _ => false,
             }) {
                 __all = false;
@@ -23276,12 +23859,10 @@ pub fn has_string_lit_with_bind(arms: Rc<Vec<Rc<Node>>>) -> bool {
             let mut __found = false;
             for arm in arms.iter().cloned() {
                 if match (*crate::v1_std_core::arm_pattern(arm.clone())).clone() {
-                    crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => {
-                        match (*v.clone()).clone() {
-                            crate::std_syntax::LiteralValue::LitStr { value: _, .. } => true,
-                            _ => false,
-                        }
-                    }
+                    MatchPattern::LitPattern { value: v, .. } => match (*v.clone()).clone() {
+                        LiteralValue::LitStr { value: _, .. } => true,
+                        _ => false,
+                    },
                     _ => false,
                 } {
                     __found = true;
@@ -23294,7 +23875,7 @@ pub fn has_string_lit_with_bind(arms: Rc<Vec<Rc<Node>>>) -> bool {
             let mut __found = false;
             for arm in arms.iter().cloned() {
                 if match (*crate::v1_std_core::arm_pattern(arm.clone())).clone() {
-                    crate::v1_std_core::MatchPattern::Bind { declaration: _, .. } => true,
+                    MatchPattern::Bind { declaration: _, .. } => true,
                     _ => false,
                 } {
                     __found = true;
@@ -23316,14 +23897,14 @@ pub fn emit_pattern(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*pattern.clone()).clone() {
-        crate::v1_std_core::MatchPattern::Bind {
+        MatchPattern::Bind {
             declaration: declaration,
             ..
         } => crate::v1_compiler_emit::emit_ident(declaration.name.clone(), RenderTarget::Rust),
-        crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => {
+        MatchPattern::LitPattern { value: v, .. } => {
             crate::v1_compiler_emit::rust_literal_for_pattern(v.clone())
         }
-        crate::v1_std_core::MatchPattern::VariantPattern {
+        MatchPattern::VariantPattern {
             name: n,
             parent_enum,
             field_bindings: fbs,
@@ -23346,7 +23927,7 @@ pub fn emit_pattern(
                 emit_info,
             ),
         },
-        crate::v1_std_core::MatchPattern::Wildcard => "_".to_string(),
+        MatchPattern::Wildcard => "_".to_string(),
     }
 }
 
@@ -23373,10 +23954,14 @@ pub fn pattern_parent_enum(
             unique_variant_parent(type_summaries.clone(), name.clone())
         } else {
             match (*is_enum_type_name(scrut_type.clone(), type_summaries.clone())).clone() {
-    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionDecided { value: true, .. } => Some(scrut_type.clone()),
-    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionNameAmbiguous { leaf: leaf, .. } => Some(rust_ambiguous_type_name_refusal(leaf.clone())),
-    _ => unique_variant_parent(type_summaries.clone(), name.clone()),
-}
+                TypeSummaryQuestion::QuestionDecided { value: true, .. } => {
+                    Some(scrut_type.clone())
+                }
+                TypeSummaryQuestion::QuestionNameAmbiguous { leaf: leaf, .. } => {
+                    Some(rust_ambiguous_type_name_refusal(leaf.clone()))
+                }
+                _ => unique_variant_parent(type_summaries.clone(), name.clone()),
+            }
         }
     }
 }
@@ -23485,7 +24070,7 @@ pub fn positional_payload_scrut_type(
                 Some(payload_type) => payload_type.clone(),
                 std::option::Option::None => {
                     match field_binding.inferred.clone().as_deref().cloned() {
-                        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+                        Some(InferredNode::Resolved { node: rt, .. }) => {
                             crate::v1_std_core::authored_name_at(
                                 source_indices.clone(),
                                 crate::v1_compiler_infer_types::normalize_access_type_node(
@@ -23498,7 +24083,7 @@ pub fn positional_payload_scrut_type(
                 }
             },
             std::option::Option::None => match field_binding.inferred.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+                Some(InferredNode::Resolved { node: rt, .. }) => {
                     crate::v1_std_core::authored_name_at(
                         source_indices.clone(),
                         crate::v1_compiler_infer_types::normalize_access_type_node(rt.clone()),
@@ -23633,35 +24218,62 @@ pub fn host_option_arm_reading(
         let inferred_is_kernel_optional =
             (inferred_parent.clone().as_deref() == Some(kernel_optional_mint_name()).as_deref());
         match (*identity.clone()).clone() {
-    crate::std_target_representation::VariantParentIdentity::VariantParentIdentified { key: key, .. } => match (*key.clone()).clone() {
-    crate::std_target_representation::VariantParentKey::VariantParentDeclaration { declaration: d, .. } => match (*crate::std_literal_elaboration::kernel_mint_ownership(kernel_mint_declaration_rows(), kernel_optional_mint_name(), d.clone())).clone() {
-    crate::std_literal_elaboration::KernelMintOwnership::KernelMintOwnershipAmbiguous { row_count: _, .. } => HostOptionArmReading::HostOptionArmBindingAmbiguous,
-    crate::std_literal_elaboration::KernelMintOwnership::DeclarationOwnsTheMint => HostOptionArmReading::HostOptionArmIsHostOption,
-    crate::std_literal_elaboration::KernelMintOwnership::DeclarationDoesNotOwnTheMint => if crate::std_decl_ref::declaration_ref_in_list(d.clone(), rust_host_option_carrier_declarations()) {
-            HostOptionArmReading::HostOptionArmIsHostOption
-        } else {
-            HostOptionArmReading::HostOptionArmIsNot
-        },
-},
-    crate::std_target_representation::VariantParentKey::VariantParentKernelType { kernel_name: _, .. } => HostOptionArmReading::HostOptionArmIsNot,
-},
-    _ => if !is_optional_variant_name(bare_name) {
-            HostOptionArmReading::HostOptionArmIsNot
-        } else {
-            if inferred_is_kernel_optional.clone() {
-                HostOptionArmReading::HostOptionArmSpelledWithoutIdentity
-            } else {
-                match resolved_parent.clone() {
-    std::option::Option::None => HostOptionArmReading::HostOptionArmIsHostOption,
-    Some(parent) => if is_optional_like_parent_name(parent.clone()) {
-                    HostOptionArmReading::HostOptionArmIsHostOption
-                } else {
+            VariantParentIdentity::VariantParentIdentified { key: key, .. } => match (*key.clone())
+                .clone()
+            {
+                VariantParentKey::VariantParentDeclaration { declaration: d, .. } => {
+                    match (*crate::std_literal_elaboration::kernel_mint_ownership(
+                        kernel_mint_declaration_rows(),
+                        kernel_optional_mint_name(),
+                        d.clone(),
+                    ))
+                    .clone()
+                    {
+                        KernelMintOwnership::KernelMintOwnershipAmbiguous {
+                            row_count: _, ..
+                        } => HostOptionArmReading::HostOptionArmBindingAmbiguous,
+                        KernelMintOwnership::DeclarationOwnsTheMint => {
+                            HostOptionArmReading::HostOptionArmIsHostOption
+                        }
+                        KernelMintOwnership::DeclarationDoesNotOwnTheMint => {
+                            if crate::std_decl_ref::declaration_ref_in_list(
+                                d.clone(),
+                                rust_host_option_carrier_declarations(),
+                            ) {
+                                HostOptionArmReading::HostOptionArmIsHostOption
+                            } else {
+                                HostOptionArmReading::HostOptionArmIsNot
+                            }
+                        }
+                    }
+                }
+                VariantParentKey::VariantParentKernelType { kernel_name: _, .. } => {
                     HostOptionArmReading::HostOptionArmIsNot
-                },
-}
+                }
+            },
+            _ => {
+                if !is_optional_variant_name(bare_name) {
+                    HostOptionArmReading::HostOptionArmIsNot
+                } else {
+                    if inferred_is_kernel_optional.clone() {
+                        HostOptionArmReading::HostOptionArmSpelledWithoutIdentity
+                    } else {
+                        match resolved_parent.clone() {
+                            std::option::Option::None => {
+                                HostOptionArmReading::HostOptionArmIsHostOption
+                            }
+                            Some(parent) => {
+                                if is_optional_like_parent_name(parent.clone()) {
+                                    HostOptionArmReading::HostOptionArmIsHostOption
+                                } else {
+                                    HostOptionArmReading::HostOptionArmIsNot
+                                }
+                            }
+                        }
+                    }
+                }
             }
-        },
-}
+        }
     }
 }
 
@@ -23715,7 +24327,7 @@ pub fn emit_resolved_variant_pattern(
             emit_info.type_summaries.clone(),
         );
         let host_option = host_option_arm_reading(
-            parent_identity.clone(),
+            parent_identity,
             bare_name.clone(),
             parent_enum.clone(),
             resolved_parent.clone(),
@@ -23737,55 +24349,10 @@ pub fn emit_resolved_variant_pattern(
         } else {
             bare_name.clone()
         };
-        let identity_parent_path = match (*parent_identity.clone()).clone() {
-            crate::std_target_representation::VariantParentIdentity::VariantParentIdentified {
-                key: ref __rc_key,
-                ..
-            } if matches!(
-                __rc_key.as_ref(),
-                crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
-                    declaration: _,
-                    ..
-                }
-            ) =>
-            {
-                let crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
-                    declaration: d,
-                    ..
-                } = __rc_key.as_ref()
-                else {
-                    unreachable!()
-                };
-                match (*d.field.clone()).clone() {
-                    crate::std_decl_ref::DeclField::WholeDeclaration => Some(v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                "crate::".to_string(),
-                                crate::gunbc_rust_emitted_edge::module_to_filename(
-                                    d.module_path.clone(),
-                                ),
-                            ),
-                            "::".to_string(),
-                        ),
-                        d.decl_name.clone(),
-                    )),
-                    _ => std::option::Option::None,
-                }
-            }
-            _ => std::option::Option::None,
-        };
         let qualified = if optional_variant.clone() {
             rust_name.clone()
         } else {
-            match identity_parent_path.clone() {
-                Some(pp) => v1_rt::concat(
-                    v1_rt::concat(pp.clone(), "::".to_string()),
-                    rust_name.clone(),
-                ),
-                std::option::Option::None => {
-                    rust_variant_path_opt(rust_name.clone(), resolved_parent.clone())
-                }
-            }
+            rust_variant_path_opt(rust_name.clone(), resolved_parent.clone())
         };
         if ((optional_variant.clone() && is_some_like_variant_name(bare_name.clone()))
             && ((field_bindings.clone().len() as i64) == 1))
@@ -23957,7 +24524,7 @@ pub fn emit_resolved_variant_pattern(
                                 if match (*crate::v1_std_core::field_binding_pattern(fb.clone()))
                                     .clone()
                                 {
-                                    crate::v1_std_core::MatchPattern::Wildcard => false,
+                                    MatchPattern::Wildcard => false,
                                     _ => true,
                                 } {
                                     __result.push(fb);
@@ -23997,7 +24564,7 @@ if (fb_name.clone() == "0".to_string()) {
                                     } else {
                                         {
                                             let is_shorthand = match (*fb_pat.clone()).clone() {
-    crate::v1_std_core::MatchPattern::Bind { declaration: declaration, .. } => (declaration.name.clone() == fb_name.clone()),
+    MatchPattern::Bind { declaration: declaration, .. } => (declaration.name.clone() == fb_name.clone()),
     _ => false,
 };
 if is_shorthand.clone() {
@@ -24082,7 +24649,7 @@ pub fn analyze_rc_pattern(
 ) -> Rc<RcPatternAnalysis> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*pattern.clone()).clone() {
-            crate::v1_std_core::MatchPattern::VariantPattern {
+            MatchPattern::VariantPattern {
                 name: n,
                 parent_enum,
                 field_bindings: fbs,
@@ -24202,7 +24769,7 @@ pub fn box_bound_fields_for_pattern(
     scope: Rc<InferScope>,
 ) -> Rc<Vec<String>> {
     match (*pattern.clone()).clone() {
-        crate::v1_std_core::MatchPattern::VariantPattern {
+        MatchPattern::VariantPattern {
             name: n,
             parent_enum,
             field_bindings: fbs,
@@ -24227,9 +24794,7 @@ pub fn box_bound_fields_for_pattern(
                                     Rc::new(vec![])
                                 } else {
                                     match (*fb_pat.clone()).clone() {
-                                        crate::v1_std_core::MatchPattern::Wildcard => {
-                                            Rc::new(vec![])
-                                        }
+                                        MatchPattern::Wildcard => Rc::new(vec![]),
                                         _ => {
                                             if rust_record_field_needs_box(
                                                 scope.clone(),
@@ -24306,19 +24871,17 @@ pub fn analyze_rc_match(
             __result
         });
         let scrutinee_is_optional = match scrutinee.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+            Some(InferredNode::Resolved { node: rt, .. }) => {
                 (rt.return_cardinality.clone() == Cardinality::CardOptional)
             }
             _ => false,
         };
         let scrutinee_is_rc_wrapped = match scrutinee.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
-                rust_carrier_is_at_shared_layer(
-                    rt.clone(),
-                    source_indices.clone(),
-                    shared_types.clone(),
-                )
-            }
+            Some(InferredNode::Resolved { node: rt, .. }) => rust_carrier_is_at_shared_layer(
+                rt.clone(),
+                source_indices.clone(),
+                shared_types.clone(),
+            ),
             _ => false,
         };
         let arms_want_option = {
@@ -24343,7 +24906,7 @@ pub fn analyze_rc_match(
         };
         let scrutinee_is_rc_modeled_optional = match scrutinee.inferred.clone().as_deref().cloned()
         {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+            Some(InferredNode::Resolved { node: rt, .. }) => {
                 ((is_optional_like_parent_name(crate::v1_std_core::authored_name_at(
                     source_indices.clone(),
                     rt.clone(),
@@ -24387,14 +24950,14 @@ pub fn emit_pattern_rc_aware(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*pattern.clone()).clone() {
-        crate::v1_std_core::MatchPattern::Bind {
+        MatchPattern::Bind {
             declaration: declaration,
             ..
         } => crate::v1_compiler_emit::emit_ident(declaration.name.clone(), RenderTarget::Rust),
-        crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => {
+        MatchPattern::LitPattern { value: v, .. } => {
             crate::v1_compiler_emit::rust_literal_for_pattern(v.clone())
         }
-        crate::v1_std_core::MatchPattern::VariantPattern {
+        MatchPattern::VariantPattern {
             name: n,
             parent_enum,
             field_bindings: fbs,
@@ -24418,7 +24981,7 @@ pub fn emit_pattern_rc_aware(
                 emit_info,
             ),
         },
-        crate::v1_std_core::MatchPattern::Wildcard => "_".to_string(),
+        MatchPattern::Wildcard => "_".to_string(),
     }
 }
 
@@ -24475,7 +25038,7 @@ pub fn emit_resolved_variant_pattern_rc_aware(
             emit_info.type_summaries.clone(),
         );
         let host_option = host_option_arm_reading(
-            parent_identity.clone(),
+            parent_identity,
             bare_name.clone(),
             parent_enum.clone(),
             resolved_parent.clone(),
@@ -24497,55 +25060,10 @@ pub fn emit_resolved_variant_pattern_rc_aware(
         } else {
             bare_name.clone()
         };
-        let identity_parent_path = match (*parent_identity.clone()).clone() {
-            crate::std_target_representation::VariantParentIdentity::VariantParentIdentified {
-                key: ref __rc_key,
-                ..
-            } if matches!(
-                __rc_key.as_ref(),
-                crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
-                    declaration: _,
-                    ..
-                }
-            ) =>
-            {
-                let crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
-                    declaration: d,
-                    ..
-                } = __rc_key.as_ref()
-                else {
-                    unreachable!()
-                };
-                match (*d.field.clone()).clone() {
-                    crate::std_decl_ref::DeclField::WholeDeclaration => Some(v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                "crate::".to_string(),
-                                crate::gunbc_rust_emitted_edge::module_to_filename(
-                                    d.module_path.clone(),
-                                ),
-                            ),
-                            "::".to_string(),
-                        ),
-                        d.decl_name.clone(),
-                    )),
-                    _ => std::option::Option::None,
-                }
-            }
-            _ => std::option::Option::None,
-        };
         let qualified = if optional_variant.clone() {
             rust_name.clone()
         } else {
-            match identity_parent_path.clone() {
-                Some(pp) => v1_rt::concat(
-                    v1_rt::concat(pp.clone(), "::".to_string()),
-                    rust_name.clone(),
-                ),
-                std::option::Option::None => {
-                    rust_variant_path_opt(rust_name.clone(), resolved_parent.clone())
-                }
-            }
+            rust_variant_path_opt(rust_name.clone(), resolved_parent.clone())
         };
         if ((optional_variant.clone() && is_some_like_variant_name(bare_name.clone()))
             && ((field_bindings.clone().len() as i64) == 1))
@@ -24766,7 +25284,7 @@ pub fn emit_resolved_variant_pattern_rc_aware(
                                 if match (*crate::v1_std_core::field_binding_pattern(fb.clone()))
                                     .clone()
                                 {
-                                    crate::v1_std_core::MatchPattern::Wildcard => false,
+                                    MatchPattern::Wildcard => false,
                                     _ => true,
                                 } {
                                     __result.push(fb);
@@ -24813,7 +25331,7 @@ if (fb_name.clone() == "0".to_string()) {
                                         } else {
                                             {
                                                 let is_shorthand = match (*fb_pat.clone()).clone() {
-    crate::v1_std_core::MatchPattern::Bind { declaration: declaration, .. } => (declaration.name.clone() == fb_name.clone()),
+    MatchPattern::Bind { declaration: declaration, .. } => (declaration.name.clone() == fb_name.clone()),
     _ => false,
 };
 if is_shorthand.clone() {
@@ -24919,7 +25437,7 @@ pub fn collect_pattern_rc_variant_guards(
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*pattern.clone()).clone() {
-            crate::v1_std_core::MatchPattern::VariantPattern {
+            MatchPattern::VariantPattern {
                 name: n,
                 parent_enum,
                 field_bindings: fbs,
@@ -24986,7 +25504,7 @@ if crate::v1_std_core::match_pattern_is_irrefutable(fb_pat.clone()) {
                                         Rc::new(vec![])
                                     } else {
                                         match (*fb_pat.clone()).clone() {
-    crate::v1_std_core::MatchPattern::VariantPattern { .. } => Rc::new(vec![rc_field_selection_test(fb_name.clone(), fb_pat.clone(), bare_n.clone(), shared_types.clone(), source_indices.clone(), emit_info.clone())]),
+    MatchPattern::VariantPattern { .. } => Rc::new(vec![rc_field_selection_test(fb_name.clone(), fb_pat.clone(), bare_n.clone(), shared_types.clone(), source_indices.clone(), emit_info.clone())]),
     _ => Rc::new(vec![]),
 }
                                     }
@@ -25048,10 +25566,8 @@ pub fn rc_field_pattern_str(
 pub fn match_pattern_binds_erased(pattern: Rc<MatchPattern>) -> Rc<MatchPattern> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*pattern.clone()).clone() {
-            crate::v1_std_core::MatchPattern::Bind { declaration: _, .. } => {
-                Rc::new(MatchPattern::Wildcard)
-            }
-            crate::v1_std_core::MatchPattern::VariantPattern {
+            MatchPattern::Bind { declaration: _, .. } => Rc::new(MatchPattern::Wildcard),
+            MatchPattern::VariantPattern {
                 name: n,
                 parent_enum: parent,
                 field_bindings: fbs,
@@ -25074,10 +25590,10 @@ pub fn match_pattern_binds_erased(pattern: Rc<MatchPattern>) -> Rc<MatchPattern>
                     __result
                 }),
             }),
-            crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => {
+            MatchPattern::LitPattern { value: v, .. } => {
                 Rc::new(MatchPattern::LitPattern { value: v.clone() })
             }
-            crate::v1_std_core::MatchPattern::Wildcard => Rc::new(MatchPattern::Wildcard),
+            MatchPattern::Wildcard => Rc::new(MatchPattern::Wildcard),
         }
     })
 }
@@ -25204,7 +25720,7 @@ pub fn rust_as_ref_let_is_irrefutable(
         true
     } else {
         match (*pattern.clone()).clone() {
-            crate::v1_std_core::MatchPattern::VariantPattern {
+            MatchPattern::VariantPattern {
                 name: n,
                 parent_enum: parent,
                 ..
@@ -25246,7 +25762,7 @@ pub fn rc_pattern_preludes(
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*pattern.clone()).clone() {
-            crate::v1_std_core::MatchPattern::VariantPattern {
+            MatchPattern::VariantPattern {
                 name: n,
                 parent_enum,
                 field_bindings: fbs,
@@ -25503,7 +26019,7 @@ pub fn rust_native_variant_spelling(
     leaf_name: String,
 ) -> Option<String> {
     match (*parent.clone()).clone() {
-    crate::std_target_representation::VariantParentIdentity::VariantParentBeforeInference => Some(emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat("variant realization: `".to_string(), leaf_name.clone()), "` reached emission without inference having read which coproduct it belongs to (VariantParentBeforeInference); an unread occurrence is refused rather than rendered as either the native value or its enum path".to_string()))),
+    VariantParentIdentity::VariantParentBeforeInference => Some(emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat("variant realization: `".to_string(), leaf_name.clone()), "` reached emission without inference having read which coproduct it belongs to (VariantParentBeforeInference); an unread occurrence is refused rather than rendered as either the native value or its enum path".to_string()))),
     _ => rust_native_variant_spelling_of_read(parent.clone(), leaf_name.clone()),
 }
 }
@@ -25516,25 +26032,39 @@ pub fn rust_native_variant_spelling_of_read(
         let r =
             crate::v1_compiler_coercion::rust_variant_value_realization(parent, leaf_name.clone());
         match (*r.clone()).clone() {
-    crate::std_target_representation::VariantValueRealization::VariantRealizesAsTargetValue { value_spelling: s, .. } => Some(s.clone()),
-    crate::std_target_representation::VariantValueRealization::VariantRealizesStructurally => std::option::Option::None,
-    crate::std_target_representation::VariantValueRealization::VariantParentIdentityUnavailable { cause: _, .. } => if crate::v1_compiler_coercion::rust_variant_arm_is_bound_somewhere(leaf_name.clone()) {
-            match crate::std_target_representation::variant_value_realization_refusal_message(r.clone()) {
+            VariantValueRealization::VariantRealizesAsTargetValue {
+                value_spelling: s, ..
+            } => Some(s.clone()),
+            VariantValueRealization::VariantRealizesStructurally => std::option::Option::None,
+            VariantValueRealization::VariantParentIdentityUnavailable { cause: _, .. } => {
+                if crate::v1_compiler_coercion::rust_variant_arm_is_bound_somewhere(
+                    leaf_name.clone(),
+                ) {
+                    match crate::std_target_representation::variant_value_realization_refusal_message(r.clone()) {
     Some(m) => Some(emit_rust_compile_error_expr(m.clone())),
     std::option::Option::None => std::option::Option::None,
 }
-        } else {
-            std::option::Option::None
-        },
-    crate::std_target_representation::VariantValueRealization::VariantTargetValueUnbound { .. } => match crate::std_target_representation::variant_value_realization_refusal_message(r.clone()) {
-    Some(m) => Some(emit_rust_compile_error_expr(m.clone())),
-    std::option::Option::None => std::option::Option::None,
-},
-    crate::std_target_representation::VariantValueRealization::VariantTargetValueAmbiguous { .. } => match crate::std_target_representation::variant_value_realization_refusal_message(r.clone()) {
-    Some(m) => Some(emit_rust_compile_error_expr(m.clone())),
-    std::option::Option::None => std::option::Option::None,
-},
-}
+                } else {
+                    std::option::Option::None
+                }
+            }
+            VariantValueRealization::VariantTargetValueUnbound { .. } => {
+                match crate::std_target_representation::variant_value_realization_refusal_message(
+                    r.clone(),
+                ) {
+                    Some(m) => Some(emit_rust_compile_error_expr(m.clone())),
+                    std::option::Option::None => std::option::Option::None,
+                }
+            }
+            VariantValueRealization::VariantTargetValueAmbiguous { .. } => {
+                match crate::std_target_representation::variant_value_realization_refusal_message(
+                    r.clone(),
+                ) {
+                    Some(m) => Some(emit_rust_compile_error_expr(m.clone())),
+                    std::option::Option::None => std::option::Option::None,
+                }
+            }
+        }
     }
 }
 
@@ -25543,7 +26073,7 @@ pub fn rust_native_variant_spelling_of_binding(
     leaf_name: String,
 ) -> Option<String> {
     match binding_kind.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::VarBindingKind::VariantValueBinding {
+        Some(VarBindingKind::VariantValueBinding {
             parent_identity: identity,
             ..
         }) => rust_native_variant_spelling(identity.clone(), leaf_name),
@@ -25555,9 +26085,7 @@ pub fn variant_parent_from_binding_kind(
     binding_kind: Option<Rc<VarBindingKind>>,
 ) -> Option<String> {
     match binding_kind.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::VarBindingKind::VariantValueBinding { parent_enum, .. }) => {
-            Some(parent_enum.clone())
-        }
+        Some(VarBindingKind::VariantValueBinding { parent_enum, .. }) => Some(parent_enum.clone()),
         _ => std::option::Option::None,
     }
 }
@@ -25636,10 +26164,7 @@ pub fn effective_variant_parent_from_enum_lookup(
             ))
             .clone()
             {
-                crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionDecided {
-                    value: v,
-                    ..
-                } => v.clone(),
+                TypeSummaryQuestion::QuestionDecided { value: v, .. } => v.clone(),
                 _ => false,
             })
         {
@@ -25658,7 +26183,7 @@ pub fn effective_variant_parent_from_resolved(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
     match rt.return_cardinality.clone() {
-        crate::v1_std_core::Cardinality::CardOptional => {
+        Cardinality::CardOptional => {
             if is_optional_variant_name(leaf_name.clone()) {
                 Some("Optional".to_string())
             } else {
@@ -25689,8 +26214,8 @@ pub fn effective_variant_parent(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
     match binding_kind.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::VarBindingKind::LocalValueBinding) => std::option::Option::None,
-        Some(crate::v1_std_core::VarBindingKind::MatchBoundBinding) => std::option::Option::None,
+        Some(VarBindingKind::LocalValueBinding) => std::option::Option::None,
+        Some(VarBindingKind::MatchBoundBinding) => std::option::Option::None,
         _ => {
             let leaf_name = value_ref_qualified_leaf(name);
             let cached = match v1_rt::map_get(&emit_info.variant_to_enum.clone(), leaf_name.clone())
@@ -25707,7 +26232,7 @@ pub fn effective_variant_parent(
             match cached.clone() {
                 Some(parent) => Some(parent.clone()),
                 std::option::Option::None => match resolved_type.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+                    Some(InferredNode::Resolved { node: rt, .. }) => {
                         effective_variant_parent_from_resolved(
                             leaf_name.clone(),
                             rt.clone(),
@@ -25744,27 +26269,27 @@ pub fn emit_value_ref_ident(
             let qualifier = value_ref_qualifier_prefix(name.clone());
             if (qualifier.clone() != "".to_string()) {
                 match (*lookup_item_for_declared_value_ref(name.clone(), self_module, registry.clone(), emit_info.clone())).clone() {
-    crate::v1_compiler_infer_items::ItemLookup::ItemFound { info: info, .. } => emit_qualified_value_ref_crate_ident(leaf.clone(), info.clone(), registry.clone(), emit_info.clone()),
-    crate::v1_compiler_infer_items::ItemLookup::ItemLeafAmbiguous { leaf: ambiguous_leaf, .. } => ambiguous_leaf_module_refusal(ambiguous_leaf.clone()),
-    crate::v1_compiler_infer_items::ItemLookup::ItemNotFound => crate::v1_compiler_emit::emit_error_expr("qualified value reference missing exact registry row — refuse authored qualifier".to_string(), RenderTarget::Rust),
+    ItemLookup::ItemFound { info: info, .. } => emit_qualified_value_ref_crate_ident(leaf.clone(), info.clone(), registry.clone(), emit_info.clone()),
+    ItemLookup::ItemLeafAmbiguous { leaf: ambiguous_leaf, .. } => ambiguous_leaf_module_refusal(ambiguous_leaf.clone()),
+    ItemLookup::ItemNotFound => crate::v1_compiler_emit::emit_error_expr("qualified value reference missing exact registry row — refuse authored qualifier".to_string(), RenderTarget::Rust),
 }
             } else {
                 match (*lookup_item_by_leaf(leaf.clone(), registry.clone(), emit_info.clone()))
                     .clone()
                 {
-                    crate::v1_compiler_infer_items::ItemLookup::ItemFound {
-                        info: info, ..
-                    } => emit_qualified_value_ref_crate_ident(
-                        leaf.clone(),
-                        info.clone(),
-                        registry.clone(),
-                        emit_info.clone(),
-                    ),
-                    crate::v1_compiler_infer_items::ItemLookup::ItemLeafAmbiguous {
+                    ItemLookup::ItemFound { info: info, .. } => {
+                        emit_qualified_value_ref_crate_ident(
+                            leaf.clone(),
+                            info.clone(),
+                            registry.clone(),
+                            emit_info.clone(),
+                        )
+                    }
+                    ItemLookup::ItemLeafAmbiguous {
                         leaf: ambiguous_leaf,
                         ..
                     } => ambiguous_leaf_module_refusal(ambiguous_leaf.clone()),
-                    crate::v1_compiler_infer_items::ItemLookup::ItemNotFound => {
+                    ItemLookup::ItemNotFound => {
                         if freemonoid_empty_from_emit_info(leaf.clone(), emit_info.clone()) {
                             emit_freemonoid_empty_rc_value()
                         } else {
@@ -25781,18 +26306,16 @@ pub fn emit_value_ref_ident(
 
 pub fn emit_none_keyword_for_resolved_type(resolved_type: Option<Rc<InferredNode>>) -> String {
     match resolved_type.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
-            match rt.return_cardinality.clone() {
-                crate::v1_std_core::Cardinality::CardOptional => {
-                    crate::v1_compiler_emit::emit_keyword("null".to_string(), RenderTarget::Rust)
-                }
-                _ => crate::v1_compiler_emit::emit_error_expr(
-                    "none/None with non-optional resolved carrier — refuse fail-open null default"
-                        .to_string(),
-                    RenderTarget::Rust,
-                ),
+        Some(InferredNode::Resolved { node: rt, .. }) => match rt.return_cardinality.clone() {
+            Cardinality::CardOptional => {
+                crate::v1_compiler_emit::emit_keyword("null".to_string(), RenderTarget::Rust)
             }
-        }
+            _ => crate::v1_compiler_emit::emit_error_expr(
+                "none/None with non-optional resolved carrier — refuse fail-open null default"
+                    .to_string(),
+                RenderTarget::Rust,
+            ),
+        },
         _ => crate::v1_compiler_emit::emit_error_expr(
             "none/None with undetermined carrier — refuse fail-open null default".to_string(),
             RenderTarget::Rust,
@@ -25886,14 +26409,11 @@ pub fn emit_var_ref(
                             ))
                             .clone()
                             {
-                                crate::v1_compiler_infer_items::ItemLookup::ItemLeafAmbiguous {
+                                ItemLookup::ItemLeafAmbiguous {
                                     leaf: ambiguous_leaf,
                                     ..
                                 } => ambiguous_leaf_module_refusal(ambiguous_leaf.clone()),
-                                crate::v1_compiler_infer_items::ItemLookup::ItemFound {
-                                    info: info,
-                                    ..
-                                } => {
+                                ItemLookup::ItemFound { info: info, .. } => {
                                     let is_data = (info.kind.clone() == ItemKind::DataItem);
                                     if is_data.clone() {
                                         v1_rt::concat(
@@ -25907,10 +26427,13 @@ pub fn emit_var_ref(
                                         )
                                     } else {
                                         {
-                                            let is_function_value = match binding_kind.clone().as_deref().cloned() {
-    Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding) => true,
-    _ => false,
-};
+                                            let is_function_value =
+                                                match binding_kind.clone().as_deref().cloned() {
+                                                    Some(VarBindingKind::FunctionValueBinding) => {
+                                                        true
+                                                    }
+                                                    _ => false,
+                                                };
                                             let ident = emit_value_ref_ident(
                                                 resolved_name.clone(),
                                                 module_name.clone(),
@@ -25933,7 +26456,7 @@ pub fn emit_var_ref(
                                         }
                                     }
                                 }
-                                crate::v1_compiler_infer_items::ItemLookup::ItemNotFound => {
+                                ItemLookup::ItemNotFound => {
                                     let ident = emit_value_ref_ident(
                                         resolved_name.clone(),
                                         module_name.clone(),
@@ -26057,7 +26580,7 @@ pub fn emit_typed_expr_base(
     {
         let si = scope.type_env.source_indices.clone();
         match (*texpr.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprVar {
+            ExprData::ExprVar {
                 binding_kind: binding_kind,
                 ..
             } => match (*classify_value_ref(
@@ -26070,18 +26593,17 @@ pub fn emit_typed_expr_base(
             ))
             .clone()
             {
-                crate::v1_compiler_emit_rust::ValueRefRouting::ValueRefKeywordNone => {
+                ValueRefRouting::ValueRefKeywordNone => {
                     emit_none_keyword_for_resolved_type(texpr.inferred.clone())
                 }
-                crate::v1_compiler_emit_rust::ValueRefRouting::ValueRefKeywordBool {
+                ValueRefRouting::ValueRefKeywordBool {
                     leaf_name: leaf_name,
                     ..
                 } => crate::v1_compiler_emit::emit_keyword(leaf_name.clone(), RenderTarget::Rust),
-                crate::v1_compiler_emit_rust::ValueRefRouting::ValueRefNative {
-                    spelling: spelling,
-                    ..
+                ValueRefRouting::ValueRefNative {
+                    spelling: spelling, ..
                 } => spelling.clone(),
-                crate::v1_compiler_emit_rust::ValueRefRouting::ValueRefVariant {
+                ValueRefRouting::ValueRefVariant {
                     leaf_name,
                     enum_name,
                     ..
@@ -26105,19 +26627,17 @@ pub fn emit_typed_expr_base(
                         }
                     }
                 }
-                crate::v1_compiler_emit_rust::ValueRefRouting::ValueRefRoutingItem {
+                ValueRefRouting::ValueRefRoutingItem {
                     resolved_name,
                     name,
                     lookup,
                     ..
                 } => match (*lookup.clone()).clone() {
-                    crate::v1_compiler_infer_items::ItemLookup::ItemLeafAmbiguous {
+                    ItemLookup::ItemLeafAmbiguous {
                         leaf: ambiguous_leaf,
                         ..
                     } => ambiguous_leaf_module_refusal(ambiguous_leaf.clone()),
-                    crate::v1_compiler_infer_items::ItemLookup::ItemFound {
-                        info: info, ..
-                    } => {
+                    ItemLookup::ItemFound { info: info, .. } => {
                         let is_data = (info.kind.clone() == ItemKind::DataItem);
                         if is_data.clone() {
                             v1_rt::concat(
@@ -26138,14 +26658,12 @@ pub fn emit_typed_expr_base(
                             )
                         }
                     }
-                    crate::v1_compiler_infer_items::ItemLookup::ItemNotFound => {
-                        emit_value_ref_ident(
-                            resolved_name.clone(),
-                            scope.module_name.clone(),
-                            registry.clone(),
-                            emit_info.clone(),
-                        )
-                    }
+                    ItemLookup::ItemNotFound => emit_value_ref_ident(
+                        resolved_name.clone(),
+                        scope.module_name.clone(),
+                        registry.clone(),
+                        emit_info.clone(),
+                    ),
                 },
             },
             _ => emit_typed_expr(
@@ -26242,23 +26760,51 @@ pub fn type_expr_reaches_sealed_carrier(
             if (name.clone() == "".to_string()) {
                 false
             } else {
-                match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(emit_info.type_decl_items.clone(), n.clone(), source_indices.clone())).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { identity, decl, .. } => if crate::v1_compiler_infer_types::emit_map_has(seen.clone(), identity.clone()) {
-                        false
-                    } else {
-                        if item_seals_construction(decl.clone()) {
-                            true
+                match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(
+                    emit_info.type_decl_items.clone(),
+                    n.clone(),
+                    source_indices.clone(),
+                ))
+                .clone()
+                {
+                    TypeDeclResolution::TypeDeclResolved { identity, decl, .. } => {
+                        if crate::v1_compiler_infer_types::emit_map_has(
+                            seen.clone(),
+                            identity.clone(),
+                        ) {
+                            false
                         } else {
-                            {
-                                let next_seen = v1_rt::rc_map_insert(seen.clone(), identity.clone(), true);
-{ let mut __found = false; for member in decl_member_type_nodes(decl.clone()).iter().cloned() { if type_expr_reaches_sealed_carrier(member.clone(), emit_info.clone(), source_indices.clone(), next_seen.clone()) { __found = true; break; } } __found }
-}
+                            if item_seals_construction(decl.clone()) {
+                                true
+                            } else {
+                                {
+                                    let next_seen =
+                                        v1_rt::rc_map_insert(seen.clone(), identity.clone(), true);
+                                    {
+                                        let mut __found = false;
+                                        for member in
+                                            decl_member_type_nodes(decl.clone()).iter().cloned()
+                                        {
+                                            if type_expr_reaches_sealed_carrier(
+                                                member.clone(),
+                                                emit_info.clone(),
+                                                source_indices.clone(),
+                                                next_seen.clone(),
+                                            ) {
+                                                __found = true;
+                                                break;
+                                            }
+                                        }
+                                        __found
+                                    }
+                                }
+                            }
                         }
-                    },
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => false,
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => false,
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => false,
-}
+                    }
+                    TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => false,
+                    TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => false,
+                    TypeDeclResolution::TypeDeclNotDeclared => false,
+                }
             }
         }
     })
@@ -26316,12 +26862,18 @@ pub fn declaration_item_identity(
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
-    match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(emit_info.type_decl_items.clone(), item, source_indices)).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { identity, .. } => identity.clone(),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => "".to_string(),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => "".to_string(),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => "".to_string(),
-}
+    match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(
+        emit_info.type_decl_items.clone(),
+        item,
+        source_indices,
+    ))
+    .clone()
+    {
+        TypeDeclResolution::TypeDeclResolved { identity, .. } => identity.clone(),
+        TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => "".to_string(),
+        TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => "".to_string(),
+        TypeDeclResolution::TypeDeclNotDeclared => "".to_string(),
+    }
 }
 
 pub fn members_forbid_deserialize(
@@ -26407,7 +26959,7 @@ pub fn emit_typed_field_access_as(
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let base_str = match (*base.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprFieldAccess {
+            ExprData::ExprFieldAccess {
                 summary: inner_summary,
                 ..
             } => {
@@ -26418,7 +26970,7 @@ pub fn emit_typed_field_access_as(
                         == Cardinality::CardOptional)
                         || match inner_summary.clone() {
                             Some(fs) => match fs.value_shape.clone() {
-                                crate::v1_std_core::FieldValueShape::OptionalValue => true,
+                                FieldValueShape::OptionalValue => true,
                                 _ => false,
                             },
                             std::option::Option::None => true,
@@ -26464,7 +27016,7 @@ pub fn emit_typed_field_access_as(
             ),
         };
         let base_is_anon_record = match base.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: bt, .. }) => {
+            Some(InferredNode::Resolved { node: bt, .. }) => {
                 let is_product = crate::v1_compiler_infer_types::is_product_type(bt.clone());
                 if (is_product.clone() && (bt.ident_span.clone() == std::option::Option::None)) {
                     true
@@ -26551,26 +27103,26 @@ pub fn emit_typed_field_access_as(
                 match summary.clone() {
                     Some(field_summary) => {
                         match field_summary.access_style.clone() {
-                            crate::v1_std_core::FieldAccessStyle::TupleFirst => {
+                            FieldAccessStyle::TupleFirst => {
                                 crate::v1_compiler_emit_core_support::apply_type_template1(
                                     sharing.clone_value.clone(),
                                     v1_rt::concat(base_str.clone(), ".0".to_string()),
                                 )
                             }
-                            crate::v1_std_core::FieldAccessStyle::TupleSecond => {
+                            FieldAccessStyle::TupleSecond => {
                                 crate::v1_compiler_emit_core_support::apply_type_template1(
                                     sharing.clone_value.clone(),
                                     v1_rt::concat(base_str.clone(), ".1".to_string()),
                                 )
                             }
-                            crate::v1_std_core::FieldAccessStyle::OptionalUnwrap => v1_rt::concat(
+                            FieldAccessStyle::OptionalUnwrap => v1_rt::concat(
                                 crate::v1_compiler_emit_core_support::apply_type_template1(
                                     sharing.clone_value.clone(),
                                     base_str.clone(),
                                 ),
                                 ".unwrap()".to_string(),
                             ),
-                            crate::v1_std_core::FieldAccessStyle::EnumAccessor => v1_rt::concat(
+                            FieldAccessStyle::EnumAccessor => v1_rt::concat(
                                 v1_rt::concat(
                                     v1_rt::concat(base_str.clone(), ".".to_string()),
                                     crate::v1_compiler_emit::emit_ident(
@@ -26580,11 +27132,10 @@ pub fn emit_typed_field_access_as(
                                 ),
                                 "()".to_string(),
                             ),
-                            crate::v1_std_core::FieldAccessStyle::StoredField => {
+                            FieldAccessStyle::StoredField => {
                                 let base_is_owned = match (*base.expr_data.clone()).clone() {
-                                    crate::v1_std_core::ExprData::ExprVar {
-                                        binding_kind: _,
-                                        ..
+                                    ExprData::ExprVar {
+                                        binding_kind: _, ..
                                     } => {
                                         let base_name = crate::v1_std_core::expr_var_name_at(
                                             base.clone(),
@@ -26610,15 +27161,20 @@ pub fn emit_typed_field_access_as(
                                     scope.type_env.source_indices.clone(),
                                 );
                                 let seal_undecided_leaf = match (*seal.clone()).clone() {
-    crate::v1_compiler_emit_rust::SealReading::SealUndecidedForAmbiguousLeaf { leaf: leaf, .. } => leaf.clone(),
-    crate::v1_compiler_emit_rust::SealReading::ReferenceSealsConstruction => "".to_string(),
-    crate::v1_compiler_emit_rust::SealReading::ReferenceDoesNotSealConstruction => "".to_string(),
-};
+                                    SealReading::SealUndecidedForAmbiguousLeaf {
+                                        leaf: leaf,
+                                        ..
+                                    } => leaf.clone(),
+                                    SealReading::ReferenceSealsConstruction => "".to_string(),
+                                    SealReading::ReferenceDoesNotSealConstruction => "".to_string(),
+                                };
                                 let sealed = match (*seal.clone()).clone() {
-    crate::v1_compiler_emit_rust::SealReading::ReferenceSealsConstruction => true,
-    crate::v1_compiler_emit_rust::SealReading::ReferenceDoesNotSealConstruction => false,
-    crate::v1_compiler_emit_rust::SealReading::SealUndecidedForAmbiguousLeaf { leaf: _, .. } => false,
-};
+                                    SealReading::ReferenceSealsConstruction => true,
+                                    SealReading::ReferenceDoesNotSealConstruction => false,
+                                    SealReading::SealUndecidedForAmbiguousLeaf {
+                                        leaf: _, ..
+                                    } => false,
+                                };
                                 if (seal_undecided_leaf.clone() != "".to_string()) {
                                     emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("field access '.".to_string(), field.clone()), "': the base expression's type names '".to_string()), seal_undecided_leaf.clone()), "', which more than one module of this closure declares, and carries no declaration identity -- whether the field is read directly or through a sealed accessor is not decided".to_string()))
                                 } else {
@@ -27167,7 +27723,7 @@ pub fn emit_rust_expr_var(
     module_name: String,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprVar {
+        ExprData::ExprVar {
             binding_kind: binding_kind,
             ..
         } => {
@@ -27233,7 +27789,7 @@ pub fn emit_rust_expr_field_access(
     {
         let si = scope.type_env.source_indices.clone();
         match (*expr.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprFieldAccess {
+            ExprData::ExprFieldAccess {
                 summary: summary, ..
             } => {
                 let f = crate::v1_std_core::field_access_field_at(expr.clone(), si);
@@ -27283,7 +27839,7 @@ pub fn emit_rust_expr_field_access(
 
 pub fn call_semantics_is_function_value(cs: Option<Rc<CallSemantics>>) -> bool {
     match cs.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::CallSemantics::FunctionValueCallSemantics) => true,
+        Some(CallSemantics::FunctionValueCallSemantics) => true,
         _ => false,
     }
 }
@@ -27292,7 +27848,7 @@ pub fn call_semantics_application_plan(
     cs: Option<Rc<CallSemantics>>,
 ) -> Rc<Vec<Rc<ResolvedCallFormal>>> {
     match cs.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
+        Some(CallSemantics::ResolvedDirectCallSemantics {
             application_plan: plan,
             ..
         }) => plan.clone(),
@@ -27316,18 +27872,12 @@ pub fn call_semantics_supplied_application_plan(
 
 pub fn call_target_runtime_primitive_name(target: Rc<CallTargetIdentity>) -> Option<String> {
     match (*target.clone()).clone() {
-        crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall { primitive_name, .. } => {
+        CallTargetIdentity::RuntimePrimitiveCall { primitive_name, .. } => {
             Some(primitive_name.clone())
         }
-        crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall { .. } => {
-            std::option::Option::None
-        }
-        crate::v1_std_core::CallTargetIdentity::LocallyBoundCall { name: _, .. } => {
-            std::option::Option::None
-        }
-        crate::v1_std_core::CallTargetIdentity::CallableTargetUndetermined => {
-            std::option::Option::None
-        }
+        CallTargetIdentity::SourceDeclarationCall { .. } => std::option::Option::None,
+        CallTargetIdentity::LocallyBoundCall { name: _, .. } => std::option::Option::None,
+        CallTargetIdentity::CallableTargetUndetermined => std::option::Option::None,
     }
 }
 
@@ -27365,18 +27915,10 @@ pub fn call_target_projected_declaration(
     target: Rc<CallTargetIdentity>,
 ) -> Option<Rc<DeclaredCallableIdentity>> {
     match (*target.clone()).clone() {
-        crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall { projected_from, .. } => {
-            projected_from.clone()
-        }
-        crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall { .. } => {
-            std::option::Option::None
-        }
-        crate::v1_std_core::CallTargetIdentity::LocallyBoundCall { name: _, .. } => {
-            std::option::Option::None
-        }
-        crate::v1_std_core::CallTargetIdentity::CallableTargetUndetermined => {
-            std::option::Option::None
-        }
+        CallTargetIdentity::RuntimePrimitiveCall { projected_from, .. } => projected_from.clone(),
+        CallTargetIdentity::SourceDeclarationCall { .. } => std::option::Option::None,
+        CallTargetIdentity::LocallyBoundCall { name: _, .. } => std::option::Option::None,
+        CallTargetIdentity::CallableTargetUndetermined => std::option::Option::None,
     }
 }
 
@@ -27393,7 +27935,7 @@ pub fn emit_rust_expr_call(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprCall {
+        ExprData::ExprCall {
             call_semantics: cs, ..
         } => {
             let f = crate::v1_std_core::expr_call_func_at(
@@ -27430,7 +27972,7 @@ pub fn emit_rust_expr_method_call(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprMethodCall {
+        ExprData::ExprMethodCall {
             method_semantics: method_semantics,
             ..
         } => {
@@ -27470,7 +28012,7 @@ pub fn emit_rust_expr_match(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprMatch => {
+        ExprData::ExprMatch => {
             let s = crate::v1_std_core::match_scrutinee(expr.clone());
             let arm_list = crate::v1_std_core::match_arm_nodes(expr.clone());
             emit_typed_match(s, arm_list, registry, scope, depth, shared_types, emit_info)
@@ -27491,7 +28033,7 @@ pub fn emit_rust_expr_if(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprIf => {
+        ExprData::ExprIf => {
             let c = crate::v1_std_core::if_condition(expr.clone());
             let t = crate::v1_std_core::if_then_branch(expr.clone());
             let e = crate::v1_std_core::if_else_branch(expr.clone());
@@ -27513,7 +28055,7 @@ pub fn emit_rust_expr_let(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLet => {
+        ExprData::ExprLet => {
             let n = crate::v1_std_core::let_binding_name_at(
                 expr.clone(),
                 scope.type_env.source_indices.clone(),
@@ -27547,7 +28089,7 @@ pub fn emit_rust_expr_record_lit(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprRecordLit {
+        ExprData::ExprRecordLit {
             parent_enum: parent_enum,
             ..
         } => {
@@ -27569,11 +28111,21 @@ pub fn emit_rust_expr_record_lit(
                 Some(n) => n.clone(),
                 std::option::Option::None => "".to_string(),
             };
-            let concrete_peel_would_erase_optional_ctor = (is_optional_variant_name(variant_name.clone()) && match (*crate::v1_compiler_infer_emit_info::variant_belongs_to_enum(emit_info.type_summaries.clone(), variant_name.clone(), crate::v1_std_core::authored_name_at(si.clone(), expanded_rt.clone()))).clone() {
-    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionDecided { value: v, .. } => (v.clone() == false),
-    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionNotDeclared => true,
-    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionNameAmbiguous { leaf: _, .. } => false,
-});
+            let concrete_peel_would_erase_optional_ctor =
+                (is_optional_variant_name(variant_name.clone())
+                    && match (*crate::v1_compiler_infer_emit_info::variant_belongs_to_enum(
+                        emit_info.type_summaries.clone(),
+                        variant_name.clone(),
+                        crate::v1_std_core::authored_name_at(si.clone(), expanded_rt.clone()),
+                    ))
+                    .clone()
+                    {
+                        TypeSummaryQuestion::QuestionDecided { value: v, .. } => {
+                            (v.clone() == false)
+                        }
+                        TypeSummaryQuestion::QuestionNotDeclared => true,
+                        TypeSummaryQuestion::QuestionNameAmbiguous { leaf: _, .. } => false,
+                    });
             let peeled_type_name = if ((((parent_enum.clone() == std::option::Option::None)
                 && (expanded_rt.connective.clone() == Connective::Conj))
                 && (expanded_rt.ident_span.clone() != std::option::Option::None))
@@ -27675,21 +28227,20 @@ pub fn emit_rust_expr_string_interp(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprStringInterp => {
+        ExprData::ExprStringInterp => {
             let ps = Rc::new({
                 let mut __result = Vec::new();
                 for child in expr.children.clone().iter().cloned() {
                     __result.push(match (*child.expr_data.clone()).clone() {
-                        crate::v1_std_core::ExprData::ExprLiteral {
+                        ExprData::ExprLiteral {
                             value: ref __rc_value,
                             ..
                         } if matches!(
                             __rc_value.as_ref(),
-                            crate::std_syntax::LiteralValue::LitStr { value: _, .. }
+                            LiteralValue::LitStr { value: _, .. }
                         ) =>
                         {
-                            let crate::std_syntax::LiteralValue::LitStr { value: text, .. } =
-                                __rc_value.as_ref()
+                            let LiteralValue::LitStr { value: text, .. } = __rc_value.as_ref()
                             else {
                                 unreachable!()
                             };
@@ -27722,7 +28273,7 @@ pub fn emit_rust_expr_block(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprBlock => emit_typed_block(
+        ExprData::ExprBlock => emit_typed_block(
             expr.children.clone(),
             registry,
             scope,
@@ -27746,7 +28297,7 @@ pub fn emit_rust_expr_cast(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprCast => crate::v1_compiler_emit::emit_typed_cast_shared(
+        ExprData::ExprCast => crate::v1_compiler_emit::emit_typed_cast_shared(
             crate::v1_std_core::cast_expr(expr.clone()),
             crate::v1_std_core::cast_target(expr.clone()),
             RenderTarget::Rust,
@@ -27780,7 +28331,7 @@ pub fn emit_rust_expr_for_each(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprForEach => {
+        ExprData::ExprForEach => {
             let v = crate::v1_std_core::foreach_variable_at(
                 expr.clone(),
                 scope.type_env.source_indices.clone(),
@@ -27814,7 +28365,7 @@ pub fn emit_rust_expr_index(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprIndex => {
+        ExprData::ExprIndex => {
             let b = crate::v1_std_core::index_base(expr.clone());
             let i = crate::v1_std_core::index_expr(expr.clone());
             emit_typed_index(b, i, registry, scope, depth, shared_types, emit_info)
@@ -27835,7 +28386,7 @@ pub fn emit_rust_expr_slice(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprSlice => {
+        ExprData::ExprSlice => {
             let b = crate::v1_std_core::slice_base(expr.clone());
             let s = crate::v1_std_core::slice_start(expr.clone());
             let e = crate::v1_std_core::slice_end(expr.clone());
@@ -27857,7 +28408,7 @@ pub fn emit_rust_expr_bin_op(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprBinOp {
+        ExprData::ExprBinOp {
             op,
             algebra_field: algebra,
             operand: od,
@@ -27892,8 +28443,8 @@ pub fn emit_typed_expr(
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*texpr.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprUnaryOp {
-                op: crate::v1_std_core::UnaryOpKind::Neg,
+            ExprData::ExprUnaryOp {
+                op: UnaryOpKind::Neg,
                 ..
             } => {
                 if expr_realizes_as_refusing_int(texpr.clone(), scope.type_env.clone()) {
@@ -27924,7 +28475,7 @@ pub fn emit_typed_expr(
                     )
                 }
             }
-            crate::v1_std_core::ExprData::ExprListLit => {
+            ExprData::ExprListLit => {
                 if rust_list_lit_holds_callables(texpr.clone()) {
                     {
                         let element_type = rust_list_lit_callable_element_type(
@@ -28031,7 +28582,7 @@ pub fn rust_callable_list_element(
     fuel: i64,
 ) -> String {
     match (*el.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLambda => {
+        ExprData::ExprLambda => {
             let wrapped = rust_callable_field_value_wrap(
                 emit_typed_collection_lambda(
                     el.clone(),
@@ -28281,10 +28832,7 @@ pub fn contextual_variant_parent_from_type_name(
             ))
             .clone()
             {
-                crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionDecided {
-                    value: v,
-                    ..
-                } => v.clone(),
+                TypeSummaryQuestion::QuestionDecided { value: v, .. } => v.clone(),
                 _ => false,
             })
         {
@@ -28302,7 +28850,7 @@ pub fn contextual_variant_parent_absent(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
     match resolved_type.return_cardinality.clone() {
-        crate::v1_std_core::Cardinality::CardOptional => {
+        Cardinality::CardOptional => {
             if is_optional_variant_name(variant_name.clone()) {
                 Some("Optional".to_string())
             } else {
@@ -28339,10 +28887,7 @@ pub fn contextual_variant_parent(
             ))
             .clone()
             {
-                crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionDecided {
-                    value: v,
-                    ..
-                } => v.clone(),
+                TypeSummaryQuestion::QuestionDecided { value: v, .. } => v.clone(),
                 _ => false,
             } {
                 Some(explicit_parent.clone())
@@ -28364,7 +28909,7 @@ pub fn is_map_typed_expr(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match texpr.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: n, .. }) => {
+        Some(InferredNode::Resolved { node: n, .. }) => {
             crate::v1_compiler_infer_types::node_is_keyed_collection(n.clone(), source_indices)
         }
         _ => false,
@@ -28376,7 +28921,7 @@ pub fn is_collection_typed_expr(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match texpr.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: n, .. }) => {
+        Some(InferredNode::Resolved { node: n, .. }) => {
             crate::v1_compiler_infer_types::node_is_collection(n.clone(), source_indices)
         }
         _ => false,
@@ -28389,7 +28934,7 @@ pub fn discriminant_zero_field_variant_tag(
     emit_info: Rc<EmitGraphInfo>,
 ) -> Option<String> {
     match (*arg.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+        ExprData::ExprRecordLit { parent_enum: _, .. } => {
             if ((arg.children.clone().len() as i64) != 0) {
                 std::option::Option::None
             } else {
@@ -28577,14 +29122,12 @@ pub fn emit_typed_call_expr(
         let target_is_runtime = call_target_is_runtime_primitive(call_target.clone());
         let call_str = if (target_is_runtime.clone() && (func.clone() == "empty_map".to_string())) {
             match inferred.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::InferredNode::Resolved { node: ret_type, .. }) => {
-                    rust_empty_map_init_expr(
-                        ret_type.clone(),
-                        shared_types.clone(),
-                        scope.type_env.source_indices.clone(),
-                        emit_info.clone(),
-                    )
-                }
+                Some(InferredNode::Resolved { node: ret_type, .. }) => rust_empty_map_init_expr(
+                    ret_type.clone(),
+                    shared_types.clone(),
+                    scope.type_env.source_indices.clone(),
+                    emit_info.clone(),
+                ),
                 _ => rust_shared_wrap_ctor(
                     "HashMap::new() /* BRIDGE: empty_map return type unresolved */".to_string(),
                 ),
@@ -28592,7 +29135,7 @@ pub fn emit_typed_call_expr(
         } else {
             if (target_is_runtime.clone() && (func.clone() == "empty_set".to_string())) {
                 match inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::Resolved { node: ret_type, .. }) => {
+                    Some(InferredNode::Resolved { node: ret_type, .. }) => {
                         emit_rust_empty_set_expr(
                             ret_type.clone(),
                             shared_types.clone(),
@@ -28663,7 +29206,7 @@ pub fn rust_param_type_is_type_variable(
 
 pub fn rust_call_arg_is_function_value(arg: Rc<Node>) -> bool {
     match (*arg.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLambda => true,
+        ExprData::ExprLambda => true,
         _ => {
             (crate::v1_compiler_infer_types::resolved_type(arg.clone())
                 .connective
@@ -28724,8 +29267,8 @@ pub fn rust_call_arg_function_value_adapt(
 ) -> String {
     {
         let is_rc_carried = match (*arg.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprCall { .. } => true,
-            crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => true,
+            ExprData::ExprCall { .. } => true,
+            ExprData::ExprFieldAccess { summary: _, .. } => true,
             _ => false,
         };
         if !is_rc_carried.clone() {
@@ -28838,7 +29381,7 @@ pub fn emit_typed_function_value_call(
 
 pub fn lambda_argument_scope(arg: Rc<Node>, scope: Rc<InferScope>) -> Rc<InferScope> {
     match (*arg.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLambda => lambda_scope_from_children(
+        ExprData::ExprLambda => lambda_scope_from_children(
             scope.clone(),
             crate::v1_std_core::lambda_param_names_at(
                 arg.clone(),
@@ -28856,7 +29399,7 @@ pub fn user_call_lambda_emit_info(
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<EmitGraphInfo> {
     match (*arg.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLambda => {
+        ExprData::ExprLambda => {
             let ps = crate::v1_std_core::lambda_param_names_at(arg.clone(), si.clone());
             let proof = crate::v1_compiler_ownership::analyze_ownership_of_names(
                 "".to_string(),
@@ -28898,7 +29441,7 @@ pub fn rust_call_target_declared_length(
     target: Rc<CallTargetIdentity>,
 ) -> Option<Rc<DeclaredCallableIdentity>> {
     match (*target.clone()).clone() {
-        crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
+        CallTargetIdentity::SourceDeclarationCall {
             owner_module_path: owner,
             decl_name: decl,
             ..
@@ -28906,16 +29449,12 @@ pub fn rust_call_target_declared_length(
             owner_module_path: owner.clone(),
             decl_name: decl.clone(),
         })),
-        crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall {
+        CallTargetIdentity::RuntimePrimitiveCall {
             projected_from: projected,
             ..
         } => projected.clone(),
-        crate::v1_std_core::CallTargetIdentity::LocallyBoundCall { name: _, .. } => {
-            std::option::Option::None
-        }
-        crate::v1_std_core::CallTargetIdentity::CallableTargetUndetermined => {
-            std::option::Option::None
-        }
+        CallTargetIdentity::LocallyBoundCall { name: _, .. } => std::option::Option::None,
+        CallTargetIdentity::CallableTargetUndetermined => std::option::Option::None,
     }
 }
 
@@ -29001,7 +29540,7 @@ pub fn declared_param_position(params: Rc<Vec<Rc<Node>>>, name: String) -> i64 {
 
 pub fn constructor_literal_parent(n: Rc<Node>) -> String {
     match (*n.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprVar {
+        ExprData::ExprVar {
             binding_kind: bk, ..
         } => match variant_parent_from_binding_kind(bk.clone()) {
             Some(parent) => parent.clone(),
@@ -29016,7 +29555,7 @@ pub fn constructor_literal_leaf(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     match (*n.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprVar {
+        ExprData::ExprVar {
             binding_kind: bk, ..
         } => {
             if (variant_parent_from_binding_kind(bk.clone()) != std::option::Option::None) {
@@ -29034,7 +29573,7 @@ pub fn constructor_literal_leaf(
 
 pub fn arm_names_constructor(arm: Rc<Node>, parent: String, constructor: String) -> bool {
     match (*crate::v1_std_core::arm_pattern(arm)).clone() {
-        crate::v1_std_core::MatchPattern::VariantPattern {
+        MatchPattern::VariantPattern {
             name: arm_name,
             parent_enum: arm_parent,
             ..
@@ -29064,7 +29603,7 @@ pub fn literal_text_of(result: Rc<Node>) -> Option<String> {
 
 pub fn arm_is_nullary_variant(arm: Rc<Node>) -> bool {
     match (*crate::v1_std_core::arm_pattern(arm)).clone() {
-        crate::v1_std_core::MatchPattern::VariantPattern {
+        MatchPattern::VariantPattern {
             field_bindings: bindings,
             ..
         } => ((bindings.clone().len() as i64) == 0),
@@ -29088,7 +29627,7 @@ pub fn declared_literal_match_result(
         Some(item) => match item.body.clone() {
             std::option::Option::None => std::option::Option::None,
             Some(body) => match (*body.expr_data.clone()).clone() {
-                crate::v1_std_core::ExprData::ExprMatch => {
+                ExprData::ExprMatch => {
                     let value_params = function_value_params(item.params.clone());
                     let arms = crate::v1_std_core::match_arm_nodes(body.clone());
                     let sole_param_scrutinee = (((value_params.clone().len() as i64) == 1)
@@ -29154,7 +29693,7 @@ pub fn emit_machine_word_lowered_call(
 ) -> Option<String> {
     {
         let owner = match (*call_target.clone()).clone() {
-            crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
+            CallTargetIdentity::SourceDeclarationCall {
                 owner_module_path: owner_path,
                 decl_name: decl,
                 ..
@@ -29346,7 +29885,7 @@ pub fn emit_typed_call(
                 }),
             };
         let seam_bridge = match (*seam_target_selection.clone()).clone() {
-            crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::SeamRealized {
+            RustHostSeamBridgeDecision::SeamRealized {
                 bridge: realized_bridge,
                 ..
             } => Some(realized_bridge.clone()),
@@ -29471,35 +30010,33 @@ pub fn emit_typed_call(
                     "compile_error!(\"with call missing resolved record type\")".to_string()
                 };
                 let field_strs = match (*update_arg.expr_data.clone()).clone() {
-                    crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for f in update_arg.children.clone().iter().cloned() {
-                                __result.push(v1_rt::concat(
-                                    v1_rt::concat(
-                                        crate::v1_compiler_emit::emit_ident(
-                                            crate::v1_std_core::field_init_node_name_at(
-                                                f.clone(),
-                                                scope.type_env.source_indices.clone(),
-                                            ),
-                                            RenderTarget::Rust,
+                    ExprData::ExprRecordLit { parent_enum: _, .. } => Rc::new({
+                        let mut __result = Vec::new();
+                        for f in update_arg.children.clone().iter().cloned() {
+                            __result.push(v1_rt::concat(
+                                v1_rt::concat(
+                                    crate::v1_compiler_emit::emit_ident(
+                                        crate::v1_std_core::field_init_node_name_at(
+                                            f.clone(),
+                                            scope.type_env.source_indices.clone(),
                                         ),
-                                        ": ".to_string(),
+                                        RenderTarget::Rust,
                                     ),
-                                    emit_typed_expr(
-                                        crate::v1_std_core::field_init_node_value(f.clone()),
-                                        registry.clone(),
-                                        scope.clone(),
-                                        depth.clone(),
-                                        shared_types.clone(),
-                                        emit_info.clone(),
-                                        1024,
-                                    ),
-                                ));
-                            }
-                            __result
-                        })
-                    }
+                                    ": ".to_string(),
+                                ),
+                                emit_typed_expr(
+                                    crate::v1_std_core::field_init_node_value(f.clone()),
+                                    registry.clone(),
+                                    scope.clone(),
+                                    depth.clone(),
+                                    shared_types.clone(),
+                                    emit_info.clone(),
+                                    1024,
+                                ),
+                            ));
+                        }
+                        __result
+                    }),
                     _ => Rc::new(vec![emit_typed_expr(
                         update_arg.clone(),
                         registry.clone(),
@@ -29648,7 +30185,7 @@ pub fn emit_typed_call(
         );
         let application_plan = call_semantics_supplied_application_plan(call_semantics.clone());
         let callee = match (*call_target.clone()).clone() {
-            crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
+            CallTargetIdentity::SourceDeclarationCall {
                 owner_module_path: owner,
                 decl_name: decl,
                 ..
@@ -29674,12 +30211,15 @@ pub fn emit_typed_call(
             Some(primitive_name) => primitive_name.clone(),
             std::option::Option::None => "".to_string(),
         };
-        let is_rt = (((callee_is_function_value.clone() == false) && target_is_runtime.clone()) && match (*seam_target_selection.clone()).clone() {
-    crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::SeamRealized { bridge: _, .. } => true,
-    crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::NotAHostSeam { declaration: _, .. } => rust_runtime_primitive_has_bridge(runtime_primitive_name.clone()),
-    crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::AmbiguousHostSeam { .. } => true,
-    crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::HostSeamRealizationAbsent { .. } => false,
-});
+        let is_rt = (((callee_is_function_value.clone() == false) && target_is_runtime.clone())
+            && match (*seam_target_selection.clone()).clone() {
+                RustHostSeamBridgeDecision::SeamRealized { bridge: _, .. } => true,
+                RustHostSeamBridgeDecision::NotAHostSeam { declaration: _, .. } => {
+                    rust_runtime_primitive_has_bridge(runtime_primitive_name.clone())
+                }
+                RustHostSeamBridgeDecision::AmbiguousHostSeam { .. } => true,
+                RustHostSeamBridgeDecision::HostSeamRealizationAbsent { .. } => false,
+            });
         let bridge_takes_receiver_by_ref = (is_rt.clone()
             && match seam_bridge.clone() {
                 Some(realized_bridge) => realized_bridge.passes_by_ref.clone(),
@@ -29874,7 +30414,7 @@ pub fn emit_typed_call(
             )
         } else {
             match (*call_target.clone()).clone() {
-                crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
+                CallTargetIdentity::SourceDeclarationCall {
                     owner_module_path: owner,
                     decl_name: decl,
                     ..
@@ -29896,16 +30436,16 @@ pub fn emit_typed_call(
                         )
                     }
                 }
-                crate::v1_std_core::CallTargetIdentity::LocallyBoundCall { name: n, .. } => {
+                CallTargetIdentity::LocallyBoundCall { name: n, .. } => {
                     crate::v1_compiler_emit::emit_ident(n.clone(), RenderTarget::Rust)
                 }
-                crate::v1_std_core::CallTargetIdentity::CallableTargetUndetermined => {
+                CallTargetIdentity::CallableTargetUndetermined => {
                     crate::v1_compiler_emit::emit_error_expr(
                         "call target identity was not established before Rust emission".to_string(),
                         RenderTarget::Rust,
                     )
                 }
-                crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall {
+                CallTargetIdentity::RuntimePrimitiveCall {
                     primitive_name: unbridged_primitive,
                     projected_from,
                     ..
@@ -29963,14 +30503,12 @@ pub fn emit_typed_call(
         let call_str = if unrealized_primitive_call.clone() {
             {
                 let seam_type = match inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::Resolved { node: ret_type, .. }) => {
-                        render_rust_type(
-                            ret_type.clone(),
-                            shared_types.clone(),
-                            si.clone(),
-                            emit_info.clone(),
-                        )
-                    }
+                    Some(InferredNode::Resolved { node: ret_type, .. }) => render_rust_type(
+                        ret_type.clone(),
+                        shared_types.clone(),
+                        si.clone(),
+                        emit_info.clone(),
+                    ),
                     _ => "_".to_string(),
                 };
                 v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("v1_rt::unrealized_host_seam::<".to_string(), seam_type.clone()), ">(\"".to_string()), crate::v1_compiler_emit_core_support::escape_string_literal_body(v1_rt::concat(v1_rt::concat("primitive ".to_string(), call_target_unrealized_primitive_name(call_target.clone())), " has no v1_rt realization and no declaration to emit: give it a row in std.primitive_projection, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers".to_string()))), "\")".to_string())
@@ -30241,7 +30779,7 @@ pub fn iter_owned_receiver_clone_disposition(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<IterOwnedReceiverCloneDisposition> {
     match (*receiver.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprVar {
+        ExprData::ExprVar {
             binding_kind: _, ..
         } => {
             let name =
@@ -30285,9 +30823,26 @@ pub fn emit_typed_iter_owned_receiver(
             scope.type_env.source_indices.clone(),
         );
         match (*disposition.clone()).clone() {
-    crate::v1_compiler_emit_rust::IterOwnedReceiverCloneDisposition::IterOwnedReceiverCloneDropped => emit_typed_expr_base(receiver.clone(), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone()),
-    _ => emit_typed_expr(receiver.clone(), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone(), 1024),
-}
+            IterOwnedReceiverCloneDisposition::IterOwnedReceiverCloneDropped => {
+                emit_typed_expr_base(
+                    receiver.clone(),
+                    registry.clone(),
+                    scope.clone(),
+                    depth.clone(),
+                    shared_types.clone(),
+                    emit_info.clone(),
+                )
+            }
+            _ => emit_typed_expr(
+                receiver.clone(),
+                registry.clone(),
+                scope.clone(),
+                depth.clone(),
+                shared_types.clone(),
+                emit_info.clone(),
+                1024,
+            ),
+        }
     }
 }
 
@@ -30486,7 +31041,7 @@ pub fn collection_element_type(
     type_env: Rc<TypeEnv>,
 ) -> String {
     match receiver_type.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+        Some(InferredNode::Resolved { node: rt, .. }) => {
             let __rt_is_container = crate::v1_compiler_infer_types::node_is_element_collection(
                 rt.clone(),
                 source_indices.clone(),
@@ -30559,7 +31114,7 @@ pub fn lambda_scope_from_children(
         let param_name = pair.1.clone();
         let param_type = match param_nodes.clone().get((idx.clone()) as usize).cloned() {
             Some(pn) => match pn.inferred.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::InferredNode::Resolved {
+                Some(InferredNode::Resolved {
                     node: resolved_type,
                     ..
                 }) => resolved_type.clone(),
@@ -30608,9 +31163,8 @@ pub fn lambda_param_type_strs(
                 } else {
                     match param_nodes.clone().get((idx.clone()) as usize).cloned() {
                         Some(pn) => match pn.inferred.clone().as_deref().cloned() {
-                            Some(crate::v1_std_core::InferredNode::Resolved {
-                                node: param_type,
-                                ..
+                            Some(InferredNode::Resolved {
+                                node: param_type, ..
                             }) => {
                                 let param_is_error =
                                     if (param_type.inferred.clone() != std::option::Option::None) {
@@ -30700,7 +31254,7 @@ pub fn emit_typed_collection_lambda(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*lambda_expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLambda => {
+        ExprData::ExprLambda => {
             let ps = crate::v1_std_core::lambda_param_names_at(
                 lambda_expr.clone(),
                 scope.type_env.source_indices.clone(),
@@ -30771,7 +31325,7 @@ pub fn emit_typed_fold_lambda(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*lambda_expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLambda => {
+        ExprData::ExprLambda => {
             let ps = crate::v1_std_core::lambda_param_names_at(
                 lambda_expr.clone(),
                 scope.type_env.source_indices.clone(),
@@ -30932,7 +31486,7 @@ pub fn emit_rust_fold_method_call(
             scope.type_env.clone(),
         );
         let contextual_acc_type = match result_type.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved {
+            Some(InferredNode::Resolved {
                 node: method_result_type,
                 ..
             }) => Some(method_result_type.clone()),
@@ -31044,18 +31598,16 @@ pub fn emit_rust_fold_method_call(
             std::option::Option::None => type_variable_node("".to_string()),
         };
         let acc_param_name = match (*fold_lambda_node.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprLambda => {
-                match crate::v1_std_core::lambda_param_names_at(
-                    fold_lambda_node.clone(),
-                    scope.type_env.source_indices.clone(),
-                )
-                .first()
-                .cloned()
-                {
-                    Some(n) => n.clone(),
-                    std::option::Option::None => "".to_string(),
-                }
-            }
+            ExprData::ExprLambda => match crate::v1_std_core::lambda_param_names_at(
+                fold_lambda_node.clone(),
+                scope.type_env.source_indices.clone(),
+            )
+            .first()
+            .cloned()
+            {
+                Some(n) => n.clone(),
+                std::option::Option::None => "".to_string(),
+            },
             _ => "".to_string(),
         };
         let fold_proof = crate::v1_compiler_ownership::analyze_single_fold(
@@ -31071,7 +31623,7 @@ pub fn emit_rust_fold_method_call(
             && v1_rt::set_contains(&shared_types, acc_type_name.clone()));
         let fold_emit_info = if acc_unwrap.clone() {
             match (*fold_lambda_node.expr_data.clone()).clone() {
-                crate::v1_std_core::ExprData::ExprLambda => {
+                ExprData::ExprLambda => {
                     let ps = crate::v1_std_core::lambda_param_names_at(
                         fold_lambda_node.clone(),
                         scope.type_env.source_indices.clone(),
@@ -31135,7 +31687,7 @@ pub fn emit_rust_fold_method_call(
         } else {
             if structural_move.clone() {
                 match (*fold_lambda_node.expr_data.clone()).clone() {
-                    crate::v1_std_core::ExprData::ExprLambda => {
+                    ExprData::ExprLambda => {
                         let ps = crate::v1_std_core::lambda_param_names_at(
                             fold_lambda_node.clone(),
                             scope.type_env.source_indices.clone(),
@@ -31306,7 +31858,7 @@ pub fn emit_rust_fold_method_call(
                 .clone())
             .clone()
             {
-                crate::v1_std_core::ExprData::ExprCall { .. } => {
+                ExprData::ExprCall { .. } => {
                     let init_func = crate::v1_std_core::expr_call_func_at(
                         crate::v1_std_core::arg_value(init_arg.clone()),
                         scope.type_env.source_indices.clone(),
@@ -31458,7 +32010,7 @@ pub fn emit_rust_effectful_fold_loop(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*lambda_expr.expr_data.clone()).clone() {
-    crate::v1_std_core::ExprData::ExprLambda => {
+    ExprData::ExprLambda => {
         let si = scope.type_env.source_indices.clone();
 let ps = crate::v1_std_core::lambda_param_names_at(lambda_expr.clone(), si);
 let pn = Rc::new(v1_rt::list_skip(&lambda_expr.children.clone(), 1));
@@ -31506,10 +32058,10 @@ pub fn rust_expr_reaches_awaited_call(
 ) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let here = match (*n.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprCall {
+            ExprData::ExprCall {
                 call_semantics: cs, ..
             } => match (*crate::v1_std_core::call_semantics_target(cs.clone())).clone() {
-                crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
+                CallTargetIdentity::SourceDeclarationCall {
                     owner_module_path: owner,
                     decl_name: decl,
                     ..
@@ -31527,11 +32079,11 @@ pub fn rust_expr_reaches_awaited_call(
                 },
                 _ => false,
             },
-            crate::v1_std_core::ExprData::ExprMethodCall {
+            ExprData::ExprMethodCall {
                 method_semantics: ms,
                 ..
             } => match ms.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::MethodSemantics::ServiceMethodSemantics { .. }) => {
+                Some(MethodSemantics::ServiceMethodSemantics { .. }) => {
                     crate::v1_compiler_infer_service::is_typed_service_call_receiver(
                         crate::v1_std_core::method_receiver(n.clone()),
                         source_indices.clone(),
@@ -31563,7 +32115,7 @@ pub fn fold_lambda_element_unused(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match (*lambda_expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLambda => {
+        ExprData::ExprLambda => {
             let ps = crate::v1_std_core::lambda_param_names_at(lambda_expr.clone(), source_indices);
             match ps.clone().get((1) as usize).cloned() {
                 Some(elem_name) => (elem_name.clone() == "_".to_string()),
@@ -31594,7 +32146,7 @@ pub fn emit_rust_sort_by_method_call(
             emit_info.clone(),
         );
         let elem_type_str = match receiver.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+            Some(InferredNode::Resolved { node: rt, .. }) => {
                 let resolved = rt.clone();
                 let elem = crate::v1_compiler_infer_types::for_each_element_type_node(
                     resolved,
@@ -31616,7 +32168,7 @@ pub fn emit_rust_sort_by_method_call(
                     )
                 } else {
                     match elem.inferred.clone().as_deref().cloned() {
-                        Some(crate::v1_std_core::InferredNode::TypeVariable { id: tv, .. }) => {
+                        Some(InferredNode::TypeVariable { id: tv, .. }) => {
                             if type_var_in_fn_generic_scope(
                                 tv.clone(),
                                 emit_info.fn_generic_param_names.clone(),
@@ -31697,7 +32249,7 @@ pub fn emit_rust_map_method_call(
             emit_info.clone(),
         );
         let recv_is_optional = match receiver.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+            Some(InferredNode::Resolved { node: rt, .. }) => {
                 (rt.return_cardinality.clone() == Cardinality::CardOptional)
             }
             _ => false,
@@ -31707,7 +32259,7 @@ pub fn emit_rust_map_method_call(
                 Some(a) => match (*crate::v1_std_core::arg_value(a.clone()).expr_data.clone())
                     .clone()
                 {
-                    crate::v1_std_core::ExprData::ExprLambda => {
+                    ExprData::ExprLambda => {
                         let bd = match crate::v1_std_core::arg_value(a.clone())
                             .children
                             .clone()
@@ -31799,7 +32351,7 @@ pub fn emit_rust_map_method_call(
                     Some(a) => match (*crate::v1_std_core::arg_value(a.clone()).expr_data.clone())
                         .clone()
                     {
-                        crate::v1_std_core::ExprData::ExprLambda => {
+                        ExprData::ExprLambda => {
                             let bd = match crate::v1_std_core::arg_value(a.clone())
                                 .children
                                 .clone()
@@ -31920,7 +32472,7 @@ pub fn emit_rust_higher_order_method(
         match args.clone().first().cloned() {
             Some(a) => {
                 match (*crate::v1_std_core::arg_value(a.clone()).expr_data.clone()).clone() {
-                    crate::v1_std_core::ExprData::ExprLambda => {
+                    ExprData::ExprLambda => {
                         let bd = match crate::v1_std_core::arg_value(a.clone())
                             .children
                             .clone()
@@ -32059,7 +32611,7 @@ pub fn emit_rust_get_method_call(
             std::option::Option::None => "compile_error!(\"get method missing index\")".to_string(),
         };
         let receiver_resolved = match receiver.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: _, .. }) => true,
+            Some(InferredNode::Resolved { node: _, .. }) => true,
             _ => false,
         };
         if is_map_typed_expr(receiver.clone(), scope.type_env.source_indices.clone()) {
@@ -32112,7 +32664,7 @@ pub fn emit_rust_with_method_call(
             1024,
         );
         let type_name = match receiver.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+            Some(InferredNode::Resolved { node: rt, .. }) => {
                 let rt_is_error = if (rt.inferred.clone() != std::option::Option::None) {
                     crate::v1_std_core::is_compiler_error(rt.inferred.clone().clone().unwrap())
                 } else {
@@ -32137,7 +32689,7 @@ pub fn emit_rust_with_method_call(
         let update_arg =
             crate::v1_std_core::arg_value(args.clone().first().cloned().clone().unwrap());
         let field_strs = match (*update_arg.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => Rc::new({
+            ExprData::ExprRecordLit { parent_enum: _, .. } => Rc::new({
                 let mut __result = Vec::new();
                 for f in update_arg.children.clone().iter().cloned() {
                     __result.push(v1_rt::concat(
@@ -32220,7 +32772,7 @@ pub fn emit_rust_first_method_call(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*receiver.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprMethodCall {
+        ExprData::ExprMethodCall {
             method_semantics: _,
             ..
         } => {
@@ -32456,7 +33008,7 @@ pub fn emit_typed_method_call(
 ) -> String {
     if (method_semantics.clone() != std::option::Option::None) {
         match (*method_semantics.clone().unwrap()).clone() {
-            crate::v1_std_core::MethodSemantics::ServiceMethodSemantics {
+            MethodSemantics::ServiceMethodSemantics {
                 service_name: svc_name,
                 op_params,
                 ..
@@ -32628,7 +33180,7 @@ pub fn emit_typed_method_call(
                     }
                 }
             }
-            crate::v1_std_core::MethodSemantics::AlgebraMethodSemantics {
+            MethodSemantics::AlgebraMethodSemantics {
                 method_def,
                 fold_accumulator_type,
                 ..
@@ -32856,7 +33408,7 @@ if rust_method_template_result_wraps_in_rc(method_name.clone()) {
                     }
                 }
             }
-            crate::v1_std_core::MethodSemantics::PlainMethodSemantics => {
+            MethodSemantics::PlainMethodSemantics => {
                 if (rust_callable_field_method_call(
                     method.clone(),
                     receiver.clone(),
@@ -33015,7 +33567,7 @@ pub fn freemonoid_match_arm_for(arms: Rc<Vec<Rc<Node>>>, variant: String) -> Opt
         let mut __result = Vec::new();
         for arm in arms.iter().cloned() {
             if match (*crate::v1_std_core::arm_pattern(arm.clone())).clone() {
-                crate::v1_std_core::MatchPattern::VariantPattern { name: n, .. } => {
+                MatchPattern::VariantPattern { name: n, .. } => {
                     (crate::v1_std_core::qualified_last_segment(n.clone()) == variant.clone())
                 }
                 _ => false,
@@ -33035,7 +33587,7 @@ pub fn arm_resolved_parent_enum(
     type_summaries: Rc<TypeSummaryIndex>,
 ) -> Option<String> {
     match (*crate::v1_std_core::arm_pattern(arm)).clone() {
-        crate::v1_std_core::MatchPattern::VariantPattern {
+        MatchPattern::VariantPattern {
             name: n,
             parent_enum: pe,
             ..
@@ -33063,8 +33615,8 @@ pub fn freemonoid_catchall_arm(arms: Rc<Vec<Rc<Node>>>) -> Option<Rc<Node>> {
         let mut __result = Vec::new();
         for arm in arms.iter().cloned() {
             if match (*crate::v1_std_core::arm_pattern(arm.clone())).clone() {
-                crate::v1_std_core::MatchPattern::Wildcard => true,
-                crate::v1_std_core::MatchPattern::Bind { declaration: _, .. } => true,
+                MatchPattern::Wildcard => true,
+                MatchPattern::Bind { declaration: _, .. } => true,
                 _ => false,
             } {
                 __result.push(arm);
@@ -33131,13 +33683,13 @@ pub enum FmLoweringRefusal {
 
 pub fn fm_lowering_refusal_message(cause: Rc<FmLoweringRefusal>) -> String {
     match (*cause.clone()).clone() {
-    crate::v1_compiler_emit_rust::FmLoweringRefusal::FmArmCarriesGuard => "a guard on a FreeMonoid match arm".to_string(),
-    crate::v1_compiler_emit_rust::FmLoweringRefusal::FmRefutableHeadSubPattern => "a refutable `head` sub-pattern under `Cons`, which discriminates the ELEMENT rather than the list".to_string(),
-    crate::v1_compiler_emit_rust::FmLoweringRefusal::FmNonListVariant { variant: v, .. } => v1_rt::concat(v1_rt::concat("the variant `".to_string(), v.clone()), "` in a FreeMonoid pattern".to_string()),
-    crate::v1_compiler_emit_rust::FmLoweringRefusal::FmLiteralAgainstList => "a literal pattern against a FreeMonoid".to_string(),
-    crate::v1_compiler_emit_rust::FmLoweringRefusal::FmSpineDeeperThanFuel => "a FreeMonoid pattern spine deeper than the emitter's nesting fuel".to_string(),
-    crate::v1_compiler_emit_rust::FmLoweringRefusal::FmNoArmAcceptsUnboundedLength => "a FreeMonoid match no arm proves exhaustive: no arm accepts a list of unbounded length".to_string(),
-    crate::v1_compiler_emit_rust::FmLoweringRefusal::FmLengthMatchedByNoArm { len: n, .. } => v1_rt::concat(v1_rt::concat("a FreeMonoid match no arm proves exhaustive: a list of length ".to_string(), crate::v1_compiler_emit_core_support::to_string(n.clone())), " is matched by no arm".to_string()),
+    FmLoweringRefusal::FmArmCarriesGuard => "a guard on a FreeMonoid match arm".to_string(),
+    FmLoweringRefusal::FmRefutableHeadSubPattern => "a refutable `head` sub-pattern under `Cons`, which discriminates the ELEMENT rather than the list".to_string(),
+    FmLoweringRefusal::FmNonListVariant { variant: v, .. } => v1_rt::concat(v1_rt::concat("the variant `".to_string(), v.clone()), "` in a FreeMonoid pattern".to_string()),
+    FmLoweringRefusal::FmLiteralAgainstList => "a literal pattern against a FreeMonoid".to_string(),
+    FmLoweringRefusal::FmSpineDeeperThanFuel => "a FreeMonoid pattern spine deeper than the emitter's nesting fuel".to_string(),
+    FmLoweringRefusal::FmNoArmAcceptsUnboundedLength => "a FreeMonoid match no arm proves exhaustive: no arm accepts a list of unbounded length".to_string(),
+    FmLoweringRefusal::FmLengthMatchedByNoArm { len: n, .. } => v1_rt::concat(v1_rt::concat("a FreeMonoid match no arm proves exhaustive: a list of length ".to_string(), crate::v1_compiler_emit_core_support::to_string(n.clone())), " is matched by no arm".to_string()),
 }
 }
 
@@ -33184,10 +33736,10 @@ pub struct FmArmPlan {
 
 pub fn fm_head_bind_name(p: Rc<MatchPattern>) -> Option<String> {
     match (*p.clone()).clone() {
-        crate::v1_std_core::MatchPattern::Wildcard => Some("_".to_string()),
-        crate::v1_std_core::MatchPattern::Bind { declaration: d, .. } => Some(d.name.clone()),
-        crate::v1_std_core::MatchPattern::LitPattern { value: _, .. } => std::option::Option::None,
-        crate::v1_std_core::MatchPattern::VariantPattern { .. } => std::option::Option::None,
+        MatchPattern::Wildcard => Some("_".to_string()),
+        MatchPattern::Bind { declaration: d, .. } => Some(d.name.clone()),
+        MatchPattern::LitPattern { value: _, .. } => std::option::Option::None,
+        MatchPattern::VariantPattern { .. } => std::option::Option::None,
     }
 }
 
@@ -33226,26 +33778,24 @@ pub fn fm_analyze_pattern(
             })
         } else {
             match (*pattern.clone()).clone() {
-                crate::v1_std_core::MatchPattern::Wildcard => Rc::new(FmArmAnalysis::FmSpine {
+                MatchPattern::Wildcard => Rc::new(FmArmAnalysis::FmSpine {
                     exact: false,
                     len: 0,
                     head_binds: Rc::new(vec![]),
                     tail_bind: "_".to_string(),
                 }),
-                crate::v1_std_core::MatchPattern::Bind { declaration: d, .. } => {
-                    Rc::new(FmArmAnalysis::FmSpine {
-                        exact: false,
-                        len: 0,
-                        head_binds: Rc::new(vec![]),
-                        tail_bind: d.name.clone(),
-                    })
-                }
-                crate::v1_std_core::MatchPattern::LitPattern { value: _, .. } => {
+                MatchPattern::Bind { declaration: d, .. } => Rc::new(FmArmAnalysis::FmSpine {
+                    exact: false,
+                    len: 0,
+                    head_binds: Rc::new(vec![]),
+                    tail_bind: d.name.clone(),
+                }),
+                MatchPattern::LitPattern { value: _, .. } => {
                     Rc::new(FmArmAnalysis::FmUnsupportedArm {
                         cause: Rc::new(FmLoweringRefusal::FmLiteralAgainstList),
                     })
                 }
-                crate::v1_std_core::MatchPattern::VariantPattern {
+                MatchPattern::VariantPattern {
                     name: n,
                     field_bindings: fbs,
                     ..
@@ -33272,21 +33822,42 @@ pub fn fm_analyze_pattern(
                                     si.clone(),
                                 );
                                 match fm_head_bind_name(head_pat) {
-    std::option::Option::None => Rc::new(FmArmAnalysis::FmUnsupportedArm {
-    cause: Rc::new(FmLoweringRefusal::FmRefutableHeadSubPattern),
-}),
-    Some(hb) => match (*fm_analyze_pattern(tail_pat, si.clone(), v1_rt::int_sub(fuel.clone(), 1))).clone() {
-    crate::v1_compiler_emit_rust::FmArmAnalysis::FmUnsupportedArm { cause: c, .. } => Rc::new(FmArmAnalysis::FmUnsupportedArm {
-    cause: c.clone(),
-}),
-    crate::v1_compiler_emit_rust::FmArmAnalysis::FmSpine { exact: e, len: l, head_binds: hbs, tail_bind: tb, .. } => Rc::new(FmArmAnalysis::FmSpine {
-    exact: e.clone(),
-    len: v1_rt::int_add(l.clone(), 1),
-    head_binds: v1_rt::concat(Rc::new(vec![hb.clone()]), hbs.clone()),
-    tail_bind: tb.clone(),
-}),
-},
-}
+                                    std::option::Option::None => {
+                                        Rc::new(FmArmAnalysis::FmUnsupportedArm {
+                                            cause: Rc::new(
+                                                FmLoweringRefusal::FmRefutableHeadSubPattern,
+                                            ),
+                                        })
+                                    }
+                                    Some(hb) => match (*fm_analyze_pattern(
+                                        tail_pat,
+                                        si.clone(),
+                                        v1_rt::int_sub(fuel.clone(), 1),
+                                    ))
+                                    .clone()
+                                    {
+                                        FmArmAnalysis::FmUnsupportedArm { cause: c, .. } => {
+                                            Rc::new(FmArmAnalysis::FmUnsupportedArm {
+                                                cause: c.clone(),
+                                            })
+                                        }
+                                        FmArmAnalysis::FmSpine {
+                                            exact: e,
+                                            len: l,
+                                            head_binds: hbs,
+                                            tail_bind: tb,
+                                            ..
+                                        } => Rc::new(FmArmAnalysis::FmSpine {
+                                            exact: e.clone(),
+                                            len: v1_rt::int_add(l.clone(), 1),
+                                            head_binds: v1_rt::concat(
+                                                Rc::new(vec![hb.clone()]),
+                                                hbs.clone(),
+                                            ),
+                                            tail_bind: tb.clone(),
+                                        }),
+                                    },
+                                }
                             }
                         } else {
                             Rc::new(FmArmAnalysis::FmUnsupportedArm {
@@ -33319,16 +33890,16 @@ pub fn fm_arm_plan(arm: Rc<Node>, si: Rc<HashMap<String, Rc<NewlineIndex>>>) -> 
 
 pub fn fm_plan_is_exact_at(plan: Rc<FmArmPlan>, k: i64) -> bool {
     match (*plan.analysis.clone()).clone() {
-        crate::v1_compiler_emit_rust::FmArmAnalysis::FmSpine {
+        FmArmAnalysis::FmSpine {
             exact: e, len: l, ..
         } => (e.clone() && (l.clone() == k.clone())),
-        crate::v1_compiler_emit_rust::FmArmAnalysis::FmUnsupportedArm { cause: _, .. } => false,
+        FmArmAnalysis::FmUnsupportedArm { cause: _, .. } => false,
     }
 }
 
 pub fn fm_plan_open_len(plan: Rc<FmArmPlan>) -> Option<i64> {
     match (*plan.analysis.clone()).clone() {
-        crate::v1_compiler_emit_rust::FmArmAnalysis::FmSpine {
+        FmArmAnalysis::FmSpine {
             exact: e, len: l, ..
         } => {
             if e.clone() {
@@ -33337,9 +33908,7 @@ pub fn fm_plan_open_len(plan: Rc<FmArmPlan>) -> Option<i64> {
                 Some(l.clone())
             }
         }
-        crate::v1_compiler_emit_rust::FmArmAnalysis::FmUnsupportedArm { cause: _, .. } => {
-            std::option::Option::None
-        }
+        FmArmAnalysis::FmUnsupportedArm { cause: _, .. } => std::option::Option::None,
     }
 }
 
@@ -33422,10 +33991,8 @@ pub fn fm_plans_refusal(plans: Rc<Vec<Rc<FmArmPlan>>>) -> Option<Rc<FmArmPlan>> 
         let mut __result = Vec::new();
         for p in plans.iter().cloned() {
             if match (*p.analysis.clone()).clone() {
-                crate::v1_compiler_emit_rust::FmArmAnalysis::FmUnsupportedArm {
-                    cause: _, ..
-                } => true,
-                crate::v1_compiler_emit_rust::FmArmAnalysis::FmSpine { .. } => false,
+                FmArmAnalysis::FmUnsupportedArm { cause: _, .. } => true,
+                FmArmAnalysis::FmSpine { .. } => false,
             } {
                 __result.push(p);
             }
@@ -33474,10 +34041,10 @@ pub fn fm_plan_refusal_text(
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     match (*plan.analysis.clone()).clone() {
-        crate::v1_compiler_emit_rust::FmArmAnalysis::FmUnsupportedArm { cause: c, .. } => {
+        FmArmAnalysis::FmUnsupportedArm { cause: c, .. } => {
             fm_located_refusal(c.clone(), plan.arm.clone(), si)
         }
-        crate::v1_compiler_emit_rust::FmArmAnalysis::FmSpine { .. } => {
+        FmArmAnalysis::FmSpine { .. } => {
             "v1.compiler.emit_rust internal: refusal requested for a supported FreeMonoid arm"
                 .to_string()
         }
@@ -33640,7 +34207,7 @@ pub fn fm_chain_piece(
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<FmChainPiece> {
     match (*plan.analysis.clone()).clone() {
-        crate::v1_compiler_emit_rust::FmArmAnalysis::FmSpine {
+        FmArmAnalysis::FmSpine {
             exact: e,
             len: l,
             head_binds: hbs,
@@ -33657,17 +34224,11 @@ pub fn fm_chain_piece(
             ),
             body: body.clone(),
         }),
-        crate::v1_compiler_emit_rust::FmArmAnalysis::FmUnsupportedArm { cause: c, .. } => {
-            Rc::new(FmChainPiece {
-                cond: "true".to_string(),
-                binds: "".to_string(),
-                body: emit_rust_compile_error_expr(fm_located_refusal(
-                    c.clone(),
-                    plan.arm.clone(),
-                    si,
-                )),
-            })
-        }
+        FmArmAnalysis::FmUnsupportedArm { cause: c, .. } => Rc::new(FmChainPiece {
+            cond: "true".to_string(),
+            binds: "".to_string(),
+            body: emit_rust_compile_error_expr(fm_located_refusal(c.clone(), plan.arm.clone(), si)),
+        }),
     }
 }
 
@@ -33824,7 +34385,7 @@ pub fn rc_arm_plain_bindings(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<RcPlainFieldBinding>>> {
     match (*pattern.clone()).clone() {
-        crate::v1_std_core::MatchPattern::VariantPattern {
+        MatchPattern::VariantPattern {
             field_bindings: fbs,
             ..
         } => Rc::new({
@@ -33840,12 +34401,12 @@ pub fn rc_arm_plain_bindings(
                             Rc::new(vec![])
                         } else {
                             match (*crate::v1_std_core::field_binding_pattern(fb.clone())).clone() {
-                                crate::v1_std_core::MatchPattern::Bind {
-                                    declaration: d, ..
-                                } => Rc::new(vec![Rc::new(RcPlainFieldBinding {
-                                    field: fb_name.clone(),
-                                    ident: d.name.clone(),
-                                })]),
+                                MatchPattern::Bind { declaration: d, .. } => {
+                                    Rc::new(vec![Rc::new(RcPlainFieldBinding {
+                                        field: fb_name.clone(),
+                                        ident: d.name.clone(),
+                                    })])
+                                }
                                 _ => Rc::new(vec![]),
                             }
                         }
@@ -33866,7 +34427,7 @@ pub fn rc_arm_has_refutable_plain_field(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match (*pattern.clone()).clone() {
-        crate::v1_std_core::MatchPattern::VariantPattern {
+        MatchPattern::VariantPattern {
             field_bindings: fbs,
             ..
         } => {
@@ -34007,7 +34568,7 @@ pub fn variant_pattern_field_binding_named(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
     match (*pattern.clone()).clone() {
-        crate::v1_std_core::MatchPattern::VariantPattern {
+        MatchPattern::VariantPattern {
             field_bindings: fbs,
             ..
         } => Rc::new({
@@ -34029,7 +34590,7 @@ pub fn variant_pattern_field_binding_named(
 
 pub fn variant_pattern_bare_name(pattern: Rc<MatchPattern>) -> String {
     match (*pattern.clone()).clone() {
-        crate::v1_std_core::MatchPattern::VariantPattern { name: n, .. } => {
+        MatchPattern::VariantPattern { name: n, .. } => {
             crate::v1_std_core::qualified_last_segment(n.clone())
         }
         _ => "".to_string(),
@@ -34616,7 +35177,7 @@ pub fn emit_typed_match(
             1024,
         );
         let scrut_type = match scrutinee.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+            Some(InferredNode::Resolved { node: rt, .. }) => {
                 let is_optional = (rt.return_cardinality.clone() == Cardinality::CardOptional);
                 if is_optional.clone() {
                     crate::v1_std_core::authored_name_at(
@@ -34810,7 +35371,7 @@ pub fn emit_typed_match_arm_body_str(
         let arm_b = crate::v1_std_core::arm_body(arm);
         let si = scope.type_env.source_indices.clone();
         match (*arm_b.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprVar {
+            ExprData::ExprVar {
                 binding_kind: body_binding_kind,
                 ..
             } => {
@@ -34862,7 +35423,7 @@ pub fn rust_match_binding_restore(
 ) -> String {
     if scrutinee_unwrapped.clone() {
         match (*pattern.clone()).clone() {
-            crate::v1_std_core::MatchPattern::Bind {
+            MatchPattern::Bind {
                 declaration: declaration,
                 ..
             } => {
@@ -34931,18 +35492,16 @@ pub fn emit_typed_match_arm(
         );
         let pat_str = if string_from_mode.clone() {
             match (*arm_pat.clone()).clone() {
-                crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => {
-                    match (*v.clone()).clone() {
-                        crate::std_syntax::LiteralValue::LitStr { value: s, .. } => {
-                            if present_binding.clone() {
-                                v1_rt::concat(v1_rt::concat("Some(ref __s) if __s == \"".to_string(), crate::v1_compiler_emit_core_support::escape_string_literal_body(s.clone())), "\"".to_string())
-                            } else {
-                                v1_rt::concat(v1_rt::concat("ref __s if __s == \"".to_string(), crate::v1_compiler_emit_core_support::escape_string_literal_body(s.clone())), "\"".to_string())
-                            }
+                MatchPattern::LitPattern { value: v, .. } => match (*v.clone()).clone() {
+                    LiteralValue::LitStr { value: s, .. } => {
+                        if present_binding.clone() {
+                            v1_rt::concat(v1_rt::concat("Some(ref __s) if __s == \"".to_string(), crate::v1_compiler_emit_core_support::escape_string_literal_body(s.clone())), "\"".to_string())
+                        } else {
+                            v1_rt::concat(v1_rt::concat("ref __s if __s == \"".to_string(), crate::v1_compiler_emit_core_support::escape_string_literal_body(s.clone())), "\"".to_string())
                         }
-                        _ => crate::v1_compiler_emit::rust_literal_for_pattern(v.clone()),
                     }
-                }
+                    _ => crate::v1_compiler_emit::rust_literal_for_pattern(v.clone()),
+                },
                 _ => {
                     if present_binding.clone() {
                         v1_rt::concat(
@@ -35185,7 +35744,7 @@ pub fn emit_typed_let(
 ) -> String {
     {
         let val_str = match (*value.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprLambda => emit_typed_collection_lambda(
+            ExprData::ExprLambda => emit_typed_collection_lambda(
                 value.clone(),
                 "_".to_string(),
                 registry.clone(),
@@ -35235,7 +35794,7 @@ pub fn is_optional_struct_field(
         Some(summary) => match v1_rt::map_get(&summary.field_summaries.clone(), field_name.clone())
         {
             Some(field_summary) => match field_summary.value_shape.clone() {
-                crate::v1_std_core::FieldValueShape::OptionalValue => true,
+                FieldValueShape::OptionalValue => true,
                 _ => false,
             },
             std::option::Option::None => false,
@@ -35300,7 +35859,7 @@ pub fn expr_var_occurrence_names(
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let self_name = match (*n.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprVar {
+            ExprData::ExprVar {
                 binding_kind: _, ..
             } => {
                 let nm = crate::v1_std_core::expr_var_name_at(n.clone(), source_indices.clone());
@@ -35380,7 +35939,7 @@ pub fn rust_callable_field_value_wrap(
     {
         let lambda = match value_node.clone() {
             Some(vn) => match (*vn.expr_data.clone()).clone() {
-                crate::v1_std_core::ExprData::ExprLambda => Some(vn.clone()),
+                ExprData::ExprLambda => Some(vn.clone()),
                 _ => std::option::Option::None,
             },
             std::option::Option::None => std::option::Option::None,
@@ -35682,13 +36241,11 @@ pub fn is_already_optional(
         let tn = crate::v1_std_core::record_lit_type_name_at(texpr.clone(), si.clone());
         let f = crate::v1_std_core::field_access_field_at(texpr.clone(), si.clone());
         match (*texpr.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprLiteral { value: v, .. } => {
-                match (*v.clone()).clone() {
-                    crate::std_syntax::LiteralValue::LitNull => true,
-                    _ => false,
-                }
-            }
-            crate::v1_std_core::ExprData::ExprVar {
+            ExprData::ExprLiteral { value: v, .. } => match (*v.clone()).clone() {
+                LiteralValue::LitNull => true,
+                _ => false,
+            },
+            ExprData::ExprVar {
                 binding_kind: binding_kind,
                 ..
             } => {
@@ -35704,9 +36261,9 @@ pub fn is_already_optional(
                         true
                     } else {
                         match texpr.inferred.clone().as_deref().cloned() {
-                            Some(crate::v1_std_core::InferredNode::Resolved {
-                                node: rt, ..
-                            }) => (rt.return_cardinality.clone() == Cardinality::CardOptional),
+                            Some(InferredNode::Resolved { node: rt, .. }) => {
+                                (rt.return_cardinality.clone() == Cardinality::CardOptional)
+                            }
                             _ => match v1_rt::map_get(&scope.locals.clone(), n.clone()) {
                                 Some(binding) => {
                                     (binding.resolved.return_cardinality.clone()
@@ -35718,7 +36275,7 @@ pub fn is_already_optional(
                     }
                 }
             }
-            crate::v1_std_core::ExprData::ExprRecordLit {
+            ExprData::ExprRecordLit {
                 parent_enum: parent,
                 ..
             } => match tn.clone() {
@@ -35731,14 +36288,14 @@ pub fn is_already_optional(
                 }
                 std::option::Option::None => false,
             },
-            crate::v1_std_core::ExprData::ExprFieldAccess {
+            ExprData::ExprFieldAccess {
                 summary: fa_summary,
                 ..
             } => {
                 let b = crate::v1_std_core::field_access_base(texpr.clone());
                 let summary_says_optional = match fa_summary.clone() {
                     Some(fs) => match fs.value_shape.clone() {
-                        crate::v1_std_core::FieldValueShape::OptionalValue => true,
+                        FieldValueShape::OptionalValue => true,
                         _ => false,
                     },
                     std::option::Option::None => false,
@@ -35747,9 +36304,8 @@ pub fn is_already_optional(
                     true
                 } else {
                     match b.inferred.clone().as_deref().cloned() {
-                        Some(crate::v1_std_core::InferredNode::Resolved {
-                            node: base_type,
-                            ..
+                        Some(InferredNode::Resolved {
+                            node: base_type, ..
                         }) => {
                             let resolved_base = base_type.clone();
                             if is_optional_struct_field(
@@ -35763,10 +36319,7 @@ pub fn is_already_optional(
                                 true
                             } else {
                                 match texpr.inferred.clone().as_deref().cloned() {
-                                    Some(crate::v1_std_core::InferredNode::Resolved {
-                                        node: rt,
-                                        ..
-                                    }) => {
+                                    Some(InferredNode::Resolved { node: rt, .. }) => {
                                         (rt.return_cardinality.clone() == Cardinality::CardOptional)
                                     }
                                     _ => false,
@@ -35774,16 +36327,16 @@ pub fn is_already_optional(
                             }
                         }
                         _ => match texpr.inferred.clone().as_deref().cloned() {
-                            Some(crate::v1_std_core::InferredNode::Resolved {
-                                node: rt, ..
-                            }) => (rt.return_cardinality.clone() == Cardinality::CardOptional),
+                            Some(InferredNode::Resolved { node: rt, .. }) => {
+                                (rt.return_cardinality.clone() == Cardinality::CardOptional)
+                            }
                             _ => false,
                         },
                     }
                 }
             }
             _ => match texpr.inferred.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+                Some(InferredNode::Resolved { node: rt, .. }) => {
                     (rt.return_cardinality.clone() == Cardinality::CardOptional)
                 }
                 _ => false,
@@ -35898,7 +36451,7 @@ pub fn emit_field_value_with_context(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*field_value.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprRecordLit {
+        ExprData::ExprRecordLit {
             parent_enum: pe, ..
         } => {
             let inner_fields = field_value.children.clone();
@@ -35937,16 +36490,24 @@ pub fn emit_field_value_with_context(
                         }
                     };
                     let corrected_parent = match expected_type.clone() {
-    Some(et) => if match (*crate::v1_compiler_infer_emit_info::variant_belongs_to_enum(emit_info.type_summaries.clone(), variant_name.clone(), et.clone())).clone() {
-    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionDecided { value: v, .. } => v.clone(),
-    _ => false,
-} {
-                Some(et.clone())
-            } else {
-                pe.clone()
-            },
-    std::option::Option::None => pe.clone(),
-};
+                        Some(et) => {
+                            if match (*crate::v1_compiler_infer_emit_info::variant_belongs_to_enum(
+                                emit_info.type_summaries.clone(),
+                                variant_name.clone(),
+                                et.clone(),
+                            ))
+                            .clone()
+                            {
+                                TypeSummaryQuestion::QuestionDecided { value: v, .. } => v.clone(),
+                                _ => false,
+                            } {
+                                Some(et.clone())
+                            } else {
+                                pe.clone()
+                            }
+                        }
+                        std::option::Option::None => pe.clone(),
+                    };
                     let nested_rt = crate::v1_compiler_infer::expand_type_for_field_access(
                         crate::v1_compiler_infer_types::resolved_type(field_value.clone()),
                         scope.type_env.clone(),
@@ -36063,7 +36624,7 @@ pub fn struct_candidates_by_field_names(
                 .cloned()
             {
                 if match (*summary.repr.clone()).clone() {
-                    crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => {
+                    TypeRepr::StructRepr => {
                         ({
                             let mut __all = true;
                             for fn_name in field_names.iter().cloned() {
@@ -36223,7 +36784,7 @@ pub fn ambiguous_anonymous_record_literal_diagnostics(
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let current = match (*n.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+            ExprData::ExprRecordLit { parent_enum: _, .. } => {
                 match crate::v1_std_core::record_lit_type_name_at(n.clone(), source_indices.clone())
                 {
                     Some(_) => Rc::new(vec![]),
@@ -36474,10 +37035,7 @@ pub fn record_lit_variant_parent(
                 ))
                 .clone()
                 {
-                    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionDecided {
-                        value: v,
-                        ..
-                    } => v.clone(),
+                    TypeSummaryQuestion::QuestionDecided { value: v, .. } => v.clone(),
                     _ => false,
                 })
             {
@@ -36643,9 +37201,8 @@ pub fn emit_typed_record_lit(
                                     );
                                     let fval = crate::v1_std_core::field_init_node_value(f.clone());
                                     match fval.inferred.clone().as_deref().cloned() {
-                                        Some(crate::v1_std_core::InferredNode::Resolved {
-                                            node: type_node,
-                                            ..
+                                        Some(InferredNode::Resolved {
+                                            node: type_node, ..
                                         }) => v1_rt::rc_map_insert(
                                             acc.clone(),
                                             fname.clone(),
@@ -36927,9 +37484,11 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                     )
                 };
                 let display_tn = match (*ctor_verdict.clone()).clone() {
-    crate::v1_compiler_emit_rust::WitnessCtorPathVerdict::WitnessCtorPathResolved { path: p, .. } => p.clone(),
-    crate::v1_compiler_emit_rust::WitnessCtorPathVerdict::WitnessCtorPathUnresolved { reason: r, .. } => return rust_witness_ctor_refusal_expr(r.clone()),
-};
+                    WitnessCtorPathVerdict::WitnessCtorPathResolved { path: p, .. } => p.clone(),
+                    WitnessCtorPathVerdict::WitnessCtorPathUnresolved { reason: r, .. } => {
+                        return rust_witness_ctor_refusal_expr(r.clone())
+                    }
+                };
                 if ((optional_variant.clone()
                     && is_some_like_variant_name(variant_surface_name.clone()))
                     && ((fields.clone().len() as i64) == 1))
@@ -37174,9 +37733,9 @@ Rc::new(vec![v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_s
                                         std::option::Option::None => Rc::new(vec![]),
                                     };
                                     let phantom_strs = match (*record_literal_phantom_field(resolved_type.clone(), emit_info.clone(), si.clone())).clone() {
-    crate::v1_compiler_emit_rust::RecordLiteralPhantom::RecordLiteralPhantomField => Rc::new(vec![v1_rt::concat(v1_rt::concat("    ".to_string(), rust_phantom_field_name()), ": std::marker::PhantomData,".to_string())]),
-    crate::v1_compiler_emit_rust::RecordLiteralPhantom::RecordLiteralNoPhantomField => Rc::new(vec![]),
-    crate::v1_compiler_emit_rust::RecordLiteralPhantom::RecordLiteralDeclarationUnresolved { cause: cause, .. } => return emit_rust_compile_error_expr(v1_rt::concat("record literal's type names no single declaration, so whether it carries a phantom field is undecided: ".to_string(), cause.clone())),
+    RecordLiteralPhantom::RecordLiteralPhantomField => Rc::new(vec![v1_rt::concat(v1_rt::concat("    ".to_string(), rust_phantom_field_name()), ": std::marker::PhantomData,".to_string())]),
+    RecordLiteralPhantom::RecordLiteralNoPhantomField => Rc::new(vec![]),
+    RecordLiteralPhantom::RecordLiteralDeclarationUnresolved { cause: cause, .. } => return emit_rust_compile_error_expr(v1_rt::concat("record literal's type names no single declaration, so whether it carries a phantom field is undecided: ".to_string(), cause.clone())),
 };
                                     let all_field_strs = v1_rt::concat(
                                         v1_rt::concat(field_strs.clone(), default_strs.clone()),
@@ -37289,13 +37848,13 @@ pub fn emit_stored_record_field(
             shared_types.clone(),
             emit_info.clone(),
         ) {
-            crate::v1_compiler_emit_rust::FieldStorage::StoredPromotedToSome => v1_rt::concat(
+            FieldStorage::StoredPromotedToSome => v1_rt::concat(
                 v1_rt::concat("Some(".to_string(), val_str.clone()),
                 ")".to_string(),
             ),
-            crate::v1_compiler_emit_rust::FieldStorage::StoredOptionalSlot => val_str.clone(),
-            crate::v1_compiler_emit_rust::FieldStorage::StoredWrapped => val_str.clone(),
-            crate::v1_compiler_emit_rust::FieldStorage::StoredDirectRc => val_str.clone(),
+            FieldStorage::StoredOptionalSlot => val_str.clone(),
+            FieldStorage::StoredWrapped => val_str.clone(),
+            FieldStorage::StoredDirectRc => val_str.clone(),
         };
         wrap_rust_record_field_value(
             field_val,
@@ -37348,7 +37907,7 @@ pub fn plain_shared_struct_literal_name(
     {
         let si = scope.type_env.source_indices.clone();
         match (*lit.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprRecordLit {
+            ExprData::ExprRecordLit {
                 parent_enum: parent,
                 ..
             } => {
@@ -37437,10 +37996,10 @@ pub fn dying_literal_plan(
                 let f_name = crate::v1_std_core::field_init_node_name_at(f.clone(), si.clone());
 let f_value = crate::v1_std_core::field_init_node_value(f.clone());
 let direct_rc = match record_field_storage(f_name.clone(), f_value.clone(), tn.clone(), tn.clone(), scope.clone(), shared_types.clone(), emit_info.clone()) {
-    crate::v1_compiler_emit_rust::FieldStorage::StoredDirectRc => true,
-    crate::v1_compiler_emit_rust::FieldStorage::StoredPromotedToSome => false,
-    crate::v1_compiler_emit_rust::FieldStorage::StoredOptionalSlot => false,
-    crate::v1_compiler_emit_rust::FieldStorage::StoredWrapped => false,
+    FieldStorage::StoredDirectRc => true,
+    FieldStorage::StoredPromotedToSome => false,
+    FieldStorage::StoredOptionalSlot => false,
+    FieldStorage::StoredWrapped => false,
 };
 let inner_name = if direct_rc.clone() {
                     plain_shared_struct_literal_name(f_value.clone(), scope.clone(), shared_types.clone(), emit_info.clone())
@@ -37554,25 +38113,22 @@ pub fn emit_dying_base_literal(plan: Rc<DyingLitPlan>, base_param: String) -> St
             for pair in indexed.iter().cloned() {
                 __result.extend(
                     (*match (*pair.1.clone().shape.clone()).clone() {
-                        crate::v1_compiler_emit_rust::DyingLitShape::DyingPlain {
-                            stored: stored,
-                            ..
-                        } => Rc::new(vec![v1_rt::concat(
-                            v1_rt::concat(
+                        DyingLitShape::DyingPlain { stored: stored, .. } => {
+                            Rc::new(vec![v1_rt::concat(
                                 v1_rt::concat(
                                     v1_rt::concat(
-                                        "let ".to_string(),
-                                        dying_rb_temp(pair.0.clone(), 0),
+                                        v1_rt::concat(
+                                            "let ".to_string(),
+                                            dying_rb_temp(pair.0.clone(), 0),
+                                        ),
+                                        " = ".to_string(),
                                     ),
-                                    " = ".to_string(),
+                                    stored.clone(),
                                 ),
-                                stored.clone(),
-                            ),
-                            ";".to_string(),
-                        )]),
-                        crate::v1_compiler_emit_rust::DyingLitShape::DyingNested {
-                            inits, ..
-                        } => Rc::new({
+                                ";".to_string(),
+                            )])
+                        }
+                        DyingLitShape::DyingNested { inits, .. } => Rc::new({
                             let mut __result = Vec::new();
                             for ip in Rc::new(
                                 inits
@@ -37615,11 +38171,10 @@ pub fn emit_dying_base_literal(plan: Rc<DyingLitPlan>, base_param: String) -> St
                 __result.push({
                     let fld = pair.1.clone();
                     let value = match (*fld.shape.clone()).clone() {
-                        crate::v1_compiler_emit_rust::DyingLitShape::DyingPlain {
-                            stored: _,
-                            ..
-                        } => dying_rb_temp(pair.0.clone(), 0),
-                        crate::v1_compiler_emit_rust::DyingLitShape::DyingNested {
+                        DyingLitShape::DyingPlain { stored: _, .. } => {
+                            dying_rb_temp(pair.0.clone(), 0)
+                        }
+                        DyingLitShape::DyingNested {
                             struct_name: sn,
                             inits,
                             ..
@@ -37656,17 +38211,14 @@ pub fn emit_dying_base_literal(plan: Rc<DyingLitPlan>, base_param: String) -> St
                         crate::v1_compiler_emit::emit_ident(fld.name.clone(), RenderTarget::Rust),
                     );
                     match (*fld.shape.clone()).clone() {
-                        crate::v1_compiler_emit_rust::DyingLitShape::DyingPlain {
-                            stored: _,
-                            ..
-                        } => v1_rt::concat(
+                        DyingLitShape::DyingPlain { stored: _, .. } => v1_rt::concat(
                             v1_rt::concat(
                                 v1_rt::concat(slot.clone(), " = ".to_string()),
                                 dying_rb_temp(pair.0.clone(), 0),
                             ),
                             ";".to_string(),
                         ),
-                        crate::v1_compiler_emit_rust::DyingLitShape::DyingNested {
+                        DyingLitShape::DyingNested {
                             struct_name: sn,
                             inits,
                             ..
@@ -37817,32 +38369,67 @@ pub fn emit_typed_bin_op(
                 RenderTarget::Rust,
             )
         } else {
-            match (*binop_operator_realization(op.clone(), operand, left.clone(), scope.clone())).clone() {
-    crate::std_operator_realization::OperatorRealization::OperatorRealizationRefused { cause: c, .. } => emit_rust_compile_error_expr(crate::std_operator_realization::operator_realization_refusal_message(c.clone())),
-    crate::std_operator_realization::OperatorRealization::StructuralComparison { binding: b, test: t, .. } => emit_rust_structural_comparison(l_str.clone(), r_str.clone(), b.clone(), t.clone()),
-    crate::std_operator_realization::OperatorRealization::StructuralEquality { declaration: _, .. } => emit_rust_host_bin_op(op.clone(), algebra_field.clone(), left.clone(), right.clone(), l_str.clone(), r_str.clone(), scope.clone()),
-    crate::std_operator_realization::OperatorRealization::HostOperator => emit_rust_demanded_host_bin_op(op.clone(), algebra_field.clone(), left.clone(), right.clone(), l_str.clone(), r_str.clone(), scope.clone()),
-}
+            match (*binop_operator_realization(op.clone(), operand, left.clone(), scope.clone()))
+                .clone()
+            {
+                OperatorRealization::OperatorRealizationRefused { cause: c, .. } => {
+                    emit_rust_compile_error_expr(
+                        crate::std_operator_realization::operator_realization_refusal_message(
+                            c.clone(),
+                        ),
+                    )
+                }
+                OperatorRealization::StructuralComparison {
+                    binding: b,
+                    test: t,
+                    ..
+                } => emit_rust_structural_comparison(
+                    l_str.clone(),
+                    r_str.clone(),
+                    b.clone(),
+                    t.clone(),
+                ),
+                OperatorRealization::StructuralEquality { declaration: _, .. } => {
+                    emit_rust_host_bin_op(
+                        op.clone(),
+                        algebra_field.clone(),
+                        left.clone(),
+                        right.clone(),
+                        l_str.clone(),
+                        r_str.clone(),
+                        scope.clone(),
+                    )
+                }
+                OperatorRealization::HostOperator => emit_rust_demanded_host_bin_op(
+                    op.clone(),
+                    algebra_field.clone(),
+                    left.clone(),
+                    right.clone(),
+                    l_str.clone(),
+                    r_str.clone(),
+                    scope.clone(),
+                ),
+            }
         }
     }
 }
 
 pub fn rust_host_token_demands_both_operands(op: BinOp) -> bool {
     match op.clone() {
-        crate::std_syntax::BinOp::And => false,
-        crate::std_syntax::BinOp::Or => false,
-        crate::std_syntax::BinOp::NullCoalesce => false,
-        crate::std_syntax::BinOp::Add => true,
-        crate::std_syntax::BinOp::Sub => true,
-        crate::std_syntax::BinOp::Mul => true,
-        crate::std_syntax::BinOp::Div => true,
-        crate::std_syntax::BinOp::Mod => true,
-        crate::std_syntax::BinOp::Eq => true,
-        crate::std_syntax::BinOp::Ne => true,
-        crate::std_syntax::BinOp::Lt => true,
-        crate::std_syntax::BinOp::Gt => true,
-        crate::std_syntax::BinOp::Le => true,
-        crate::std_syntax::BinOp::Ge => true,
+        BinOp::And => false,
+        BinOp::Or => false,
+        BinOp::NullCoalesce => false,
+        BinOp::Add => true,
+        BinOp::Sub => true,
+        BinOp::Mul => true,
+        BinOp::Div => true,
+        BinOp::Mod => true,
+        BinOp::Eq => true,
+        BinOp::Ne => true,
+        BinOp::Lt => true,
+        BinOp::Gt => true,
+        BinOp::Le => true,
+        BinOp::Ge => true,
     }
 }
 
@@ -37858,7 +38445,7 @@ pub fn emit_rust_demanded_host_bin_op(
     {
         let token_demands_both = rust_host_token_demands_both_operands(op.clone());
         match (*crate::std_operator_realization::operand_demand(op.clone())).clone() {
-            crate::std_operator_realization::OperandDemand::DemandsBothOperands => {
+            OperandDemand::DemandsBothOperands => {
                 if token_demands_both.clone() {
                     emit_rust_host_bin_op(
                         op.clone(),
@@ -37895,10 +38482,7 @@ pub fn emit_rust_demanded_host_bin_op(
                     }
                 }
             }
-            crate::std_operator_realization::OperandDemand::DemandsRightOnlyWhenLeftIs {
-                deciding: _,
-                ..
-            } => {
+            OperandDemand::DemandsRightOnlyWhenLeftIs { deciding: _, .. } => {
                 if token_demands_both.clone() {
                     emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat("operand demand: `".to_string(), crate::std_operator_realization::binop_label(op.clone())), "` declares its right operand conditional and the Rust token for it evaluates both, so no infix lowering is faithful (std.operator_realization operand_demand)".to_string()))
                 } else {
@@ -37913,7 +38497,7 @@ pub fn emit_rust_demanded_host_bin_op(
                     )
                 }
             }
-            crate::std_operator_realization::OperandDemand::DemandsRightOnlyWhenLeftIsAbsent => {
+            OperandDemand::DemandsRightOnlyWhenLeftIsAbsent => {
                 if token_demands_both.clone() {
                     emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat("operand demand: `".to_string(), crate::std_operator_realization::binop_label(op.clone())), "` declares its right operand conditional on the left being absent and the Rust token for it evaluates both (std.operator_realization operand_demand)".to_string()))
                 } else {
@@ -37965,7 +38549,7 @@ pub fn rust_operand_alias_or_refinement_continue(
         } else {
             {
                 let decl = match rt.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::Resolved { node: r, .. }) => r.clone(),
+                    Some(InferredNode::Resolved { node: r, .. }) => r.clone(),
                     _ => rt.clone(),
                 };
                 if crate::v1_compiler_emit_core_support::is_type_alias_item(
@@ -38004,10 +38588,7 @@ pub fn rust_operand_realization_of_type(
                 std::option::Option::None => false,
             };
             match (*provenance.clone()).clone() {
-                crate::std_coercion::TypeDeclarationProvenance::KernelMinted {
-                    minted_name: _,
-                    ..
-                } => {
+                TypeDeclarationProvenance::KernelMinted { minted_name: _, .. } => {
                     break Rc::new(OperandRealization::HostRealizedOperand {
                         reason: HostRealizationReason::KernelMintedType,
                     });
@@ -38166,42 +38747,38 @@ pub fn emit_rust_structural_comparison(
             binding.ordering.decl_name.clone(),
         );
         match (*test.clone()).clone() {
-            crate::std_operator_realization::OrderingTest::OrderingIs { variant: v, .. } => {
+            OrderingTest::OrderingIs { variant: v, .. } => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         v1_rt::concat(
                             v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat("(".to_string(), call.clone()),
-                                    " == ".to_string(),
-                                ),
-                                ordering.clone(),
+                                v1_rt::concat("(".to_string(), call.clone()),
+                                " == ".to_string(),
                             ),
-                            "::".to_string(),
+                            ordering.clone(),
                         ),
-                        v.clone(),
+                        "::".to_string(),
                     ),
-                    ")".to_string(),
-                )
-            }
-            crate::std_operator_realization::OrderingTest::OrderingIsNot { variant: v, .. } => {
+                    v.clone(),
+                ),
+                ")".to_string(),
+            ),
+            OrderingTest::OrderingIsNot { variant: v, .. } => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         v1_rt::concat(
                             v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat("(".to_string(), call.clone()),
-                                    " != ".to_string(),
-                                ),
-                                ordering.clone(),
+                                v1_rt::concat("(".to_string(), call.clone()),
+                                " != ".to_string(),
                             ),
-                            "::".to_string(),
+                            ordering.clone(),
                         ),
-                        v.clone(),
+                        "::".to_string(),
                     ),
-                    ")".to_string(),
-                )
-            }
+                    v.clone(),
+                ),
+                ")".to_string(),
+            ),
         }
     }
 }
@@ -38398,7 +38975,7 @@ pub fn emit_rust_host_bin_op(
 
 pub fn expr_realizes_as_refusing_int(e: Rc<Node>, env: Rc<TypeEnv>) -> bool {
     match e.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+        Some(InferredNode::Resolved { node: rt, .. }) => {
             if (rt.return_cardinality.clone() == Cardinality::CardOptional) {
                 false
             } else {
@@ -38409,20 +38986,58 @@ pub fn expr_realizes_as_refusing_int(e: Rc<Node>, env: Rc<TypeEnv>) -> bool {
                         env.source_indices.clone(),
                         normed.clone(),
                     );
-                    match crate::v1_compiler_coercion::realized_checkpoint(crate::v1_compiler_coercion::type_reference_realization(normed.clone(), name, RenderTarget::Rust)) {
-    Some(cp) => (cp.target_type.clone() == rust_refusing_int_target_type()),
-    std::option::Option::None => match normed.declaration.clone() {
-    Some(d) => match (*crate::std_literal_elaboration::kernel_grounding_for(kernel_grounding_rows(), LiteralSourceKind::KernelIntLiteral, d.clone())).clone() {
-    crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingFound { row: _, .. } => match Rc::new({ let mut __result = Vec::new(); for cp in crate::v1_compiler_coercion::target_checkpoints(RenderTarget::Rust).iter().cloned() { if (cp.dag_name.clone() == "Int".to_string()) { __result.push(cp); } } __result }).first().cloned() {
-    Some(cp) => (cp.grounding_type.clone() == rust_refusing_int_target_type()),
-    std::option::Option::None => false,
-},
-    crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingAbsent => false,
-    crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingAmbiguous { row_count: _, .. } => false,
-},
-    std::option::Option::None => false,
-},
-}
+                    match crate::v1_compiler_coercion::realized_checkpoint(
+                        crate::v1_compiler_coercion::type_reference_realization(
+                            normed.clone(),
+                            name,
+                            RenderTarget::Rust,
+                        ),
+                    ) {
+                        Some(cp) => (cp.target_type.clone() == rust_refusing_int_target_type()),
+                        std::option::Option::None => match normed.declaration.clone() {
+                            Some(d) => {
+                                match (*crate::std_literal_elaboration::kernel_grounding_for(
+                                    kernel_grounding_rows(),
+                                    LiteralSourceKind::KernelIntLiteral,
+                                    d.clone(),
+                                ))
+                                .clone()
+                                {
+                                    KernelGroundingLookup::KernelGroundingFound {
+                                        row: _, ..
+                                    } => match Rc::new({
+                                        let mut __result = Vec::new();
+                                        for cp in crate::v1_compiler_coercion::target_checkpoints(
+                                            RenderTarget::Rust,
+                                        )
+                                        .iter()
+                                        .cloned()
+                                        {
+                                            if (cp.dag_name.clone() == "Int".to_string()) {
+                                                __result.push(cp);
+                                            }
+                                        }
+                                        __result
+                                    })
+                                    .first()
+                                    .cloned()
+                                    {
+                                        Some(cp) => {
+                                            (cp.grounding_type.clone()
+                                                == rust_refusing_int_target_type())
+                                        }
+                                        std::option::Option::None => false,
+                                    },
+                                    KernelGroundingLookup::KernelGroundingAbsent => false,
+                                    KernelGroundingLookup::KernelGroundingAmbiguous {
+                                        row_count: _,
+                                        ..
+                                    } => false,
+                                }
+                            }
+                            std::option::Option::None => false,
+                        },
+                    }
                 }
             }
         }
@@ -38432,7 +39047,7 @@ pub fn expr_realizes_as_refusing_int(e: Rc<Node>, env: Rc<TypeEnv>) -> bool {
 
 pub fn is_optional_typed_expr(e: Rc<Node>) -> bool {
     match e.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+        Some(InferredNode::Resolved { node: rt, .. }) => {
             (rt.return_cardinality.clone() == Cardinality::CardOptional)
         }
         _ => false,
@@ -38452,7 +39067,7 @@ pub fn is_list_typed_expr(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match e.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+        Some(InferredNode::Resolved { node: rt, .. }) => {
             type_node_is_ordered_element_run(rt.clone(), source_indices)
         }
         _ => false,
@@ -38492,21 +39107,21 @@ pub fn is_string_comparison(
         let both = (is_string_typed_expr(left.clone(), source_indices.clone())
             && is_string_typed_expr(right.clone(), source_indices.clone()));
         match op.clone() {
-            crate::std_syntax::BinOp::Eq => both.clone(),
-            crate::std_syntax::BinOp::Ne => both.clone(),
-            crate::std_syntax::BinOp::Lt => {
+            BinOp::Eq => both.clone(),
+            BinOp::Ne => both.clone(),
+            BinOp::Lt => {
                 ((both.clone() && !is_optional_typed_expr(left.clone()))
                     && !is_optional_typed_expr(right.clone()))
             }
-            crate::std_syntax::BinOp::Gt => {
+            BinOp::Gt => {
                 ((both.clone() && !is_optional_typed_expr(left.clone()))
                     && !is_optional_typed_expr(right.clone()))
             }
-            crate::std_syntax::BinOp::Le => {
+            BinOp::Le => {
                 ((both.clone() && !is_optional_typed_expr(left.clone()))
                     && !is_optional_typed_expr(right.clone()))
             }
-            crate::std_syntax::BinOp::Ge => {
+            BinOp::Ge => {
                 ((both.clone() && !is_optional_typed_expr(left.clone()))
                     && !is_optional_typed_expr(right.clone()))
             }
@@ -38523,10 +39138,10 @@ pub fn is_optional_string_ordering(
 ) -> bool {
     {
         let ordering = match op.clone() {
-            crate::std_syntax::BinOp::Lt => true,
-            crate::std_syntax::BinOp::Gt => true,
-            crate::std_syntax::BinOp::Le => true,
-            crate::std_syntax::BinOp::Ge => true,
+            BinOp::Lt => true,
+            BinOp::Gt => true,
+            BinOp::Le => true,
+            BinOp::Ge => true,
             _ => false,
         };
         (((ordering.clone() && is_string_typed_expr(left.clone(), source_indices.clone()))
@@ -38540,7 +39155,7 @@ pub fn is_string_typed_expr(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match e.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+        Some(InferredNode::Resolved { node: rt, .. }) => {
             let is_optional = (rt.return_cardinality.clone() == Cardinality::CardOptional);
             let inner = if is_optional.clone() {
                 crate::v1_std_core::with_required_cardinality(rt.clone())
@@ -38558,7 +39173,7 @@ pub fn is_host_text_typed_expr(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match e.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+        Some(InferredNode::Resolved { node: rt, .. }) => {
             let is_optional = (rt.return_cardinality.clone() == Cardinality::CardOptional);
             let inner = if is_optional.clone() {
                 crate::v1_std_core::with_required_cardinality(rt.clone())
@@ -38584,7 +39199,7 @@ pub fn emit_typed_string_interp(
             let mut __found = false;
             for p in parts.iter().cloned() {
                 if match (*p.clone()).clone() {
-                    crate::v1_std_core::StringPart::Interpolation { expr: _, .. } => true,
+                    StringPart::Interpolation { expr: _, .. } => true,
                     _ => false,
                 } {
                     __found = true;
@@ -38667,7 +39282,7 @@ pub fn typed_interp_format_part(
     has_interpolations: bool,
 ) -> Rc<InterpPart> {
     match (*part.clone()).clone() {
-        crate::v1_std_core::StringPart::Text { value: v, .. } => {
+        StringPart::Text { value: v, .. } => {
             let escaped = if has_interpolations.clone() {
                 crate::v1_compiler_emit::escape_rust_interp_text(v.clone())
             } else {
@@ -38678,7 +39293,7 @@ pub fn typed_interp_format_part(
                 arg_expr: "".to_string(),
             })
         }
-        crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => {
+        StringPart::Interpolation { expr: e, .. } => {
             if is_map_typed_expr(e.clone(), scope.type_env.source_indices.clone()) {
                 Rc::new(InterpPart {
                     format_segment: "{}".to_string(),
@@ -38715,11 +39330,8 @@ pub fn emit_typed_block(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
-        if ((stmts.clone().len() as i64) == 0) {
-            return "{}".to_string();
-        }
         let state = emit_rust_block_stmts(
-            stmts.clone(),
+            stmts,
             Rc::new(vec![]),
             scope,
             registry,
@@ -38727,10 +39339,6 @@ pub fn emit_typed_block(
             shared_types,
             emit_info,
         );
-        let joined = state.text.clone().join(&"\n".to_string());
-        if (joined.clone() == "".to_string()) {
-            return "{}".to_string();
-        }
         v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
@@ -38740,7 +39348,7 @@ pub fn emit_typed_block(
                         1,
                     )),
                 ),
-                joined.clone(),
+                state.text.clone().join(&"\n".to_string()),
             ),
             "\n}".to_string(),
         )
@@ -38842,7 +39450,7 @@ pub fn emit_tco_init_stmt(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*stmt.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLet => {
+        ExprData::ExprLet => {
             let n = crate::v1_std_core::let_binding_name_at(
                 stmt.clone(),
                 scope.type_env.source_indices.clone(),
@@ -38981,7 +39589,7 @@ pub fn emit_rust_tco_non_self_call(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*frame.expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprCall {
+        ExprData::ExprCall {
             call_semantics: cs, ..
         } => {
             let f = crate::v1_std_core::expr_call_func_at(
@@ -39022,7 +39630,7 @@ pub fn emit_rust_tco_if(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*frame.expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprIf => {
+        ExprData::ExprIf => {
             let c = crate::v1_std_core::if_condition(frame.expr.clone());
             let t = crate::v1_std_core::if_then_branch(frame.expr.clone());
             let e = crate::v1_std_core::if_else_branch(frame.expr.clone());
@@ -39145,7 +39753,7 @@ pub fn trmc_cons_tail_call(
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
     match (*n.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprRecordLit {
+        ExprData::ExprRecordLit {
             parent_enum: pe, ..
         } => {
             let tn = match crate::v1_std_core::record_lit_type_name_at(n.clone(), si.clone()) {
@@ -39215,7 +39823,7 @@ pub fn trmc_cons_tail_call(
                     Some(tf) => {
                         let tv = crate::v1_std_core::field_init_node_value(tf.clone());
                         match (*tv.expr_data.clone()).clone() {
-                            crate::v1_std_core::ExprData::ExprCall { .. } => {
+                            ExprData::ExprCall { .. } => {
                                 if (crate::v1_std_core::expr_call_func_at(tv.clone(), si.clone())
                                     == fn_name.clone())
                                 {
@@ -39316,7 +39924,7 @@ pub fn trmc_tail_ok(
                 })
             }
             std::option::Option::None => match (*n.expr_data.clone()).clone() {
-                crate::v1_std_core::ExprData::ExprCall { .. } => {
+                ExprData::ExprCall { .. } => {
                     if (crate::v1_std_core::expr_call_func_at(n.clone(), si.clone())
                         == fn_name.clone())
                     {
@@ -39338,7 +39946,7 @@ pub fn trmc_tail_ok(
                         trmc_no_self_call(n.clone(), fn_name.clone(), si.clone())
                     }
                 }
-                crate::v1_std_core::ExprData::ExprIf => {
+                ExprData::ExprIf => {
                     let else_ok = match crate::v1_std_core::if_else_branch(n.clone()) {
                         Some(eb) => {
                             trmc_tail_ok(eb.clone(), fn_name.clone(), emit_info.clone(), si.clone())
@@ -39356,7 +39964,7 @@ pub fn trmc_tail_ok(
                         si.clone(),
                     )) && else_ok.clone())
                 }
-                crate::v1_std_core::ExprData::ExprMatch => {
+                ExprData::ExprMatch => {
                     (trmc_no_self_call(
                         crate::v1_std_core::match_scrutinee(n.clone()),
                         fn_name.clone(),
@@ -39385,7 +39993,7 @@ pub fn trmc_tail_ok(
                         __all
                     })
                 }
-                crate::v1_std_core::ExprData::ExprLet => {
+                ExprData::ExprLet => {
                     let body_ok = match crate::v1_std_core::let_body(n.clone()) {
                         Some(b) => {
                             trmc_tail_ok(b.clone(), fn_name.clone(), emit_info.clone(), si.clone())
@@ -39398,7 +40006,7 @@ pub fn trmc_tail_ok(
                         si.clone(),
                     ) && body_ok.clone())
                 }
-                crate::v1_std_core::ExprData::ExprBlock => {
+                ExprData::ExprBlock => {
                     let ss = n.children.clone();
                     let ss_count = (ss.clone().len() as i64);
                     let inits_ok = {
@@ -39434,7 +40042,7 @@ pub fn trmc_tail_ok(
                             std::option::Option::None => true,
                         })
                 }
-                crate::v1_std_core::ExprData::ExprReturn => trmc_tail_ok(
+                ExprData::ExprReturn => trmc_tail_ok(
                     crate::v1_std_core::return_value(n.clone()),
                     fn_name.clone(),
                     emit_info.clone(),
@@ -39488,7 +40096,7 @@ pub fn cursor_scrutinee_param(
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     match (*scrutinee.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprVar {
+        ExprData::ExprVar {
             binding_kind: _, ..
         } => {
             let scrutinee_name = crate::v1_std_core::expr_var_name_at(scrutinee.clone(), si);
@@ -39544,9 +40152,9 @@ pub fn cursor_reads_are_plain(
             true
         } else {
             match (*node.expr_data.clone()).clone() {
-                crate::v1_std_core::ExprData::ExprLambda => false,
-                crate::v1_std_core::ExprData::ExprForEach => false,
-                crate::v1_std_core::ExprData::ExprLet => {
+                ExprData::ExprLambda => false,
+                ExprData::ExprForEach => false,
+                ExprData::ExprLet => {
                     ((crate::v1_std_core::let_binding_name_at(node.clone(), si.clone())
                         != p.clone())
                         && {
@@ -39560,7 +40168,7 @@ pub fn cursor_reads_are_plain(
                             __all
                         })
                 }
-                crate::v1_std_core::ExprData::ExprMatch => {
+                ExprData::ExprMatch => {
                     let rebinds = {
                         let mut __found = false;
                         for arm in crate::v1_std_core::match_arm_nodes(node.clone())
@@ -39651,10 +40259,8 @@ pub fn pattern_binder_names(
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*pattern.clone()).clone() {
-            crate::v1_std_core::MatchPattern::Bind { declaration: d, .. } => {
-                Rc::new(vec![d.name.clone()])
-            }
-            crate::v1_std_core::MatchPattern::VariantPattern {
+            MatchPattern::Bind { declaration: d, .. } => Rc::new(vec![d.name.clone()]),
+            MatchPattern::VariantPattern {
                 field_bindings: fbs,
                 ..
             } => Rc::new({
@@ -39671,8 +40277,8 @@ pub fn pattern_binder_names(
                 }
                 __result
             }),
-            crate::v1_std_core::MatchPattern::LitPattern { value: _, .. } => Rc::new(vec![]),
-            crate::v1_std_core::MatchPattern::Wildcard => Rc::new(vec![]),
+            MatchPattern::LitPattern { value: _, .. } => Rc::new(vec![]),
+            MatchPattern::Wildcard => Rc::new(vec![]),
         }
     })
 }
@@ -39682,7 +40288,7 @@ pub fn tco_match_scrut_type_name(
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     match scrutinee.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+        Some(InferredNode::Resolved { node: rt, .. }) => {
             let is_optional = (rt.return_cardinality.clone() == Cardinality::CardOptional);
             if is_optional.clone() {
                 crate::v1_std_core::authored_name_at(
@@ -39716,7 +40322,7 @@ pub fn cursor_scrutinee_is(
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match (*scrutinee.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprVar {
+        ExprData::ExprVar {
             binding_kind: _, ..
         } => (crate::v1_std_core::expr_var_name_at(scrutinee.clone(), si) == param.clone()),
         _ => false,
@@ -39733,10 +40339,8 @@ pub fn cursor_walk_arm(
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<CursorWalk> {
     match (*plan.analysis.clone()).clone() {
-        crate::v1_compiler_emit_rust::FmArmAnalysis::FmUnsupportedArm { cause: _, .. } => {
-            cursor_walk_fail()
-        }
-        crate::v1_compiler_emit_rust::FmArmAnalysis::FmSpine {
+        FmArmAnalysis::FmUnsupportedArm { cause: _, .. } => cursor_walk_fail(),
+        FmArmAnalysis::FmSpine {
             exact: e,
             len: l,
             head_binds: hbs,
@@ -39821,7 +40425,7 @@ pub fn cursor_walk(
             cursor_walk_ok(Rc::new(vec![]))
         } else {
             match (*n.expr_data.clone()).clone() {
-                crate::v1_std_core::ExprData::ExprMatch => {
+                ExprData::ExprMatch => {
                     let s = crate::v1_std_core::match_scrutinee(n.clone());
                     let arm_list = crate::v1_std_core::match_arm_nodes(n.clone());
                     if cursor_scrutinee_is(s.clone(), p.clone(), si.clone()) {
@@ -39915,7 +40519,7 @@ pub fn cursor_walk(
                         }
                     }
                 }
-                crate::v1_std_core::ExprData::ExprIf => {
+                ExprData::ExprIf => {
                     let c = crate::v1_std_core::if_condition(n.clone());
                     let t = crate::v1_std_core::if_then_branch(n.clone());
                     if !cursor_escapes_only(c, p.clone(), in_tails.clone(), si.clone()) {
@@ -39949,7 +40553,7 @@ pub fn cursor_walk(
                         }
                     }
                 }
-                crate::v1_std_core::ExprData::ExprLet => {
+                ExprData::ExprLet => {
                     let bound = crate::v1_std_core::let_binding_name_at(n.clone(), si.clone());
                     if ((cursor_name_in(names.clone(), bound.clone())
                         || cursor_name_in(param_names.clone(), bound.clone()))
@@ -39976,7 +40580,7 @@ pub fn cursor_walk(
                         }
                     }
                 }
-                crate::v1_std_core::ExprData::ExprBlock => {
+                ExprData::ExprBlock => {
                     let ss = n.children.clone();
                     let ss_count = (ss.clone().len() as i64);
                     let init_mentions = {
@@ -40023,7 +40627,7 @@ pub fn cursor_walk(
                         }
                     }
                 }
-                crate::v1_std_core::ExprData::ExprReturn => cursor_walk(
+                ExprData::ExprReturn => cursor_walk(
                     crate::v1_std_core::return_value(n.clone()),
                     p.clone(),
                     in_tails.clone(),
@@ -40032,7 +40636,7 @@ pub fn cursor_walk(
                     emit_info.clone(),
                     si.clone(),
                 ),
-                crate::v1_std_core::ExprData::ExprCall { .. } => {
+                ExprData::ExprCall { .. } => {
                     if (crate::v1_std_core::expr_call_func_at(n.clone(), si.clone())
                         == fn_name.clone())
                     {
@@ -40073,12 +40677,30 @@ pub fn cursor_walk(
                                                 Some(av) => {
                                                     if (pair.1.clone() == p.clone()) {
                                                         match (*av.expr_data.clone()).clone() {
-    crate::v1_std_core::ExprData::ExprVar { binding_kind: _, .. } => {
-                                        let passed = crate::v1_std_core::expr_var_name_at(av.clone(), si.clone());
-(((passed.clone() == p.clone()) || cursor_name_in(in_tails.clone(), passed.clone())) || cursor_escapes_only(av.clone(), p.clone(), in_tails.clone(), si.clone()))
-},
-    _ => cursor_escapes_only(av.clone(), p.clone(), in_tails.clone(), si.clone()),
-}
+                                                            ExprData::ExprVar {
+                                                                binding_kind: _,
+                                                                ..
+                                                            } => {
+                                                                let passed = crate::v1_std_core::expr_var_name_at(av.clone(), si.clone());
+                                                                (((passed.clone() == p.clone())
+                                                                    || cursor_name_in(
+                                                                        in_tails.clone(),
+                                                                        passed.clone(),
+                                                                    ))
+                                                                    || cursor_escapes_only(
+                                                                        av.clone(),
+                                                                        p.clone(),
+                                                                        in_tails.clone(),
+                                                                        si.clone(),
+                                                                    ))
+                                                            }
+                                                            _ => cursor_escapes_only(
+                                                                av.clone(),
+                                                                p.clone(),
+                                                                in_tails.clone(),
+                                                                si.clone(),
+                                                            ),
+                                                        }
                                                     } else {
                                                         cursor_escapes_only(
                                                             av.clone(),
@@ -40111,7 +40733,7 @@ pub fn cursor_walk(
                         }
                     }
                 }
-                crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+                ExprData::ExprRecordLit { parent_enum: _, .. } => {
                     let cons_step = if emit_info.trmc_out.clone() {
                         trmc_cons_tail_call(
                             n.clone(),
@@ -40401,7 +41023,7 @@ pub fn emit_rust_tco_match(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*frame.expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprMatch => {
+        ExprData::ExprMatch => {
             let s = crate::v1_std_core::match_scrutinee(frame.expr.clone());
             let arm_list = crate::v1_std_core::match_arm_nodes(frame.expr.clone());
             let tco_si = frame.scope.type_env.source_indices.clone();
@@ -40648,7 +41270,7 @@ pub fn emit_rust_tco_let(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*frame.expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLet => {
+        ExprData::ExprLet => {
             let n = crate::v1_std_core::let_binding_name_at(
                 frame.expr.clone(),
                 frame.scope.type_env.source_indices.clone(),
@@ -40743,7 +41365,7 @@ pub fn emit_rust_tco_block(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*frame.expr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprBlock => {
+        ExprData::ExprBlock => {
             let ss = frame.expr.children.clone();
             if ((ss.clone().len() as i64) == 0) {
                 "break;".to_string()
@@ -41165,7 +41787,7 @@ pub fn expr_references_var(
 ) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*node.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprVar {
+            ExprData::ExprVar {
                 binding_kind: _, ..
             } => {
                 (crate::v1_std_core::expr_var_name_at(node.clone(), source_indices.clone())
@@ -41290,9 +41912,8 @@ pub fn emit_typed_tco_reassign(
                                     std::option::Option::None => pair.1.clone(),
                                 };
                                 let passed_itself = match (*assigned_av.expr_data.clone()).clone() {
-                                    crate::v1_std_core::ExprData::ExprVar {
-                                        binding_kind: _,
-                                        ..
+                                    ExprData::ExprVar {
+                                        binding_kind: _, ..
                                     } => {
                                         (crate::v1_std_core::expr_var_name_at(
                                             assigned_av.clone(),
@@ -41302,9 +41923,8 @@ pub fn emit_typed_tco_reassign(
                                     _ => false,
                                 };
                                 let advance = match (*assigned_av.expr_data.clone()).clone() {
-                                    crate::v1_std_core::ExprData::ExprVar {
-                                        binding_kind: _,
-                                        ..
+                                    ExprData::ExprVar {
+                                        binding_kind: _, ..
                                     } => v1_rt::map_get(
                                         &emit_info.tco_cursor_tails.clone(),
                                         cursor_tail_key(
@@ -41761,39 +42381,61 @@ pub fn emit_service_new_method(
             fs.clone()
         };
         let base_url_default = match (*endpoint_answer.clone()).clone() {
-    crate::v1_compiler_infer_service::ServiceEndpointSupply::EndpointLiteral { value: value, .. } => value.clone(),
-    crate::v1_compiler_infer_service::ServiceEndpointSupply::EndpointOperationParameter { .. } => "".to_string(),
-    crate::v1_compiler_infer_service::ServiceEndpointSupply::EndpointModuleDataLiteral { value, .. } => value.clone(),
-    crate::v1_compiler_infer_service::ServiceEndpointSupply::EndpointNotDeclared => if fs.has_rest.clone() {
-            {
-                let fallback_is_rest = crate::v1_std_core::is_rest_transport(fallback_transport.clone(), source_indices.clone());
-let from_fallback = if fallback_is_rest.clone() {
-                    match crate::v1_std_core::transport_base_url(fallback_transport.clone(), source_indices.clone()) {
-    Some(bu) => match (*bu.expr_data.clone()).clone() {
-    crate::v1_std_core::ExprData::ExprLiteral { value: ref __rc_value, .. } if matches!(__rc_value.as_ref(), crate::std_syntax::LiteralValue::LitStr { value: _, .. }) => { let crate::std_syntax::LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else { unreachable!() }; s.clone() },
-    _ => "".to_string(),
-},
-    std::option::Option::None => "".to_string(),
-}
+            ServiceEndpointSupply::EndpointLiteral { value: value, .. } => value.clone(),
+            ServiceEndpointSupply::EndpointOperationParameter { .. } => "".to_string(),
+            ServiceEndpointSupply::EndpointModuleDataLiteral { value, .. } => value.clone(),
+            ServiceEndpointSupply::EndpointNotDeclared => {
+                if fs.has_rest.clone() {
+                    {
+                        let fallback_is_rest = crate::v1_std_core::is_rest_transport(
+                            fallback_transport.clone(),
+                            source_indices.clone(),
+                        );
+                        let from_fallback = if fallback_is_rest.clone() {
+                            match crate::v1_std_core::transport_base_url(
+                                fallback_transport.clone(),
+                                source_indices.clone(),
+                            ) {
+                                Some(bu) => match (*bu.expr_data.clone()).clone() {
+                                    ExprData::ExprLiteral {
+                                        value: ref __rc_value,
+                                        ..
+                                    } if matches!(
+                                        __rc_value.as_ref(),
+                                        LiteralValue::LitStr { value: _, .. }
+                                    ) =>
+                                    {
+                                        let LiteralValue::LitStr { value: s, .. } =
+                                            __rc_value.as_ref()
+                                        else {
+                                            unreachable!()
+                                        };
+                                        s.clone()
+                                    }
+                                    _ => "".to_string(),
+                                },
+                                std::option::Option::None => "".to_string(),
+                            }
+                        } else {
+                            "".to_string()
+                        };
+                        if (from_fallback.clone() != "".to_string()) {
+                            from_fallback.clone()
+                        } else {
+                            "http://localhost".to_string()
+                        }
+                    }
                 } else {
                     "".to_string()
-                };
-if (from_fallback.clone() != "".to_string()) {
-                    from_fallback.clone()
-                } else {
-                    "http://localhost".to_string()
                 }
-}
-        } else {
-            "".to_string()
-        },
-    _ => "".to_string(),
-};
+            }
+            _ => "".to_string(),
+        };
         let refuses_endpoint = match (*endpoint_answer.clone()).clone() {
-    crate::v1_compiler_infer_service::ServiceEndpointSupply::EndpointModuleExpression => true,
-    crate::v1_compiler_infer_service::ServiceEndpointSupply::EndpointParameterNameUnbound => true,
-    _ => false,
-};
+            ServiceEndpointSupply::EndpointModuleExpression => true,
+            ServiceEndpointSupply::EndpointParameterNameUnbound => true,
+            _ => false,
+        };
         let t = crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Rust)
             .service_fields
             .clone();
@@ -41871,11 +42513,11 @@ pub fn emit_auth_source_ctor(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     match (*source_expr.expr_data.clone()).clone() {
-    crate::v1_std_core::ExprData::ExprRecordLit { .. } => match crate::v1_std_core::record_lit_type_name_at(source_expr.clone(), source_indices) {
+    ExprData::ExprRecordLit { .. } => match crate::v1_std_core::record_lit_type_name_at(source_expr.clone(), source_indices) {
     Some(variant) => if (variant.clone() == "EnvVar".to_string()) {
         match source_expr.children.clone().first().cloned() {
     Some(fi) => match (*crate::v1_std_core::field_init_node_value(fi.clone()).expr_data.clone()).clone() {
-    crate::v1_std_core::ExprData::ExprLiteral { value: ref __rc_value, .. } if matches!(__rc_value.as_ref(), crate::std_syntax::LiteralValue::LitStr { value: _, .. }) => { let crate::std_syntax::LiteralValue::LitStr { value: env_name, .. } = __rc_value.as_ref() else { unreachable!() }; v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        auth_token: std::env::var(\"".to_string(), env_name.clone()), "\").expect(\"missing credential: ".to_string()), env_name.clone()), "\"),\n".to_string()) },
+    ExprData::ExprLiteral { value: ref __rc_value, .. } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => { let LiteralValue::LitStr { value: env_name, .. } = __rc_value.as_ref() else { unreachable!() }; v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        auth_token: std::env::var(\"".to_string(), env_name.clone()), "\").expect(\"missing credential: ".to_string()), env_name.clone()), "\"),\n".to_string()) },
     _ => "        auth_token: compile_error!(\"EnvVar.name must be a string literal\"),\n".to_string(),
 },
     std::option::Option::None => "        auth_token: compile_error!(\"EnvVar requires a name field\"),\n".to_string(),
@@ -41970,7 +42612,7 @@ pub fn emit_operation_method(
             env.source_indices.clone(),
         );
         let is_rest = match (*bound.clone()).clone() {
-            crate::v1_compiler_emit::BoundOperation::RestBound { transport: _, .. } => true,
+            BoundOperation::RestBound { transport: _, .. } => true,
             _ => false,
         };
         let ret_type = if is_rest.clone() {
@@ -42133,8 +42775,8 @@ pub fn emit_dry_run_branch_from_props(
                 let first_mock = mock_props.clone().first().cloned();
                 match first_mock.clone() {
     Some(mp) => match (*crate::v1_compiler_emit::emit_data_value_json(crate::v1_std_core::field_init_node_value(mp.clone()), source_indices.clone(), emit_info.data_variant_wire_spellings.clone())).clone() {
-    crate::v1_compiler_emit::EmitterOutcome::Refused { reason: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(log_line.clone(), "\ncompile_error!(\"".to_string()), crate::v1_compiler_emit_core_support::escape_string_literal_body(r.clone())), "\");".to_string()),
-    crate::v1_compiler_emit::EmitterOutcome::Emitted { json: mock_json, .. } => {
+    EmitterOutcome::Refused { reason: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(log_line.clone(), "\ncompile_error!(\"".to_string()), crate::v1_compiler_emit_core_support::escape_string_literal_body(r.clone())), "\");".to_string()),
+    EmitterOutcome::Emitted { json: mock_json, .. } => {
                     let is_multi_field_conj = ((inferred.connective.clone() == Connective::Conj) && ((inferred.children.clone().len() as i64) > 1));
 if is_multi_field_conj.clone() {
                         {
@@ -42157,7 +42799,7 @@ let prelude = match wire_opt.clone() {
                                     } else {
                                         {
                                             let wire_ty = match tn.inferred.clone().as_deref().cloned() {
-    Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => rt.clone(),
+    Some(InferredNode::Resolved { node: rt, .. }) => rt.clone(),
     _ => tn.clone(),
 };
 v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("let __rest_wire: ".to_string(), render_rust_type(wire_ty, shared_types, source_indices.clone(), crate::v1_compiler_infer_emit_info::empty_emit_graph_info())), " = serde_json::from_str(r#\"".to_string()), mock_json.clone()), "\"#)?;\n".to_string())
@@ -42173,7 +42815,7 @@ let from_path = match crate::v1_compiler_emit::child_from_key(ch.clone(), source
     std::option::Option::None => ch_name.clone(),
 };
 let raw = match ch.inferred.clone().as_deref().cloned() {
-    Some(crate::v1_std_core::InferredNode::Resolved { node: tn, .. }) => if use_typed_wire.clone() {
+    Some(InferredNode::Resolved { node: tn, .. }) => if use_typed_wire.clone() {
                                             match wire_opt.clone() {
     Some(wire_node) => emit_typed_wire_field_assign(field_name.clone(), from_path.clone(), wire_node.clone(), source_indices.clone()),
     std::option::Option::None => v1_rt::concat(v1_rt::concat("let ".to_string(), field_name.clone()), " = compile_error!(\"REST typed dry-run: response_200 wire type missing despite typed projection; illegal state\");\n".to_string()),
@@ -42184,7 +42826,7 @@ let raw = match ch.inferred.clone().as_deref().cloned() {
     _ => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("let ".to_string(), field_name.clone()), " = compile_error!(\"unresolved type for mock field: ".to_string()), ch_name.clone()), "\");".to_string()),
 };
 match ch.return_cardinality.clone() {
-    crate::v1_std_core::Cardinality::CardOptional => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(raw.clone(), "\nlet ".to_string()), field_name.clone()), " = Some(".to_string()), field_name.clone()), ");".to_string()),
+    Cardinality::CardOptional => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(raw.clone(), "\nlet ".to_string()), field_name.clone()), " = Some(".to_string()), field_name.clone()), ");".to_string()),
     _ => raw.clone(),
 }
 }); } __result });
@@ -42231,7 +42873,7 @@ pub fn emit_transport_call(
     endpoint_answer: Rc<ServiceEndpointSupply>,
 ) -> String {
     match (*bound.clone()).clone() {
-        crate::v1_compiler_emit::BoundOperation::RestBound { transport: t, .. } => emit_rest_call(
+        BoundOperation::RestBound { transport: t, .. } => emit_rest_call(
             op_name.clone(),
             t.clone(),
             registry.clone(),
@@ -42243,7 +42885,7 @@ pub fn emit_transport_call(
             env.clone(),
             endpoint_answer,
         ),
-        crate::v1_compiler_emit::BoundOperation::ShellBound {
+        BoundOperation::ShellBound {
             transport: t,
             result_fields: rsf,
             ..
@@ -42259,19 +42901,19 @@ pub fn emit_transport_call(
             shared_types.clone(),
             emit_info,
         ),
-        crate::v1_compiler_emit::BoundOperation::FileBound {
+        BoundOperation::FileBound {
             verb: v,
             path_template: pt,
             result_fields: fs,
             ..
         } => emit_file_call(v.clone(), pt.clone(), fs.clone(), source_indices.clone()),
-        crate::v1_compiler_emit::BoundOperation::UnboundOperation => {
+        BoundOperation::UnboundOperation => {
             crate::v1_compiler_emit::emit_unbound_operation_refusal(
                 op_name.clone(),
                 RenderTarget::Rust,
             )
         }
-        crate::v1_compiler_emit::BoundOperation::BindingRefused { cause: cz, .. } => {
+        BoundOperation::BindingRefused { cause: cz, .. } => {
             crate::v1_compiler_emit::emit_error_expr(
                 v1_rt::concat(
                     v1_rt::concat(
@@ -42534,7 +43176,7 @@ pub fn emit_rest_http_method(
 ) -> String {
     match crate::v1_std_core::transport_method(transport, source_indices.clone()) {
         Some(m) => match m.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: _, .. }) => {
+            Some(InferredNode::Resolved { node: _, .. }) => {
                 let method_name =
                     crate::v1_std_core::expr_var_name_at(m.clone(), source_indices.clone());
                 crate::std_unicode_scalar::ascii_lowercase(method_name)
@@ -42549,10 +43191,9 @@ pub fn emit_rest_http_method(
 
 pub fn emit_rest_url_base(endpoint_answer: Rc<ServiceEndpointSupply>) -> String {
     match (*endpoint_answer.clone()).clone() {
-        crate::v1_compiler_infer_service::ServiceEndpointSupply::EndpointOperationParameter {
-            name,
-            ..
-        } => crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Rust),
+        ServiceEndpointSupply::EndpointOperationParameter { name, .. } => {
+            crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Rust)
+        }
         _ => "self.base_url".to_string(),
     }
 }
@@ -42566,15 +43207,11 @@ pub fn emit_rest_url_line(
     match crate::v1_std_core::transport_path_template(transport, source_indices.clone()) {
         Some(path_node) => {
             match (*path_node.expr_data.clone()).clone() {
-                crate::v1_std_core::ExprData::ExprLiteral {
+                ExprData::ExprLiteral {
                     value: ref __rc_value,
                     ..
-                } if matches!(
-                    __rc_value.as_ref(),
-                    crate::std_syntax::LiteralValue::LitStr { value: _, .. }
-                ) =>
-                {
-                    let crate::std_syntax::LiteralValue::LitStr {
+                } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+                    let LiteralValue::LitStr {
                         value: path_str, ..
                     } = __rc_value.as_ref()
                     else {
@@ -42582,22 +43219,21 @@ pub fn emit_rest_url_line(
                     };
                     v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("let url = format!(\"{}".to_string(), crate::v1_compiler_emit_core_support::escape_string_literal_body(path_str.clone())), "\", ".to_string()), base.clone()), ");".to_string())
                 }
-                crate::v1_std_core::ExprData::ExprStringInterp => {
+                ExprData::ExprStringInterp => {
                     let parts = Rc::new({
                         let mut __result = Vec::new();
                         for child in path_node.children.clone().iter().cloned() {
                             __result.push(match (*child.expr_data.clone()).clone() {
-                                crate::v1_std_core::ExprData::ExprLiteral {
+                                ExprData::ExprLiteral {
                                     value: ref __rc_value,
                                     ..
                                 } if matches!(
                                     __rc_value.as_ref(),
-                                    crate::std_syntax::LiteralValue::LitStr { value: _, .. }
+                                    LiteralValue::LitStr { value: _, .. }
                                 ) =>
                                 {
-                                    let crate::std_syntax::LiteralValue::LitStr {
-                                        value: text, ..
-                                    } = __rc_value.as_ref()
+                                    let LiteralValue::LitStr { value: text, .. } =
+                                        __rc_value.as_ref()
                                     else {
                                         unreachable!()
                                     };
@@ -42616,12 +43252,10 @@ pub fn emit_rest_url_line(
                         let mut __result = Vec::new();
                         for p in parts.iter().cloned() {
                             __result.push(match (*p.clone()).clone() {
-                                crate::v1_std_core::StringPart::Text { value: v, .. } => {
+                                StringPart::Text { value: v, .. } => {
                                     crate::v1_compiler_emit::escape_rust_interp_text(v.clone())
                                 }
-                                crate::v1_std_core::StringPart::Interpolation {
-                                    expr: _, ..
-                                } => "{}".to_string(),
+                                StringPart::Interpolation { expr: _, .. } => "{}".to_string(),
                             });
                         }
                         __result
@@ -42632,13 +43266,8 @@ pub fn emit_rest_url_line(
                         for p in parts.iter().cloned() {
                             __result.extend(
                                 (*match (*p.clone()).clone() {
-                                    crate::v1_std_core::StringPart::Text { value: _, .. } => {
-                                        Rc::new(vec![])
-                                    }
-                                    crate::v1_std_core::StringPart::Interpolation {
-                                        expr: e,
-                                        ..
-                                    } => {
+                                    StringPart::Text { value: _, .. } => Rc::new(vec![]),
+                                    StringPart::Interpolation { expr: e, .. } => {
                                         let var_name = crate::v1_compiler_emit::emit_ident(
                                             crate::v1_std_core::expr_var_name_at(
                                                 e.clone(),
@@ -42752,11 +43381,11 @@ pub fn emit_rest_auth_line(
 }
                 };
                 match (*auth.expr_data.clone()).clone() {
-    crate::v1_std_core::ExprData::ExprVar { binding_kind: _, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("let request = client.".to_string(), http_method.clone()), "(&url)\n    .header(\"Authorization\", format!(\"Bearer {}\", ".to_string()), token_param.clone()), "));".to_string()),
-    crate::v1_std_core::ExprData::ExprCall { .. } => {
+    ExprData::ExprVar { binding_kind: _, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("let request = client.".to_string(), http_method.clone()), "(&url)\n    .header(\"Authorization\", format!(\"Bearer {}\", ".to_string()), token_param.clone()), "));".to_string()),
+    ExprData::ExprCall { .. } => {
                 let header_name = match auth.children.clone().first().cloned() {
     Some(arg_node) => match (*crate::v1_std_core::arg_value(arg_node.clone()).expr_data.clone()).clone() {
-    crate::v1_std_core::ExprData::ExprLiteral { value: ref __rc_value, .. } if matches!(__rc_value.as_ref(), crate::std_syntax::LiteralValue::LitStr { value: _, .. }) => { let crate::std_syntax::LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else { unreachable!() }; s.clone() },
+    ExprData::ExprLiteral { value: ref __rc_value, .. } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => { let LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else { unreachable!() }; s.clone() },
     _ => crate::v1_compiler_emit::emit_simple_expr(crate::v1_std_core::arg_value(arg_node.clone()), RenderTarget::Rust, source_indices.clone()),
 },
     std::option::Option::None => "x-api-key".to_string(),
@@ -42863,7 +43492,7 @@ pub fn emit_rest_body_line(
 ) -> String {
     match crate::v1_std_core::transport_request_body(transport, source_indices.clone()) {
     Some(b) => match (*b.expr_data.clone()).clone() {
-    crate::v1_std_core::ExprData::ExprRecordLit { .. } => {
+    ExprData::ExprRecordLit { .. } => {
         let required_fields = Rc::new({ let mut __result = Vec::new(); for fi in b.children.clone().iter().cloned() { if !is_optional_typed_expr(crate::v1_std_core::field_init_node_value(fi.clone())) { __result.push(fi); } } __result });
 let optional_fields = Rc::new({ let mut __result = Vec::new(); for fi in b.children.clone().iter().cloned() { if is_optional_typed_expr(crate::v1_std_core::field_init_node_value(fi.clone())) { __result.push(fi); } } __result });
 let req_strs = Rc::new({ let mut __result = Vec::new(); for fi in required_fields.iter().cloned() { __result.push(v1_rt::concat(v1_rt::concat(v1_rt::concat("\"".to_string(), crate::v1_std_core::field_init_node_name_at(fi.clone(), source_indices.clone())), "\": ".to_string()), crate::v1_compiler_emit::emit_simple_expr(crate::v1_std_core::field_init_node_value(fi.clone()), RenderTarget::Rust, source_indices.clone()))); } __result });
@@ -42957,9 +43586,7 @@ pub fn operation_response_200_resolved_type(
         Some(p) => {
             let v = crate::v1_std_core::field_init_node_value(p.clone());
             match v.inferred.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::InferredNode::Resolved { node: tn, .. }) => {
-                    Some(tn.clone())
-                }
+                Some(InferredNode::Resolved { node: tn, .. }) => Some(tn.clone()),
                 _ => {
                     let type_name = crate::v1_std_core::authored_name_at(
                         source_indices.clone(),
@@ -43363,10 +43990,7 @@ pub fn emit_from_key_extraction(
                         } else {
                             {
                                 let wire_ty = match tn.inferred.clone().as_deref().cloned() {
-                                    Some(crate::v1_std_core::InferredNode::Resolved {
-                                        node: rt,
-                                        ..
-                                    }) => rt.clone(),
+                                    Some(InferredNode::Resolved { node: rt, .. }) => rt.clone(),
                                     _ => tn.clone(),
                                 };
                                 v1_rt::concat(v1_rt::concat("let __rest_wire: ".to_string(), render_rust_type(wire_ty, shared_types, source_indices.clone(), crate::v1_compiler_infer_emit_info::empty_emit_graph_info())), " = serde_json::from_str(&__rest_text)?;\n".to_string())
@@ -43389,7 +44013,7 @@ let from_path = match crate::v1_compiler_emit::child_from_key(ch.clone(), source
     std::option::Option::None => ch_name.clone(),
 };
 match ch.inferred.clone().as_deref().cloned() {
-    Some(crate::v1_std_core::InferredNode::Resolved { node: tn, .. }) => if use_typed_wire.clone() {
+    Some(InferredNode::Resolved { node: tn, .. }) => if use_typed_wire.clone() {
                         match wire_opt.clone() {
     Some(wire_node) => emit_typed_wire_field_assign(field_name.clone(), from_path.clone(), wire_node.clone(), source_indices.clone()),
     std::option::Option::None => v1_rt::concat(v1_rt::concat("let ".to_string(), field_name.clone()), " = compile_error!(\"REST typed response: response_200 wire type missing despite typed projection; illegal state\");\n".to_string()),
@@ -43510,10 +44134,10 @@ impl RestRefusalArm {
 pub fn rust_rest_refused(arm: Rc<RestRefusalArm>) -> String {
     {
         let refusal_arm = match (*arm.clone()).clone() {
-    crate::v1_compiler_emit_rust::RestRefusalArm::RestTransportRefusedArm => "RestTransportRefused { cause: error.to_string() }".to_string(),
-    crate::v1_compiler_emit_rust::RestRefusalArm::RestBodyReadRefusedArm => v1_rt::concat(v1_rt::concat("RestBodyUndecodable { status: status as i64, cause: \"".to_string(), crate::v1_compiler_emit_core_support::escape_string_literal_body(crate::v1_compiler_rest_cause_text::rest_body_read_refused_cause_text())), "\".to_string() }".to_string()),
-    crate::v1_compiler_emit_rust::RestRefusalArm::RestStatusRefusedArm => "RestStatusRefused { status: status as i64, body: __rest_text }".to_string(),
-    crate::v1_compiler_emit_rust::RestRefusalArm::RestBodyDecodeUninhabitedArm { declared_output: declared_output, .. } => v1_rt::concat(v1_rt::concat("RestBodyUndecodable { status: status as i64, cause: \"".to_string(), crate::v1_compiler_emit_core_support::escape_string_literal_body(crate::v1_compiler_rest_cause_text::rest_declared_cause_text(crate::v1_compiler_rest_cause_text::rest_body_uninhabited_declared_phrase(), crate::v1_compiler_rest_cause_text::rest_body_uninhabited_located_withheld(), declared_output.clone()))), "\".to_string() }".to_string()),
+    RestRefusalArm::RestTransportRefusedArm => "RestTransportRefused { cause: error.to_string() }".to_string(),
+    RestRefusalArm::RestBodyReadRefusedArm => v1_rt::concat(v1_rt::concat("RestBodyUndecodable { status: status as i64, cause: \"".to_string(), crate::v1_compiler_emit_core_support::escape_string_literal_body(crate::v1_compiler_rest_cause_text::rest_body_read_refused_cause_text())), "\".to_string() }".to_string()),
+    RestRefusalArm::RestStatusRefusedArm => "RestStatusRefused { status: status as i64, body: __rest_text }".to_string(),
+    RestRefusalArm::RestBodyDecodeUninhabitedArm { declared_output: declared_output, .. } => v1_rt::concat(v1_rt::concat("RestBodyUndecodable { status: status as i64, cause: \"".to_string(), crate::v1_compiler_emit_core_support::escape_string_literal_body(crate::v1_compiler_rest_cause_text::rest_declared_cause_text(crate::v1_compiler_rest_cause_text::rest_body_uninhabited_declared_phrase(), crate::v1_compiler_rest_cause_text::rest_body_uninhabited_located_withheld(), declared_output.clone()))), "\".to_string() }".to_string()),
 };
         v1_rt::concat(
             v1_rt::concat(
@@ -43966,7 +44590,7 @@ pub fn emit_shell_call(
                         .clone()
                         .unwrap();
                         let stdin_var = match (*stdin_expr.expr_data.clone()).clone() {
-                            crate::v1_std_core::ExprData::ExprVar {
+                            ExprData::ExprVar {
                                 binding_kind: _, ..
                             } => crate::v1_compiler_emit::emit_ident(
                                 crate::v1_std_core::expr_var_name_at(
@@ -44018,7 +44642,7 @@ pub fn emit_shell_call(
                     .clone()
                     .unwrap();
                     let stdin_var = match (*stdin_expr.expr_data.clone()).clone() {
-                        crate::v1_std_core::ExprData::ExprVar {
+                        ExprData::ExprVar {
                             binding_kind: _, ..
                         } => crate::v1_compiler_emit::emit_ident(
                             crate::v1_std_core::expr_var_name_at(
@@ -44111,7 +44735,7 @@ pub fn shell_argv_emit_scope(
 
 pub fn argv_follow_inferred(n: Rc<Node>) -> Rc<Node> {
     match n.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => rt.clone(),
+        Some(InferredNode::Resolved { node: rt, .. }) => rt.clone(),
         _ => match n.type_annotation.clone() {
             Some(t) => t.clone(),
             std::option::Option::None => n,
@@ -44127,9 +44751,13 @@ pub fn argv_element_type_after_alias_hop(
     fuel: i64,
 ) -> Option<Rc<Node>> {
     match arg.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => Some(
-            hop_argv_element_type(rt.clone(), scope, emit_info, source_indices, fuel),
-        ),
+        Some(InferredNode::Resolved { node: rt, .. }) => Some(hop_argv_element_type(
+            rt.clone(),
+            scope,
+            emit_info,
+            source_indices,
+            fuel,
+        )),
         _ => std::option::Option::None,
     }
 }
@@ -44191,7 +44819,7 @@ __tco_loop_fuel = __tco_4;
 continue;
 } },
     std::option::Option::None => { match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(emit_info.type_decl_items.clone(), rt.clone(), source_indices.clone())).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { decl: d, .. } => { {
+    TypeDeclResolution::TypeDeclResolved { decl: d, .. } => { {
                         let __tco_0 = argv_follow_inferred(d.clone());
 let __tco_1 = scope;
 let __tco_2 = emit_info;
@@ -44204,9 +44832,9 @@ __tco_loop_source_indices = __tco_3;
 __tco_loop_fuel = __tco_4;
 continue;
 } },
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => { break rt.clone(); },
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => { break rt.clone(); },
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => { break rt.clone(); },
+    TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => { break rt.clone(); },
+    TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => { break rt.clone(); },
+    TypeDeclResolution::TypeDeclNotDeclared => { break rt.clone(); },
 } },
 }
                     }
@@ -44235,21 +44863,16 @@ pub fn shell_argv_element_is_string_word(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match (*arg.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLiteral {
+        ExprData::ExprLiteral {
             value: ref __rc_value,
             ..
-        } if matches!(
-            __rc_value.as_ref(),
-            crate::std_syntax::LiteralValue::LitStr { value: _, .. }
-        ) =>
-        {
-            let crate::std_syntax::LiteralValue::LitStr { value: _, .. } = __rc_value.as_ref()
-            else {
+        } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+            let LiteralValue::LitStr { value: _, .. } = __rc_value.as_ref() else {
                 unreachable!()
             };
             true
         }
-        crate::v1_std_core::ExprData::ExprStringInterp => true,
+        ExprData::ExprStringInterp => true,
         _ => match argv_element_type_after_alias_hop(
             arg.clone(),
             scope,
@@ -44285,16 +44908,11 @@ pub fn emit_shell_argv_element(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*arg.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLiteral {
+        ExprData::ExprLiteral {
             value: ref __rc_value,
             ..
-        } if matches!(
-            __rc_value.as_ref(),
-            crate::std_syntax::LiteralValue::LitStr { value: _, .. }
-        ) =>
-        {
-            let crate::std_syntax::LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref()
-            else {
+        } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+            let LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else {
                 unreachable!()
             };
             v1_rt::concat(
@@ -44305,21 +44923,20 @@ pub fn emit_shell_argv_element(
                 "\"".to_string(),
             )
         }
-        crate::v1_std_core::ExprData::ExprStringInterp => {
+        ExprData::ExprStringInterp => {
             let parts = Rc::new({
                 let mut __result = Vec::new();
                 for child in arg.children.clone().iter().cloned() {
                     __result.push(match (*child.expr_data.clone()).clone() {
-                        crate::v1_std_core::ExprData::ExprLiteral {
+                        ExprData::ExprLiteral {
                             value: ref __rc_value,
                             ..
                         } if matches!(
                             __rc_value.as_ref(),
-                            crate::std_syntax::LiteralValue::LitStr { value: _, .. }
+                            LiteralValue::LitStr { value: _, .. }
                         ) =>
                         {
-                            let crate::std_syntax::LiteralValue::LitStr { value: text, .. } =
-                                __rc_value.as_ref()
+                            let LiteralValue::LitStr { value: text, .. } = __rc_value.as_ref()
                             else {
                                 unreachable!()
                             };
@@ -44338,12 +44955,10 @@ pub fn emit_shell_argv_element(
                 let mut __result = Vec::new();
                 for p in parts.iter().cloned() {
                     __result.push(match (*p.clone()).clone() {
-                        crate::v1_std_core::StringPart::Text { value: v, .. } => {
+                        StringPart::Text { value: v, .. } => {
                             crate::v1_compiler_emit::escape_rust_interp_text(v.clone())
                         }
-                        crate::v1_std_core::StringPart::Interpolation { expr: _, .. } => {
-                            "{}".to_string()
-                        }
+                        StringPart::Interpolation { expr: _, .. } => "{}".to_string(),
                     });
                 }
                 __result
@@ -44354,14 +44969,11 @@ pub fn emit_shell_argv_element(
                 for p in parts.iter().cloned() {
                     __result.extend(
                         (*match (*p.clone()).clone() {
-                            crate::v1_std_core::StringPart::Text { value: _, .. } => {
-                                Rc::new(vec![])
-                            }
-                            crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => {
+                            StringPart::Text { value: _, .. } => Rc::new(vec![]),
+                            StringPart::Interpolation { expr: e, .. } => {
                                 let name = match (*e.expr_data.clone()).clone() {
-                                    crate::v1_std_core::ExprData::ExprVar {
-                                        binding_kind: _,
-                                        ..
+                                    ExprData::ExprVar {
+                                        binding_kind: _, ..
                                     } => crate::v1_std_core::expr_var_name_at(
                                         e.clone(),
                                         source_indices.clone(),
@@ -44417,7 +45029,7 @@ pub fn emit_shell_argv_element(
                 ")".to_string(),
             )
         }
-        crate::v1_std_core::ExprData::ExprVar {
+        ExprData::ExprVar {
             binding_kind: _, ..
         } => {
             let name = crate::v1_std_core::expr_var_name_at(arg.clone(), source_indices.clone());
@@ -44585,7 +45197,7 @@ pub fn shell_stderr_prelude(result_fields: Rc<Vec<Rc<ShellResultField>>>) -> Str
                 let mut __found = false;
                 for f in result_fields.iter().cloned() {
                     if match f.channel.clone() {
-                        crate::v1_compiler_emit::ShellResultChannel::ShellChanStderr => true,
+                        ShellResultChannel::ShellChanStderr => true,
                         _ => false,
                     } {
                         __found = true;
@@ -44606,20 +45218,29 @@ pub fn shell_stderr_prelude(result_fields: Rc<Vec<Rc<ShellResultField>>>) -> Str
 pub fn emit_shell_channel_expr(channel: ShellResultChannel, is_optional: bool) -> String {
     {
         let base = match channel.clone() {
-    crate::v1_compiler_emit::ShellResultChannel::ShellChanStdout => "stdout.clone()".to_string(),
-    crate::v1_compiler_emit::ShellResultChannel::ShellChanStderr => "stderr.clone()".to_string(),
-    crate::v1_compiler_emit::ShellResultChannel::ShellChanExitSuccess => "output.status.success()".to_string(),
-    crate::v1_compiler_emit::ShellResultChannel::ShellChanExitCode => "(output.status.code().unwrap_or(-1) as i64)".to_string(),
-    crate::v1_compiler_emit::ShellResultChannel::ShellChanStdoutLines => rust_shared_wrap_ctor("stdout.lines().filter(|l| !l.is_empty()).map(|l| l.trim().to_string()).collect()".to_string()),
-    crate::v1_compiler_emit::ShellResultChannel::ShellChanStderrTruncated => "stderr_truncated".to_string(),
-    crate::v1_compiler_emit::ShellResultChannel::ShellChanStderrTotalBytes => "stderr_total_bytes".to_string(),
-    crate::v1_compiler_emit::ShellResultChannel::ShellChanStderrRetainedBytes => "stderr_retained_bytes".to_string(),
-    crate::v1_compiler_emit::ShellResultChannel::ShellChanOverran => emit_unrealizable_shell_channel(ShellResultChannel::ShellChanOverran),
-    crate::v1_compiler_emit::ShellResultChannel::ShellChanWallDeadlineSeconds => emit_unrealizable_shell_channel(ShellResultChannel::ShellChanWallDeadlineSeconds),
-};
+            ShellResultChannel::ShellChanStdout => "stdout.clone()".to_string(),
+            ShellResultChannel::ShellChanStderr => "stderr.clone()".to_string(),
+            ShellResultChannel::ShellChanExitSuccess => "output.status.success()".to_string(),
+            ShellResultChannel::ShellChanExitCode => {
+                "(output.status.code().unwrap_or(-1) as i64)".to_string()
+            }
+            ShellResultChannel::ShellChanStdoutLines => rust_shared_wrap_ctor(
+                "stdout.lines().filter(|l| !l.is_empty()).map(|l| l.trim().to_string()).collect()"
+                    .to_string(),
+            ),
+            ShellResultChannel::ShellChanStderrTruncated => "stderr_truncated".to_string(),
+            ShellResultChannel::ShellChanStderrTotalBytes => "stderr_total_bytes".to_string(),
+            ShellResultChannel::ShellChanStderrRetainedBytes => "stderr_retained_bytes".to_string(),
+            ShellResultChannel::ShellChanOverran => {
+                emit_unrealizable_shell_channel(ShellResultChannel::ShellChanOverran)
+            }
+            ShellResultChannel::ShellChanWallDeadlineSeconds => {
+                emit_unrealizable_shell_channel(ShellResultChannel::ShellChanWallDeadlineSeconds)
+            }
+        };
         let captured_stream = match channel.clone() {
-            crate::v1_compiler_emit::ShellResultChannel::ShellChanStdout => true,
-            crate::v1_compiler_emit::ShellResultChannel::ShellChanStderr => true,
+            ShellResultChannel::ShellChanStdout => true,
+            ShellResultChannel::ShellChanStderr => true,
             _ => false,
         };
         if (is_optional.clone() && captured_stream.clone()) {
@@ -44678,20 +45299,18 @@ pub fn emit_file_call(
 
 pub fn file_verb_action_expr(verb: FileVerb) -> String {
     match verb.clone() {
-        crate::v1_compiler_emit::FileVerb::FileAcquireStage => file_process_stage_expr(true),
-        crate::v1_compiler_emit::FileVerb::FileReleaseStage => file_process_stage_expr(false),
-        crate::v1_compiler_emit::FileVerb::FileStageStdin => file_stage_stdin_expr(),
-        crate::v1_compiler_emit::FileVerb::FileRead => file_read_match_expr(),
-        crate::v1_compiler_emit::FileVerb::FileWrite => file_write_expr(),
-        crate::v1_compiler_emit::FileVerb::FileWriteBytes => file_write_bytes_expr(),
-        crate::v1_compiler_emit::FileVerb::FileWriteOwnerOnly => file_write_owner_only_expr(),
-        crate::v1_compiler_emit::FileVerb::FileWriteCreateNew => file_write_create_new_expr(),
-        crate::v1_compiler_emit::FileVerb::FileWriteCreateNewWithMode => {
-            file_write_create_new_with_mode_expr()
-        }
-        crate::v1_compiler_emit::FileVerb::FileLinkCreateNew => file_link_create_new_expr(),
-        crate::v1_compiler_emit::FileVerb::FileDelete => file_delete_match_expr(),
-        crate::v1_compiler_emit::FileVerb::FileList => file_list_match_expr(),
+        FileVerb::FileAcquireStage => file_process_stage_expr(true),
+        FileVerb::FileReleaseStage => file_process_stage_expr(false),
+        FileVerb::FileStageStdin => file_stage_stdin_expr(),
+        FileVerb::FileRead => file_read_match_expr(),
+        FileVerb::FileWrite => file_write_expr(),
+        FileVerb::FileWriteBytes => file_write_bytes_expr(),
+        FileVerb::FileWriteOwnerOnly => file_write_owner_only_expr(),
+        FileVerb::FileWriteCreateNew => file_write_create_new_expr(),
+        FileVerb::FileWriteCreateNewWithMode => file_write_create_new_with_mode_expr(),
+        FileVerb::FileLinkCreateNew => file_link_create_new_expr(),
+        FileVerb::FileDelete => file_delete_match_expr(),
+        FileVerb::FileList => file_list_match_expr(),
     }
 }
 
@@ -44702,15 +45321,11 @@ pub fn emit_file_path_line(
     {
         let path_node = path_template.clone();
         match (*path_node.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprLiteral {
+            ExprData::ExprLiteral {
                 value: ref __rc_value,
                 ..
-            } if matches!(
-                __rc_value.as_ref(),
-                crate::std_syntax::LiteralValue::LitStr { value: _, .. }
-            ) =>
-            {
-                let crate::std_syntax::LiteralValue::LitStr {
+            } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+                let LiteralValue::LitStr {
                     value: path_str, ..
                 } = __rc_value.as_ref()
                 else {
@@ -44726,21 +45341,20 @@ pub fn emit_file_path_line(
                     "\".to_string();".to_string(),
                 )
             }
-            crate::v1_std_core::ExprData::ExprStringInterp => {
+            ExprData::ExprStringInterp => {
                 let parts = Rc::new({
                     let mut __result = Vec::new();
                     for child in path_node.children.clone().iter().cloned() {
                         __result.push(match (*child.expr_data.clone()).clone() {
-                            crate::v1_std_core::ExprData::ExprLiteral {
+                            ExprData::ExprLiteral {
                                 value: ref __rc_value,
                                 ..
                             } if matches!(
                                 __rc_value.as_ref(),
-                                crate::std_syntax::LiteralValue::LitStr { value: _, .. }
+                                LiteralValue::LitStr { value: _, .. }
                             ) =>
                             {
-                                let crate::std_syntax::LiteralValue::LitStr { value: text, .. } =
-                                    __rc_value.as_ref()
+                                let LiteralValue::LitStr { value: text, .. } = __rc_value.as_ref()
                                 else {
                                     unreachable!()
                                 };
@@ -44759,12 +45373,10 @@ pub fn emit_file_path_line(
                     let mut __result = Vec::new();
                     for p in parts.iter().cloned() {
                         __result.push(match (*p.clone()).clone() {
-                            crate::v1_std_core::StringPart::Text { value: v, .. } => {
+                            StringPart::Text { value: v, .. } => {
                                 crate::v1_compiler_emit::escape_rust_interp_text(v.clone())
                             }
-                            crate::v1_std_core::StringPart::Interpolation { expr: _, .. } => {
-                                "{}".to_string()
-                            }
+                            StringPart::Interpolation { expr: _, .. } => "{}".to_string(),
                         });
                     }
                     __result
@@ -44775,12 +45387,8 @@ pub fn emit_file_path_line(
                     for p in parts.iter().cloned() {
                         __result.extend(
                             (*match (*p.clone()).clone() {
-                                crate::v1_std_core::StringPart::Text { value: _, .. } => {
-                                    Rc::new(vec![])
-                                }
-                                crate::v1_std_core::StringPart::Interpolation {
-                                    expr: e, ..
-                                } => {
+                                StringPart::Text { value: _, .. } => Rc::new(vec![]),
+                                StringPart::Interpolation { expr: e, .. } => {
                                     let var_name = crate::v1_compiler_emit::emit_ident(
                                         crate::v1_std_core::expr_var_name_at(
                                             e.clone(),
@@ -44964,24 +45572,12 @@ pub fn file_write_owner_only_expr() -> String {
 pub fn emit_file_channel_expr(channel: FileResultChannel, is_optional: bool) -> String {
     {
         let base = match channel.clone() {
-            crate::v1_compiler_emit::FileResultChannel::FileChanSuccess => {
-                "file_success".to_string()
-            }
-            crate::v1_compiler_emit::FileResultChannel::FileChanByteCount => {
-                "file_byte_count".to_string()
-            }
-            crate::v1_compiler_emit::FileResultChannel::FileChanPath => {
-                "file_path.clone()".to_string()
-            }
-            crate::v1_compiler_emit::FileResultChannel::FileChanError => {
-                "file_error.clone()".to_string()
-            }
-            crate::v1_compiler_emit::FileResultChannel::FileChanErrorKind => {
-                "file_error_kind.clone()".to_string()
-            }
-            crate::v1_compiler_emit::FileResultChannel::FileChanContent => {
-                "file_content.clone()".to_string()
-            }
+            FileResultChannel::FileChanSuccess => "file_success".to_string(),
+            FileResultChannel::FileChanByteCount => "file_byte_count".to_string(),
+            FileResultChannel::FileChanPath => "file_path.clone()".to_string(),
+            FileResultChannel::FileChanError => "file_error.clone()".to_string(),
+            FileResultChannel::FileChanErrorKind => "file_error_kind.clone()".to_string(),
+            FileResultChannel::FileChanContent => "file_content.clone()".to_string(),
         };
         if is_optional.clone() {
             v1_rt::concat(
@@ -45226,8 +45822,8 @@ pub fn emit_capability_method(
 pub fn data_value_is_json_literal_tree(value: Rc<Node>) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*value.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprLiteral { value: _, .. } => true,
-            crate::v1_std_core::ExprData::ExprListLit => {
+            ExprData::ExprLiteral { value: _, .. } => true,
+            ExprData::ExprListLit => {
                 let mut __all = true;
                 for c in value.children.clone().iter().cloned() {
                     if !(data_value_is_json_literal_tree(c.clone())) {
@@ -45237,7 +45833,7 @@ pub fn data_value_is_json_literal_tree(value: Rc<Node>) -> bool {
                 }
                 __all
             }
-            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+            ExprData::ExprRecordLit { parent_enum: _, .. } => {
                 let mut __all = true;
                 for f in value.children.clone().iter().cloned() {
                     if !(data_value_is_json_literal_tree(
@@ -45249,8 +45845,8 @@ pub fn data_value_is_json_literal_tree(value: Rc<Node>) -> bool {
                 }
                 __all
             }
-            crate::v1_std_core::ExprData::ExprUnaryOp {
-                op: crate::v1_std_core::UnaryOpKind::Neg,
+            ExprData::ExprUnaryOp {
+                op: UnaryOpKind::Neg,
                 ..
             } => {
                 data_value_is_json_literal_tree(crate::v1_std_core::unaryop_operand(value.clone()))
@@ -45323,7 +45919,7 @@ pub fn emit_data_def(
                 annotation_type_node.clone()
             } else {
                 match value.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => rt.clone(),
+                    Some(InferredNode::Resolved { node: rt, .. }) => rt.clone(),
                     _ => annotation_type_node.clone(),
                 }
             }
@@ -45483,13 +46079,11 @@ pub fn value_inferred_type_is_rc_wrapped(
     emit_info: Rc<EmitGraphInfo>,
 ) -> bool {
     match value.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
-            rust_carrier_is_at_shared_layer(
-                rt.clone(),
-                scope.type_env.source_indices.clone(),
-                shared_types,
-            )
-        }
+        Some(InferredNode::Resolved { node: rt, .. }) => rust_carrier_is_at_shared_layer(
+            rt.clone(),
+            scope.type_env.source_indices.clone(),
+            shared_types,
+        ),
         _ => false,
     }
 }
@@ -45534,7 +46128,7 @@ pub fn emit_data_def_body(
         );
         if (type_name.clone() == "BoundedLattice".to_string()) {
             match (*value.expr_data.clone()).clone() {
-                crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+                ExprData::ExprRecordLit { parent_enum: _, .. } => {
                     let lattice_value = field_value_by_name(
                         value.clone(),
                         "lattice".to_string(),
@@ -45671,7 +46265,7 @@ pub fn emit_data_def_body(
             }
         } else {
             if match (*value.expr_data.clone()).clone() {
-                crate::v1_std_core::ExprData::ExprElaboratedLiteral { .. } => true,
+                ExprData::ExprElaboratedLiteral { .. } => true,
                 _ => false,
             } {
                 v1_rt::concat(
@@ -45716,8 +46310,8 @@ pub fn emit_data_def_body(
                             )
                         };
                         match (*row_json.clone()).clone() {
-    crate::v1_compiler_emit::EmitterOutcome::Refused { reason: r, .. } => v1_rt::concat(v1_rt::concat("            compile_error!(\"".to_string(), crate::v1_compiler_emit_core_support::escape_string_literal_body(r.clone())), "\")".to_string()),
-    crate::v1_compiler_emit::EmitterOutcome::Emitted { json: json_str, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("            serde_json::from_str(\"".to_string(), crate::v1_compiler_emit_core_support::escape_string_literal_body(json_str.clone())), "\")\n".to_string()), "                .expect(\"valid data definition\")".to_string()),
+    EmitterOutcome::Refused { reason: r, .. } => v1_rt::concat(v1_rt::concat("            compile_error!(\"".to_string(), crate::v1_compiler_emit_core_support::escape_string_literal_body(r.clone())), "\")".to_string()),
+    EmitterOutcome::Emitted { json: json_str, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("            serde_json::from_str(\"".to_string(), crate::v1_compiler_emit_core_support::escape_string_literal_body(json_str.clone())), "\")\n".to_string()), "                .expect(\"valid data definition\")".to_string()),
 }
                     }
                 } else {
@@ -45728,10 +46322,7 @@ pub fn emit_data_def_body(
                         );
                         if is_map.clone() {
                             match (*value.expr_data.clone()).clone() {
-                                crate::v1_std_core::ExprData::ExprRecordLit {
-                                    parent_enum: _,
-                                    ..
-                                } => {
+                                ExprData::ExprRecordLit { parent_enum: _, .. } => {
                                     let key_is_string = map_literal_key_is_string(
                                         type_node.clone(),
                                         scope.type_env.source_indices.clone(),
@@ -45784,14 +46375,10 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("            __m.insert(
                                     1024,
                                 );
                                 let is_already_wrapped = match (*value.expr_data.clone()).clone() {
-                                    crate::v1_std_core::ExprData::ExprRecordLit {
-                                        parent_enum: _,
-                                        ..
-                                    } => true,
-                                    crate::v1_std_core::ExprData::ExprListLit => true,
-                                    crate::v1_std_core::ExprData::ExprVar {
-                                        binding_kind: bk,
-                                        ..
+                                    ExprData::ExprRecordLit { parent_enum: _, .. } => true,
+                                    ExprData::ExprListLit => true,
+                                    ExprData::ExprVar {
+                                        binding_kind: bk, ..
                                     } => {
                                         let vname = crate::v1_std_core::expr_var_name_at(
                                             value.clone(),
@@ -46213,12 +46800,8 @@ pub fn cli_dispatch_field_type(sub: Rc<CliSubcommandRow>, field: String) -> Stri
     .cloned()
     {
         Some(operand) => match operand.arity.clone() {
-            crate::gunbc_cli_dispatch_surface::CliOperandArity::CliExactlyOneOperand => {
-                "String".to_string()
-            }
-            crate::gunbc_cli_dispatch_surface::CliOperandArity::CliOneOrMoreOperands => {
-                "Vec<String>".to_string()
-            }
+            CliOperandArity::CliExactlyOneOperand => "String".to_string(),
+            CliOperandArity::CliOneOrMoreOperands => "Vec<String>".to_string(),
         },
         std::option::Option::None => match Rc::new({
             let mut __result = Vec::new();
@@ -46293,19 +46876,218 @@ pub fn emit_candidate_cli_host_method(sub: Rc<CliSubcommandRow>, method: String)
             __result
         })
         .join(&", ".to_string());
-        match (*sub.realization.clone()).clone() {
-    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRetainedHostKernel => emit_candidate_compile_host_method(params.clone()),
-    _ => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn ".to_string(), method.clone()), "(&self".to_string()), if (params.clone() == "".to_string()) {
-            "".to_string()
-        } else {
-            v1_rt::concat(", ".to_string(), params.clone())
-        }), ") -> ! {\n".to_string()), "        eprintln!(\"REFUSED: generated candidate has no retained CLI host body for ".to_string()), sub.verb.clone()), "\");\n".to_string()), "        std::process::exit(2);\n".to_string()), "    }\n".to_string()),
-}
+        match method.clone().as_str() {
+            "retained_host_kernel" => emit_candidate_compile_host_method(params.clone()),
+            "stage0_verb" => emit_candidate_stage0_host_method(sub.clone(), method.clone()),
+            "invoke_bound_target_producer" => {
+                emit_candidate_invoke_bound_host_method(sub.clone(), method.clone())
+            }
+            "run_verb" => emit_candidate_run_host_method(sub.clone(), method.clone()),
+            _ => {
+                emit_candidate_refusal_host_method(method.clone(), params.clone(), sub.verb.clone())
+            }
+        }
     }
 }
 
+pub fn emit_candidate_stage0_host_method(sub: Rc<CliSubcommandRow>, method: String) -> String {
+    {
+        let fields =
+            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
+        let sig_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "        ".to_string(),
+                    v1_rt::concat(
+                        field.clone(),
+                        v1_rt::concat(
+                            ": ".to_string(),
+                            v1_rt::concat(
+                                cli_dispatch_field_type(sub.clone(), field.clone()),
+                                ",\n".to_string(),
+                            ),
+                        ),
+                    ),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let request_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "                ".to_string(),
+                    v1_rt::concat(field.clone(), ",\n".to_string()),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                v1_rt::concat(
+                                                    v1_rt::concat(
+                                                        "    fn ".to_string(),
+                                                        method.clone(),
+                                                    ),
+                                                    "(\n".to_string(),
+                                                ),
+                                                "        &self,\n".to_string(),
+                                            ),
+                                            sig_fields.clone(),
+                                        ),
+                                        "    ) -> ! {\n".to_string(),
+                                    ),
+                                    "        stage0_command::finish(stage0_command::stage0(\n"
+                                        .to_string(),
+                                ),
+                                "            self.dry_run,\n".to_string(),
+                            ),
+                            "            stage0_command::Stage0Request {\n".to_string(),
+                        ),
+                        request_fields.clone(),
+                    ),
+                    "            },\n".to_string(),
+                ),
+                "        ))\n".to_string(),
+            ),
+            "    }\n".to_string(),
+        )
+    }
+}
+
+pub fn emit_candidate_invoke_bound_host_method(
+    sub: Rc<CliSubcommandRow>,
+    method: String,
+) -> String {
+    {
+        let fields =
+            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
+        let sig_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "        ".to_string(),
+                    v1_rt::concat(
+                        field.clone(),
+                        v1_rt::concat(
+                            ": ".to_string(),
+                            v1_rt::concat(
+                                cli_dispatch_field_type(sub.clone(), field.clone()),
+                                ",\n".to_string(),
+                            ),
+                        ),
+                    ),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let request_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "                ".to_string(),
+                    v1_rt::concat(field.clone(), ",\n".to_string()),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn ".to_string(), method.clone()), "(\n".to_string()), "        &self,\n".to_string()), sig_fields.clone()), "    ) -> ! {\n".to_string()), "        // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n".to_string()), "        // added to a request that named none (the route applies the default pair), and no mode\n".to_string()), "        // word is spelled for a request that named none (the route's default is hermetic).\n".to_string()), "        let outcome = cli_run::target_invocation_host::test_verb_checked(\n".to_string()), "            &cli_run::target_invocation_host::TestInvocationOptions {\n".to_string()), request_fields.clone()), "            },\n".to_string()), "        );\n".to_string()), "        Verdict {\n".to_string()), "            status: cli_run::target_invocation_host::invocation_exit_status(outcome.termination),\n".to_string()), "            message: Some(outcome.message),\n".to_string()), "        }\n".to_string()), "        .apply()\n".to_string()), "    }\n".to_string())
+    }
+}
+
+pub fn emit_candidate_run_host_method(sub: Rc<CliSubcommandRow>, method: String) -> String {
+    {
+        let fields =
+            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
+        let sig_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "        ".to_string(),
+                    v1_rt::concat(
+                        field.clone(),
+                        v1_rt::concat(
+                            ": ".to_string(),
+                            v1_rt::concat(
+                                cli_dispatch_field_type(sub.clone(), field.clone()),
+                                ",\n".to_string(),
+                            ),
+                        ),
+                    ),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                v1_rt::concat(
+                                                    v1_rt::concat(
+                                                        v1_rt::concat(
+                                                            v1_rt::concat(
+                                                                "    fn ".to_string(),
+                                                                method.clone(),
+                                                            ),
+                                                            "(\n".to_string(),
+                                                        ),
+                                                        "        &self,\n".to_string(),
+                                                    ),
+                                                    sig_fields.clone(),
+                                                ),
+                                                "    ) -> ! {\n".to_string(),
+                                            ),
+                                            "        run_verb(\n".to_string(),
+                                        ),
+                                        "            &source_roots,\n".to_string(),
+                                    ),
+                                    "            &functions,\n".to_string(),
+                                ),
+                                "            entry.as_deref(),\n".to_string(),
+                            ),
+                            "            self.dry_run,\n".to_string(),
+                        ),
+                        "            &args,\n".to_string(),
+                    ),
+                    "        )\n".to_string(),
+                ),
+                "        .apply()\n".to_string(),
+            ),
+            "    }\n".to_string(),
+        )
+    }
+}
+
+pub fn emit_candidate_refusal_host_method(method: String, params: String, verb: String) -> String {
+    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn ".to_string(), method.clone()), "(&self".to_string()), if (params.clone() == "".to_string()) {
+        "".to_string()
+    } else {
+        v1_rt::concat(", ".to_string(), params.clone())
+    }), ") -> ! {\n".to_string()), "        eprintln!(\"REFUSED: generated candidate has no retained CLI host body for ".to_string()), verb.clone()), "\");\n".to_string()), "        std::process::exit(2);\n".to_string()), "    }\n".to_string())
+}
+
 pub fn emit_candidate_compile_host_method(params: String) -> String {
-    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn retained_host_kernel(&self, ".to_string(), params.clone()), ") -> ! {\n".to_string()), "        let render_targets = parse_render_targets(&target);\n".to_string()), "        let pool_index = parse_dependency_pool_index(&dependency_pool_index);\n".to_string()), "        let subject = match (&entry, &source_roots.is_empty()) {\n".to_string()), "            (Some(entry_path), _) => Some(cli_run::CompileSubject::Entry(entry_path.clone())),\n".to_string()), "            (None, false) => Some(cli_run::CompileSubject::PrimaryRoot(source_roots[0].clone())),\n".to_string()), "            (None, true) => None,\n".to_string()), "        };\n".to_string()), "        if subject.is_none() {\n".to_string()), "            eprintln!(\"REFUSED: emitted compiler requires --source-root; --source-dir remains a seed-retained host boundary\");\n".to_string()), "            std::process::exit(2);\n".to_string()), "        }\n".to_string()), "        let run = cli_run::compile_emission(&cli_run::CompileRequest {\n".to_string()), "            subject: subject.unwrap(),\n".to_string()), "            root_demand: cli_run::RootDemandDeclaration { repository: repository.clone(), measured_root_demands: measured_root_demands.clone() },\n".to_string()), "            source_roots: source_roots.iter().cloned().collect(),\n".to_string()), "            primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),\n".to_string()), "            render_targets: render_targets.iter().map(|(_, target)| target.clone()).collect(),\n".to_string()), "        });\n".to_string()), "        match &run.disposition {\n".to_string()), "            cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n".to_string()), "                eprintln!(\"gunbc compile: {}: {}\", earlier_phase, cause);\n".to_string()), "                std::process::exit(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Refused { phase, cause } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                eprintln!(\"gunbc compile: refused at {}: {}\", phase, cause);\n".to_string()), "                for emission in &run.emissions { render_diagnostics(&emission.result); }\n".to_string()), "                std::process::exit(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Completed { emitted_count } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                let multi_target = run.emissions.len() > 1;\n".to_string()), "                let mut total_diagnostics = 0usize;\n".to_string()), "                for emission in &run.emissions {\n".to_string()), "                    let target_dir = if multi_target { format!(\"{}/{}\", output_dir, emission.target_name) } else { output_dir.clone() };\n".to_string()), "                    if let Err(refusal) = write_output_files(&target_dir, &emission.result) { refusal.exit(); }\n".to_string()), "                    if multi_target { eprintln!(\"compiled[{}]: {} files emitted, {} diagnostics\", emission.target_name, emission.result.files.len(), emission.result.diagnostics.len()); }\n".to_string()), "                    render_diagnostics(&emission.result);\n".to_string()), "                    total_diagnostics += emission.result.diagnostics.len();\n".to_string()), "                }\n".to_string()), "                eprintln!(\"compiled: {} files emitted, {} diagnostics\", emitted_count, total_diagnostics);\n".to_string()), "                std::process::exit(0);\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "    }\n".to_string())
+    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn retained_host_kernel(&self, ".to_string(), params.clone()), ") -> ! {\n".to_string()), "        let render_targets = parse_render_targets(&target);\n".to_string()), "        let pool_index = parse_dependency_pool_index(&dependency_pool_index);\n".to_string()), "        let subject = match (&entry, &source_roots.is_empty()) {\n".to_string()), "            (Some(entry_path), _) => Some(cli_run::CompileSubject::Entry(entry_path.clone())),\n".to_string()), "            (None, false) => Some(cli_run::CompileSubject::PrimaryRoot(source_roots[0].clone())),\n".to_string()), "            (None, true) => None,\n".to_string()), "        };\n".to_string()), "        if subject.is_none() {\n".to_string()), "            eprintln!(\"REFUSED: emitted compiler requires --source-root; --source-dir remains a seed-retained host boundary\");\n".to_string()), "            std::process::exit(2);\n".to_string()), "        }\n".to_string()), "        let run = cli_run::compile_emission(&cli_run::CompileRequest {\n".to_string()), "            subject: subject.unwrap(),\n".to_string()), "            root_demand: cli_run::RootDemandDeclaration { repository: repository.clone(), measured_root_demands: measured_root_demands.clone() },\n".to_string()), "            source_roots: source_roots.iter().cloned().collect(),\n".to_string()), "            primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),\n".to_string()), "            render_targets: render_targets.iter().map(|(_, target)| target.clone()).collect(),\n".to_string()), "        });\n".to_string()), "        match &run.disposition {\n".to_string()), "            cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n".to_string()), "                eprintln!(\"gunbc compile: {}: {}\", earlier_phase, cause);\n".to_string()), "                std::process::exit(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Refused { phase, cause } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                eprintln!(\"gunbc compile: refused at {}: {}\", phase, cause);\n".to_string()), "                for emission in &run.emissions { render_diagnostics(&emission.result); }\n".to_string()), "                std::process::exit(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Completed { emitted_count } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                let multi_target = run.emissions.len() > 1;\n".to_string()), "                let mut total_diagnostics = 0usize;\n".to_string()), "                for emission in &run.emissions {\n".to_string()), "                    let target_dir = if multi_target { format!(\"{}/{}\", output_dir, emission.target_name) } else { output_dir.clone() };\n".to_string()), "                    if let Err(refusal) = write_output_files(&target_dir, &emission.result) { refusal.verdict().apply(); }\n".to_string()), "                    if multi_target { eprintln!(\"compiled[{}]: {} files emitted, {} diagnostics\", emission.target_name, emission.result.files.len(), emission.result.diagnostics.len()); }\n".to_string()), "                    render_diagnostics(&emission.result);\n".to_string()), "                    total_diagnostics += emission.result.diagnostics.len();\n".to_string()), "                }\n".to_string()), "                eprintln!(\"compiled: {} files emitted, {} diagnostics\", emitted_count, total_diagnostics);\n".to_string()), "                std::process::exit(0);\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "    }\n".to_string())
 }
 
 pub fn emit_candidate_cli_host(crate_name: String) -> String {
@@ -46336,7 +47118,7 @@ pub fn emit_candidate_cli_host(crate_name: String) -> String {
                 v1_rt::concat(
                     v1_rt::concat(
                         v1_rt::concat(
-                            "struct CandidateCliHost;\n\n".to_string(),
+                            "struct CandidateCliHost {\n    dry_run: bool,\n}\n\n".to_string(),
                             "impl ".to_string(),
                         ),
                         crate_name.clone(),
@@ -46353,28 +47135,18 @@ pub fn emit_candidate_cli_host(crate_name: String) -> String {
 
 pub fn cli_dispatch_host_method_name(sub: Rc<CliSubcommandRow>) -> Option<String> {
     match (*sub.realization.clone()).clone() {
-        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRetainedHostKernel => {
-            Some("retained_host_kernel".to_string())
-        }
-        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliDelegatesToHostFn {
-            symbol: symbol,
-            ..
-        } => Some(symbol.clone()),
-        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBoundTargetProducer => {
+        CliArmRealization::CliRetainedHostKernel => Some("retained_host_kernel".to_string()),
+        CliArmRealization::CliDelegatesToHostFn { symbol: symbol, .. } => Some(symbol.clone()),
+        CliArmRealization::CliInvokesBoundTargetProducer => {
             Some("invoke_bound_target_producer".to_string())
         }
-        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRefusesUnwired {
-            successor: _,
-            ..
-        } => std::option::Option::None,
-        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliKnownOperationNoRealization {
-            operation: _,
-            ..
-        } => std::option::Option::None,
-        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBootstrapDagOperation {
-            binding: _,
-            ..
-        } => std::option::Option::None,
+        CliArmRealization::CliRefusesUnwired { successor: _, .. } => std::option::Option::None,
+        CliArmRealization::CliKnownOperationNoRealization { operation: _, .. } => {
+            std::option::Option::None
+        }
+        CliArmRealization::CliInvokesBootstrapDagOperation { binding: _, .. } => {
+            std::option::Option::None
+        }
     }
 }
 
@@ -46395,12 +47167,12 @@ pub fn emit_generated_dispatch_match_arm(
             v1_rt::concat(v1_rt::concat(" { ".to_string(), binds.clone()), " }".to_string())
         }), ", _)".to_string()), " => ".to_string()), executor_name.clone()), ".".to_string()), method.clone()), "(".to_string()), call_args.clone()), "),".to_string()),
     std::option::Option::None => match (*sub.realization.clone()).clone() {
-    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRefusesUnwired { successor: successor, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        (Commands::".to_string(), sub.variant.clone()), " { .. }, _) => { eprintln!(\"REFUSED: ".to_string()), successor.clone()), " is not wired\"); std::process::exit(2); },".to_string()),
-    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliKnownOperationNoRealization { operation: operation, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        (Commands::".to_string(), sub.variant.clone()), " { .. }, _) => { eprintln!(\"REFUSED: known operation, no realization: ".to_string()), operation.module_path.clone()), ".".to_string()), operation.decl_name.clone()), "\"); std::process::exit(2); },".to_string()),
-    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBootstrapDagOperation { binding: binding, .. } => emit_bootstrap_dag_operation_match_arm(sub.clone(), binding.clone(), crate_name),
-    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRetainedHostKernel => "".to_string(),
-    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliDelegatesToHostFn { symbol: _, .. } => "".to_string(),
-    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBoundTargetProducer => "".to_string(),
+    CliArmRealization::CliRefusesUnwired { successor: successor, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        (Commands::".to_string(), sub.variant.clone()), " { .. }, _) => { eprintln!(\"REFUSED: ".to_string()), successor.clone()), " is not wired\"); std::process::exit(2); },".to_string()),
+    CliArmRealization::CliKnownOperationNoRealization { operation: operation, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        (Commands::".to_string(), sub.variant.clone()), " { .. }, _) => { eprintln!(\"REFUSED: known operation, no realization: ".to_string()), operation.module_path.clone()), ".".to_string()), operation.decl_name.clone()), "\"); std::process::exit(2); },".to_string()),
+    CliArmRealization::CliInvokesBootstrapDagOperation { binding: binding, .. } => emit_bootstrap_dag_operation_match_arm(sub.clone(), binding.clone(), crate_name),
+    CliArmRealization::CliRetainedHostKernel => "".to_string(),
+    CliArmRealization::CliDelegatesToHostFn { symbol: _, .. } => "".to_string(),
+    CliArmRealization::CliInvokesBoundTargetProducer => "".to_string(),
 },
 }
     }
@@ -46767,18 +47539,14 @@ pub enum NativeIngressRefReading {
 
 pub fn native_ingress_literal_text(n: Rc<Node>) -> Option<String> {
     match (*n.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLiteral { value: lv, .. } => {
-            match (*lv.clone()).clone() {
-                crate::std_syntax::LiteralValue::LitStr { value: t, .. } => Some(t.clone()),
-                _ => std::option::Option::None,
-            }
-        }
-        crate::v1_std_core::ExprData::ExprElaboratedLiteral { value: lv, .. } => {
-            match (*lv.clone()).clone() {
-                crate::std_syntax::LiteralValue::LitStr { value: t, .. } => Some(t.clone()),
-                _ => std::option::Option::None,
-            }
-        }
+        ExprData::ExprLiteral { value: lv, .. } => match (*lv.clone()).clone() {
+            LiteralValue::LitStr { value: t, .. } => Some(t.clone()),
+            _ => std::option::Option::None,
+        },
+        ExprData::ExprElaboratedLiteral { value: lv, .. } => match (*lv.clone()).clone() {
+            LiteralValue::LitStr { value: t, .. } => Some(t.clone()),
+            _ => std::option::Option::None,
+        },
         _ => std::option::Option::None,
     }
 }
@@ -47049,10 +47817,22 @@ pub fn native_ingress_type_declaration(
     n: Rc<Node>,
     env: Rc<TypeEnv>,
 ) -> Option<Rc<DeclarationRef>> {
-    match (*crate::v1_compiler_infer_env::type_reference_declaration_reading(n.clone(), env.source_indices.clone(), env.clone())).clone() {
-    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceNamesDeclaration { declaration: d, .. } => Some(d.clone()),
-    _ => crate::v1_compiler_infer_env::type_reference_declaration_ref(n.clone(), env.source_indices.clone(), env.clone()),
-}
+    match (*crate::v1_compiler_infer_env::type_reference_declaration_reading(
+        n.clone(),
+        env.source_indices.clone(),
+        env.clone(),
+    ))
+    .clone()
+    {
+        TypeReferenceDeclarationReading::TypeReferenceNamesDeclaration {
+            declaration: d, ..
+        } => Some(d.clone()),
+        _ => crate::v1_compiler_infer_env::type_reference_declaration_ref(
+            n.clone(),
+            env.source_indices.clone(),
+            env.clone(),
+        ),
+    }
 }
 
 pub fn native_ingress_type_names(
@@ -47085,10 +47865,18 @@ pub fn native_ingress_type_is_octets(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
 }
 
 pub fn native_ingress_type_is_kernel(n: Rc<Node>, env: Rc<TypeEnv>, name: String) -> bool {
-    match (*crate::v1_compiler_infer_env::type_reference_declaration_reading(n, env.source_indices.clone(), env.clone())).clone() {
-    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name: k, .. } => (k.clone() == name.clone()),
-    _ => false,
-}
+    match (*crate::v1_compiler_infer_env::type_reference_declaration_reading(
+        n,
+        env.source_indices.clone(),
+        env.clone(),
+    ))
+    .clone()
+    {
+        TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name: k, .. } => {
+            (k.clone() == name.clone())
+        }
+        _ => false,
+    }
 }
 
 pub fn native_ingress_same_type(
@@ -47097,19 +47885,35 @@ pub fn native_ingress_same_type(
     b: Rc<Node>,
     b_env: Rc<TypeEnv>,
 ) -> bool {
-    match (*crate::v1_compiler_infer_env::type_reference_declaration_reading(a.clone(), a_env.source_indices.clone(), a_env.clone())).clone() {
-    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name: ka, .. } => match (*crate::v1_compiler_infer_env::type_reference_declaration_reading(b.clone(), b_env.source_indices.clone(), b_env.clone())).clone() {
-    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name: kb, .. } => (ka.clone() == kb.clone()),
-    _ => false,
-},
-    _ => match native_ingress_type_declaration(a.clone(), a_env.clone()) {
-    Some(da) => match native_ingress_type_declaration(b.clone(), b_env.clone()) {
-    Some(db) => crate::std_decl_ref::declaration_ref_eq(da.clone(), db.clone()),
-    std::option::Option::None => false,
-},
-    std::option::Option::None => false,
-},
-}
+    match (*crate::v1_compiler_infer_env::type_reference_declaration_reading(
+        a.clone(),
+        a_env.source_indices.clone(),
+        a_env.clone(),
+    ))
+    .clone()
+    {
+        TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name: ka, .. } => {
+            match (*crate::v1_compiler_infer_env::type_reference_declaration_reading(
+                b.clone(),
+                b_env.source_indices.clone(),
+                b_env.clone(),
+            ))
+            .clone()
+            {
+                TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name: kb, .. } => {
+                    (ka.clone() == kb.clone())
+                }
+                _ => false,
+            }
+        }
+        _ => match native_ingress_type_declaration(a.clone(), a_env.clone()) {
+            Some(da) => match native_ingress_type_declaration(b.clone(), b_env.clone()) {
+                Some(db) => crate::std_decl_ref::declaration_ref_eq(da.clone(), db.clone()),
+                std::option::Option::None => false,
+            },
+            std::option::Option::None => false,
+        },
+    }
 }
 
 pub fn native_ingress_type_text(n: Rc<Node>, env: Rc<TypeEnv>) -> String {
@@ -47302,8 +48106,8 @@ pub fn native_ingress_request_parameters(
             .cloned()
         {
             __result.extend((*match (*native_ingress_request_parameter(p.clone(), handler.tm.type_env.clone())).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressRequestParameterReading::NativeIngressRequestParameterRead { parameter: q, .. } => Rc::new(vec![q.clone()]),
-    crate::v1_compiler_emit_rust::NativeIngressRequestParameterReading::NativeIngressRequestParameterRefused { reason: _, .. } => Rc::new(vec![]),
+    NativeIngressRequestParameterReading::NativeIngressRequestParameterRead { parameter: q, .. } => Rc::new(vec![q.clone()]),
+    NativeIngressRequestParameterReading::NativeIngressRequestParameterRefused { reason: _, .. } => Rc::new(vec![]),
 }).iter().cloned());
         }
         __result
@@ -47361,8 +48165,8 @@ pub fn native_ingress_handler_refusals(
                 .cloned()
             {
                 __result.extend((*match (*native_ingress_request_parameter(p.clone(), env.clone())).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressRequestParameterReading::NativeIngressRequestParameterRefused { reason: why, .. } => Rc::new(vec![why.clone()]),
-    crate::v1_compiler_emit_rust::NativeIngressRequestParameterReading::NativeIngressRequestParameterRead { parameter: _, .. } => Rc::new(vec![]),
+    NativeIngressRequestParameterReading::NativeIngressRequestParameterRefused { reason: why, .. } => Rc::new(vec![why.clone()]),
+    NativeIngressRequestParameterReading::NativeIngressRequestParameterRead { parameter: _, .. } => Rc::new(vec![]),
 }).iter().cloned());
             }
             __result
@@ -47456,10 +48260,20 @@ pub fn native_ingress_binding_refusals(
         let params = Rc::new({
             let mut __result = Vec::new();
             for p in binding.item.params.clone().iter().cloned() {
-                __result.extend((*match (*native_ingress_binding_parameter(p.clone(), env.clone())).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressParameterReading::NativeIngressParameterRefused { reason: why, .. } => Rc::new(vec![why.clone()]),
-    crate::v1_compiler_emit_rust::NativeIngressParameterReading::NativeIngressParameterRead { parameter: _, .. } => Rc::new(vec![]),
-}).iter().cloned());
+                __result.extend(
+                    (*match (*native_ingress_binding_parameter(p.clone(), env.clone())).clone() {
+                        NativeIngressParameterReading::NativeIngressParameterRefused {
+                            reason: why,
+                            ..
+                        } => Rc::new(vec![why.clone()]),
+                        NativeIngressParameterReading::NativeIngressParameterRead {
+                            parameter: _,
+                            ..
+                        } => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned(),
+                );
             }
             __result
         });
@@ -47495,10 +48309,22 @@ pub fn native_ingress_binding_parameters(
     Rc::new({
         let mut __result = Vec::new();
         for p in binding.item.params.clone().iter().cloned() {
-            __result.extend((*match (*native_ingress_binding_parameter(p.clone(), binding.tm.type_env.clone())).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressParameterReading::NativeIngressParameterRead { parameter: q, .. } => Rc::new(vec![q.clone()]),
-    crate::v1_compiler_emit_rust::NativeIngressParameterReading::NativeIngressParameterRefused { reason: _, .. } => Rc::new(vec![]),
-}).iter().cloned());
+            __result.extend(
+                (*match (*native_ingress_binding_parameter(p.clone(), binding.tm.type_env.clone()))
+                    .clone()
+                {
+                    NativeIngressParameterReading::NativeIngressParameterRead {
+                        parameter: q,
+                        ..
+                    } => Rc::new(vec![q.clone()]),
+                    NativeIngressParameterReading::NativeIngressParameterRefused {
+                        reason: _,
+                        ..
+                    } => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned(),
+            );
         }
         __result
     })
@@ -47588,10 +48414,10 @@ pub fn native_ingress_startup_reading(
     reason: "the descriptor's startup names no fold".to_string(),
 }),
     Some(f) => match (*native_ingress_literal_ref(f.clone(), "the startup fold".to_string(), si.clone())).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => Rc::new(NativeIngressStartupReading::NativeIngressStartupUnread {
+    NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => Rc::new(NativeIngressStartupReading::NativeIngressStartupUnread {
     reason: why.clone(),
 }),
-    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { reference: r, .. } => Rc::new(NativeIngressStartupReading::NativeIngressStartupNamed {
+    NativeIngressRefReading::NativeIngressRefRead { reference: r, .. } => Rc::new(NativeIngressStartupReading::NativeIngressStartupNamed {
     reference: r.clone(),
 }),
 },
@@ -47607,27 +48433,19 @@ pub fn native_ingress_startup_reading(
 
 pub fn native_ingress_ref_reasons(reading: Rc<NativeIngressRefReading>) -> Rc<Vec<String>> {
     match (*reading.clone()).clone() {
-        crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread {
-            reason: why,
-            ..
-        } => Rc::new(vec![why.clone()]),
-        crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead {
-            reference: _,
-            ..
-        } => Rc::new(vec![]),
+        NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => {
+            Rc::new(vec![why.clone()])
+        }
+        NativeIngressRefReading::NativeIngressRefRead { reference: _, .. } => Rc::new(vec![]),
     }
 }
 
 pub fn native_ingress_site_reasons(reading: Rc<NativeIngressSiteReading>) -> Rc<Vec<String>> {
     match (*reading.clone()).clone() {
-        crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteRefused {
-            reason: why,
-            ..
-        } => Rc::new(vec![why.clone()]),
-        crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound {
-            site: _,
-            ..
-        } => Rc::new(vec![]),
+        NativeIngressSiteReading::NativeIngressSiteRefused { reason: why, .. } => {
+            Rc::new(vec![why.clone()])
+        }
+        NativeIngressSiteReading::NativeIngressSiteFound { site: _, .. } => Rc::new(vec![]),
     }
 }
 
@@ -47637,16 +48455,12 @@ pub fn native_ingress_function_site(
     role: String,
 ) -> Rc<NativeIngressSiteReading> {
     match (*reading.clone()).clone() {
-        crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread {
-            reason: why,
-            ..
-        } => Rc::new(NativeIngressSiteReading::NativeIngressSiteRefused {
-            reason: why.clone(),
-        }),
-        crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead {
-            reference: r,
-            ..
-        } => native_ingress_site(
+        NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => {
+            Rc::new(NativeIngressSiteReading::NativeIngressSiteRefused {
+                reason: why.clone(),
+            })
+        }
+        NativeIngressRefReading::NativeIngressRefRead { reference: r, .. } => native_ingress_site(
             modules,
             r.clone(),
             role,
@@ -47734,16 +48548,35 @@ pub fn native_ingress_program_from_descriptor(
                                 "the handler".to_string(),
                             );
                             let startup_site = match (*startup_reading.clone()).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressStartupReading::NativeIngressNoStartup => std::option::Option::None,
-    crate::v1_compiler_emit_rust::NativeIngressStartupReading::NativeIngressStartupUnread { reason: why, .. } => Some(Rc::new(NativeIngressSiteReading::NativeIngressSiteRefused {
-    reason: why.clone(),
-})),
-    crate::v1_compiler_emit_rust::NativeIngressStartupReading::NativeIngressStartupNamed { reference: r, .. } => Some(native_ingress_site(modules.clone(), r.clone(), "the startup fold".to_string(), ParsedModuleItemKind::ModuleItemFunction, "function".to_string())),
-};
+                                NativeIngressStartupReading::NativeIngressNoStartup => {
+                                    std::option::Option::None
+                                }
+                                NativeIngressStartupReading::NativeIngressStartupUnread {
+                                    reason: why,
+                                    ..
+                                } => Some(Rc::new(
+                                    NativeIngressSiteReading::NativeIngressSiteRefused {
+                                        reason: why.clone(),
+                                    },
+                                )),
+                                NativeIngressStartupReading::NativeIngressStartupNamed {
+                                    reference: r,
+                                    ..
+                                } => Some(native_ingress_site(
+                                    modules.clone(),
+                                    r.clone(),
+                                    "the startup fold".to_string(),
+                                    ParsedModuleItemKind::ModuleItemFunction,
+                                    "function".to_string(),
+                                )),
+                            };
                             let found_startup = match startup_site.clone().as_deref().cloned() {
-    Some(crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound { site: st, .. }) => Some(st.clone()),
-    _ => std::option::Option::None,
-};
+                                Some(NativeIngressSiteReading::NativeIngressSiteFound {
+                                    site: st,
+                                    ..
+                                }) => Some(st.clone()),
+                                _ => std::option::Option::None,
+                            };
                             let reading_reasons = v1_rt::concat(
                                 native_ingress_site_reasons(binding_site.clone()),
                                 v1_rt::concat(
@@ -47755,16 +48588,41 @@ pub fn native_ingress_program_from_descriptor(
                                 ),
                             );
                             let binding_reasons = match (*binding_site.clone()).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound { site: b, .. } => match (*binding_ref.clone()).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { reference: r, .. } => native_ingress_binding_refusals(b.clone(), r.clone(), registry),
-    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: _, .. } => Rc::new(vec![]),
-},
-    crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteRefused { reason: _, .. } => Rc::new(vec![]),
-};
+                                NativeIngressSiteReading::NativeIngressSiteFound {
+                                    site: b,
+                                    ..
+                                } => match (*binding_ref.clone()).clone() {
+                                    NativeIngressRefReading::NativeIngressRefRead {
+                                        reference: r,
+                                        ..
+                                    } => native_ingress_binding_refusals(
+                                        b.clone(),
+                                        r.clone(),
+                                        registry,
+                                    ),
+                                    NativeIngressRefReading::NativeIngressRefUnread {
+                                        reason: _,
+                                        ..
+                                    } => Rc::new(vec![]),
+                                },
+                                NativeIngressSiteReading::NativeIngressSiteRefused {
+                                    reason: _,
+                                    ..
+                                } => Rc::new(vec![]),
+                            };
                             let handler_reasons = match (*handler_site.clone()).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound { site: h, .. } => native_ingress_handler_refusals(h.clone(), found_startup.clone()),
-    crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteRefused { reason: _, .. } => Rc::new(vec![]),
-};
+                                NativeIngressSiteReading::NativeIngressSiteFound {
+                                    site: h,
+                                    ..
+                                } => native_ingress_handler_refusals(
+                                    h.clone(),
+                                    found_startup.clone(),
+                                ),
+                                NativeIngressSiteReading::NativeIngressSiteRefused {
+                                    reason: _,
+                                    ..
+                                } => Rc::new(vec![]),
+                            };
                             let startup_reasons = match found_startup.clone() {
                                 Some(st) => native_ingress_startup_refusals(st.clone()),
                                 std::option::Option::None => Rc::new(vec![]),
@@ -47783,14 +48641,14 @@ pub fn native_ingress_program_from_descriptor(
                                 })
                             } else {
                                 match (*binding_ref.clone()).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
-    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { reference: br, .. } => match (*handler_ref.clone()).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
-    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { reference: hr, .. } => match (*binding_site.clone()).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteRefused { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
-    crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound { site: b, .. } => match (*handler_site.clone()).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteRefused { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
-    crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound { site: h, .. } => Rc::new(NativeIngressResolution::NativeIngressResolvedProgram {
+    NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
+    NativeIngressRefReading::NativeIngressRefRead { reference: br, .. } => match (*handler_ref.clone()).clone() {
+    NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
+    NativeIngressRefReading::NativeIngressRefRead { reference: hr, .. } => match (*binding_site.clone()).clone() {
+    NativeIngressSiteReading::NativeIngressSiteRefused { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
+    NativeIngressSiteReading::NativeIngressSiteFound { site: b, .. } => match (*handler_site.clone()).clone() {
+    NativeIngressSiteReading::NativeIngressSiteRefused { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
+    NativeIngressSiteReading::NativeIngressSiteFound { site: h, .. } => Rc::new(NativeIngressResolution::NativeIngressResolvedProgram {
     resolved: Rc::new(NativeIngressProgramResolved {
     program: program.clone(),
     binding: br.clone(),
@@ -47798,7 +48656,7 @@ pub fn native_ingress_program_from_descriptor(
     handler: hr.clone(),
     request_parameters: native_ingress_request_parameters(h.clone(), found_startup.clone()),
     startup: match (*startup_reading.clone()).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressStartupReading::NativeIngressStartupNamed { reference: sr, .. } => Some(sr.clone()),
+    NativeIngressStartupReading::NativeIngressStartupNamed { reference: sr, .. } => Some(sr.clone()),
     _ => std::option::Option::None,
 },
 }),
@@ -47852,12 +48710,44 @@ pub fn native_ingress_program_resolution(
                         }
                     };
                     Some(match (*program_ref.clone()).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved(v1_rt::concat(d.module_name.clone(), " compiler_pipeline_entry".to_string()), why.clone()),
-    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { reference: r, .. } => match (*native_ingress_site(modules.clone(), r.clone(), "the program reference".to_string(), ParsedModuleItemKind::ModuleItemDataValue, "data declaration".to_string())).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteRefused { reason: why, .. } => native_ingress_unresolved(native_ingress_ref_text(r.clone()), why.clone()),
-    crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound { site: descriptor, .. } => native_ingress_program_from_descriptor(modules.clone(), registry, r.clone(), descriptor.clone()),
-},
-})
+                        NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => {
+                            native_ingress_unresolved(
+                                v1_rt::concat(
+                                    d.module_name.clone(),
+                                    " compiler_pipeline_entry".to_string(),
+                                ),
+                                why.clone(),
+                            )
+                        }
+                        NativeIngressRefReading::NativeIngressRefRead { reference: r, .. } => {
+                            match (*native_ingress_site(
+                                modules.clone(),
+                                r.clone(),
+                                "the program reference".to_string(),
+                                ParsedModuleItemKind::ModuleItemDataValue,
+                                "data declaration".to_string(),
+                            ))
+                            .clone()
+                            {
+                                NativeIngressSiteReading::NativeIngressSiteRefused {
+                                    reason: why,
+                                    ..
+                                } => native_ingress_unresolved(
+                                    native_ingress_ref_text(r.clone()),
+                                    why.clone(),
+                                ),
+                                NativeIngressSiteReading::NativeIngressSiteFound {
+                                    site: descriptor,
+                                    ..
+                                } => native_ingress_program_from_descriptor(
+                                    modules.clone(),
+                                    registry,
+                                    r.clone(),
+                                    descriptor.clone(),
+                                ),
+                            }
+                        }
+                    })
                 }
             }
         }
@@ -47869,13 +48759,11 @@ pub fn native_ingress_program_diagnostics(
     modules: Rc<Vec<Rc<TypedModule>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     match resolution.clone().as_deref().cloned() {
-        Some(
-            crate::v1_compiler_emit_rust::NativeIngressResolution::NativeIngressProgramUnresolved {
-                program: p,
-                reasons: rs,
-                ..
-            },
-        ) => match compiler_pipeline_entry_decl(modules) {
+        Some(NativeIngressResolution::NativeIngressProgramUnresolved {
+            program: p,
+            reasons: rs,
+            ..
+        }) => match compiler_pipeline_entry_decl(modules) {
             Some(d) => Rc::new(vec![crate::v1_std_core::make_error_node(
                 Rc::new(CompilerDiagnostic::NativeIngressProgramRefused {
                     program: p.clone(),
@@ -48088,29 +48976,51 @@ pub fn native_entry_effects(
     {
         let denominator = native_entry_denominator(modules.clone());
         match ingress.clone().as_deref().cloned() {
-    Some(crate::v1_compiler_emit_rust::NativeIngressResolution::NativeIngressResolvedProgram { resolved: r, .. }) => Some(Rc::new(NativeEntryEffects {
-    entry_module: r.handler.module_path.clone(),
-    entry_function: r.handler.decl_name.clone(),
-    admissions: native_callable_admissions(modules.clone(), registry.clone(), r.handler.module_path.clone(), r.handler.decl_name.clone(), denominator.clone()),
-    startup_admissions: match r.startup.clone() {
-    Some(st) => native_callable_admissions(modules.clone(), registry.clone(), st.module_path.clone(), st.decl_name.clone(), denominator.clone()),
-    std::option::Option::None => Rc::new(vec![]),
-},
-})),
-    Some(crate::v1_compiler_emit_rust::NativeIngressResolution::NativeIngressProgramUnresolved { .. }) => std::option::Option::None,
-    std::option::Option::None => match native_entry_function_name(modules.clone()) {
-    std::option::Option::None => std::option::Option::None,
-    Some(entry_fn) => {
-            let entry_module = compiler_pipeline_entry_module_name(modules.clone());
-Some(Rc::new(NativeEntryEffects {
-    entry_module: entry_module.clone(),
-    entry_function: entry_fn.clone(),
-    admissions: native_callable_admissions(modules.clone(), registry.clone(), entry_module.clone(), entry_fn.clone(), denominator.clone()),
-    startup_admissions: Rc::new(vec![]),
-}))
-},
-},
-}
+            Some(NativeIngressResolution::NativeIngressResolvedProgram { resolved: r, .. }) => {
+                Some(Rc::new(NativeEntryEffects {
+                    entry_module: r.handler.module_path.clone(),
+                    entry_function: r.handler.decl_name.clone(),
+                    admissions: native_callable_admissions(
+                        modules.clone(),
+                        registry.clone(),
+                        r.handler.module_path.clone(),
+                        r.handler.decl_name.clone(),
+                        denominator.clone(),
+                    ),
+                    startup_admissions: match r.startup.clone() {
+                        Some(st) => native_callable_admissions(
+                            modules.clone(),
+                            registry.clone(),
+                            st.module_path.clone(),
+                            st.decl_name.clone(),
+                            denominator.clone(),
+                        ),
+                        std::option::Option::None => Rc::new(vec![]),
+                    },
+                }))
+            }
+            Some(NativeIngressResolution::NativeIngressProgramUnresolved { .. }) => {
+                std::option::Option::None
+            }
+            std::option::Option::None => match native_entry_function_name(modules.clone()) {
+                std::option::Option::None => std::option::Option::None,
+                Some(entry_fn) => {
+                    let entry_module = compiler_pipeline_entry_module_name(modules.clone());
+                    Some(Rc::new(NativeEntryEffects {
+                        entry_module: entry_module.clone(),
+                        entry_function: entry_fn.clone(),
+                        admissions: native_callable_admissions(
+                            modules.clone(),
+                            registry.clone(),
+                            entry_module.clone(),
+                            entry_fn.clone(),
+                            denominator.clone(),
+                        ),
+                        startup_admissions: Rc::new(vec![]),
+                    }))
+                }
+            },
+        }
     }
 }
 
@@ -48251,14 +49161,10 @@ pub fn native_effect_binding_text(
     crate_name: String,
 ) -> Option<Rc<NativeEffectBindingText>> {
     match (*a.clone()).clone() {
-        crate::v1_compiler_emit::NativeEffectRealizationAdmission::NativeEffectHandlerBound {
-            effect_contract: c,
-            ..
+        NativeEffectRealizationAdmission::NativeEffectHandlerBound {
+            effect_contract: c, ..
         } => match (*c.clone()).clone() {
-            crate::v1_compiler_emit::NativeEffectContract::NativeServiceEffect {
-                declaration: d,
-                ..
-            } => {
+            NativeEffectContract::NativeServiceEffect { declaration: d, .. } => {
                 let sn = d.decl_name.clone();
                 let path = v1_rt::concat(
                     v1_rt::concat(
@@ -48278,7 +49184,7 @@ pub fn native_effect_binding_text(
                     v1_rt::concat(path.clone(), "::new(Default::default())".to_string()),
                 ))
             }
-            crate::v1_compiler_emit::NativeEffectContract::NativeResourceEffect {
+            NativeEffectContract::NativeResourceEffect {
                 binding: b,
                 declaration: d,
                 ..
@@ -48443,7 +49349,7 @@ pub fn emit_main_rs(
                 }
                 if compiler_pipeline_entry_is_native_ingress(modules.clone()) {
                     return match ingress.clone().as_deref().cloned() {
-    Some(crate::v1_compiler_emit_rust::NativeIngressResolution::NativeIngressResolvedProgram { resolved: r, .. }) => {
+    Some(NativeIngressResolution::NativeIngressResolvedProgram { resolved: r, .. }) => {
                         let bindings = native_effect_bindings(effects.clone(), crate_name.clone());
 let handler_admissions = match effects.clone() {
     Some(e) => e.admissions.clone(),
@@ -48497,7 +49403,7 @@ emit_native_ingress_driver_main_rs(crate_name.clone(), r.clone(), bindings.clone
         } else {
             "".to_string()
         };
-        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(header.clone(), crate_use.clone()), emit_retained_host_main_mod_uses(crate_name.clone(), pipeline_module.clone())), "\n".to_string()), "\n\n".to_string()), "\n\n".to_string()), v1_rt::concat(emit_main_pipeline_fns(crate_name.clone(), pipeline_module.clone()), emit_candidate_cli_host(crate_name.clone()))), v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("fn main() {\n".to_string(), "    let mut command = <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command().version(env!(\"GUNBC_BUILD_IDENTITY\"));\n".to_string()), "    let mut matches = command.clone().get_matches();\n".to_string()), "    let cli = match <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(&mut matches) {\n".to_string()), "        Ok(cli) => cli,\n".to_string()), "        Err(error) => error.format(&mut command).exit(),\n".to_string()), "    };\n".to_string()), "    let host = CandidateCliHost;\n".to_string()), "    ".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::dispatch(cli.command, cli.dry_run, &host)\n".to_string()), "}\n".to_string())), "\n".to_string()), emit_main_diagnostic_fns(crate_name.clone()));
+        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(header.clone(), crate_use.clone()), emit_retained_host_main_mod_uses(crate_name.clone(), pipeline_module.clone())), "\n".to_string()), "\n\n".to_string()), "\n\n".to_string()), v1_rt::concat(emit_main_pipeline_fns(crate_name.clone(), pipeline_module.clone()), emit_candidate_cli_host(crate_name.clone()))), v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("fn main() {\n".to_string(), "    let mut command = <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command().version(env!(\"GUNBC_BUILD_IDENTITY\"));\n".to_string()), "    let mut matches = command.clone().get_matches();\n".to_string()), "    let cli = match <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(&mut matches) {\n".to_string()), "        Ok(cli) => cli,\n".to_string()), "        Err(error) => error.format(&mut command).exit(),\n".to_string()), "    };\n".to_string()), "    let host = CandidateCliHost {\n        dry_run: cli.dry_run,\n    };\n".to_string()), "    ".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::dispatch(cli.command, cli.dry_run, &host)\n".to_string()), "}\n".to_string())), "\n".to_string()), emit_main_diagnostic_fns(crate_name.clone()));
         Rc::new(TextFile {
             path: v1_rt::concat(
                 v1_rt::concat(rust_source_root(), "main".to_string()),
@@ -48513,7 +49419,7 @@ pub fn emit_retained_host_main_mod_uses(crate_name: String, pipeline_module: Str
         let pipeline_mod = crate::gunbc_rust_emitted_edge::module_to_filename(pipeline_module);
         let core_mod =
             crate::gunbc_rust_emitted_edge::module_to_filename("v1.std.core".to_string());
-        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\nuse im::HashMap;\n".to_string(), "use std::rc::Rc;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), ";\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), "::PipelineResult;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), core_mod.clone()), "::".to_string()), "{".to_string()), "\n    diagnostic_to_message, diagnostic_to_span,\n".to_string()), "    byte_to_line_col, source_line_at, NewlineIndex, render_span_location, located_span_of,\n".to_string()), "    CompilerDiagnostic,\n".to_string()), "}".to_string()), ";\n".to_string()), "use ".to_string()), crate_name.clone()), "::cli_run;\n".to_string())
+        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\nuse im::HashMap;\n".to_string(), "use std::rc::Rc;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), ";\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), "::PipelineResult;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), core_mod.clone()), "::".to_string()), "{".to_string()), "\n    diagnostic_to_message, diagnostic_to_span,\n".to_string()), "    byte_to_line_col, source_line_at, NewlineIndex,\n".to_string()), "    CompilerDiagnostic,\n".to_string()), "}".to_string()), ";\n".to_string()), "use ".to_string()), crate_name.clone()), "::cli_run;\n".to_string()), "use ".to_string()), crate_name.clone()), "::cli_run::stage0_command;\n".to_string())
     }
 }
 
@@ -48689,8 +49595,8 @@ pub fn native_ingress_argument_line(index: i64, p: Rc<NativeIngressParameter>) -
             crate::v1_compiler_emit_core_support::to_string(index),
         );
         match p.kind.clone() {
-    crate::v1_compiler_emit_rust::NativeIngressArgumentKind::NativeIngressTextArgument => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    let ".to_string(), var.clone()), ": String = match http_ingress_native_text_argument(arguments.clone(), \"".to_string()), p.name.clone()), "\".to_string()) {".to_string()), "\n".to_string()), "        Some(value) => value,".to_string()), "\n".to_string()), "        None => refuse_launch(http_ingress_native_argument_refused(\"".to_string()), p.name.clone()), "\".to_string(), \"text\".to_string())),".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()),
-    crate::v1_compiler_emit_rust::NativeIngressArgumentKind::NativeIngressIntArgument => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    let ".to_string(), var.clone()), ": i64 = match http_ingress_native_int_argument(arguments.clone(), \"".to_string()), p.name.clone()), "\".to_string()) {".to_string()), "\n".to_string()), "        Some(value) => value,".to_string()), "\n".to_string()), "        None => refuse_launch(http_ingress_native_argument_refused(\"".to_string()), p.name.clone()), "\".to_string(), \"an integer\".to_string())),".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()),
+    NativeIngressArgumentKind::NativeIngressTextArgument => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    let ".to_string(), var.clone()), ": String = match http_ingress_native_text_argument(arguments.clone(), \"".to_string()), p.name.clone()), "\".to_string()) {".to_string()), "\n".to_string()), "        Some(value) => value,".to_string()), "\n".to_string()), "        None => refuse_launch(http_ingress_native_argument_refused(\"".to_string()), p.name.clone()), "\".to_string(), \"text\".to_string())),".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()),
+    NativeIngressArgumentKind::NativeIngressIntArgument => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    let ".to_string(), var.clone()), ": i64 = match http_ingress_native_int_argument(arguments.clone(), \"".to_string()), p.name.clone()), "\".to_string()) {".to_string()), "\n".to_string()), "        Some(value) => value,".to_string()), "\n".to_string()), "        None => refuse_launch(http_ingress_native_argument_refused(\"".to_string()), p.name.clone()), "\".to_string(), \"an integer\".to_string())),".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()),
 }
     }
 }
@@ -48954,10 +49860,33 @@ pub fn emit_native_ingress_driver_main_rs(
 pub fn native_ingress_request_parameter_values(
     parameters: Rc<Vec<Rc<NativeIngressRequestParameter>>>,
 ) -> String {
-    Rc::new({ let mut __result = Vec::new(); for p in parameters.iter().cloned() { __result.push(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("Rc::new(HttpIngressDeclaredParameter { name: \"".to_string(), p.name.clone()), "\".to_string(), shape: HttpIngressArgumentShape::".to_string()), match p.shape.clone() {
-    crate::v1_compiler_emit_rust::NativeIngressRequestShape::NativeIngressTextShape => "HttpIngressTextShape".to_string(),
-    crate::v1_compiler_emit_rust::NativeIngressRequestShape::NativeIngressHeadersShape => "HttpIngressHeadersShape".to_string(),
-}), " })".to_string())); } __result }).join(&", ".to_string())
+    Rc::new({
+        let mut __result = Vec::new();
+        for p in parameters.iter().cloned() {
+            __result.push(v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            "Rc::new(HttpIngressDeclaredParameter { name: \"".to_string(),
+                            p.name.clone(),
+                        ),
+                        "\".to_string(), shape: HttpIngressArgumentShape::".to_string(),
+                    ),
+                    match p.shape.clone() {
+                        NativeIngressRequestShape::NativeIngressTextShape => {
+                            "HttpIngressTextShape".to_string()
+                        }
+                        NativeIngressRequestShape::NativeIngressHeadersShape => {
+                            "HttpIngressHeadersShape".to_string()
+                        }
+                    },
+                ),
+                " })".to_string(),
+            ));
+        }
+        __result
+    })
+    .join(&", ".to_string())
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -48970,16 +49899,34 @@ pub fn native_ingress_worker_pattern(
     parameters: Rc<Vec<Rc<NativeIngressRequestParameter>>>,
 ) -> String {
     {
-        let r = parameters.iter().cloned().fold(Rc::new(NativeIngressPositionalRender {
-    index: 0,
-    items: Rc::new(vec![]),
-}), |acc: Rc<NativeIngressPositionalRender>, p: Rc<NativeIngressRequestParameter>| Rc::new(NativeIngressPositionalRender {
-    index: v1_rt::int_add(acc.index.clone(), 1),
-    items: v1_rt::concat(acc.items.clone(), Rc::new(vec![v1_rt::concat(v1_rt::concat(match p.shape.clone() {
-    crate::v1_compiler_emit_rust::NativeIngressRequestShape::NativeIngressTextShape => "WireArgument::Text(argument_".to_string(),
-    crate::v1_compiler_emit_rust::NativeIngressRequestShape::NativeIngressHeadersShape => "WireArgument::Headers(argument_".to_string(),
-}, crate::v1_compiler_emit_core_support::to_string(acc.index.clone())), ")".to_string())])),
-}));
+        let r = parameters.iter().cloned().fold(
+            Rc::new(NativeIngressPositionalRender {
+                index: 0,
+                items: Rc::new(vec![]),
+            }),
+            |acc: Rc<NativeIngressPositionalRender>, p: Rc<NativeIngressRequestParameter>| {
+                Rc::new(NativeIngressPositionalRender {
+                    index: v1_rt::int_add(acc.index.clone(), 1),
+                    items: v1_rt::concat(
+                        acc.items.clone(),
+                        Rc::new(vec![v1_rt::concat(
+                            v1_rt::concat(
+                                match p.shape.clone() {
+                                    NativeIngressRequestShape::NativeIngressTextShape => {
+                                        "WireArgument::Text(argument_".to_string()
+                                    }
+                                    NativeIngressRequestShape::NativeIngressHeadersShape => {
+                                        "WireArgument::Headers(argument_".to_string()
+                                    }
+                                },
+                                crate::v1_compiler_emit_core_support::to_string(acc.index.clone()),
+                            ),
+                            ")".to_string(),
+                        )]),
+                    ),
+                })
+            },
+        );
         r.items.clone().join(&", ".to_string())
     }
 }
@@ -48994,8 +49941,8 @@ pub fn native_ingress_worker_arguments(
 }), |acc: Rc<NativeIngressPositionalRender>, p: Rc<NativeIngressRequestParameter>| Rc::new(NativeIngressPositionalRender {
     index: v1_rt::int_add(acc.index.clone(), 1),
     items: v1_rt::concat(acc.items.clone(), Rc::new(vec![match p.shape.clone() {
-    crate::v1_compiler_emit_rust::NativeIngressRequestShape::NativeIngressTextShape => v1_rt::concat(v1_rt::concat("argument_".to_string(), crate::v1_compiler_emit_core_support::to_string(acc.index.clone())), ".clone()".to_string()),
-    crate::v1_compiler_emit_rust::NativeIngressRequestShape::NativeIngressHeadersShape => v1_rt::concat(v1_rt::concat("Rc::new(argument_".to_string(), crate::v1_compiler_emit_core_support::to_string(acc.index.clone())), ".iter().map(|(name, value)| Rc::new(ServeRequestHeader { name: name.clone(), value: value.clone() })).collect::<Vec<_>>().into())".to_string()),
+    NativeIngressRequestShape::NativeIngressTextShape => v1_rt::concat(v1_rt::concat("argument_".to_string(), crate::v1_compiler_emit_core_support::to_string(acc.index.clone())), ".clone()".to_string()),
+    NativeIngressRequestShape::NativeIngressHeadersShape => v1_rt::concat(v1_rt::concat("Rc::new(argument_".to_string(), crate::v1_compiler_emit_core_support::to_string(acc.index.clone())), ".iter().map(|(name, value)| Rc::new(ServeRequestHeader { name: name.clone(), value: value.clone() })).collect::<Vec<_>>().into())".to_string()),
 }])),
 }));
         r.items.clone().join(&", ".to_string())
@@ -49057,7 +50004,7 @@ pub fn emit_source_root_eval_driver_main_rs(
         );
         Rc::new(TextFile {
     path: v1_rt::concat(v1_rt::concat(rust_source_root(), "main".to_string()), rust_source_ext()),
-    content: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.".to_string(), "\n".to_string()), "\n".to_string()), "#![allow(unused_parens, clippy::all, clippy::disallowed_macros)]".to_string()), "\n".to_string()), "\n".to_string()), "use std::rc::Rc;".to_string()), "\n".to_string()), "use std::time::Instant;".to_string()), "\n".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), native_route_mod.clone()), "::{NativeRouteEmittedBuild, NativeRouteMalformedControl, NativeRouteOldRouteControl};".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), "::{".to_string()), "\n".to_string()), "    native_census_module_completeness, native_census_module_resolution, native_census_modules,".to_string()), "\n".to_string()), "    native_census_module_inference, native_census_infer_type_contribution, native_census_infer_binding_lines,".to_string()), "\n".to_string()), "    native_census_infer_completeness, native_census_infer_accepted_frontier, native_census_infer_first_refusal, native_census_cause_groups_add_infer_module,".to_string()), "\n".to_string()), "    native_census_subject_closure, native_census_root_subject_membership, native_census_subject_label,".to_string()), "\n".to_string()), "    native_census_residual_rows,".to_string()), "\n".to_string()), "    native_census_cause_groups_add_module, native_census_cause_groups_from_file_refusals,".to_string()), "\n".to_string()), "    native_census_cause_group_rows, native_census_closure_index, native_census_roots_ranked,".to_string()), "\n".to_string()), "    native_self_host_frontier_output,".to_string()), "\n".to_string()), "    native_lane_acquire, native_lane_acquired, native_lane_census_ingest, native_lane_census_scoped_ingest,".to_string()), "\n".to_string()), "    NativeCensusScope, NativeCensusScoped,".to_string()), "\n".to_string()), "    census_module_obligation_rows, census_scoped_run_record, census_comparable_record, census_comparable_diff,".to_string()), "\n".to_string()), "    CensusObligationRow, CensusComparableRecord, CensusRunDiffResult,".to_string()), "\n".to_string()), "    native_lane_controls, native_lane_file_refusal_index, native_lane_receipt,".to_string()), "\n".to_string()), "    native_test_context_absorb,".to_string()), "\n".to_string()), "    native_test_context_finish, native_test_context_from_ingest, native_test_context_state_empty,".to_string()), "\n".to_string()), "    native_test_front_end_prepare,".to_string()), "\n".to_string()), "    native_driver_parse, native_driver_plan_exit, native_driver_plan_source_roots,".to_string()), "\n".to_string()), "    NativeDriverPlan, NativeDriverVerb,".to_string()), "\n".to_string()), "    NativeCensusModuleOutcome, NativeInferCensusOutcome,".to_string()), "\n".to_string()), "    NativeLaneAcquisition, NativeLaneHostFacts,".to_string()), "\n".to_string()), "    NativeRouteMemberRow,".to_string()), "\n".to_string()), "    native_demand_eval_nanos, native_demand_eval_samples,".to_string()), "\n".to_string()), "    native_demand_prepare_nanos, native_demand_prepare_samples,".to_string()), "\n".to_string()), "    native_demand_prepare_ok, native_demand_prepare_refused,".to_string()), "\n".to_string()), "    native_demand_scheduling_nanos,".to_string()), "\n".to_string()), "    native_demand_occurrence_census_lines, native_demand_occurrence_census_nanos,".to_string()), "\n".to_string()), "    native_demand_run_demand_count, native_demand_run_readiness_derivations,".to_string()), "\n".to_string()), "    native_demand_run_receipt_lines, native_demand_run_rows,".to_string()), "\n".to_string()), "    native_demand_observation_progressed,".to_string()), "\n".to_string()), "    native_demand_run_transition_count, native_demand_schedule_universe,".to_string()), "\n".to_string()), "    native_demand_tested_tree_input,".to_string()), "\n".to_string()), "};".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::v2_compiler_program_assembly::{".to_string()), "\n".to_string()), "    program_assembly_allocator_next, program_assembly_parsed_alloc,".to_string()), "\n".to_string()), "    program_assembly_phase_normalize_seeded, program_assembly_normalized_outcome,".to_string()), "\n".to_string()), "    program_assembly_normalized_alloc, program_assembly_normalized_spans, program_assembly_ingest_scope_outcome,".to_string()), "\n".to_string()), "    program_assembly_phase_parse_seeded,".to_string()), "\n".to_string()), "    program_assembly_phase_token_count, program_assembly_phase_tokenize,".to_string()), "\n".to_string()), "};".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), native_route_mod.clone()), "::{".to_string()), "\n".to_string()), "    native_route_admission, native_route_admission_summary, native_route_admitted,".to_string()), "\n".to_string()), "    native_route_file_refusal_tally, native_route_member_row_text,".to_string()), "\n".to_string()), "};".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), frontier_mod.clone()), "::{".to_string()), "\n".to_string()), "    native_frontier_proposal_file_lines, native_frontier_report_lines, native_frontier_verdict,".to_string()), "\n".to_string()), "    native_frontier_verdict_word,".to_string()), "\n".to_string()), "};".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::v2_compiler_native_test_vocabulary::NativeTestVerdict;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::v2_compiler_source_authority::DagSourceReadWitness;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::v2_std_diagnostic::Outcome;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::std_process::ProcessExit;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::extdeps_bazel_target_pattern::TargetPattern;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::std_compiler_entry::{".to_string()), "\n".to_string()), "    native_driver_cost_account, native_driver_cost_remainder_tolerance_nanos,".to_string()), "\n".to_string()), "    native_driver_exclusive_sum, NativeDriverCostAccounting,".to_string()), "\n".to_string()), "    native_driver_exclusive_rows, native_driver_exclusive_row_name,".to_string()), "\n".to_string()), "    NativeDriverExclusiveRowKey,".to_string()), "\n".to_string()), "};".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::std_measure::{nanosecond, nanosecond_count};".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::v1_rt::observed_thread_cpu_nanos;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::v1_rt::bytes_identity_hash;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), type_census_mod.clone()), "::{type_census_receipt, type_census_run_add, type_census_run_empty};".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::std_compiler_entry::NativeClaimTerminal;".to_string()), "\n".to_string()), "\n".to_string()), emit_host_acquisition_rs(crate_name.clone())), "fn host_fact(facts: &std::collections::HashMap<String, String>, key: &str) -> String {".to_string()), "\n".to_string()), "    match facts.get(key) {".to_string()), "\n".to_string()), "        Some(value) => value.clone(),".to_string()), "\n".to_string()), "        None => {".to_string()), "\n".to_string()), "            eprintln!(\"REFUSED: host facts file carries no {key} row\");".to_string()), "\n".to_string()), "            std::process::exit(2);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "\n".to_string()), "fn host_fact_int(facts: &std::collections::HashMap<String, String>, key: &str) -> i64 {".to_string()), "\n".to_string()), "    let value = host_fact(facts, key);".to_string()), "\n".to_string()), "    match value.parse::<i64>() {".to_string()), "\n".to_string()), "        Ok(parsed) => parsed,".to_string()), "\n".to_string()), "        Err(cause) => {".to_string()), "\n".to_string()), "            eprintln!(\"REFUSED: host fact {key} is not an integer: {value:?} ({cause})\");".to_string()), "\n".to_string()), "            std::process::exit(2);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "\n".to_string()), "fn read_host_facts(path: &str) -> NativeLaneHostFacts {".to_string()), "\n".to_string()), "    let text = match std::fs::read_to_string(path) {".to_string()), "\n".to_string()), "        Ok(text) => text,".to_string()), "\n".to_string()), "        Err(cause) => {".to_string()), "\n".to_string()), "            eprintln!(\"REFUSED: could not read host facts file {path}: {cause}\");".to_string()), "\n".to_string()), "            std::process::exit(2);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let mut facts: std::collections::HashMap<String, String> = std::collections::HashMap::new();".to_string()), "\n".to_string()), "    for line in text.lines() {".to_string()), "\n".to_string()), "        if line.is_empty() {".to_string()), "\n".to_string()), "            continue;".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        match line.split_once('\\t') {".to_string()), "\n".to_string()), "            Some((key, value)) if !key.is_empty() => {".to_string()), "\n".to_string()), "                if facts.insert(key.to_string(), value.to_string()).is_some() {".to_string()), "\n".to_string()), "                    eprintln!(\"REFUSED: duplicate host fact row: {key}\");".to_string()), "\n".to_string()), "                    std::process::exit(2);".to_string()), "\n".to_string()), "                }".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "            _ => {".to_string()), "\n".to_string()), "                eprintln!(\"REFUSED: malformed host fact line (expected key<TAB>value): {line}\");".to_string()), "\n".to_string()), "                std::process::exit(2);".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let malformed_path = host_fact(&facts, \"malformed_control_path\");".to_string()), "\n".to_string()), "    let malformed_reason = host_fact(&facts, \"malformed_control_reason\");".to_string()), "\n".to_string()), "    let malformed_control = if malformed_path.is_empty() {".to_string()), "\n".to_string()), "        NativeRouteMalformedControl::MalformedSpecimenAccepted".to_string()), "\n".to_string()), "    } else {".to_string()), "\n".to_string()), "        NativeRouteMalformedControl::MalformedSpecimenRefused {".to_string()), "\n".to_string()), "            path: malformed_path,".to_string()), "\n".to_string()), "            reason: malformed_reason,".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let old_route_disposition = host_fact(&facts, \"old_route_disposition\");".to_string()), "\n".to_string()), "    let old_route_executable = host_fact(&facts, \"old_route_executable\");".to_string()), "\n".to_string()), "    let old_route_control = match old_route_disposition.as_str() {".to_string()), "\n".to_string()), "        \"withdrawn\" => NativeRouteOldRouteControl::OldRouteWithdrawn {".to_string()), "\n".to_string()), "            withdrawn_executable: old_route_executable,".to_string()), "\n".to_string()), "        },".to_string()), "\n".to_string()), "        \"not_present_at_window\" => NativeRouteOldRouteControl::OldRouteNotPresentAtWindow {".to_string()), "\n".to_string()), "            expected_executable: old_route_executable,".to_string()), "\n".to_string()), "        },".to_string()), "\n".to_string()), "        other => {".to_string()), "\n".to_string()), "            eprintln!(\"REFUSED: old_route_disposition names no control this route can record: {other} -- expected withdrawn or not_present_at_window\");".to_string()), "\n".to_string()), "            std::process::exit(2);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    // The emitted build is the host's observation of the cargo spawn this binary is the".to_string()), "\n".to_string()), "    // product of: six rows, the argv as one row per word under a length row. A count that".to_string()), "\n".to_string()), "    // does not parse, or an index row it promises that is missing, refuses like any other".to_string()), "\n".to_string()), "    // missing fact; nothing is defaulted.".to_string()), "\n".to_string()), "    let cargo_argv_len = host_fact_int(&facts, \"cargo_argv_len\");".to_string()), "\n".to_string()), "    let mut cargo_argv: Vec<String> = Vec::new();".to_string()), "\n".to_string()), "    for index in 0..cargo_argv_len {".to_string()), "\n".to_string()), "        cargo_argv.push(host_fact(&facts, &format!(\"cargo_argv_{index}\")));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let emitted_build = NativeRouteEmittedBuild {".to_string()), "\n".to_string()), "        cargo_argv: Rc::new(cargo_argv.into()),".to_string()), "\n".to_string()), "        rustflags: host_fact(&facts, \"rustflags\"),".to_string()), "\n".to_string()), "        compiler_path: host_fact(&facts, \"compiler_path\"),".to_string()), "\n".to_string()), "        rustc_identity: host_fact(&facts, \"rustc_identity\"),".to_string()), "\n".to_string()), "        exit_status: host_fact_int(&facts, \"exit_status\"),".to_string()), "\n".to_string()), "        warning_count: host_fact_int(&facts, \"warning_count\"),".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    NativeLaneHostFacts {".to_string()), "\n".to_string()), "        tested_tree: host_fact(&facts, \"tested_tree\"),".to_string()), "\n".to_string()), "        preparation_seed_identity: host_fact(&facts, \"preparation_seed_identity\"),".to_string()), "\n".to_string()), "        emitted_closure_identity: host_fact(&facts, \"emitted_closure_identity\"),".to_string()), "\n".to_string()), "        executable_path: host_fact(&facts, \"executable_path\"),".to_string()), "\n".to_string()), "        executable_identity: host_fact(&facts, \"executable_identity\"),".to_string()), "\n".to_string()), "        old_route_control: Rc::new(old_route_control),".to_string()), "\n".to_string()), "        malformed_control: Rc::new(malformed_control),".to_string()), "\n".to_string()), "        emitted_build: Rc::new(emitted_build),".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "\n".to_string()), "fn run_census(source_roots: &[String]) {".to_string()), "\n".to_string()), "    if source_roots.is_empty() {".to_string()), "\n".to_string()), "        eprintln!(\"REFUSED: no source roots given\");".to_string()), "\n".to_string()), "        std::process::exit(2);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let reads = read_census_ingest(source_roots);".to_string()), "\n".to_string()), "    let ingest = Rc::new(im::vector::Vector::from(reads));".to_string()), "\n".to_string()), "    let context = match &*native_test_context_from_ingest(ingest.clone()) {".to_string()), "\n".to_string()), "        Outcome::Accepted { value, .. } => value.clone(),".to_string()), "\n".to_string()), "        Outcome::Rejected { diagnostics } => {".to_string()), "\n".to_string()), "            eprintln!(\"CONTEXT-REFUSED: {diagnostics:#?}\");".to_string()), "\n".to_string()), "            std::process::exit(1);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    for refusal in context.file_refusals.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"file_refusal\": refusal }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    for advised in context.accepted_file_advisories.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"accepted_file_advisories\": advised }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // GROUPED BY THE FATAL REASON, BY THE FOLD THAT OWNS THE GROUPING".to_string()), "\n".to_string()), "    // (v2.compiler.source_root_eval native_census_cause_groups_add); this main only prints the groups.".to_string()), "\n".to_string()), "    // Each root carries its closure fan-out (v2.compiler.source_root_eval native_census_closure_index);".to_string()), "\n".to_string()), "    // this mode does not resolve, so no root claims an observed resolve refusal.".to_string()), "\n".to_string()), "    let closure = native_census_closure_index(".to_string()), "\n".to_string()), "        context.clone(),".to_string()), "\n".to_string()), "        native_lane_file_refusal_index(context.file_refusals.clone()),".to_string()), "\n".to_string()), "        native_census_modules(ingest.clone()),".to_string()), "\n".to_string()), "    );".to_string()), "\n".to_string()), "    let groups = native_census_cause_groups_from_file_refusals(context.file_refusals.clone(), closure, false);".to_string()), "\n".to_string()), "    let cause_groups = native_census_cause_group_rows(groups.clone());".to_string()), "\n".to_string()), "    for group in cause_groups.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"cause_group\": group }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let roots = native_census_roots_ranked(cause_groups.clone());".to_string()), "\n".to_string()), "    for root in roots.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"census_root\": root }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    println!(\"{}\", serde_json::json!({ \"_terminal\": \"complete\", \"mode\": \"census\", \"file_refusals\": context.file_refusals.len(), \"advised_files\": context.accepted_file_advisories.len(), \"cause_groups\": cause_groups.len(), \"roots\": roots.len() }));".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "\n".to_string()), "// THE THIRD MODE: THE WHOLE TREE, RESOLVED PER MODULE.".to_string()), "\n".to_string()), "//".to_string()), "\n".to_string()), "// WHY IT IS NOT A FLAG ON `census`. That mode has a live consumer -- the malformed control,".to_string()), "\n".to_string()), "// which the host runner spawns over a ONE-FILE scratch root and reads one per-file refusal".to_string()), "\n".to_string()), "// from -- and teaching it to resolve would make that control pay a whole-tree resolve to".to_string()), "\n".to_string()), "// learn a fact the front end already answered. Two modes because they are two subjects: a".to_string()), "\n".to_string()), "// roster of front-end refusals, and a roster of resolve refusals over every ingested module.".to_string()), "\n".to_string()), "//".to_string()), "\n".to_string()), "// WHY IT IS NOT THE `adjudicate` LOOP WIDENED. That loop walks `universe.modules` -- the".to_string()), "\n".to_string()), "// v2.test.* modules discovery enrolled rows for -- over a context folded from the import".to_string()), "\n".to_string()), "// CLOSURE of those modules. Both narrowings are correct for what adjudication asks and wrong".to_string()), "\n".to_string()), "// for a census: a residual reported over the closure of the test corpus is not a residual over".to_string()), "\n".to_string()), "// the tree, and the absence of a refusal in a population that was never resolved establishes".to_string()), "\n".to_string()), "// nothing about the dependents outside it.".to_string()), "\n".to_string()), "//".to_string()), "\n".to_string()), "// THE RESOLVED TREE IS NOT KEPT. NativeCensusModuleOutcome carries the diagnostics of a refusal".to_string()), "\n".to_string()), "// and nothing on the accepted arm, so each module's tree dies with the call that made it. The".to_string()), "\n".to_string()), "// adjudicating loop drops its tree explicitly because it must hold one to infer from; this loop".to_string()), "\n".to_string()), "// never holds one, which is the property that makes the whole-tree grain affordable at all.".to_string()), "\n".to_string()), "fn run_census_resolve(source_roots: &[String]) {".to_string()), "\n".to_string()), "    if source_roots.is_empty() {".to_string()), "\n".to_string()), "        eprintln!(\"REFUSED: no source roots given\");".to_string()), "\n".to_string()), "        std::process::exit(2);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let load_started = Instant::now();".to_string()), "\n".to_string()), "    let reads = read_census_ingest(source_roots);".to_string()), "\n".to_string()), "    let corpus_reads = reads.len();".to_string()), "\n".to_string()), "    let ingest = Rc::new(im::vector::Vector::from(reads));".to_string()), "\n".to_string()), "    let load_nanos = span_nanos(load_started);".to_string()), "\n".to_string()), "    let context_started = Instant::now();".to_string()), "\n".to_string()), "    // MUTABLE BECAUSE IT IS THREADED: each module's resolution returns the context it ended".to_string()), "\n".to_string()), "    // with, carrying the module namespace provider (v2.compiler.name_resolve ResolutionContext".to_string()), "\n".to_string()), "    // namespaces), and the next module is resolved over that one -- a namespace is produced at".to_string()), "\n".to_string()), "    // most once per ingest only for a loop that binds what it gets back.".to_string()), "\n".to_string()), "    let mut context = match &*native_test_context_from_ingest(ingest.clone()) {".to_string()), "\n".to_string()), "        Outcome::Accepted { value, .. } => value.clone(),".to_string()), "\n".to_string()), "        Outcome::Rejected { diagnostics } => {".to_string()), "\n".to_string()), "            eprintln!(\"CONTEXT-REFUSED: {diagnostics:#?}\");".to_string()), "\n".to_string()), "            std::process::exit(1);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let context_nanos = span_nanos(context_started);".to_string()), "\n".to_string()), "    // The front-end refusals are reported in the same shape `census` reports them, because they".to_string()), "\n".to_string()), "    // are the same fact read from the same context: a module whose file the context refused is".to_string()), "\n".to_string()), "    // attributed there and is NOT re-reported below as a resolve refusal it never reached.".to_string()), "\n".to_string()), "    for refusal in context.file_refusals.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"file_refusal\": refusal }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // THE ADVISORY POPULATION IS THE SAME CONTEXT FACT `census` REPORTS, printed in the same".to_string()), "\n".to_string()), "    // shape, so a saved whole-tree receipt carries it without a second pass. Its count is taken".to_string()), "\n".to_string()), "    // here, from the context that produced the rows, not from the threaded one at the end.".to_string()), "\n".to_string()), "    for advised in context.accepted_file_advisories.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"accepted_file_advisories\": advised }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let advised_files = context.accepted_file_advisories.len();".to_string()), "\n".to_string()), "    let refusal_index = native_lane_file_refusal_index(context.file_refusals.clone());".to_string()), "\n".to_string()), "    let roster_started = Instant::now();".to_string()), "\n".to_string()), "    let modules = native_census_modules(ingest.clone());".to_string()), "\n".to_string()), "    let roster_nanos = span_nanos(roster_started);".to_string()), "\n".to_string()), "    // THE CAUSE GROUPS START FROM THE FRONT-END REFUSALS -- each a root carrying its closure".to_string()), "\n".to_string()), "    // fan-out -- and take each module as it is resolved: a cascade member once under its root,".to_string()), "\n".to_string()), "    // any other refusal per chain (v2.compiler.source_root_eval native_census_cause_groups_add_module).".to_string()), "\n".to_string()), "    let closure = native_census_closure_index(context.clone(), refusal_index.clone(), modules.clone());".to_string()), "\n".to_string()), "    let mut groups = native_census_cause_groups_from_file_refusals(context.file_refusals.clone(), closure.clone(), true);".to_string()), "\n".to_string()), "    let mut resolve_total_nanos: u128 = 0;".to_string()), "\n".to_string()), "    let mut resolve_samples: Vec<u128> = Vec::new();".to_string()), "\n".to_string()), "    let mut resolved_ok: u64 = 0;".to_string()), "\n".to_string()), "    let mut file_refused: u64 = 0;".to_string()), "\n".to_string()), "    let mut resolve_refused: u64 = 0;".to_string()), "\n".to_string()), "    let mut residual_rows: u64 = 0;".to_string()), "\n".to_string()), "    // THE PER-MODULE LINE IS ALSO THE RUN'S PROGRESS: `index` of `of`, so a reader of a multi-hour".to_string()), "\n".to_string()), "    // census can tell a slow run from a hung one while it runs.".to_string()), "\n".to_string()), "    let census_modules_total = modules.len();".to_string()), "\n".to_string()), "    for (census_module_index, entry) in modules.iter().enumerate() {".to_string()), "\n".to_string()), "        let resolve_started = Instant::now();".to_string()), "\n".to_string()), "        let step = native_census_module_resolution(".to_string()), "\n".to_string()), "            context.clone(),".to_string()), "\n".to_string()), "            refusal_index.clone(),".to_string()), "\n".to_string()), "            entry.clone(),".to_string()), "\n".to_string()), "        );".to_string()), "\n".to_string()), "        context = step.context.clone();".to_string()), "\n".to_string()), "        let outcome = step.outcome.clone();".to_string()), "\n".to_string()), "        let module_resolve_nanos = span_nanos(resolve_started);".to_string()), "\n".to_string()), "        groups = native_census_cause_groups_add_module(groups.clone(), closure.clone(), entry.clone(), step.clone());".to_string()), "\n".to_string()), "        let outcome_label = match &*outcome {".to_string()), "\n".to_string()), "            NativeCensusModuleOutcome::NativeCensusModuleFileRefused => {".to_string()), "\n".to_string()), "                file_refused += 1;".to_string()), "\n".to_string()), "                \"file_refused\"".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "            NativeCensusModuleOutcome::NativeCensusModuleResolved => {".to_string()), "\n".to_string()), "                resolved_ok += 1;".to_string()), "\n".to_string()), "                \"resolved\"".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "            NativeCensusModuleOutcome::NativeCensusModuleResolveRefused { first, rest, .. } => {".to_string()), "\n".to_string()), "                resolve_refused += 1;".to_string()), "\n".to_string()), "                // ONE ROW PER FAILURE CHAIN, WHICH IS ONE ROW PER REFUSED OCCURRENCE. The rows are".to_string()), "\n".to_string()), "                // written as they are decided rather than accumulated: the census is over the".to_string()), "\n".to_string()), "                // whole tree, and a population held to the end is a second corpus-sized".to_string()), "\n".to_string()), "                // allocation beside the context that produced it.".to_string()), "\n".to_string()), "                for row in native_census_residual_rows(context.positions.clone(), entry.clone(), first.clone(), rest.clone()).iter() {".to_string()), "\n".to_string()), "                    residual_rows += 1;".to_string()), "\n".to_string()), "                    println!(\"{}\", serde_json::json!({ \"census_residual\": row }));".to_string()), "\n".to_string()), "                }".to_string()), "\n".to_string()), "                \"resolve_refused\"".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "        };".to_string()), "\n".to_string()), "        resolve_total_nanos += module_resolve_nanos;".to_string()), "\n".to_string()), "        resolve_samples.push(module_resolve_nanos);".to_string()), "\n".to_string()), "        eprintln!(".to_string()), "\n".to_string()), "            \"[native-census-resolve] {}\",".to_string()), "\n".to_string()), "            serde_json::json!({".to_string()), "\n".to_string()), "                \"producer\": \"std.compiler_entry.SourceRootEvalDriver\",".to_string()), "\n".to_string()), "                \"module\": entry.module.clone(),".to_string()), "\n".to_string()), "                \"path\": entry.path.clone(),".to_string()), "\n".to_string()), "                \"resolve_nanos\": module_resolve_nanos,".to_string()), "\n".to_string()), "                \"outcome\": outcome_label,".to_string()), "\n".to_string()), "                \"occurrence_completeness\": native_census_module_completeness(outcome.clone()),".to_string()), "\n".to_string()), "                \"index\": census_module_index + 1,".to_string()), "\n".to_string()), "                \"of\": census_modules_total,".to_string()), "\n".to_string()), "            }),".to_string()), "\n".to_string()), "        );".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    resolve_samples.sort_unstable();".to_string()), "\n".to_string()), "    let cause_groups = native_census_cause_group_rows(groups.clone());".to_string()), "\n".to_string()), "    for group in cause_groups.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"cause_group\": group }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // THE ROOTS, RANKED BY CLOSURE FAN-OUT (v2.compiler.source_root_eval native_census_roots_ranked).".to_string()), "\n".to_string()), "    let roots = native_census_roots_ranked(cause_groups.clone());".to_string()), "\n".to_string()), "    for root in roots.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"census_root\": root }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // THE TERMINAL LINE CARRIES THE COST AND THE POPULATION TOGETHER, because the reading this".to_string()), "\n".to_string()), "    // mode exists to support is whether a whole-tree resolve is affordable at all, and a residual".to_string()), "\n".to_string()), "    // count without the wall and the peak beside it cannot answer that.".to_string()), "\n".to_string()), "    println!(".to_string()), "\n".to_string()), "        \"{}\",".to_string()), "\n".to_string()), "        serde_json::json!({".to_string()), "\n".to_string()), "            \"_terminal\": \"complete\",".to_string()), "\n".to_string()), "            \"mode\": \"census-resolve\",".to_string()), "\n".to_string()), "            \"corpus_reads\": corpus_reads,".to_string()), "\n".to_string()), "            \"modules\": modules.len(),".to_string()), "\n".to_string()), "            \"file_refusals\": context.file_refusals.len(),".to_string()), "\n".to_string()), "            \"advised_files\": advised_files,".to_string()), "\n".to_string()), "            \"resolved\": resolved_ok,".to_string()), "\n".to_string()), "            \"file_refused\": file_refused,".to_string()), "\n".to_string()), "            \"resolve_refused\": resolve_refused,".to_string()), "\n".to_string()), "            \"residual_rows\": residual_rows,".to_string()), "\n".to_string()), "            \"cause_groups\": cause_groups.len(),".to_string()), "\n".to_string()), "            \"roots\": roots.len(),".to_string()), "\n".to_string()), "            \"load_nanos\": load_nanos,".to_string()), "\n".to_string()), "            \"context_nanos\": context_nanos,".to_string()), "\n".to_string()), "            \"roster_nanos\": roster_nanos,".to_string()), "\n".to_string()), "            \"resolve_total_nanos\": resolve_total_nanos,".to_string()), "\n".to_string()), "            \"resolve_p50_nanos\": native_cost_quantile_nanos(&resolve_samples, 1, 2),".to_string()), "\n".to_string()), "            \"resolve_p95_nanos\": native_cost_quantile_nanos(&resolve_samples, 19, 20),".to_string()), "\n".to_string()), "            \"resolve_max_nanos\": resolve_samples.last().copied().unwrap_or(0),".to_string()), "\n".to_string()), "            \"peak_rss_bytes\": proc_status_kib(\"VmHWM\").map(|kib| kib * 1024),".to_string()), "\n".to_string()), "        }),".to_string()), "\n".to_string()), "    );".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "\n".to_string()), "// THE SELF-HOST FRONTIER MODE (v2.compiler.source_root_eval native_self_host_frontier_output).".to_string()), "\n".to_string()), "// The fold decides every line and the exit -- 0 held, 1 an Unclassified file or a stale row, 2 no".to_string()), "\n".to_string()), "// observation -- and this function only reads the three operand files, prints and exits.".to_string()), "\n".to_string()), "fn run_self_host_frontier(manifest_path: &str, verdict_path: &str, observed_path: &str) {".to_string()), "\n".to_string()), "    let read = |path: &str| -> String {".to_string()), "\n".to_string()), "        match std::fs::read_to_string(path) {".to_string()), "\n".to_string()), "            Ok(text) => text,".to_string()), "\n".to_string()), "            Err(err) => {".to_string()), "\n".to_string()), "                eprintln!(\"REFUSED: cannot read {}: {}\", path, err);".to_string()), "\n".to_string()), "                std::process::exit(2);".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let output = native_self_host_frontier_output(read(manifest_path), read(verdict_path), read(observed_path));".to_string()), "\n".to_string()), "    for line in output.lines.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", line);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    std::process::exit(output.exit as i32);".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "// THE FIFTH MODE: THE WHOLE TREE, RESOLVED AND INFERRED PER MODULE (`census-infer`).".to_string()), "\n".to_string()), "//".to_string()), "\n".to_string()), "// Every decision is a .dag fold: the per-module step (v2.compiler.source_root_eval".to_string()), "\n".to_string()), "// native_census_module_inference), the type-declaration census's contribution from it".to_string()), "\n".to_string()), "// (native_census_infer_type_contribution), the run it accumulates into and the receipt and".to_string()), "\n".to_string()), "// terminal that run decides (v2.compiler.type_declaration_use_census). This loop reads the".to_string()), "\n".to_string()), "// roots, threads the context, prints and sets the status -- the operations no fold can. A module's".to_string()), "\n".to_string()), "// trees live for one step; what is kept is the census's rows, not the trees.".to_string()), "\n".to_string()), "fn run_census_infer(source_roots: &[String]) {".to_string()), "\n".to_string()), "    if source_roots.is_empty() {".to_string()), "\n".to_string()), "        eprintln!(\"REFUSED: no source roots given\");".to_string()), "\n".to_string()), "        std::process::exit(2);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    census_infer_walk(read_census_ingest(source_roots), None);".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "// THE SIXTH MODE: ONE SUBJECT'S ACQUIRED CLOSURE, RESOLVED AND INFERRED PER MODULE (`census-scoped`).".to_string()), "\n".to_string()), "//".to_string()), "\n".to_string()), "// The population is the subject's closure as v2.compiler.module_acquisition acquires it around its".to_string()), "\n".to_string()), "// blocks (v2.compiler.compile native_lane_census_scoped_ingest): acquisition's own reads, never a".to_string()), "\n".to_string()), "// second walk of the roots. The scope line says whether that population is closed or blocked, and".to_string()), "\n".to_string()), "// where. The walk is census-infer's, without the type-declaration census and without the subject".to_string()), "\n".to_string()), "// annotation: every member is in the subject's closure by construction.".to_string()), "\n".to_string()), "// WHAT A SCOPED WALK CARRIES BESIDE ITS READS: the label it was given, the scope acquisition decided,".to_string()), "\n".to_string()), "// the member digests it printed (the record's revision is read off them), and the baseline record it".to_string()), "\n".to_string()), "// compares itself against, when one was named.".to_string()), "\n".to_string()), "// A BASELINE IS A PUBLISHED RUN RECORD (the host's CensusRunRecordFile), and the host alone decides".to_string()), "\n".to_string()), "// which one -- by the status field it wrote (latest_complete_census_record). This only reads the".to_string()), "\n".to_string()), "// census_run_comparable row back as the same type; a file without one is a stated cause, never an empty diff.".to_string()), "\n".to_string()), "fn census_baseline_record(path: &str) -> Result<Rc<CensusComparableRecord>, String> {".to_string()), "\n".to_string()), "    let text = std::fs::read_to_string(path).map_err(|cause| format!(\"reading {path}: {cause}\"))?;".to_string()), "\n".to_string()), "    let file: serde_json::Value = serde_json::from_str(&text).map_err(|cause| format!(\"{path} is not one JSON value: {cause}\"))?;".to_string()), "\n".to_string()), "    let row = file.get(\"rows\").and_then(|r| r.as_array()).and_then(|rows| rows.iter().find_map(|row| row.get(\"census_run_comparable\").cloned()))".to_string()), "\n".to_string()), "        .ok_or_else(|| format!(\"{path} carries no census_run_comparable row\"))?;".to_string()), "\n".to_string()), "    serde_json::from_value::<CensusComparableRecord>(row).map(Rc::new).map_err(|cause| format!(\"{path} census_run_comparable does not read back: {cause}\"))".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "struct CensusScopedWalk {".to_string()), "\n".to_string()), "    label: String,".to_string()), "\n".to_string()), "    scope: Rc<NativeCensusScope>,".to_string()), "\n".to_string()), "    digests: Vec<String>,".to_string()), "\n".to_string()), "    against: Option<String>,".to_string()), "\n".to_string()), "    subjects_rest: Vec<String>,".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "fn run_census_scoped(subject: &str, subjects_rest: &[String], against: Option<String>, source_roots: &[String]) {".to_string()), "\n".to_string()), "    if source_roots.is_empty() {".to_string()), "\n".to_string()), "        eprintln!(\"REFUSED: no source roots given\");".to_string()), "\n".to_string()), "        std::process::exit(2);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let scoped = read_census_scoped_ingest(subject, subjects_rest, source_roots);".to_string()), "\n".to_string()), "    println!(\"{}\", serde_json::json!({ \"census_scope\": scoped.scope.clone() }));".to_string()), "\n".to_string()), "    // WHICH SUBJECT OBSERVED EACH MEMBER (NativeCensusScoped.reach): one line per (subject, member), so a".to_string()), "\n".to_string()), "    // union run that read a member once still says which closures it belongs to.".to_string()), "\n".to_string()), "    for reach in scoped.reach.iter() {".to_string()), "\n".to_string()), "        for member in reach.members.iter() { println!(\"binding_subject\\t{}\\t{}\", reach.subject, member); }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // THE INPUTS THIS RUN READ, AS THE RUN READ THEM: one".to_string()), "\n".to_string()), "    // member line per acquired read, its bytes digested (v1_rt bytes_identity_hash) from the string every stage consumes,".to_string()), "\n".to_string()), "    // so the run record's identity is the content that was censused and never a second read of the roots.".to_string()), "\n".to_string()), "    let mut digests: Vec<String> = Vec::new();".to_string()), "\n".to_string()), "    for read in scoped.ingest.iter() {".to_string()), "\n".to_string()), "        let digest = bytes_identity_hash(read.source.carried.as_bytes());".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"census_member\": { \"compilation_unit\": read.compilation_unit.clone(), \"bytes\": read.source.carried.len(), \"fnv1a64\": digest.clone() } }));".to_string()), "\n".to_string()), "        digests.push(digest);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    census_infer_walk(scoped.ingest.iter().cloned().collect(), Some(CensusScopedWalk { label: subject.to_string(), scope: scoped.scope.clone(), digests, against, subjects_rest: subjects_rest.to_vec() }));".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "// THE WALK BOTH CENSUS-INFER MODES SHARE. Every decision is a .dag fold: the per-module step (v2.compiler.compile".to_string()), "\n".to_string()), "// native_census_module_inference), the type-declaration census's contribution from it".to_string()), "\n".to_string()), "// (native_census_infer_type_contribution), the run it accumulates into and the receipt and".to_string()), "\n".to_string()), "// terminal that run decides (gunbc.instruments.type_declaration_use_census). This loop reads the".to_string()), "\n".to_string()), "// roots, threads the context, prints and sets the status -- the operations no fold can. A module's".to_string()), "\n".to_string()), "// trees live for one step; what is kept is the census's rows, not the trees. `scope` is absent for".to_string()), "\n".to_string()), "// the whole-corpus run, which also feeds the type census and marks each root against the subject".to_string()), "\n".to_string()), "// closure; a scoped run does neither, and its terminal names its scope instead, with the label it was".to_string()), "\n".to_string()), "// given so the instrument can check the subject it observed against the one it bound.".to_string()), "\n".to_string()), "fn census_infer_walk(reads: Vec<Rc<DagSourceReadWitness>>, scope: Option<CensusScopedWalk>) {".to_string()), "\n".to_string()), "    let corpus_reads = reads.len();".to_string()), "\n".to_string()), "    let ingest = Rc::new(im::vector::Vector::from(reads));".to_string()), "\n".to_string()), "    let mut context = match &*native_test_context_from_ingest(ingest.clone()) {".to_string()), "\n".to_string()), "        Outcome::Accepted { value, .. } => value.clone(),".to_string()), "\n".to_string()), "        Outcome::Rejected { diagnostics } => {".to_string()), "\n".to_string()), "            eprintln!(\"CONTEXT-REFUSED: {diagnostics:#?}\");".to_string()), "\n".to_string()), "            std::process::exit(2);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    // THE FRONT-END POPULATION IS PRINTED IN THE SHAPE census-resolve PRINTS IT: the same context fact.".to_string()), "\n".to_string()), "    for refusal in context.file_refusals.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"file_refusal\": refusal }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    for advised in context.accepted_file_advisories.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"accepted_file_advisories\": advised }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let file_refusals = context.file_refusals.len();".to_string()), "\n".to_string()), "    let advised_files = context.accepted_file_advisories.len();".to_string()), "\n".to_string()), "    let refusal_index = native_lane_file_refusal_index(context.file_refusals.clone());".to_string()), "\n".to_string()), "    let modules = native_census_modules(ingest.clone());".to_string()), "\n".to_string()), "    // THE INFER CENSUS'S GROUPS START FROM THE FRONT-END ROOTS, as census-resolve's do, and take each".to_string()), "\n".to_string()), "    // module's step through ONE fold (v2.compiler.source_root_eval native_census_cause_groups_add_infer_module):".to_string()), "\n".to_string()), "    // a resolve refusal filed as census-resolve files it, an infer refusal as one Infer-stage row.".to_string()), "\n".to_string()), "    let closure = native_census_closure_index(context.clone(), refusal_index.clone(), modules.clone());".to_string()), "\n".to_string()), "    let mut groups = native_census_cause_groups_from_file_refusals(context.file_refusals.clone(), closure.clone(), true);".to_string()), "\n".to_string()), "    let mut run = type_census_run_empty();".to_string()), "\n".to_string()), "    let mut file_refused: u64 = 0;".to_string()), "\n".to_string()), "    let mut resolve_refused: u64 = 0;".to_string()), "\n".to_string()), "    let mut residual_rows: u64 = 0;".to_string()), "\n".to_string()), "    let mut inferred: u64 = 0;".to_string()), "\n".to_string()), "    let mut infer_refused: u64 = 0;".to_string()), "\n".to_string()), "    let mut obligation_rows: Vec<Rc<CensusObligationRow>> = Vec::new();".to_string()), "\n".to_string()), "    for entry in modules.iter() {".to_string()), "\n".to_string()), "        let started = Instant::now();".to_string()), "\n".to_string()), "        let step = native_census_module_inference(context.clone(), refusal_index.clone(), entry.clone());".to_string()), "\n".to_string()), "        context = step.context.clone();".to_string()), "\n".to_string()), "        groups = native_census_cause_groups_add_infer_module(groups.clone(), closure.clone(), entry.clone(), step.clone());".to_string()), "\n".to_string()), "        let outcome_label = match &*step.outcome {".to_string()), "\n".to_string()), "            NativeInferCensusOutcome::NativeInferCensusFileRefused => { file_refused += 1; \"file_refused\" }".to_string()), "\n".to_string()), "            NativeInferCensusOutcome::NativeInferCensusResolveRefused { first, rest, .. } => {".to_string()), "\n".to_string()), "                resolve_refused += 1;".to_string()), "\n".to_string()), "                for row in native_census_residual_rows(context.positions.clone(), entry.clone(), first.clone(), rest.clone()).iter() {".to_string()), "\n".to_string()), "                    residual_rows += 1;".to_string()), "\n".to_string()), "                    println!(\"{}\", serde_json::json!({ \"census_residual\": row }));".to_string()), "\n".to_string()), "                }".to_string()), "\n".to_string()), "                \"resolve_refused\"".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "            NativeInferCensusOutcome::NativeInferCensusInferred { .. } => { inferred += 1; \"inferred\" }".to_string()), "\n".to_string()), "            NativeInferCensusOutcome::NativeInferCensusInferRefused { .. } => { infer_refused += 1; \"infer_refused\" }".to_string()), "\n".to_string()), "        };".to_string()), "\n".to_string()), "        if scope.is_some() {".to_string()), "\n".to_string()), "            for row in census_module_obligation_rows(refusal_index.clone(), entry.clone(), step.outcome.clone()).iter() {".to_string()), "\n".to_string()), "                obligation_rows.push(row.clone());".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        // THE OCCURRENCE-BINDING CENSUS'S ROWS (v2.compiler.occurrence_resolution_census), one line each, in".to_string()), "\n".to_string()), "        // both modes: a scoped run is how a module's bindings are read when the whole corpus does not fit.".to_string()), "\n".to_string()), "        for line in native_census_infer_binding_lines(context.positions.clone(), entry.clone(), step.outcome.clone()).iter() {".to_string()), "\n".to_string()), "            println!(\"{}\", line);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        if scope.is_none() {".to_string()), "\n".to_string()), "            let contribution = native_census_infer_type_contribution(context.clone(), entry.clone(), step.outcome.clone());".to_string()), "\n".to_string()), "            run = type_census_run_add(run, contribution);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        eprintln!(\"[native-census-infer] {}\", serde_json::json!({".to_string()), "\n".to_string()), "            \"module\": entry.module.clone(),".to_string()), "\n".to_string()), "            \"path\": entry.path.clone(),".to_string()), "\n".to_string()), "            \"nanos\": span_nanos(started),".to_string()), "\n".to_string()), "            \"outcome\": outcome_label,".to_string()), "\n".to_string()), "            \"occurrence_completeness\": native_census_infer_completeness(step.outcome.clone()),".to_string()), "\n".to_string()), "            \"accepted_frontier\": native_census_infer_accepted_frontier(step.outcome.clone()),".to_string()), "\n".to_string()), "            \"first_refusal\": native_census_infer_first_refusal(context.positions.clone(), entry.clone(), step.outcome.clone()),".to_string()), "\n".to_string()), "        }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let cause_groups = native_census_cause_group_rows(groups.clone());".to_string()), "\n".to_string()), "    for group in cause_groups.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"cause_group\": group }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let roots = native_census_roots_ranked(cause_groups.clone());".to_string()), "\n".to_string()), "    if let Some(walk) = scope {".to_string()), "\n".to_string()), "        let subject_label = walk.label.clone();".to_string()), "\n".to_string()), "        let scope = walk.scope.clone();".to_string()), "\n".to_string()), "        for root in roots.iter() {".to_string()), "\n".to_string()), "            println!(\"{}\", serde_json::json!({ \"census_root\": root }));".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        let (subject, acquisition, blocks) = match &*scope {".to_string()), "\n".to_string()), "            NativeCensusScope::NativeCensusScopeClosed { subject, .. } => (subject.clone(), \"closed\", 0),".to_string()), "\n".to_string()), "            NativeCensusScope::NativeCensusScopeBlocked { subject, blocked_rest, .. } => (subject.clone(), \"blocked\", 1 + blocked_rest.len()),".to_string()), "\n".to_string()), "        };".to_string()), "\n".to_string()), "        // THE RUN'S OWN RECORD, decided by v2.compiler.source_root_eval census_scoped_run_record from what this walk held.".to_string()), "\n".to_string()), "        // A record names ONE subject (CensusRunRecord.subject), so a union run over several prints none: its".to_string()), "\n".to_string()), "        // population is not that subject's closure, and a record claiming it would be a second meaning of the name.".to_string()), "\n".to_string()), "        let diff = if !walk.subjects_rest.is_empty() { \"union\" } else {".to_string()), "\n".to_string()), "        let record = census_scoped_run_record(scope.clone(), Rc::new(im::vector::Vector::from(obligation_rows.clone())), Rc::new(walk.digests.iter().cloned().collect()));".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"census_run_record\": record.clone() }));".to_string()), "\n".to_string()), "        // THE PROJECTION A LATER RUN READS BACK (census_comparable_record): plain data, so it deserializes".to_string()), "\n".to_string()), "        // without minting a sealed value, and census_comparable_diff compares exactly these fields.".to_string()), "\n".to_string()), "        let comparable = census_comparable_record(record.clone());".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"census_run_comparable\": comparable.clone() }));".to_string()), "\n".to_string()), "        // THE COMPARISON, when a baseline was named: census_run_diff decides every finding. A baseline that".to_string()), "\n".to_string()), "        // cannot be read as a completed record is reported as no comparison, never as an empty one.".to_string()), "\n".to_string()), "        match &walk.against {".to_string()), "\n".to_string()), "            None => \"none\",".to_string()), "\n".to_string()), "            Some(path) => match census_baseline_record(path) {".to_string()), "\n".to_string()), "                Err(cause) => {".to_string()), "\n".to_string()), "                    println!(\"{}\", serde_json::json!({ \"census_diff_unavailable\": { \"against\": path, \"cause\": cause } }));".to_string()), "\n".to_string()), "                    \"unavailable\"".to_string()), "\n".to_string()), "                }".to_string()), "\n".to_string()), "                Ok(before) => {".to_string()), "\n".to_string()), "                    let result = census_comparable_diff(before, comparable.clone());".to_string()), "\n".to_string()), "                    println!(\"{}\", serde_json::json!({ \"census_run_diff\": result.clone(), \"against\": path }));".to_string()), "\n".to_string()), "                    match &*result {".to_string()), "\n".to_string()), "                        CensusRunDiffResult::CensusRunDiffSubjectRefused { .. } => \"subject_refused\",".to_string()), "\n".to_string()), "                        CensusRunDiffResult::CensusRunDiffCompared { .. } => \"compared\",".to_string()), "\n".to_string()), "                    }".to_string()), "\n".to_string()), "                }".to_string()), "\n".to_string()), "            },".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        };".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({".to_string()), "\n".to_string()), "            \"_terminal\": \"complete\",".to_string()), "\n".to_string()), "            \"mode\": \"census-scoped\",".to_string()), "\n".to_string()), "            \"against\": walk.against.clone(),".to_string()), "\n".to_string()), "            \"diff\": diff,".to_string()), "\n".to_string()), "            \"subject_label\": subject_label,".to_string()), "\n".to_string()), "            \"subject\": subject,".to_string()), "\n".to_string()), "            \"subjects_rest\": walk.subjects_rest.clone(),".to_string()), "\n".to_string()), "            \"acquisition\": acquisition,".to_string()), "\n".to_string()), "            \"blocks\": blocks,".to_string()), "\n".to_string()), "            \"corpus_reads\": corpus_reads,".to_string()), "\n".to_string()), "            \"modules\": modules.len(),".to_string()), "\n".to_string()), "            \"file_refusals\": file_refusals,".to_string()), "\n".to_string()), "            \"advised_files\": advised_files,".to_string()), "\n".to_string()), "            \"file_refused\": file_refused,".to_string()), "\n".to_string()), "            \"resolve_refused\": resolve_refused,".to_string()), "\n".to_string()), "            \"residual_rows\": residual_rows,".to_string()), "\n".to_string()), "            \"inferred\": inferred,".to_string()), "\n".to_string()), "            \"infer_refused\": infer_refused,".to_string()), "\n".to_string()), "            \"cause_groups\": cause_groups.len(),".to_string()), "\n".to_string()), "            \"roots\": roots.len(),".to_string()), "\n".to_string()), "            \"peak_rss_bytes\": proc_status_kib(\"VmHWM\").map(|kib| kib * 1024),".to_string()), "\n".to_string()), "        }));".to_string()), "\n".to_string()), "        std::process::exit(0);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // EACH ROOT IS MARKED AGAINST THE NATIVE TEST TARGET'S CLOSURE (v2.compiler.source_root_eval".to_string()), "\n".to_string()), "    // native_census_subject_closure): derived from the label, never from a list.".to_string()), "\n".to_string()), "    let subject = native_census_subject_closure(closure.clone(), modules.clone(), native_census_subject_label());".to_string()), "\n".to_string()), "    println!(\"{}\", serde_json::json!({ \"census_subject\": subject.clone() }));".to_string()), "\n".to_string()), "    for root in roots.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"census_root\": root, \"subject_closure\": native_census_root_subject_membership(subject.clone(), root.clone()) }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // THE TYPE-DECLARATION CENSUS'S LINES SHARE THIS STDOUT AND KEEP THEIR OWN LINE KIND (design 2a).".to_string()), "\n".to_string()), "    let receipt = type_census_receipt(run);".to_string()), "\n".to_string()), "    for line in receipt.lines.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", line);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // THE WALK COMPLETED, SO THE TERMINAL IS PRINTED WHATEVER THE TYPE CENSUS DECIDES: the refusal".to_string()), "\n".to_string()), "    // census and the type census are two facts, and the type census's verdict is the exit status alone.".to_string()), "\n".to_string()), "    let type_census = match &*receipt.terminal {".to_string()), "\n".to_string()), "        NativeClaimTerminal::NativeClaimHeld => \"held\",".to_string()), "\n".to_string()), "        NativeClaimTerminal::NativeClaimNotHeld { .. } => \"not_held\",".to_string()), "\n".to_string()), "        NativeClaimTerminal::NativeClaimNoObservation { .. } => \"no_observation\",".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    println!(\"{}\", serde_json::json!({".to_string()), "\n".to_string()), "        \"_terminal\": \"complete\",".to_string()), "\n".to_string()), "        \"mode\": \"census-infer\",".to_string()), "\n".to_string()), "        \"corpus_reads\": corpus_reads,".to_string()), "\n".to_string()), "        \"modules\": modules.len(),".to_string()), "\n".to_string()), "        \"file_refusals\": file_refusals,".to_string()), "\n".to_string()), "        \"advised_files\": advised_files,".to_string()), "\n".to_string()), "        \"file_refused\": file_refused,".to_string()), "\n".to_string()), "        \"resolve_refused\": resolve_refused,".to_string()), "\n".to_string()), "        \"residual_rows\": residual_rows,".to_string()), "\n".to_string()), "        \"inferred\": inferred,".to_string()), "\n".to_string()), "        \"infer_refused\": infer_refused,".to_string()), "\n".to_string()), "        \"cause_groups\": cause_groups.len(),".to_string()), "\n".to_string()), "        \"roots\": roots.len(),".to_string()), "\n".to_string()), "        \"type_census\": type_census,".to_string()), "\n".to_string()), "        \"peak_rss_bytes\": proc_status_kib(\"VmHWM\").map(|kib| kib * 1024),".to_string()), "\n".to_string()), "    }));".to_string()), "\n".to_string()), "    match &*receipt.terminal {".to_string()), "\n".to_string()), "        NativeClaimTerminal::NativeClaimHeld => std::process::exit(0),".to_string()), "\n".to_string()), "        NativeClaimTerminal::NativeClaimNotHeld { reason } => {".to_string()), "\n".to_string()), "            eprintln!(\"NOT HELD: {reason}\");".to_string()), "\n".to_string()), "            std::process::exit(1);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        NativeClaimTerminal::NativeClaimNoObservation { reason } => {".to_string()), "\n".to_string()), "            eprintln!(\"NO OBSERVATION: {reason}\");".to_string()), "\n".to_string()), "            std::process::exit(2);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "\n".to_string()), "fn native_cost_quantile_nanos(sorted: &[u128], numer: usize, denom: usize) -> u128 {".to_string()), "\n".to_string()), "    if sorted.is_empty() { return 0; }".to_string()), "\n".to_string()), "    let idx = (sorted.len() - 1) * numer / denom;".to_string()), "\n".to_string()), "    sorted[idx]".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "// A SPAN IS READ ONCE, THROUGH A READER THAT REFUSES A CLOCK THAT WENT BACKWARDS.".to_string()), "\n".to_string()), "// Instant::elapsed is Instant::now().duration_since(earlier), and duration_since SATURATES:".to_string()), "\n".to_string()), "// a monotonic clock that is not actually monotonic -- which happens on some virtualised and".to_string()), "\n".to_string()), "// migrated hosts -- yields Duration::ZERO rather than an error. That is the fabricated zero".to_string()), "\n".to_string()), "// this receipt forbids, arriving by a quieter route than the saturating_sub it replaced: a".to_string()), "\n".to_string()), "// phase would report as having taken no time and the partition would balance for the wrong".to_string()), "\n".to_string()), "// reason. checked_duration_since returns None instead, so the impossible reading is".to_string()), "\n".to_string()), "// REPRESENTABLE and can be refused.".to_string()), "\n".to_string()), "//".to_string()), "\n".to_string()), "// AN EARLIER REVISION OF THIS FILE CLAIMED THE CLASS WAS STRUCTURALLY IMPOSSIBLE ONCE THE".to_string()), "\n".to_string()), "// subtraction was gone. That was wrong and is corrected rather than softened: deleting the".to_string()), "\n".to_string()), "// explicit subtraction removed the visible clamp, not the saturation underneath it. The".to_string()), "\n".to_string()), "// honest rung is MITIGATED BY A TYPED REFUSAL at a declared boundary -- the host clock is".to_string()), "\n".to_string()), "// external reality, which gunbc.design_argument::guarantee_ladder keeps off the ladder rather than on its top rung.".to_string()), "\n".to_string()), "fn span_nanos(started: Instant) -> u128 {".to_string()), "\n".to_string()), "    match Instant::now().checked_duration_since(started) {".to_string()), "\n".to_string()), "        Some(d) => d.as_nanos(),".to_string()), "\n".to_string()), "        None => {".to_string()), "\n".to_string()), "            eprintln!(\"REFUSED: the monotonic clock went backwards between two reads, so no span is measurable\");".to_string()), "\n".to_string()), "            std::process::exit(2);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "// THE PARTITION IS JUDGED ON THREAD CPU, AND THIS IS ITS SPAN (std.realization_measurement".to_string()), "\n".to_string()), "// ObserveThreadCpuAtSubject; extdeps.posix.clock_gettime ClockThreadCputimeId). The law".to_string()), "\n".to_string()), "// native_driver_cost_account enforces is that the phases partition the DRIVER'S OWN WORK. A".to_string()), "\n".to_string()), "// wall span also holds every interval the host descheduled this thread -- another tenant's".to_string()), "\n".to_string()), "// build, page-fault service, a lock wait -- none of which any phase performed, so on a wall".to_string()), "\n".to_string()), "// clock that time fell into the residual and the verdict tracked host load -- the same subject".to_string()), "\n".to_string()), "// reconciled on a quiet runner and refused on a contended one. The thread".to_string()), "\n".to_string()), "// CPU clock advances only while this thread runs, so the residual is uninstrumented driver".to_string()), "\n".to_string()), "// work and nothing else. The wall is still read once, around the whole run, and printed as an".to_string()), "\n".to_string()), "// observation; it is never an input to the verdict. The driver is single-threaded, so the".to_string()), "\n".to_string()), "// thread clock is the driver's whole CPU. An unsupported clock refuses inside the runtime".to_string()), "\n".to_string()), "// read; there is no wall fallback.".to_string()), "\n".to_string()), "#[derive(Clone, Copy)]".to_string()), "\n".to_string()), "struct CpuMark(u128);".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "fn cpu_mark() -> CpuMark {".to_string()), "\n".to_string()), "    CpuMark(observed_thread_cpu_nanos(String::new()) as u128)".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "fn cpu_span_nanos(started: CpuMark) -> u128 {".to_string()), "\n".to_string()), "    let finished = cpu_mark();".to_string()), "\n".to_string()), "    if finished.0 < started.0 {".to_string()), "\n".to_string()), "        eprintln!(\"REFUSED: the thread CPU clock went backwards between two reads, so no span is measurable\");".to_string()), "\n".to_string()), "        std::process::exit(2);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    finished.0 - started.0".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "// A SPAN THAT DOES NOT FIT REFUSES RATHER THAN SATURATING (review 64474 control). This was".to_string()), "\n".to_string()), "// i64::try_from(n).unwrap_or(i64::MAX), which turns a failed conversion into a FIGURE -- and a".to_string()), "\n".to_string()), "// fabricated figure on a receipt is the state gunbc.design_argument::fail_closed forbids outright, whether the".to_string()), "\n".to_string()), "// invented number is a zero that reports a phase as instant or a maximum that reports it as".to_string()), "\n".to_string()), "// three centuries. The saturating arm also chose the direction that hides best: i64::MAX would".to_string()), "\n".to_string()), "// push the exclusive sum past the parent and surface as NativeDriverCostOverAttributed, a cost".to_string()), "\n".to_string()), "// verdict naming the wrong cause.".to_string()), "\n".to_string()), "//".to_string()), "\n".to_string()), "// ON REACHABILITY, STATED RATHER THAN LEFT AS AN IMPLIED CLAIM: i64 nanoseconds is about 292".to_string()), "\n".to_string()), "// years, so no span this driver measures reaches it, and the refusal below is not expected to".to_string()), "\n".to_string()), "// fire. It is written because the alternative is not silence but a LIE -- the arm has to answer".to_string()), "\n".to_string()), "// something, and the only honest answers are a real number or a refusal.".to_string()), "\n".to_string()), "fn native_cost_i64(n: u128) -> i64 {".to_string()), "\n".to_string()), "    match i64::try_from(n) {".to_string()), "\n".to_string()), "        Ok(v) => v,".to_string()), "\n".to_string()), "        Err(cause) => {".to_string()), "\n".to_string()), "            eprintln!(\"REFUSED: a measured span does not fit the cost carrier, so no partition can be reported: {n} ({cause})\");".to_string()), "\n".to_string()), "            std::process::exit(2);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "// AN UNREADABLE /proc IS ABSENT, NOT ZERO (review 64181). A zero here was printed as".to_string()), "\n".to_string()), "// peak_rss_bytes / rss_bytes and read as a measurement: a run on a host without /proc, or with".to_string()), "\n".to_string()), "// the key renamed, reported a process using no memory. Absence is carried as None and rendered".to_string()), "\n".to_string()), "// as JSON null, so the receipt says it does not know instead of inventing a figure. This is".to_string()), "\n".to_string()), "// telemetry on no receipt field, so it is the one place an Absent is carried rather than".to_string()), "\n".to_string()), "// refused: the run is still a valid observation of everything else.".to_string()), "\n".to_string()), "fn proc_status_kib(key: &str) -> Option<u64> {".to_string()), "\n".to_string()), "    let text = std::fs::read_to_string(\"/proc/self/status\").ok()?;".to_string()), "\n".to_string()), "    for line in text.lines() {".to_string()), "\n".to_string()), "        if let Some(rest) = line.strip_prefix(key) {".to_string()), "\n".to_string()), "            return rest".to_string()), "\n".to_string()), "                .trim_start_matches(':')".to_string()), "\n".to_string()), "                .trim()".to_string()), "\n".to_string()), "                .split_whitespace()".to_string()), "\n".to_string()), "                .next()".to_string()), "\n".to_string()), "                .and_then(|n| n.parse::<u64>().ok());".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    None".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "// ONE CLOCK FOR THE VERDICT, AND IT IS THE THREAD CPU ONE (see cpu_span_nanos). Every exclusive".to_string()), "\n".to_string()), "// phase span and the parent span are read from it, so the partition compares readings from a".to_string()), "\n".to_string()), "// single source; the wall Instant around the run is an observation only. The history below is".to_string()), "\n".to_string()), "// why one source matters (review 64474), and it applied to the monotonic clock first.".to_string()), "\n".to_string()), "// They were split before this: the parent came from Instant while the phase spans came from".to_string()), "\n".to_string()), "// SystemTime, which is the wall clock and is free to step backwards under NTP or an operator".to_string()), "\n".to_string()), "// adjustment. A step between two phase reads could then push the exclusive sum past a parent".to_string()), "\n".to_string()), "// span that never moved, and the driver would refuse with NativeDriverCostOverAttributed --".to_string()), "\n".to_string()), "// a cost refusal whose real cause was the clock. That is a fabricated attribution: the numbers".to_string()), "\n".to_string()), "// would be wrong while the receipt read as a measurement.".to_string()), "\n".to_string()), "//".to_string()), "\n".to_string()), "// THE SUBTRACTION IS GONE RATHER THAN GUARDED, which is the point. A span used to be an".to_string()), "\n".to_string()), "// explicit saturating_sub of two readings, so a backwards step clamped the difference to zero".to_string()), "\n".to_string()), "// and reported a phase as having taken NO TIME -- the exact state the annotation beside it".to_string()), "\n".to_string()), "// forbade, reached by the arm meant to prevent it. Instant::elapsed cannot return a negative".to_string()), "\n".to_string()), "// duration, so there is no difference to clamp and no clamp to review: gunbc.design_argument::fail_closed".to_string()), "\n".to_string()), "// construction over validation, and the class climbs from mitigated to structurally".to_string()), "\n".to_string()), "// impossible. The pre-epoch refusal that guarded the old wall-clock read is DELETED with it,".to_string()), "\n".to_string()), "// because the hazard it named cannot arise on this clock -- production handling dissolves on".to_string()), "\n".to_string()), "// the climb (gunbc.design_argument::guarantee_ladder (dissolution on climb)); no evidence is retired here, since that arm had none.".to_string()), "\n".to_string()), "fn run_adjudication(facts_path: &str, pattern: Rc<TargetPattern>, source_roots: &[String]) {".to_string()), "\n".to_string()), "    let driver_start = cpu_mark();".to_string()), "\n".to_string()), "    let driver_wall_start = Instant::now();".to_string()), "\n".to_string()), "    // A MISSING GITHUB_SHA IS ABSENT, NOT \"local\" (review 64181). The receipt line carries this".to_string()), "\n".to_string()), "    // as the tree the measurement describes; the literal \"local\" is a plausible identity that".to_string()), "\n".to_string()), "    // no reader can distinguish from a tree actually named local.".to_string()), "\n".to_string()), "    let head: Option<String> = std::env::var(\"GITHUB_SHA\").ok();".to_string()), "\n".to_string()), "    let facts = read_host_facts(facts_path);".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "    // the load row: ACQUIRING the requested closure. Reading and request detection are one".to_string()), "\n".to_string()), "    // dependency-driven walk (a module is read because an earlier one asked for it, and its own".to_string()), "\n".to_string()), "    // text is what asks for the next), so they cannot be priced apart and are not: the whole".to_string()), "\n".to_string()), "    // acquisition is this row, and nothing it does is counted under a fold's number.".to_string()), "\n".to_string()), "    let load_started = cpu_mark();".to_string()), "\n".to_string()), "    if source_roots.is_empty() {".to_string()), "\n".to_string()), "        eprintln!(\"REFUSED: no source roots given\");".to_string()), "\n".to_string()), "        std::process::exit(2);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let acquisition = acquire_native_lane(source_roots, pattern.clone());".to_string()), "\n".to_string()), "    let namespace_population = acquisition.population.len();".to_string()), "\n".to_string()), "    let load_nanos = cpu_span_nanos(load_started);".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "    // universe_derivation: the floor's own per-file discovery fold over the acquired modules'".to_string()), "\n".to_string()), "    // marked declarations (their markers are supplied values -- the acquirer captured them), then".to_string()), "\n".to_string()), "    // the label universe of the pattern. The acquirer has already checked that the read set is the".to_string()), "\n".to_string()), "    // requested closure exactly (v2.compiler.module_acquisition acquire_verified), so no second".to_string()), "\n".to_string()), "    // identity join is asked here. The pattern is threaded, so this is the same entry a narrower".to_string()), "\n".to_string()), "    // pattern reaches, never a filter over a default universe.".to_string()), "\n".to_string()), "    let universe_started = cpu_mark();".to_string()), "\n".to_string()), "    let acquired = match &*native_lane_acquired(acquisition.clone(), pattern.clone()) {".to_string()), "\n".to_string()), "        Outcome::Accepted { value, .. } => value.clone(),".to_string()), "\n".to_string()), "        Outcome::Rejected { diagnostics } => {".to_string()), "\n".to_string()), "            eprintln!(\"DERIVATION-REFUSED: {diagnostics:#?}\");".to_string()), "\n".to_string()), "            std::process::exit(1);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let universe = acquired.universe.clone();".to_string()), "\n".to_string()), "    let closure_ingest = acquired.ingest.clone();".to_string()), "\n".to_string()), "    let closure_reads = closure_ingest.len();".to_string()), "\n".to_string()), "    let universe_nanos = cpu_span_nanos(universe_started);".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "    // the context row: the front-end fold over the CLOSURE only, entered ONE PHASE AT A TIME.".to_string()), "\n".to_string()), "    // The driver owns the clock, so it is the only place a phase span can be read; the phases".to_string()), "\n".to_string()), "    // themselves are v2.compiler.program_assembly declarations and each binds the previous".to_string()), "\n".to_string()), "    // phase's Outcome, so each phase BODY is single-authored and only the ORDER and the".to_string()), "\n".to_string()), "    // inter-phase diagnostic merge exist twice -- here and in the modeled composition".to_string()), "\n".to_string()), "    // program_assembly_read_to_normalized_root_seeded. (It named the UNSEEDED composition".to_string()), "\n".to_string()), "    // until that one was deleted for having no caller; the seeded producer is now the single".to_string()), "\n".to_string()), "    // modeled per-file front end, and this loop is still its second spelling.)".to_string()), "\n".to_string()), "    //".to_string()), "\n".to_string()), "    // THAT SECOND SPELLING IS ADMITTED DEBT AND IS FILED, NOT ASSERTED AWAY (review 65068):".to_string()), "\n".to_string()), "    // gunbc.recurring_failure_mode.realization_respells_a_modeled_folds_sequencing_to_instrument_it.".to_string()), "\n".to_string()), "    // An earlier revision of this comment claimed the two are the same computation. Nothing".to_string()), "\n".to_string()), "    // executes that claim, and a .dag witness comparing the composition against its own phases".to_string()), "\n".to_string()), "    // CANNOT go red -- the composition is defined as the phase chain -- so the honest answer is".to_string()), "\n".to_string()), "    // the row and its trigger (a realization seam that yields per-phase spans FROM a modeled".to_string()), "\n".to_string()), "    // fold), not a green check. Reordering these calls or dropping the merge that".to_string()), "\n".to_string()), "    // program_assembly_phase_parse_seeded performs would change the context with".to_string()), "\n".to_string()), "    // nothing red.".to_string()), "\n".to_string()), "    let context_started = cpu_mark();".to_string()), "\n".to_string()), "    // THE ONCE-PER-FOLD INVARIANT IS PAID ONCE, HERE, AND CARRIED INTO EVERY FILE. A second".to_string()), "\n".to_string()), "    // dag_language_model() or prepare_grammar() call inside the loop would re-introduce at the".to_string()), "\n".to_string()), "    // realization layer exactly the per-file recompute the fold hoisted out.".to_string()), "\n".to_string()), "    let front_end = match &*native_test_front_end_prepare() {".to_string()), "\n".to_string()), "        Outcome::Accepted { value, .. } => value.clone(),".to_string()), "\n".to_string()), "        Outcome::Rejected { diagnostics } => {".to_string()), "\n".to_string()), "            eprintln!(\"CONTEXT-REFUSED: {diagnostics:#?}\");".to_string()), "\n".to_string()), "            std::process::exit(1);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let front_end_nanos = cpu_span_nanos(context_started);".to_string()), "\n".to_string()), "    // THE INGEST'S OCCURRENCE SCOPE, computed once: every projected occurrence the loop's".to_string()), "\n".to_string()), "    // normalize allocates states its cause in it (v2.compiler.program_assembly".to_string()), "\n".to_string()), "    // program_assembly_ingest_scope).".to_string()), "\n".to_string()), "    let ingest_scope = match &*program_assembly_ingest_scope_outcome(closure_ingest.clone()) {".to_string()), "\n".to_string()), "        Outcome::Accepted { value, .. } => value.clone(),".to_string()), "\n".to_string()), "        Outcome::Rejected { diagnostics } => {".to_string()), "\n".to_string()), "            eprintln!(\"CONTEXT-REFUSED: {diagnostics:#?}\");".to_string()), "\n".to_string()), "            std::process::exit(1);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let mut context_state = native_test_context_state_empty();".to_string()), "\n".to_string()), "    let mut tokenize_nanos: u128 = 0;".to_string()), "\n".to_string()), "    let mut parse_nanos: u128 = 0;".to_string()), "\n".to_string()), "    let mut normalize_nanos: u128 = 0;".to_string()), "\n".to_string()), "    let mut absorb_nanos: u128 = 0;".to_string()), "\n".to_string()), "    let mut phase_calls: u64 = 0;".to_string()), "\n".to_string()), "    let mut token_total: u64 = 0;".to_string()), "\n".to_string()), "    let mut byte_total: u64 = 0;".to_string()), "\n".to_string()), "    let mut context_file_samples: Vec<u128> = Vec::new();".to_string()), "\n".to_string()), "    for read in closure_ingest.iter() {".to_string()), "\n".to_string()), "        let file_started = cpu_mark();".to_string()), "\n".to_string()), "        let tokenize_started = cpu_mark();".to_string()), "\n".to_string()), "        let tokens = program_assembly_phase_tokenize(read.clone(), front_end.lex.clone());".to_string()), "\n".to_string()), "        let file_tokenize_nanos = cpu_span_nanos(tokenize_started);".to_string()), "\n".to_string()), "        // The COUNT the time is read against: a span alone cannot separate a large file from a".to_string()), "\n".to_string()), "        // per-file constant. Counted outside every phase span so it prices none of them.".to_string()), "\n".to_string()), "        let file_tokens = program_assembly_phase_token_count(tokens.clone());".to_string()), "\n".to_string()), "        let parse_started = cpu_mark();".to_string()), "\n".to_string()), "        // SEEDED FROM THE MARK THE CONTEXT HAS REACHED, because this loop IS a source graph:".to_string()), "\n".to_string()), "        // std.occurrence_identity occurrence_identity_scope_law requires one allocator threaded".to_string()), "\n".to_string()), "        // across every parsed source, and a per-file reset makes two files' occurrence #N the".to_string()), "\n".to_string()), "        // same value with different meanings. The modeled fold threads it internally; this".to_string()), "\n".to_string()), "        // respelling has to thread it explicitly or it keeps the reset the fold no longer has.".to_string()), "\n".to_string()), "        let file_seed = context_state.alloc.clone();".to_string()), "\n".to_string()), "        let file_seed_reported = file_seed.clone();".to_string()), "\n".to_string()), "        let parsed = program_assembly_phase_parse_seeded(".to_string()), "\n".to_string()), "            tokens.clone(),".to_string()), "\n".to_string()), "            front_end.prepared.clone(),".to_string()), "\n".to_string()), "            file_seed.clone(),".to_string()), "\n".to_string()), "        );".to_string()), "\n".to_string()), "        let file_parse_nanos = cpu_span_nanos(parse_started);".to_string()), "\n".to_string()), "        // On a refused parse".to_string()), "\n".to_string()), "        // this returns the seed unchanged. Not because nothing was minted -- a refused parse".to_string()), "\n".to_string()), "        // HAS minted ids -- but because ParseExprRejected carries no provenance state, so the".to_string()), "\n".to_string()), "        // mark the attempt reached is not recoverable. See the precondition on".to_string()), "\n".to_string()), "        // v2.compiler.source_root_eval native_test_context_absorb.".to_string()), "\n".to_string()), "        let file_alloc = program_assembly_parsed_alloc(parsed.clone(), file_seed);".to_string()), "\n".to_string()), "        let normalize_started = cpu_mark();".to_string()), "\n".to_string()), "        // NORMALIZE ADVANCES THE ALLOCATOR: lowering allocates every image member an id, so the".to_string()), "\n".to_string()), "        // next file seeds from the mark normalize reached, not the one parse reached.".to_string()), "\n".to_string()), "        let normalized = program_assembly_phase_normalize_seeded(parsed.clone(), file_alloc.clone(), ingest_scope.clone());".to_string()), "\n".to_string()), "        let root = program_assembly_normalized_outcome(normalized.clone());".to_string()), "\n".to_string()), "        let file_spans = program_assembly_normalized_spans(normalized.clone());".to_string()), "\n".to_string()), "        let file_alloc = program_assembly_normalized_alloc(normalized);".to_string()), "\n".to_string()), "        let file_alloc_reported = file_alloc.clone();".to_string()), "\n".to_string()), "        let file_normalize_nanos = cpu_span_nanos(normalize_started);".to_string()), "\n".to_string()), "        // qualified-name read plus source-root index insertion: the half of the per-file step".to_string()), "\n".to_string()), "        // that is not the front end, timed separately because a quadratic accumulator would".to_string()), "\n".to_string()), "        // live here and nowhere else in this loop.".to_string()), "\n".to_string()), "        let absorb_started = cpu_mark();".to_string()), "\n".to_string()), "        context_state = native_test_context_absorb(context_state.clone(), read.clone(), root.clone(), file_alloc, file_spans);".to_string()), "\n".to_string()), "        let file_absorb_nanos = cpu_span_nanos(absorb_started);".to_string()), "\n".to_string()), "        let file_nanos = cpu_span_nanos(file_started);".to_string()), "\n".to_string()), "        tokenize_nanos += file_tokenize_nanos;".to_string()), "\n".to_string()), "        parse_nanos += file_parse_nanos;".to_string()), "\n".to_string()), "        normalize_nanos += file_normalize_nanos;".to_string()), "\n".to_string()), "        absorb_nanos += file_absorb_nanos;".to_string()), "\n".to_string()), "        phase_calls += 1;".to_string()), "\n".to_string()), "        token_total += file_tokens.max(0) as u64;".to_string()), "\n".to_string()), "        let file_bytes = read.source.carried.len() as u64;".to_string()), "\n".to_string()), "        byte_total += file_bytes;".to_string()), "\n".to_string()), "        context_file_samples.push(file_nanos);".to_string()), "\n".to_string()), "        eprintln!(".to_string()), "\n".to_string()), "            \"[native-context-split] {}\",".to_string()), "\n".to_string()), "            serde_json::json!({".to_string()), "\n".to_string()), "                \"producer\": \"std.compiler_entry.SourceRootEvalDriver\",".to_string()), "\n".to_string()), "                \"path\": read.compilation_unit.clone(),".to_string()), "\n".to_string()), "                \"bytes\": file_bytes,".to_string()), "\n".to_string()), "                \"tokens\": file_tokens,".to_string()), "\n".to_string()), "                \"tokenize_nanos\": file_tokenize_nanos,".to_string()), "\n".to_string()), "                \"parse_nanos\": file_parse_nanos,".to_string()), "\n".to_string()), "                \"normalize_nanos\": file_normalize_nanos,".to_string()), "\n".to_string()), "                \"absorb_nanos\": file_absorb_nanos,".to_string()), "\n".to_string()), "                \"file_nanos\": file_nanos,".to_string()), "\n".to_string()), "                // THE THREADING, MADE OBSERVABLE. occurrence_seed is the mark this file was".to_string()), "\n".to_string()), "                // handed and occurrence_next the mark it reached, so a multi-file run shows".to_string()), "\n".to_string()), "                // one sequence continuing across files instead of each file restarting at 0.".to_string()), "\n".to_string()), "                // A REFUSED file reports next == seed. That is the mark it was HANDED, not a".to_string()), "\n".to_string()), "                // claim that nothing was minted: a refused parse mints ids that the refusal".to_string()), "\n".to_string()), "                // discards unrecoverably. The next file continues from the seed rather than".to_string()), "\n".to_string()), "                // rewinding to zero.".to_string()), "\n".to_string()), "                \"occurrence_seed\": program_assembly_allocator_next(file_seed_reported),".to_string()), "\n".to_string()), "                \"occurrence_next\": program_assembly_allocator_next(file_alloc_reported),".to_string()), "\n".to_string()), "            }),".to_string()), "\n".to_string()), "        );".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let context = native_test_context_finish(context_state, front_end.clone(), closure_ingest.clone());".to_string()), "\n".to_string()), "    let context_nanos = cpu_span_nanos(context_started);".to_string()), "\n".to_string()), "    context_file_samples.sort_unstable();".to_string()), "\n".to_string()), "    let context_phase_sum = front_end_nanos + tokenize_nanos + parse_nanos + normalize_nanos + absorb_nanos;".to_string()), "\n".to_string()), "    eprintln!(".to_string()), "\n".to_string()), "        \"[native-context-partition] {}\",".to_string()), "\n".to_string()), "        serde_json::json!({".to_string()), "\n".to_string()), "            \"producer\": \"std.compiler_entry.SourceRootEvalDriver\",".to_string()), "\n".to_string()), "            \"basis\": \"context_span\",".to_string()), "\n".to_string()), "            \"basis_note\": \"exclusive phase rows partition context_nanos; residual is loop overhead and the eprintln per file\",".to_string()), "\n".to_string()), "            \"context_nanos\": context_nanos,".to_string()), "\n".to_string()), "            \"front_end_prepare_nanos\": front_end_nanos,".to_string()), "\n".to_string()), "            \"tokenize_nanos\": tokenize_nanos,".to_string()), "\n".to_string()), "            \"parse_nanos\": parse_nanos,".to_string()), "\n".to_string()), "            \"normalize_nanos\": normalize_nanos,".to_string()), "\n".to_string()), "            \"absorb_nanos\": absorb_nanos,".to_string()), "\n".to_string()), "            \"sum_phase_nanos\": context_phase_sum,".to_string()), "\n".to_string()), "            \"residual_nanos\": context_nanos.saturating_sub(context_phase_sum),".to_string()), "\n".to_string()), "            \"files\": phase_calls,".to_string()), "\n".to_string()), "            \"tokenize_calls\": phase_calls,".to_string()), "\n".to_string()), "            \"parse_calls\": phase_calls,".to_string()), "\n".to_string()), "            \"normalize_calls\": phase_calls,".to_string()), "\n".to_string()), "            \"absorb_calls\": phase_calls,".to_string()), "\n".to_string()), "            \"front_end_prepare_calls\": 1,".to_string()), "\n".to_string()), "            \"tokens\": token_total,".to_string()), "\n".to_string()), "            \"bytes\": byte_total,".to_string()), "\n".to_string()), "            \"file_refusals\": context.file_refusals.len(),".to_string()), "\n".to_string()), "            \"file_p50_nanos\": native_cost_quantile_nanos(&context_file_samples, 1, 2),".to_string()), "\n".to_string()), "            \"file_p95_nanos\": native_cost_quantile_nanos(&context_file_samples, 19, 20),".to_string()), "\n".to_string()), "            \"file_max_nanos\": context_file_samples.last().copied().unwrap_or(0),".to_string()), "\n".to_string()), "        }),".to_string()), "\n".to_string()), "    );".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "    // the prepare and eval rows, entered separately per module so the number the profile".to_string()), "\n".to_string()), "    // lane prices -- the eval row -- is the sum of native_lane_identity_row".to_string()), "\n".to_string()), "    // and nothing else: not ingest, not resolve, not infer.".to_string()), "\n".to_string()), "    let mut population: Vec<Rc<NativeRouteMemberRow>> = Vec::new();".to_string()), "\n".to_string()), "    let mut prepare_total_nanos: u128 = 0;".to_string()), "\n".to_string()), "    let mut evaluate_total_nanos: u128 = 0;".to_string()), "\n".to_string()), "    let mut prepare_samples: Vec<u128> = Vec::new();".to_string()), "\n".to_string()), "    let mut eval_samples: Vec<u128> = Vec::new();".to_string()), "\n".to_string()), "    // ExclusiveModuleRelease IS NOW STRUCTURALLY ZERO, AND THAT IS A REAL CHANGE RATHER".to_string()), "\n".to_string()), "    // THAN A TIDY-UP. The displaced loop dropped each module's resolved tree inside a span,".to_string()), "\n".to_string()), "    // because dropping at iteration end paid time no exclusive row covered. The engine holds".to_string()), "\n".to_string()), "    // every settled demand's value in its entries for the whole run, so there is no per-module".to_string()), "\n".to_string()), "    // release point to time -- resolved trees now accumulate where they used to be released.".to_string()), "\n".to_string()), "    // The row stays in the partition reporting zero rather than being deleted: a key removed".to_string()), "\n".to_string()), "    // here vanishes from the sum and the serialized line at once, silently, and the residual".to_string()), "\n".to_string()), "    // it used to carry would be absorbed into the tolerance rather than reported. Retention is".to_string()), "\n".to_string()), "    // std.materialization_ladder's question and the cut that answers it owns this row.".to_string()), "\n".to_string()), "    let module_release_nanos: u128 = 0;".to_string()), "\n".to_string()), "    let mut relay_emit_nanos: u128 = 0;".to_string()), "\n".to_string()), "    // The per-path refusal index is built ONCE here rather than per module: this loop is the".to_string()), "\n".to_string()), "    // only place that knows a loop is about to happen, and the join it feeds was O(modules x".to_string()), "\n".to_string()), "    // refusals) when each module scanned the refusal list for itself.".to_string()), "\n".to_string()), "    let refusal_index = native_lane_file_refusal_index(context.file_refusals.clone());".to_string()), "\n".to_string()), "    // ═══════════════════════════════════════════════════════════════════════════════════════".to_string()), "\n".to_string()), "    // THE SCHEDULE IS THE ENGINE'S. THIS LOOP HOLDS THE CLOCK AND NOTHING ELSE.".to_string()), "\n".to_string()), "    // ═══════════════════════════════════════════════════════════════════════════════════════".to_string()), "\n".to_string()), "    //".to_string()), "\n".to_string()), "    // What stood here was `for entry in universe.modules` with `for declaration in".to_string()), "\n".to_string()), "    // entry.declarations` nested inside it -- a dependency structure written as control flow, and".to_string()), "\n".to_string()), "    // the last place in the native route that decided WHAT RUNS NEXT. It is deleted. The order now".to_string()), "\n".to_string()), "    // comes from v2.std.demand_engine's one ready queue, over a graph".to_string()), "\n".to_string()), "    // v2.compiler.native_demand_schedule DERIVES from the same universe roster this loop walked.".to_string()), "\n".to_string()), "    //".to_string()), "\n".to_string()), "    // WHY A LOOP REMAINS AT ALL, and why it is not the old one wearing a new name: a .dag fold".to_string()), "\n".to_string()), "    // cannot read a clock, and the native cost partition is an EXHAUSTIVE exclusive sum over".to_string()), "\n".to_string()), "    // parent_span with a 50ms tolerance arm. Replacing the walk with one opaque call would have".to_string()), "\n".to_string()), "    // dissolved the prepare and eval rows into an unattributed remainder and made that arm fire --".to_string()), "\n".to_string()), "    // so the driver asks the engine for the next admissible demand and spans the step. It supplies".to_string()), "\n".to_string()), "    // no ordering, no module iteration and no declaration iteration; remove the spans and the body".to_string()), "\n".to_string()), "    // is a drain.".to_string()), "\n".to_string()), "    //".to_string()), "\n".to_string()), "    // THE SEAT COUNT IS THE CALLER'S. One seat here, which is what makes this cut a pure authority".to_string()), "\n".to_string()), "    // move: same demands, same order, same single execution at a time. Multi-seat realization binds".to_string()), "\n".to_string()), "    // a different offer to the same drain and changes nothing else.".to_string()), "\n".to_string()), "    // THE DRIVER'S OWN INPUT CONSTRUCTION, charged to prepare as it was before the engine landed:".to_string()), "\n".to_string()), "    // it runs before any demand and is not the scheduler's bookkeeping, which the engine measures".to_string()), "\n".to_string()), "    // for itself.".to_string()), "\n".to_string()), "    let tested_tree_started = cpu_mark();".to_string()), "\n".to_string()), "    let tested_tree_input = native_demand_tested_tree_input(head.clone().unwrap_or_default());".to_string()), "\n".to_string()), "    prepare_total_nanos += cpu_span_nanos(tested_tree_started);".to_string()), "\n".to_string()), "    // ONE CALL. The driver does not drain the graph, does not decide readiness and does not".to_string()), "\n".to_string()), "    // classify a demand's stage -- those are the engine's and the plan's decisions, and a".to_string()), "\n".to_string()), "    // rendered-main loop that made them was a second consumer of the engine's admission".to_string()), "\n".to_string()), "    // vocabulary living in generated Rust, where no .dag check reaches.".to_string()), "\n".to_string()), "    //".to_string()), "\n".to_string()), "    // IT USED TO HOLD A LOOP FOR THE CLOCK, AND THAT REASON WAS WRONG. Each step now takes".to_string()), "\n".to_string()), "    // its own span through observed_thread_cpu_nanos -- an ordinary builtin with no resource".to_string()), "\n".to_string()), "    // requirement, modelled by std.realization_measurement as ObserveThreadCpuAtSubject's".to_string()), "\n".to_string()), "    // realization seam -- so the exclusive prepare and eval rows survive with the spans taken".to_string()), "\n".to_string()), "    // where the work is instead of around it.".to_string()), "\n".to_string()), "    // THE ENGINE CALL IS ONE MEASURED SPAN (std.compiler_entry ExclusiveDemandScheduling). Its".to_string()), "\n".to_string()), "    // demand windows are the prepare and eval rows; everything else the call spends is the".to_string()), "\n".to_string()), "    // scheduler's, including the work between the engine's own bookkeeping spans that no row".to_string()), "\n".to_string()), "    // timed when this row was the sum of those spans.".to_string()), "\n".to_string()), "    let schedule_started = cpu_mark();".to_string()), "\n".to_string()), "    let run = native_demand_schedule_universe(".to_string()), "\n".to_string()), "        universe.modules.clone(),".to_string()), "\n".to_string()), "        context.clone(),".to_string()), "\n".to_string()), "        refusal_index.clone(),".to_string()), "\n".to_string()), "        tested_tree_input.clone(),".to_string()), "\n".to_string()), "    );".to_string()), "\n".to_string()), "    let schedule_span_nanos = cpu_span_nanos(schedule_started);".to_string()), "\n".to_string()), "    // driver_collection: the driver's own work after the engine returned -- rows into the".to_string()), "\n".to_string()), "    // population, the samples, the counters. Named for what it is, not folded into scheduling.".to_string()), "\n".to_string()), "    let collection_started = cpu_mark();".to_string()), "\n".to_string()), "    for row in native_demand_run_rows(run.clone()).iter() {".to_string()), "\n".to_string()), "        population.push(row.clone());".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let engine_prepare_nanos = native_demand_prepare_nanos(run.clone()).max(0) as u128;".to_string()), "\n".to_string()), "    let engine_eval_nanos = native_demand_eval_nanos(run.clone()).max(0) as u128;".to_string()), "\n".to_string()), "    // OBSERVATION ONLY (v2.compiler.source_root_eval native_demand_occurrence_census_lines): the census is its".to_string()), "\n".to_string()), "    // own demand kind, so its cost is the engine-reported ExclusiveOccurrenceCensus row, not a host span.".to_string()), "\n".to_string()), "    let occurrence_census_nanos = native_demand_occurrence_census_nanos(run.clone()).max(0) as u128;".to_string()), "\n".to_string()), "    prepare_total_nanos += engine_prepare_nanos;".to_string()), "\n".to_string()), "    evaluate_total_nanos += engine_eval_nanos;".to_string()), "\n".to_string()), "    // The engine's own bookkeeping sum stays an observation on the schedule line; it is not the row.".to_string()), "\n".to_string()), "    let engine_bookkeeping_nanos = native_demand_scheduling_nanos(run.clone()).max(0) as u128;".to_string()), "\n".to_string()), "    // Every demand window the engine attributes -- prepare, eval and the occurrence census -- is a row".to_string()), "\n".to_string()), "    // of its own, so the scheduling row is the call span minus all three. Leaving the census out would".to_string()), "\n".to_string()), "    // count its windows twice. An engine that attributed more than its call took is incoherent; refuse".to_string()), "\n".to_string()), "    // rather than clamp the scheduling row to zero.".to_string()), "\n".to_string()), "    let attributed_in_call = engine_prepare_nanos + engine_eval_nanos + occurrence_census_nanos;".to_string()), "\n".to_string()), "    if attributed_in_call > schedule_span_nanos {".to_string()), "\n".to_string()), "        eprintln!(\"REFUSED: native driver cost OverAttributed inside the engine call {{ attributed_nanos: {}, schedule_span_nanos: {} }}\", attributed_in_call, schedule_span_nanos);".to_string()), "\n".to_string()), "        std::process::exit(1);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let demand_scheduling_nanos = schedule_span_nanos - attributed_in_call;".to_string()), "\n".to_string()), "    for line in native_demand_occurrence_census_lines(run.clone(), universe.modules.len() as i64).iter() {".to_string()), "\n".to_string()), "        eprintln!(\"{}\", line);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    for n in native_demand_prepare_samples(run.clone()).iter() {".to_string()), "\n".to_string()), "        prepare_samples.push((*n).max(0) as u128);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    for n in native_demand_eval_samples(run.clone()).iter() {".to_string()), "\n".to_string()), "        eval_samples.push((*n).max(0) as u128);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let prepare_ok: u64 = native_demand_prepare_ok(run.clone()).max(0) as u64;".to_string()), "\n".to_string()), "    let prepare_refused: u64 = native_demand_prepare_refused(run.clone()).max(0) as u64;".to_string()), "\n".to_string()), "    let driver_collection_nanos = cpu_span_nanos(collection_started);".to_string()), "\n".to_string()), "    // THE DRIVER REFUSES A RUN WHOSE CLOCK NEVER ADVANCED rather than reporting its zeros. A".to_string()), "\n".to_string()), "    // realization whose body returns a constant zero leaves every transition CLASSIFIED and".to_string()), "\n".to_string()), "    // VALIDLY OBSERVED, so completeness answers true over totals that are all zero, and the".to_string()), "\n".to_string()), "    // emitted-body membership check cannot see it either -- that check establishes a bridge HAS".to_string()), "\n".to_string()), "    // a body, never that the body measures. Reporting those zeros would be a fabricated".to_string()), "\n".to_string()), "    // measurement presented as an observation, so the line stops here with a located cause.".to_string()), "\n".to_string()), "    if !native_demand_observation_progressed(run.clone()) {".to_string()), "\n".to_string()), "        eprintln!(".to_string()), "\n".to_string()), "            \"[native-demand-schedule] REFUSED: transitions={} executed and the elapsed observation accumulated no span; the emitted monotonic clock is not advancing\",".to_string()), "\n".to_string()), "            native_demand_run_transition_count(run.clone()),".to_string()), "\n".to_string()), "        );".to_string()), "\n".to_string()), "        std::process::exit(1);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // THE EVENT TRACE, SEPARATE FROM THE RESULT. One line per admission in admission order, each".to_string()), "\n".to_string()), "    // naming the demand key and the state it settled into. It is the schedule's receipt and it is".to_string()), "\n".to_string()), "    // deliberately not the population: two runs agreeing on rows while disagreeing on order is a".to_string()), "\n".to_string()), "    // real difference, and a receipt that carried only rows could not report it.".to_string()), "\n".to_string()), "    let relay_started = cpu_mark();".to_string()), "\n".to_string()), "    for line in native_demand_run_receipt_lines(run.clone()).iter() {".to_string()), "\n".to_string()), "        eprintln!(\"[native-demand-transition] {}\", line);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    eprintln!(".to_string()), "\n".to_string()), "        \"[native-demand-schedule] demands={} admitted={} readiness_derivations={} schedule_span_nanos={} engine_bookkeeping_nanos={}\",".to_string()), "\n".to_string()), "        native_demand_run_demand_count(run.clone()),".to_string()), "\n".to_string()), "        native_demand_run_transition_count(run.clone()),".to_string()), "\n".to_string()), "        native_demand_run_readiness_derivations(run.clone()),".to_string()), "\n".to_string()), "        schedule_span_nanos,".to_string()), "\n".to_string()), "        engine_bookkeeping_nanos,".to_string()), "\n".to_string()), "    );".to_string()), "\n".to_string()), "    relay_emit_nanos += cpu_span_nanos(relay_started);".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "    // receipt_admission: minting the receipt and evaluating the authority's admission and summary".to_string()), "\n".to_string()), "    // over it. The controls are executed here because they are receipt inputs, not universe members.".to_string()), "\n".to_string()), "    let admission_started = cpu_mark();".to_string()), "\n".to_string()), "    let receipt = native_lane_receipt(".to_string()), "\n".to_string()), "        context.clone(),".to_string()), "\n".to_string()), "        universe.clone(),".to_string()), "\n".to_string()), "        Rc::new(population.clone().into()),".to_string()), "\n".to_string()), "        native_lane_controls(context.clone()),".to_string()), "\n".to_string()), "        Rc::new(facts),".to_string()), "\n".to_string()), "    );".to_string()), "\n".to_string()), "    let admission = native_route_admission(receipt.clone());".to_string()), "\n".to_string()), "    let summary = native_route_admission_summary(admission.clone());".to_string()), "\n".to_string()), "    let file_refusal_tally: Vec<serde_json::Value> = native_route_file_refusal_tally(receipt.clone())".to_string()), "\n".to_string()), "        .iter()".to_string()), "\n".to_string()), "        .map(|row| serde_json::json!(row))".to_string()), "\n".to_string()), "        .collect();".to_string()), "\n".to_string()), "    let admitted = native_route_admitted(admission.clone());".to_string()), "\n".to_string()), "    // THE FRONTIER RATCHET, OVER THE SAME RECEIPT AND INSIDE THE SAME SPAN: the verdict is".to_string()), "\n".to_string()), "    // v2.workflow.native_frontier_ratchet's, and this main only carries its word to the terminal marker".to_string()), "\n".to_string()), "    // and its lines to stderr. It is measured under receipt_admission because it is judgement of".to_string()), "\n".to_string()), "    // the receipt, the row that span already names.".to_string()), "\n".to_string()), "    let frontier = native_frontier_verdict(receipt.clone(), admission.clone(), pattern.clone());".to_string()), "\n".to_string()), "    let frontier_word = native_frontier_verdict_word(frontier.clone());".to_string()), "\n".to_string()), "    let admission_nanos = cpu_span_nanos(admission_started);".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "    // row_serialization: SERIALIZING THE OBSERVATIONS AND WRITING THEM, MEASURED (review".to_string()), "\n".to_string()), "    // 64181 named this span; #11105 made leaving it unattributed fatal). Every row the".to_string()), "\n".to_string()), "    // population carries is turned into JSON here and written to stdout, which is real work".to_string()), "\n".to_string()), "    // no other row covers -- eval is the identity fold and nothing else. It is TIMED, never".to_string()), "\n".to_string()), "    // derived as parent minus the others: a row defined as the remainder would force the".to_string()), "\n".to_string()), "    // residual to zero and make the tolerance arm unfireable by construction.".to_string()), "\n".to_string()), "    let serialization_started = cpu_mark();".to_string()), "\n".to_string()), "    for refusal in receipt.file_refusals.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"file_refusal\": refusal }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    for advised in context.accepted_file_advisories.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"accepted_file_advisories\": advised }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    for row in population.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::to_string(row).unwrap());".to_string()), "\n".to_string()), "        // THE OPERATOR'S LINE, BESIDE THE PERSISTED ROW. The JSON above is the receipt; this is".to_string()), "\n".to_string()), "        // the same value rendered by the authority for a reader of the command's output, so a".to_string()), "\n".to_string()), "        // row that did not pass names its subject, stage, cause and position without anyone".to_string()), "\n".to_string()), "        // re-deriving them from the bytes just written. Passing rows print nothing here: the".to_string()), "\n".to_string()), "        // terminal marker carries their count. EXHAUSTIVE ON PURPOSE -- a verdict arm added to".to_string()), "\n".to_string()), "        // the vocabulary must decide here whether it is operator-visible.".to_string()), "\n".to_string()), "        match &*row.verdict {".to_string()), "\n".to_string()), "            NativeTestVerdict::NativeTestPassed => {}".to_string()), "\n".to_string()), "            NativeTestVerdict::NativeTestReturnedFalse".to_string()), "\n".to_string()), "            | NativeTestVerdict::NativeTestReturnedOther".to_string()), "\n".to_string()), "            | NativeTestVerdict::NativeTestRefused { .. } => {".to_string()), "\n".to_string()), "                eprintln!(\"[native-verdict] {}\", native_route_member_row_text(row.clone()));".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    for line in native_frontier_report_lines(frontier.clone()).iter() {".to_string()), "\n".to_string()), "        eprintln!(\"[native-frontier] {}\", line);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    for line in native_frontier_proposal_file_lines(receipt.clone(), frontier.clone()).iter() {".to_string()), "\n".to_string()), "        eprintln!(\"[native-frontier-roster] {}\", line);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let row_serialization_nanos = cpu_span_nanos(serialization_started);".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "    // THE PARTITION, THROUGH THE ONE LAW. The rows are the row set std.compiler_entry owns and".to_string()), "\n".to_string()), "    // verdict is native_driver_cost_account over them -- not a second reconcile. The two rows".to_string()), "\n".to_string()), "    // this route pays that a driver handed a universe file does not (universe_derivation,".to_string()), "\n".to_string()), "    // receipt_admission) are members of the same exclusive sum, so an over-attribution through".to_string()), "\n".to_string()), "    // either is caught here rather than by a check of its own.".to_string()), "\n".to_string()), "    prepare_samples.sort_unstable();".to_string()), "\n".to_string()), "    eval_samples.sort_unstable();".to_string()), "\n".to_string()), "    let parent_span_nanos = cpu_span_nanos(driver_start);".to_string()), "\n".to_string()), "    let parent_wall_nanos = span_nanos(driver_wall_start);".to_string()), "\n".to_string()), "    // THE DRIVER IS EXHAUSTIVE OVER THE KEY WITH NO WILDCARD, deliberately: a row added to".to_string()), "\n".to_string()), "    // std.compiler_entry makes THIS match refuse to compile until the driver says what".to_string()), "\n".to_string()), "    // measures it. A wildcard here would answer zero for a span nobody wired up, which is".to_string()), "\n".to_string()), "    // the absorbing arm gunbc.design_argument::fail_closed forbids -- and it is what the old record literal".to_string()), "\n".to_string()), "    // did silently, three folds running.".to_string()), "\n".to_string()), "    let exclusive = native_driver_exclusive_rows(move |k| match k {".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveLoad => nanosecond(native_cost_i64(load_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveUniverseDerivation => nanosecond(native_cost_i64(universe_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveContext => nanosecond(native_cost_i64(context_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusivePrepare => nanosecond(native_cost_i64(prepare_total_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveEval => nanosecond(native_cost_i64(evaluate_total_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveReceiptAdmission => nanosecond(native_cost_i64(admission_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveRowSerialization => nanosecond(native_cost_i64(row_serialization_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveDemandScheduling => nanosecond(native_cost_i64(demand_scheduling_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveDriverCollection => nanosecond(native_cost_i64(driver_collection_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveOccurrenceCensus => nanosecond(native_cost_i64(occurrence_census_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveModuleRelease => nanosecond(native_cost_i64(module_release_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveRelayEmit => nanosecond(native_cost_i64(relay_emit_nanos)),".to_string()), "\n".to_string()), "    });".to_string()), "\n".to_string()), "    let exclusive_sum = nanosecond_count(native_driver_exclusive_sum(exclusive.clone())) as u128;".to_string()), "\n".to_string()), "    let tolerance_nanos = nanosecond_count(native_driver_cost_remainder_tolerance_nanos()) as u128;".to_string()), "\n".to_string()), "    let accounting = native_driver_cost_account(".to_string()), "\n".to_string()), "        nanosecond(native_cost_i64(parent_span_nanos)),".to_string()), "\n".to_string()), "        exclusive.clone(),".to_string()), "\n".to_string()), "        native_driver_cost_remainder_tolerance_nanos(),".to_string()), "\n".to_string()), "    );".to_string()), "\n".to_string()), "    // The remainder is the residual the accounting itself returns, never parent minus sum: on".to_string()), "\n".to_string()), "    // over-attributed arm there IS no remainder, and a clamped zero there would be a".to_string()), "\n".to_string()), "    // plausible number standing where the measurement is incoherent.".to_string()), "\n".to_string()), "    let (verdict, remainder_nanos) = match accounting.as_ref() {".to_string()), "\n".to_string()), "        NativeDriverCostAccounting::NativeDriverCostOverAttributed { .. } =>".to_string()), "\n".to_string()), "            (r#\"NativeDriverCostOverAttributed\"#, serde_json::Value::Null),".to_string()), "\n".to_string()), "        NativeDriverCostAccounting::NativeDriverCostRemainderExceedsTolerance { residual, .. } =>".to_string()), "\n".to_string()), "            (r#\"NativeDriverCostRemainderExceedsTolerance\"#, serde_json::json!(nanosecond_count(residual.clone()))),".to_string()), "\n".to_string()), "        NativeDriverCostAccounting::NativeDriverCostReconciled { residual, .. } =>".to_string()), "\n".to_string()), "            (r#\"NativeDriverCostReconciled\"#, serde_json::json!(nanosecond_count(residual.clone()))),".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let identities = universe.identities.len() as u64;".to_string()), "\n".to_string()), "    let eval_mean = if eval_samples.is_empty() { 0 } else { evaluate_total_nanos / eval_samples.len() as u128 };".to_string()), "\n".to_string()), "    let prepare_mean = if prepare_samples.is_empty() { 0 } else { prepare_total_nanos / prepare_samples.len() as u128 };".to_string()), "\n".to_string()), "    // THE ROWS ARE PROJECTED FROM THE VALUE, NOT RE-LISTED (review 64181). The field names".to_string()), "\n".to_string()), "    // were written once to build NativeDriverExclusiveRows and again to render it, which is the".to_string()), "\n".to_string()), "    // second spelling this file warns about for prose, applied to the emitted object: a driver".to_string()), "\n".to_string()), "    // gaining a phase would have updated the struct and left the receipt short. Serializing the".to_string()), "\n".to_string()), "    // value carries the row set from the type, so the JSON cannot disagree with the fold. The".to_string()), "\n".to_string()), "    // rows therefore render as std.measure Nanosecond objects rather than bare integers -- the".to_string()), "\n".to_string()), "    // unit travels with the number, which is the point of the type.".to_string()), "\n".to_string()), "    // A NON-RECONCILED ARM IS A PROCESS REFUSAL (#11105, review 63891). The receipt is".to_string()), "\n".to_string()), "    // printed first so the numbers that caused the refusal are on the wire, and THEN the".to_string()), "\n".to_string()), "    // line stops: a verdict string with exit 0 is the inert lens gunbc.design_argument::how_to_work names.".to_string()), "\n".to_string()), "    // The full-N run of this route refused here on 158600186 ns against a 50000000 ns".to_string()), "\n".to_string()), "    // tolerance before row_serialization was a measured row, which is what put that row on".to_string()), "\n".to_string()), "    // the type rather than a wider tolerance on this arm.".to_string()), "\n".to_string()), "    eprintln!(\"[native-cost-partition] {}\", serde_json::json!({".to_string()), "\n".to_string()), "        \"basis\": \"native_driver_thread_cpu\",".to_string()), "\n".to_string()), "        \"basis_note\": \"single-threaded SourceRootEvalDriver thread CPU (CLOCK_THREAD_CPUTIME_ID); exclusive rows partition parent_span_nanos; parent_wall_nanos is an observation, never judged\",".to_string()), "\n".to_string()), "        \"producer\": \"std.compiler_entry.SourceRootEvalDriver\",".to_string()), "\n".to_string()), "        \"head\": head,".to_string()), "\n".to_string()), "        \"mode\": \"adjudicate\",".to_string()), "\n".to_string()), "        \"verdict\": verdict,".to_string()), "\n".to_string()), "        \"tolerance_nanos\": tolerance_nanos,".to_string()), "\n".to_string()), "        \"parent_span_nanos\": parent_span_nanos,".to_string()), "\n".to_string()), "        \"parent_wall_nanos\": parent_wall_nanos,".to_string()), "\n".to_string()), "        \"exclusive\": exclusive.rows.iter().map(|r| (".to_string()), "\n".to_string()), "            native_driver_exclusive_row_name(r.key.clone()),".to_string()), "\n".to_string()), "            serde_json::json!(r.nanos),".to_string()), "\n".to_string()), "        )).collect::<serde_json::Map<String, serde_json::Value>>(),".to_string()), "\n".to_string()), "        \"sum_exclusive_nanos\": exclusive_sum,".to_string()), "\n".to_string()), "        \"remainder_nanos\": remainder_nanos,".to_string()), "\n".to_string()), "        \"namespace_population\": namespace_population,".to_string()), "\n".to_string()), "        \"closure_reads\": closure_reads,".to_string()), "\n".to_string()), "        \"identities\": identities,".to_string()), "\n".to_string()), "        \"unique_modules\": universe.modules.len(),".to_string()), "\n".to_string()), "        \"file_refusals\": receipt.file_refusals.len(),".to_string()), "\n".to_string()), "        \"prepare_ok\": prepare_ok,".to_string()), "\n".to_string()), "        \"prepare_refused\": prepare_refused,".to_string()), "\n".to_string()), "        \"prepare_mean_nanos\": prepare_mean,".to_string()), "\n".to_string()), "        \"prepare_p50_nanos\": native_cost_quantile_nanos(&prepare_samples, 1, 2),".to_string()), "\n".to_string()), "        \"prepare_p95_nanos\": native_cost_quantile_nanos(&prepare_samples, 19, 20),".to_string()), "\n".to_string()), "        \"prepare_max_nanos\": prepare_samples.last().copied().unwrap_or(0),".to_string()), "\n".to_string()), "        \"eval_mean_nanos\": eval_mean,".to_string()), "\n".to_string()), "        \"eval_p50_nanos\": native_cost_quantile_nanos(&eval_samples, 1, 2),".to_string()), "\n".to_string()), "        \"eval_p95_nanos\": native_cost_quantile_nanos(&eval_samples, 19, 20),".to_string()), "\n".to_string()), "        \"eval_max_nanos\": eval_samples.last().copied().unwrap_or(0),".to_string()), "\n".to_string()), "        \"peak_rss_bytes\": proc_status_kib(\"VmHWM\").map(|kib| kib * 1024),".to_string()), "\n".to_string()), "        \"rss_bytes\": proc_status_kib(\"VmRSS\").map(|kib| kib * 1024),".to_string()), "\n".to_string()), "    }));".to_string()), "\n".to_string()), "    match accounting.as_ref() {".to_string()), "\n".to_string()), "        NativeDriverCostAccounting::NativeDriverCostReconciled { .. } => {}".to_string()), "\n".to_string()), "        NativeDriverCostAccounting::NativeDriverCostOverAttributed { sum_exclusive, parent_span } => {".to_string()), "\n".to_string()), "            eprintln!(".to_string()), "\n".to_string()), "                \"REFUSED: native driver cost OverAttributed {{ sum_exclusive_nanos: {}, parent_span_nanos: {} }}\",".to_string()), "\n".to_string()), "                nanosecond_count(sum_exclusive.clone()) as u128,".to_string()), "\n".to_string()), "                nanosecond_count(parent_span.clone()) as u128".to_string()), "\n".to_string()), "            );".to_string()), "\n".to_string()), "            std::process::exit(1);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        NativeDriverCostAccounting::NativeDriverCostRemainderExceedsTolerance { residual, tolerance } => {".to_string()), "\n".to_string()), "            eprintln!(".to_string()), "\n".to_string()), "                \"REFUSED: native driver cost RemainderExceedsTolerance {{ residual_nanos: {}, tolerance_nanos: {} }} -- unattributed driver work; name the span, do not widen the tolerance\",".to_string()), "\n".to_string()), "                nanosecond_count(residual.clone()) as u128,".to_string()), "\n".to_string()), "                nanosecond_count(tolerance.clone()) as u128".to_string()), "\n".to_string()), "            );".to_string()), "\n".to_string()), "            std::process::exit(1);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    println!(".to_string()), "\n".to_string()), "        \"{}\",".to_string()), "\n".to_string()), "        serde_json::json!({".to_string()), "\n".to_string()), "            \"_terminal\": \"complete\",".to_string()), "\n".to_string()), "            \"mode\": \"adjudicate\",".to_string()), "\n".to_string()), "            \"rows\": population.len(),".to_string()), "\n".to_string()), "            \"universe\": universe.identities.len(),".to_string()), "\n".to_string()), "            \"file_refusals\": receipt.file_refusals.len(),".to_string()), "\n".to_string()), "            \"file_refusal_tally\": file_refusal_tally,".to_string()), "\n".to_string()), "            \"advised_files\": context.accepted_file_advisories.len(),".to_string()), "\n".to_string()), "            \"admitted\": admitted,".to_string()), "\n".to_string()), "            \"summary\": summary,".to_string()), "\n".to_string()), "            \"frontier\": frontier_word,".to_string()), "\n".to_string()), "        })".to_string()), "\n".to_string()), "    );".to_string()), "\n".to_string()), "    if admitted {".to_string()), "\n".to_string()), "        std::process::exit(0);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    std::process::exit(1);".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "fn main() {".to_string()), "\n".to_string()), "    let argv: Vec<String> = std::env::args().skip(1).collect();".to_string()), "\n".to_string()), "    let plan = native_driver_parse(Rc::new(argv.into()));".to_string()), "\n".to_string()), "    if let ProcessExit::ExitFailure { code, reason } = &*native_driver_plan_exit(plan.clone()) {".to_string()), "\n".to_string()), "        eprintln!(\"{reason}\");".to_string()), "\n".to_string()), "        std::process::exit(*code as i32);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let source_roots: Vec<String> = native_driver_plan_source_roots(plan.clone()).iter().cloned().collect();".to_string()), "\n".to_string()), "    match &*plan {".to_string()), "\n".to_string()), "        NativeDriverPlan::NativeDriverPlanRefused { reason, detail } => {".to_string()), "\n".to_string()), "            eprintln!(\"REFUSED: native driver plan refused ({reason:?}) but its exit was success -- {detail}\");".to_string()), "\n".to_string()), "            std::process::exit(70);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        NativeDriverPlan::NativeDriverPlanned { verb } => {".to_string()), "\n".to_string()), "            let verb: &NativeDriverVerb = verb;".to_string()), "\n".to_string()), "            match verb {".to_string()), "\n".to_string()), "                NativeDriverVerb::NativeDriverCensus { .. } => run_census(&source_roots),".to_string()), "\n".to_string()), "                NativeDriverVerb::NativeDriverCensusResolve { .. } => run_census_resolve(&source_roots),".to_string()), "\n".to_string()), "                NativeDriverVerb::NativeDriverCensusInfer { .. } => run_census_infer(&source_roots),".to_string()), "\n".to_string()), "                NativeDriverVerb::NativeDriverCensusScoped { subject, subjects_rest, against, .. } => run_census_scoped(subject, &subjects_rest.iter().cloned().collect::<Vec<String>>(), against.clone(), &source_roots),".to_string()), "\n".to_string()), "                NativeDriverVerb::NativeDriverSelfHostFrontier { manifest_path, verdict_path, observed_path } => run_self_host_frontier(manifest_path, verdict_path, observed_path),".to_string()), "\n".to_string()), "                NativeDriverVerb::NativeDriverAdjudicate { facts_path, pattern, .. } => run_adjudication(facts_path, Rc::new(TargetPattern::clone(pattern)), &source_roots),".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "\n".to_string()),
+    content: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.".to_string(), "\n".to_string()), "\n".to_string()), "#![allow(unused_parens, clippy::all, clippy::disallowed_macros)]".to_string()), "\n".to_string()), "\n".to_string()), "use std::rc::Rc;".to_string()), "\n".to_string()), "use std::time::Instant;".to_string()), "\n".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), native_route_mod.clone()), "::{NativeRouteEmittedBuild, NativeRouteMalformedControl, NativeRouteOldRouteControl};".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), "::{".to_string()), "\n".to_string()), "    native_census_module_completeness, native_census_module_resolution, native_census_modules,".to_string()), "\n".to_string()), "    native_census_module_inference, native_census_infer_type_contribution, native_census_infer_binding_lines,".to_string()), "\n".to_string()), "    native_census_infer_completeness, native_census_infer_accepted_frontier, native_census_infer_first_refusal, native_census_cause_groups_add_infer_module,".to_string()), "\n".to_string()), "    native_census_subject_closure, native_census_root_subject_membership, native_census_subject_label,".to_string()), "\n".to_string()), "    native_census_residual_rows,".to_string()), "\n".to_string()), "    native_census_cause_groups_add_module, native_census_cause_groups_from_file_refusals,".to_string()), "\n".to_string()), "    native_census_cause_group_rows, native_census_closure_index, native_census_roots_ranked,".to_string()), "\n".to_string()), "    native_self_host_frontier_output,".to_string()), "\n".to_string()), "    native_lane_acquire, native_lane_acquired, native_lane_census_ingest, native_lane_census_scoped_ingest,".to_string()), "\n".to_string()), "    NativeCensusScope, NativeCensusScoped,".to_string()), "\n".to_string()), "    census_module_obligation_rows, census_scoped_run_record, census_comparable_record, census_comparable_diff,".to_string()), "\n".to_string()), "    CensusObligationRow, CensusComparableRecord, CensusRunDiffResult,".to_string()), "\n".to_string()), "    native_lane_controls, native_lane_file_refusal_index, native_lane_receipt,".to_string()), "\n".to_string()), "    native_test_context_absorb,".to_string()), "\n".to_string()), "    native_test_context_finish, native_test_context_from_ingest, native_test_context_state_empty,".to_string()), "\n".to_string()), "    native_test_front_end_prepare,".to_string()), "\n".to_string()), "    native_driver_parse, native_driver_plan_exit, native_driver_plan_source_roots,".to_string()), "\n".to_string()), "    NativeDriverPlan, NativeDriverVerb,".to_string()), "\n".to_string()), "    NativeCensusModuleOutcome, NativeInferCensusOutcome,".to_string()), "\n".to_string()), "    NativeLaneAcquisition, NativeLaneHostFacts,".to_string()), "\n".to_string()), "    NativeRouteMemberRow,".to_string()), "\n".to_string()), "    native_demand_eval_nanos, native_demand_eval_samples,".to_string()), "\n".to_string()), "    native_demand_prepare_nanos, native_demand_prepare_samples,".to_string()), "\n".to_string()), "    native_demand_prepare_ok, native_demand_prepare_refused,".to_string()), "\n".to_string()), "    native_demand_scheduling_nanos,".to_string()), "\n".to_string()), "    native_demand_occurrence_census_lines, native_demand_occurrence_census_nanos,".to_string()), "\n".to_string()), "    native_demand_run_demand_count, native_demand_run_readiness_derivations,".to_string()), "\n".to_string()), "    native_demand_run_receipt_lines, native_demand_run_rows,".to_string()), "\n".to_string()), "    native_demand_observation_progressed,".to_string()), "\n".to_string()), "    native_demand_run_transition_count, native_demand_schedule_universe,".to_string()), "\n".to_string()), "    native_demand_tested_tree_input,".to_string()), "\n".to_string()), "};".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::v2_compiler_program_assembly::{".to_string()), "\n".to_string()), "    program_assembly_allocator_next, program_assembly_parsed_alloc,".to_string()), "\n".to_string()), "    program_assembly_phase_normalize_seeded, program_assembly_normalized_outcome,".to_string()), "\n".to_string()), "    program_assembly_normalized_alloc, program_assembly_normalized_spans, program_assembly_ingest_scope_outcome,".to_string()), "\n".to_string()), "    program_assembly_phase_parse_seeded,".to_string()), "\n".to_string()), "    program_assembly_phase_token_count, program_assembly_phase_tokenize,".to_string()), "\n".to_string()), "};".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), native_route_mod.clone()), "::{".to_string()), "\n".to_string()), "    native_route_admission, native_route_admission_summary, native_route_admitted,".to_string()), "\n".to_string()), "    native_route_file_refusal_tally, native_route_member_row_text,".to_string()), "\n".to_string()), "};".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), frontier_mod.clone()), "::{".to_string()), "\n".to_string()), "    native_frontier_proposal_file_lines, native_frontier_report_lines, native_frontier_verdict,".to_string()), "\n".to_string()), "    native_frontier_verdict_word,".to_string()), "\n".to_string()), "};".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::v2_compiler_native_test_vocabulary::NativeTestVerdict;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::v2_compiler_source_authority::DagSourceReadWitness;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::v2_std_diagnostic::Outcome;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::std_process::ProcessExit;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::extdeps_bazel_target_pattern::TargetPattern;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::std_compiler_entry::{".to_string()), "\n".to_string()), "    native_driver_cost_account, native_driver_cost_remainder_tolerance_nanos,".to_string()), "\n".to_string()), "    native_driver_exclusive_sum, NativeDriverCostAccounting,".to_string()), "\n".to_string()), "    native_driver_exclusive_rows, native_driver_exclusive_row_name,".to_string()), "\n".to_string()), "    NativeDriverExclusiveRowKey,".to_string()), "\n".to_string()), "};".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::std_measure::{nanosecond, nanosecond_count};".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::v1_rt::observed_thread_cpu_nanos;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::v1_rt::bytes_identity_hash;".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), type_census_mod.clone()), "::{type_census_receipt, type_census_run_add, type_census_run_empty};".to_string()), "\n".to_string()), "use ".to_string()), crate_name.clone()), "::std_compiler_entry::NativeClaimTerminal;".to_string()), "\n".to_string()), "\n".to_string()), emit_host_acquisition_rs(crate_name.clone())), "fn host_fact(facts: &std::collections::HashMap<String, String>, key: &str) -> String {".to_string()), "\n".to_string()), "    match facts.get(key) {".to_string()), "\n".to_string()), "        Some(value) => value.clone(),".to_string()), "\n".to_string()), "        None => {".to_string()), "\n".to_string()), "            eprintln!(\"REFUSED: host facts file carries no {key} row\");".to_string()), "\n".to_string()), "            std::process::exit(2);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "\n".to_string()), "fn host_fact_int(facts: &std::collections::HashMap<String, String>, key: &str) -> i64 {".to_string()), "\n".to_string()), "    let value = host_fact(facts, key);".to_string()), "\n".to_string()), "    match value.parse::<i64>() {".to_string()), "\n".to_string()), "        Ok(parsed) => parsed,".to_string()), "\n".to_string()), "        Err(cause) => {".to_string()), "\n".to_string()), "            eprintln!(\"REFUSED: host fact {key} is not an integer: {value:?} ({cause})\");".to_string()), "\n".to_string()), "            std::process::exit(2);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "\n".to_string()), "fn read_host_facts(path: &str) -> NativeLaneHostFacts {".to_string()), "\n".to_string()), "    let text = match std::fs::read_to_string(path) {".to_string()), "\n".to_string()), "        Ok(text) => text,".to_string()), "\n".to_string()), "        Err(cause) => {".to_string()), "\n".to_string()), "            eprintln!(\"REFUSED: could not read host facts file {path}: {cause}\");".to_string()), "\n".to_string()), "            std::process::exit(2);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let mut facts: std::collections::HashMap<String, String> = std::collections::HashMap::new();".to_string()), "\n".to_string()), "    for line in text.lines() {".to_string()), "\n".to_string()), "        if line.is_empty() {".to_string()), "\n".to_string()), "            continue;".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        match line.split_once('\\t') {".to_string()), "\n".to_string()), "            Some((key, value)) if !key.is_empty() => {".to_string()), "\n".to_string()), "                if facts.insert(key.to_string(), value.to_string()).is_some() {".to_string()), "\n".to_string()), "                    eprintln!(\"REFUSED: duplicate host fact row: {key}\");".to_string()), "\n".to_string()), "                    std::process::exit(2);".to_string()), "\n".to_string()), "                }".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "            _ => {".to_string()), "\n".to_string()), "                eprintln!(\"REFUSED: malformed host fact line (expected key<TAB>value): {line}\");".to_string()), "\n".to_string()), "                std::process::exit(2);".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let malformed_path = host_fact(&facts, \"malformed_control_path\");".to_string()), "\n".to_string()), "    let malformed_reason = host_fact(&facts, \"malformed_control_reason\");".to_string()), "\n".to_string()), "    let malformed_control = if malformed_path.is_empty() {".to_string()), "\n".to_string()), "        NativeRouteMalformedControl::MalformedSpecimenAccepted".to_string()), "\n".to_string()), "    } else {".to_string()), "\n".to_string()), "        NativeRouteMalformedControl::MalformedSpecimenRefused {".to_string()), "\n".to_string()), "            path: malformed_path,".to_string()), "\n".to_string()), "            reason: malformed_reason,".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let old_route_disposition = host_fact(&facts, \"old_route_disposition\");".to_string()), "\n".to_string()), "    let old_route_executable = host_fact(&facts, \"old_route_executable\");".to_string()), "\n".to_string()), "    let old_route_control = match old_route_disposition.as_str() {".to_string()), "\n".to_string()), "        \"withdrawn\" => NativeRouteOldRouteControl::OldRouteWithdrawn {".to_string()), "\n".to_string()), "            withdrawn_executable: old_route_executable,".to_string()), "\n".to_string()), "        },".to_string()), "\n".to_string()), "        \"not_present_at_window\" => NativeRouteOldRouteControl::OldRouteNotPresentAtWindow {".to_string()), "\n".to_string()), "            expected_executable: old_route_executable,".to_string()), "\n".to_string()), "        },".to_string()), "\n".to_string()), "        other => {".to_string()), "\n".to_string()), "            eprintln!(\"REFUSED: old_route_disposition names no control this route can record: {other} -- expected withdrawn or not_present_at_window\");".to_string()), "\n".to_string()), "            std::process::exit(2);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    // The emitted build is the host's observation of the cargo spawn this binary is the".to_string()), "\n".to_string()), "    // product of: six rows, the argv as one row per word under a length row. A count that".to_string()), "\n".to_string()), "    // does not parse, or an index row it promises that is missing, refuses like any other".to_string()), "\n".to_string()), "    // missing fact; nothing is defaulted.".to_string()), "\n".to_string()), "    let cargo_argv_len = host_fact_int(&facts, \"cargo_argv_len\");".to_string()), "\n".to_string()), "    let mut cargo_argv: Vec<String> = Vec::new();".to_string()), "\n".to_string()), "    for index in 0..cargo_argv_len {".to_string()), "\n".to_string()), "        cargo_argv.push(host_fact(&facts, &format!(\"cargo_argv_{index}\")));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let emitted_build = NativeRouteEmittedBuild {".to_string()), "\n".to_string()), "        cargo_argv: Rc::new(cargo_argv.into()),".to_string()), "\n".to_string()), "        rustflags: host_fact(&facts, \"rustflags\"),".to_string()), "\n".to_string()), "        compiler_path: host_fact(&facts, \"compiler_path\"),".to_string()), "\n".to_string()), "        rustc_identity: host_fact(&facts, \"rustc_identity\"),".to_string()), "\n".to_string()), "        exit_status: host_fact_int(&facts, \"exit_status\"),".to_string()), "\n".to_string()), "        warning_count: host_fact_int(&facts, \"warning_count\"),".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    NativeLaneHostFacts {".to_string()), "\n".to_string()), "        tested_tree: host_fact(&facts, \"tested_tree\"),".to_string()), "\n".to_string()), "        preparation_seed_identity: host_fact(&facts, \"preparation_seed_identity\"),".to_string()), "\n".to_string()), "        emitted_closure_identity: host_fact(&facts, \"emitted_closure_identity\"),".to_string()), "\n".to_string()), "        executable_path: host_fact(&facts, \"executable_path\"),".to_string()), "\n".to_string()), "        executable_identity: host_fact(&facts, \"executable_identity\"),".to_string()), "\n".to_string()), "        old_route_control: Rc::new(old_route_control),".to_string()), "\n".to_string()), "        malformed_control: Rc::new(malformed_control),".to_string()), "\n".to_string()), "        emitted_build: Rc::new(emitted_build),".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "\n".to_string()), "fn run_census(source_roots: &[String]) {".to_string()), "\n".to_string()), "    if source_roots.is_empty() {".to_string()), "\n".to_string()), "        eprintln!(\"REFUSED: no source roots given\");".to_string()), "\n".to_string()), "        std::process::exit(2);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let reads = read_census_ingest(source_roots);".to_string()), "\n".to_string()), "    let ingest = Rc::new(im::vector::Vector::from(reads));".to_string()), "\n".to_string()), "    let context = match &*native_test_context_from_ingest(ingest.clone()) {".to_string()), "\n".to_string()), "        Outcome::Accepted { value, .. } => value.clone(),".to_string()), "\n".to_string()), "        Outcome::Rejected { diagnostics } => {".to_string()), "\n".to_string()), "            eprintln!(\"CONTEXT-REFUSED: {diagnostics:#?}\");".to_string()), "\n".to_string()), "            std::process::exit(1);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    for refusal in context.file_refusals.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"file_refusal\": refusal }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    for advised in context.accepted_file_advisories.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"accepted_file_advisories\": advised }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // GROUPED BY THE FATAL REASON, BY THE FOLD THAT OWNS THE GROUPING".to_string()), "\n".to_string()), "    // (v2.compiler.source_root_eval native_census_cause_groups_add); this main only prints the groups.".to_string()), "\n".to_string()), "    // Each root carries its closure fan-out (v2.compiler.source_root_eval native_census_closure_index);".to_string()), "\n".to_string()), "    // this mode does not resolve, so no root claims an observed resolve refusal.".to_string()), "\n".to_string()), "    let closure = native_census_closure_index(".to_string()), "\n".to_string()), "        context.clone(),".to_string()), "\n".to_string()), "        native_lane_file_refusal_index(context.file_refusals.clone()),".to_string()), "\n".to_string()), "        native_census_modules(ingest.clone()),".to_string()), "\n".to_string()), "    );".to_string()), "\n".to_string()), "    let groups = native_census_cause_groups_from_file_refusals(context.file_refusals.clone(), closure, false);".to_string()), "\n".to_string()), "    let cause_groups = native_census_cause_group_rows(groups.clone());".to_string()), "\n".to_string()), "    for group in cause_groups.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"cause_group\": group }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let roots = native_census_roots_ranked(cause_groups.clone());".to_string()), "\n".to_string()), "    for root in roots.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"census_root\": root }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    println!(\"{}\", serde_json::json!({ \"_terminal\": \"complete\", \"mode\": \"census\", \"file_refusals\": context.file_refusals.len(), \"advised_files\": context.accepted_file_advisories.len(), \"cause_groups\": cause_groups.len(), \"roots\": roots.len() }));".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "\n".to_string()), "// THE THIRD MODE: THE WHOLE TREE, RESOLVED PER MODULE.".to_string()), "\n".to_string()), "//".to_string()), "\n".to_string()), "// WHY IT IS NOT A FLAG ON `census`. That mode has a live consumer -- the malformed control,".to_string()), "\n".to_string()), "// which the host runner spawns over a ONE-FILE scratch root and reads one per-file refusal".to_string()), "\n".to_string()), "// from -- and teaching it to resolve would make that control pay a whole-tree resolve to".to_string()), "\n".to_string()), "// learn a fact the front end already answered. Two modes because they are two subjects: a".to_string()), "\n".to_string()), "// roster of front-end refusals, and a roster of resolve refusals over every ingested module.".to_string()), "\n".to_string()), "//".to_string()), "\n".to_string()), "// WHY IT IS NOT THE `adjudicate` LOOP WIDENED. That loop walks `universe.modules` -- the".to_string()), "\n".to_string()), "// v2.test.* modules discovery enrolled rows for -- over a context folded from the import".to_string()), "\n".to_string()), "// CLOSURE of those modules. Both narrowings are correct for what adjudication asks and wrong".to_string()), "\n".to_string()), "// for a census: a residual reported over the closure of the test corpus is not a residual over".to_string()), "\n".to_string()), "// the tree, and the absence of a refusal in a population that was never resolved establishes".to_string()), "\n".to_string()), "// nothing about the dependents outside it.".to_string()), "\n".to_string()), "//".to_string()), "\n".to_string()), "// THE RESOLVED TREE IS NOT KEPT. NativeCensusModuleOutcome carries the diagnostics of a refusal".to_string()), "\n".to_string()), "// and nothing on the accepted arm, so each module's tree dies with the call that made it. The".to_string()), "\n".to_string()), "// adjudicating loop drops its tree explicitly because it must hold one to infer from; this loop".to_string()), "\n".to_string()), "// never holds one, which is the property that makes the whole-tree grain affordable at all.".to_string()), "\n".to_string()), "fn run_census_resolve(source_roots: &[String]) {".to_string()), "\n".to_string()), "    if source_roots.is_empty() {".to_string()), "\n".to_string()), "        eprintln!(\"REFUSED: no source roots given\");".to_string()), "\n".to_string()), "        std::process::exit(2);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let load_started = Instant::now();".to_string()), "\n".to_string()), "    let reads = read_census_ingest(source_roots);".to_string()), "\n".to_string()), "    let corpus_reads = reads.len();".to_string()), "\n".to_string()), "    let ingest = Rc::new(im::vector::Vector::from(reads));".to_string()), "\n".to_string()), "    let load_nanos = span_nanos(load_started);".to_string()), "\n".to_string()), "    let context_started = Instant::now();".to_string()), "\n".to_string()), "    // MUTABLE BECAUSE IT IS THREADED: each module's resolution returns the context it ended".to_string()), "\n".to_string()), "    // with, carrying the module namespace provider (v2.compiler.name_resolve ResolutionContext".to_string()), "\n".to_string()), "    // namespaces), and the next module is resolved over that one -- a namespace is produced at".to_string()), "\n".to_string()), "    // most once per ingest only for a loop that binds what it gets back.".to_string()), "\n".to_string()), "    let mut context = match &*native_test_context_from_ingest(ingest.clone()) {".to_string()), "\n".to_string()), "        Outcome::Accepted { value, .. } => value.clone(),".to_string()), "\n".to_string()), "        Outcome::Rejected { diagnostics } => {".to_string()), "\n".to_string()), "            eprintln!(\"CONTEXT-REFUSED: {diagnostics:#?}\");".to_string()), "\n".to_string()), "            std::process::exit(1);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let context_nanos = span_nanos(context_started);".to_string()), "\n".to_string()), "    // The front-end refusals are reported in the same shape `census` reports them, because they".to_string()), "\n".to_string()), "    // are the same fact read from the same context: a module whose file the context refused is".to_string()), "\n".to_string()), "    // attributed there and is NOT re-reported below as a resolve refusal it never reached.".to_string()), "\n".to_string()), "    for refusal in context.file_refusals.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"file_refusal\": refusal }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // THE ADVISORY POPULATION IS THE SAME CONTEXT FACT `census` REPORTS, printed in the same".to_string()), "\n".to_string()), "    // shape, so a saved whole-tree receipt carries it without a second pass. Its count is taken".to_string()), "\n".to_string()), "    // here, from the context that produced the rows, not from the threaded one at the end.".to_string()), "\n".to_string()), "    for advised in context.accepted_file_advisories.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"accepted_file_advisories\": advised }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let advised_files = context.accepted_file_advisories.len();".to_string()), "\n".to_string()), "    let refusal_index = native_lane_file_refusal_index(context.file_refusals.clone());".to_string()), "\n".to_string()), "    let roster_started = Instant::now();".to_string()), "\n".to_string()), "    let modules = native_census_modules(ingest.clone());".to_string()), "\n".to_string()), "    let roster_nanos = span_nanos(roster_started);".to_string()), "\n".to_string()), "    // THE CAUSE GROUPS START FROM THE FRONT-END REFUSALS -- each a root carrying its closure".to_string()), "\n".to_string()), "    // fan-out -- and take each module as it is resolved: a cascade member once under its root,".to_string()), "\n".to_string()), "    // any other refusal per chain (v2.compiler.source_root_eval native_census_cause_groups_add_module).".to_string()), "\n".to_string()), "    let closure = native_census_closure_index(context.clone(), refusal_index.clone(), modules.clone());".to_string()), "\n".to_string()), "    let mut groups = native_census_cause_groups_from_file_refusals(context.file_refusals.clone(), closure.clone(), true);".to_string()), "\n".to_string()), "    let mut resolve_total_nanos: u128 = 0;".to_string()), "\n".to_string()), "    let mut resolve_samples: Vec<u128> = Vec::new();".to_string()), "\n".to_string()), "    let mut resolved_ok: u64 = 0;".to_string()), "\n".to_string()), "    let mut file_refused: u64 = 0;".to_string()), "\n".to_string()), "    let mut resolve_refused: u64 = 0;".to_string()), "\n".to_string()), "    let mut residual_rows: u64 = 0;".to_string()), "\n".to_string()), "    // THE PER-MODULE LINE IS ALSO THE RUN'S PROGRESS: `index` of `of`, so a reader of a multi-hour".to_string()), "\n".to_string()), "    // census can tell a slow run from a hung one while it runs.".to_string()), "\n".to_string()), "    let census_modules_total = modules.len();".to_string()), "\n".to_string()), "    for (census_module_index, entry) in modules.iter().enumerate() {".to_string()), "\n".to_string()), "        let resolve_started = Instant::now();".to_string()), "\n".to_string()), "        let step = native_census_module_resolution(".to_string()), "\n".to_string()), "            context.clone(),".to_string()), "\n".to_string()), "            refusal_index.clone(),".to_string()), "\n".to_string()), "            entry.clone(),".to_string()), "\n".to_string()), "        );".to_string()), "\n".to_string()), "        context = step.context.clone();".to_string()), "\n".to_string()), "        let outcome = step.outcome.clone();".to_string()), "\n".to_string()), "        let module_resolve_nanos = span_nanos(resolve_started);".to_string()), "\n".to_string()), "        groups = native_census_cause_groups_add_module(groups.clone(), closure.clone(), entry.clone(), step.clone());".to_string()), "\n".to_string()), "        let outcome_label = match &*outcome {".to_string()), "\n".to_string()), "            NativeCensusModuleOutcome::NativeCensusModuleFileRefused => {".to_string()), "\n".to_string()), "                file_refused += 1;".to_string()), "\n".to_string()), "                \"file_refused\"".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "            NativeCensusModuleOutcome::NativeCensusModuleResolved => {".to_string()), "\n".to_string()), "                resolved_ok += 1;".to_string()), "\n".to_string()), "                \"resolved\"".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "            NativeCensusModuleOutcome::NativeCensusModuleResolveRefused { first, rest, .. } => {".to_string()), "\n".to_string()), "                resolve_refused += 1;".to_string()), "\n".to_string()), "                // ONE ROW PER FAILURE CHAIN, WHICH IS ONE ROW PER REFUSED OCCURRENCE. The rows are".to_string()), "\n".to_string()), "                // written as they are decided rather than accumulated: the census is over the".to_string()), "\n".to_string()), "                // whole tree, and a population held to the end is a second corpus-sized".to_string()), "\n".to_string()), "                // allocation beside the context that produced it.".to_string()), "\n".to_string()), "                for row in native_census_residual_rows(context.positions.clone(), entry.clone(), first.clone(), rest.clone()).iter() {".to_string()), "\n".to_string()), "                    residual_rows += 1;".to_string()), "\n".to_string()), "                    println!(\"{}\", serde_json::json!({ \"census_residual\": row }));".to_string()), "\n".to_string()), "                }".to_string()), "\n".to_string()), "                \"resolve_refused\"".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "        };".to_string()), "\n".to_string()), "        resolve_total_nanos += module_resolve_nanos;".to_string()), "\n".to_string()), "        resolve_samples.push(module_resolve_nanos);".to_string()), "\n".to_string()), "        eprintln!(".to_string()), "\n".to_string()), "            \"[native-census-resolve] {}\",".to_string()), "\n".to_string()), "            serde_json::json!({".to_string()), "\n".to_string()), "                \"producer\": \"std.compiler_entry.SourceRootEvalDriver\",".to_string()), "\n".to_string()), "                \"module\": entry.module.clone(),".to_string()), "\n".to_string()), "                \"path\": entry.path.clone(),".to_string()), "\n".to_string()), "                \"resolve_nanos\": module_resolve_nanos,".to_string()), "\n".to_string()), "                \"outcome\": outcome_label,".to_string()), "\n".to_string()), "                \"occurrence_completeness\": native_census_module_completeness(outcome.clone()),".to_string()), "\n".to_string()), "                \"index\": census_module_index + 1,".to_string()), "\n".to_string()), "                \"of\": census_modules_total,".to_string()), "\n".to_string()), "            }),".to_string()), "\n".to_string()), "        );".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    resolve_samples.sort_unstable();".to_string()), "\n".to_string()), "    let cause_groups = native_census_cause_group_rows(groups.clone());".to_string()), "\n".to_string()), "    for group in cause_groups.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"cause_group\": group }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // THE ROOTS, RANKED BY CLOSURE FAN-OUT (v2.compiler.source_root_eval native_census_roots_ranked).".to_string()), "\n".to_string()), "    let roots = native_census_roots_ranked(cause_groups.clone());".to_string()), "\n".to_string()), "    for root in roots.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"census_root\": root }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // THE TERMINAL LINE CARRIES THE COST AND THE POPULATION TOGETHER, because the reading this".to_string()), "\n".to_string()), "    // mode exists to support is whether a whole-tree resolve is affordable at all, and a residual".to_string()), "\n".to_string()), "    // count without the wall and the peak beside it cannot answer that.".to_string()), "\n".to_string()), "    println!(".to_string()), "\n".to_string()), "        \"{}\",".to_string()), "\n".to_string()), "        serde_json::json!({".to_string()), "\n".to_string()), "            \"_terminal\": \"complete\",".to_string()), "\n".to_string()), "            \"mode\": \"census-resolve\",".to_string()), "\n".to_string()), "            \"corpus_reads\": corpus_reads,".to_string()), "\n".to_string()), "            \"modules\": modules.len(),".to_string()), "\n".to_string()), "            \"file_refusals\": context.file_refusals.len(),".to_string()), "\n".to_string()), "            \"advised_files\": advised_files,".to_string()), "\n".to_string()), "            \"resolved\": resolved_ok,".to_string()), "\n".to_string()), "            \"file_refused\": file_refused,".to_string()), "\n".to_string()), "            \"resolve_refused\": resolve_refused,".to_string()), "\n".to_string()), "            \"residual_rows\": residual_rows,".to_string()), "\n".to_string()), "            \"cause_groups\": cause_groups.len(),".to_string()), "\n".to_string()), "            \"roots\": roots.len(),".to_string()), "\n".to_string()), "            \"load_nanos\": load_nanos,".to_string()), "\n".to_string()), "            \"context_nanos\": context_nanos,".to_string()), "\n".to_string()), "            \"roster_nanos\": roster_nanos,".to_string()), "\n".to_string()), "            \"resolve_total_nanos\": resolve_total_nanos,".to_string()), "\n".to_string()), "            \"resolve_p50_nanos\": native_cost_quantile_nanos(&resolve_samples, 1, 2),".to_string()), "\n".to_string()), "            \"resolve_p95_nanos\": native_cost_quantile_nanos(&resolve_samples, 19, 20),".to_string()), "\n".to_string()), "            \"resolve_max_nanos\": resolve_samples.last().copied().unwrap_or(0),".to_string()), "\n".to_string()), "            \"peak_rss_bytes\": proc_status_kib(\"VmHWM\").map(|kib| kib * 1024),".to_string()), "\n".to_string()), "        }),".to_string()), "\n".to_string()), "    );".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "\n".to_string()), "// THE SELF-HOST FRONTIER MODE (v2.compiler.source_root_eval native_self_host_frontier_output).".to_string()), "\n".to_string()), "// The fold decides every line and the exit -- 0 held, 1 an Unclassified file or a stale row, 2 no".to_string()), "\n".to_string()), "// observation -- and this function only reads the three operand files, prints and exits.".to_string()), "\n".to_string()), "fn run_self_host_frontier(manifest_path: &str, verdict_path: &str, observed_path: &str) {".to_string()), "\n".to_string()), "    let read = |path: &str| -> String {".to_string()), "\n".to_string()), "        match std::fs::read_to_string(path) {".to_string()), "\n".to_string()), "            Ok(text) => text,".to_string()), "\n".to_string()), "            Err(err) => {".to_string()), "\n".to_string()), "                eprintln!(\"REFUSED: cannot read {}: {}\", path, err);".to_string()), "\n".to_string()), "                std::process::exit(2);".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let output = native_self_host_frontier_output(read(manifest_path), read(verdict_path), read(observed_path));".to_string()), "\n".to_string()), "    for line in output.lines.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", line);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    std::process::exit(output.exit as i32);".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "// THE FIFTH MODE: THE WHOLE TREE, RESOLVED AND INFERRED PER MODULE (`census-infer`).".to_string()), "\n".to_string()), "//".to_string()), "\n".to_string()), "// Every decision is a .dag fold: the per-module step (v2.compiler.source_root_eval".to_string()), "\n".to_string()), "// native_census_module_inference), the type-declaration census's contribution from it".to_string()), "\n".to_string()), "// (native_census_infer_type_contribution), the run it accumulates into and the receipt and".to_string()), "\n".to_string()), "// terminal that run decides (v2.compiler.type_declaration_use_census). This loop reads the".to_string()), "\n".to_string()), "// roots, threads the context, prints and sets the status -- the operations no fold can. A module's".to_string()), "\n".to_string()), "// trees live for one step; what is kept is the census's rows, not the trees.".to_string()), "\n".to_string()), "fn run_census_infer(source_roots: &[String]) {".to_string()), "\n".to_string()), "    if source_roots.is_empty() {".to_string()), "\n".to_string()), "        eprintln!(\"REFUSED: no source roots given\");".to_string()), "\n".to_string()), "        std::process::exit(2);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    census_infer_walk(read_census_ingest(source_roots), None);".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "// THE SIXTH MODE: ONE SUBJECT'S ACQUIRED CLOSURE, RESOLVED AND INFERRED PER MODULE (`census-scoped`).".to_string()), "\n".to_string()), "//".to_string()), "\n".to_string()), "// The population is the subject's closure as v2.compiler.module_acquisition acquires it around its".to_string()), "\n".to_string()), "// blocks (v2.compiler.compile native_lane_census_scoped_ingest): acquisition's own reads, never a".to_string()), "\n".to_string()), "// second walk of the roots. The scope line says whether that population is closed or blocked, and".to_string()), "\n".to_string()), "// where. The walk is census-infer's, without the type-declaration census and without the subject".to_string()), "\n".to_string()), "// annotation: every member is in the subject's closure by construction.".to_string()), "\n".to_string()), "// WHAT A SCOPED WALK CARRIES BESIDE ITS READS: the label it was given, the scope acquisition decided,".to_string()), "\n".to_string()), "// the member digests it printed (the record's revision is read off them), and the baseline record it".to_string()), "\n".to_string()), "// compares itself against, when one was named.".to_string()), "\n".to_string()), "// A BASELINE IS A PUBLISHED RUN RECORD (the host's CensusRunRecordFile), and the host alone decides".to_string()), "\n".to_string()), "// which one -- by the status field it wrote (latest_complete_census_record). This only reads the".to_string()), "\n".to_string()), "// census_run_comparable row back as the same type; a file without one is a stated cause, never an empty diff.".to_string()), "\n".to_string()), "fn census_baseline_record(path: &str) -> Result<Rc<CensusComparableRecord>, String> {".to_string()), "\n".to_string()), "    let text = std::fs::read_to_string(path).map_err(|cause| format!(\"reading {path}: {cause}\"))?;".to_string()), "\n".to_string()), "    let file: serde_json::Value = serde_json::from_str(&text).map_err(|cause| format!(\"{path} is not one JSON value: {cause}\"))?;".to_string()), "\n".to_string()), "    let row = file.get(\"rows\").and_then(|r| r.as_array()).and_then(|rows| rows.iter().find_map(|row| row.get(\"census_run_comparable\").cloned()))".to_string()), "\n".to_string()), "        .ok_or_else(|| format!(\"{path} carries no census_run_comparable row\"))?;".to_string()), "\n".to_string()), "    serde_json::from_value::<CensusComparableRecord>(row).map(Rc::new).map_err(|cause| format!(\"{path} census_run_comparable does not read back: {cause}\"))".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "struct CensusScopedWalk {".to_string()), "\n".to_string()), "    label: String,".to_string()), "\n".to_string()), "    scope: Rc<NativeCensusScope>,".to_string()), "\n".to_string()), "    digests: Vec<String>,".to_string()), "\n".to_string()), "    against: Option<String>,".to_string()), "\n".to_string()), "    subjects_rest: Vec<String>,".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "fn run_census_scoped(subject: &str, subjects_rest: &[String], against: Option<String>, source_roots: &[String]) {".to_string()), "\n".to_string()), "    if source_roots.is_empty() {".to_string()), "\n".to_string()), "        eprintln!(\"REFUSED: no source roots given\");".to_string()), "\n".to_string()), "        std::process::exit(2);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let scoped = read_census_scoped_ingest(subject, subjects_rest, source_roots);".to_string()), "\n".to_string()), "    println!(\"{}\", serde_json::json!({ \"census_scope\": scoped.scope.clone() }));".to_string()), "\n".to_string()), "    // WHICH SUBJECT OBSERVED EACH MEMBER (NativeCensusScoped.reach): one line per (subject, member), so a".to_string()), "\n".to_string()), "    // union run that read a member once still says which closures it belongs to.".to_string()), "\n".to_string()), "    for reach in scoped.reach.iter() {".to_string()), "\n".to_string()), "        for member in reach.members.iter() { println!(\"binding_subject\\t{}\\t{}\", reach.subject, member); }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // THE INPUTS THIS RUN READ, AS THE RUN READ THEM: one".to_string()), "\n".to_string()), "    // member line per acquired read, its bytes digested (v1_rt bytes_identity_hash) from the string every stage consumes,".to_string()), "\n".to_string()), "    // so the run record's identity is the content that was censused and never a second read of the roots.".to_string()), "\n".to_string()), "    let mut digests: Vec<String> = Vec::new();".to_string()), "\n".to_string()), "    for read in scoped.ingest.iter() {".to_string()), "\n".to_string()), "        let digest = bytes_identity_hash(read.source.carried.as_bytes());".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"census_member\": { \"compilation_unit\": read.compilation_unit.clone(), \"bytes\": read.source.carried.len(), \"fnv1a64\": digest.clone() } }));".to_string()), "\n".to_string()), "        digests.push(digest);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    census_infer_walk(scoped.ingest.iter().cloned().collect(), Some(CensusScopedWalk { label: subject.to_string(), scope: scoped.scope.clone(), digests, against, subjects_rest: subjects_rest.to_vec() }));".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "// THE WALK BOTH CENSUS-INFER MODES SHARE. Every decision is a .dag fold: the per-module step (v2.compiler.compile".to_string()), "\n".to_string()), "// native_census_module_inference), the type-declaration census's contribution from it".to_string()), "\n".to_string()), "// (native_census_infer_type_contribution), the run it accumulates into and the receipt and".to_string()), "\n".to_string()), "// terminal that run decides (gunbc.instruments.type_declaration_use_census). This loop reads the".to_string()), "\n".to_string()), "// roots, threads the context, prints and sets the status -- the operations no fold can. A module's".to_string()), "\n".to_string()), "// trees live for one step; what is kept is the census's rows, not the trees. `scope` is absent for".to_string()), "\n".to_string()), "// the whole-corpus run, which also feeds the type census and marks each root against the subject".to_string()), "\n".to_string()), "// closure; a scoped run does neither, and its terminal names its scope instead, with the label it was".to_string()), "\n".to_string()), "// given so the instrument can check the subject it observed against the one it bound.".to_string()), "\n".to_string()), "fn census_infer_walk(reads: Vec<Rc<DagSourceReadWitness>>, scope: Option<CensusScopedWalk>) {".to_string()), "\n".to_string()), "    let corpus_reads = reads.len();".to_string()), "\n".to_string()), "    let ingest = Rc::new(im::vector::Vector::from(reads));".to_string()), "\n".to_string()), "    let mut context = match &*native_test_context_from_ingest(ingest.clone()) {".to_string()), "\n".to_string()), "        Outcome::Accepted { value, .. } => value.clone(),".to_string()), "\n".to_string()), "        Outcome::Rejected { diagnostics } => {".to_string()), "\n".to_string()), "            eprintln!(\"CONTEXT-REFUSED: {diagnostics:#?}\");".to_string()), "\n".to_string()), "            std::process::exit(2);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    // THE FRONT-END POPULATION IS PRINTED IN THE SHAPE census-resolve PRINTS IT: the same context fact.".to_string()), "\n".to_string()), "    for refusal in context.file_refusals.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"file_refusal\": refusal }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    for advised in context.accepted_file_advisories.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"accepted_file_advisories\": advised }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let file_refusals = context.file_refusals.len();".to_string()), "\n".to_string()), "    let advised_files = context.accepted_file_advisories.len();".to_string()), "\n".to_string()), "    let refusal_index = native_lane_file_refusal_index(context.file_refusals.clone());".to_string()), "\n".to_string()), "    let modules = native_census_modules(ingest.clone());".to_string()), "\n".to_string()), "    // THE INFER CENSUS'S GROUPS START FROM THE FRONT-END ROOTS, as census-resolve's do, and take each".to_string()), "\n".to_string()), "    // module's step through ONE fold (v2.compiler.source_root_eval native_census_cause_groups_add_infer_module):".to_string()), "\n".to_string()), "    // a resolve refusal filed as census-resolve files it, an infer refusal as one Infer-stage row.".to_string()), "\n".to_string()), "    let closure = native_census_closure_index(context.clone(), refusal_index.clone(), modules.clone());".to_string()), "\n".to_string()), "    let mut groups = native_census_cause_groups_from_file_refusals(context.file_refusals.clone(), closure.clone(), true);".to_string()), "\n".to_string()), "    let mut run = type_census_run_empty();".to_string()), "\n".to_string()), "    let mut file_refused: u64 = 0;".to_string()), "\n".to_string()), "    let mut resolve_refused: u64 = 0;".to_string()), "\n".to_string()), "    let mut residual_rows: u64 = 0;".to_string()), "\n".to_string()), "    let mut inferred: u64 = 0;".to_string()), "\n".to_string()), "    let mut infer_refused: u64 = 0;".to_string()), "\n".to_string()), "    let mut obligation_rows: Vec<Rc<CensusObligationRow>> = Vec::new();".to_string()), "\n".to_string()), "    for entry in modules.iter() {".to_string()), "\n".to_string()), "        let started = Instant::now();".to_string()), "\n".to_string()), "        let step = native_census_module_inference(context.clone(), refusal_index.clone(), entry.clone());".to_string()), "\n".to_string()), "        context = step.context.clone();".to_string()), "\n".to_string()), "        groups = native_census_cause_groups_add_infer_module(groups.clone(), closure.clone(), entry.clone(), step.clone());".to_string()), "\n".to_string()), "        let outcome_label = match &*step.outcome {".to_string()), "\n".to_string()), "            NativeInferCensusOutcome::NativeInferCensusFileRefused => { file_refused += 1; \"file_refused\" }".to_string()), "\n".to_string()), "            NativeInferCensusOutcome::NativeInferCensusResolveRefused { first, rest, .. } => {".to_string()), "\n".to_string()), "                resolve_refused += 1;".to_string()), "\n".to_string()), "                for row in native_census_residual_rows(context.positions.clone(), entry.clone(), first.clone(), rest.clone()).iter() {".to_string()), "\n".to_string()), "                    residual_rows += 1;".to_string()), "\n".to_string()), "                    println!(\"{}\", serde_json::json!({ \"census_residual\": row }));".to_string()), "\n".to_string()), "                }".to_string()), "\n".to_string()), "                \"resolve_refused\"".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "            NativeInferCensusOutcome::NativeInferCensusInferred { .. } => { inferred += 1; \"inferred\" }".to_string()), "\n".to_string()), "            NativeInferCensusOutcome::NativeInferCensusInferRefused { .. } => { infer_refused += 1; \"infer_refused\" }".to_string()), "\n".to_string()), "        };".to_string()), "\n".to_string()), "        if scope.is_some() {".to_string()), "\n".to_string()), "            for row in census_module_obligation_rows(refusal_index.clone(), entry.clone(), step.outcome.clone()).iter() {".to_string()), "\n".to_string()), "                obligation_rows.push(row.clone());".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        // THE OCCURRENCE-BINDING CENSUS'S ROWS (v2.compiler.occurrence_resolution_census), one line each, in".to_string()), "\n".to_string()), "        // both modes: a scoped run is how a module's bindings are read when the whole corpus does not fit.".to_string()), "\n".to_string()), "        for line in native_census_infer_binding_lines(context.positions.clone(), entry.clone(), step.outcome.clone()).iter() {".to_string()), "\n".to_string()), "            println!(\"{}\", line);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        if scope.is_none() {".to_string()), "\n".to_string()), "            let contribution = native_census_infer_type_contribution(context.clone(), entry.clone(), step.outcome.clone());".to_string()), "\n".to_string()), "            run = type_census_run_add(run, contribution);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        eprintln!(\"[native-census-infer] {}\", serde_json::json!({".to_string()), "\n".to_string()), "            \"module\": entry.module.clone(),".to_string()), "\n".to_string()), "            \"path\": entry.path.clone(),".to_string()), "\n".to_string()), "            \"nanos\": span_nanos(started),".to_string()), "\n".to_string()), "            \"outcome\": outcome_label,".to_string()), "\n".to_string()), "            \"occurrence_completeness\": native_census_infer_completeness(step.outcome.clone()),".to_string()), "\n".to_string()), "            \"accepted_frontier\": native_census_infer_accepted_frontier(step.outcome.clone()),".to_string()), "\n".to_string()), "            \"first_refusal\": native_census_infer_first_refusal(context.positions.clone(), entry.clone(), step.outcome.clone()),".to_string()), "\n".to_string()), "        }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let cause_groups = native_census_cause_group_rows(groups.clone());".to_string()), "\n".to_string()), "    for group in cause_groups.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"cause_group\": group }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let roots = native_census_roots_ranked(cause_groups.clone());".to_string()), "\n".to_string()), "    if let Some(walk) = scope {".to_string()), "\n".to_string()), "        let subject_label = walk.label.clone();".to_string()), "\n".to_string()), "        let scope = walk.scope.clone();".to_string()), "\n".to_string()), "        for root in roots.iter() {".to_string()), "\n".to_string()), "            println!(\"{}\", serde_json::json!({ \"census_root\": root }));".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        let (subject, acquisition, blocks) = match &*scope {".to_string()), "\n".to_string()), "            NativeCensusScope::NativeCensusScopeClosed { subject, .. } => (subject.clone(), \"closed\", 0),".to_string()), "\n".to_string()), "            NativeCensusScope::NativeCensusScopeBlocked { subject, blocked_rest, .. } => (subject.clone(), \"blocked\", 1 + blocked_rest.len()),".to_string()), "\n".to_string()), "        };".to_string()), "\n".to_string()), "        // THE RUN'S OWN RECORD, decided by v2.compiler.source_root_eval census_scoped_run_record from what this walk held.".to_string()), "\n".to_string()), "        // A record names ONE subject (CensusRunRecord.subject), so a union run over several prints none: its".to_string()), "\n".to_string()), "        // population is not that subject's closure, and a record claiming it would be a second meaning of the name.".to_string()), "\n".to_string()), "        let diff = if !walk.subjects_rest.is_empty() { \"union\" } else {".to_string()), "\n".to_string()), "        let record = census_scoped_run_record(scope.clone(), Rc::new(im::vector::Vector::from(obligation_rows.clone())), Rc::new(walk.digests.iter().cloned().collect()));".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"census_run_record\": record.clone() }));".to_string()), "\n".to_string()), "        // THE PROJECTION A LATER RUN READS BACK (census_comparable_record): plain data, so it deserializes".to_string()), "\n".to_string()), "        // without minting a sealed value, and census_comparable_diff compares exactly these fields.".to_string()), "\n".to_string()), "        let comparable = census_comparable_record(record.clone());".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"census_run_comparable\": comparable.clone() }));".to_string()), "\n".to_string()), "        // THE COMPARISON, when a baseline was named: census_run_diff decides every finding. A baseline that".to_string()), "\n".to_string()), "        // cannot be read as a completed record is reported as no comparison, never as an empty one.".to_string()), "\n".to_string()), "        match &walk.against {".to_string()), "\n".to_string()), "            None => \"none\",".to_string()), "\n".to_string()), "            Some(path) => match census_baseline_record(path) {".to_string()), "\n".to_string()), "                Err(cause) => {".to_string()), "\n".to_string()), "                    println!(\"{}\", serde_json::json!({ \"census_diff_unavailable\": { \"against\": path, \"cause\": cause } }));".to_string()), "\n".to_string()), "                    \"unavailable\"".to_string()), "\n".to_string()), "                }".to_string()), "\n".to_string()), "                Ok(before) => {".to_string()), "\n".to_string()), "                    let result = census_comparable_diff(before, comparable.clone());".to_string()), "\n".to_string()), "                    println!(\"{}\", serde_json::json!({ \"census_run_diff\": result.clone(), \"against\": path }));".to_string()), "\n".to_string()), "                    match &*result {".to_string()), "\n".to_string()), "                        CensusRunDiffResult::CensusRunDiffSubjectRefused { .. } => \"subject_refused\",".to_string()), "\n".to_string()), "                        CensusRunDiffResult::CensusRunDiffCompared { .. } => \"compared\",".to_string()), "\n".to_string()), "                    }".to_string()), "\n".to_string()), "                }".to_string()), "\n".to_string()), "            },".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        };".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({".to_string()), "\n".to_string()), "            \"_terminal\": \"complete\",".to_string()), "\n".to_string()), "            \"mode\": \"census-scoped\",".to_string()), "\n".to_string()), "            \"against\": walk.against.clone(),".to_string()), "\n".to_string()), "            \"diff\": diff,".to_string()), "\n".to_string()), "            \"subject_label\": subject_label,".to_string()), "\n".to_string()), "            \"subject\": subject,".to_string()), "\n".to_string()), "            \"subjects_rest\": walk.subjects_rest.clone(),".to_string()), "\n".to_string()), "            \"acquisition\": acquisition,".to_string()), "\n".to_string()), "            \"blocks\": blocks,".to_string()), "\n".to_string()), "            \"corpus_reads\": corpus_reads,".to_string()), "\n".to_string()), "            \"modules\": modules.len(),".to_string()), "\n".to_string()), "            \"file_refusals\": file_refusals,".to_string()), "\n".to_string()), "            \"advised_files\": advised_files,".to_string()), "\n".to_string()), "            \"file_refused\": file_refused,".to_string()), "\n".to_string()), "            \"resolve_refused\": resolve_refused,".to_string()), "\n".to_string()), "            \"residual_rows\": residual_rows,".to_string()), "\n".to_string()), "            \"inferred\": inferred,".to_string()), "\n".to_string()), "            \"infer_refused\": infer_refused,".to_string()), "\n".to_string()), "            \"cause_groups\": cause_groups.len(),".to_string()), "\n".to_string()), "            \"roots\": roots.len(),".to_string()), "\n".to_string()), "            \"peak_rss_bytes\": proc_status_kib(\"VmHWM\").map(|kib| kib * 1024),".to_string()), "\n".to_string()), "        }));".to_string()), "\n".to_string()), "        std::process::exit(0);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // EACH ROOT IS MARKED AGAINST THE NATIVE TEST TARGET'S CLOSURE (v2.compiler.source_root_eval".to_string()), "\n".to_string()), "    // native_census_subject_closure): derived from the label, never from a list.".to_string()), "\n".to_string()), "    let subject = native_census_subject_closure(closure.clone(), modules.clone(), native_census_subject_label());".to_string()), "\n".to_string()), "    println!(\"{}\", serde_json::json!({ \"census_subject\": subject.clone() }));".to_string()), "\n".to_string()), "    for root in roots.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"census_root\": root, \"subject_closure\": native_census_root_subject_membership(subject.clone(), root.clone()) }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // THE TYPE-DECLARATION CENSUS'S LINES SHARE THIS STDOUT AND KEEP THEIR OWN LINE KIND (design 2a).".to_string()), "\n".to_string()), "    let receipt = type_census_receipt(run);".to_string()), "\n".to_string()), "    for line in receipt.lines.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", line);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // THE WALK COMPLETED, SO THE TERMINAL IS PRINTED WHATEVER THE TYPE CENSUS DECIDES: the refusal".to_string()), "\n".to_string()), "    // census and the type census are two facts, and the type census's verdict is the exit status alone.".to_string()), "\n".to_string()), "    let type_census = match &*receipt.terminal {".to_string()), "\n".to_string()), "        NativeClaimTerminal::NativeClaimHeld => \"held\",".to_string()), "\n".to_string()), "        NativeClaimTerminal::NativeClaimNotHeld { .. } => \"not_held\",".to_string()), "\n".to_string()), "        NativeClaimTerminal::NativeClaimNoObservation { .. } => \"no_observation\",".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    println!(\"{}\", serde_json::json!({".to_string()), "\n".to_string()), "        \"_terminal\": \"complete\",".to_string()), "\n".to_string()), "        \"mode\": \"census-infer\",".to_string()), "\n".to_string()), "        \"corpus_reads\": corpus_reads,".to_string()), "\n".to_string()), "        \"modules\": modules.len(),".to_string()), "\n".to_string()), "        \"file_refusals\": file_refusals,".to_string()), "\n".to_string()), "        \"advised_files\": advised_files,".to_string()), "\n".to_string()), "        \"file_refused\": file_refused,".to_string()), "\n".to_string()), "        \"resolve_refused\": resolve_refused,".to_string()), "\n".to_string()), "        \"residual_rows\": residual_rows,".to_string()), "\n".to_string()), "        \"inferred\": inferred,".to_string()), "\n".to_string()), "        \"infer_refused\": infer_refused,".to_string()), "\n".to_string()), "        \"cause_groups\": cause_groups.len(),".to_string()), "\n".to_string()), "        \"roots\": roots.len(),".to_string()), "\n".to_string()), "        \"type_census\": type_census,".to_string()), "\n".to_string()), "        \"peak_rss_bytes\": proc_status_kib(\"VmHWM\").map(|kib| kib * 1024),".to_string()), "\n".to_string()), "    }));".to_string()), "\n".to_string()), "    match &*receipt.terminal {".to_string()), "\n".to_string()), "        NativeClaimTerminal::NativeClaimHeld => std::process::exit(0),".to_string()), "\n".to_string()), "        NativeClaimTerminal::NativeClaimNotHeld { reason } => {".to_string()), "\n".to_string()), "            eprintln!(\"NOT HELD: {reason}\");".to_string()), "\n".to_string()), "            std::process::exit(1);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        NativeClaimTerminal::NativeClaimNoObservation { reason } => {".to_string()), "\n".to_string()), "            eprintln!(\"NO OBSERVATION: {reason}\");".to_string()), "\n".to_string()), "            std::process::exit(2);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "\n".to_string()), "fn native_cost_quantile_nanos(sorted: &[u128], numer: usize, denom: usize) -> u128 {".to_string()), "\n".to_string()), "    if sorted.is_empty() { return 0; }".to_string()), "\n".to_string()), "    let idx = (sorted.len() - 1) * numer / denom;".to_string()), "\n".to_string()), "    sorted[idx]".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "// A SPAN IS READ ONCE, THROUGH A READER THAT REFUSES A CLOCK THAT WENT BACKWARDS.".to_string()), "\n".to_string()), "// Instant::elapsed is Instant::now().duration_since(earlier), and duration_since SATURATES:".to_string()), "\n".to_string()), "// a monotonic clock that is not actually monotonic -- which happens on some virtualised and".to_string()), "\n".to_string()), "// migrated hosts -- yields Duration::ZERO rather than an error. That is the fabricated zero".to_string()), "\n".to_string()), "// this receipt forbids, arriving by a quieter route than the saturating_sub it replaced: a".to_string()), "\n".to_string()), "// phase would report as having taken no time and the partition would balance for the wrong".to_string()), "\n".to_string()), "// reason. checked_duration_since returns None instead, so the impossible reading is".to_string()), "\n".to_string()), "// REPRESENTABLE and can be refused.".to_string()), "\n".to_string()), "//".to_string()), "\n".to_string()), "// AN EARLIER REVISION OF THIS FILE CLAIMED THE CLASS WAS STRUCTURALLY IMPOSSIBLE ONCE THE".to_string()), "\n".to_string()), "// subtraction was gone. That was wrong and is corrected rather than softened: deleting the".to_string()), "\n".to_string()), "// explicit subtraction removed the visible clamp, not the saturation underneath it. The".to_string()), "\n".to_string()), "// honest rung is MITIGATED BY A TYPED REFUSAL at a declared boundary -- the host clock is".to_string()), "\n".to_string()), "// external reality, which gunbc.design_argument::guarantee_ladder keeps off the ladder rather than on its top rung.".to_string()), "\n".to_string()), "fn span_nanos(started: Instant) -> u128 {".to_string()), "\n".to_string()), "    match Instant::now().checked_duration_since(started) {".to_string()), "\n".to_string()), "        Some(d) => d.as_nanos(),".to_string()), "\n".to_string()), "        None => {".to_string()), "\n".to_string()), "            eprintln!(\"REFUSED: the monotonic clock went backwards between two reads, so no span is measurable\");".to_string()), "\n".to_string()), "            std::process::exit(2);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "// THE PARTITION IS JUDGED ON THREAD CPU, AND THIS IS ITS SPAN (std.realization_measurement".to_string()), "\n".to_string()), "// ObserveThreadCpuAtSubject; extdeps.posix.clock_gettime ClockThreadCputimeId). The law".to_string()), "\n".to_string()), "// native_driver_cost_account enforces is that the phases partition the DRIVER'S OWN WORK. A".to_string()), "\n".to_string()), "// wall span also holds every interval the host descheduled this thread -- another tenant's".to_string()), "\n".to_string()), "// build, page-fault service, a lock wait -- none of which any phase performed, so on a wall".to_string()), "\n".to_string()), "// clock that time fell into the residual and the verdict tracked host load -- the same subject".to_string()), "\n".to_string()), "// reconciled on a quiet runner and refused on a contended one. The thread".to_string()), "\n".to_string()), "// CPU clock advances only while this thread runs, so the residual is uninstrumented driver".to_string()), "\n".to_string()), "// work and nothing else. The wall is still read once, around the whole run, and printed as an".to_string()), "\n".to_string()), "// observation; it is never an input to the verdict. The driver is single-threaded, so the".to_string()), "\n".to_string()), "// thread clock is the driver's whole CPU. An unsupported clock refuses inside the runtime".to_string()), "\n".to_string()), "// read; there is no wall fallback.".to_string()), "\n".to_string()), "#[derive(Clone, Copy)]".to_string()), "\n".to_string()), "struct CpuMark(u128);".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "fn cpu_mark() -> CpuMark {".to_string()), "\n".to_string()), "    CpuMark(observed_thread_cpu_nanos(String::new()) as u128)".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "fn cpu_span_nanos(started: CpuMark) -> u128 {".to_string()), "\n".to_string()), "    let finished = cpu_mark();".to_string()), "\n".to_string()), "    if finished.0 < started.0 {".to_string()), "\n".to_string()), "        eprintln!(\"REFUSED: the thread CPU clock went backwards between two reads, so no span is measurable\");".to_string()), "\n".to_string()), "        std::process::exit(2);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    finished.0 - started.0".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "// A SPAN THAT DOES NOT FIT REFUSES RATHER THAN SATURATING (review 64474 control). This was".to_string()), "\n".to_string()), "// i64::try_from(n).unwrap_or(i64::MAX), which turns a failed conversion into a FIGURE -- and a".to_string()), "\n".to_string()), "// fabricated figure on a receipt is the state gunbc.design_argument::fail_closed forbids outright, whether the".to_string()), "\n".to_string()), "// invented number is a zero that reports a phase as instant or a maximum that reports it as".to_string()), "\n".to_string()), "// three centuries. The saturating arm also chose the direction that hides best: i64::MAX would".to_string()), "\n".to_string()), "// push the exclusive sum past the parent and surface as NativeDriverCostOverAttributed, a cost".to_string()), "\n".to_string()), "// verdict naming the wrong cause.".to_string()), "\n".to_string()), "//".to_string()), "\n".to_string()), "// ON REACHABILITY, STATED RATHER THAN LEFT AS AN IMPLIED CLAIM: i64 nanoseconds is about 292".to_string()), "\n".to_string()), "// years, so no span this driver measures reaches it, and the refusal below is not expected to".to_string()), "\n".to_string()), "// fire. It is written because the alternative is not silence but a LIE -- the arm has to answer".to_string()), "\n".to_string()), "// something, and the only honest answers are a real number or a refusal.".to_string()), "\n".to_string()), "fn native_cost_i64(n: u128) -> i64 {".to_string()), "\n".to_string()), "    match i64::try_from(n) {".to_string()), "\n".to_string()), "        Ok(v) => v,".to_string()), "\n".to_string()), "        Err(cause) => {".to_string()), "\n".to_string()), "            eprintln!(\"REFUSED: a measured span does not fit the cost carrier, so no partition can be reported: {n} ({cause})\");".to_string()), "\n".to_string()), "            std::process::exit(2);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "// AN UNREADABLE /proc IS ABSENT, NOT ZERO (review 64181). A zero here was printed as".to_string()), "\n".to_string()), "// peak_rss_bytes / rss_bytes and read as a measurement: a run on a host without /proc, or with".to_string()), "\n".to_string()), "// the key renamed, reported a process using no memory. Absence is carried as None and rendered".to_string()), "\n".to_string()), "// as JSON null, so the receipt says it does not know instead of inventing a figure. This is".to_string()), "\n".to_string()), "// telemetry on no receipt field, so it is the one place an Absent is carried rather than".to_string()), "\n".to_string()), "// refused: the run is still a valid observation of everything else.".to_string()), "\n".to_string()), "fn proc_status_kib(key: &str) -> Option<u64> {".to_string()), "\n".to_string()), "    let text = std::fs::read_to_string(\"/proc/self/status\").ok()?;".to_string()), "\n".to_string()), "    for line in text.lines() {".to_string()), "\n".to_string()), "        if let Some(rest) = line.strip_prefix(key) {".to_string()), "\n".to_string()), "            return rest".to_string()), "\n".to_string()), "                .trim_start_matches(':')".to_string()), "\n".to_string()), "                .trim()".to_string()), "\n".to_string()), "                .split_whitespace()".to_string()), "\n".to_string()), "                .next()".to_string()), "\n".to_string()), "                .and_then(|n| n.parse::<u64>().ok());".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    None".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "// ONE CLOCK FOR THE VERDICT, AND IT IS THE THREAD CPU ONE (see cpu_span_nanos). Every exclusive".to_string()), "\n".to_string()), "// phase span and the parent span are read from it, so the partition compares readings from a".to_string()), "\n".to_string()), "// single source; the wall Instant around the run is an observation only. The history below is".to_string()), "\n".to_string()), "// why one source matters (review 64474), and it applied to the monotonic clock first.".to_string()), "\n".to_string()), "// They were split before this: the parent came from Instant while the phase spans came from".to_string()), "\n".to_string()), "// SystemTime, which is the wall clock and is free to step backwards under NTP or an operator".to_string()), "\n".to_string()), "// adjustment. A step between two phase reads could then push the exclusive sum past a parent".to_string()), "\n".to_string()), "// span that never moved, and the driver would refuse with NativeDriverCostOverAttributed --".to_string()), "\n".to_string()), "// a cost refusal whose real cause was the clock. That is a fabricated attribution: the numbers".to_string()), "\n".to_string()), "// would be wrong while the receipt read as a measurement.".to_string()), "\n".to_string()), "//".to_string()), "\n".to_string()), "// THE SUBTRACTION IS GONE RATHER THAN GUARDED, which is the point. A span used to be an".to_string()), "\n".to_string()), "// explicit saturating_sub of two readings, so a backwards step clamped the difference to zero".to_string()), "\n".to_string()), "// and reported a phase as having taken NO TIME -- the exact state the annotation beside it".to_string()), "\n".to_string()), "// forbade, reached by the arm meant to prevent it. Instant::elapsed cannot return a negative".to_string()), "\n".to_string()), "// duration, so there is no difference to clamp and no clamp to review: gunbc.design_argument::fail_closed".to_string()), "\n".to_string()), "// construction over validation, and the class climbs from mitigated to structurally".to_string()), "\n".to_string()), "// impossible. The pre-epoch refusal that guarded the old wall-clock read is DELETED with it,".to_string()), "\n".to_string()), "// because the hazard it named cannot arise on this clock -- production handling dissolves on".to_string()), "\n".to_string()), "// the climb (gunbc.design_argument::guarantee_ladder (dissolution on climb)); no evidence is retired here, since that arm had none.".to_string()), "\n".to_string()), "fn run_adjudication(facts_path: &str, pattern: Rc<TargetPattern>, source_roots: &[String]) {".to_string()), "\n".to_string()), "    let driver_start = cpu_mark();".to_string()), "\n".to_string()), "    let driver_wall_start = Instant::now();".to_string()), "\n".to_string()), "    // A MISSING GITHUB_SHA IS ABSENT, NOT \"local\" (review 64181). The receipt line carries this".to_string()), "\n".to_string()), "    // as the tree the measurement describes; the literal \"local\" is a plausible identity that".to_string()), "\n".to_string()), "    // no reader can distinguish from a tree actually named local.".to_string()), "\n".to_string()), "    let head: Option<String> = std::env::var(\"GITHUB_SHA\").ok();".to_string()), "\n".to_string()), "    let facts = read_host_facts(facts_path);".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "    // the load row: ACQUIRING the requested closure. Reading and request detection are one".to_string()), "\n".to_string()), "    // dependency-driven walk (a module is read because an earlier one asked for it, and its own".to_string()), "\n".to_string()), "    // text is what asks for the next), so they cannot be priced apart and are not: the whole".to_string()), "\n".to_string()), "    // acquisition is this row, and nothing it does is counted under a fold's number.".to_string()), "\n".to_string()), "    let load_started = cpu_mark();".to_string()), "\n".to_string()), "    if source_roots.is_empty() {".to_string()), "\n".to_string()), "        eprintln!(\"REFUSED: no source roots given\");".to_string()), "\n".to_string()), "        std::process::exit(2);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let acquisition = acquire_native_lane(source_roots, pattern.clone());".to_string()), "\n".to_string()), "    let namespace_population = acquisition.population.len();".to_string()), "\n".to_string()), "    let load_nanos = cpu_span_nanos(load_started);".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "    // universe_derivation: the floor's own per-file discovery fold over the acquired modules'".to_string()), "\n".to_string()), "    // marked declarations (their markers are supplied values -- the acquirer captured them), then".to_string()), "\n".to_string()), "    // the label universe of the pattern. The acquirer has already checked that the read set is the".to_string()), "\n".to_string()), "    // requested closure exactly (v2.compiler.module_acquisition acquire_verified), so no second".to_string()), "\n".to_string()), "    // identity join is asked here. The pattern is threaded, so this is the same entry a narrower".to_string()), "\n".to_string()), "    // pattern reaches, never a filter over a default universe.".to_string()), "\n".to_string()), "    let universe_started = cpu_mark();".to_string()), "\n".to_string()), "    let acquired = match &*native_lane_acquired(acquisition.clone(), pattern.clone()) {".to_string()), "\n".to_string()), "        Outcome::Accepted { value, .. } => value.clone(),".to_string()), "\n".to_string()), "        Outcome::Rejected { diagnostics } => {".to_string()), "\n".to_string()), "            eprintln!(\"DERIVATION-REFUSED: {diagnostics:#?}\");".to_string()), "\n".to_string()), "            std::process::exit(1);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let universe = acquired.universe.clone();".to_string()), "\n".to_string()), "    let closure_ingest = acquired.ingest.clone();".to_string()), "\n".to_string()), "    let closure_reads = closure_ingest.len();".to_string()), "\n".to_string()), "    let universe_nanos = cpu_span_nanos(universe_started);".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "    // the context row: the front-end fold over the CLOSURE only, entered ONE PHASE AT A TIME.".to_string()), "\n".to_string()), "    // The driver owns the clock, so it is the only place a phase span can be read; the phases".to_string()), "\n".to_string()), "    // themselves are v2.compiler.program_assembly declarations and each binds the previous".to_string()), "\n".to_string()), "    // phase's Outcome, so each phase BODY is single-authored and only the ORDER and the".to_string()), "\n".to_string()), "    // inter-phase diagnostic merge exist twice -- here and in the modeled composition".to_string()), "\n".to_string()), "    // program_assembly_read_to_normalized_root_seeded. (It named the UNSEEDED composition".to_string()), "\n".to_string()), "    // until that one was deleted for having no caller; the seeded producer is now the single".to_string()), "\n".to_string()), "    // modeled per-file front end, and this loop is still its second spelling.)".to_string()), "\n".to_string()), "    //".to_string()), "\n".to_string()), "    // THAT SECOND SPELLING IS ADMITTED DEBT AND IS FILED, NOT ASSERTED AWAY (review 65068):".to_string()), "\n".to_string()), "    // gunbc.recurring_failure_mode.realization_respells_a_modeled_folds_sequencing_to_instrument_it.".to_string()), "\n".to_string()), "    // An earlier revision of this comment claimed the two are the same computation. Nothing".to_string()), "\n".to_string()), "    // executes that claim, and a .dag witness comparing the composition against its own phases".to_string()), "\n".to_string()), "    // CANNOT go red -- the composition is defined as the phase chain -- so the honest answer is".to_string()), "\n".to_string()), "    // the row and its trigger (a realization seam that yields per-phase spans FROM a modeled".to_string()), "\n".to_string()), "    // fold), not a green check. Reordering these calls or dropping the merge that".to_string()), "\n".to_string()), "    // program_assembly_phase_parse_seeded performs would change the context with".to_string()), "\n".to_string()), "    // nothing red.".to_string()), "\n".to_string()), "    let context_started = cpu_mark();".to_string()), "\n".to_string()), "    // THE ONCE-PER-FOLD INVARIANT IS PAID ONCE, HERE, AND CARRIED INTO EVERY FILE. A second".to_string()), "\n".to_string()), "    // dag_language_model() or prepare_grammar() call inside the loop would re-introduce at the".to_string()), "\n".to_string()), "    // realization layer exactly the per-file recompute the fold hoisted out.".to_string()), "\n".to_string()), "    let front_end = match &*native_test_front_end_prepare() {".to_string()), "\n".to_string()), "        Outcome::Accepted { value, .. } => value.clone(),".to_string()), "\n".to_string()), "        Outcome::Rejected { diagnostics } => {".to_string()), "\n".to_string()), "            eprintln!(\"CONTEXT-REFUSED: {diagnostics:#?}\");".to_string()), "\n".to_string()), "            std::process::exit(1);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let front_end_nanos = cpu_span_nanos(context_started);".to_string()), "\n".to_string()), "    // THE INGEST'S OCCURRENCE SCOPE, computed once: every projected occurrence the loop's".to_string()), "\n".to_string()), "    // normalize allocates states its cause in it (v2.compiler.program_assembly".to_string()), "\n".to_string()), "    // program_assembly_ingest_scope).".to_string()), "\n".to_string()), "    let ingest_scope = match &*program_assembly_ingest_scope_outcome(closure_ingest.clone()) {".to_string()), "\n".to_string()), "        Outcome::Accepted { value, .. } => value.clone(),".to_string()), "\n".to_string()), "        Outcome::Rejected { diagnostics } => {".to_string()), "\n".to_string()), "            eprintln!(\"CONTEXT-REFUSED: {diagnostics:#?}\");".to_string()), "\n".to_string()), "            std::process::exit(1);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let mut context_state = native_test_context_state_empty();".to_string()), "\n".to_string()), "    let mut tokenize_nanos: u128 = 0;".to_string()), "\n".to_string()), "    let mut parse_nanos: u128 = 0;".to_string()), "\n".to_string()), "    let mut normalize_nanos: u128 = 0;".to_string()), "\n".to_string()), "    let mut absorb_nanos: u128 = 0;".to_string()), "\n".to_string()), "    let mut phase_calls: u64 = 0;".to_string()), "\n".to_string()), "    let mut token_total: u64 = 0;".to_string()), "\n".to_string()), "    let mut byte_total: u64 = 0;".to_string()), "\n".to_string()), "    let mut context_file_samples: Vec<u128> = Vec::new();".to_string()), "\n".to_string()), "    for read in closure_ingest.iter() {".to_string()), "\n".to_string()), "        let file_started = cpu_mark();".to_string()), "\n".to_string()), "        let tokenize_started = cpu_mark();".to_string()), "\n".to_string()), "        let tokens = program_assembly_phase_tokenize(read.clone(), front_end.lex.clone());".to_string()), "\n".to_string()), "        let file_tokenize_nanos = cpu_span_nanos(tokenize_started);".to_string()), "\n".to_string()), "        // The COUNT the time is read against: a span alone cannot separate a large file from a".to_string()), "\n".to_string()), "        // per-file constant. Counted outside every phase span so it prices none of them.".to_string()), "\n".to_string()), "        let file_tokens = program_assembly_phase_token_count(tokens.clone());".to_string()), "\n".to_string()), "        let parse_started = cpu_mark();".to_string()), "\n".to_string()), "        // SEEDED FROM THE MARK THE CONTEXT HAS REACHED, because this loop IS a source graph:".to_string()), "\n".to_string()), "        // std.occurrence_identity occurrence_identity_scope_law requires one allocator threaded".to_string()), "\n".to_string()), "        // across every parsed source, and a per-file reset makes two files' occurrence #N the".to_string()), "\n".to_string()), "        // same value with different meanings. The modeled fold threads it internally; this".to_string()), "\n".to_string()), "        // respelling has to thread it explicitly or it keeps the reset the fold no longer has.".to_string()), "\n".to_string()), "        let file_seed = context_state.alloc.clone();".to_string()), "\n".to_string()), "        let file_seed_reported = file_seed.clone();".to_string()), "\n".to_string()), "        let parsed = program_assembly_phase_parse_seeded(".to_string()), "\n".to_string()), "            tokens.clone(),".to_string()), "\n".to_string()), "            front_end.prepared.clone(),".to_string()), "\n".to_string()), "            file_seed.clone(),".to_string()), "\n".to_string()), "        );".to_string()), "\n".to_string()), "        let file_parse_nanos = cpu_span_nanos(parse_started);".to_string()), "\n".to_string()), "        // On a refused parse".to_string()), "\n".to_string()), "        // this returns the seed unchanged. Not because nothing was minted -- a refused parse".to_string()), "\n".to_string()), "        // HAS minted ids -- but because ParseExprRejected carries no provenance state, so the".to_string()), "\n".to_string()), "        // mark the attempt reached is not recoverable. See the precondition on".to_string()), "\n".to_string()), "        // v2.compiler.source_root_eval native_test_context_absorb.".to_string()), "\n".to_string()), "        let file_alloc = program_assembly_parsed_alloc(parsed.clone(), file_seed);".to_string()), "\n".to_string()), "        let normalize_started = cpu_mark();".to_string()), "\n".to_string()), "        // NORMALIZE ADVANCES THE ALLOCATOR: lowering allocates every image member an id, so the".to_string()), "\n".to_string()), "        // next file seeds from the mark normalize reached, not the one parse reached.".to_string()), "\n".to_string()), "        let normalized = program_assembly_phase_normalize_seeded(parsed.clone(), file_alloc.clone(), ingest_scope.clone());".to_string()), "\n".to_string()), "        let root = program_assembly_normalized_outcome(normalized.clone());".to_string()), "\n".to_string()), "        let file_spans = program_assembly_normalized_spans(normalized.clone());".to_string()), "\n".to_string()), "        let file_alloc = program_assembly_normalized_alloc(normalized);".to_string()), "\n".to_string()), "        let file_alloc_reported = file_alloc.clone();".to_string()), "\n".to_string()), "        let file_normalize_nanos = cpu_span_nanos(normalize_started);".to_string()), "\n".to_string()), "        // qualified-name read plus source-root index insertion: the half of the per-file step".to_string()), "\n".to_string()), "        // that is not the front end, timed separately because a quadratic accumulator would".to_string()), "\n".to_string()), "        // live here and nowhere else in this loop.".to_string()), "\n".to_string()), "        let absorb_started = cpu_mark();".to_string()), "\n".to_string()), "        context_state = native_test_context_absorb(context_state.clone(), read.clone(), root.clone(), file_alloc, file_spans);".to_string()), "\n".to_string()), "        let file_absorb_nanos = cpu_span_nanos(absorb_started);".to_string()), "\n".to_string()), "        let file_nanos = cpu_span_nanos(file_started);".to_string()), "\n".to_string()), "        tokenize_nanos += file_tokenize_nanos;".to_string()), "\n".to_string()), "        parse_nanos += file_parse_nanos;".to_string()), "\n".to_string()), "        normalize_nanos += file_normalize_nanos;".to_string()), "\n".to_string()), "        absorb_nanos += file_absorb_nanos;".to_string()), "\n".to_string()), "        phase_calls += 1;".to_string()), "\n".to_string()), "        token_total += file_tokens.max(0) as u64;".to_string()), "\n".to_string()), "        let file_bytes = read.source.carried.len() as u64;".to_string()), "\n".to_string()), "        byte_total += file_bytes;".to_string()), "\n".to_string()), "        context_file_samples.push(file_nanos);".to_string()), "\n".to_string()), "        eprintln!(".to_string()), "\n".to_string()), "            \"[native-context-split] {}\",".to_string()), "\n".to_string()), "            serde_json::json!({".to_string()), "\n".to_string()), "                \"producer\": \"std.compiler_entry.SourceRootEvalDriver\",".to_string()), "\n".to_string()), "                \"path\": read.compilation_unit.clone(),".to_string()), "\n".to_string()), "                \"bytes\": file_bytes,".to_string()), "\n".to_string()), "                \"tokens\": file_tokens,".to_string()), "\n".to_string()), "                \"tokenize_nanos\": file_tokenize_nanos,".to_string()), "\n".to_string()), "                \"parse_nanos\": file_parse_nanos,".to_string()), "\n".to_string()), "                \"normalize_nanos\": file_normalize_nanos,".to_string()), "\n".to_string()), "                \"absorb_nanos\": file_absorb_nanos,".to_string()), "\n".to_string()), "                \"file_nanos\": file_nanos,".to_string()), "\n".to_string()), "                // THE THREADING, MADE OBSERVABLE. occurrence_seed is the mark this file was".to_string()), "\n".to_string()), "                // handed and occurrence_next the mark it reached, so a multi-file run shows".to_string()), "\n".to_string()), "                // one sequence continuing across files instead of each file restarting at 0.".to_string()), "\n".to_string()), "                // A REFUSED file reports next == seed. That is the mark it was HANDED, not a".to_string()), "\n".to_string()), "                // claim that nothing was minted: a refused parse mints ids that the refusal".to_string()), "\n".to_string()), "                // discards unrecoverably. The next file continues from the seed rather than".to_string()), "\n".to_string()), "                // rewinding to zero.".to_string()), "\n".to_string()), "                \"occurrence_seed\": program_assembly_allocator_next(file_seed_reported),".to_string()), "\n".to_string()), "                \"occurrence_next\": program_assembly_allocator_next(file_alloc_reported),".to_string()), "\n".to_string()), "            }),".to_string()), "\n".to_string()), "        );".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let context = native_test_context_finish(context_state, front_end.clone(), closure_ingest.clone());".to_string()), "\n".to_string()), "    let context_nanos = cpu_span_nanos(context_started);".to_string()), "\n".to_string()), "    context_file_samples.sort_unstable();".to_string()), "\n".to_string()), "    let context_phase_sum = front_end_nanos + tokenize_nanos + parse_nanos + normalize_nanos + absorb_nanos;".to_string()), "\n".to_string()), "    eprintln!(".to_string()), "\n".to_string()), "        \"[native-context-partition] {}\",".to_string()), "\n".to_string()), "        serde_json::json!({".to_string()), "\n".to_string()), "            \"producer\": \"std.compiler_entry.SourceRootEvalDriver\",".to_string()), "\n".to_string()), "            \"basis\": \"context_span\",".to_string()), "\n".to_string()), "            \"basis_note\": \"exclusive phase rows partition context_nanos; residual is loop overhead and the eprintln per file\",".to_string()), "\n".to_string()), "            \"context_nanos\": context_nanos,".to_string()), "\n".to_string()), "            \"front_end_prepare_nanos\": front_end_nanos,".to_string()), "\n".to_string()), "            \"tokenize_nanos\": tokenize_nanos,".to_string()), "\n".to_string()), "            \"parse_nanos\": parse_nanos,".to_string()), "\n".to_string()), "            \"normalize_nanos\": normalize_nanos,".to_string()), "\n".to_string()), "            \"absorb_nanos\": absorb_nanos,".to_string()), "\n".to_string()), "            \"sum_phase_nanos\": context_phase_sum,".to_string()), "\n".to_string()), "            \"residual_nanos\": context_nanos.saturating_sub(context_phase_sum),".to_string()), "\n".to_string()), "            \"files\": phase_calls,".to_string()), "\n".to_string()), "            \"tokenize_calls\": phase_calls,".to_string()), "\n".to_string()), "            \"parse_calls\": phase_calls,".to_string()), "\n".to_string()), "            \"normalize_calls\": phase_calls,".to_string()), "\n".to_string()), "            \"absorb_calls\": phase_calls,".to_string()), "\n".to_string()), "            \"tokens\": token_total,".to_string()), "\n".to_string()), "            \"bytes\": byte_total,".to_string()), "\n".to_string()), "            \"file_refusals\": context.file_refusals.len(),".to_string()), "\n".to_string()), "            \"file_p50_nanos\": native_cost_quantile_nanos(&context_file_samples, 1, 2),".to_string()), "\n".to_string()), "            \"file_p95_nanos\": native_cost_quantile_nanos(&context_file_samples, 19, 20),".to_string()), "\n".to_string()), "            \"file_max_nanos\": context_file_samples.last().copied().unwrap_or(0),".to_string()), "\n".to_string()), "        }),".to_string()), "\n".to_string()), "    );".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "    // the prepare and eval rows, entered separately per module so the number the profile".to_string()), "\n".to_string()), "    // lane prices -- the eval row -- is the sum of native_lane_identity_row".to_string()), "\n".to_string()), "    // and nothing else: not ingest, not resolve, not infer.".to_string()), "\n".to_string()), "    let mut population: Vec<Rc<NativeRouteMemberRow>> = Vec::new();".to_string()), "\n".to_string()), "    let mut prepare_total_nanos: u128 = 0;".to_string()), "\n".to_string()), "    let mut evaluate_total_nanos: u128 = 0;".to_string()), "\n".to_string()), "    let mut prepare_samples: Vec<u128> = Vec::new();".to_string()), "\n".to_string()), "    let mut eval_samples: Vec<u128> = Vec::new();".to_string()), "\n".to_string()), "    // ExclusiveModuleRelease IS NOW STRUCTURALLY ZERO, AND THAT IS A REAL CHANGE RATHER".to_string()), "\n".to_string()), "    // THAN A TIDY-UP. The displaced loop dropped each module's resolved tree inside a span,".to_string()), "\n".to_string()), "    // because dropping at iteration end paid time no exclusive row covered. The engine holds".to_string()), "\n".to_string()), "    // every settled demand's value in its entries for the whole run, so there is no per-module".to_string()), "\n".to_string()), "    // release point to time -- resolved trees now accumulate where they used to be released.".to_string()), "\n".to_string()), "    // The row stays in the partition reporting zero rather than being deleted: a key removed".to_string()), "\n".to_string()), "    // here vanishes from the sum and the serialized line at once, silently, and the residual".to_string()), "\n".to_string()), "    // it used to carry would be absorbed into the tolerance rather than reported. Retention is".to_string()), "\n".to_string()), "    // std.materialization_ladder's question and the cut that answers it owns this row.".to_string()), "\n".to_string()), "    let module_release_nanos: u128 = 0;".to_string()), "\n".to_string()), "    let mut relay_emit_nanos: u128 = 0;".to_string()), "\n".to_string()), "    // The per-path refusal index is built ONCE here rather than per module: this loop is the".to_string()), "\n".to_string()), "    // only place that knows a loop is about to happen, and the join it feeds was O(modules x".to_string()), "\n".to_string()), "    // refusals) when each module scanned the refusal list for itself.".to_string()), "\n".to_string()), "    let refusal_index = native_lane_file_refusal_index(context.file_refusals.clone());".to_string()), "\n".to_string()), "    // ═══════════════════════════════════════════════════════════════════════════════════════".to_string()), "\n".to_string()), "    // THE SCHEDULE IS THE ENGINE'S. THIS LOOP HOLDS THE CLOCK AND NOTHING ELSE.".to_string()), "\n".to_string()), "    // ═══════════════════════════════════════════════════════════════════════════════════════".to_string()), "\n".to_string()), "    //".to_string()), "\n".to_string()), "    // What stood here was `for entry in universe.modules` with `for declaration in".to_string()), "\n".to_string()), "    // entry.declarations` nested inside it -- a dependency structure written as control flow, and".to_string()), "\n".to_string()), "    // the last place in the native route that decided WHAT RUNS NEXT. It is deleted. The order now".to_string()), "\n".to_string()), "    // comes from v2.std.demand_engine's one ready queue, over a graph".to_string()), "\n".to_string()), "    // v2.compiler.native_demand_schedule DERIVES from the same universe roster this loop walked.".to_string()), "\n".to_string()), "    //".to_string()), "\n".to_string()), "    // WHY A LOOP REMAINS AT ALL, and why it is not the old one wearing a new name: a .dag fold".to_string()), "\n".to_string()), "    // cannot read a clock, and the native cost partition is an EXHAUSTIVE exclusive sum over".to_string()), "\n".to_string()), "    // parent_span with a 50ms tolerance arm. Replacing the walk with one opaque call would have".to_string()), "\n".to_string()), "    // dissolved the prepare and eval rows into an unattributed remainder and made that arm fire --".to_string()), "\n".to_string()), "    // so the driver asks the engine for the next admissible demand and spans the step. It supplies".to_string()), "\n".to_string()), "    // no ordering, no module iteration and no declaration iteration; remove the spans and the body".to_string()), "\n".to_string()), "    // is a drain.".to_string()), "\n".to_string()), "    //".to_string()), "\n".to_string()), "    // THE SEAT COUNT IS THE CALLER'S. One seat here, which is what makes this cut a pure authority".to_string()), "\n".to_string()), "    // move: same demands, same order, same single execution at a time. Multi-seat realization binds".to_string()), "\n".to_string()), "    // a different offer to the same drain and changes nothing else.".to_string()), "\n".to_string()), "    // THE DRIVER'S OWN INPUT CONSTRUCTION, charged to prepare as it was before the engine landed:".to_string()), "\n".to_string()), "    // it runs before any demand and is not the scheduler's bookkeeping, which the engine measures".to_string()), "\n".to_string()), "    // for itself.".to_string()), "\n".to_string()), "    let tested_tree_started = cpu_mark();".to_string()), "\n".to_string()), "    let tested_tree_input = native_demand_tested_tree_input(head.clone().unwrap_or_default());".to_string()), "\n".to_string()), "    prepare_total_nanos += cpu_span_nanos(tested_tree_started);".to_string()), "\n".to_string()), "    // ONE CALL. The driver does not drain the graph, does not decide readiness and does not".to_string()), "\n".to_string()), "    // classify a demand's stage -- those are the engine's and the plan's decisions, and a".to_string()), "\n".to_string()), "    // rendered-main loop that made them was a second consumer of the engine's admission".to_string()), "\n".to_string()), "    // vocabulary living in generated Rust, where no .dag check reaches.".to_string()), "\n".to_string()), "    //".to_string()), "\n".to_string()), "    // IT USED TO HOLD A LOOP FOR THE CLOCK, AND THAT REASON WAS WRONG. Each step now takes".to_string()), "\n".to_string()), "    // its own span through observed_thread_cpu_nanos -- an ordinary builtin with no resource".to_string()), "\n".to_string()), "    // requirement, modelled by std.realization_measurement as ObserveThreadCpuAtSubject's".to_string()), "\n".to_string()), "    // realization seam -- so the exclusive prepare and eval rows survive with the spans taken".to_string()), "\n".to_string()), "    // where the work is instead of around it.".to_string()), "\n".to_string()), "    // THE ENGINE CALL IS ONE MEASURED SPAN (std.compiler_entry ExclusiveDemandScheduling). Its".to_string()), "\n".to_string()), "    // demand windows are the prepare and eval rows; everything else the call spends is the".to_string()), "\n".to_string()), "    // scheduler's, including the work between the engine's own bookkeeping spans that no row".to_string()), "\n".to_string()), "    // timed when this row was the sum of those spans.".to_string()), "\n".to_string()), "    let schedule_started = cpu_mark();".to_string()), "\n".to_string()), "    let run = native_demand_schedule_universe(".to_string()), "\n".to_string()), "        universe.modules.clone(),".to_string()), "\n".to_string()), "        context.clone(),".to_string()), "\n".to_string()), "        refusal_index.clone(),".to_string()), "\n".to_string()), "        tested_tree_input.clone(),".to_string()), "\n".to_string()), "    );".to_string()), "\n".to_string()), "    let schedule_span_nanos = cpu_span_nanos(schedule_started);".to_string()), "\n".to_string()), "    // driver_collection: the driver's own work after the engine returned -- rows into the".to_string()), "\n".to_string()), "    // population, the samples, the counters. Named for what it is, not folded into scheduling.".to_string()), "\n".to_string()), "    let collection_started = cpu_mark();".to_string()), "\n".to_string()), "    for row in native_demand_run_rows(run.clone()).iter() {".to_string()), "\n".to_string()), "        population.push(row.clone());".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let engine_prepare_nanos = native_demand_prepare_nanos(run.clone()).max(0) as u128;".to_string()), "\n".to_string()), "    let engine_eval_nanos = native_demand_eval_nanos(run.clone()).max(0) as u128;".to_string()), "\n".to_string()), "    // OBSERVATION ONLY (v2.compiler.source_root_eval native_demand_occurrence_census_lines): the census is its".to_string()), "\n".to_string()), "    // own demand kind, so its cost is the engine-reported ExclusiveOccurrenceCensus row, not a host span.".to_string()), "\n".to_string()), "    let occurrence_census_nanos = native_demand_occurrence_census_nanos(run.clone()).max(0) as u128;".to_string()), "\n".to_string()), "    prepare_total_nanos += engine_prepare_nanos;".to_string()), "\n".to_string()), "    evaluate_total_nanos += engine_eval_nanos;".to_string()), "\n".to_string()), "    // The engine's own bookkeeping sum stays an observation on the schedule line; it is not the row.".to_string()), "\n".to_string()), "    let engine_bookkeeping_nanos = native_demand_scheduling_nanos(run.clone()).max(0) as u128;".to_string()), "\n".to_string()), "    // Every demand window the engine attributes -- prepare, eval and the occurrence census -- is a row".to_string()), "\n".to_string()), "    // of its own, so the scheduling row is the call span minus all three. Leaving the census out would".to_string()), "\n".to_string()), "    // count its windows twice. An engine that attributed more than its call took is incoherent; refuse".to_string()), "\n".to_string()), "    // rather than clamp the scheduling row to zero.".to_string()), "\n".to_string()), "    let attributed_in_call = engine_prepare_nanos + engine_eval_nanos + occurrence_census_nanos;".to_string()), "\n".to_string()), "    if attributed_in_call > schedule_span_nanos {".to_string()), "\n".to_string()), "        eprintln!(\"REFUSED: native driver cost OverAttributed inside the engine call {{ attributed_nanos: {}, schedule_span_nanos: {} }}\", attributed_in_call, schedule_span_nanos);".to_string()), "\n".to_string()), "        std::process::exit(1);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let demand_scheduling_nanos = schedule_span_nanos - attributed_in_call;".to_string()), "\n".to_string()), "    for line in native_demand_occurrence_census_lines(run.clone(), universe.modules.len() as i64).iter() {".to_string()), "\n".to_string()), "        eprintln!(\"{}\", line);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    for n in native_demand_prepare_samples(run.clone()).iter() {".to_string()), "\n".to_string()), "        prepare_samples.push((*n).max(0) as u128);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    for n in native_demand_eval_samples(run.clone()).iter() {".to_string()), "\n".to_string()), "        eval_samples.push((*n).max(0) as u128);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let prepare_ok: u64 = native_demand_prepare_ok(run.clone()).max(0) as u64;".to_string()), "\n".to_string()), "    let prepare_refused: u64 = native_demand_prepare_refused(run.clone()).max(0) as u64;".to_string()), "\n".to_string()), "    let driver_collection_nanos = cpu_span_nanos(collection_started);".to_string()), "\n".to_string()), "    // THE DRIVER REFUSES A RUN WHOSE CLOCK NEVER ADVANCED rather than reporting its zeros. A".to_string()), "\n".to_string()), "    // realization whose body returns a constant zero leaves every transition CLASSIFIED and".to_string()), "\n".to_string()), "    // VALIDLY OBSERVED, so completeness answers true over totals that are all zero, and the".to_string()), "\n".to_string()), "    // emitted-body membership check cannot see it either -- that check establishes a bridge HAS".to_string()), "\n".to_string()), "    // a body, never that the body measures. Reporting those zeros would be a fabricated".to_string()), "\n".to_string()), "    // measurement presented as an observation, so the line stops here with a located cause.".to_string()), "\n".to_string()), "    if !native_demand_observation_progressed(run.clone()) {".to_string()), "\n".to_string()), "        eprintln!(".to_string()), "\n".to_string()), "            \"[native-demand-schedule] REFUSED: transitions={} executed and the elapsed observation accumulated no span; the emitted monotonic clock is not advancing\",".to_string()), "\n".to_string()), "            native_demand_run_transition_count(run.clone()),".to_string()), "\n".to_string()), "        );".to_string()), "\n".to_string()), "        std::process::exit(1);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    // THE EVENT TRACE, SEPARATE FROM THE RESULT. One line per admission in admission order, each".to_string()), "\n".to_string()), "    // naming the demand key and the state it settled into. It is the schedule's receipt and it is".to_string()), "\n".to_string()), "    // deliberately not the population: two runs agreeing on rows while disagreeing on order is a".to_string()), "\n".to_string()), "    // real difference, and a receipt that carried only rows could not report it.".to_string()), "\n".to_string()), "    let relay_started = cpu_mark();".to_string()), "\n".to_string()), "    for line in native_demand_run_receipt_lines(run.clone()).iter() {".to_string()), "\n".to_string()), "        eprintln!(\"[native-demand-transition] {}\", line);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    eprintln!(".to_string()), "\n".to_string()), "        \"[native-demand-schedule] demands={} admitted={} readiness_derivations={} schedule_span_nanos={} engine_bookkeeping_nanos={}\",".to_string()), "\n".to_string()), "        native_demand_run_demand_count(run.clone()),".to_string()), "\n".to_string()), "        native_demand_run_transition_count(run.clone()),".to_string()), "\n".to_string()), "        native_demand_run_readiness_derivations(run.clone()),".to_string()), "\n".to_string()), "        schedule_span_nanos,".to_string()), "\n".to_string()), "        engine_bookkeeping_nanos,".to_string()), "\n".to_string()), "    );".to_string()), "\n".to_string()), "    relay_emit_nanos += cpu_span_nanos(relay_started);".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "    // receipt_admission: minting the receipt and evaluating the authority's admission and summary".to_string()), "\n".to_string()), "    // over it. The controls are executed here because they are receipt inputs, not universe members.".to_string()), "\n".to_string()), "    let admission_started = cpu_mark();".to_string()), "\n".to_string()), "    let receipt = native_lane_receipt(".to_string()), "\n".to_string()), "        context.clone(),".to_string()), "\n".to_string()), "        universe.clone(),".to_string()), "\n".to_string()), "        Rc::new(population.clone().into()),".to_string()), "\n".to_string()), "        native_lane_controls(context.clone()),".to_string()), "\n".to_string()), "        Rc::new(facts),".to_string()), "\n".to_string()), "    );".to_string()), "\n".to_string()), "    let admission = native_route_admission(receipt.clone());".to_string()), "\n".to_string()), "    let summary = native_route_admission_summary(admission.clone());".to_string()), "\n".to_string()), "    let file_refusal_tally: Vec<serde_json::Value> = native_route_file_refusal_tally(receipt.clone())".to_string()), "\n".to_string()), "        .iter()".to_string()), "\n".to_string()), "        .map(|row| serde_json::json!(row))".to_string()), "\n".to_string()), "        .collect();".to_string()), "\n".to_string()), "    let admitted = native_route_admitted(admission.clone());".to_string()), "\n".to_string()), "    // THE FRONTIER RATCHET, OVER THE SAME RECEIPT AND INSIDE THE SAME SPAN: the verdict is".to_string()), "\n".to_string()), "    // v2.workflow.native_frontier_ratchet's, and this main only carries its word to the terminal marker".to_string()), "\n".to_string()), "    // and its lines to stderr. It is measured under receipt_admission because it is judgement of".to_string()), "\n".to_string()), "    // the receipt, the row that span already names.".to_string()), "\n".to_string()), "    let frontier = native_frontier_verdict(receipt.clone(), admission.clone(), pattern.clone());".to_string()), "\n".to_string()), "    let frontier_word = native_frontier_verdict_word(frontier.clone());".to_string()), "\n".to_string()), "    let admission_nanos = cpu_span_nanos(admission_started);".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "    // row_serialization: SERIALIZING THE OBSERVATIONS AND WRITING THEM, MEASURED (review".to_string()), "\n".to_string()), "    // 64181 named this span; #11105 made leaving it unattributed fatal). Every row the".to_string()), "\n".to_string()), "    // population carries is turned into JSON here and written to stdout, which is real work".to_string()), "\n".to_string()), "    // no other row covers -- eval is the identity fold and nothing else. It is TIMED, never".to_string()), "\n".to_string()), "    // derived as parent minus the others: a row defined as the remainder would force the".to_string()), "\n".to_string()), "    // residual to zero and make the tolerance arm unfireable by construction.".to_string()), "\n".to_string()), "    let serialization_started = cpu_mark();".to_string()), "\n".to_string()), "    for refusal in receipt.file_refusals.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"file_refusal\": refusal }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    for advised in context.accepted_file_advisories.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::json!({ \"accepted_file_advisories\": advised }));".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    for row in population.iter() {".to_string()), "\n".to_string()), "        println!(\"{}\", serde_json::to_string(row).unwrap());".to_string()), "\n".to_string()), "        // THE OPERATOR'S LINE, BESIDE THE PERSISTED ROW. The JSON above is the receipt; this is".to_string()), "\n".to_string()), "        // the same value rendered by the authority for a reader of the command's output, so a".to_string()), "\n".to_string()), "        // row that did not pass names its subject, stage, cause and position without anyone".to_string()), "\n".to_string()), "        // re-deriving them from the bytes just written. Passing rows print nothing here: the".to_string()), "\n".to_string()), "        // terminal marker carries their count. EXHAUSTIVE ON PURPOSE -- a verdict arm added to".to_string()), "\n".to_string()), "        // the vocabulary must decide here whether it is operator-visible.".to_string()), "\n".to_string()), "        match &*row.verdict {".to_string()), "\n".to_string()), "            NativeTestVerdict::NativeTestPassed => {}".to_string()), "\n".to_string()), "            NativeTestVerdict::NativeTestReturnedFalse".to_string()), "\n".to_string()), "            | NativeTestVerdict::NativeTestReturnedOther".to_string()), "\n".to_string()), "            | NativeTestVerdict::NativeTestRefused { .. } => {".to_string()), "\n".to_string()), "                eprintln!(\"[native-verdict] {}\", native_route_member_row_text(row.clone()));".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    for line in native_frontier_report_lines(frontier.clone()).iter() {".to_string()), "\n".to_string()), "        eprintln!(\"[native-frontier] {}\", line);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    for line in native_frontier_proposal_file_lines(receipt.clone(), frontier.clone()).iter() {".to_string()), "\n".to_string()), "        eprintln!(\"[native-frontier-roster] {}\", line);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let row_serialization_nanos = cpu_span_nanos(serialization_started);".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "    // THE PARTITION, THROUGH THE ONE LAW. The rows are the row set std.compiler_entry owns and".to_string()), "\n".to_string()), "    // verdict is native_driver_cost_account over them -- not a second reconcile. The two rows".to_string()), "\n".to_string()), "    // this route pays that a driver handed a universe file does not (universe_derivation,".to_string()), "\n".to_string()), "    // receipt_admission) are members of the same exclusive sum, so an over-attribution through".to_string()), "\n".to_string()), "    // either is caught here rather than by a check of its own.".to_string()), "\n".to_string()), "    prepare_samples.sort_unstable();".to_string()), "\n".to_string()), "    eval_samples.sort_unstable();".to_string()), "\n".to_string()), "    let parent_span_nanos = cpu_span_nanos(driver_start);".to_string()), "\n".to_string()), "    let parent_wall_nanos = span_nanos(driver_wall_start);".to_string()), "\n".to_string()), "    // THE DRIVER IS EXHAUSTIVE OVER THE KEY WITH NO WILDCARD, deliberately: a row added to".to_string()), "\n".to_string()), "    // std.compiler_entry makes THIS match refuse to compile until the driver says what".to_string()), "\n".to_string()), "    // measures it. A wildcard here would answer zero for a span nobody wired up, which is".to_string()), "\n".to_string()), "    // the absorbing arm gunbc.design_argument::fail_closed forbids -- and it is what the old record literal".to_string()), "\n".to_string()), "    // did silently, three folds running.".to_string()), "\n".to_string()), "    let exclusive = native_driver_exclusive_rows(move |k| match k {".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveLoad => nanosecond(native_cost_i64(load_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveUniverseDerivation => nanosecond(native_cost_i64(universe_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveContext => nanosecond(native_cost_i64(context_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusivePrepare => nanosecond(native_cost_i64(prepare_total_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveEval => nanosecond(native_cost_i64(evaluate_total_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveReceiptAdmission => nanosecond(native_cost_i64(admission_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveRowSerialization => nanosecond(native_cost_i64(row_serialization_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveDemandScheduling => nanosecond(native_cost_i64(demand_scheduling_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveDriverCollection => nanosecond(native_cost_i64(driver_collection_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveOccurrenceCensus => nanosecond(native_cost_i64(occurrence_census_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveModuleRelease => nanosecond(native_cost_i64(module_release_nanos)),".to_string()), "\n".to_string()), "        NativeDriverExclusiveRowKey::ExclusiveRelayEmit => nanosecond(native_cost_i64(relay_emit_nanos)),".to_string()), "\n".to_string()), "    });".to_string()), "\n".to_string()), "    let exclusive_sum = nanosecond_count(native_driver_exclusive_sum(exclusive.clone())) as u128;".to_string()), "\n".to_string()), "    let tolerance_nanos = nanosecond_count(native_driver_cost_remainder_tolerance_nanos()) as u128;".to_string()), "\n".to_string()), "    let accounting = native_driver_cost_account(".to_string()), "\n".to_string()), "        nanosecond(native_cost_i64(parent_span_nanos)),".to_string()), "\n".to_string()), "        exclusive.clone(),".to_string()), "\n".to_string()), "        native_driver_cost_remainder_tolerance_nanos(),".to_string()), "\n".to_string()), "    );".to_string()), "\n".to_string()), "    // The remainder is the residual the accounting itself returns, never parent minus sum: on".to_string()), "\n".to_string()), "    // over-attributed arm there IS no remainder, and a clamped zero there would be a".to_string()), "\n".to_string()), "    // plausible number standing where the measurement is incoherent.".to_string()), "\n".to_string()), "    let (verdict, remainder_nanos) = match accounting.as_ref() {".to_string()), "\n".to_string()), "        NativeDriverCostAccounting::NativeDriverCostOverAttributed { .. } =>".to_string()), "\n".to_string()), "            (r#\"NativeDriverCostOverAttributed\"#, serde_json::Value::Null),".to_string()), "\n".to_string()), "        NativeDriverCostAccounting::NativeDriverCostRemainderExceedsTolerance { residual, .. } =>".to_string()), "\n".to_string()), "            (r#\"NativeDriverCostRemainderExceedsTolerance\"#, serde_json::json!(nanosecond_count(residual.clone()))),".to_string()), "\n".to_string()), "        NativeDriverCostAccounting::NativeDriverCostReconciled { residual, .. } =>".to_string()), "\n".to_string()), "            (r#\"NativeDriverCostReconciled\"#, serde_json::json!(nanosecond_count(residual.clone()))),".to_string()), "\n".to_string()), "    };".to_string()), "\n".to_string()), "    let identities = universe.identities.len() as u64;".to_string()), "\n".to_string()), "    let eval_mean = if eval_samples.is_empty() { 0 } else { evaluate_total_nanos / eval_samples.len() as u128 };".to_string()), "\n".to_string()), "    let prepare_mean = if prepare_samples.is_empty() { 0 } else { prepare_total_nanos / prepare_samples.len() as u128 };".to_string()), "\n".to_string()), "    // THE ROWS ARE PROJECTED FROM THE VALUE, NOT RE-LISTED (review 64181). The field names".to_string()), "\n".to_string()), "    // were written once to build NativeDriverExclusiveRows and again to render it, which is the".to_string()), "\n".to_string()), "    // second spelling this file warns about for prose, applied to the emitted object: a driver".to_string()), "\n".to_string()), "    // gaining a phase would have updated the struct and left the receipt short. Serializing the".to_string()), "\n".to_string()), "    // value carries the row set from the type, so the JSON cannot disagree with the fold. The".to_string()), "\n".to_string()), "    // rows therefore render as std.measure Nanosecond objects rather than bare integers -- the".to_string()), "\n".to_string()), "    // unit travels with the number, which is the point of the type.".to_string()), "\n".to_string()), "    // A NON-RECONCILED ARM IS A PROCESS REFUSAL (#11105, review 63891). The receipt is".to_string()), "\n".to_string()), "    // printed first so the numbers that caused the refusal are on the wire, and THEN the".to_string()), "\n".to_string()), "    // line stops: a verdict string with exit 0 is the inert lens gunbc.design_argument::how_to_work names.".to_string()), "\n".to_string()), "    // The full-N run of this route refused here on 158600186 ns against a 50000000 ns".to_string()), "\n".to_string()), "    // tolerance before row_serialization was a measured row, which is what put that row on".to_string()), "\n".to_string()), "    // the type rather than a wider tolerance on this arm.".to_string()), "\n".to_string()), "    eprintln!(\"[native-cost-partition] {}\", serde_json::json!({".to_string()), "\n".to_string()), "        \"basis\": \"native_driver_thread_cpu\",".to_string()), "\n".to_string()), "        \"basis_note\": \"single-threaded SourceRootEvalDriver thread CPU (CLOCK_THREAD_CPUTIME_ID); exclusive rows partition parent_span_nanos; parent_wall_nanos is an observation, never judged\",".to_string()), "\n".to_string()), "        \"producer\": \"std.compiler_entry.SourceRootEvalDriver\",".to_string()), "\n".to_string()), "        \"head\": head,".to_string()), "\n".to_string()), "        \"mode\": \"adjudicate\",".to_string()), "\n".to_string()), "        \"verdict\": verdict,".to_string()), "\n".to_string()), "        \"tolerance_nanos\": tolerance_nanos,".to_string()), "\n".to_string()), "        \"parent_span_nanos\": parent_span_nanos,".to_string()), "\n".to_string()), "        \"parent_wall_nanos\": parent_wall_nanos,".to_string()), "\n".to_string()), "        \"exclusive\": exclusive.rows.iter().map(|r| (".to_string()), "\n".to_string()), "            native_driver_exclusive_row_name(r.key.clone()),".to_string()), "\n".to_string()), "            serde_json::json!(r.nanos),".to_string()), "\n".to_string()), "        )).collect::<serde_json::Map<String, serde_json::Value>>(),".to_string()), "\n".to_string()), "        \"sum_exclusive_nanos\": exclusive_sum,".to_string()), "\n".to_string()), "        \"remainder_nanos\": remainder_nanos,".to_string()), "\n".to_string()), "        \"namespace_population\": namespace_population,".to_string()), "\n".to_string()), "        \"closure_reads\": closure_reads,".to_string()), "\n".to_string()), "        \"identities\": identities,".to_string()), "\n".to_string()), "        \"unique_modules\": universe.modules.len(),".to_string()), "\n".to_string()), "        \"file_refusals\": receipt.file_refusals.len(),".to_string()), "\n".to_string()), "        \"prepare_ok\": prepare_ok,".to_string()), "\n".to_string()), "        \"prepare_refused\": prepare_refused,".to_string()), "\n".to_string()), "        \"prepare_mean_nanos\": prepare_mean,".to_string()), "\n".to_string()), "        \"prepare_p50_nanos\": native_cost_quantile_nanos(&prepare_samples, 1, 2),".to_string()), "\n".to_string()), "        \"prepare_p95_nanos\": native_cost_quantile_nanos(&prepare_samples, 19, 20),".to_string()), "\n".to_string()), "        \"prepare_max_nanos\": prepare_samples.last().copied().unwrap_or(0),".to_string()), "\n".to_string()), "        \"eval_mean_nanos\": eval_mean,".to_string()), "\n".to_string()), "        \"eval_p50_nanos\": native_cost_quantile_nanos(&eval_samples, 1, 2),".to_string()), "\n".to_string()), "        \"eval_p95_nanos\": native_cost_quantile_nanos(&eval_samples, 19, 20),".to_string()), "\n".to_string()), "        \"eval_max_nanos\": eval_samples.last().copied().unwrap_or(0),".to_string()), "\n".to_string()), "        \"peak_rss_bytes\": proc_status_kib(\"VmHWM\").map(|kib| kib * 1024),".to_string()), "\n".to_string()), "        \"rss_bytes\": proc_status_kib(\"VmRSS\").map(|kib| kib * 1024),".to_string()), "\n".to_string()), "    }));".to_string()), "\n".to_string()), "    match accounting.as_ref() {".to_string()), "\n".to_string()), "        NativeDriverCostAccounting::NativeDriverCostReconciled { .. } => {}".to_string()), "\n".to_string()), "        NativeDriverCostAccounting::NativeDriverCostOverAttributed { sum_exclusive, parent_span } => {".to_string()), "\n".to_string()), "            eprintln!(".to_string()), "\n".to_string()), "                \"REFUSED: native driver cost OverAttributed {{ sum_exclusive_nanos: {}, parent_span_nanos: {} }}\",".to_string()), "\n".to_string()), "                nanosecond_count(sum_exclusive.clone()) as u128,".to_string()), "\n".to_string()), "                nanosecond_count(parent_span.clone()) as u128".to_string()), "\n".to_string()), "            );".to_string()), "\n".to_string()), "            std::process::exit(1);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        NativeDriverCostAccounting::NativeDriverCostRemainderExceedsTolerance { residual, tolerance } => {".to_string()), "\n".to_string()), "            eprintln!(".to_string()), "\n".to_string()), "                \"REFUSED: native driver cost RemainderExceedsTolerance {{ residual_nanos: {}, tolerance_nanos: {} }} -- unattributed driver work; name the span, do not widen the tolerance\",".to_string()), "\n".to_string()), "                nanosecond_count(residual.clone()) as u128,".to_string()), "\n".to_string()), "                nanosecond_count(tolerance.clone()) as u128".to_string()), "\n".to_string()), "            );".to_string()), "\n".to_string()), "            std::process::exit(1);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    println!(".to_string()), "\n".to_string()), "        \"{}\",".to_string()), "\n".to_string()), "        serde_json::json!({".to_string()), "\n".to_string()), "            \"_terminal\": \"complete\",".to_string()), "\n".to_string()), "            \"mode\": \"adjudicate\",".to_string()), "\n".to_string()), "            \"rows\": population.len(),".to_string()), "\n".to_string()), "            \"universe\": universe.identities.len(),".to_string()), "\n".to_string()), "            \"file_refusals\": receipt.file_refusals.len(),".to_string()), "\n".to_string()), "            \"file_refusal_tally\": file_refusal_tally,".to_string()), "\n".to_string()), "            \"advised_files\": context.accepted_file_advisories.len(),".to_string()), "\n".to_string()), "            \"admitted\": admitted,".to_string()), "\n".to_string()), "            \"summary\": summary,".to_string()), "\n".to_string()), "            \"frontier\": frontier_word,".to_string()), "\n".to_string()), "        })".to_string()), "\n".to_string()), "    );".to_string()), "\n".to_string()), "    if admitted {".to_string()), "\n".to_string()), "        std::process::exit(0);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    std::process::exit(1);".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "".to_string()), "\n".to_string()), "fn main() {".to_string()), "\n".to_string()), "    let argv: Vec<String> = std::env::args().skip(1).collect();".to_string()), "\n".to_string()), "    let plan = native_driver_parse(Rc::new(argv.into()));".to_string()), "\n".to_string()), "    if let ProcessExit::ExitFailure { code, reason } = &*native_driver_plan_exit(plan.clone()) {".to_string()), "\n".to_string()), "        eprintln!(\"{reason}\");".to_string()), "\n".to_string()), "        std::process::exit(*code as i32);".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "    let source_roots: Vec<String> = native_driver_plan_source_roots(plan.clone()).iter().cloned().collect();".to_string()), "\n".to_string()), "    match &*plan {".to_string()), "\n".to_string()), "        NativeDriverPlan::NativeDriverPlanRefused { reason, detail } => {".to_string()), "\n".to_string()), "            eprintln!(\"REFUSED: native driver plan refused ({reason:?}) but its exit was success -- {detail}\");".to_string()), "\n".to_string()), "            std::process::exit(70);".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "        NativeDriverPlan::NativeDriverPlanned { verb } => {".to_string()), "\n".to_string()), "            let verb: &NativeDriverVerb = verb;".to_string()), "\n".to_string()), "            match verb {".to_string()), "\n".to_string()), "                NativeDriverVerb::NativeDriverCensus { .. } => run_census(&source_roots),".to_string()), "\n".to_string()), "                NativeDriverVerb::NativeDriverCensusResolve { .. } => run_census_resolve(&source_roots),".to_string()), "\n".to_string()), "                NativeDriverVerb::NativeDriverCensusInfer { .. } => run_census_infer(&source_roots),".to_string()), "\n".to_string()), "                NativeDriverVerb::NativeDriverCensusScoped { subject, subjects_rest, against, .. } => run_census_scoped(subject, &subjects_rest.iter().cloned().collect::<Vec<String>>(), against.clone(), &source_roots),".to_string()), "\n".to_string()), "                NativeDriverVerb::NativeDriverSelfHostFrontier { manifest_path, verdict_path, observed_path } => run_self_host_frontier(manifest_path, verdict_path, observed_path),".to_string()), "\n".to_string()), "                NativeDriverVerb::NativeDriverAdjudicate { facts_path, pattern, .. } => run_adjudication(facts_path, Rc::new(TargetPattern::clone(pattern)), &source_roots),".to_string()), "\n".to_string()), "            }".to_string()), "\n".to_string()), "        }".to_string()), "\n".to_string()), "    }".to_string()), "\n".to_string()), "}".to_string()), "\n".to_string()), "\n".to_string()),
 })
     }
 }
@@ -49265,48 +50212,44 @@ pub fn emit_modeled_operand_field(operand: Rc<CliOperandRow>, depth: i64) -> Str
         })
         .join(&"".to_string());
         match operand.arity.clone() {
-            crate::gunbc_cli_dispatch_surface::CliOperandArity::CliExactlyOneOperand => {
+            CliOperandArity::CliExactlyOneOperand => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         v1_rt::concat(
                             v1_rt::concat(
                                 v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(doc_str.clone(), indent.clone()),
-                                        "#[arg(value_name = \"".to_string(),
-                                    ),
-                                    operand.placeholder.clone(),
+                                    v1_rt::concat(doc_str.clone(), indent.clone()),
+                                    "#[arg(value_name = \"".to_string(),
                                 ),
-                                "\")]\n".to_string(),
+                                operand.placeholder.clone(),
                             ),
-                            indent.clone(),
+                            "\")]\n".to_string(),
                         ),
-                        operand.field.clone(),
+                        indent.clone(),
                     ),
-                    ": String,\n".to_string(),
-                )
-            }
-            crate::gunbc_cli_dispatch_surface::CliOperandArity::CliOneOrMoreOperands => {
+                    operand.field.clone(),
+                ),
+                ": String,\n".to_string(),
+            ),
+            CliOperandArity::CliOneOrMoreOperands => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         v1_rt::concat(
                             v1_rt::concat(
                                 v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(doc_str.clone(), indent.clone()),
-                                        "#[arg(value_name = \"".to_string(),
-                                    ),
-                                    operand.placeholder.clone(),
+                                    v1_rt::concat(doc_str.clone(), indent.clone()),
+                                    "#[arg(value_name = \"".to_string(),
                                 ),
-                                "\", num_args = 1..)]\n".to_string(),
+                                operand.placeholder.clone(),
                             ),
-                            indent.clone(),
+                            "\", num_args = 1..)]\n".to_string(),
                         ),
-                        operand.field.clone(),
+                        indent.clone(),
                     ),
-                    ": Vec<String>,\n".to_string(),
-                )
-            }
+                    operand.field.clone(),
+                ),
+                ": Vec<String>,\n".to_string(),
+            ),
         }
     }
 }
@@ -49379,19 +50322,17 @@ pub fn cli_option_arg_attribute_body(opt: Rc<CliOptionRow>) -> String {
 
 pub fn cli_option_default_literal(value: Rc<CliOptionValue>) -> Option<String> {
     match (*value.clone()).clone() {
-        crate::gunbc_cli_dispatch_surface::CliOptionValue::CliTextValue {
+        CliOptionValue::CliTextValue {
             text_default: d, ..
         } => d.clone(),
-        crate::gunbc_cli_dispatch_surface::CliOptionValue::CliToggleValue => {
-            std::option::Option::None
-        }
-        crate::gunbc_cli_dispatch_surface::CliOptionValue::CliPortValue {
+        CliOptionValue::CliToggleValue => std::option::Option::None,
+        CliOptionValue::CliPortValue {
             port_default: d, ..
         } => match d.clone() {
             Some(p) => Some(crate::v1_compiler_emit_core_support::to_string(p.clone())),
             std::option::Option::None => std::option::Option::None,
         },
-        crate::gunbc_cli_dispatch_surface::CliOptionValue::CliMillisecondValue {
+        CliOptionValue::CliMillisecondValue {
             millisecond_default: d,
             ..
         } => match d.clone() {
@@ -49406,24 +50347,18 @@ pub fn cli_option_default_literal(value: Rc<CliOptionValue>) -> Option<String> {
 pub fn cli_option_rust_type(opt: Rc<CliOptionRow>) -> String {
     {
         let base = match (*opt.value.clone()).clone() {
-            crate::gunbc_cli_dispatch_surface::CliOptionValue::CliTextValue { .. } => {
-                "String".to_string()
-            }
-            crate::gunbc_cli_dispatch_surface::CliOptionValue::CliToggleValue => "bool".to_string(),
-            crate::gunbc_cli_dispatch_surface::CliOptionValue::CliPortValue { .. } => {
-                "u16".to_string()
-            }
-            crate::gunbc_cli_dispatch_surface::CliOptionValue::CliMillisecondValue { .. } => {
-                "u64".to_string()
-            }
+            CliOptionValue::CliTextValue { .. } => "String".to_string(),
+            CliOptionValue::CliToggleValue => "bool".to_string(),
+            CliOptionValue::CliPortValue { .. } => "u16".to_string(),
+            CliOptionValue::CliMillisecondValue { .. } => "u64".to_string(),
         };
         match opt.arity.clone() {
-            crate::gunbc_cli_dispatch_surface::CliOptionArity::CliRequired => base.clone(),
-            crate::gunbc_cli_dispatch_surface::CliOptionArity::CliAtMostOne => v1_rt::concat(
+            CliOptionArity::CliRequired => base.clone(),
+            CliOptionArity::CliAtMostOne => v1_rt::concat(
                 v1_rt::concat("Option<".to_string(), base.clone()),
                 ">".to_string(),
             ),
-            crate::gunbc_cli_dispatch_surface::CliOptionArity::CliRepeated => v1_rt::concat(
+            CliOptionArity::CliRepeated => v1_rt::concat(
                 v1_rt::concat("Vec<".to_string(), base.clone()),
                 ">".to_string(),
             ),
@@ -49490,12 +50425,14 @@ pub fn emit_bootstrap_dag_operation_match_arm(
         )
         .join(&", ".to_string());
         match binding.execution_class.clone() {
-    crate::gunbc_cli_dispatch_surface::CliBootstrapExecutionClass::BootstrapSuccessorOperation => if (operation.field.clone() != Rc::new(DeclField::WholeDeclaration)) {
-            "compile_error!(\"REFUSED: bootstrap CLI operation binding must name a whole declaration\");".to_string()
-        } else {
-            v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("(Commands::".to_string(), sub.variant.clone()), " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n".to_string()), "        (Commands::".to_string()), sub.variant.clone()), " { ".to_string()), binds.clone()), " }, false) => crate::cli_run::run_bootstrap_dag_operation(\n".to_string()), "            &[".to_string()), roots.clone()), "],\n".to_string()), "            &crate::cli_run::bootstrap_declaration_entry(\"".to_string()), operation.module_path.clone()), "\"),\n".to_string()), "            \"".to_string()), operation.module_path.clone()), "\",\n".to_string()), "            \"".to_string()), operation.decl_name.clone()), "\",\n".to_string()), "            vec![".to_string()), public_args.clone()), "],\n".to_string()), "            \"".to_string()), binding.receipt.parameter.clone()), "\",\n".to_string()), "            \"".to_string()), binding.receipt.path.clone()), "\",\n".to_string()), "        ),".to_string())
-        },
-}
+            CliBootstrapExecutionClass::BootstrapSuccessorOperation => {
+                if (operation.field.clone() != Rc::new(DeclField::WholeDeclaration)) {
+                    "compile_error!(\"REFUSED: bootstrap CLI operation binding must name a whole declaration\");".to_string()
+                } else {
+                    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("(Commands::".to_string(), sub.variant.clone()), " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n".to_string()), "        (Commands::".to_string()), sub.variant.clone()), " { ".to_string()), binds.clone()), " }, false) => crate::cli_run::run_bootstrap_dag_operation(\n".to_string()), "            &[".to_string()), roots.clone()), "],\n".to_string()), "            &crate::cli_run::bootstrap_declaration_entry(\"".to_string()), operation.module_path.clone()), "\"),\n".to_string()), "            \"".to_string()), operation.module_path.clone()), "\",\n".to_string()), "            \"".to_string()), operation.decl_name.clone()), "\",\n".to_string()), "            vec![".to_string()), public_args.clone()), "],\n".to_string()), "            \"".to_string()), binding.receipt.parameter.clone()), "\",\n".to_string()), "            \"".to_string()), binding.receipt.path.clone()), "\",\n".to_string()), "        ),".to_string())
+                }
+            }
+        }
     }
 }
 
@@ -49519,7 +50456,7 @@ pub fn emit_compile_target_helpers(
     pipeline_mod: String,
     artifact_mod: String,
 ) -> String {
-    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("fn render_target_from_name(target: &str) -> Option<".to_string(), crate_name.clone()), "::".to_string()), artifact_mod.clone()), "::RenderTarget> {\n".to_string()), "    match target {\n".to_string()), "        \"rust\" => Some(".to_string()), crate_name.clone()), "::".to_string()), artifact_mod.clone()), "::RenderTarget::Rust),\n".to_string()), "        \"python\" => Some(".to_string()), crate_name.clone()), "::".to_string()), artifact_mod.clone()), "::RenderTarget::Python),\n".to_string()), "        \"go\" => Some(".to_string()), crate_name.clone()), "::".to_string()), artifact_mod.clone()), "::RenderTarget::Go),\n".to_string()), "        \"dag\" => Some(".to_string()), crate_name.clone()), "::".to_string()), artifact_mod.clone()), "::RenderTarget::Dag),\n".to_string()), "        _ => None,\n".to_string()), "    }\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn parse_render_targets(target: &str) -> Vec<(String, ".to_string()), crate_name.clone()), "::".to_string()), artifact_mod.clone()), "::RenderTarget)> {\n".to_string()), "    let mut targets = Vec::new();\n".to_string()), "    for part in target.split('+') {\n".to_string()), "        let trimmed = part.trim();\n".to_string()), "        if trimmed.is_empty() {\n".to_string()), "            continue;\n".to_string()), "        }\n".to_string()), "        match render_target_from_name(trimmed) {\n".to_string()), "            Some(render_target) => targets.push((trimmed.to_string(), render_target)),\n".to_string()), "            None => {\n".to_string()), "                eprintln!(\"unknown target: {}. supported: rust, python, go, dag, rust+dag\", target);\n".to_string()), "                std::process::exit(1);\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "    if targets.is_empty() {\n".to_string()), "        eprintln!(\"error: --target must name at least one target\");\n".to_string()), "        std::process::exit(1);\n".to_string()), "    }\n".to_string()), "    targets\n".to_string()), "}\n".to_string()), "\n".to_string()), "#[derive(Debug, Clone, PartialEq, Eq)]\n".to_string()), "enum OutputWriteRefusal {\n".to_string()), "    OutputDirectoryNotCreated { path: String, cause: String },\n".to_string()), "    ParentDirectoryNotCreated { path: String, file: String, cause: String },\n".to_string()), "    FileNotWritten { path: String, cause: String },\n".to_string()), "}\n".to_string()), "\n".to_string()), "impl std::fmt::Display for OutputWriteRefusal {\n".to_string()), "    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n".to_string()), "        write!(f, \"gunbc compile: output write refused: \" )?;\n".to_string()), "        match self {\n".to_string()), "            Self::OutputDirectoryNotCreated { path, cause } => write!(f, \"could not create output directory {}: {}\", path, cause),\n".to_string()), "            Self::ParentDirectoryNotCreated { path, file, cause } => write!(f, \"could not create parent directory {} for {}: {}\", path, file, cause),\n".to_string()), "            Self::FileNotWritten { path, cause } => write!(f, \"could not write {}: {}\", path, cause),\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "}\n".to_string()), "\n".to_string()), "impl OutputWriteRefusal {\n".to_string()), "    fn exit(self) -> ! {\n".to_string()), "        eprintln!(\"{}\", self);\n".to_string()), "        std::process::exit(3);\n".to_string()), "    }\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn write_output_files(output_dir: &str, result: &".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), "::PipelineResult) -> Result<(), OutputWriteRefusal> {\n".to_string()), "    let src_dir = format!(\"{}/src\", output_dir);\n".to_string()), "    if let Err(e) = std::fs::create_dir_all(&src_dir) {\n".to_string()), "        return Err(OutputWriteRefusal::OutputDirectoryNotCreated { path: src_dir, cause: e.to_string() });\n".to_string()), "    }\n".to_string()), "    for file in result.files.iter() {\n".to_string()), "        let out_path = format!(\"{}/{}\", output_dir, file.path);\n".to_string()), "        if let Some(parent) = std::path::Path::new(&out_path).parent() {\n".to_string()), "            if let Err(e) = std::fs::create_dir_all(parent) {\n".to_string()), "                return Err(OutputWriteRefusal::ParentDirectoryNotCreated { path: parent.display().to_string(), file: out_path, cause: e.to_string() });\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "        if let Err(e) = std::fs::write(&out_path, &*file.content) {\n".to_string()), "            return Err(OutputWriteRefusal::FileNotWritten { path: out_path, cause: e.to_string() });\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "    Ok(())\n".to_string()), "}\n".to_string()), "\n".to_string())
+    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("fn render_target_from_name(target: &str) -> Option<".to_string(), crate_name.clone()), "::".to_string()), artifact_mod.clone()), "::RenderTarget> {\n".to_string()), "    match target {\n".to_string()), "        \"rust\" => Some(".to_string()), crate_name.clone()), "::".to_string()), artifact_mod.clone()), "::RenderTarget::Rust),\n".to_string()), "        \"python\" => Some(".to_string()), crate_name.clone()), "::".to_string()), artifact_mod.clone()), "::RenderTarget::Python),\n".to_string()), "        \"go\" => Some(".to_string()), crate_name.clone()), "::".to_string()), artifact_mod.clone()), "::RenderTarget::Go),\n".to_string()), "        \"dag\" => Some(".to_string()), crate_name.clone()), "::".to_string()), artifact_mod.clone()), "::RenderTarget::Dag),\n".to_string()), "        _ => None,\n".to_string()), "    }\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn parse_render_targets(target: &str) -> Vec<(String, ".to_string()), crate_name.clone()), "::".to_string()), artifact_mod.clone()), "::RenderTarget)> {\n".to_string()), "    let mut targets = Vec::new();\n".to_string()), "    for part in target.split('+') {\n".to_string()), "        let trimmed = part.trim();\n".to_string()), "        if trimmed.is_empty() {\n".to_string()), "            continue;\n".to_string()), "        }\n".to_string()), "        match render_target_from_name(trimmed) {\n".to_string()), "            Some(render_target) => targets.push((trimmed.to_string(), render_target)),\n".to_string()), "            None => {\n".to_string()), "                eprintln!(\"unknown target: {}. supported: rust, python, go, dag, rust+dag\", target);\n".to_string()), "                std::process::exit(1);\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "    if targets.is_empty() {\n".to_string()), "        eprintln!(\"error: --target must name at least one target\");\n".to_string()), "        std::process::exit(1);\n".to_string()), "    }\n".to_string()), "    targets\n".to_string()), "}\n".to_string()), "\n".to_string()), "// THE VERDICT IS THE CONSTRUCTION HALF. A pure mapping was not enough: the defect a\n".to_string()), "// planted-drift control caught was an arm that PRINTED AND FELL THROUGH, never calling any\n".to_string()), "// mapping -- a driver can always decline to call a function. With the verdict as RETURN TYPE,\n".to_string()), "// every arm of a host verb must produce a `Verdict`, one place maps it to a status, and a\n".to_string()), "// forgotten failure report is a TYPE ERROR rather than a silent zero exit.\n".to_string()), "struct Verdict {\n".to_string()), "    status: i32,\n".to_string()), "    message: Option<String>,\n".to_string()), "}\n".to_string()), "\n".to_string()), "impl Verdict {\n".to_string()), "    /// THE ONE place a verdict becomes a process status. Nothing else in this file calls\n".to_string()), "    /// `std::process::exit` for a verb outcome. `OutputWriteRefusal::verdict` is the second\n".to_string()), "    /// producer and not a verb outcome: the output writer's refusal, which before this change\n".to_string()), "    /// had no channel. The carrier is reused rather than a second status-plus-message pair, so\n".to_string()), "    /// the writer's status is decided where the writer refuses and nowhere else.\n".to_string()), "    fn apply(self) -> ! {\n".to_string()), "        if let Some(message) = self.message {\n".to_string()), "            eprintln!(\"{}\", message);\n".to_string()), "        }\n".to_string()), "        // THE INVOCATION ROWS PRINT BEFORE THE `_exit` BELOW: an `atexit` hook would not run\n".to_string()), "        // here, and the compile route reaches this function when writing the emitted tree is\n".to_string()), "        // refused -- exactly the failure an operator needs the receipt for.\n".to_string()), "        cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "        end_process_without_teardown(self.status)\n".to_string()), "    }\n".to_string()), "}\n".to_string()), "\n".to_string()), "/// THE ONE boundary at which the CLI ends the process without exit-time teardown, shared by\n".to_string()), "/// `Verdict::apply` and the compile route. CLI routes only: in-process callers (tests) never\n".to_string()), "/// reach it and release normally. The caller prints the invocation receipt FIRST, because `_exit`\n".to_string()), "/// skips every exit hook.\n".to_string()), "fn end_process_without_teardown(status: i32) -> ! {\n".to_string()), "    {\n".to_string()), "        use std::io::Write;\n".to_string()), "        let _ = std::io::stdout().flush();\n".to_string()), "        let _ = std::io::stderr().flush();\n".to_string()), "    }\n".to_string()), "    unsafe { libc::_exit(status) }\n".to_string()), "}\n".to_string()), "\n".to_string()), "#[derive(Debug, Clone, PartialEq, Eq)]\n".to_string()), "enum OutputWriteRefusal {\n".to_string()), "    OutputDirectoryNotCreated { path: String, cause: String },\n".to_string()), "    ParentDirectoryNotCreated { path: String, file: String, cause: String },\n".to_string()), "    FileNotWritten { path: String, cause: String },\n".to_string()), "    /// A Rust emission is written as its partitioned Cargo workspace, and the writer refused.\n".to_string()), "    WorkspaceNotWritten { path: String, cause: String },\n".to_string()), "}\n".to_string()), "\n".to_string()), "impl std::fmt::Display for OutputWriteRefusal {\n".to_string()), "    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n".to_string()), "        write!(f, \"gunbc compile: output write refused: \" )?;\n".to_string()), "        match self {\n".to_string()), "            Self::OutputDirectoryNotCreated { path, cause } => write!(f, \"could not create output directory {}: {}\", path, cause),\n".to_string()), "            Self::ParentDirectoryNotCreated { path, file, cause } => write!(f, \"could not create parent directory {} for {}: {}\", path, file, cause),\n".to_string()), "            Self::FileNotWritten { path, cause } => write!(f, \"could not write {}: {}\", path, cause),\n".to_string()), "            Self::WorkspaceNotWritten { path, cause } => write!(f, \"could not write the emitted Rust workspace at {}: {}\", path, cause),\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "}\n".to_string()), "\n".to_string()), "impl OutputWriteRefusal {\n".to_string()), "    /// THE BOUNDARY TRANSLATION, so no call site decides a status of its own. `1` already\n".to_string()), "    /// means \"the compile refused, or the arguments were bad\"; reusing it would re-fuse at the\n".to_string()), "    /// exit status -- what a machine consumer reads -- exactly what the typed refusal above\n".to_string()), "    /// splits at the message. So the writer gets its own, `3`, chosen here only.\n".to_string()), "    fn verdict(self) -> Verdict {\n".to_string()), "        Verdict {\n".to_string()), "            status: 3,\n".to_string()), "            message: Some(self.to_string()),\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn write_output_files(output_dir: &str, result: &".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), "::PipelineResult) -> Result<(), OutputWriteRefusal> {\n".to_string()), "    // A RUST EMISSION NAMES ITS CRATE AND OWNS NO MANIFEST: its layout is the partition plan's,\n".to_string()), "    // written by the one workspace writer every emitted-Rust route uses. The top package sits at\n".to_string()), "    // `output_dir`, so a reader finds Cargo.toml, src/lib.rs and src/main.rs where a crate is.\n".to_string()), "    if let (1, Some(rust_crate)) = (result.rust_crates.len(), result.rust_crates.front()) {\n".to_string()), "        if let Err(e) = std::fs::create_dir_all(output_dir) {\n".to_string()), "            return Err(OutputWriteRefusal::OutputDirectoryNotCreated { path: output_dir.to_string(), cause: e.to_string() });\n".to_string()), "        }\n".to_string()), "        return cli_run::write_emitted_workspace(\n".to_string()), "            &result.files,\n".to_string()), "            &result.emitted_edges,\n".to_string()), "            &result.rust_crates,\n".to_string()), "            std::path::Path::new(output_dir),\n".to_string()), "            &rust_crate.crate_name,\n".to_string()), "        )\n".to_string()), "        .map(|_| ())\n".to_string()), "        .map_err(|cause| OutputWriteRefusal::WorkspaceNotWritten { path: output_dir.to_string(), cause });\n".to_string()), "    }\n".to_string()), "    let src_dir = format!(\"{}/src\", output_dir);\n".to_string()), "    if let Err(e) = std::fs::create_dir_all(&src_dir) {\n".to_string()), "        return Err(OutputWriteRefusal::OutputDirectoryNotCreated { path: src_dir, cause: e.to_string() });\n".to_string()), "    }\n".to_string()), "    for file in result.files.iter() {\n".to_string()), "        let out_path = format!(\"{}/{}\", output_dir, file.path);\n".to_string()), "        if let Some(parent) = std::path::Path::new(&out_path).parent() {\n".to_string()), "            if let Err(e) = std::fs::create_dir_all(parent) {\n".to_string()), "                return Err(OutputWriteRefusal::ParentDirectoryNotCreated { path: parent.display().to_string(), file: out_path, cause: e.to_string() });\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "        if let Err(e) = std::fs::write(&out_path, &*file.content) {\n".to_string()), "            return Err(OutputWriteRefusal::FileNotWritten { path: out_path, cause: e.to_string() });\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "    Ok(())\n".to_string()), "}\n".to_string()), "\n".to_string())
 }
 
 pub fn emit_collect_dag_files_fn() -> String {
@@ -49538,7 +50475,7 @@ pub fn emit_main_diagnostic_fns(crate_name: String) -> String {
     {
         let core_mod =
             crate::gunbc_rust_emitted_edge::module_to_filename("v1.std.core".to_string());
-        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\nfn render_diagnostics(result: &PipelineResult) {\n".to_string(), "    if result.diagnostics.is_empty() {\n".to_string()), "        return;\n".to_string()), "    }\n".to_string()), "\n".to_string()), "    let index_map: HashMap<String, Rc<NewlineIndex>> = result\n".to_string()), "        .newline_indices\n".to_string()), "        .iter()\n".to_string()), "        .map(|idx| (idx.file.clone(), idx.clone()))\n".to_string()), "        .collect();\n".to_string()), "\n".to_string()), "    for d in result.diagnostics.iter() {\n".to_string()), "        render_one_diagnostic(d, &index_map, \"\");\n".to_string()), "    }\n".to_string()), "\n".to_string()), "    eprintln!(\"\\n{} error(s)\", result.diagnostics.len());\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn render_one_diagnostic(\n".to_string()), "    d: &".to_string()), crate_name.clone()), "::".to_string()), core_mod.clone()), "::ErrorNode,\n".to_string()), "    index_map: &HashMap<String, Rc<NewlineIndex>>,\n".to_string()), "    indent: &str,\n".to_string()), ") {\n".to_string()), "    let severity = \"error\";\n".to_string()), "    let message = diagnostic_to_message(d.diagnostic.clone());\n".to_string()), "    let span = diagnostic_to_span(d.diagnostic.clone());\n".to_string()), "\n".to_string()), "    // THE LOCATION IS THE AUTHORITY'S, not this function's. One renderer in the seed owns\n".to_string()), "    // `file:line:col` AND the words for \"there is no position\", which is what keeps this CLI\n".to_string()), "    // line and the compile lane's line for the SAME diagnostic in the same units -- they were\n".to_string()), "    // measured disagreeing (`(m.dag:133-134)` here, `error[m.dag:9:5]` there) while both were\n".to_string()), "    // arithmetically right. A diagnostic with no file at all falls back to its module name,\n".to_string()), "    // which is attribution rather than a location.\n".to_string()), "    let location = if span.file.is_empty() {\n".to_string()), "        if d.module_name.is_empty() {\n".to_string()), "            String::new()\n".to_string()), "        } else {\n".to_string()), "            d.module_name.clone()\n".to_string()), "        }\n".to_string()), "    } else {\n".to_string()), "        ".to_string()), core_mod.clone()), "::render_span_location(span.clone(), Rc::new(index_map.clone()))\n".to_string()), "    };\n".to_string()), "\n".to_string()), "    if location.is_empty() {\n".to_string()), "        eprintln!(\"{}{}: {}\", indent, severity, message);\n".to_string()), "    } else {\n".to_string()), "        eprintln!(\"{}{}[{}]: {}\", indent, severity, location, message);\n".to_string()), "    }\n".to_string()), "\n".to_string()), "    if !span.file.is_empty() {\n".to_string()), "        if let Some(idx) = index_map.get(&span.file) {\n".to_string()), "            // The excerpt below is THIS printer's layout, but its LINE AND COLUMN come from\n".to_string()), "            // the authority, so the caret cannot drift away from the location printed above\n".to_string()), "            // it. No located span, no excerpt: a caret at a column we do not know is the\n".to_string()), "            // fabricated position this whole block exists to stop.\n".to_string()), "            let located = ".to_string()), core_mod.clone()), "::located_span_of(span.clone(), Rc::new(index_map.clone()));\n".to_string()), "            if let Some(at) = located.as_ref() {\n".to_string()), "            let line_text = source_line_at(idx.clone(), at.start_line);\n".to_string()), "            let line_num = format!(\"{}\", at.start_line);\n".to_string()), "            let gutter_width = line_num.len();\n".to_string()), "            eprintln!(\"{} {} |\", indent, \" \".repeat(gutter_width));\n".to_string()), "            eprintln!(\"{} {} | {}\", indent, line_num, line_text);\n".to_string()), "\n".to_string()), "            let span_len = std::cmp::max(1, (span.end - span.start) as usize);\n".to_string()), "            let col_offset = (at.start_col - 1) as usize;\n".to_string()), "            eprintln!(\n".to_string()), "                \"{} {} | {}{}\",\n".to_string()), "                indent,\n".to_string()), "                \" \".repeat(gutter_width),\n".to_string()), "                \" \".repeat(col_offset),\n".to_string()), "                \"^\".repeat(std::cmp::min(span_len, line_text.len().saturating_sub(col_offset)))\n".to_string()), "            );\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "}\n".to_string())
+        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\nfn render_diagnostics(result: &PipelineResult) {\n".to_string(), "    if result.diagnostics.is_empty() {\n".to_string()), "        return;\n".to_string()), "    }\n".to_string()), "\n".to_string()), "    let index_map: HashMap<String, Rc<NewlineIndex>> = result\n".to_string()), "        .newline_indices\n".to_string()), "        .iter()\n".to_string()), "        .map(|idx| (idx.file.clone(), idx.clone()))\n".to_string()), "        .collect();\n".to_string()), "\n".to_string()), "    for d in result.diagnostics.iter() {\n".to_string()), "        render_one_diagnostic(d, &index_map, \"\");\n".to_string()), "    }\n".to_string()), "\n".to_string()), "    eprintln!(\"\\n{} error(s)\", result.diagnostics.len());\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn render_one_diagnostic(\n".to_string()), "    d: &".to_string()), crate_name.clone()), "::".to_string()), core_mod.clone()), "::ErrorNode,\n".to_string()), "    index_map: &HashMap<String, Rc<NewlineIndex>>,\n".to_string()), "    indent: &str,\n".to_string()), ") {\n".to_string()), "    let severity = \"error\";\n".to_string()), "    let message = diagnostic_to_message(d.diagnostic.clone());\n".to_string()), "    let span = diagnostic_to_span(d.diagnostic.clone());\n".to_string()), "\n".to_string()), "    // THE LOCATION IS THE AUTHORITY'S, not this function's. One renderer in the seed owns\n".to_string()), "    // `file:line:col` AND the words for \"there is no position\", which is what keeps this CLI\n".to_string()), "    // line and the compile lane's line for the SAME diagnostic in the same units -- they were\n".to_string()), "    // measured disagreeing (`(m.dag:133-134)` here, `error[m.dag:9:5]` there) while both were\n".to_string()), "    // arithmetically right. A diagnostic with no file at all falls back to its module name,\n".to_string()), "    // which is attribution rather than a location.\n".to_string()), "    let location = if span.file.is_empty() {\n".to_string()), "        if d.module_name.is_empty() {\n".to_string()), "            String::new()\n".to_string()), "        } else {\n".to_string()), "            d.module_name.clone()\n".to_string()), "        }\n".to_string()), "    } else {\n".to_string()), "        ".to_string()), crate_name.clone()), "::".to_string()), core_mod.clone()), "::render_span_location(span.clone(), Rc::new(index_map.clone()))\n".to_string()), "    };\n".to_string()), "\n".to_string()), "    if location.is_empty() {\n".to_string()), "        eprintln!(\"{}{}: {}\", indent, severity, message);\n".to_string()), "    } else {\n".to_string()), "        eprintln!(\"{}{}[{}]: {}\", indent, severity, location, message);\n".to_string()), "    }\n".to_string()), "\n".to_string()), "    if !span.file.is_empty() {\n".to_string()), "        if let Some(idx) = index_map.get(&span.file) {\n".to_string()), "            // The excerpt below is THIS printer's layout, but its LINE AND COLUMN come from\n".to_string()), "            // the authority, so the caret cannot drift away from the location printed above\n".to_string()), "            // it. No located span, no excerpt: a caret at a column we do not know is the\n".to_string()), "            // fabricated position this whole block exists to stop.\n".to_string()), "            let located = ".to_string()), crate_name.clone()), "::".to_string()), core_mod.clone()), "::located_span_of(span.clone(), Rc::new(index_map.clone()));\n".to_string()), "            if let Some(at) = located.as_ref() {\n".to_string()), "            let line_text = source_line_at(idx.clone(), at.start_line);\n".to_string()), "            let line_num = format!(\"{}\", at.start_line);\n".to_string()), "            let gutter_width = line_num.len();\n".to_string()), "            eprintln!(\"{} {} |\", indent, \" \".repeat(gutter_width));\n".to_string()), "            eprintln!(\"{} {} | {}\", indent, line_num, line_text);\n".to_string()), "\n".to_string()), "            let span_len = std::cmp::max(1, (span.end - span.start) as usize);\n".to_string()), "            let col_offset = (at.start_col - 1) as usize;\n".to_string()), "            eprintln!(\n".to_string()), "                \"{} {} | {}{}\",\n".to_string()), "                indent,\n".to_string()), "                \" \".repeat(gutter_width),\n".to_string()), "                \" \".repeat(col_offset),\n".to_string()), "                \"^\".repeat(std::cmp::min(span_len, line_text.len().saturating_sub(col_offset)))\n".to_string()), "            );\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "}\n".to_string())
     }
 }
 

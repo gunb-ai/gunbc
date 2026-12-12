@@ -1,6 +1,7 @@
 module gunbc.cloudflare.r2_staged_transfer
 
 import std.types { String, NonEmptyStr, Bool, Int, FilePath, HttpStatus, http_status_of }
+import std.delivery { Delivery, Answered, settled_by_answer, proven_not_sent, uncertain, is_open }
 import extdeps.ietf.http_semantics { http_status_is_success }
 import std.algebra { trim }
 import extdeps.cloud.gcp.secret_ref { SecretRef }
@@ -102,36 +103,55 @@ data s3_status_precondition_failed: HttpStatus = 412
 // transfer that never received a status may have committed -- extdeps.transports.rest
 // mutation_status_is_commit_ambiguous owns that boundary -- so those are OUTCOME UNKNOWN, which a
 // caller reconciles by fetching, never by putting again.
-type R2PutVerdict
+// THE STORE'S ANSWERED OUTCOMES for a conditional PUT -- the domain facts the target gave. These ride
+// as the ANSWER of the one carrier. The two delivery-only states no longer live here as arms: a transfer
+// that never left is std.delivery ProvenNotSent, a lost/ambiguous commit is std.delivery Uncertain.
+type R2PutAnswer
   = R2ObjectStored { tag: ObjectEntityTag? }
   | R2ObjectAlreadyPresent
   | R2ObjectTagMoved
-  | R2PutRefused { cause: NonEmptyStr }
-  | R2PutOutcomeUnknown { cause: NonEmptyStr }
+  | R2PutStoreRefused { cause: NonEmptyStr }
+
+// THE PUT VERDICT IS THE ONE DELIVERY (node execution-uncertainty-one-carrier): its old R2PutRefused
+// and R2PutOutcomeUnknown arms are deleted. A store answer -- stored, already-present, a lost compare-
+// and-set race (TagMoved), or a 4xx the TARGET decided before committing (StoreRefused) -- is Answered;
+// a transfer that never left is ProvenNotSent (a clean retry is safe); a lost status or a commit-ambiguous
+// status is Uncertain, reconciled by FETCHING the key, never by re-putting (may_resend_non_idempotent is
+// false). The store's own refusal is Answered, not a re-send licence, because re-sending gets the same
+// answer (gunbc.design_argument::single_authority). AlreadyPresent is answered-and-present but may still
+// owe a CONTENT readback, composed beside the carrier (gunbc.design_argument::explicit_composition):
+// r2_put_verdict_needs_readback = is_open(delivery) || the domain's own content-readback obligation.
+type R2PutVerdict = Delivery<R2PutAnswer, NonEmptyStr>
+
+// Composed readback rule: the delivery is open (an Uncertain put must be fetched back), OR the domain owes
+// a content readback on an answered-but-occupied object. Owns the combining rule so the carrier stays truthful.
+fn r2_put_verdict_needs_readback(verdict: R2PutVerdict) -> Bool {
+  is_open(d: verdict)
+    || match verdict {
+         Answered { answer: R2ObjectAlreadyPresent, running: _ } => true
+         _ => false
+       }
+}
 
 fn classify_r2_put(precondition: ObjectPutPrecondition, answer: S3TransferAnswer, stderr: String) -> R2PutVerdict {
   match answer {
     S3NotAnswered { cause: cause } =>
-      R2PutOutcomeUnknown {
-        cause: concat("the PUT may have committed, no verdict was received; reconcile by fetching the key: ", cause as String) as NonEmptyStr,
-      }
+      uncertain(cause: concat("the PUT may have committed, no verdict was received; reconcile by fetching the key: ", cause as String) as NonEmptyStr)
     S3Answered { status: status, tag: tag } =>
       if http_status_is_success(status: status) {
-        R2ObjectStored { tag: tag }
+        settled_by_answer(answer: R2ObjectStored { tag: tag })
       } else if status == s3_status_precondition_failed {
         match precondition {
-          PutIfAbsent => R2ObjectAlreadyPresent
-          PutIfMatch { tag: _ } => R2ObjectTagMoved
-          PutUnconditional => R2PutRefused { cause: "the store answered 412 to a PUT that carried no precondition; that is not this protocol" }
+          PutIfAbsent => settled_by_answer(answer: R2ObjectAlreadyPresent)
+          PutIfMatch { tag: _ } => settled_by_answer(answer: R2ObjectTagMoved)
+          PutUnconditional => settled_by_answer(answer: R2PutStoreRefused { cause: "the store answered 412 to a PUT that carried no precondition; that is not this protocol" as NonEmptyStr })
         }
       } else if mutation_status_is_commit_ambiguous(status: status) {
-        R2PutOutcomeUnknown {
-          cause: join(["the store answered ", to_string(status), ", which does not establish that the PUT did not commit: ", trim(s: stderr)], "") as NonEmptyStr,
-        }
+        uncertain(cause: join(["the store answered ", to_string(status), ", which does not establish that the PUT did not commit: ", trim(s: stderr)], "") as NonEmptyStr)
       } else {
-        R2PutRefused {
-          cause: join(["the store refused the PUT with ", to_string(status), ": ", trim(s: stderr)], "") as NonEmptyStr,
-        }
+        // A non-ambiguous 4xx is the TARGET deciding before it committed: an Answered refusal, not a
+        // re-send licence (re-sending gets the same answer) and not ProvenNotSent (the request did leave).
+        settled_by_answer(answer: R2PutStoreRefused { cause: join(["the store refused the PUT with ", to_string(status), ": ", trim(s: stderr)], "") as NonEmptyStr })
       }
   }
 }
@@ -209,7 +229,7 @@ fn r2_transport_present(report: S3TransferReport) -> R2TransportStanding {
 }
 
 fn put_refused_before_transfer(cause: NonEmptyStr) -> R2Put {
-  R2Put { verdict: R2PutRefused { cause: cause }, credential: WriteCredentialShredded }
+  R2Put { verdict: proven_not_sent(cause: cause), credential: WriteCredentialShredded }
 }
 
 // THE WRITE. local_path is the bytes to store; the target names where and with which credential.
@@ -225,7 +245,7 @@ fn r2_put_staged_file(target: R2TransferTarget, local_path: FilePath, token_sour
       ) {
         R2S3NetrcRefused { cause: cause } => put_refused_before_transfer(cause: cause)
         R2S3NetrcRefusedResidueRemains { cause: cause } =>
-          R2Put { verdict: R2PutRefused { cause: cause }, credential: WriteCredentialResidueRemains { cause: cause } }
+          R2Put { verdict: proven_not_sent(cause: cause), credential: WriteCredentialResidueRemains { cause: cause } }
         R2S3NetrcPlaced { binding: binding, workspace: workspace } => {
           let observed = run_shell_command_observe(
             command: curl_sigv4_s3_upload_command(

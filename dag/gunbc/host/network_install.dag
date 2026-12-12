@@ -59,6 +59,7 @@ import std.types {
   Milliseconds
 }
 import std.optional { Optional, Present, Absent }
+import std.durable_fence { Fence }
 import std.list { list_member, first_where }
 import product.host_identity {
   HostIdentity
@@ -402,8 +403,23 @@ fn network_install_completion_instant(completion: NetworkInstallCompletion) -> E
 // hold owned by THIS dispatch, which is what re-entry after a crash looks like — permits the run.
 type NetworkInstallHoldReading
   = HoldFree
+  | HoldAcquired { fence: Fence }
   | HoldHeldBy { owner: NonEmptyStr }
   | HoldUnreadable { detail: String }
+
+// THE TWO WAYS A RUN MAY RELEASE THE INSTALL HOLD, named and typed -- there is no Optional that silently
+// defaults a missing acquisition to the latest observed generation (that substitution is ruled out).
+//   ReleaseAgainstAcquisition: the run FRESHLY took the hold and hands back the acquisition fence minted at
+//     the take, so the release is fenced against what it acquired (a hold reclaimed and re-taken after the
+//     take refuses on staleness).
+//   ReleaseReattachToObservedHold: the run did NOT freshly take the hold -- crash re-entry on a hold this
+//     dispatch already owns, or a path that never took it. This is the authorized reattachment: the store
+//     frees ONLY the head the run now OBSERVES it owns (owner-match on the live read) and presents that
+//     observed owner and generation through assessment and CAS. It is admitted by that owner-matched
+//     observation, never by a default.
+type NetworkInstallReleaseAuthority
+  = ReleaseAgainstAcquisition { fence: Fence }
+  | ReleaseReattachToObservedHold
 
 // WHETHER THE CLIENT'S INSTALL BINDING IS BEING SERVED BY THE EDGE, and how that was established. A binding
 // that was written but never read back is not a binding: the run cannot know the installer the client will
@@ -553,6 +569,9 @@ fn network_install_journal_and_hold_gate(
         }
       HoldUnreadable { detail: detail } => Present { value: HostHoldUnreadable { host: host, detail: detail } }
       HoldFree => Absent
+      // This run acquired the hold itself: owning the slot is not a refusal cause, so (like a free slot)
+      // the dispatch proceeds. The release boundary later conserves this run's acquisition fence.
+      HoldAcquired { fence: _ } => Absent
     }
   }
 }
@@ -996,7 +1015,10 @@ type NetworkInstallRunPorts {
   // run carries, so a hold that passed to another lane is never released by us, and a run that never took the
   // hold has nothing to release. `network_install_run_and_release` is its only caller, and it is the only way
   // to run a dispatch — a hold taken and never left is how a crashed run locks a unit out of its own window.
-  release_hold: fn(HostIdentity, NonEmptyStr) -> Bool
+  // A presented fence of Some means this dispatch acquired the hold and hands its acquisition fence to
+  // release unchanged (authority conserved from the take). Absent is the authorized reattachment for crash
+  // re-entry: the release frees the head it currently observes itself to own.
+  release_hold: fn(HostIdentity, NonEmptyStr, NetworkInstallReleaseAuthority) -> Bool
 }
 
 type NetworkInstallRunOutcome
@@ -1007,6 +1029,15 @@ type NetworkInstallRunOutcome
   | NetworkInstallRunWithheld { receipt: NetworkInstallRunReceipt }
   // Install read back, binding verified gone, completion recorded.
   | NetworkInstallRunCompleted { receipt: NetworkInstallRunReceipt }
+
+// The run's outcome beside the acquisition fence minted when THIS dispatch took the hold (Some), or none when
+// it did not freshly take it -- a crash re-entry on a hold this dispatch already owns, or a refusal before the
+// take. run_and_release releases with the carried fence so the acquired generation, not the observed head,
+// fences the release.
+type NetworkInstallRunCarried {
+  outcome: NetworkInstallRunOutcome,
+  acquired_fence: Fence?,
+}
 
 fn network_install_run_completed(outcome: NetworkInstallRunOutcome) -> Bool {
   match outcome {
@@ -1046,52 +1077,83 @@ fn network_install_run(
   window: Milliseconds,
   contents_report: DiskContentsReport,
   os_observation: NetworkInstallOsObservation
-) -> NetworkInstallRunOutcome {
+) -> NetworkInstallRunCarried {
   let journal = ports.read_journal(query: NetworkInstallJournalQuery { host: host, serial: expected_serial })
   let hold = ports.read_hold(host: host)
   match network_install_journal_and_hold_gate(
     journal: journal, hold: hold, host: host, expected_serial: expected_serial, dispatch_owner: dispatch_owner
   ) {
-    Present { value: cause } => NetworkInstallRunRefused {
-      receipt: network_install_cause_refused_receipt(
-        host: host, serial: expected_serial, decided_at: decided_at, cause: cause
-      ),
+    Present { value: cause } => NetworkInstallRunCarried {
+      outcome: NetworkInstallRunRefused {
+        receipt: network_install_cause_refused_receipt(
+          host: host, serial: expected_serial, decided_at: decided_at, cause: cause
+        ),
+      },
+      acquired_fence: none,
     }
     Absent => match ports.acquire_hold(request: NetworkInstallHoldRequest { host: host, owner: dispatch_owner }) {
       // The take is what matters, not the earlier read: two dispatches can both read an empty journal, and only
-      // one of them can hold the unit.
+      // one of them can hold the unit. A fresh take mints the acquisition fence, which run_and_release presents
+      // unchanged at release -- the release is fenced against what THIS dispatch acquired, not the observed head.
+      HoldAcquired { fence: fence } => NetworkInstallRunCarried {
+        outcome: network_install_run_staged(
+          ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
+          password_file_raw: password_file_raw, request: request, population: population, managed: managed,
+          intended_controller: intended_controller, observed: observed, secured: secured, board: board,
+          route: route, capability_row: capability_row, qualification: qualification, reading: reading,
+          decided_at: decided_at, window: window, contents_report: contents_report,
+          os_observation: os_observation, journal: journal
+        ),
+        acquired_fence: Present { value: fence },
+      }
+      // Re-entry after a crash: the unit is already held by THIS dispatch. There is no fresh acquisition to
+      // carry, so the release is an authorized reattachment to the hold this dispatch observes it still owns.
       HoldHeldBy { owner: owner } =>
         if owner == dispatch_owner {
-          network_install_run_staged(
-            ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
-            password_file_raw: password_file_raw, request: request, population: population, managed: managed,
-            intended_controller: intended_controller, observed: observed, secured: secured, board: board,
-            route: route, capability_row: capability_row, qualification: qualification, reading: reading,
-            decided_at: decided_at, window: window, contents_report: contents_report,
-            os_observation: os_observation, journal: journal
-          )
-        } else {
-          NetworkInstallRunRefused {
-            receipt: network_install_cause_refused_receipt(
-              host: host, serial: expected_serial, decided_at: decided_at,
-              cause: HostHeldByAnotherDispatch { host: host, owner: owner }
+          NetworkInstallRunCarried {
+            outcome: network_install_run_staged(
+              ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
+              password_file_raw: password_file_raw, request: request, population: population, managed: managed,
+              intended_controller: intended_controller, observed: observed, secured: secured, board: board,
+              route: route, capability_row: capability_row, qualification: qualification, reading: reading,
+              decided_at: decided_at, window: window, contents_report: contents_report,
+              os_observation: os_observation, journal: journal
             ),
+            acquired_fence: none,
+          }
+        } else {
+          NetworkInstallRunCarried {
+            outcome: NetworkInstallRunRefused {
+              receipt: network_install_cause_refused_receipt(
+                host: host, serial: expected_serial, decided_at: decided_at,
+                cause: HostHeldByAnotherDispatch { host: host, owner: owner }
+              ),
+            },
+            acquired_fence: none,
           }
         }
-      HoldUnreadable { detail: detail } => NetworkInstallRunRefused {
-        receipt: network_install_cause_refused_receipt(
-          host: host, serial: expected_serial, decided_at: decided_at,
-          cause: HostHoldUnreadable { host: host, detail: detail }
-        ),
+      HoldUnreadable { detail: detail } => NetworkInstallRunCarried {
+        outcome: NetworkInstallRunRefused {
+          receipt: network_install_cause_refused_receipt(
+            host: host, serial: expected_serial, decided_at: decided_at,
+            cause: HostHoldUnreadable { host: host, detail: detail }
+          ),
+        },
+        acquired_fence: none,
       }
-      HoldFree => network_install_run_staged(
-        ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
-        password_file_raw: password_file_raw, request: request, population: population, managed: managed,
-        intended_controller: intended_controller, observed: observed, secured: secured, board: board,
-        route: route, capability_row: capability_row, qualification: qualification, reading: reading,
-        decided_at: decided_at, window: window, contents_report: contents_report,
-        os_observation: os_observation, journal: journal
-      )
+      // A read-only reading should never come back from an ACQUIRE, but the arm stays total; treated as a
+      // reattachment, since nothing was freshly taken to carry.
+      HoldFree => NetworkInstallRunCarried {
+        outcome: network_install_run_staged(
+          ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
+          password_file_raw: password_file_raw, request: request, population: population, managed: managed,
+          intended_controller: intended_controller, observed: observed, secured: secured, board: board,
+          route: route, capability_row: capability_row, qualification: qualification, reading: reading,
+          decided_at: decided_at, window: window, contents_report: contents_report,
+          os_observation: os_observation, journal: journal
+        ),
+        acquired_fence: none,
+      }
     }
   }
 }
@@ -1557,7 +1619,7 @@ fn network_install_run_and_release(
   contents_report: DiskContentsReport,
   os_observation: NetworkInstallOsObservation
 ) -> NetworkInstallRunRelease {
-  let outcome = network_install_run(
+  let carried = network_install_run(
     ports: ports,
     host: host,
     install_subject: install_subject,
@@ -1580,17 +1642,33 @@ fn network_install_run_and_release(
     contents_report: contents_report,
     os_observation: os_observation,
   )
-  match ports.read_hold(host: host) {
-    HoldHeldBy { owner: owner } =>
-      if (owner as String) == (dispatch_owner as String) {
-        match ports.release_hold(host: host, owner: dispatch_owner) {
-          true => RunHoldReleased { outcome: outcome }
-          false => RunHoldReleaseRefused { outcome: outcome }
-        }
-      } else {
-        RunHoldNotHeld { outcome: outcome }
+  let outcome = carried.outcome
+  match carried.acquired_fence {
+    // Fresh take: release presents THIS dispatch's acquisition fence unchanged, so the release is fenced
+    // against what this dispatch acquired -- a hold reclaimed and re-taken after the take refuses on staleness.
+    Present { value: fence } =>
+      match ports.release_hold(host: host, owner: dispatch_owner, authority: ReleaseAgainstAcquisition { fence: fence }) {
+        true => RunHoldReleased { outcome: outcome }
+        false => RunHoldReleaseRefused { outcome: outcome }
       }
-    HoldFree => RunHoldNotHeld { outcome: outcome }
-    HoldUnreadable { detail: _ } => RunHoldReleaseRefused { outcome: outcome }
+    // No fresh acquisition by this dispatch: it either refused before the take, or re-entered a hold it already
+    // owns after a crash. Release uses the authorized reattachment arm (named and typed, NOT an Optional that
+    // defaults to the latest generation): the store frees only the head this dispatch now observes it owns
+    // (owner-match, observed owner and generation bound through assess and CAS).
+    Absent => match ports.read_hold(host: host) {
+      HoldHeldBy { owner: owner } =>
+        if (owner as String) == (dispatch_owner as String) {
+          match ports.release_hold(host: host, owner: dispatch_owner, authority: ReleaseReattachToObservedHold) {
+            true => RunHoldReleased { outcome: outcome }
+            false => RunHoldReleaseRefused { outcome: outcome }
+          }
+        } else {
+          RunHoldNotHeld { outcome: outcome }
+        }
+      HoldFree => RunHoldNotHeld { outcome: outcome }
+      HoldUnreadable { detail: _ } => RunHoldReleaseRefused { outcome: outcome }
+      // A read never yields an acquisition; the arm is kept total.
+      HoldAcquired { fence: _ } => RunHoldNotHeld { outcome: outcome }
+    }
   }
 }

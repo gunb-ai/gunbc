@@ -7,10 +7,8 @@ import std.dissolution { DissolutionCondition }
 import std.witness_admission {
   WitnessConsumerCadence,
   NoConsumer,
-  WitnessExecutionStanding,
   WitnessHasExecutingConsumer,
-  UnexecutedDeferredWitness,
-  witness_cadence_has_scheduled_route
+  UnexecutedDeferredWitness
 }
 import std.roster_frontier {
   FrontierRow,
@@ -1816,41 +1814,26 @@ fn emit_ratchet_report_text(
 // nothing yet admitted to it.
 data emit_subject_clean_admissions: List<EmitDebtAdmission> = []
 
-// ---------------------------------------------------------------------------------------------
-// WHO RUNS THIS, TODAY: NOBODY, AND THAT IS A DECLARED FACT RATHER THAN A GAP SOMEONE HAS TO NOTICE.
+// --------------------------------------------------------------------------------------------
+// WHO RAN THIS, YESTERDAY: THE RATCHET INSTRUMENT, AND IT IS GONE.
 //
-// THE DISTINCTION THIS CLOSES is not "did the fold succeed" -- the observation above answers that --
-// but the one a reader of an absent report actually needs: HAS THE RATCHET NOT RUN YET, or WILL IT
-// NEVER RUN HERE. They render identically as absence and only the second is terminal, so a consumer
-// that reports both as "no report" strands whoever is waiting on the first.
+// The runner this section declared (`gunbc.instruments.emit_subject_clean_ratchet`, whose
+// roster came from `compile_clean_shard_entry_discovery` - every .dag under the pool roots
+// through the keyed `module_declaration_facts` census) was DELETED in
+// `gunbc.plans.interpreter_back_doors` / `running-program-closure-is-compiler-generated`
+// (layer 1) as a whole-corpus census, together with its discovery legs and the host fast
+// path that mirrored them. `std.witness_admission` says such a row is deleted, not renamed
+// to `NoConsumer`, when its consumer is a corpus scan the change refuses. The
+// classification carriers above - the observation, the enrolment admission, the standing
+// fold, the report and pricing shapes - stay: they are pure classification machinery the
+// frontier witness tests over fixtures, and a restored runner is built on them.
 //
-// THE VOCABULARY IS BORROWED, NOT MINTED. `std.witness_admission` already separates a row with an
-// executing consumer from a row nothing claims from a row whose named cadence has no scheduled
-// route, and it already carries the mechanical per-cadence realization gate. Minting a second
-// "does anything run this" vocabulary beside it would be the gunbc.design_argument::single_authority nicknaming violation, in the exact
-// place this carrier is arguing that a name without a mechanism is worthless.
-//
-// TODAY'S ANSWER IS `NoConsumer`, and it is measured rather than assumed: no workflow, no phase and
-// no module in the tree names `gunbc.instruments.emit_subject_clean_ratchet` or this module. So the derived
-// standing is UnexecutedDeferredWitness -- nothing claims the runner -- whose remedy the admission
-// authority states as naming a cadence or deleting the witness. Neither is available from inside a
-// PR: enrolment is a floor-cut re-add and DESIGN requires each of those to be re-derived under its
-// own operator agreement, which is not a thing a diff can author.
-//
-// WHEN A CADENCE IS AGREED, THE ROW AND ITS WITNESS MOVE IN ONE DIFF. Changing
-// `emit_ratchet_runner_cadence` without replacing or inverting
-// `the_ratchet_runner_has_no_executing_consumer_today` in the SAME change leaves a known-false
-// declaration standing green -- which is this carrier's own third-state defect arriving from the
-// other side: there, an absent report could not say whether it would ever be produced; here, a
-// declaration would keep asserting nobody runs the runner after somebody does. The claim is written
-// to red on that change rather than to survive it, and the enrolment diff is expected to carry both.
-//
-// AND THIS FUNCTION IS NOT CONSTANT, which is what keeps the declaration from being a decoration:
-// handed a cadence that HAS a scheduled route it returns the covered arm, and the witness beside
-// this module asserts both directions. The day enrolment is agreed, the cadence row below changes,
-// the claim naming today's answer goes RED, and it is that red -- not a paragraph -- that forces
-// this block to be rewritten.
-// ---------------------------------------------------------------------------------------------
+// Restoring the runner needs a roster candidate set derived WITHOUT a whole-corpus fact
+// scan - the restoring trigger recorded on the rung_drop row
+// `gunbc.rung_drop compile_clean_shard_and_emit_ratchet_corpus_censuses`. Do not re-add an entry, a
+// cadence or a standing row until that trigger fires; a cadence invented at restoration is
+// how a schedule gets invented rather than agreed.
+// --------------------------------------------------------------------------------------------
 // =============================================================================================
 // PERSISTENCE AND PRICING: AN UNATTACHED RESULT HAS NO SPELLING.
 //
@@ -2052,23 +2035,6 @@ fn roster_subject_count(roster: RosterIdentity) -> Int {
   match roster {
     RosterIdentified { policy: _, denominators: _, subject_count: n, digest: _ } => n
     RosterEmpty { policy: _, denominators: _ } => 0
-  }
-}
-
-data emit_ratchet_runner_entry: String = "dag/gunbc/instruments/emit_subject_clean_ratchet.dag"
-
-data emit_ratchet_runner_observe_function: String = "observe"
-
-data emit_ratchet_runner_cadence: WitnessConsumerCadence = NoConsumer
-
-fn emit_ratchet_runner_execution_standing(cadence: WitnessConsumerCadence) -> WitnessExecutionStanding {
-  if witness_cadence_has_scheduled_route(cadence: cadence) {
-    WitnessHasExecutingConsumer { cadence: cadence }
-  } else {
-    UnexecutedDeferredWitness {
-      entry: emit_ratchet_runner_entry,
-      function: emit_ratchet_runner_observe_function
-    }
   }
 }
 

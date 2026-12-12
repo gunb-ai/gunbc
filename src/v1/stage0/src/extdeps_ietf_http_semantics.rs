@@ -134,11 +134,11 @@ pub enum HttpStatusClass {
 
 pub fn http_status_class_digit(class: HttpStatusClass) -> i64 {
     match class.clone() {
-        crate::extdeps_ietf_http_semantics::HttpStatusClass::Informational => 1,
-        crate::extdeps_ietf_http_semantics::HttpStatusClass::Successful => 2,
-        crate::extdeps_ietf_http_semantics::HttpStatusClass::Redirection => 3,
-        crate::extdeps_ietf_http_semantics::HttpStatusClass::ClientError => 4,
-        crate::extdeps_ietf_http_semantics::HttpStatusClass::ServerError => 5,
+        HttpStatusClass::Informational => 1,
+        HttpStatusClass::Successful => 2,
+        HttpStatusClass::Redirection => 3,
+        HttpStatusClass::ClientError => 4,
+        HttpStatusClass::ServerError => 5,
     }
 }
 
@@ -225,10 +225,7 @@ pub fn http_retry_after_from_text(text: String) -> Rc<HttpRetryAfter> {
 
 pub fn http_retry_after_wire(r: Rc<HttpRetryAfter>) -> String {
     match (*r.clone()).clone() {
-        crate::extdeps_ietf_http_semantics::HttpRetryAfter::RetryAfterSeconds {
-            seconds: n,
-            ..
-        } => Rc::new(vec![
+        HttpRetryAfter::RetryAfterSeconds { seconds: n, .. } => Rc::new(vec![
             "Retry-After ".to_string(),
             crate::std_integer::int_to_decimal_string(crate::std_integer::nat_to_int(
                 crate::std_measure::second_count(n.clone()),
@@ -236,20 +233,14 @@ pub fn http_retry_after_wire(r: Rc<HttpRetryAfter>) -> String {
             " s".to_string(),
         ])
         .join(&"".to_string()),
-        crate::extdeps_ietf_http_semantics::HttpRetryAfter::RetryAfterUnparsed {
-            text: t, ..
-        } => Rc::new(vec![
+        HttpRetryAfter::RetryAfterUnparsed { text: t, .. } => Rc::new(vec![
             "Retry-After '".to_string(),
             t.clone(),
             "' (not delta-seconds; not interpreted)".to_string(),
         ])
         .join(&"".to_string()),
-        crate::extdeps_ietf_http_semantics::HttpRetryAfter::RetryAfterAbsent => {
-            "no Retry-After".to_string()
-        }
-        crate::extdeps_ietf_http_semantics::HttpRetryAfter::RetryAfterUnread {
-            cause: c, ..
-        } => Rc::new(vec![
+        HttpRetryAfter::RetryAfterAbsent => "no Retry-After".to_string(),
+        HttpRetryAfter::RetryAfterUnread { cause: c, .. } => Rc::new(vec![
             "Retry-After unknown: the response headers could not be read (".to_string(),
             c.clone(),
             ")".to_string(),
@@ -272,11 +263,11 @@ pub fn http_not_found() -> i64 {
 
 pub fn http_status_is_success(status: i64) -> bool {
     match http_status_class_of(status) {
-        crate::extdeps_ietf_http_semantics::HttpStatusClass::Successful => true,
-        crate::extdeps_ietf_http_semantics::HttpStatusClass::Informational => false,
-        crate::extdeps_ietf_http_semantics::HttpStatusClass::Redirection => false,
-        crate::extdeps_ietf_http_semantics::HttpStatusClass::ClientError => false,
-        crate::extdeps_ietf_http_semantics::HttpStatusClass::ServerError => false,
+        HttpStatusClass::Successful => true,
+        HttpStatusClass::Informational => false,
+        HttpStatusClass::Redirection => false,
+        HttpStatusClass::ClientError => false,
+        HttpStatusClass::ServerError => false,
     }
 }
 

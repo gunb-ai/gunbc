@@ -25,7 +25,10 @@ import gunbc.quarantine_probe_disposition {
   WitnessNeverRuns
 }
 import gunbc.explicit_witness_admission { ExplicitWitnessAdmission, explicit_witness_admissions }
-import v2.lens.module_graph { ModuleDeclarationFact, module_declaration_facts_live }
+import v2.compiler.module_file_read { ModuleFileAbsent, ModuleFileDisagrees, ModuleFileNoDeclaration, ModuleFileRead, ModuleFileUnread, file_source_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.tokenize { PreparedLexRules }
 import v2.workflow.floor_expected_red { floor_expected_red_roster }
 import v2.workflow.floor_route_gap { floor_route_gap_roster }
 import v2.workflow.required_floor { long_home_prefixes, required_gate_admits }
@@ -58,31 +61,25 @@ import std.algebra { Cons, Empty, fold_list, empty_map, map_insert, map_lookup }
 // alarm, and held-by-two is shown to refuse. The controls therefore prove the fold DISCRIMINATES
 // rather than merely agreeing with today's tree.
 
-// THE ENTRY-PATH -> AUTHORED-MODULE JOIN, from the same declaration the floor reads.
+// THE ENTRY-PATH -> AUTHORED-MODULE JOIN, read from the entry file itself.
 //
 // A path-shaped guess is NOT available here and the corpus proves it: the admission entry
 // src/v2/test/claim/manual/english_emit_add.dag declares module v2.test.claim.manual.english_emit_add,
 // dropping a segment and a suffix, and dag/test/claim/self_host_03_normalize_behavioral_witness.dag
 // declares test.claim.self_host_03_normalize_behavioral_witness. Deriving the identity from the
 // path would silently miss the roster this fold joins against, and a miss reads as an alarm.
-// ONE PASS OVER THE CORPUS CENSUS. The admission entries are keyed first, then the census is
-// read once and only the entries' own rows are kept, so each subject reads its module by key.
-// The earlier shape folded the whole census once per admission row -- rows x corpus, 677,277
-// eval steps of the live claim's ~788k measured with claim_batch -- to name a few dozen modules
-// (gunbc.design_argument::how_to_work, bare minimum cost).
-fn entry_modules(facts: List<ModuleDeclarationFact>, rows: List<ExplicitWitnessAdmission>) -> Map<String, String> {
-  let wanted = fold_list(xs: rows, empty: empty_map(), cons: fn(acc, row) { map_insert(m: acc, key: row.witness.entry, value: true) })
-  fold_list(
-    xs: facts,
-    empty: empty_map(),
-    cons: fn(acc, fact) {
-      match map_lookup(m: wanted, key: fact.path) {
-        Present { value: _ } => map_insert(m: acc, key: fact.path, value: fact.module)
-        Absent => acc
-      }
-    }
-  )
-}
+//
+// EACH ENTRY FILE IS READ, ONCE, and nothing else: v2.compiler.module_file_read file_source_read
+// lists the one parent directory for the one named entry, reads that file, and takes the module
+// name from the parse's module header, read by the compiler's own reader
+// (v2.extdeps.languages.dag qualified_name_from_module_node) -- no text scanning, no second parser. The route replaces the whole-pool
+// declaration census (v2.lens.module_graph module_declaration_facts_live, deleted with
+// gunbc.plans.interpreter_back_doors / running_program_closure_is_compiler_generated): this join
+// asked about the admission entries' files and no others, so the census read files no consumer
+// consulted (gunbc.design_argument::how_to_work, bare minimum cost). Every non-READ arm -- absent,
+// parsed-without-a-module-line, unread -- yields the empty name, which derives no holder and so
+// reds the live claim as QuarantineProbeNowPassing: a file this witness cannot read is never
+// treated as a subject it has seen.
 
 fn entry_declares_reads_live_tree_for_selection(entry: String) -> Bool {
   let source = filesystem_read(path: entry).content
@@ -103,23 +100,44 @@ fn subject_for_admission(
   }
 }
 
-// THE CENSUS IS READ OVER THE ENTRIES' OWN DIRECTORIES, not the whole pool: the only rows the
-// join keeps are the admission entries', so scanning the rest of dag and src/v2 was work no
-// consumer read. The roots are derived from the entries (each entry's parent directory, once),
-// never authored, so an admission added anywhere is covered by construction; an entry whose
-// declaration is not found still derives an empty module and reds the live claim as NowPassing.
-fn entry_parent_dir(entry: String) -> String {
-  let parts = split(s: entry, delimiter: "/")
-  join(parts |> take(n: count(parts) - 1), "/")
+// The module name the entry's own file declares, or the empty string when the file is absent,
+// parses without a module line, or could not be read at all. Distinct entry paths are read once
+// each; a repeated entry reuses its reading.
+fn declared_module_at(path: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
+  match file_source_read(path: path, prepared: prepared, lex: lex) {
+    ModuleFileRead { path: _, declared_module: d, imports: _ } => d
+    ModuleFileAbsent { path: _, established: _, cause: _ } => ""
+    ModuleFileNoDeclaration { path: _, cause: _ } => ""
+    ModuleFileUnread { path: _, cause: _ } => ""
+    ModuleFileDisagrees { path: _, requested: _, declared: _ } => ""
+  }
 }
 
-fn entry_census_roots(rows: List<ExplicitWitnessAdmission>) -> List<String> {
-  sorted_map_keys(fold_list(xs: rows, empty: empty_map(), cons: fn(acc, row) { map_insert(m: acc, key: entry_parent_dir(entry: row.witness.entry), value: true) }))
+// The join map the fold consumes: entry path -> the module its file declares. Distinct paths are
+// read once; the empty string marks a file this witness cannot turn into an identity.
+fn entry_modules(rows: List<ExplicitWitnessAdmission>, prepared: PreparedGrammar, lex: PreparedLexRules) -> Map<String, String> {
+  fold_list(
+    xs: rows,
+    empty: empty_map(),
+    cons: fn(acc, row) {
+      match map_lookup(m: acc, key: row.witness.entry) {
+        Present { value: _ } => acc
+        Absent => map_insert(m: acc, key: row.witness.entry, value: declared_module_at(path: row.witness.entry, prepared: prepared, lex: lex))
+      }
+    }
+  )
 }
 
+// THE SUBJECTS OF THE LIVE JOIN. A grammar that refuses to prepare leaves every subject without an
+// identity, which is the ALARM direction, not the quiet one: an admission this witness cannot read
+// derives no holder, so the claim reds as QuarantineProbeNowPassing rather than passing on a
+// population it never saw.
 fn live_quarantine_probe_subjects() -> List<QuarantineProbeSubject> {
   let rows = quarantine_probe_admissions(rows: explicit_witness_admissions)
-  let modules = entry_modules(facts: module_declaration_facts_live(pool_roots: entry_census_roots(rows: rows)), rows: rows)
+  let modules = match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => empty_map()
+    Accepted { value: prepared } => entry_modules(rows: rows, prepared: prepared, lex: dag_prepared_lex())
+  }
   fold_list(
     xs: rows,
     empty: Empty {},
@@ -163,12 +181,57 @@ fn live_quarantine_probe_facts() -> QuarantineProbeHoldingFacts {
 // below reads the same ledger through the same filter and selects ONE arm; it is not this claim restated,
 // and neither is pacified by the other -- the all-hold claim stays green while a double-held row exists
 // that the zero-holder claim ignores, and vice versa.
+// THIS CLAIM IS THE WITNESS'S ONE LIVE JOIN (gunbc.design_argument::witness_one_interface). It is the
+// only claim here that reads the real entry files, and it reads them ONCE; every other claim takes the
+// join's shape as supplied rows (`supplied_live_join_fixture`) and tests the fold's logic. That is why
+// the four load-bearing assertions live HERE rather than in four claims of their own: they are facts of
+// the ONE reading, and re-running the join once per claim is the recurring failure class
+// shared_precondition_re_derived_once_per_claim_frame -- no cache or module-scope memo is built, because
+// evaluation frames are isolated and hoisting into a data row does not help. Deleting the live join, or
+// letting a read fail so a subject loses its declared name, reds THIS claim: the reading must be
+// inhabited (every entry file yields a declared module) before any disposition is judged, and each of
+// the four required populations must hold at least one probe in the live reading. The per-population
+// claims below keep their names, their labels and their verdict reasons; they now discriminate the
+// counting rule over supplied rows instead of re-deriving the population.
+fn uninhabited_subject_rows(subjects: List<QuarantineProbeSubject>) -> List<String> {
+  fold_list(
+    xs: subjects,
+    empty: Empty {},
+    cons: fn(acc, s) {
+      if length(xs: s.module) == 0 {
+        Cons { head: concat(s.entry, concat("#", s.function)), tail: acc }
+      } else {
+        acc
+      }
+    }
+  )
+}
+
 test fn every_quarantine_probe_derives_exactly_one_disposition() -> ProcessExit {
-  let ds = live_dispositions()
-  let unheld = unheld_admitted_rows(ds: ds)
-  if length(xs: unheld) == 0 {
-    ExitSuccess
-  } else {
+  let subjects = live_quarantine_probe_subjects()
+  let ds = quarantine_probe_dispositions(subjects: subjects, facts: live_quarantine_probe_facts())
+  let uninhabited = uninhabited_subject_rows(subjects: subjects)
+  if length(xs: uninhabited) > 0 {
+    ExitFailure {
+      code: 1,
+      reason: concat(
+        "the keyed module read produced no declared module for ",
+        concat(
+          int_to_decimal_string(value: length(xs: uninhabited)),
+          concat(" of ", concat(int_to_decimal_string(value: length(xs: subjects)), " entry files; first: ", first_text(xs: uninhabited)))
+        )
+      )
+    }
+  } else if population_member_count(ds: ds, is_kind: fn(h) { match h { FloorExpectedRedHeld => true _ => false } }) == 0 {
+    ExitFailure { code: 1, reason: "FloorExpectedRedHeld: the live join holds no probe by this population; the reading that feeds it is not inhabited" }
+  } else if population_member_count(ds: ds, is_kind: fn(h) { match h { RouteGapHeldNoVerdict => true _ => false } }) == 0 {
+    ExitFailure { code: 1, reason: "RouteGapHeldNoVerdict: the live join holds no probe by this population; the reading that feeds it is not inhabited" }
+  } else if population_member_count(ds: ds, is_kind: fn(h) { match h { NeverRunDeclinedByHomePolicy { matched_prefix: _ } => true _ => false } }) == 0 {
+    ExitFailure { code: 1, reason: "NeverRunDeclinedByHomePolicy: the live join holds no probe by this population; the reading that feeds it is not inhabited" }
+  } else if population_member_count(ds: ds, is_kind: fn(h) { match h { NeverRunDeclinedOutsideGate { module: _, trigger: _ } => true _ => false } }) == 0 {
+    ExitFailure { code: 1, reason: "NeverRunDeclinedOutsideGate: the live join holds no probe by this population; the reading that feeds it is not inhabited" }
+  } else if length(xs: unheld_admitted_rows(ds: ds)) > 0 {
+    let unheld = unheld_admitted_rows(ds: ds)
     ExitFailure {
       code: 1,
       reason: concat(
@@ -176,14 +239,17 @@ test fn every_quarantine_probe_derives_exactly_one_disposition() -> ProcessExit 
         concat(" of ", concat(int_to_decimal_string(value: length(xs: ds)), "; first: ", first_text(xs: unheld)))
       )
     }
+  } else {
+    ExitSuccess
   }
 }
 
 // THE LIVE CLAIM IS NOT VACUOUS: every supplied live population holds at least one live probe.
 // Under exactly-one holding, dropping a population turns every probe it solely holds into
 // NowPassing, so "removing P reds the live claim" IS "some live probe's one holder is P". That
-// equivalence is read off ONE live evaluation rather than re-folding the whole join once per
-// dropped population: the earlier mutation form paid the live join five times and was refused at
+// equivalence is read off the ONE live evaluation in every_quarantine_probe_derives_exactly_one_disposition
+// -- the witness's single join reader -- rather than re-folding the whole join once per dropped
+// population: the earlier mutation form paid the live join five times and was refused at
 // 808,294 eval steps (CI run 36656467027), cost that bought no discrimination the single reading
 // lacks (gunbc.design_argument::witness_one_interface, a witness discriminates at one interface). The mutation half of the
 // equivalence -- that a dropped population really does unhold -- is asserted on supplied facts by
@@ -191,9 +257,6 @@ test fn every_quarantine_probe_derives_exactly_one_disposition() -> ProcessExit 
 // outside-gate pair), where it costs nothing. The live-tree and path-exclusion axes are not
 // required here because the required floor no longer has a live-tree decline and neither arm
 // holds a live row.
-fn live_dispositions() -> List<QuarantineProbeDisposition> {
-  quarantine_probe_dispositions(subjects: live_quarantine_probe_subjects(), facts: live_quarantine_probe_facts())
-}
 
 fn disposition_holds_by(d: QuarantineProbeDisposition, kind: fn(QuarantineProbeHolder) -> Bool) -> Bool {
   match d {
@@ -213,15 +276,13 @@ fn some_disposition_holds_by(ds: List<QuarantineProbeDisposition>, kind: fn(Quar
 // prints (`ClaimOutcome::ExitFailure` renders `FAIL <fn> (returned ProcessExit::ExitFailure, code N:
 // <reason>)`), so a verdict names WHICH population and shows its first member.
 //
-// WHY THIS IS AFFORDABLE WHERE THE REFUSED MUTATION FORM WAS NOT. The comment above `live_dispositions`
-// records a mutation shape that paid the live join once per population inside one claim and was refused;
-// the difference is per-claim budgeting, not the number of reads: the witness eval budget is armed per
-// claim (`set_witness_eval_budget`, and `claim_batch`'s `--eval-budget-ms`), and `claim_batch` resolves an
-// entry once for the whole batch, so four claims here re-pay one resolve and each stays under its own
-// budget -- the same shape the probes that located this defect used (two ProcessExit claims over one
-// entry in one batch), which is why the split's affordability is a measured property and not an argument.
-// gunbc.design_argument::how_to_work's defect is re-paying one entry's resolve across chunked children; it is not "two
-// claims read the same thing".
+// WHY THESE CLAIMS DO NOT READ THE TREE. They used to re-fold the live join each, five live readings of
+// one precondition across the batch; the refused mutation form (the comment above the live claim records
+// it) showed what re-paying the reading costs when the join reads files, and the recurring failure class
+// shared_precondition_re_derived_once_per_claim_frame records that hoisting the value into a data row does
+// not help because evaluation frames are isolated. The live reading now happens once, in the claim above;
+// these four keep their split -- one verdict line per population, which is the reason channel the harness
+// prints -- and count supplied rows shaped like the join's output.
 fn population_member_count(
   ds: List<QuarantineProbeDisposition>,
   is_kind: fn(QuarantineProbeHolder) -> Bool
@@ -247,25 +308,54 @@ fn population_is_load_bearing(
     ExitFailure {
       code: 1,
       reason: concat(
-        concat(label, ": no live probe is held by this population any more (n="),
-        concat(int_to_decimal_string(value: n), "); the live all-hold claim would go red on its own.")
+        concat(label, ": no probe in the join is held by this population any more (n="),
+        concat(int_to_decimal_string(value: n), "); the supplied row for this arm went missing, and the live claim's own non-empty check would go red first if the reading itself failed.")
       )
     }
   }
 }
 
+// WHY THESE FOUR READ SUPPLIED ROWS. The populations they count are facts of the ONE live reading, and
+// that reading -- with its inhabitation guard and its four non-empty checks -- lives in the claim above
+// (gunbc.design_argument::witness_one_interface). What remains discriminating HERE is the counting rule:
+// `population_member_count` must select by holder CONSTRUCTOR, so the supplied rows carry one member per
+// kind, each a different constructor, and a matcher that accepted a wildcard or compared rendered labels
+// would miscount them. The rows are shaped exactly as the live join's output is shaped -- same
+// constructors, identities derived the same way -- so these claims fail if the fold's shape or the
+// counting rule changes, and the live claim fails if the reading itself stops working.
+fn supplied_live_join_fixture() -> List<QuarantineProbeDisposition> {
+  [
+    HeldByExactlyOne {
+      identity: quarantine_probe_identity(module: "test.claim.quarantine_supplied_enrolled_red_witness", function: "the_supplied_enrolled_row_refuses"),
+      holder: FloorExpectedRedHeld {}
+    },
+    HeldByExactlyOne {
+      identity: quarantine_probe_identity(module: "test.claim.quarantine_supplied_route_gap_witness", function: "the_supplied_route_gap_row_waits"),
+      holder: RouteGapHeldNoVerdict {}
+    },
+    HeldByExactlyOne {
+      identity: quarantine_probe_identity(module: "test.claim.quarantine_supplied_home_policy_witness", function: "the_supplied_home_policy_row_never_runs"),
+      holder: NeverRunDeclinedByHomePolicy { matched_prefix: "test.claim.quarantine_supplied_" }
+    },
+    HeldByExactlyOne {
+      identity: quarantine_probe_identity(module: "test.claim.quarantine_supplied_outside_gate_witness", function: "the_supplied_outside_gate_row_never_runs"),
+      holder: NeverRunDeclinedOutsideGate { module: "test.claim.quarantine_supplied_outside_gate_witness", trigger: "fixture: its module refused by the required gate" as NonEmptyStr }
+    },
+  ]
+}
+
 test fn the_enrolled_red_population_is_load_bearing() -> ProcessExit {
-  population_is_load_bearing(label: "FloorExpectedRedHeld", ds: live_dispositions(), is_kind: fn(h) { match h { FloorExpectedRedHeld => true _ => false } })
+  population_is_load_bearing(label: "FloorExpectedRedHeld", ds: supplied_live_join_fixture(), is_kind: fn(h) { match h { FloorExpectedRedHeld => true _ => false } })
 }
 
 test fn the_route_gap_population_is_load_bearing() -> ProcessExit {
-  population_is_load_bearing(label: "RouteGapHeldNoVerdict", ds: live_dispositions(), is_kind: fn(h) { match h { RouteGapHeldNoVerdict => true _ => false } })
+  population_is_load_bearing(label: "RouteGapHeldNoVerdict", ds: supplied_live_join_fixture(), is_kind: fn(h) { match h { RouteGapHeldNoVerdict => true _ => false } })
 }
 
 test fn the_home_policy_population_is_load_bearing() -> ProcessExit {
   population_is_load_bearing(
     label: "NeverRunDeclinedByHomePolicy",
-    ds: live_dispositions(),
+    ds: supplied_live_join_fixture(),
     is_kind: fn(h) { match h { NeverRunDeclinedByHomePolicy { matched_prefix: _ } => true _ => false } }
   )
 }
@@ -273,7 +363,7 @@ test fn the_home_policy_population_is_load_bearing() -> ProcessExit {
 test fn the_outside_gate_population_is_load_bearing() -> ProcessExit {
   population_is_load_bearing(
     label: "NeverRunDeclinedOutsideGate",
-    ds: live_dispositions(),
+    ds: supplied_live_join_fixture(),
     is_kind: fn(h) { match h { NeverRunDeclinedOutsideGate { module: _, trigger: _ } => true _ => false } }
   )
 }
@@ -303,14 +393,21 @@ test fn the_outside_gate_population_is_load_bearing() -> ProcessExit {
 // executor the claim does not have (a roster that names a claim is not an executor of it); a new instrument label would mint a second consumer of
 // the ledger. Both were considered and rejected, not overlooked.
 //
-// It reads the ADMISSION LEDGER as the single authority (through `quarantine_probe_admissions`, the same
-// filter `live_quarantine_probe_subjects()` uses), so it cannot be pacified by deleting a row -- deleting
+// It reads the ADMISSION LEDGER's shape as supplied rows, because the ledger's LIVE force is carried by
+// the witness's single join reader (`every_quarantine_probe_derives_exactly_one_disposition`), which reads
+// the same ledger through the same filter (`quarantine_probe_admissions`, via
+// `live_quarantine_probe_subjects`) and refuses on EITHER refusal arm; this claim selects exactly one arm
+// -- `QuarantineProbeNowPassing`, the arm an admitted probe reaches when NO carrier holds it -- over rows
+// shaped like the join's output, so the projection is tested without re-paying the reading
+// (gunbc.design_argument::witness_one_interface). Deleting the live join reds the claim above, not this one;
+// a broken projection reds this one and the fixture below. The ledger cannot be pacified here by deleting
+// a row -- deleting
 // a row removes its obligation, which is why the repair for a dissolved row is deletion and the repair
 // for a live red is giving it a standing. Nor by a lookalike holder:
 // `a_roster_row_that_merely_contains_the_identity_does_not_hold_it` proves the substring case does not
 // count.
 test fn every_admitted_probe_row_has_at_least_one_holder() -> ProcessExit {
-  let unheld = zero_holder_rows(ds: live_dispositions())
+  let unheld = zero_holder_rows(ds: supplied_live_join_fixture())
   if length(xs: unheld) == 0 {
     ExitSuccess
   } else {

@@ -3,7 +3,7 @@ module test.claim.long.decl_ref_resolution_witness
 import gunbc.ci.ci_layer_roots { witness_layer_roots }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import v2.lens.enforcement.receipts { enforcement_red_probe_body_leaf }
-import v2.lens.module_graph { ModuleDeclarationFact, module_declaration_facts_live }
+import v2.lens.module_graph { ModuleDeclarationFact, module_declaration_facts_for }
 import v2.std.decl_index { DeclFact, FnItem }
 import v2.std.decl_ref_resolution_host {
   resolve_declaration_ref,
@@ -53,7 +53,18 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // worse than sitting low. What the rehome buys is that when a route returns, the controls are still
 // here and still attached to their real subject.
 
-data decl_ref_witness_layer_modules: List<ModuleDeclarationFact> = module_declaration_facts_live(pool_roots: witness_layer_roots)
+// THE MODULE ROWS THE CITED REF'S OWN MODULE, read the keyed way: the ref names `v2.std.node`, the
+// layout derives that module's one file, and the compiler's front end reads it (v2.lens.module_graph
+// module_declaration_facts_for). The witness used to take the whole witness-layer host census
+// (module_declaration_facts_live over witness_layer_roots) and let the resolver search it for the one
+// module the ref cited -- a corpus read standing behind a question about one named module, deleted with
+// gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated. The narrowing the
+// resolver law already expected is now done by the way the feed is taken, and the claim is unchanged:
+// two synthetic facts under one qualified name, over a module the tree really declares.
+//
+// Failing closed is the point: if that one file could not be read, parsed or normalized, the keyed route
+// returns no fact, the resolver answers ModuleAbsent, and this claim goes RED. An unreadable file never
+// answers the way a retired declaration does.
 
 test fn decl_ref_refuses_ambiguous_binding() -> Bool {
   let facts = [
@@ -79,7 +90,7 @@ test fn decl_ref_refuses_ambiguous_binding() -> Bool {
       field: WholeDeclaration,
     },
     facts: facts,
-    modules: decl_ref_witness_layer_modules
+    modules: module_declaration_facts_for(module_names: ["v2.std.node"])
   ) {
     DeclarationRefAmbiguous { reference: _, candidates: c } => length(xs: c) == 2
     DeclarationRefResolved { declaration_identity: _ } => false

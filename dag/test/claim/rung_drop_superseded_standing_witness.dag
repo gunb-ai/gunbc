@@ -6,9 +6,15 @@ import std.markdown { MarkdownDocument }
 import extdeps.languages.markdown { serialize_markdown_source }
 import std.optional { Optional, Present, Absent }
 import std.removal_tombstone { RemovalTombstone, RemovalVerdict, RemovalHolds, RemovedModuleStillExists, RemovedModuleUnobservable, RemovalCommitDoesNotResolve, RemovalCommitUnobservable, ModuleObservation, ModulePresent, ModuleAbsent, ModuleUnobservable, CommitObservation, CommitResolves, CommitDoesNotResolve, CommitUnobservable, removal_tombstone_verdict }
-import v2.lens.module_impact_query { ModuleIdentity }
+import v2.std.module_identity { ModuleIdentity }
 import gunbc.source_layout { layout_module_storage_path }
-import v2.lens.module_graph { ModuleDeclarationFact, module_declaration_facts_live }
+import v2.lens.module_graph {
+  ModuleDeclarationReading,
+  ModuleDeclarationNotThere,
+  ModuleDeclarationRead,
+  ModuleDeclarationUnreadable,
+  module_declaration_reading,
+}
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, inline_fixture_module, single_module_fixture, row_census_pair,
   census_relation_total_blocking_delta, delta_cmp_at_least,
@@ -225,7 +231,7 @@ test fn the_standing_accounting_counts_only_standing_rows() -> Bool {
 // TOTAL blocking rows, with the control as the baseline, so a refusal for an unrelated cause in the
 // shared import closure cannot pass as this one: the RED must exceed its own control.
 fn dissolved_source(extra_field: String) -> String {
-  "module probe_dissolved_population\nimport std.types { NonEmptyStr, CommitSha }\nimport std.algebra { FreeSemigroup }\nimport std.removal_tombstone { RemovalTombstone }\nimport v2.lens.module_impact_query { ModuleIdentity }\nimport gunbc.guarantee_rung { Mitigatable }\nimport gunbc.rung_drop { RungDrop, Dissolved, EndedTypedDeclaration, DeletedWithoutReplacement, Enumerated }\ndata probe_row: RungDrop = RungDrop {\n  identity: \"probe\" as NonEmptyStr,\n  subject: \"s\",\n  declared: \"2026-01-01\",\n  standing: Dissolved {\n    removal: RemovalTombstone { removed_modules: FreeSemigroup { head: ModuleIdentity { name: \"a.gone\" }, tail: [] }, removed_at: \"fa44b9810259b88f721e55ae0a3bd3cf7bc9b46f\" as CommitSha, ruling: \"r\" as NonEmptyStr, decision_record: \"d\" as NonEmptyStr },\n    declaration: EndedTypedDeclaration { previous: Mitigatable, temporary: Mitigatable, reason: DeletedWithoutReplacement, " + extra_field + "restoration_trigger: \"t\" }\n  }\n}\n"
+  "module probe_dissolved_population\nimport std.types { NonEmptyStr, CommitSha }\nimport std.algebra { FreeSemigroup }\nimport std.removal_tombstone { RemovalTombstone }\nimport v2.std.module_identity { ModuleIdentity }\nimport gunbc.guarantee_rung { Mitigatable }\nimport gunbc.rung_drop { RungDrop, Dissolved, EndedTypedDeclaration, DeletedWithoutReplacement, Enumerated }\ndata probe_row: RungDrop = RungDrop {\n  identity: \"probe\" as NonEmptyStr,\n  subject: \"s\",\n  declared: \"2026-01-01\",\n  standing: Dissolved {\n    removal: RemovalTombstone { removed_modules: FreeSemigroup { head: ModuleIdentity { name: \"a.gone\" }, tail: [] }, removed_at: \"fa44b9810259b88f721e55ae0a3bd3cf7bc9b46f\" as CommitSha, ruling: \"r\" as NonEmptyStr, decision_record: \"d\" as NonEmptyStr },\n    declaration: EndedTypedDeclaration { previous: Mitigatable, temporary: Mitigatable, reason: DeletedWithoutReplacement, " + extra_field + "restoration_trigger: \"t\" }\n  }\n}\n"
 }
 
 fn prose_source(extra_field: String) -> String {
@@ -258,23 +264,31 @@ fn fixture_tombstone() -> RemovalTombstone {
   tombstone_over(modules: FreeSemigroup { head: ModuleIdentity { name: "fixture.gone" }, tail: [] })
 }
 
-fn module_looked_up(name: String, modules: List<ModuleDeclarationFact>) -> ModuleObservation {
+// THE OBSERVER ASKS THE TREE ABOUT ONE MODULE, BY NAME (the keyed route:
+// v2.lens.module_graph module_declaration_reading, which reads the one file the name derives through
+// the compiler's front end). It used to take the whole host corpus census and search it for the path the
+// layout derives -- a whole-pool read standing behind a question about one named module, deleted with
+// gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated.
+//
+// The three keyed answers keep this witness's own three verdicts, including the one that makes it honest:
+// an UNREADABLE module is ModuleUnobservable -- a typed verdict that never Holds -- and NOT ModuleAbsent,
+// so a read that failed cannot let a tombstone stand over a module the observer could not see. The
+// name-to-path law is still CHECKED rather than assumed: the reading carries the path the layout derived,
+// and a fact whose path disagrees with the derived path is ModuleAbsent, exactly as the census search
+// refused a fact that did not match it.
+fn module_looked_up(name: String, reading: ModuleDeclarationReading) -> ModuleObservation {
   match layout_module_storage_path(module: name) {
     Absent => ModuleUnobservable
-    Present { value: path } => if length(xs: modules) == 0 {
-      ModuleUnobservable
-    } else if length(xs: filter(modules, m => m.path == path)) > 0 {
-      ModulePresent
-    } else {
-      ModuleAbsent
+    Present { value: path } => match reading {
+      ModuleDeclarationRead { fact: f } => if f.path == path { ModulePresent } else { ModuleAbsent }
+      ModuleDeclarationNotThere { module_name: _, cause: _ } => ModuleAbsent
+      ModuleDeclarationUnreadable { module_name: _, cause: _ } => ModuleUnobservable
     }
   }
 }
 
-data tombstone_pool_roots: List<String> = ["dag", "src/v2"]
-
 fn tree_module_observer(m: ModuleIdentity) -> ModuleObservation {
-  module_looked_up(name: m.name, modules: module_declaration_facts_live(pool_roots: tombstone_pool_roots))
+  module_looked_up(name: m.name, reading: module_declaration_reading(module_name: m.name))
 }
 
 fn commit_not_observable(c: CommitSha) -> CommitObservation { CommitUnobservable }

@@ -197,55 +197,6 @@ pub(crate) fn compile_clean_source_roots() -> Vec<String> {
     roots
 }
 
-/// Host realization of `gunbc.instruments.dag_compile_clean_shard_roster.compile_clean_shard_entry_paths`
-/// without resolving a cold scope-authority scan (the interpreter path cold-scans ~minutes; its
-/// old target `gunbc.instruments.dag_compile_clean_scope` was deleted in read-set convergence P0,
-/// gunbc.plans.read_set_convergence C3).
-///
-/// INTERIM hand-Rust scaffold (`CLI_RUN_COMPILE_CLEAN_SHARD_ENTRY_PATHS_FAST_SCAFFOLD_MARKER` / gunbc.design_argument::self_hosting):
-/// routes shard roster construction through `std.keyed_roster.keyed_roster_build` on the floor
-/// CI hot path — same authority as the modeled `compile_clean_shard_entry_paths_from`, not a
-/// parallel duplicate-key policy. Duplicate path keys refuse (terminal `Refused` disposition),
-/// never sort/dedup absorption.
-/// Entry roots are ALL of `witness_layer_roots` — the same tree the whole-tree gate
-/// compiles — mirroring `gunbc.instruments.dag_compile_clean_partition.compile_clean_partition_boundary`
-/// (see its note: a roster that is a strict subset of the compiled tree both widened
-/// src/v2-only diffs to whole-tree and left affected src/v2 importers unselected on
-/// scoped runs).
-pub(crate) fn compile_clean_shard_entry_paths_from_decl_facts(
-    decl_facts: &[ModuleDeclarationFactRaw],
-) -> Result<Vec<String>, String> {
-    let incomings: Rc<im::Vector<Rc<KeyedRow<String, ModuleDeclarationFactRaw>>>> = Rc::new(
-        decl_facts
-            .iter()
-            .map(|decl| {
-                let path = workspace_relative_repo_path(&decl.path);
-                Rc::new(KeyedRow {
-                    row_key: path,
-                    value: decl.clone(),
-                    _phantom: std::marker::PhantomData,
-                })
-            })
-            .collect(),
-    );
-    match keyed_roster_build(incomings, |a: String, b: String| a == b).as_ref() {
-        KeyedRosterBuild::KeyedRosterBuilt { rows } => {
-            Ok(rows.iter().map(|row| row.row_key.clone()).collect())
-        }
-        KeyedRosterBuild::KeyedRosterBuildDuplicateKey { key, .. } => Err(format!(
-            "shard roster construction refused duplicate path key at admission: {key}"
-        )),
-    }
-}
-
-pub(crate) fn compile_clean_shard_entry_paths_fast() -> Result<Vec<String>, String> {
-    let entry_roots: Vec<String> = witness_layer_roots()
-        .iter()
-        .map(|root| anchor_source_root(root))
-        .collect();
-    compile_clean_shard_entry_paths_from_decl_facts(&module_declaration_facts(&entry_roots))
-}
-
 // ---------------------------------------------------------------------------
 // Class B import-closure gate affected-set skip (#7835).
 //
