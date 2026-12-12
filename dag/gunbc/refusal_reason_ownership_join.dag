@@ -228,7 +228,15 @@ fn stage_vocabulary_observations() -> List<StageVocabularyObservation> {
 // The size of the closed universe the debt roster was minted over. It changes only with the roster's
 // own rows, and only when a stage vocabulary is first modelled and brings its existing unowned
 // reasons in with it -- never to admit a new producer, which must carry a ownership row instead.
-data refusal_reason_ownership_debt_universe_size: Int = 8
+// MEASURED, AND IT MOVED ON THIS NODE: `resolve_vocabulary_observation` below reflects its vocabulary
+// through the compiler-realized nullary row, and with that route live the reflection carries ELEVEN
+// reasons where the pin was minted over eight. The eleventh arm without a row,
+// `resolve_reason_generated_reference_declaration_absent`, is the reason this join exists to catch:
+// it landed in the resolve coproduct (#14209) while no ownership row landed with it, and the only join
+// that could see the gap sat off the merge path. It is not a NEW producer -- the producer predates this
+// node and its owner has always owed a row -- so it enters the way an existing unowned reason enters a
+// first-modelled vocabulary: as open debt, with the universe size moved to the measured count.
+data refusal_reason_ownership_debt_universe_size: Int = 9
 
 data refusal_reason_ownership_debt: List<ReasonOwnershipDebt> = [
   ReasonOwnershipDebt { reason: ^resolve_reason_malformed_tree, standing: DebtOpen },
@@ -238,7 +246,8 @@ data refusal_reason_ownership_debt: List<ReasonOwnershipDebt> = [
   ReasonOwnershipDebt { reason: ^resolve_reason_test_code_referenced, standing: DebtOpen },
   ReasonOwnershipDebt { reason: ^resolve_reason_kernel_type_spelling_names_a_foreign_declaration, standing: DebtOpen },
   ReasonOwnershipDebt { reason: ^resolve_reason_observation_incomplete, standing: DebtOpen },
-  ReasonOwnershipDebt { reason: ^resolve_reason_type_parameter_shadows_visible_name, standing: DebtOpen }
+  ReasonOwnershipDebt { reason: ^resolve_reason_type_parameter_shadows_visible_name, standing: DebtOpen },
+  ReasonOwnershipDebt { reason: ^resolve_reason_generated_reference_declaration_absent, standing: DebtOpen }
 ]
 
 fn refusal_reason_ownership_live_findings() -> List<ReasonOwnershipFinding> {

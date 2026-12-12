@@ -459,24 +459,6 @@ macro_rules! eval_call_bridge__std_machine_word_arm {
 }
 #[rustfmt::skip]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum EvalCallBridgeStdNodeReflectionArm {
-    V4BridgeCoproductNullaryInhabitants,
-}
-
-#[rustfmt::skip]
-pub fn lookup_eval_call_bridge_std_node_reflection(spelling: &str) -> Option<EvalCallBridgeStdNodeReflectionArm> {
-    match spelling {
-        "coproduct_nullary_inhabitants" => Some(EvalCallBridgeStdNodeReflectionArm::V4BridgeCoproductNullaryInhabitants),
-        _ => None,
-    }
-}
-
-#[rustfmt::skip]
-macro_rules! eval_call_bridge__v2_std_node_reflection_arm {
-    ("v4_bridge.coproduct_nullary_inhabitants") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdNodeReflectionArm::V4BridgeCoproductNullaryInhabitants };
-}
-#[rustfmt::skip]
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum TryV2StdCollectionMapPrimitiveGroundingArm {
     MapGroundingEmptyMap,
     MapGroundingMapInsert,

@@ -1,7 +1,6 @@
 module extdeps.standards.rfc_8949
 
 import std.types { Int, String, List }
-import std.logic { Bool }
 import std.measure { ByteSize, byte_size, byte_size_count }
 import std.encoding { utf8_decode_octets }
 import std.coercion { unicode_scalar_fold }
@@ -62,6 +61,16 @@ type CborRefusal
   | CborTextNotUtf8 { at: Int }
   | CborTrailingOctets { consumed: ByteSize, total: ByteSize }
   | CborDepthExceeded { at: Int, limit: Int }
+  // §4.2.1 (Core Deterministic Encoding Requirements): a map's keys are sorted by their ENCODINGS,
+  // byte-wise. A document that writes a key below the one before it is not the deterministic encoding
+  // of anything, and for a verifier over attacker-reachable bytes two octet sequences for one document
+  // is the defect DER's single-encoding rule exists to stop. `at` is the offending key's initial byte;
+  // `entry` is its zero-based index in the map. THE RULE IS STRICTLY ABOUT ORDER, NOT UNIQUENESS: a key
+  // equal to its predecessor is NOT refused here -- duplicate keys are refused by
+  // cbor_map_unique_text_member, the one authority on that fact, which every consumer's lookup goes
+  // through (a second authority in the decoder would fork the answer, and would red the claim that
+  // establishes the lookup's CborMemberDuplicated arm).
+  | CborMapKeyOrderRefused { at: Int, entry: Int }
 
 type CborDecode
   = CborDecoded { value: CborValue, next: Int }
@@ -171,16 +180,47 @@ type CborEntriesAcc
   = CborEntriesOk { entries: List<CborEntry>, next: Int }
   | CborEntriesRefused { cause: CborRefusal }
 
-fn cbor_decode_entries(octets: List<Int>, at: Int, remaining: Int, depth: Int, acc: List<CborEntry>) -> CborEntriesAcc {
+// §4.2.1 ORDERS A MAP'S KEYS BY THEIR ENCODINGS, byte-wise, a shorter encoding that is a prefix of a
+// longer one sorting first. So the comparison is on the octets the key was WRITTEN in, not on the
+// decoded value: two values can share an encoding only for a sender that ignored the shortest-form
+// rule, and then it is the bytes the standard sorts. Equal encodings answer true -- the rule here is
+// ORDER, and duplicate keys are cbor_map_unique_text_member's fact, not this fold's. Both length arms
+// are defensive: one well-formed key is a strict prefix of another only when the longer one's header
+// promises more octets than its item carries, which refuses elsewhere; they are written so a malformed
+// pair answers "not increasing" rather than falling off the fold.
+fn cbor_key_encodings_in_order(earlier: List<Int>, later: List<Int>, i: Int) -> Bool {
+  if i >= count(earlier) { true } else {
+    if i >= count(later) { false } else {
+      match earlier |> get(i) {
+        null => false
+        a => match later |> get(i) {
+          null => false
+          b => if a < b { true } else if a > b { false } else { cbor_key_encodings_in_order(earlier: earlier, later: later, i: i + 1) }
+        }
+      }
+    }
+  }
+}
+
+// The entries of a definite-length map (§3.1, major type 5), folded in one pass. `previous` is the
+// encoding of the key already accepted; it is consulted from the second entry on (count(acc) is the
+// index of the entry being read, so the first entry has no predecessor to sort against).
+fn cbor_decode_entries(octets: List<Int>, at: Int, remaining: Int, depth: Int, acc: List<CborEntry>, previous: List<Int>) -> CborEntriesAcc {
   if remaining <= 0 { CborEntriesOk { entries: acc, next: at } } else {
     match cbor_decode_item(octets: octets, at: at, depth: depth) {
       CborRefused { cause: c } => CborEntriesRefused { cause: c }
-      CborDecoded { value: k, next: n1 } =>
-        match cbor_decode_item(octets: octets, at: n1, depth: depth) {
-          CborRefused { cause: c } => CborEntriesRefused { cause: c }
-          CborDecoded { value: v, next: n2 } =>
-            cbor_decode_entries(octets: octets, at: n2, remaining: remaining - 1, depth: depth, acc: acc |> list_push(CborEntry { key: k, value: v }))
+      CborDecoded { value: k, next: n1 } => {
+        let key_octets = cbor_slice(octets: octets, at: at, n: n1 - at)
+        if count(acc) > 0 && !cbor_key_encodings_in_order(earlier: previous, later: key_octets, i: 0) {
+          CborEntriesRefused { cause: CborMapKeyOrderRefused { at: at, entry: count(acc) } }
+        } else {
+          match cbor_decode_item(octets: octets, at: n1, depth: depth) {
+            CborRefused { cause: c } => CborEntriesRefused { cause: c }
+            CborDecoded { value: v, next: n2 } =>
+              cbor_decode_entries(octets: octets, at: n2, remaining: remaining - 1, depth: depth, acc: acc |> list_push(CborEntry { key: k, value: v }), previous: key_octets)
+          }
         }
+      }
     }
   }
 }
@@ -225,7 +265,7 @@ fn cbor_decode_item(octets: List<Int>, at: Int, depth: Int) -> CborDecode {
           }
         }
         else if major == 5 {
-          match cbor_decode_entries(octets: octets, at: next, remaining: arg, depth: depth + 1, acc: []) {
+          match cbor_decode_entries(octets: octets, at: next, remaining: arg, depth: depth + 1, acc: [], previous: []) {
             CborEntriesRefused { cause: c } => CborRefused { cause: c }
             CborEntriesOk { entries: entries, next: n } => CborDecoded { value: CborMap { entries: entries }, next: n }
           }

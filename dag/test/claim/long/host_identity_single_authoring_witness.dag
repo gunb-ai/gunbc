@@ -1,0 +1,204 @@
+module test.claim.long.host_identity_single_authoring_witness
+
+import std.algebra { Empty, fold_list, list_snoc_item }
+import std.optional { Absent, Optional, Present }
+import std.types { Bool, List }
+import v2.std.integer { Int }
+import v2.std.text { String }
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value, module_root_declaration_bindings }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.node { Atom, Node, TypeNode, symbol_lexeme }
+import v2.std.node_query { arrow_constant_member_codomain }
+
+// RESTORED (layer 0 repair of #17517 / 3839fd3e9b7): gunbc.plans.interpreter_back_doors, node
+// layer-zero-bounded-checks-are-ported-to-the-keyed-read. The deleted file
+// test.claim.long.host_identity_single_authoring_witness asked whether gunbc.fleet.fleet_physical_inventory
+// had stopped being a second authoring surface for an identity gunbc.fleet.fleet_intent_network already
+// owned, by filtering the host reflection census data_decl_type_facts(pool_roots:) on type_name. That
+// scanner is gone -- layer 0 deleted it with this file (git log -S "fn data_decl_type_facts" --
+// src/v2/std/decl_index.dag ends at 3839fd3e9b7) -- and no host reader or pool scan returns here. The
+// observation now comes through the KEYED READ: ONE inhabitance claim reads the home once
+// (keyed-module-reads-prepare-the-front-end-once-per-run), reduces it to (name, declared type) rows, and
+// runs the same pure predicate the supplied controls run. No cache, no memo, no module-scope observation row.
+//
+// WHAT THIS ESTABLISHES, AND WHAT IT DOES NOT. It says gunbc.fleet.fleet_physical_inventory declares no
+// value of type HostIdentity -- that this one module is not a second authoring surface for an identity the
+// fleet owns elsewhere. It does NOT establish that HostIdentity is authored once in the corpus, and it
+// must not be cited for that: a text census at 6444f2fc57d finds 33 `data <name>: HostIdentity` rows across
+// dag and src/v2, most of them legitimate (witness fixtures, single-host subjects, and gunbc.ci.ci_fleet
+// gunbc_ci_host_identity, which authors an entirely different host). Asserting corpus-wide uniqueness would
+// be the carrier claiming more than its evidence entails.
+//
+// TWO POPULATIONS THIS WITNESS STRUCTURALLY CANNOT REACH, named so the gap is on the record rather than
+// papered over by a green check that looks broader than it is (carried over from the deleted file's header):
+// ONE -- ROSTERS THAT ESCAPE THE TYPE. gunbc.fleet.fleet_reach_endpoint fleet_reach_probe_targets is a
+// hand-authored list of bare Strings naming the same hosts. No assertion over HostIdentity declarations can
+// see it, because it never engages the type: nothing requires the brand to be USED, so a fork can decline
+// to be typed. TWO -- VALUES, AS OPPOSED TO DECLARATIONS. The claim one would want is that no two
+// declarations author the same host STRING, which would also permit a declaration that REFERENCES another
+// declaration's identity rather than re-authoring the literal. The keyed read reports the declared TYPE,
+// not the initializer's value or reference, so the literal-versus-reference discriminator does not exist at
+// this surface either.
+//
+// IDENTITY ACCOUNTING (one claim per deleted identity, by name; acquisition consolidated, identity not):
+//   the_physical_inventory_authors_no_host_identity   PORTED  the inhabitance claim below: one keyed read of
+//                                                        gunbc.fleet.fleet_physical_inventory, plus the
+//                                                        named-row conjunct that keeps zero HostIdentity an
+//                                                        OBSERVATION rather than an absence of one (the
+//                                                        deleted scan could return empty for a wrong pool
+//                                                        root and stay green forever; the keyed read UNREADS,
+//                                                        and an unread home makes this claim red).
+//   the_intent_network_still_authors_the_six          RETIRED by the manager's ruling, with NO coverage
+//                                                        lost, because it covered nothing: it was FALSE at
+//                                                        the deletion parent. Measured at 3839fd3e9b7^ and
+//                                                        again at 6444f2fc57d, dag/gunbc/fleet/fleet_intent_network.dag
+//                                                        declares zero values of type HostIdentity (the
+//                                                        import, one comment, and the parameter of
+//                                                        fn host_lan_address only), and the keyed read of
+//                                                        that home reports NetworkSegment, NetworkEndpoint,
+//                                                        Cr1000aDhcpLeaseRow and NetworkTopology rows plus
+//                                                        three functions -- no HostIdentity. Its authority
+//                                                        had relocated to gunbc.fleet.fleet_host_identity,
+//                                                        which is where the host identities are authored
+//                                                        (operator_host_srv1 = "srv1" and 16 more), and
+//                                                        nobody updated the claim. It is not restored under
+//                                                        its old name, because restoring a claim whose
+//                                                        subject does not exist mints a receipt rather than
+//                                                        evidence.
+//
+// WHAT REPLACES ITS JOB. Its function was the non-vacuity of the claim above: proving the reader still saw
+// HostIdentity rows somewhere. A supplied twin covers the PREDICATE but not the READER -- if the keyed read
+// spelled a branded declaration's type differently from the predicate (qualified rather than bare, for
+// instance), the zero above would be vacuous and every twin would still be green. So one NEW identity,
+// credited to no deleted claim, asks the reader itself: the home that does author the type reports at least
+// one HostIdentity row under the SAME predicate. Presence only, no pinned count -- a copied count is a
+// change detector, not non-vacuity. It is one read of one home, inside that claim.
+//
+// The two controls below are NEW and credited to no deleted identity: they pin the surviving predicate on
+// supplied rows, which is what keeps the ported claim from passing on a predicate that counts nothing.
+
+data physical_inventory_home: String = "gunbc.fleet.fleet_physical_inventory"
+
+// The one home that authors HostIdentity today, named so the reader control reads a real population
+// rather than a fixture.
+data host_identity_authoring_home: String = "gunbc.fleet.fleet_host_identity"
+
+data host_identity_type: String = "HostIdentity"
+
+// The shape the read's output is reduced to, and the shape the controls supply: one value-declaring
+// binding of a home, by name and by its declared type's lexeme.
+type DeclRow {
+  name: String
+  declared_type: String
+}
+
+// THE SHARED PURE PREDICATE. The inhabitance claim runs it on acquired rows; the controls run it on
+// supplied rows. Same function, so the controls test the predicate the live claim actually uses.
+fn host_identity_rows(rows: List<DeclRow>) -> List<DeclRow> {
+  filter(rows, r => r.declared_type == host_identity_type)
+}
+
+fn row_named(rows: List<DeclRow>, name: String, declared_type: String) -> Bool {
+  length(xs: filter(rows, r => r.name == name && r.declared_type == declared_type)) == 1
+}
+
+fn declared_type_lexeme(n: Node) -> String {
+  match n.kind {
+    TypeNode { connective: Atom { identity: s } } => symbol_lexeme(sym: s)
+    TypeNode { connective: _ } => "nonatom"
+    ComputationNode { behavior: _ } => "computation"
+  }
+}
+
+// A module-level value declaration lowered to the nullary arrow that returns it
+// (v2.compiler.lexical_scope declaration_names_value, v2.compiler.body_lowering_fold
+// body_lower_data_decl_to_member), so its codomain is the declared type it was authored with.
+fn row_of_binding(b: ModuleRootBinding) -> Optional<DeclRow> {
+  if declaration_names_value(declaration: b.declaration) {
+    match arrow_constant_member_codomain(arrow: b.declaration) {
+      Present { value: t } => Present { value: DeclRow { name: b.name as String, declared_type: declared_type_lexeme(n: t) } }
+      Absent => Absent
+    }
+  } else {
+    Absent
+  }
+}
+
+fn rows_from(bindings: List<ModuleRootBinding>) -> List<DeclRow> {
+  fold_list(
+    xs: bindings,
+    empty: Empty,
+    cons: fn(acc, b) {
+      match row_of_binding(b: b) {
+        Present { value: r } => list_snoc_item(xs: acc, item: r)
+        Absent => acc
+      }
+    }
+  )
+}
+
+// The read's outcome: whether the home was admitted at all, and the rows it reported. Carried as one
+// record because this module may read its home exactly once; nothing here re-reads to ask a second
+// question. An unread home is admitted=false, which makes the inhabitance claim red rather than silently
+// empty -- the failure the deleted pool scan had, where a wrong root answered "no declarations".
+type HomeObservation {
+  admitted: Bool
+  rows: List<DeclRow>
+}
+
+// THE KEYED READ, called with one home per claim and never twice with the same home in this module
+// (keyed-module-reads-prepare-the-front-end-once-per-run): the inhabitance claim reads the inventory, the
+// reader control below reads the authoring home, and no other claim opens a file.
+fn observe_home(home: String) -> HomeObservation {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => HomeObservation { admitted: false, rows: Empty }
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleUnread { home: _, file: _, cause: _ } => HomeObservation { admitted: false, rows: Empty }
+        HomeModuleParsed { home: _, file: _, root: r, imported: _, bindings: _ } =>
+          HomeObservation { admitted: true, rows: rows_from(bindings: module_root_declaration_bindings(root: r)) }
+      }
+  }
+}
+
+// THE PORTED IDENTITY. Zero HostIdentity declarations in the home, and the read demonstrably still sees
+// the home's own rows -- named by identity, not by a count copied off the corpus -- so the zero is an
+// observation about this module and not an artifact of asking it nothing.
+test fn the_physical_inventory_authors_no_host_identity() -> Bool {
+  let o = observe_home(home: physical_inventory_home)
+  o.admitted
+    && host_identity_rows(rows: o.rows) == Empty
+    && row_named(rows: o.rows, name: "operator_site", declared_type: "SiteIdentity")
+    && row_named(rows: o.rows, name: "srv1_dimm_observation", declared_type: "HostDimmObservation")
+    && row_named(rows: o.rows, name: "gpu_board_01_asset", declared_type: "PhysicalAsset")
+}
+
+// THE READER CONTROL (new, credited to no deleted identity): the home that authors the type reports rows
+// the shared predicate counts. This is the half the retired control used to carry -- if the keyed read and
+// the predicate disagreed about how a branded declaration's type is spelled, the zero in the inhabitance
+// claim above would be an artifact of the reader, not an observation about the inventory, and nothing else
+// in this module would notice. Presence only, deliberately: no count is pinned here.
+test fn the_authoring_home_still_declares_host_identity() -> Bool {
+  let o = observe_home(home: host_identity_authoring_home)
+  o.admitted && count(host_identity_rows(rows: o.rows)) >= 1
+}
+
+// CONTROL (new, credited to no deleted identity): the predicate is not the constant empty list. A row
+// authored with the HostIdentity type is counted, and the same row authored with a neighbouring fleet
+// type is not. Both halves run on supplied rows shaped exactly like the read's output.
+test fn a_host_identity_typed_row_is_counted_and_a_neighbouring_type_is_not() -> Bool {
+  let with_identity = [
+    DeclRow { name: "physical_inventory_host_identity", declared_type: "HostIdentity" },
+    DeclRow { name: "operator_site", declared_type: "SiteIdentity" },
+    DeclRow { name: "srv1_dimm_observation", declared_type: "HostDimmObservation" },
+  ]
+  let without_identity = [
+    DeclRow { name: "physical_inventory_host_identity", declared_type: "HostDimmExpectation" },
+    DeclRow { name: "operator_site", declared_type: "SiteIdentity" },
+    DeclRow { name: "srv1_dimm_observation", declared_type: "HostDimmObservation" },
+  ]
+  length(xs: host_identity_rows(rows: with_identity)) == 1
+    && host_identity_rows(rows: without_identity) == Empty
+}

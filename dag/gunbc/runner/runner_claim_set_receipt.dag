@@ -19,6 +19,7 @@ import gunbc.systemctl_show_read { SystemdPropertyCapture, SystemdPropertyCaptur
 import std.decimal { decimal_digits_only }
 import product.fabric.identity { FabricIdentity, WorkKey, OfferKey, ExecutionAttemptKey, ReceiptKey }
 import product.fabric.execution { Receipt, ExecutionReceipt, LeaseIdentity, lease_resource, lease_generation_count }
+import std.durable_fence { Fence }
 import product.fabric.sanitation { CellReadiness }
 import gunbc.fabric.fabric_witness_run { VerifiedGitCommitTree }
 import gunbc.fabric.fabric_cell_grant { CellGrantSettlement, settle_cell_grant }
@@ -121,6 +122,7 @@ fn claim_set_receipt_key(attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKe
 fn claim_set_receipt(
   attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>,
   lease: LeaseIdentity,
+  acquired_fence: Fence,
   decode: ClaimSetResultsDecode,
   claims: FreeSemigroup<Label>,
   revision: VerifiedGitCommitTree,
@@ -135,6 +137,7 @@ fn claim_set_receipt(
           id: FabricIdentity { principal: attempt.principal, key: claim_set_receipt_key(attempt: attempt, lease: lease, outputs: o) },
           attempt: attempt,
           lease: lease,
+          acquired_fence: acquired_fence,
           payload: ExecutionReceipt { step_id: "claim-set", outputs: o, billable: b, completed_at: completed_at },
         },
         outputs: o,
@@ -158,6 +161,7 @@ fn claim_set_receipt_and_settle(
   offer: FabricIdentity<NonEmptyStr, OfferKey>,
   attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>,
   lease: LeaseIdentity,
+  acquired_fence: Fence,
   claims: FreeSemigroup<Label>,
   revision: VerifiedGitCommitTree,
   decode: ClaimSetResultsDecode,
@@ -168,6 +172,7 @@ fn claim_set_receipt_and_settle(
   match claim_set_receipt(
     attempt: attempt,
     lease: lease,
+    acquired_fence: acquired_fence,
     decode: decode,
     claims: claims,
     revision: revision,

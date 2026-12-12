@@ -43,6 +43,9 @@ import product.fabric.grant_issue {
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.algebra { Cons, Empty }
+import std.durable_exclusive_hold { hold_fence_of }
+import std.durable_compare_and_set { cas_generation_first }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -265,6 +268,7 @@ fn issue(
     resource_reference: "reservation-threads-1",
     resource_liability: hardware_thread_count(8),
     lease: fixture_lease,
+    acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
     demand: subject_demand(),
     evidence: fixture_evidence,
     issued_at: "2026-09-04T00:10:00Z",
@@ -655,6 +659,7 @@ fn issue_selected(
     resource_reference: "reservation-threads-1",
     resource_liability: hardware_thread_count(8),
     lease: fixture_lease,
+    acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
     demand: subject_demand(),
     evidence: fixture_evidence,
     issued_at: "2026-09-04T00:10:00Z",
