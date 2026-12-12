@@ -1724,10 +1724,15 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
       // it this is a correctness gate, not an analysis the interpreter may opt out of (DESIGN.md
       // gunbc.design_argument::fail_closed). See `ambiguous_leaf_value_ref_diagnostics` in v1.compiler.emit_rust.
       let ambiguous_leaf_diags = ambiguous_leaf_value_ref_diagnostics(typed: typed, source_indices: source_indices)
+      // The (1b) shared-type consistency guard, refused on the SAME located pre-emission channel as the
+      // ambiguous-leaf guard above (not a new error channel on the emitter entry points). A leaf the
+      // residual arm serves shared but whose declarers do not all answer shared would render one Rc and
+      // one bare for one spelling -- the E0308 class. See shared_type_consistency_diagnostics.
+      let shared_consistency_diags = v1.compiler.emit_rust.shared_type_consistency_diagnostics(typed: typed, source_indices: source_indices)
       let _ = trace_mark("compile.analyses.done")
       ResolvedPipelineResult {
         graph: typed,
-        diagnostics: concat(frontend.diagnostics, norm_diags, all_diags, test_reference_diags, ambiguous_leaf_diags),
+        diagnostics: concat(frontend.diagnostics, norm_diags, all_diags, test_reference_diags, ambiguous_leaf_diags, shared_consistency_diags),
         provider_demands: pass.provider_demands,
         source_indices: source_indices,
         complexity: complexity,

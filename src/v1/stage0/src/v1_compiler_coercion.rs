@@ -307,6 +307,10 @@ pub fn type_realization_decision(
     }
 }
 
+pub fn home_gate_refused_decision() -> Rc<TypeRealizationDecision> {
+    Rc::new(TypeRealizationDecision::Unrealized)
+}
+
 pub fn type_reference_realization(
     n: Rc<Node>,
     dag_name: String,

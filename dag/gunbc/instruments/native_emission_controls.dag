@@ -1110,6 +1110,142 @@ fn container_head_full_path_cases() -> List<NativeEmissionCase> {
   ]
 }
 
+// PARTIALFUNCTION FULL-PATH PAIR (roadmap node emitted-container-heads-take-full-paths). std.algebra
+// PartialFunction (std/algebra.dag:222, a record { lookup: fn(K) -> V? }) is NOT one of the std.types
+// containers, so #17568's container-home path does not cover it: this is the "a qualified return type
+// written as a full path lowers to the declaration it NAMES, with the Rc decision read through that
+// declaration's identity" case. The head is authored as a std.algebra FULL PATH at a field, a parameter
+// and a return, and constructed by full path (std.algebra.PartialFunction { ... }) with an std.optional
+// answer via full-path constructors -- no new import name, no by-spelling binder. If the emitter leaked
+// the Dag module path into the Rust type position (the recorded return shape `-> std.types.List<String>`
+// verbatim) the emitted crate would not build (E0412 unknown type); if the Rc decision keyed on the leaf
+// and disagreed between the bare and full-path spellings, it would not build either (E0308 Rc mismatch)
+// -- so the whole instrument fails, not a single row. The genuine lookup (present arms answer their
+// value, an unknown key answers absent) is the red that it is a real PartialFunction, not a passthrough.
+// The BARE-vs-qualified byte-identity of THIS declaration is proven at the real site: v2.compiler.infer
+// facts_partial_function_of_index's return qualified to the same std.algebra.PartialFunction emits
+// byte-identical Rust (gunbc.recurring_failure_mode::qualifying_a_type_reference_changes_the_emitted_rc_wrap_and_breaks_the_self_build red/twin), and //v2/test/claim/parse/expression_bodied_fn_decl_parse:all self-build stays green.
+type FullPathPartialFields {
+  facts: std.algebra.PartialFunction<String, Int>
+}
+
+fn full_path_partial_identity(pf: std.algebra.PartialFunction<String, Int>) -> std.algebra.PartialFunction<String, Int> {
+  pf
+}
+
+fn full_path_partial_of() -> std.algebra.PartialFunction<String, Int> {
+  std.algebra.PartialFunction {
+    lookup: fn(k) {
+      match k {
+        "one" => std.optional.Present { value: 1 }
+        "two" => std.optional.Present { value: 2 }
+        _ => std.optional.Absent
+      }
+    }
+  }
+}
+
+fn full_path_partial_lookup(pf: std.algebra.PartialFunction<String, Int>, k: String) -> Int {
+  match pf.lookup(k) {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => 0
+  }
+}
+
+fn partial_function_full_path_cases() -> List<NativeEmissionCase> {
+  [
+    NativeEmissionCase { identity: "partial_function_full_path_lookup_hits_first_present", held: full_path_partial_lookup(pf: full_path_partial_of(), k: "one") == 1 },
+    NativeEmissionCase { identity: "partial_function_full_path_lookup_hits_second_present", held: full_path_partial_lookup(pf: full_path_partial_of(), k: "two") == 2 },
+    NativeEmissionCase { identity: "partial_function_full_path_param_return_roundtrips", held: full_path_partial_lookup(pf: full_path_partial_identity(pf: full_path_partial_of()), k: "two") == 2 },
+    NativeEmissionCase { identity: "partial_function_full_path_field_carrier_lowers", held: full_path_partial_lookup(pf: FullPathPartialFields { facts: full_path_partial_of() }.facts, k: "one") == 1 },
+    NativeEmissionCase { identity: "partial_function_full_path_red_unknown_key_is_absent", held: full_path_partial_lookup(pf: full_path_partial_of(), k: "missing") == 0 },
+    NativeEmissionCase { identity: "partial_function_full_path_red_present_is_not_absent", held: !(full_path_partial_lookup(pf: full_path_partial_of(), k: "one") == 0) }
+  ]
+}
+
+// SHARED-TYPE IDENTITY DECISION UNDER FULL PATHS (roadmap node
+// emitted-container-heads-take-full-paths, the Rc half the container carriers above do not cover:
+// #17568's rows prove the CONTAINER LOWERING; they are std.types heads whose identity and leaf answers
+// coincide, so no row there can see the SHARED (Rc-wrap) decision). RcSharedDottedFields owns container
+// fields, so its declaration is marked shared; its dotted field types render through the RESOLVED
+// DECLARATION (v1.compiler.emit_rust reference_is_shared_type via resolve_type_decl_routed), its value
+// sites through the leaf route, and the guard refuses any declarer whose two routes disagree. Whether a
+// reference is Rc-wrapped is invisible to a RUNTIME value -- a wrong answer is an E0308 in the EMITTED
+// instrument (the executed shape of gunbc.recurring_failure_mode::qualifying_a_type_reference_changes_the_emitted_rc_wrap_and_breaks_the_self_build), and a control that stops compiling is no observation for the whole program, which is this file's intended reading. The rows below therefore guard the DEGENERACY of the answers (counts, order, dedup), exactly as the header requires of every carrier's reds; the identity half is the COMPILE of the dotted field/parameter/return sites. The Set PARAMETER row names the top-level 'std.types.Set<String>' parameter the node's matrix requires. AliasedDottedInts is the alias half: a transparent alias whose RHS is a dotted applied container renders its TARGET's representation at every reference site (the executed condition-1 shape showed a leaf-keyed answer there emits Rc-wrapped fields over bare literals and fails cargo); its rows guard that the alias is a genuine host list, not a passthrough.
+type RcSharedDottedFields {
+  payload: std.types.List<Int>
+  tag_map: std.types.Map<String, Int>
+}
+
+fn shared_dotted_roundtrip(x: RcSharedDottedFields) -> RcSharedDottedFields {
+  x
+}
+
+fn shared_dotted_count(x: RcSharedDottedFields) -> Int {
+  (x.payload |> count) + (map_keys(x.tag_map) |> count)
+}
+
+fn shared_dotted_param_count(s: std.types.Set<String>) -> Int {
+  s |> count
+}
+
+type AliasedDottedInts = std.types.List<Int>
+
+// MACHINE SCALARS AT TYPE POSITIONS, BARE AND FULL PATH (manager gate RED: the emitted v2 closure
+// rendered the DAG name unmapped -- E0425 cannot find type Int, stage0/src/std_algebra.rs:233,
+// std_list.rs:50, v2_compiler_parse.rs:3967 -- when the alias arm of reference_is_shared_type let an
+// Int reference answer SHARED through its GroupCompletion<Nat> target and the leaf arm printed the
+// name). If a scalar head regresses to the unmapped DAG name at a FIELD, PARAMETER or RETURN the
+// emitted instrument fails to build (E0425) -- a control that stops compiling is no observation,
+// which is the refusal, located at this claim. The rows guard the semantics: the carrier sums i64
+// fields through the machine representation (a passthrough-everything impl dies here).
+type ScalarCarrier {
+  n: Int
+  big: std.integer.Int
+}
+
+fn scalar_bare_field(s: ScalarCarrier) -> Int {
+  s.n
+}
+
+fn scalar_full_path_field(s: ScalarCarrier) -> std.integer.Int {
+  s.big
+}
+
+fn scalar_bare_param(x: Int) -> Int {
+  x
+}
+
+fn scalar_full_path_param(x: std.integer.Int) -> std.integer.Int {
+  x
+}
+
+fn aliased_dotted_roundtrip(xs: AliasedDottedInts) -> AliasedDottedInts {
+  xs
+}
+
+fn aliased_dotted_count(xs: AliasedDottedInts) -> Int {
+  xs |> count
+}
+
+fn shared_identity_full_path_cases() -> List<NativeEmissionCase> {
+  [
+    NativeEmissionCase { identity: "shared_identity_dotted_record_fields_count", held: shared_dotted_count(x: RcSharedDottedFields { payload: [1, 2], tag_map: fold(["a", "b"], init: empty_map(), f: (acc, k) => map_insert(acc, k, 1)) }) == 4 },
+    NativeEmissionCase { identity: "shared_identity_dotted_record_red_empty_counts_zero", held: shared_dotted_count(x: RcSharedDottedFields { payload: [], tag_map: empty_map() }) == 0 },
+    NativeEmissionCase { identity: "shared_identity_dotted_roundtrip_preserves_value", held: shared_dotted_roundtrip(x: RcSharedDottedFields { payload: [1, 2], tag_map: empty_map() }) == RcSharedDottedFields { payload: [1, 2], tag_map: empty_map() } },
+    NativeEmissionCase { identity: "shared_identity_dotted_red_roundtrip_is_not_constant", held: !(shared_dotted_roundtrip(x: RcSharedDottedFields { payload: [1], tag_map: empty_map() }) == RcSharedDottedFields { payload: [2], tag_map: empty_map() }) },
+    NativeEmissionCase { identity: "shared_identity_dotted_set_param_dedups", held: shared_dotted_param_count(s: full_path_set_of(xs: ["a", "a", "b"])) == 2 },
+    NativeEmissionCase { identity: "shared_identity_dotted_set_param_red_is_not_element_count", held: !(shared_dotted_param_count(s: full_path_set_of(xs: ["a", "a", "b"])) == 3) },
+    NativeEmissionCase { identity: "shared_identity_alias_dotted_target_counts", held: aliased_dotted_count(xs: [1, 2, 3]) == 3 },
+    NativeEmissionCase { identity: "shared_identity_alias_dotted_red_order_matters", held: !(aliased_dotted_roundtrip(xs: [1, 2]) == [2, 1]) },
+    NativeEmissionCase { identity: "shared_identity_scalar_bare_field_machine_value", held: scalar_bare_field(s: ScalarCarrier { n: 41, big: 1 }) == 41 },
+    NativeEmissionCase { identity: "shared_identity_scalar_full_path_field_machine_value", held: scalar_full_path_field(s: ScalarCarrier { n: 1, big: 42 }) == 42 },
+    NativeEmissionCase { identity: "shared_identity_scalar_bare_param_return_roundtrips", held: scalar_bare_param(x: 7) == 7 },
+    NativeEmissionCase { identity: "shared_identity_scalar_full_path_param_return_roundtrips", held: scalar_full_path_param(x: 8) == 8 },
+    NativeEmissionCase { identity: "shared_identity_scalar_red_is_not_the_other_field", held: !(scalar_bare_field(s: ScalarCarrier { n: 41, big: 42 }) == 42) }
+  ]
+}
+
 // FOREIGN HOMONYM CONTROL. gunbc.instruments.native_emission_controls_container_homonym declares its own
 // List/Map/Set RECORDS. Referenced by their FULL PATH they must keep their own representation and be
 // REFUSED the container lowering: their declaring module holds no std.types container home. If the
@@ -1301,6 +1437,25 @@ data native_emission_expected_identities: List<String> = [
   "container_head_full_path_nested_red_inner_list_is_compared",
   "container_head_full_path_field_carrier_lowers_every_field",
   "container_head_full_path_field_carrier_red_empty",
+  "partial_function_full_path_lookup_hits_first_present",
+  "partial_function_full_path_lookup_hits_second_present",
+  "partial_function_full_path_param_return_roundtrips",
+  "partial_function_full_path_field_carrier_lowers",
+  "partial_function_full_path_red_unknown_key_is_absent",
+  "partial_function_full_path_red_present_is_not_absent",
+  "shared_identity_dotted_record_fields_count",
+  "shared_identity_dotted_record_red_empty_counts_zero",
+  "shared_identity_dotted_roundtrip_preserves_value",
+  "shared_identity_dotted_red_roundtrip_is_not_constant",
+  "shared_identity_dotted_set_param_dedups",
+  "shared_identity_dotted_set_param_red_is_not_element_count",
+  "shared_identity_alias_dotted_target_counts",
+  "shared_identity_alias_dotted_red_order_matters",
+  "shared_identity_scalar_bare_field_machine_value",
+  "shared_identity_scalar_full_path_field_machine_value",
+  "shared_identity_scalar_bare_param_return_roundtrips",
+  "shared_identity_scalar_full_path_param_return_roundtrips",
+  "shared_identity_scalar_red_is_not_the_other_field",
   "atom_identity_hash_host_bridge_matches_fnv1a64_of_ascii",
   "atom_identity_hash_host_bridge_matches_fnv1a64_of_non_ascii",
   "atom_identity_hash_host_bridge_distinguishes_inputs",
@@ -1732,7 +1887,7 @@ fn atom_identity_hash_bridge_cases() -> List<NativeEmissionCase> {
 }
 
 fn native_emission_cases() -> List<NativeEmissionCase> {
-  concat(concat(atom_identity_hash_bridge_cases(), char_at_optional_bridge_cases()), concat(enum_member_identity_cases(), concat(catchall_tco_body_cases(), concat(nested_payload_catchall_cases(), concat(imported_result_capture_cases(), concat(local_binder_shadow_cases(), concat(local_binder_shadows_coproduct_arm_cases(), concat(open_init_fold_cases(), concat(concat(nat_as_int_inclusion_cases(), empty_list_cast_cases()), concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(same_leaf_declaration_cases(), concat(concat(concat(concat(concat(concat(header_bound_cases(), fn_value_bound_cases()), filter_in_branch_condition_cases()), claim_driver_filesystem_cases()), effectful_fold_step_cases()), capability_alias_output_cases()), fold_accumulator_formals_cases())), list_index_cases()), optional_data_row_cases()), effectful_generic_return_cases()), generic_empty_map_turbofish_cases()), data_literal_tree_cases()), variant_literal_application_cases()), rc_match_clone_cases()), optional_type_parameter_cases()), algebra_length_on_string_cases()), nested_variant_match_cases()), alias_empty_map_seed_cases()), concat(bare_variant_fold_init_cases(), concat(dual_form_append_accumulator_cases(), concat(list_payload_enum_cases(), concat(concat(mixed_set_carrier_cases(), canonical_set_carrier_cases()), concat(heap_reference_carrier_cases(), container_head_full_path_cases())))))))))))))))
+  concat(concat(atom_identity_hash_bridge_cases(), char_at_optional_bridge_cases()), concat(enum_member_identity_cases(), concat(catchall_tco_body_cases(), concat(nested_payload_catchall_cases(), concat(imported_result_capture_cases(), concat(local_binder_shadow_cases(), concat(local_binder_shadows_coproduct_arm_cases(), concat(open_init_fold_cases(), concat(concat(nat_as_int_inclusion_cases(), empty_list_cast_cases()), concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(same_leaf_declaration_cases(), concat(concat(concat(concat(concat(concat(header_bound_cases(), fn_value_bound_cases()), filter_in_branch_condition_cases()), claim_driver_filesystem_cases()), effectful_fold_step_cases()), capability_alias_output_cases()), fold_accumulator_formals_cases())), list_index_cases()), optional_data_row_cases()), effectful_generic_return_cases()), generic_empty_map_turbofish_cases()), data_literal_tree_cases()), variant_literal_application_cases()), rc_match_clone_cases()), optional_type_parameter_cases()), algebra_length_on_string_cases()), nested_variant_match_cases()), alias_empty_map_seed_cases()), concat(bare_variant_fold_init_cases(), concat(dual_form_append_accumulator_cases(), concat(list_payload_enum_cases(), concat(concat(mixed_set_carrier_cases(), canonical_set_carrier_cases()), concat(concat(heap_reference_carrier_cases(), container_head_full_path_cases()), concat(partial_function_full_path_cases(), shared_identity_full_path_cases()))))))))))))))))
 }
 
 fn case_row(c: NativeEmissionCase) -> String {

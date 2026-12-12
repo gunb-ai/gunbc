@@ -5103,7 +5103,7 @@ mod compiler_tests {
         let empty_emit = crate::v1_compiler_infer_emit_info::empty_emit_graph_info();
         let no_fields = std::rc::Rc::new(im::Vector::new());
         let no_path = std::rc::Rc::new(im::Vector::new());
-        let no_shared = std::rc::Rc::new(im::OrdSet::new());
+        let no_shared = crate::v1_compiler_infer_emit_info::empty_shared_types();
         let unread_parent = std::rc::Rc::new(
             crate::std_target_representation::VariantParentIdentity::VariantParentBeforeInference,
         );
@@ -5223,7 +5223,7 @@ mod compiler_tests {
                 "Optional".to_string()
             )
         );
-        let empty_shared = std::rc::Rc::new(im::OrdSet::new());
+        let empty_shared = crate::v1_compiler_infer_emit_info::empty_shared_types();
         assert_eq!(
             crate::v1_compiler_emit_rust::render_rust_diagnostics_carrier_applied(
                 empty_shared.clone()
@@ -5232,7 +5232,13 @@ mod compiler_tests {
         );
         let mut shared_ned_inner = im::OrdSet::new();
         shared_ned_inner.insert("NonEmptyDiagnostics".to_string());
-        let shared_ned = std::rc::Rc::new(shared_ned_inner);
+        let shared_ned = std::rc::Rc::new(crate::v1_compiler_infer_emit_info::SharedTypes {
+            leaf_shared: std::rc::Rc::new(shared_ned_inner.clone()),
+            identity_shared: std::rc::Rc::new(im::OrdSet::new()),
+            type_decl_items: crate::v1_compiler_infer_emit_info::empty_type_decl_index(),
+            inconsistent_leaves: std::rc::Rc::new(im::Vector::new()),
+            representation_keys: std::rc::Rc::new(im::OrdSet::new()),
+        });
         assert_eq!(
             crate::v1_compiler_emit_rust::render_rust_diagnostics_carrier_applied(shared_ned),
             "Option<Rc<NonEmptyDiagnostics>>"
@@ -5360,7 +5366,7 @@ mod compiler_tests {
         // verbatim — rustc reports 'expected one of `,` or `>`, found `.`' in generic position.
         // RED if render_rust_applied_type regresses to dotted verbatim emit.
         let source_indices = std::rc::Rc::new(HashMap::new());
-        let shared = std::rc::Rc::new(im::OrdSet::new());
+        let shared = crate::v1_compiler_infer_emit_info::empty_shared_types();
         let generics = std::rc::Rc::new(im::Vector::new());
         let variant_to_enum = std::rc::Rc::new(HashMap::new());
         let mut env_value = (*crate::v1_compiler_infer_env::empty_type_env()).clone();
@@ -5402,7 +5408,7 @@ mod compiler_tests {
         let populated = crate::v1_compiler_emit_rust::render_rust_applied_type(
             shaped_type_node("Box", vec![named_type_node("Time")]),
             std::rc::Rc::new(im::Vector::new()),
-            std::rc::Rc::new(im::OrdSet::new()),
+            crate::v1_compiler_infer_emit_info::empty_shared_types(),
             std::rc::Rc::new(HashMap::new()),
             std::rc::Rc::new(HashMap::new()),
             std::rc::Rc::new(populated_env_value),
@@ -5414,7 +5420,7 @@ mod compiler_tests {
         let unavailable = crate::v1_compiler_emit_rust::render_rust_applied_type(
             shaped_type_node("Box", vec![named_type_node("Time")]),
             std::rc::Rc::new(im::Vector::new()),
-            std::rc::Rc::new(im::OrdSet::new()),
+            crate::v1_compiler_infer_emit_info::empty_shared_types(),
             std::rc::Rc::new(HashMap::new()),
             std::rc::Rc::new(HashMap::new()),
             crate::v1_compiler_infer_env::empty_type_env(),
@@ -5671,7 +5677,7 @@ mod compiler_tests {
     #[test]
     fn witness_carrier_declines_a_non_witness_expected_type() {
         let source_indices = std::rc::Rc::new(HashMap::new());
-        let shared = std::rc::Rc::new(im::OrdSet::new());
+        let shared = crate::v1_compiler_infer_emit_info::empty_shared_types();
         let shared2 = shared.clone();
         let source_indices2 = source_indices.clone();
         let empty_emit = crate::v1_compiler_infer_emit_info::empty_emit_graph_info();
@@ -6666,7 +6672,7 @@ mod compiler_tests {
             crate::v1_compiler_emit_rust::render_rust_optional_carrier_applied(
                 carrier,
                 std::rc::Rc::new(im::Vector::new()),
-                std::rc::Rc::new(im::OrdSet::new()),
+                crate::v1_compiler_infer_emit_info::empty_shared_types(),
                 source_indices.clone(),
                 std::rc::Rc::new(HashMap::new()),
                 observed_env.clone(),

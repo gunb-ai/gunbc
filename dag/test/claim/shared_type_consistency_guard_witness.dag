@@ -1,0 +1,238 @@
+module test.claim.shared_type_consistency_guard_witness
+
+// ZERO IMPORTS (series gunbc.plans.names_without_imports): every non-kernel name is a full path; the
+// kernel spellings Bool, Int, List, String are used bare where kernel_spelling admits them. This file
+// is a NEW witness, so an import block here would add net import names to the budget; none is used.
+
+// Rc-identity follow-up (roadmap node emitted-container-heads-take-full-paths).
+//
+// THE GUARD CELLS. The (1b) consistency guard, computed in build_shared_types, reads EVERY declarer's
+// identity answer (the ONE marking rule, maybe_mark_shared_type) for every leaf with declarers: a leaf
+// with both a marked and an unmarked declarer is refused located (class SharedTypeSharingDisagreement,
+// declarers named in the message); the (B) arm compares the identity route against a residual-served
+// shared leaf. THE PAIR (manager msg_88fb0df5): a foreign homonym whose marking AGREES with std's
+// renders identically and builds (w_homonym_foreign_value_ops_emit_own_representation); one whose
+// marking DIFFERS -- a foreign constant, all-scalar record literally named DeclarationRef beside the
+// marked std.decl_ref one -- is REFUSED, located, naming both declarers (w_homonym_marking_differs_...),
+// never silently taking the partner's Rc; its twin (single unmarked declarer) renders bare. The
+// collection-spelled Set cells exercise the same rule on the forced-collection population; whether the
+// lone constant Set refuses depends on std.types' Set roster row carrying a marked summary -- the gate
+// run reports the exact message and location for whichever the corpus is. Executed over the gate binary.
+
+data guard_red_source: String = "module guard_red_constant_set\ntype Set \{ card: Int \}\nfn tag(s:Set)->Int\{s.card\}\n"
+data guard_twin_source: String = "module guard_twin_generic_set\ntype Set<T> \{ card: T \}\nfn tag(s:Set<Int>)->Int\{0\}\n"
+
+fn blocking_rows(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
+  match census {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.census_blocking_rows(rows: rows)
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => []
+  }
+}
+
+fn blocking_rows_at(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, wanted_class: String, wanted_subject: String) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
+  match census {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.census_blocking_rows_of_class_at_subject(rows: rows, wanted_class: wanted_class, wanted_subject: wanted_subject)
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => []
+  }
+}
+
+// RED: the inconsistent leaf is refused, located, as a program diagnostic.
+test fn w_shared_type_consistency_guard_refuses_inconsistent_leaf() -> Bool {
+  let rows = blocking_rows_at(gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(guard_red_source), "SharedTypeSharingDisagreement", "Set")
+  (rows |> count) >= 1
+}
+
+// TWIN: the consistent (generic) Set<T> is not refused.
+test fn w_shared_type_consistency_guard_allows_consistent_leaf() -> Bool {
+  let rows = blocking_rows(gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(guard_twin_source))
+  (rows |> count) == 0
+}
+
+// THE FOREIGN-HOMONYM VALUE CONSTRUCTION/DESTRUCTION PAIR (manager condition 2a).
+// Two same-shaped programs differing only in which DeclarationRef the fns are
+// typed over: the std.decl_ref one (marked shared, Rc in the wrap witness) vs a
+// foreign homonym of the SAME leaf DeclarationRef with its OWN declaration (an
+// unwrapped plain record). Both CONSTRUCT (record literal + variant
+// construction) and DESTRUCTURE (match pattern + field read) values, beside the
+// std-typed equivalent. The value sites must take the Rc decision from the
+// referenced declaration, not the leaf: the std arm renders the Rc-wrapped
+// shared representation, the foreign arm renders its own (with .decl_name), and
+// each builds and runs under cargo.
+
+data homonym_std_source: String = "module probe.homonym.std_value_ops\nimport std.decl_ref \{ DeclarationRef, DeclField, WholeDeclaration, NamedField, TypeParameter, decl_ref, decl_field_ref \}\nimport std.types \{ Bool, Int, List, String \}\n\nfn build() -> DeclarationRef \{ decl_ref(module_path: \"m\", decl_name: \"d\") \}\nfn build_variant() -> DeclarationRef \{ decl_field_ref(module_path: \"m\", decl_name: \"d\", field_name: \"f\") \}\nfn read_name(r: DeclarationRef) -> String \{ r.decl_name \}\nfn match_field(r: DeclarationRef) -> Bool \{\n  match r.field \{\n    WholeDeclaration => true\n    NamedField \{ field_name: _ \} => false\n    TypeParameter \{ name: _ \} => false\n  \}\n\}\nfn collect(xs: List<DeclarationRef>) -> List<DeclarationRef> \{ xs \}\n"
+data homonym_foreign_source: String = "module fx.homonym.foreign_value_ops\nimport std.types \{ Bool, Int, List, String \}\n\ntype ForeignField = Whole | Named \{ name: String \}\ntype DeclarationRef \{\n  module_path: String\n  decl_name: String\n  field: ForeignField\n\}\n\nfn build() -> DeclarationRef \{ DeclarationRef \{ module_path: \"m\", decl_name: \"d\", field: Whole \} \}\nfn build_variant() -> DeclarationRef \{ DeclarationRef \{ module_path: \"m\", decl_name: \"d\", field: Named \{ name: \"f\" \} \} \}\nfn read_name(r: DeclarationRef) -> String \{ r.decl_name \}\nfn match_field(r: DeclarationRef) -> Bool \{\n  match r.field \{\n    Whole => true\n    Named \{ name: _ \} => false\n  \}\n\}\nfn collect(xs: List<DeclarationRef>) -> List<DeclarationRef> \{ xs \}\n"
+
+test data w_homonym_std_value_ops_emit_shared: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_std_source)), "src/probe_homonym_std_value_ops.rs", ["Rc<DeclarationRef>"], [])
+  // MARKING-AGREES cell (manager msg_88fb0df5): the foreign DeclarationRef's own summary is marked
+  // (its ForeignField enum field is a non-unit disjunction), agreeing with std's marked DeclarationRef,
+  // so it renders IDENTICALLY to the std arm -- its OWN pub struct, at the SAME Rc answer -- and builds.
+test data w_homonym_foreign_value_ops_emit_own_representation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_foreign_source)), "src/fx_homonym_foreign_value_ops.rs", ["pub struct DeclarationRef", "Rc<DeclarationRef>"], [])
+
+// MARKING-DIFFERS cell (manager msg_88fb0df5): a foreign, constant, all-scalar record literally named
+// DeclarationRef beside the imported (marked) std.decl_ref.DeclarationRef. One declarer marked, one
+// not: the residual leaf answer and the identity answer could not both hold at value and type sites
+// (Option B keeps value sites on the leaf), so the (1b) guard refuses the leaf, located, naming both
+// declarers -- it never silently takes std's Rc.
+data homonym_const_clash_source: String = "module fx.homonym.const_clash\nimport std.decl_ref \{ DeclarationRef \}\nimport std.types \{ Bool, Int, String \}\n\ntype DeclarationRef \{ count: Int, rank: Int \}\n\nfn read_std(r: DeclarationRef) -> String \{ r.decl_name \}\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ count: 1, rank: 2 \} \}\n"
+
+test fn w_homonym_marking_differs_is_refused_naming_declarers() -> Bool {
+  let rows = blocking_rows_at(gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(homonym_const_clash_source), "SharedTypeSharingDisagreement", "DeclarationRef")
+  (rows |> count) >= 1
+}
+
+// Its TWIN: the same constant foreign homonym compiled WITHOUT the std import has one unmarked
+// declarer -- no disagreement exists -- renders bare (its own representation) and builds.
+data homonym_foreign_only_const_source: String = "module fx.homonym.foreign_only_const\nimport std.types \{ Int \}\n\ntype DeclarationRef \{ count: Int, rank: Int \}\n\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ count: 1, rank: 2 \} \}\nfn read_local(r: DeclarationRef) -> Int \{ r.count \}\n"
+
+test data w_homonym_marking_agrees_bare_renders_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_foreign_only_const_source)), "src/fx_homonym_foreign_only_const.rs", ["pub struct DeclarationRef"], ["Rc<DeclarationRef>"])
+
+// THE BARE-VS-DOTTED RETURN PAIR (the 1856 analog at unit scope). A fn whose
+// return is a marked shared std type (SourceSpan) spelled bare vs by full path
+// must emit the same Rc-wrapped SourceSpan at the return position: the shared
+// decision keys on the resolved declaration, not the authored leaf.
+
+data rcpair_bare_source: String = "module fx_rcpair_bare\nimport std.decl_ref \{ DeclarationRef, decl_ref \}\nimport std.types \{ Int \}\nfn head(s:DeclarationRef)->DeclarationRef\{ decl_ref(module_path:\"m\", decl_name:\"d\") \}\n"
+data rcpair_dotted_source: String = "module fx_rcpair_dotted\nimport std.decl_ref \{ DeclarationRef, decl_ref \}\nimport std.types \{ Int \}\nfn head(s:DeclarationRef)->std.decl_ref.DeclarationRef\{ decl_ref(module_path:\"m\", decl_name:\"d\") \}\n"
+
+test data w_rcpair_bare_emits_shared_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(rcpair_bare_source)), "src/fx_rcpair_bare.rs", ["Rc<DeclarationRef>"], [])
+test data w_rcpair_dotted_emits_shared_return_identically: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(rcpair_dotted_source)), "src/fx_rcpair_dotted.rs", ["Rc<DeclarationRef>"], [])
+
+// THE PARTIALFUNCTION PAIR (node://adhoc-2340aeea-457, the gate-1c952465 E0282 shape): the same
+// program with an APPLIED-GENERIC return -- the shared std.algebra.PartialFunction declaration, so
+// the Rc answer is forced -- spelled BARE and spelled by FULL PATH. Both must emit the Rc-wrapped
+// applied type: the qualified head's wrap decision is made on the resolved declaration
+// (render_rust_shared_type_with_optional_on_declaration), not on the authored spelling string,
+// which matched nothing in the leaf-keyed population and rendered the return bare over an Rc::new
+// body. Byte-identity of the emitted function between the two spellings, and against main's bare
+// emission, is the gate row (self-host emission diff of facts_partial_function_of_index).
+data pfpair_bare_source: String = "module fx_pfpair_bare\nimport std.algebra \{ PartialFunction \}\nimport std.optional \{ Present \}\nimport std.types \{ Int \}\nfn pf_of() -> PartialFunction<Int, Int> \{ PartialFunction \{ lookup: fn(_) \{ Present \{ value: 0 \} \} \} \}\n"
+data pfpair_dotted_source: String = "module fx_pfpair_dotted\nimport std.algebra \{ PartialFunction \}\nimport std.optional \{ Present \}\nimport std.types \{ Int \}\nfn pf_of() -> std.algebra.PartialFunction<Int, Int> \{ PartialFunction \{ lookup: fn(_) \{ Present \{ value: 0 \} \} \} \}\n"
+
+test data w_pfpair_bare_emits_shared_applied_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(pfpair_bare_source)), "src/fx_pfpair_bare.rs", ["Rc<PartialFunction<"], [])
+test data w_pfpair_dotted_emits_shared_applied_return_identically: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(pfpair_dotted_source)), "src/fx_pfpair_dotted.rs", ["Rc<PartialFunction<"], [])
+
+// THE CONTAINER PAIR (node://adhoc-2340aeea-457, first slice): the same program spelled BARE and
+// with EVERY container head by FULL PATH -- std.types.List/Map/Set each at a field, a parameter and a
+// return, plus nested std.types.Map<String, std.types.List<String>> at a field, a parameter and a
+// return. One same-named include list pins both spellings to the SAME emitted shapes (the full crate,
+// byte-identical between the twins, plus cargo build and run equal, is the gate row; on main the pair
+// was measured byte-identical and run-equal, binary 1393d2555eb7, and the PF pair below carries the
+// RED twin). empty_set/set_insert are corpus builtins used unbuilt (dag/std/graph.dag).
+data container_pair_bare_source: String = "module fx_container_pair_bare\nimport std.types \{ List, Map, Set, String, Int \}\nimport std.algebra \{ empty_map, map_insert \}\n\ntype Bag \{\n  tags: List<String>\n  index: Map<String, List<String>>\n  uniq: Set<String>\n\}\n\nfn make_bag() -> Bag \{\n  Bag \{\n    tags: [\"a\", \"b\"],\n    index: map_insert(empty_map(), \"a\", [\"x\"]),\n    uniq: set_insert(empty_set(), \"a\")\n  \}\n\}\n\nfn pick_tags(b: Bag) -> List<String> \{ b.tags \}\nfn pick_index(b: Bag) -> Map<String, List<String>> \{ b.index \}\nfn pick_uniq(b: Bag) -> Set<String> \{ b.uniq \}\n\nfn total(tags: List<String>, index: Map<String, List<String>>, uniq: Set<String>) -> Int \{\n  tags |> count\n\}\n"
+data container_pair_dotted_source: String = "module fx_container_pair_dotted\nimport std.types \{ List, Map, Set, String, Int \}\nimport std.algebra \{ empty_map, map_insert \}\n\ntype Bag \{\n  tags: std.types.List<String>\n  index: std.types.Map<String, std.types.List<String>>\n  uniq: std.types.Set<String>\n\}\n\nfn make_bag() -> Bag \{\n  Bag \{\n    tags: [\"a\", \"b\"],\n    index: map_insert(empty_map(), \"a\", [\"x\"]),\n    uniq: set_insert(empty_set(), \"a\")\n  \}\n\}\n\nfn pick_tags(b: Bag) -> std.types.List<String> \{ b.tags \}\nfn pick_index(b: Bag) -> std.types.Map<String, std.types.List<String>> \{ b.index \}\nfn pick_uniq(b: Bag) -> std.types.Set<String> \{ b.uniq \}\n\nfn total(tags: std.types.List<String>, index: std.types.Map<String, std.types.List<String>>, uniq: std.types.Set<String>) -> Int \{\n  tags |> count\n\}\n"
+
+fn container_pair_include_list() -> List<String> {
+  [
+    "pub tags: Rc<Vec<String>>,",
+    "pub index: Rc<HashMap<String, Rc<Vec<String>>>>,",
+    "pub uniq: Rc<BTreeSet<String>>,",
+    "pub fn pick_tags(b: Rc<Bag>) -> Rc<Vec<String>>",
+    "pub fn pick_index(b: Rc<Bag>) -> Rc<HashMap<String, Rc<Vec<String>>>>",
+    "pub fn pick_uniq(b: Rc<Bag>) -> Rc<BTreeSet<String>>",
+    "pub fn total(tags: Rc<Vec<String>>, index: Rc<HashMap<String, Rc<Vec<String>>>>, uniq: Rc<BTreeSet<String>>) -> i64"
+  ]
+}
+
+test data w_container_pair_bare_emits_container_lowering: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(container_pair_bare_source)), "src/fx_container_pair_bare.rs", container_pair_include_list(), [])
+test data w_container_pair_dotted_emits_the_same_lowering: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(container_pair_dotted_source)), "src/fx_container_pair_dotted.rs", container_pair_include_list(), [])
+
+// THE ALIAS-HOMONYM PAIR (manager ask-3, gate d7e2d39eca7). The corpus truth: dag/std/integer.dag declares
+// the transparent aliases `type NonNegativeInt = Nat` and `type PositiveInt = Nat where gt_zero` while
+// src/v2/std/refinement.dag declares RECORDS of the same two leaves. An alias owns no representation (no
+// TypeSummary: no constructor, no value site under its leaf), so it is not a declarer the (1b) guard may
+// count as disagreeing, and its reference sites answer through the TARGET (an alias's representation is
+// its target's). On the pre-fix head (c4daa01e4ef) the (B) arm counted the alias as an unmarked declarer
+// and the self-host refused, located, with exactly these two rows (manager's gate log: declarers
+// v2.std.refinement + std.integer at dag/std/integer.dag:270/271) -- that refusal is the accept cell's
+// RED twin. The render cell asserts the TARGET answer (i64 at the alias fields) and so does NOT hold on
+// main, which renders Rc there: executed cargo build of the constructing fixture (fx_aliashom_run, real
+// literals through the alias field and parameter) failed on the main binary with E0308 x3 at
+// fx_aliashom_run.rs:40/41/42 (expected Rc<i64>, found integer) -- main's Rc at alias sites is main being
+// wrong, so it is not the parity bar there (manager condition-1 ruling, msg of the 2322d7b273f round).
+// Byte-identity for self-host is unaffected: the self-host emitted crate (main binary, source_root_eval
+// closure) contains ZERO sites under these leaves outside v2_std_refinement.rs (executed grep), and every
+// such site that does exist (record aliases like ktfmt's KtfmtPositiveInt) targets a summary-owning
+// declaration whose identity answer is the leaf's answer today.
+
+data aliashom_consumer_source: String = "module fx_aliashom_consumer\nimport std.integer \{ PositiveInt, NonNegativeInt \}\nimport v2.std.refinement \{ make_positive_int \}\nimport std.types \{ Int, List \}\nimport v2.std.diagnostic \{ Locus \}\n\ntype Consumer \{\n  count: PositiveInt\n  plain: NonNegativeInt\n\}\n\nfn use_alias(c: Consumer, n: NonNegativeInt) -> List<PositiveInt> \{ [] \}\n"
+
+// The alias homonym beside the record homonym is ACCEPTED: no SharedTypeSharingDisagreement row for
+// either leaf (the guard fires on neither) -- the located refusals at dag/std/integer.dag:270/271 the
+// pre-fix head produced are exactly what this refuses to do. The program is corpus-shaped: the alias
+// names are bound by an import from their declaring module (a leaf-bound name, ktfmt's shape), and the
+// RECORD declarer enters the unit through a non-leaf import, so the leaf has both declarers present
+// without any ambiguous spelling.
+test fn w_aliashom_alias_beside_record_is_accepted() -> Bool {
+  let census = gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(aliashom_consumer_source)
+  (blocking_rows_at(census, "SharedTypeSharingDisagreement", "PositiveInt") |> count) == 0
+    && (blocking_rows_at(census, "SharedTypeSharingDisagreement", "NonNegativeInt") |> count) == 0
+}
+
+// The alias SITES answer through the TARGET (manager condition-1 ruling, executed): the alias fields
+// render their target's representation -- i64, bare, so record construction with integer literals BUILDS
+// (the leaf answer emitted Rc<i64> fields and the SAME construction failed cargo build with E0308 x3 at
+// fx_aliashom_run.rs:40/41/42 under the main binary 1393d2555eb7: main is wrong at alias sites, so it is
+// not the parity bar there). The container return keeps its Rc (container population); the Consumer
+// record itself stays Rc-wrapped (its field_type_map names the alias spellings, so it is not constant).
+  // Executed on the final head (binary sha256 739c9d6a8edb...): alias reference sites render the ALIAS
+  // NAME, which the emitted crate defines as pub type PositiveInt = i64 / pub type NonNegativeInt = i64
+  // at std_integer.rs:177/179 -- the target answer through the declaration. What must NOT appear is the
+  // leaf-key wrap: Rc<PositiveInt>, Rc<NonNegativeInt> (main's defect, cargo E0308 x3 at
+  // fx_aliashom_run.rs:40/41/42 on binary 1393d2555eb7). The value-flow build+run (7 -> 14, exit 0) is
+  // the executed half of condition-1, recorded in the PR; this cell is the shape half.
+test data w_aliashom_alias_sites_render_target_answer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(aliashom_consumer_source)), "src/fx_aliashom_consumer.rs", [
+    "pub count: PositiveInt,",
+    "pub plain: NonNegativeInt,",
+    "pub fn use_alias(c: Rc<Consumer>, n: NonNegativeInt) -> Rc<Vec<i64>>"
+  ], ["Rc<PositiveInt>", "Rc<NonNegativeInt>", "pub count: Rc<i64>", "pub plain: Rc<i64>", "n: Rc<i64>"])
+
+// THE QUALIFIED OPTIONAL CONSTRUCTION PAIR (manager msg_4ca0940c, msg_cc08a51f):
+// a Present/Absent construction spelled bare and by full path lowers to the SAME
+// Rust Option realization -- the mapping keys on the declaration identity
+// (std.optional::Present/Absent), so the authored spelling cannot fork it. The
+// unexercised emitter route (no stage0 module on main constructs the qualified
+// form) runs here for the first time.
+data optqual_source: String = "module fx.redctrl.optqual\nimport std.types \{ Int \}\nimport std.optional \{ Optional, Present, Absent \}\n\nfn mk_bare(x: Int) -> Optional<Int> \{\n  Present \{ value: x \}\n\}\n\nfn mk_qualified(x: Int) -> Optional<Int> \{\n  std.optional.Present \{ value: x \}\n\}\n\nfn mk_absent_bare() -> Optional<Int> \{\n  Absent\n\}\n\nfn mk_absent_qualified() -> Optional<Int> \{\n  std.optional.Absent\n\}\n"
+
+test data w_optqual_present_bare_and_dotted_emit_some: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(optqual_source)), "src/fx_redctrl_optqual.rs", [
+    "Some(x.clone())",
+    "std::option::Option::None"
+  ], ["Optional::Present", "Optional::Absent"])
+
+// THE FOREIGN-HOMONYM VARIANT CONTROL (manager msg_21fcdd15): a foreign coproduct whose
+// variants are LITERALLY named Present and Absent, constructed by full path, never rides
+// the Option mapping. Two half-cells:
+// (a) REFUSED BEFORE LOWERING, located: global variant-name uniqueness (the closure already
+//     declares Present/Absent under std.optional) refuses the foreign declaration at emit, so
+//     a leaf-first construction regression cannot reach Some(x) through a same-named variant
+//     today. If variant-name uniqueness is ever relaxed, this cell must be re-pointed at the
+//     construction arm itself.
+data foreign_opt_clash_source: String = "module fx.redctrl.foreign_opt\nimport std.types \{ Int \}\nimport std.optional \{ Optional \}\n\ntype Maybe<T> = Absent | Present \{ value: T \}\n\nfn mk_foreign_qualified(x: Int) -> Maybe<Int> \{\n  fx.redctrl.foreign_opt.Present \{ value: x \}\n\}\n\nfn mk_foreign_absent() -> Maybe<Int> \{\n  fx.redctrl.foreign_opt.Absent\n\}\n"
+
+test fn w_foreign_variant_homonym_is_refused_before_lowering() -> Bool {
+  let census = gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(foreign_opt_clash_source)
+  (blocking_rows_at(census, "VariantCollision", "Present") |> count) >= 1
+    && (blocking_rows_at(census, "VariantCollision", "Absent") |> count) >= 1
+}
+
+// (b) TWIN: the non-colliding foreign coproduct, constructed by full path, emits its OWN
+//     constructors -- never Some/None. The leaf cannot name the Option mapping for a variant
+//     it does not own.
+data foreign_opt_own_source: String = "module fx.redctrl.foreign_opt2\nimport std.types \{ Int \}\nimport std.optional \{ Optional \}\n\ntype Maybe<T> = FxAbsent | FxPresent \{ value: T \}\n\nfn mk_foreign_qualified(x: Int) -> Maybe<Int> \{\n  fx.redctrl.foreign_opt2.FxPresent \{ value: x \}\n\}\n\nfn mk_foreign_absent() -> Maybe<Int> \{\n  fx.redctrl.foreign_opt2.FxAbsent\n\}\n"
+
+test data w_foreign_variant_own_constructor_emits: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(foreign_opt_own_source)), "src/fx_redctrl_foreign_opt2.rs", [
+    "Maybe::FxPresent",
+    "Maybe::FxAbsent"
+  ], ["Some(", "Option::None"])
