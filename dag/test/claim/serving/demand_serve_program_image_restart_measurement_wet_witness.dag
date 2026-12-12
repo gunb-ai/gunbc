@@ -121,6 +121,19 @@ fn w_recorded_pre_entry_ms(stderr: String) -> Int {
   fold(phases, init: 0, f: (acc, l) => acc + w_number(stderr: l, key: " ms="))
 }
 
+fn w_restart_took_the_reuse_route(stderr: String) -> Bool {
+  string_contains(s: stderr, pattern: "[resolved-program] reuse key=")
+    && string_contains(s: stderr, pattern: "resolve 0 modules, typing 0 functions")
+    && !string_contains(s: stderr, pattern: "phase=closure_typecheck")
+    && !string_contains(s: stderr, pattern: "phase=resolve_entry_graph_inclusive")
+}
+
+fn w_start_paid_the_resolve(stderr: String) -> Bool {
+  string_contains(s: stderr, pattern: "[resolved-program] committed entry key=")
+    && string_contains(s: stderr, pattern: "phase=resolve_entry_graph_inclusive")
+    && string_contains(s: stderr, pattern: "phase=closure_typecheck")
+}
+
 type WPair {
   fill: WChild
   restart: WChild
@@ -195,13 +208,8 @@ test fn the_stored_restart_records_neither_resolve_nor_typing() -> Bool {
     && p.receipted
     && p.fill.code == p.restart.code
     && p.fill.code == 0
-    && string_contains(s: p.fill.stderr, pattern: "[resolved-program] committed entry key=")
-    && string_contains(s: p.fill.stderr, pattern: "phase=resolve_entry_graph_inclusive")
-    && string_contains(s: p.fill.stderr, pattern: "phase=closure_typecheck")
-    && string_contains(s: p.restart.stderr, pattern: "[resolved-program] reuse key=")
-    && string_contains(s: p.restart.stderr, pattern: "resolve 0 modules, typing 0 functions")
-    && !string_contains(s: p.restart.stderr, pattern: "phase=closure_typecheck")
-    && !string_contains(s: p.restart.stderr, pattern: "phase=resolve_entry_graph_inclusive")
+    && w_start_paid_the_resolve(stderr: p.fill.stderr)
+    && w_restart_took_the_reuse_route(stderr: p.restart.stderr)
 }
 
 test fn the_stored_restart_pays_less_recorded_pre_entry_time_than_the_fresh_start() -> Bool {
@@ -214,6 +222,8 @@ test fn the_stored_restart_pays_less_recorded_pre_entry_time_than_the_fresh_star
     && p.receipted
     && p.fill.code == 0
     && p.restart.code == 0
+    && w_start_paid_the_resolve(stderr: p.fill.stderr)
+    && w_restart_took_the_reuse_route(stderr: p.restart.stderr)
     && fresh_ms > 0
     && restart_ms > 0
     && restart_ms < fresh_ms
@@ -230,6 +240,8 @@ test fn the_stored_restart_peaks_below_the_fresh_start() -> Bool {
     && p.receipted
     && p.fill.code == 0
     && p.restart.code == 0
+    && w_start_paid_the_resolve(stderr: p.fill.stderr)
+    && w_restart_took_the_reuse_route(stderr: p.restart.stderr)
     && fresh_rss > 0
     && restart_rss > 0
     && restart_rss < fresh_rss
