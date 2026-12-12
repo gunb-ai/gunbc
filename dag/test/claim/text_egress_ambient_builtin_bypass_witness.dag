@@ -1,6 +1,6 @@
 module test.claim.text_egress_ambient_builtin_bypass_witness
 
-import std.algebra { contains, fold_list, list_append }
+import std.algebra { contains, fold_list, list_append, list_head }
 import std.types { Bool, List }
 import std.optional { Absent, Present }
 import v2.std.text { String, string_eq }
@@ -141,16 +141,30 @@ fn home_acquire(home: String) -> HomeAcquisition {
   }
 }
 
-// THE INHABITANCE CLAIM OVER THE SWITCHED HOME: emit orchestration reaches no ambient text builtin; its
-// text work goes through the structural route. Its keyed read is its own home, taken once, here, and the
-// absence stands only if the read answered AND every call site the shared readers could not name is absent.
-test fn switched_emit_orchestration_reaches_no_ambient_text_builtin() -> Bool {
-  match home_acquire(home: switched_home) {
-    Acquired { routes: routes } => match home_reach(routes: routes) {
+// THE ABSENCE VERDICT, ONE predicate consumed by the live claim AND by the supplied twins: an absence is
+// CREDITED only over a NONEMPTY acquired route population whose reach says NotReached. The nonempty
+// requirement is separate from home_reach, whose own [] behaviour is left exactly as the merged route
+// witness consumes it -- an ACQUIRED EMPTY population is not an answer about this module's routes; the
+// module under a working cut authors calls, and a home that reads successfully while yielding zero
+// routes is the reader answering nothing, which the claim must REFUSE, not credit (review #17822 round 2;
+// executed red: probe -9v-empty-home, a header-only switched home that parses, reads, and routes nothing).
+fn absence_is_credited(routes: List<ChcpDeclRoute>) -> Bool {
+  match list_head(xs: routes) {
+    Absent => false
+    Present { value: _ } => match home_reach(routes: routes) {
       AmbientNotReached => true
       AmbientWithheld => false
       AmbientReached => false
     }
+  }
+}
+
+// THE INHABITANCE CLAIM OVER THE SWITCHED HOME: emit orchestration reaches no ambient text builtin; its
+// text work goes through the structural route. Its keyed read is its own home, taken once, here, and the
+// absence stands only if the read answered with a NONEMPTY route population that reaches nothing.
+test fn switched_emit_orchestration_reaches_no_ambient_text_builtin() -> Bool {
+  match home_acquire(home: switched_home) {
+    Acquired { routes: routes } => absence_is_credited(routes: routes)
     GrammarRefused { cause: _ } => false
     HomeUnread { cause: _ } => false
   }
@@ -201,7 +215,15 @@ test fn the_reach_verdict_reds_on_a_planted_call_and_withholds_on_an_unnameable_
       AmbientWithheld => match home_reach(routes: [unclassified_head]) {
         AmbientWithheld => match home_reach(routes: [names_nothing]) {
           AmbientNotReached => match home_reach(routes: []) {
-            AmbientNotReached => true
+            // PURE home_reach([]) behaviour pinned UNCHANGED (NotReached), and on top of it the
+            // BOUNDED EMPTY-HOME CONTROL inside the predicate the live claim consumes: an ACQUIRED
+            // EMPTY population must be REFUSED by the absence verdict. This arm goes red the moment
+            // absence is credited on zero routes; the executed live red is probe -9v-empty-home (a
+            // header-only switched home that parses, reads, and routes nothing).
+            AmbientNotReached => match absence_is_credited(routes: []) {
+              false => true
+              true => false
+            }
             AmbientWithheld => false
             AmbientReached => false
           }
