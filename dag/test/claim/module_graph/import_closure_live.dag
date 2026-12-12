@@ -1,47 +1,55 @@
 module test.claim.module_graph.import_closure_live
-import std.optional { Absent, Optional, Present }
 
-
-import v2.lens.module_graph { ImportResolutionFact, import_resolution_facts_live, module_graph_exclude_substrings, no_paths }
+import std.algebra { FreeMonoid, contains, fold_list, for_all, list_snoc_item, string_contains }
+import v2.lens.module_graph {
+  AbsenceRefuse,
+  AbsenceWalkPast,
+  KeyedImportFoldComplete,
+  KeyedImportFoldRefused,
+  keyed_import_absence_policy,
+  ModuleDeclarationFact,
+  ModuleDependencyEdge,
+  build_dependency_adjacency,
+  dependency_closure_over_adjacency,
+  import_closure_live,
+  no_paths,
+  running_program_source_closure
+}
+import test.claim.module_graph.closure_chain_root { root_pair }
+import test.claim.module_graph.reference_only_consumer { consumed_tag }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// PER-PR HOME. This witness lived under test/claim/long/ as a frozen path deferral, so the floor
-// declined it (declined_long) even when the file changed -- the closure golden had no executing
-// claim. It moved here, out of the long home, at gunbc#12910.
+// WITNESS-ONE SHAPE (gunbc.design_argument::witness_one_interface, ruling keen-otter-775 msg_67dece25,
+// running-program-closure-is-compiler-generated): EXACTLY ONE claim runs the real join
+// -- import_closure_live over one controlled entry, through the rehomed keyed route (each frontier
+// module is one file, the file its name derives, read and parsed by the compiler's own front end
+// through v2.compiler.module_file_read module_source_read). Deleting that live join must turn THAT
+// claim red. The other claims take the join's result as SUPPLIED inputs (a fixture adjacency as
+// data) so they test the fold's discriminating power -- a wrong golden, a missing member, a bogus
+// member -- without each claim re-reading the tree. Per-claim re-derivation of the shared live
+// precondition is the failure class recurring_failure_mode
+// shared_precondition_re_derived_once_per_claim_frame records; none of the discriminating reds are
+// lost, because the fold claims fail on the same inputs the live claim would see.
 
-// DERIVED FROM THE DECLARED IMPORT EDGES, not copied from the producer's output (a golden copied from
-// import_closure_live would compare the producer with itself). Each member, with the edge that
-// first reaches it, read off that file's own import declarations (re-derived 2026-10-01, gunbc#12910):
-//   conformance_imports_only            the entry; imports v2.std.node only
-//   src/v2/std/node.dag                 <- entry
-//   dag/std/algebra.dag, src/v2/std/optional.dag, dag/std/occurrence_identity.dag,
-//   dag/std/decl_ref.dag, dag/std/disposition.dag, dag/std/content_hash.dag
-//                                       <- v2.std.node
-//   dag/std/error_primitives.dag        <- std.algebra
-//   dag/std/dissolution.dag, dag/std/types.dag
-//                                       <- std.occurrence_identity
-// The golden this replaces listed an older, wider envelope (std.primitives, std.algebra,
-// collection, diagnostic, logic, node_query, witness) the entry no longer imports. It went stale
-// unseen because this module did not resolve: witness_layer_roots was used bare.
-data expected_conformance_closure: FreeMonoid<String> = [
-  "dag/test/claim/module_graph/conformance_imports_only.dag",
-  "src/v2/std/node.dag",
-  "dag/std/algebra.dag",
-  "src/v2/std/optional.dag",
-  "dag/std/occurrence_identity.dag",
-  "dag/std/decl_ref.dag",
-  "dag/std/disposition.dag",
-  "dag/std/content_hash.dag",
-  "dag/std/error_primitives.dag",
-  "dag/std/dissolution.dag",
-  "dag/std/types.dag"
-]
+// THE CONTROLLED ENTRY AND ITS GOLDEN-BY-CONSTRUCTION. The entry is closure_chain_root, a fixture
+// written for this claim (gunbc.design_argument::fail_closed: no literal copied from the current
+// corpus). Its import declarations, written in the fixture files themselves, fully determine its
+// closure: root imports mid_a and mid_b; each imports leaf; leaf imports nothing. The golden below
+// restates exactly those declarations -- a change to a fixture file's imports must be mirrored
+// here, which is a hand-checked derivation, not a producer self-comparison. Nothing outside the
+// chain is reachable, so the golden cannot drift with the live corpus.
+data chain_root: String = "dag/test/claim/module_graph/closure_chain_root.dag"
+data chain_mid_a: String = "dag/test/claim/module_graph/closure_chain_mid_a.dag"
+data chain_mid_b: String = "dag/test/claim/module_graph/closure_chain_mid_b.dag"
+data chain_leaf: String = "dag/test/claim/module_graph/closure_chain_leaf.dag"
 
-data conformance_entry: String = "dag/test/claim/module_graph/conformance_imports_only.dag"
+data chain_closure: FreeMonoid<String> = [chain_root, chain_mid_a, chain_mid_b, chain_leaf]
 
-data bogus_never_imported: String = "src/v2/std/__bogus_never_imported__.dag"
+data bogus_never_imported: String = "dag/test/claim/module_graph/__closure_chain_bogus__.dag"
+data reference_only_consumer_path: String = "dag/test/claim/module_graph/reference_only_consumer.dag"
+data reference_only_provider_path: String = "dag/test/claim/module_graph/reference_only_provider.dag"
 
 fn string_eq(a: String, b: String) -> Bool {
   a == b
@@ -55,77 +63,169 @@ fn set_equal(xs: FreeMonoid<String>, ys: FreeMonoid<String>) -> Bool {
   set_subset(xs: xs, ys: ys) && set_subset(xs: ys, ys: xs)
 }
 
-fn declared_paths() -> FreeMonoid<String> {
-  expected_conformance_closure
-}
-
-fn declared_without_entry() -> FreeMonoid<String> {
+fn chain_without_member() -> FreeMonoid<String> {
   fold_list(
-    xs: declared_paths(),
+    xs: chain_closure,
     empty: no_paths,
     cons: fn(acc, p) {
-      if string_eq(a: p, b: conformance_entry) {
-        acc
-      } else {
-        list_snoc_item(xs: acc, item: p)
-      }
+      if p == chain_mid_a { acc } else { list_snoc_item(xs: acc, item: p) }
     }
   )
 }
 
-fn declared_with_bogus() -> FreeMonoid<String> {
-  list_snoc_item(xs: declared_paths(), item: bogus_never_imported)
+fn chain_with_bogus() -> FreeMonoid<String> {
+  list_snoc_item(xs: chain_closure, item: bogus_never_imported)
 }
 
-// THE POOL IS THE CLOSURE'S HOMES, NOT THE WHOLE CORPUS. This claim's subject is one interface, the
-// import closure of one entry (gunbc.design_argument::witness_one_interface, a witness discriminates at one interface), so filling
-// every module under dag/ and src/v2/ re-runs production it is not about. The pool roots are DERIVED
-// from the golden, which is itself derived from the declared import edges above: the distinct parent
-// directories of its members. Nothing here is a hand-listed directory.
-fn closure_parent_dir(path: String) -> String {
-  match list_tail(xs: reverse(split(s: path, delimiter: "/"))) {
-    Absent => path
-    Present { value: rest } => join(reverse(rest), "/")
+// THE ONE LIVE JOIN. The keyed route, not a pool census: every module on the frontier is answered
+// by ONE file read through the compiler's keyed door, so the pool argument is empty. This is the
+// claim that goes RED when the live join is deleted, when a real import edge is dropped, or when
+// the join resolves a name to a file its name does not derive (a missing target is simply absent
+// from the fold's result, and the set comparison refuses). The route is asserted here and nowhere
+// else per witness-one.
+//
+// IDENTITY (reported as NEW, not as a recovery): this is the base claim
+// dag_import_closure_live_witness_bundle_holds RENAMED and reshaped (meaning forked, so the name
+// forked). The base claim walked a conformance entry into the live corpus with pool_roots derived
+// from a corpus-read golden, and asserted every_closure_import_resolves_in_pool -- a leg that
+// exercised v2.lens.module_graph import_resolution_facts_live, a builtin this item deletes. A
+// closure golden copied from the corpus is a change detector
+// (gunbc.design_argument::fail_closed); the live leg now walks the controlled chain above, whose
+// golden is authored with its fixture. The base identity stays on the record as UNOBSERVED at base
+// 5a972d486c4 (effect-summary-incomplete on unestablished callee identities for the bare kernel
+// callables; gunbc.recurring_failure_mode::
+// native_route_refuses_a_demanded_kernel_callable_intrinsic_the_host_binds -- this module now
+// imports its fold helpers from std.algebra so callees resolve).
+test fn the_live_keyed_join_equals_the_declared_golden() -> Bool {
+  match import_closure_live(entry_path: chain_root, pool_roots: []) {
+    // A REFUSED fold is not a closure: the claim that once passed on a silently-truncated
+    // list now refuses to grade one (P1-3c). The controlled chain answers Complete; anything
+    // else is this claim's red.
+    KeyedImportFoldRefused { module: _, cause: _ } => false
+    KeyedImportFoldComplete { paths: derived } =>
+      set_equal(xs: derived, ys: chain_closure)
+        && set_equal(xs: derived, ys: chain_without_member()) == false
+        && set_equal(xs: derived, ys: chain_with_bogus()) == false
   }
 }
 
-fn closure_pool_roots() -> FreeMonoid<String> {
-  fold_list(
-    xs: declared_paths(),
-    empty: no_paths,
-    cons: fn(acc, p) {
-      let dir = closure_parent_dir(path: p)
-      if contains(xs: acc, item: dir, eq: string_eq) { acc } else { list_snoc_item(xs: acc, item: dir) }
-    }
+// (P1-3c fail-closed is executed as
+// `the_live_keyed_fold_refuses_an_entry_the_layout_cannot_name`, at the bottom of this
+// module.) SCOPE, stated plainly: the door-level MISMATCH / NO-DECLARATION / UNREAD arms of
+// the walk are UNREACHABLE on a layout-clean tree -- the required-job census (check-layout
+// over the live roots) refuses any file whose header declares another module, so no such
+// fixture can sit in the governed trees (an earlier provider fixture whose header declared
+// another module was deleted for exactly that: it broke the v2-native-cli structural step).
+// Those arms are defense in depth; their refusals ARE executed at the reader they delegate
+// to: the module_source_read witness
+// `the_reader_refuses_a_file_that_declares_another_module` (supplied text, both names in the
+// typed verdict), green by execution at this head.
+
+// THE PRODUCER ITSELF, AGAINST A DECLARED POPULATION, ON THE CONTROLLED FIXTURE (P1-3a/b).
+// This entry CONTAINS the seam call, so the compiled-in list the compiler hands the
+// realization pass IS this run's admitted closure. The expectation is authored, not read
+// off the producer: the chain's four paths (the import half) and the consumer's path
+// arrive through import declarations; the provider's path arrives ONLY through the
+// reference demand of the consumer's parse -- the second edge source the import-only fold
+// above cannot see. Losing that source drops the provider path and turns THIS claim red by
+// name. The producer's list additionally contains this entry's own doors (module_graph and
+// its imports); that surplus is this program's truth, not the chain's, and the claim says
+// nothing about it -- the differential's positive half is the declared population's
+// presence, and no path outside the program can appear because admission is the only door.
+fn producer_lists_declared() -> Bool {
+  let produced = running_program_source_closure()
+  contains(xs: produced, item: chain_root, eq: string_eq)
+    && contains(xs: produced, item: chain_mid_a, eq: string_eq)
+    && contains(xs: produced, item: chain_mid_b, eq: string_eq)
+    && contains(xs: produced, item: chain_leaf, eq: string_eq)
+    && contains(xs: produced, item: reference_only_consumer_path, eq: string_eq)
+    && contains(xs: produced, item: reference_only_provider_path, eq: string_eq)
+    && !contains(xs: produced, item: bogus_never_imported, eq: string_eq)
+}
+
+test fn the_compiled_in_producer_lists_the_declared_population() -> Bool {
+  // The fixture bindings resolve AND evaluate through the very edges this claim grades:
+  // root_pair through the chain's imports, consumed_tag through the consumer's bare
+  // qualified reference (no import). If either edge source were missing from the loader,
+  // this entry would not resolve, let alone answer here.
+  root_pair == "leaf"
+    && consumed_tag == "reference-only"
+    && producer_lists_declared()
+}
+
+// THE SUPPLIED JOIN RESULT (witness_one): the chain's adjacency as DATA -- the same two shapes the
+// live walk consumes (declaration facts and dependency edges), spelled by hand from the fixture
+// files' import declarations. The fold claims consume IT, not the tree.
+data fixture_nodes: List<ModuleDeclarationFact> = [
+  ModuleDeclarationFact { module: "test.claim.module_graph.closure_chain_root", path: "dag/test/claim/module_graph/closure_chain_root.dag" },
+  ModuleDeclarationFact { module: "test.claim.module_graph.closure_chain_mid_a", path: "dag/test/claim/module_graph/closure_chain_mid_a.dag" },
+  ModuleDeclarationFact { module: "test.claim.module_graph.closure_chain_mid_b", path: "dag/test/claim/module_graph/closure_chain_mid_b.dag" },
+  ModuleDeclarationFact { module: "test.claim.module_graph.closure_chain_leaf", path: "dag/test/claim/module_graph/closure_chain_leaf.dag" }
+]
+
+data fixture_edges: List<ModuleDependencyEdge> = [
+  ModuleDependencyEdge { path: "dag/test/claim/module_graph/closure_chain_root.dag", target_module: "test.claim.module_graph.closure_chain_mid_a", target_declared: true },
+  ModuleDependencyEdge { path: "dag/test/claim/module_graph/closure_chain_root.dag", target_module: "test.claim.module_graph.closure_chain_mid_b", target_declared: true },
+  ModuleDependencyEdge { path: "dag/test/claim/module_graph/closure_chain_mid_a.dag", target_module: "test.claim.module_graph.closure_chain_leaf", target_declared: true },
+  ModuleDependencyEdge { path: "dag/test/claim/module_graph/closure_chain_mid_b.dag", target_module: "test.claim.module_graph.closure_chain_leaf", target_declared: true }
+]
+
+fn fixture_closure() -> FreeMonoid<String> {
+  dependency_closure_over_adjacency(
+    entry_path: chain_root,
+    adjacency: build_dependency_adjacency(edges: fixture_edges, nodes: fixture_nodes)
   )
 }
 
-fn derived_conformance_closure() -> FreeMonoid<String> {
-  import_closure_live(entry_path: conformance_entry, pool_roots: closure_pool_roots())
+// THE FOLD OVER SUPPLIED INPUTS: the same golden, the same two negatives, decided without any
+// tree read. Deleting the fold's absorption of an edge would refuse here exactly as it would on
+// the live leg; the legs fail independently and each names its own route.
+test fn dag_import_closure_fold_over_supplied_adjacency_holds() -> Bool {
+  let derived = fixture_closure()
+  set_equal(xs: derived, ys: chain_closure)
+    && set_equal(xs: derived, ys: chain_without_member()) == false
+    && set_equal(xs: derived, ys: chain_with_bogus()) == false
 }
 
-// A NARROWED POOL MUST NOT HIDE AN EDGE. An import whose target is declared only outside the pool
-// contributes no path to the closure, so the set comparison alone would stay green while an edge was
-// silently dropped. Every import of every reached file must therefore resolve inside the pool.
-fn closure_import_facts() -> List<ImportResolutionFact> {
-  import_resolution_facts_live(
-    pool_roots: closure_pool_roots(),
-    importer_roots: closure_pool_roots(),
-    exclude_substrings: module_graph_exclude_substrings
-  )
+// THE NEGATIVE OVER SUPPLIED INPUTS, spelled standalone: a member the chain does not import is
+// absent. This is the claim that goes RED if the fold ever grows by reachability it was not told
+// about (a scan-shaped fold): its supplied adjacency has no edge to the bogus path, so presence
+// can only come from somewhere else.
+test fn dag_import_closure_supplied_adjacency_excludes_the_bogus_member() -> Bool {
+  !contains(xs: fixture_closure(), item: bogus_never_imported, eq: string_eq)
 }
 
-fn every_closure_import_resolves_in_pool(closure: FreeMonoid<String>) -> Bool {
-  let facts = closure_import_facts()
-  for_all(xs: facts, predicate: fn(f) {
-    contains(xs: closure, item: f.path, eq: string_eq) == false || f.target_declared
-  })
+// THE FOLD REFUSES AN ENTRY THE LAYOUT LAW CANNOT NAME: refusal, not empty success.
+test fn the_live_keyed_fold_refuses_an_entry_the_layout_cannot_name() -> Bool {
+  match import_closure_live(entry_path: "dag/test/claim/module_graph/not_a_module.txt", pool_roots: []) {
+    KeyedImportFoldRefused { module: m, cause: c } =>
+      m == "dag/test/claim/module_graph/not_a_module.txt" && string_contains(s: c, pattern: "names no module")
+    KeyedImportFoldComplete { paths: _ } => false
+  }
 }
 
-test fn dag_import_closure_live_witness_bundle_holds() -> Bool {
-  let derived = derived_conformance_closure()
-  set_equal(xs: derived, ys: declared_paths())
-    && set_equal(xs: derived, ys: declared_without_entry()) == false
-    && set_equal(xs: derived, ys: declared_with_bogus()) == false
-    && every_closure_import_resolves_in_pool(closure: derived)
+// THE FOLD'S ABSENCE POLICY AT ITS PRODUCTION DECISION (side-chat P1-2, msg_94c1e0bc): an
+// ESTABLISHED absence is the loader's edge law -- walk past, no edge. An INDETERMINATE presence
+// (established:false, a refused listing) is an unknown subtree: the fold must refuse, never
+// finish Complete over it. These decide the ModuleFileAbsent arm of keyed_import_absorb directly.
+test fn the_fold_absence_policy_walks_past_an_established_absence() -> Bool {
+  keyed_import_absence_policy(
+    path: "dag/test/claim/module_graph/never_declared_anywhere.dag",
+    established: true,
+    cause: "listing answered absent"
+  ) == AbsenceWalkPast
+}
+
+test fn the_fold_absence_policy_refuses_an_indeterminate_presence() -> Bool {
+  match keyed_import_absence_policy(
+    path: "src/v2/lens/module_graph.dag/phantom_under_a_file.dag",
+    established: false,
+    cause: "FilesystemEntryPresenceIndeterminate"
+  ) {
+    AbsenceRefuse { cause: c } =>
+      string_contains(s: c, pattern: "presence indeterminate")
+        && string_contains(s: c, pattern: "phantom_under_a_file.dag")
+        && string_contains(s: c, pattern: "FilesystemEntryPresenceIndeterminate")
+    AbsenceWalkPast => false
+  }
 }

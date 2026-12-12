@@ -1,0 +1,122 @@
+module test.claim.interpreter_keyed_surface_absent_witness
+
+import std.primitives { builtin_registry_surface_names }
+import std.types { Bool, Int, List, String }
+import std.algebra { fold_list }
+import v2.std.text { string_eq }
+import gunbc.v1.v1_interpreter_primitive_surface {
+  InterpreterPrimitiveDispatchArm,
+  v1_interpreter_primitive_arms
+}
+
+// THE DELETED INTERPRETER SURFACE STAYS DELETED (gunbc.plans.interpreter_back_doors /
+// running-program-closure-is-compiler-generated, layer 1; manager ruling msg_30e84b1f). The four
+// census builtins (module_declaration_facts, import_resolution_facts, reference_resolution_facts,
+// dependency_resolution_facts) and their keyed forms (module_declaration_facts_at,
+// dependency_resolution_facts_at, keyed forms included) are deleted from the INTERPRETER surface:
+// std.primitives registry rows, the gunbc.v1.v1_interpreter_primitive_surface roster arms, the
+// executor arms, the builtin signatures, and the *_at_live .dag wrappers. What survives is the
+// host loader's OWN door, keyed_module_lookup -- the compiler loading the program -- which is not
+// .dag-reachable, and no renamed builtin or new intrinsic may stand in for the deleted names
+// (boundary verbatim: "their keyed forms included, are deleted"; manager ruling msg_30e84b1f
+// conditions (1) and (4)).
+//
+// THIS IS THE EXECUTED CONTROL for that boundary: each claim asks one live authority the
+// interpreter itself reads -- the builtin registry surface and the authored dispatch roster --
+// whether a deleted spelling is present. Re-add a registry row or a roster arm for any of the six
+// names, and the matching claim turns DID-NOT-HOLD: reachability is caught, not assumed. A .dag
+// that still CALLS one of the six is refused at resolution before it could ever execute; that
+// refusal is demonstrated by the red-control probes, not asserted here.
+
+data deleted_census_builtins: List<String> = [
+  "module_declaration_facts",
+  "import_resolution_facts",
+  "reference_resolution_facts",
+  "dependency_resolution_facts",
+]
+
+data deleted_keyed_forms: List<String> = [
+  "module_declaration_facts_at",
+  "dependency_resolution_facts_at",
+]
+
+data all_six_deleted_names: List<String> = [
+  "module_declaration_facts",
+  "import_resolution_facts",
+  "reference_resolution_facts",
+  "dependency_resolution_facts",
+  "module_declaration_facts_at",
+  "dependency_resolution_facts_at",
+]
+
+fn registry_hits(names: List<String>, name: String) -> Int {
+  fold_list(
+    xs: names,
+    empty: 0,
+    cons: fn(acc, x) { if string_eq(a: x, b: name) { acc + 1 } else { acc } }
+  )
+}
+
+fn roster_hits(arms: List<InterpreterPrimitiveDispatchArm>, name: String) -> Int {
+  fold_list(
+    xs: arms,
+    empty: 0,
+    cons: fn(acc, arm) {
+      if string_eq(a: arm.authored_spelling, b: name) { acc + 1 } else { acc }
+    }
+  )
+}
+
+// THE REGISTRY. std.primitives builtin_registry_surface_names is the list the interpreter and the
+// primitive-egress census read as the set of callable builtin spellings. None of the six may be in
+// it; a re-added row flips this claim.
+test fn no_deleted_builtin_in_the_registry_surface() -> Bool {
+  let names = builtin_registry_surface_names()
+  fold_list(
+    xs: all_six_deleted_names,
+    empty: true,
+    cons: fn(acc, name) { acc && registry_hits(names: names, name: name) == 0 }
+  )
+}
+
+// THE DISPATCH ROSTER. gunbc.v1.v1_interpreter_primitive_surface v1_interpreter_primitive_arms is
+// the authority the generated dispatch table is emitted from (the generated file's header names it
+// as its authority). No arm may carry a deleted spelling; a re-added arm -- which would make the
+// name routable in the interpreter -- flips this claim.
+test fn no_deleted_builtin_in_the_dispatch_roster() -> Bool {
+  let arms = v1_interpreter_primitive_arms()
+  fold_list(
+    xs: all_six_deleted_names,
+    empty: true,
+    cons: fn(acc, name) { acc && roster_hits(arms: arms, name: name) == 0 }
+  )
+}
+
+// THE TWO SURFACES AGREE ON THE ABSENCE, stated per family: the census four (deleted with part 1)
+// and the keyed two (deleted with this change) are absent from BOTH live authorities, so neither
+// authority can hand the interpreter a route to a deleted name while the other says it is gone.
+test fn the_census_four_are_absent_from_both_authorities() -> Bool {
+  let names = builtin_registry_surface_names()
+  let arms = v1_interpreter_primitive_arms()
+  fold_list(
+    xs: deleted_census_builtins,
+    empty: true,
+    cons: fn(acc, name) {
+      acc && registry_hits(names: names, name: name) == 0
+        && roster_hits(arms: arms, name: name) == 0
+    }
+  )
+}
+
+test fn the_keyed_two_are_absent_from_both_authorities() -> Bool {
+  let names = builtin_registry_surface_names()
+  let arms = v1_interpreter_primitive_arms()
+  fold_list(
+    xs: deleted_keyed_forms,
+    empty: true,
+    cons: fn(acc, name) {
+      acc && registry_hits(names: names, name: name) == 0
+        && roster_hits(arms: arms, name: name) == 0
+    }
+  )
+}

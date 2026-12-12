@@ -19730,114 +19730,16 @@ pub fn dependency_resolution_facts(
     union_dedup_import_facts_reference_first(reference_edges, import_edges)
 }
 
-/// THE SAME UNION, KEYED BY IMPORTER, BUILT FROM THE SAME PER-FILE HALVES. `v2.lens.module_graph`
-/// `dependency_closure_live_excluding` asks which modules ONE entry reaches, so it may demand only
-/// the edges of modules it has reached. This answers the edges whose importer is `importer_path`
-/// by composing, for that one file, exactly what `dependency_resolution_facts` composes for every
-/// file: `import_facts_for_file` (the import half's per-file function) and
-/// `reference_edges_for_file_on_demand` (the reference half's), strict-filtered by
-/// `reference_edges_as_import_facts` and unioned by `union_dedup_import_facts_reference_first`.
-/// Any row returned is the row the population read carries for that path, in the same order.
-///
-/// Import membership is keyed by module. Bare-reference classification requires the
-/// pool's full name population. Excluded, out-of-root and unreadable importers
-/// contribute no rows, as in the population query.
-pub fn dependency_resolution_facts_at(
-    pool_roots: &[String],
-    importer_path: &str,
-    exclude_substrings: &[String],
-) -> Vec<ImportResolutionFactRaw> {
-    if is_excluded_import_path(importer_path, exclude_substrings) {
-        return Vec::new();
-    }
-    let abs_pool_roots = pool_roots_abs(pool_roots);
-    let file = process_workspace_root().join(importer_path);
-    if !abs_pool_roots
-        .iter()
-        .any(|root| file.starts_with(Path::new(root)))
-    {
-        return Vec::new();
-    }
-    let Ok(content) = std::fs::read_to_string(&file) else {
-        return Vec::new();
-    };
-    let import_edges = entry_resolve::import_facts_for_file(importer_path, &content, |module| {
-        keyed_module_lookup::keyed_module_path(&abs_pool_roots, module).is_some()
-    });
-    let reference_edges = match entry_resolve::reference_edges_for_file_on_demand(
-        importer_path,
-        Some(&content),
-        || entry_resolve::reference_pool_names(pool_roots),
-    ) {
-        entry_resolve::FileReferenceEdges::Edges(edges) => {
-            reference_edges_as_import_facts(&edges, /* strict */ true)
-        }
-        entry_resolve::FileReferenceEdges::Unaccounted(_) => Vec::new(),
-    };
-    union_dedup_import_facts_reference_first(reference_edges, import_edges)
-}
-
-/// THE RUNNING PROGRAM'S SOURCE CLOSURE, ANSWERED BY THE COMPILER THAT LOADED IT.
-///
-/// One walk over one edge relation, for the fact `v2.lens.module_graph` `import_closure_live`
-/// asked the host for file by file: the module-file paths reachable from `entry_path`, where each
-/// importer's edges are the rows [`dependency_resolution_facts_at`] produces for that one file
-/// (the keyed narrowing of [`dependency_resolution_facts`] — import half plus strict-tier reference
-/// half, reference-first deduped, rows in the order the population read carries them), and each
-/// edge's target module is resolved to a path by the keyed module census
-/// [`keyed_module_lookup::keyed_module_path`]. Nothing here re-derives an edge relation or a tier:
-/// it composes the compiler's own definitions and is the only place the walk exists.
-///
-/// THE RESULT IS AN ORDERED LIST AND THE ORDER IS THE CONTRACT. The BFS seeds `[entry_path]` and
-/// appends first-seen targets in discovery order, neighbour order being the edge order above.
-/// `gunbc.fleet.fleet_converge_plan_cli` hands exactly this list to
-/// `FleetConvergePlanSourceClosure { paths, .. }`, and `dag/gunbc/fleet/fleet_converge_receipt.dag`
-/// `fleet_converge_plan_receipt_closure_identity_suffix` joins `paths` WITH `join(paths, ",")` in
-/// recorded order into the v2 receipt's identity hash. A re-sort — or any other normalization —
-/// is a different receipt, and the decoder refuses it. So this returns discovery order, not sorted
-/// order, and a consumer that wants a set sorts for itself and says so.
-///
-/// A target the keyed census does not carry contributes no edge. That is not a smoothing: it is
-/// the whole difference between this closure (1949 on the fleet-converge plan CLI entry) and the
-/// loader's import adjacency (1950), the extra module being
-/// `dag/gunbc/layout_namespace_row/gunbc_tree.dag`, which no file imports and which the keyed
-/// census refuses at that path while the pool-index census accepts it. Both findings are on the
-/// record as `gunbc.integration_concern` rows; neither is fixed here, because fixing one would
-/// move a receipt this function must leave untouched.
-///
-/// REACH. This is reached from the compiler-realized realization row (`v1.compiler.infer`
-/// `synthesize_realization`, the argument-free row keyed by
-/// `v2.lens.module_graph::running_program_source_closure`) and from nothing else: a program asks
-/// for its own source closure by CONTAINING the call, and the compiler answers with a synthesized
-/// item — `gunbc.plans.interpreter_back_doors`, layer 1. It is deliberately not registered as a
-/// user-facing primitive: at run time a pool scan answering "what is in the program" is the tree
-/// answering for a program, which is the back door this item closes.
-pub(crate) fn program_source_closure(
-    entry_path: &str,
-    pool_roots: &[String],
-    exclude_substrings: &[String],
-) -> Vec<String> {
-    let abs_pool_roots = entry_resolve::pool_roots_abs(pool_roots);
-    let mut reached: Vec<String> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut queue: VecDeque<String> = VecDeque::new();
-    seen.insert(entry_path.to_string());
-    reached.push(entry_path.to_string());
-    queue.push_back(entry_path.to_string());
-    while let Some(importer) = queue.pop_front() {
-        for fact in dependency_resolution_facts_at(pool_roots, &importer, exclude_substrings) {
-            if let Some(target_path) =
-                keyed_module_lookup::keyed_module_path(&abs_pool_roots, &fact.import_module)
-            {
-                if seen.insert(target_path.clone()) {
-                    reached.push(target_path.clone());
-                    queue.push_back(target_path);
-                }
-            }
-        }
-    }
-    reached
-}
+// THE PER-FILE UNION AND THE PROGRAM-CLOSURE WALK MOVED INTO THE COMPILER THAT
+// LOADED THE PROGRAM (gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated,
+// manager P1-1 ruling msg_f2535636). `dependency_resolution_facts_at` and
+// `program_source_closure` re-derived the entry's source closure BESIDE the loader -- a second
+// derivation, keyed by the census, silently incomplete for unreadable importers. The closure is
+// now the demand acquisition's admitted result itself: `close_over_layout` records the import
+// capture and the reference demands of its own parses, and
+// `cli_run/demand_acquire.rs::admitted_program_closure` walks THOSE tables per settle round and
+// hands the list to the realization pass. The 1949-vs-1950 census note this function carried is
+// retired with it: the admitted acquisition has one population, and the walk has one authority.
 
 /// THE UNION, ONCE. Reference-first exact dedup over `{path, import_module, target_declared}`,
 /// keeping first occurrence and therefore a stable order.

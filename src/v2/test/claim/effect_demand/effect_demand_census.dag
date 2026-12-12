@@ -337,20 +337,19 @@ test fn effect_demand_witness_bound_input_is_unblocked_but_not_implementable() -
 
 // The one probe that reads the LIVE classification, and it reads it at IDENTITY grain: of the
 // operations whose declared semantics observes the host, the implementable set is exactly the read
-// authority and the blocked set is exactly the six named below -- the four module-graph resolution
-// seams and the two that read the corpus at run time. A count here was a change detector over the
-// same roster it measured (DESIGN section 5: completeness is an identity join, not a count equality),
-// and it moved three times as operations were deleted; naming them makes each deletion or
-// reclassification say WHICH operation moved.
+// authority and the blocked set is exactly the two named below. A count here was a change detector
+// over the same roster it measured (DESIGN section 5: completeness is an identity join, not a count
+// equality), and it moved three times as operations were deleted; naming them makes each deletion or
+// reclassification say WHICH operation moved. The four module-graph resolution seams that used to
+// stand here (module_declaration_facts, import_resolution_facts, reference_resolution_facts,
+// dependency_resolution_facts) were DELETED with their corpus-scan consumers by
+// gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated; they are no
+// longer operations at all, so they are no longer BLOCKED ones either.
 data effect_demand_live_implementable_declarations: List<DeclarationRef> = [
   decl_ref(module_path: "v2.std.live_read", decl_name: "filesystem_read")
 ]
 
 data effect_demand_live_blocked_declarations: List<DeclarationRef> = [
-  decl_ref(module_path: "v2.lens.module_graph", decl_name: "module_declaration_facts"),
-  decl_ref(module_path: "v2.lens.module_graph", decl_name: "import_resolution_facts"),
-  decl_ref(module_path: "v2.lens.module_graph", decl_name: "reference_resolution_facts"),
-  decl_ref(module_path: "v2.lens.module_graph", decl_name: "dependency_resolution_facts"),
   decl_ref(module_path: "std.operation_argv", decl_name: "shell_materialize_operation_argv"),
   decl_ref(module_path: "gunbc.compile_diagnostic_census", decl_name: "compile_dag_diagnostic_census")
 ]

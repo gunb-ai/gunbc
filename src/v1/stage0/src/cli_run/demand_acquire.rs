@@ -394,6 +394,20 @@ struct AcquiredLayoutClosure {
     syntax: ParsedSources,
     sources: ModuleSourceIndex,
     imports: Vec<(String, String)>,
+    /// The acquisition's second edge source, from the SAME front-end parse as
+    /// `imports`: a module this closure admitted because a parsed source
+    /// REFERENCES it (a qualified use with no `import` for it). Ancestors of a
+    /// declaring module and already-imported targets are excluded -- those
+    /// edges the `imports` list already carries. The running-program closure
+    /// (gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated)
+    /// is the transitive reach over `imports` THEN these, first-seen-wins, so
+    /// the strict reference-derived provider a consumer-body value needs is
+    /// admitted by the compiler ONCE and handed forward, never re-derived.
+    reference_demands: Vec<(String, String)>,
+    /// Every module this acquisition admitted, as (module, workspace path) in
+    /// admission order. The running-program closure resolves edge targets
+    /// through THIS table only; a target absent from it was never admitted.
+    admitted: Vec<(String, String)>,
 }
 
 fn close_over_layout(
@@ -405,8 +419,11 @@ fn close_over_layout(
     let mut queue = VecDeque::from(seeds);
     let mut syntax = ParsedSources::new();
     let mut imports = Vec::new();
+    let mut reference_demands = Vec::new();
+    let mut admitted: Vec<(String, String)> = Vec::new();
     let mut known: HashSet<String> = index.keys().cloned().collect();
     while let Some((module, source)) = queue.pop_front() {
+        admitted.push((module.clone(), source.path.clone()));
         let parsed = frontend.parse(&source);
         let (demanded, parsed_imports) =
             demanded_module_names(&parsed, &module, &known, &|name| match index.get(name) {
@@ -414,6 +431,20 @@ fn close_over_layout(
                 None => read(name),
             })?;
         syntax.insert(source.path.clone(), parsed);
+        // The second edge source, from this same parse: demanded names that are
+        // not already-recorded imports, INCLUDING this module's ancestors. An
+        // ancestor declarer is a source the compilation really acquires
+        // (`extend_with_layout_ancestor_declarers` joins it to the program), so
+        // the handed-forward closure must carry the edge -- dropping ancestor
+        // names here made the hand-in incomplete for the fx.a.b/AncestorRecord
+        // class (side-chat P1-1a, msg_94c1e0bc). Sorted by demanded's own order.
+        reference_demands.extend(
+            demanded
+                .iter()
+                .filter(|name| !parsed_imports.iter().any(|i| i == *name))
+                .cloned()
+                .map(|target| (source.path.clone(), target)),
+        );
         imports.extend(
             parsed_imports
                 .into_iter()
@@ -435,6 +466,8 @@ fn close_over_layout(
         syntax,
         sources: index,
         imports,
+        reference_demands,
+        admitted,
     })
 }
 
@@ -445,6 +478,22 @@ pub(crate) struct DemandAcquisition {
     custom: std::collections::HashMap<String, Rc<SourceFile>>,
     reads: RefCell<std::collections::HashMap<String, LayoutReadAnswer>>,
     frontend: RefCell<BatchFrontend>,
+    /// The LAST layout acquisition's edge tables, kept for the running-program
+    /// closure (see `AcquiredLayoutClosure::reference_demands`). `settle_with`
+    /// recomputes each round's index through `build_demand_acquired_index`, so
+    /// these always describe the index the round compiles against.
+    layout_edges: RefCell<Vec<(String, String)>>,
+    layout_reference_edges: RefCell<Vec<(String, String)>>,
+    layout_admitted: RefCell<std::collections::HashMap<String, String>>,
+    /// The admission-ordered PATHS of the most recent acquisition round
+    /// (seeds in seed order, then FIFO worklist). THE RUNNING-PROGRAM CLOSURE
+    /// IS THIS TABLE, handed forward unchanged -- the actual per-round source
+    /// population the compilation acquires, including generated-provider seeds
+    /// and ancestor declarers. Ordering contract: seeds first in seed order
+    /// (entry, then providers in discovery order, the `providers` vector is
+    /// append-only), then each newly admitted module once, in worklist order;
+    /// first-seen-wins, no duplicates.
+    layout_admitted_order: RefCell<Vec<String>>,
 }
 
 type LayoutReadAnswer = Result<Option<Rc<SourceFile>>, String>;
@@ -461,6 +510,10 @@ impl DemandAcquisition {
             custom: custom_root_census_walk(source_roots, duplicates, population)?,
             reads: RefCell::default(),
             frontend: RefCell::default(),
+            layout_edges: RefCell::default(),
+            layout_reference_edges: RefCell::default(),
+            layout_admitted: RefCell::default(),
+            layout_admitted_order: RefCell::default(),
         })
     }
 
@@ -533,6 +586,18 @@ impl DemandAcquisition {
             || close_over_layout(seeds, read, &mut self.frontend.borrow_mut()),
         )?;
         super::pre_entry_phase::record_demand_acquired_modules(closure.sources.len());
+        *self.layout_edges.borrow_mut() = closure.imports.clone();
+        *self.layout_reference_edges.borrow_mut() = closure.reference_demands.clone();
+        *self.layout_admitted.borrow_mut() = closure
+            .admitted
+            .iter()
+            .cloned()
+            .collect::<std::collections::HashMap<_, _>>();
+        *self.layout_admitted_order.borrow_mut() = closure
+            .admitted
+            .iter()
+            .map(|(_, path)| path.clone())
+            .collect();
         let facts =
             module_graph_facts_from_acquired(&closure.sources, closure.imports, &self.source_roots);
         Ok(Rc::new(new_multi_entry_index_acquired(
@@ -620,20 +685,73 @@ impl DemandAcquisition {
         self.settle_with(
             module,
             source,
+            &options,
             |_| {},
-            |sources| self.frontend.borrow_mut().compile(sources, options.clone()),
+            |sources, options| self.frontend.borrow_mut().compile(sources, options),
         )
+    }
+
+    /// THE RUNNING-PROGRAM CLOSURE, AS THE COMPILER SUPPLIES IT
+    /// (gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated).
+    /// This is THE ACTUAL PER-ROUND SOURCE POPULATION of the layout acquisition,
+    /// handed forward unchanged: the admission-ordered paths of the round that
+    /// acquired the index the program compiles against -- entry seed,
+    /// generated-provider seeds and their appended closures, ancestor
+    /// declarers, imports, and strict reference demands, each once. It is not
+    /// a second derivation: no path here exists that `close_over_layout` did
+    /// not walk, and no source the acquisition walked is missing from it
+    /// (side-chat P1-1, msg_94c1e0bc: ancestors and generated providers are
+    /// acquisition facts, not derivations from the entry). Ordering contract:
+    /// see `layout_admitted_order`. An empty table means no acquisition has
+    /// run -- a refusal, never an empty list.
+    pub(super) fn admitted_program_closure(
+        &self,
+        _entry_path: &str,
+    ) -> Result<Vec<String>, String> {
+        let admitted = self.layout_admitted_order.borrow();
+        if admitted.is_empty() {
+            return Err(
+                "no layout acquisition has run, so no closure can be handed forward".to_string(),
+            );
+        }
+        Ok(admitted.clone())
     }
 
     fn settle_with(
         &self,
         module: &str,
         source: &Rc<SourceFile>,
+        options: &Rc<CompilePipelineOptions>,
         observe_authored: impl FnOnce(&[Rc<SourceFile>]),
-        resolve: impl FnMut(&[Rc<SourceFile>]) -> Rc<ResolvedPipelineResult>,
+        resolve: impl FnMut(&[Rc<SourceFile>], Rc<CompilePipelineOptions>) -> Rc<ResolvedPipelineResult>,
     ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
         use super::entry_resolve::provider_closure_of;
         use super::provider_acquire::PoolAnswer;
+        // The running-program closure handed to every round is THIS
+        // acquisition's admitted result (see `admitted_program_closure`),
+        // recomputed per round against the index the round compiles against.
+        // A refusal hands an empty closure, which makes the synthesized
+        // subject row REFUSE -- the consumer then refuses by name rather than
+        // evaluating an authored placeholder (P1-4 of
+        // gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated).
+        let entry_path = source.path.clone();
+        let mut resolve = resolve;
+        let resolve_round = move |files: &[Rc<SourceFile>]| -> Rc<ResolvedPipelineResult> {
+            let options = match self.admitted_program_closure(&entry_path) {
+                Ok(closure) => Rc::new(CompilePipelineOptions {
+                    program_source_closure: Rc::new(closure.into()),
+                    ..(&**options).clone()
+                }),
+                Err(cause) => {
+                    eprintln!("gunbc: running-program closure refused: {cause}");
+                    Rc::new(CompilePipelineOptions {
+                        program_source_closure: Rc::new(im::Vector::new()),
+                        ..(&**options).clone()
+                    })
+                }
+            };
+            resolve(files, options)
+        };
         let index = RefCell::new(self.build_demand_acquired_index(module, source, &[])?);
         let sources = provider_closure_of(&index.borrow(), module)
             .map_err(|e| format!("entry {module}: {e:?}"))?;
@@ -683,7 +801,7 @@ impl DemandAcquisition {
         };
         super::provider_acquire::compile_to_provider_fixed_point_with(
             sources,
-            resolve,
+            resolve_round,
             &pool,
             &|name| provider_closure_of(&index.borrow(), name),
             &rebuild,
@@ -708,6 +826,10 @@ impl DemandAcquisition {
                 ),
             }
         };
+        // THE COMPILER HANDS IN THE RUNNING-PROGRAM SOURCE CLOSURE on every settle
+        // route (manager ruling 2026-12-07, P1-1 of the node): `settle_with` derives
+        // it from this acquisition's admitted layout edges per round -- the claim
+        // route included. No caller derives it beside the loader any more.
         let (sources, resolved) = self
             .settle(
                 module,
@@ -728,17 +850,23 @@ impl DemandAcquisition {
             v1_compiler_infer::DeclarationScope::EveryDeclaration,
         ));
         let (sources, result) = self
-            .settle_with(module, source, observe_authored, |files| {
-                let result = self.frontend.borrow_mut().compile(files, options.clone());
-                if result
-                    .graph
-                    .as_ref()
-                    .is_some_and(|graph| pre_typecheck_errors(&result, graph).next().is_none())
-                {
-                    super::entry_resolve::record_required_lane_judged_sources(files);
-                }
-                result
-            })
+            .settle_with(
+                module,
+                source,
+                &options,
+                observe_authored,
+                |files, options| {
+                    let result = self.frontend.borrow_mut().compile(files, options);
+                    if result
+                        .graph
+                        .as_ref()
+                        .is_some_and(|graph| pre_typecheck_errors(&result, graph).next().is_none())
+                    {
+                        super::entry_resolve::record_required_lane_judged_sources(files);
+                    }
+                    result
+                },
+            )
             .map_err(ResolveFailure::into_message)?;
         resolved_entry(sources, result).map_err(|e| e.message().to_owned())
     }
@@ -2127,16 +2255,14 @@ mod tests {
             .settle_with(
                 "probe",
                 &source,
+                &options,
                 |_| {},
-                |files| {
+                |files, options| {
                     let names: Vec<_> = files
                         .iter()
                         .map(|f| super::extract_module_path(&f.content).unwrap())
                         .collect();
-                    let resolved = session
-                        .frontend
-                        .borrow_mut()
-                        .compile(files, options.clone());
+                    let resolved = session.frontend.borrow_mut().compile(files, options);
                     let demands = if names.iter().any(|n| n == "first") {
                         supplied("late", "late_route")
                     } else {
