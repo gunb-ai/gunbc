@@ -14,43 +14,39 @@ module test.claim.applied_head_identity
 // gate, the self-host gate closure, and the heal candidate. This file ENROLS the relation so it cannot
 // silently widen or re-narrow: accepted joins stay accepted, refused pairs keep refusing.
 
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_total_count,
-}
-
-fn blocking_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => -1
-  }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  row_count,
+  single_module_fixture,
+  inline_fixture_module,
+  selector_all_blocking,
+  cmp_eq,
+  cmp_at_least,
 }
 
 // AN APPLICATION AGAINST ITSELF, BUILT TWICE FROM ONE DECLARATION, IS ONE TYPE (the self-refusal class:
 // before this repair the descent asked the pair's children and the unstamped head arm refused the node
 // against itself). Two independent applications of the same applied declaration must join.
-test fn same_applied_declaration_is_accepted() -> Bool {
-  blocking_count(source: "module locate.appliedsame\ntype Box<T>\ntype Pair<A, B>\nfn same_arm<A>(a: A, b: A) -> Bool { true }\nfn probe(x: Pair<Int, Box<String>>, y: Pair<Int, Box<String>>) -> Bool {\n  same_arm(a: x, b: y)\n}\n") == 0
+test fn same_applied_declaration_is_accepted() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: "module locate.appliedsame\ntype Box<T>\ntype Pair<A, B>\nfn same_arm<A>(a: A, b: A) -> Bool { true }\nfn probe(x: Pair<Int, Box<String>>, y: Pair<Int, Box<String>>) -> Bool {\n  same_arm(a: x, b: y)\n}\n")), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
 // A NESTED APPLICATION OF THE SAME DECLARATION AT ANY DEPTH JOINS (the census sites are nested: an applied
 // child inside an applied child refused itself; depth one would not catch that class).
-test fn nested_same_applied_declaration_is_accepted() -> Bool {
-  blocking_count(source: "module locate.appliednested\ntype Box<T>\ntype Pair<A, B>\nfn same_arm<A>(a: A, b: A) -> Bool { true }\nfn probe(x: Pair<Int, Pair<Box<Int>, String>>, y: Pair<Int, Pair<Box<Int>, String>>) -> Bool {\n  same_arm(a: x, b: y)\n}\n") == 0
+test fn nested_same_applied_declaration_is_accepted() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: "module locate.appliednested\ntype Box<T>\ntype Pair<A, B>\nfn same_arm<A>(a: A, b: A) -> Bool { true }\nfn probe(x: Pair<Int, Pair<Box<Int>, String>>, y: Pair<Int, Pair<Box<Int>, String>>) -> Bool {\n  same_arm(a: x, b: y)\n}\n")), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
 // TWO APPLICATIONS OF DIFFERENT DECLARATIONS WITH COMPATIBLE ARGUMENTS STILL REFUSE: the head comparison
 // resolves through the env, so a widened head match cannot leak across declarations.
-test fn different_applied_declaration_same_args_is_refused() -> Bool {
-  blocking_count(source: "module locate.applieddiff\ntype Box<T>\ntype Slot<T>\nfn same_arm<A>(a: A, b: A) -> Bool { true }\nfn probe(x: Box<Int>, y: Slot<Int>) -> Bool {\n  same_arm(a: x, b: y)\n}\n") >= 1
+test fn different_applied_declaration_same_args_is_refused() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: "module locate.applieddiff\ntype Box<T>\ntype Slot<T>\nfn same_arm<A>(a: A, b: A) -> Bool { true }\nfn probe(x: Box<Int>, y: Slot<Int>) -> Bool {\n  same_arm(a: x, b: y)\n}\n")), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
 }
 
 // AN APPLICATION AND AN UNRESOLVED-HEAD SPELLING DO NOT JOIN BY NAME (msg_1f4c0ac6: no spelling fallback).
 // A side whose head resolves to no declaration keeps the refusal the pre-repair arm gave; widening by
 // printed name would have joined it. Box against a same-named local declaration spelled in an unrelated
 // shape still cannot unify its arguments across the two declarations.
-test fn different_applied_declaration_nested_args_is_refused() -> Bool {
-  blocking_count(source: "module locate.applieddiffnested\ntype Box<T>\ntype Slot<T>\ntype Pair<A, B>\nfn same_arm<A>(a: A, b: A) -> Bool { true }\nfn probe(x: Pair<Int, Box<String>>, y: Pair<Int, Slot<String>>) -> Bool {\n  same_arm(a: x, b: y)\n}\n") >= 1
+test fn different_applied_declaration_nested_args_is_refused() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: "module locate.applieddiffnested\ntype Box<T>\ntype Slot<T>\ntype Pair<A, B>\nfn same_arm<A>(a: A, b: A) -> Bool { true }\nfn probe(x: Pair<Int, Box<String>>, y: Pair<Int, Slot<String>>) -> Bool {\n  same_arm(a: x, b: y)\n}\n")), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
 }
