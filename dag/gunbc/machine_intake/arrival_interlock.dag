@@ -5,7 +5,8 @@ import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 import std.durable_compare_and_set { CasGeneration }
 import std.durable_exclusive_hold {
   DurableHoldOwnerRef, DurableHoldReleaseRef,
-  DurableHoldHolderLiveness, HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable
+  DurableHoldHolderLiveness, HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable,
+  Fence, hold_fence_of, DurableHoldRef
 }
 import std.optional { Present, Absent }
 import extdeps.github.workflow_runs { Completed, WorkflowRunStatus, workflow_run_status_wire_label }
@@ -13,7 +14,7 @@ import extdeps.github.auth { github_rest }
 import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestRefusal, rest_refusal_text }
 import gunbc.repository { gunbc_repository }
 import gunbc.durable_exclusive_hold_file_store {
-  file_hold_acquire, file_hold_release_assess, file_hold_release_commit,
+  file_hold_acquire, file_hold_release_assess, file_hold_release_commit, file_hold_ref,
   FileHoldAcquireOutcome,
   FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost, FileHoldAcquireStoreUnavailable,
   file_hold_recover_dead_holder,
@@ -102,6 +103,7 @@ fn arrival_slot_acquire_refusal(outcome: FileHoldAcquireOutcome) -> NonEmptyStr 
 }
 
 type ArrivalArchiveSlotHeld sole_constructor {
+  acquisition_fence: Fence
   subject: ArrivalSubjectAdmitted
   slot_key: NonEmptyStr
   owner: DurableHoldOwnerRef
@@ -313,9 +315,9 @@ fn arrival_archive_slot_acquire(
       ) {
         ArrivalArchiveSlotRecovered { holder_run_id: _, evidence: _ } =>
           match file_hold_acquire(root: root, slot_key: key, requested_owner: owner) {
-            FileHoldAcquired { slot_key: k2, owner: o2, generation: g2 } =>
+            FileHoldAcquired { slot_key: k2, owner: o2, generation: g2, acquisition_fence: fence2 } =>
               ArrivalArchiveSlotAcquired {
-                held: ArrivalArchiveSlotHeld { subject: subject, slot_key: k2, owner: o2, generation: g2 },
+                held: ArrivalArchiveSlotHeld { subject: subject, slot_key: k2, owner: o2, generation: g2, acquisition_fence: fence2 },
               }
             _ =>
               ArrivalArchiveSlotAcquireRefused {
@@ -341,9 +343,9 @@ fn arrival_archive_slot_acquire(
       ArrivalArchiveSlotAcquireRefused { cause: arrival_slot_acquire_refusal(outcome: FileHoldSlotUndecodable { slot_key: k, generation: g, detail: d }) }
     FileHoldKeyNotSlotAddressable { slot_key: k } =>
       ArrivalArchiveSlotAcquireRefused { cause: arrival_slot_acquire_refusal(outcome: FileHoldKeyNotSlotAddressable { slot_key: k }) }
-    FileHoldAcquired { slot_key: k, owner: o, generation: g } =>
+    FileHoldAcquired { slot_key: k, owner: o, generation: g, acquisition_fence: fence } =>
       ArrivalArchiveSlotAcquired {
-        held: ArrivalArchiveSlotHeld { subject: subject, slot_key: k, owner: o, generation: g },
+        held: ArrivalArchiveSlotHeld { subject: subject, slot_key: k, owner: o, generation: g, acquisition_fence: fence },
       }
   }
 }
@@ -353,7 +355,7 @@ fn arrival_archive_slot_release(root: NonEmptyStr, held: ArrivalArchiveSlotHeld)
     root: root,
     slot_key: held.slot_key,
     owner: held.owner,
-    acquired_generation: held.generation,
+    presented: held.acquisition_fence,
     released_by: "arrival-converge-archive-interlock" as DurableHoldReleaseRef,
   ) {
     FileHoldReleaseNotEligible { slot_key: _, refusal: _ } =>
@@ -388,8 +390,9 @@ fn arrival_archive_slot_held(
   slot_key: NonEmptyStr,
   owner: DurableHoldOwnerRef,
   generation: CasGeneration,
+  acquisition_fence: Fence,
 ) -> ArrivalArchiveSlotHeld {
-  ArrivalArchiveSlotHeld { subject: subject, slot_key: slot_key, owner: owner, generation: generation }
+  ArrivalArchiveSlotHeld { subject: subject, slot_key: slot_key, owner: owner, generation: generation, acquisition_fence: acquisition_fence }
 }
 
 // Acquire, body, then the caller-supplied release. Production binds arrival_archive_slot_release

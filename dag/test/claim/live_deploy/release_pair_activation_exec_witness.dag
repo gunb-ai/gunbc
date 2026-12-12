@@ -30,13 +30,18 @@ import gunbc.live_deploy.release_pair_activation_exec {
   ActivationEstablished,
 }
 import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import gunbc.live_deploy.desired { srv1_production_desired_deployment }
+import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access }
+import gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.filesystem.filesystem_io { filesystem_read_outcome, FilesystemReadSucceeded }
 import gunbc.command_runner { run_shell_command_capture }
 import std.optional { Present, Absent }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import std.measure { second }
-import std.algebra { string_contains, list_at_optional }
+import std.algebra { string_contains, list_at_optional, list_append, length }
 import gunbc.live_deploy.release_pair_activation {
   PairPublicationDecision,
   PublicationAuthorized,
@@ -92,8 +97,93 @@ import gunbc.live_deploy.deployment_execution_lease {
   RouteChildAdmitted,
   RouteChildRefusedTerminal,
   deployment_execution_lease_child_role_env,
+  OuterHeldByOther,
+  OuterFailed,
+  EntryRefused,
   deployment_execution_lease_child_role_value,
+  deployment_execution_lease_self_digest_env,
+  deployment_execution_lease_gate_decision,
+  GateProceedUnlocked,
+  GateOuterWrap,
+  GateAdmitChild,
+  GateChildRefusedTerminal,
+  deployment_execution_lease_binding_row,
+  deployment_execution_lease_binding_verdict,
+  BindingVerified,
+  BindingRefused,
+  deployment_execution_lease_restatement_agreement,
+  RestatementAgreed,
+  RestatementRefused,
+  deployment_execution_lease_image_agreement,
+  ImageAgreementEstablished,
+  ImageAgreementRefused,
+  deployment_execution_lease_child_image_check,
+  deployment_execution_lease_child_image_recheck,
+  deployment_execution_lease_hex64,
+  deployment_execution_lease_pid_digits,
+  deployment_execution_lease_env_words,
+  deployment_execution_under_lease_argv,
+  deployment_execution_lease_verify_command,
+  deployment_execution_lease_bind,
+  DeploymentExecutionLeaseBind,
+  LeaseBound,
+  BindRefused,
+  deployment_execution_lease_probe_command,
+  deployment_execution_lease_path_probe,
+  DeploymentExecutionLeasePathProbe,
+  PathPresentObserved,
+  PathNameAbsent,
+  ProbeUnobservable,
+  deployment_execution_lease_inode_shape,
+  deployment_execution_lease_base_root_guard_command,
+  deployment_execution_lease_base_root_guard,
+  DeploymentExecutionLeaseBaseRoot,
+  BaseRootAdmitted,
+  BaseRootRefused,
+  deployment_execution_lease_publish_judgment,
+  deployment_execution_lease_publish_lock,
+  DeploymentExecutionLeasePublish,
+  PublishAdmitted,
+  PublishRaceOccupied,
+  PublishRefused,
+  deployment_execution_lease_stage_path,
+  deployment_execution_lease_invocation_capture_command,
+  deployment_execution_lease_invocation_capture,
+  DeploymentExecutionLeaseInvocation,
+  InvocationCaptured,
+  InvocationRefused,
+  deployment_execution_lease_continuation_words,
+  deployment_execution_lease_flag_count,
+  deployment_execution_lease_flag_value,
 }
+import extdeps.filesystem.filesystem_io {
+  FilesystemLinkCreateNew,
+  FilesystemLinked,
+  FilesystemLinkTargetOccupied,
+  FilesystemLinkCrossDevice,
+  FilesystemLinkRefused,
+  FilesystemLinkKindUnrecognized,
+}
+import extdeps.tools.mkdir { mkdir_parents_command }
+import gunbc.live_deploy.apply { live_deploy_prod_role_gate_verdict_exit, live_deploy_transaction_gate_verdict_exit, live_deploy_apply_prod_role_operator_wet }
+import gunbc.live_deploy.apply_receipt {
+  LiveDeployTransactionOuterFailed,
+  RetainChildReceipts,
+  PublishNothingZeroReceipts,
+  PublishNothingUnreadable,
+  classify_dashboard_receipt_document,
+  live_deploy_transaction_outer_failed_verdict,
+  live_deploy_transaction_outer_failed_observation,
+  DashboardReceiptDocument,
+  ReceiptDocumentApply,
+  ReceiptDocumentRefusal,
+  ReceiptDocumentUnreadable,
+  LiveDeployTransactionRefusalReceipt,
+  live_deploy_transaction_refusal_schema,
+  live_deploy_transaction_refusal_json,
+  live_deploy_apply_receipt_dir_for,
+}
+import extdeps.languages.json.emit { serialize_json }
 import gunbc.live_deploy.release_pair_activation {
   SelectorEstablishedAbsent,
   SelectorUnreadable,
@@ -486,10 +576,16 @@ fn w_lease_tmp() -> String { "/tmp/ws85-lease-control" }
 
 fn w_lease_lock() -> NonEmptyStr { "/tmp/ws85-lease-control/dep.lock" as NonEmptyStr }
 
+// EFFECT-ONLY LEGS: rm/mkdir/chmod are SILENT on success — the observation classifier reports a
+// successful silent command as ProcessOutputAbsent (it never produces Present with empty text), so a
+// fixture that demanded non-empty output refused its own setup. An effect leg is DONE when the host
+// did not refuse it; its stdout means nothing here. Legs whose stdout carries the verdict (the HELD:
+// shim rows, stat readbacks) read the text through w_exec_text and the claim's own classifier — a
+// refusal there is a ProcessRefused (non-zero exit) and lands in the same false arm.
 fn w_exec_ok(cmd: ArgvCommand) -> Bool {
   match run_shell_command_capture(command: cmd, transport: LocalExec) {
-    ProcessOutputPresent { text: t } => t.trim() != ""
-    _ => false
+    ProcessRefused { exit_code: _, stderr: _ } => false
+    _ => true
   }
 }
 
@@ -512,7 +608,12 @@ fn w_exec_text(cmd: ArgvCommand) -> String {
 }
 
 test fn witness_exec_lease_real_path_identity_reads_the_lock_file() -> Bool {
-  if !w_exec_ok(w_argv( program: w_uncataloged(name: "mkdir"), arguments: ["-p", w_lease_tmp()] )) {
+
+  // self-sufficient fixture: the control root is per-claim CREATED here, never assumed —
+  // host-lane claims run concurrently and none may depend on another's cleanup surviving.
+  if !w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", w_lease_tmp()])) {
+    false
+  } else {  if !w_exec_ok(w_argv( program: w_uncataloged(name: "mkdir"), arguments: ["-p", w_lease_tmp()] )) {
     false
   } else if !w_exec_ok(w_argv( program: w_uncataloged(name: "touch"), arguments: [w_lease_lock() as String] )) {
     false
@@ -525,10 +626,16 @@ test fn witness_exec_lease_real_path_identity_reads_the_lock_file() -> Bool {
         LeaseAdmissionRefused { cause: _ } => false
       }
   }
+    }
 }
 
 test fn witness_exec_lease_real_discovery_admits_the_held_descriptor() -> Bool {
-  // REAL flock child: the claim runs the discovery builder's exact words INSIDE a `flock -n` child and
+
+  // self-sufficient fixture: the control root is per-claim CREATED here, never assumed —
+  // host-lane claims run concurrently and none may depend on another's cleanup surviving.
+  if !w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", w_lease_tmp()])) {
+    false
+  } else {  // REAL flock child: the claim runs the discovery builder's exact words INSIDE a `flock -n` child and
   // then flock --nonblock on the DISCOVERED descriptor. A legitimately held lease must be admitted —
   // the -L-less stat of the old shape refused exactly this world.
   if !w_exec_ok(w_argv( program: w_uncataloged(name: "touch"), arguments: [w_lease_lock() as String] )) {
@@ -540,12 +647,18 @@ test fn witness_exec_lease_real_discovery_admits_the_held_descriptor() -> Bool {
     } else {
       let disc = deployment_execution_lease_fd_discovery_command(lock_inode_identity: id as NonEmptyStr)
       let outer = concat("fd=$(sh -c '", concat(w_arg(cmd: disc, i: 1), "' sh \"$1\" 2>/dev/null); if [ -n \"$fd\" ] && flock --nonblock \"$fd\"; then echo HELD:\"$fd\"; else echo NOHELD; fi"))
+      // THE INODE IS A POSITIONAL ARGUMENT: flock forwards the trailing words to the child shell, so
+      // the inner discovery script receives the dev:inode row as $1 (baking it into the script text
+      // would let the shell re-tokenise it; leaving it unset made the discovery compare against an
+      // empty operand and never find the held descriptor — this is the same data-vs-code rule the
+      // production builders follow).
       w_starts_held(text: w_exec_text(w_argv(
         program: w_uncataloged(name: "flock"),
-        arguments: ["-n", w_lease_lock() as String, "sh", "-c", outer],
+        arguments: ["-n", w_lease_lock() as String, "sh", "-c", outer, "sh", id],
       )))
     }
   }
+    }
 }
 
 test fn witness_exec_lease_real_discovery_refuses_a_foreign_descriptor() -> Bool {
@@ -560,7 +673,12 @@ test fn witness_exec_lease_real_discovery_refuses_a_foreign_descriptor() -> Bool
 }
 
 test fn witness_exec_lease_real_contention_reports_the_named_conflict_exit() -> Bool {
-  // REAL contention: while the deployment's own lock is held, the child-side hold command must be
+
+  // self-sufficient fixture: the control root is per-claim CREATED here, never assumed —
+  // host-lane claims run concurrently and none may depend on another's cleanup surviving.
+  if !w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", w_lease_tmp()])) {
+    false
+  } else {  // REAL contention: while the deployment's own lock is held, the child-side hold command must be
   // REFUSED (exit 75), the code the outcome fold names as LeaseHeldByOther.
   let held = w_exec_text(w_argv(
     program: w_uncataloged(name: "flock"),
@@ -572,6 +690,7 @@ test fn witness_exec_lease_real_contention_reports_the_named_conflict_exit() -> 
   ))
   held == "CONFLICT:75" &&
     (match deployment_execution_lease_outcome(exit_code: 75, stderr: "") { LeaseHeldByOther => true _ => false })
+    }
 }
 
 test fn witness_exec_lease_real_admit_child_refuses_unwrapped_with_zero_effects() -> Bool {
@@ -580,7 +699,13 @@ test fn witness_exec_lease_real_admit_child_refuses_unwrapped_with_zero_effects(
   // file itself is untouched (never created by a reader) and stays absent in a fresh root.
   let fresh = "/tmp/ws85-lease-control/unwritten-deployment/.gunbc-execution.lock" as NonEmptyStr
   let before = Filesystem.Read(path: fresh as String)
-  match deployment_execution_lease_admit_child(lock_path: fresh) {
+  match deployment_execution_lease_admit_child(
+    lock_path: fresh,
+    host_identity: "ws85test" as NonEmptyStr,
+    deployment_name: "ws85-deploy" as NonEmptyStr,
+    instance_id: "ws85inst" as NonEmptyStr,
+    base_root: "/tmp/ws85-lease-control/unwritten-deployment",
+  ) {
     LeaseHoldingAdmitted { inode_identity: _ } => false
     LeaseHoldingRefused { cause: _ } => {
       let after = Filesystem.Read(path: fresh as String)
@@ -1672,4 +1797,1182 @@ test fn witness_exec_two_ticks_composed_hermetically_through_the_production_cont
       ActivationEstablished { revision: revision } => (revision as String) == hex40_b(),
       _ => false,
     })
+}
+
+// ============================ APPLY-ROUTE LEASE ADOPTION (this PR) ============================
+// The apply legs must stand on the SAME deployment-execution lease the pair-delivery legs stand on,
+// through ONE shared wrap: the gate decision (mode + marker), the outer wrap argv (role marker +
+// admitted digest through env(1), the admitted entry re-invoked verbatim), the child's terminal
+// refusal path, the binding-row mint (create-only publication, 0644 mode, verify read-back) and the
+// VERDICT FOLDS the entries consume. The fold rows are production-consumed by the apply entries; the
+// claims mutate THIS row's arms and the located answers flip. Host arms (mint, foreign file) run the
+// REAL tools here; the hermetic lane reports them unobserved, never HELD by fixture.
+
+test fn witness_lease_adoption_decision_not_pair_unlocked_marker_absent() -> Bool {
+  match deployment_execution_lease_gate_decision(
+    marker: Absent,
+    mode: NotPairDelivered,
+  ) {
+    GateProceedUnlocked {} => true
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_decision_not_pair_ignores_a_set_marker() -> Bool {
+  // The marker means nothing where no lease exists: an ambient marker cannot route a NotPairDelivered
+  // apply through child admission (that leg is reachable only inside the PairDelivered arm).
+  match deployment_execution_lease_gate_decision(
+    marker: Present { value: deployment_execution_lease_child_role_value as String },
+    mode: NotPairDelivered,
+  ) {
+    GateProceedUnlocked {} => true
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_decision_pair_without_marker_wraps_outer() -> Bool {
+  match deployment_execution_lease_gate_decision(
+    marker: Absent,
+    mode: PairDelivered { base_root: "/opt/gunbc" as NonEmptyStr },
+  ) {
+    GateOuterWrap {} => true
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_decision_pair_with_marker_admits_child() -> Bool {
+  match deployment_execution_lease_gate_decision(
+    marker: Present { value: deployment_execution_lease_child_role_value as String },
+    mode: PairDelivered { base_root: "/opt/gunbc" as NonEmptyStr },
+  ) {
+    GateAdmitChild {} => true
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_decision_pair_with_foreign_marker_is_terminal() -> Bool {
+  // A marker set outside the named continuation role (operator shell, stray drop-in) buys a TERMINAL
+  // refusal — never the child leg, never a re-wrap (the only leg that builds a wrap is the outer,
+  // unreachable with a marker set).
+  match deployment_execution_lease_gate_decision(
+    marker: Present { value: "1" },
+    mode: PairDelivered { base_root: "/opt/gunbc" as NonEmptyStr },
+  ) {
+    GateChildRefusedTerminal { cause: _ } => true
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_outer_argv_carries_marker_digest_and_admitted_entry() -> Bool {
+  // THE CONTINUATION IS THE CAPTURED INVOCATION, RE- SPELLED ONLY WHERE THE MODEL SAYS SO: the
+  // kernel-recorded argv arrives (with the ABSOLUTE roots the CI step spells — a hand-coded relative
+  // root would show up as a MISMATCH here and is structurally gone), the program is replaced by the
+  // /proc/<pid>/exe stable reference to the RUNNING outer, and env(1) adds exactly the two named
+  // bindings before flock ever sees a word.
+  let hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  let captured = ProcessOutputPresent {
+    text: "/opt/cargo/bin/gunbc\nrun\n--source-root\n/opt/gunbc/dag\n--source-root\n/opt/gunbc/src/v2\n--entry\ndag/gunbc/live_deploy/apply.dag\n--function\nlive_deploy_apply_prod_role_transaction_wet\n",
+  }
+  match deployment_execution_lease_invocation_capture(
+    read: captured,
+    expected_entry_file: "dag/gunbc/live_deploy/apply.dag" as NonEmptyStr,
+    expected_entry_function: "live_deploy_apply_prod_role_transaction_wet" as NonEmptyStr,
+  ) {
+    InvocationCaptured { argv_tail: tail } => {
+      let words = deployment_execution_lease_continuation_words(pid: "4242" as NonEmptyStr, digest: hex as NonEmptyStr, argv_tail: tail)
+      let wrap = deployment_execution_under_lease_argv(
+        lock_path: "/opt/gunbc/.gunbc-deployment-execution.srv1.dep.inst.lock" as NonEmptyStr,
+        wait: second(count: 30),
+        continuation: words,
+      )
+      match wrap {
+        Present { value: w } => {
+          let rendered = join(w.arguments, " ")
+          string_contains(s: rendered, pattern: "env GUNBC_DEPLOYMENT_EXECUTION_LEASE_ROLE=continuation GUNBC_DEPLOYMENT_EXECUTION_SELF_DIGEST=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef /proc/4242/exe run") &&
+            string_contains(s: rendered, pattern: "--entry dag/gunbc/live_deploy/apply.dag") &&
+            string_contains(s: rendered, pattern: "--function live_deploy_apply_prod_role_transaction_wet") &&
+            string_contains(s: rendered, pattern: "--source-root /opt/gunbc/dag") &&
+            string_contains(s: rendered, pattern: "--source-root /opt/gunbc/src/v2")
+        }
+        Absent => false
+      }
+    }
+    InvocationRefused { cause: _ } => false
+  }
+}
+
+test fn witness_lease_adoption_binding_row_names_exactly_the_derivation_members() -> Bool {
+  // The row is the whole ownership judgment: the named header plus the four identity members, each
+  // separated by the single named separator. A row that could not round-trip the identity is not a
+  // lease binding.
+  let row = deployment_execution_lease_binding_row(
+    host_identity: "srv1" as NonEmptyStr,
+    deployment_name: "dashboard" as NonEmptyStr,
+    instance_id: "srv1-live" as NonEmptyStr,
+    base_root: "/opt/gunbc",
+  )
+  row == "gunbc-deployment-execution-lease/1 host=srv1 deployment=dashboard instance=srv1-live base=/opt/gunbc"
+}
+
+test fn witness_lease_adoption_restatement_agrees_only_on_the_same_inode() -> Bool {
+  let hex = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  let other = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  match deployment_execution_lease_restatement_agreement(before: hex as NonEmptyStr, restat: PathIdentityEstablished { identity: hex as NonEmptyStr }) {
+    RestatementAgreed { inode_identity: agreed } => agreed == (hex as NonEmptyStr)
+    _ => false
+  } &&
+  match deployment_execution_lease_restatement_agreement(before: hex as NonEmptyStr, restat: PathIdentityEstablished { identity: other as NonEmptyStr }) {
+    RestatementRefused { cause: _ } => true
+    _ => false
+  } &&
+  match deployment_execution_lease_restatement_agreement(before: hex as NonEmptyStr, restat: LeaseAdmissionRefused { cause: "stat refused" as NonEmptyStr }) {
+    RestatementRefused { cause: why } => string_contains(s: why, pattern: "stat refused")
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_image_agreement_is_digest_equality() -> Bool {
+  let hex = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  let other = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  (match deployment_execution_lease_image_agreement(running: hex as NonEmptyStr, target: hex as NonEmptyStr) {
+    ImageAgreementEstablished {} => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_image_agreement(running: hex as NonEmptyStr, target: other as NonEmptyStr) {
+    ImageAgreementRefused { cause: _ } => true
+    _ => false
+  })
+}
+
+test fn witness_lease_adoption_child_without_admitted_digest_refuses() -> Bool {
+  // The child re-invocation admits ONLY against the digest the outer admitted through the named env
+  // binding: no digest observed (env lost, stripped, never set) is a terminal refusal, never a
+  // proceed-on-trust.
+  match deployment_execution_lease_child_image_check(expected: Absent) {
+    ImageAgreementRefused { cause: _ } => true
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_child_recheck_judges_only_the_running_image() -> Bool {
+  // THE REVIEWER'S DEFECT, CLOSED: the child's judgment is a function of the RUNNING image (the
+  // kernel's /proc/<pid>/exe digest) and the ADMITTED digest — the old pathname never participates.
+  // A supplied ProcessRefused pathname ("the file at the old path is gone") and a supplied pathname
+  // digest that DISAGREES both leave an admitted, correctly running child ESTABLISHED; a wrong
+  // running digest, an absent/refused running probe, a shape-violating row and a missing expectation
+  // all refuse. Every case here ignores the pathname argument by construction.
+  let d = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  let e = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  (match deployment_execution_lease_child_image_recheck(
+    running: ProcessOutputPresent { text: concat(d, "\n") },
+    pathname: ProcessRefused { exit_code: 1, stderr: "sha256sum: /old/path/gunbc: No such file or directory" },
+    expected: Present { value: d },
+  ) {
+    ImageAgreementEstablished {} => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_child_image_recheck(
+    running: ProcessOutputPresent { text: d },
+    pathname: ProcessOutputPresent { text: concat(e, "\n") },
+    expected: Present { value: d },
+  ) {
+    ImageAgreementEstablished {} => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_child_image_recheck(
+    running: ProcessOutputPresent { text: e },
+    pathname: ProcessOutputPresent { text: d },
+    expected: Present { value: d },
+  ) {
+    ImageAgreementRefused { cause: _ } => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_child_image_recheck(
+    running: ProcessOutputAbsent,
+    pathname: ProcessOutputPresent { text: d },
+    expected: Present { value: d },
+  ) {
+    ImageAgreementRefused { cause: _ } => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_child_image_recheck(
+    running: ProcessRefused { exit_code: 1, stderr: "probe boom" },
+    pathname: ProcessOutputPresent { text: d },
+    expected: Present { value: d },
+  ) {
+    ImageAgreementRefused { cause: why } => string_contains(s: why as String, pattern: "probe boom")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_child_image_recheck(
+    running: ProcessOutputPresent { text: "zz" },
+    pathname: ProcessOutputAbsent,
+    expected: Present { value: d },
+  ) {
+    ImageAgreementRefused { cause: _ } => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_child_image_recheck(
+    running: ProcessOutputPresent { text: d },
+    pathname: ProcessOutputAbsent,
+    expected: Absent,
+  ) {
+    ImageAgreementRefused { cause: _ } => true
+    _ => false
+  })
+}
+
+test fn witness_lease_adoption_child_check_admits_the_running_image_on_the_production_route() -> Bool {
+  // POSITIVE CONTROL ON THE PRODUCTION ROUTE: against the evaluator's OWN running image (the same
+  // kernel reads production performs: parent-pid probe, /proc/<pid>/exe digest), the admitted digest
+  // establishes; a wrong admitted digest refuses. No pathname read is performed or consulted.
+  let d = w_exec_text(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: ["-c", "sha256sum /proc/$PPID/exe | cut -d' ' -f1", "sh"],
+  ))
+  let other = "0000000000000000000000000000000000000000000000000000000000000001"
+  if !deployment_execution_lease_hex64(s: d) {
+    false
+  } else {
+    (match deployment_execution_lease_child_image_check(expected: Present { value: d }) {
+      ImageAgreementEstablished {} => true
+      _ => false
+    }) &&
+    (match deployment_execution_lease_child_image_check(expected: Present { value: other }) {
+      ImageAgreementRefused { cause: _ } => true
+      _ => false
+    })
+  }
+}
+
+test fn witness_lease_adoption_capture_refuses_an_ambiguous_kernel_record() -> Bool {
+  // AN ARGUMENT WRITTEN WITH AN EMBEDDED LINE BREAK MUST NOT MINT A FAKE WORD BOUNDARY: a real
+  // long-lived process is spawned whose argv carries a newline INSIDE one word ("a<newline>b"); the
+  // PRODUCTION capture command (built by deployment_execution_lease_invocation_capture_command) reads
+  // the kernel record and must refuse it as ambiguous (exit 94 → the located cause), never admit a
+  // word the caller never wrote. The judgment's 94 arm is asserted on supplied input in the same
+  // claim; the spawned process is cleaned up by its recorded pid.
+  let entry = "dag/gunbc/live_deploy/apply.dag" as NonEmptyStr
+  let fname = "live_deploy_apply_prod_role_wet" as NonEmptyStr
+  let spawn = "sh -c 'sleep 120; :' _ run --entry dag/gunbc/live_deploy/apply.dag --function live_deploy_apply_prod_role_wet 'a\nb' </dev/null >/dev/null 2>&1 & echo $!"
+  let pid = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", spawn, "sh"]))
+  if !deployment_execution_lease_pid_digits(s: pid) {
+    false
+  } else {
+    let verdict = match deployment_execution_lease_invocation_capture(
+      read: run_shell_command_capture(
+        command: deployment_execution_lease_invocation_capture_command(pid: pid as NonEmptyStr),
+        transport: LocalExec,
+      ),
+      expected_entry_file: entry,
+      expected_entry_function: fname,
+    ) {
+      InvocationRefused { cause: why } => string_contains(s: why as String, pattern: "line-break byte")
+      _ => false
+    }
+    let supplied_94 = match deployment_execution_lease_invocation_capture(
+      read: ProcessRefused { exit_code: 94, stderr: "" },
+      expected_entry_file: entry,
+      expected_entry_function: fname,
+    ) {
+      InvocationRefused { cause: why } => string_contains(s: why as String, pattern: "refused before any transformation")
+      _ => false
+    }
+    let killed = w_exec_ok(w_argv(
+      program: w_uncataloged(name: "sh"),
+      arguments: ["-c", "kill \"$1\" 2>/dev/null; true", "sh", pid],
+    ))
+    verdict && supplied_94 && killed
+  }
+}
+
+test fn witness_lease_adoption_capture_admits_a_clean_kernel_record() -> Bool {
+  // POSITIVE CONTROL ON THE PRODUCTION CAPTURE: a real process is spawned in the shape of a receipted
+  // transaction entry — an ARG-IGNORING COMPILED BINARY (a shebang script would have its kernel record
+  // rewritten to [interpreter, script, ...] and could never present the words the step actually wrote)
+  // spawned as `<path> run --entry <file> --function <fn>` — and the PRODUCTION command + judgment
+  // admit the invocation from the KERNEL RECORD with the exact five-word tail after argv[0] — NUL
+  // boundaries survive the guarded transformation word for word. The spawned process is cleaned up by
+  // its recorded pid; all fixture files live in this claim's own scratch directory.
+  let dir = "/tmp/ws85-lease-control/capture-clean"
+  let entry = "dag/gunbc/live_deploy/apply.dag" as NonEmptyStr
+  let fname = "live_deploy_apply_prod_role_wet" as NonEmptyStr
+  if !w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir])) {
+    false
+  } else if !w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: ["-c", "printf \"%s\\n\" \"int main(void)$(printf '\\173')for(;;);$(printf '\\175')\" > \"$1.c\" && cc -o \"$1\" \"$1.c\" && rm -f \"$1.c\" && chmod 0755 \"$1\"", "sh", concat(dir, "/run")],
+  )) {
+    false
+  } else {
+    let spawn = concat(concat("\"", concat(dir, "/run\""), " run --entry dag/gunbc/live_deploy/apply.dag --function live_deploy_apply_prod_role_wet </dev/null >/dev/null 2>&1 & echo $!"))
+    let pid = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", spawn, "sh"]))
+    if !deployment_execution_lease_pid_digits(s: pid) {
+      false
+    } else {
+      let verdict = match deployment_execution_lease_invocation_capture(
+        read: run_shell_command_capture(
+          command: deployment_execution_lease_invocation_capture_command(pid: pid as NonEmptyStr),
+          transport: LocalExec,
+        ),
+        expected_entry_file: entry,
+        expected_entry_function: fname,
+      ) {
+        InvocationCaptured { argv_tail: tail } =>
+          length(tail) == 5 &&
+            (match list_at_optional(xs: tail, index: 0) {
+              Present { value: v } => v == "run"
+              Absent => false
+            })
+        _ => false
+      }
+      let killed = w_exec_ok(w_argv(
+        program: w_uncataloged(name: "sh"),
+        arguments: ["-c", "kill \"$1\" 2>/dev/null; true", "sh", pid],
+      ))
+      verdict && killed
+    }
+  }
+}
+
+test fn witness_lease_adoption_capture_refuses_a_failing_newline_observation() -> Bool {
+  // THE FAIL-OPEN READING IS THE DEFECT THE SIDE CHAT REPRODUCED: with the earlier form, a wc that does
+  // not exist made the guard test FALSE and tr ran anyway — exit 0 with the ambiguous argv split into
+  // words the caller never wrote. The corrected command treats the newline observation as MUST SUCCEED
+  // with a well-formed zero: an unavailable/failing/malformed observation refuses with its own exit (95)
+  // BEFORE any transformation. This control runs the PRODUCTION command body (read from the ArgvCommand
+  // the production fn builds) with PATH closed to the count command — the fixture directory carries
+  // everything else the pass-through arm would need, so a fail-open form demonstrably still splits —
+  // and asserts the located refusal naming the failed observation. The judgment's 95 arm is asserted on
+  // supplied input in the same claim. The spawned process and the fixture directory are this claim's
+  // own; cleanup is by recorded pid and fixture path.
+  let dir = "/tmp/ws85-lease-control/nobs"
+  let entry = "dag/gunbc/live_deploy/apply.dag" as NonEmptyStr
+  let fname = "live_deploy_apply_prod_role_wet" as NonEmptyStr
+  let spawn = "sh -c 'sleep 120; :' _ run --entry dag/gunbc/live_deploy/apply.dag --function live_deploy_apply_prod_role_wet 'a\nb' </dev/null >/dev/null 2>&1 & echo $!"
+  if !w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", concat(dir, "/bin")])) {
+    false
+  } else if !w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: ["-c", "ln -sf \"$(command -v tr)\" \"$1/tr\"", "sh", concat(dir, "/bin")],
+  )) {
+    false
+  } else {
+    let pid = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", spawn, "sh"]))
+    if !deployment_execution_lease_pid_digits(s: pid) {
+      false
+    } else {
+      let body = w_arg(deployment_execution_lease_invocation_capture_command(pid: pid as NonEmptyStr), 1)
+      let wrapper = "inner=\"$(command -v sh)\"; PATH=\"$2\"; export PATH; \"$inner\" -c \"$3\" sh \"$1\""
+      let outcome = run_shell_command_capture(
+        command: w_argv(
+          program: w_uncataloged(name: "sh"),
+          arguments: ["-c", wrapper, "sh", pid, concat(dir, "/bin"), body],
+        ),
+        transport: LocalExec,
+      )
+      let verdict = match deployment_execution_lease_invocation_capture(
+        read: outcome,
+        expected_entry_file: entry,
+        expected_entry_function: fname,
+      ) {
+        InvocationRefused { cause: why } => string_contains(s: why as String, pattern: "did not succeed")
+        _ => false
+      }
+      let supplied_95 = match deployment_execution_lease_invocation_capture(
+        read: ProcessRefused { exit_code: 95, stderr: "" },
+        expected_entry_file: entry,
+        expected_entry_function: fname,
+      ) {
+        InvocationRefused { cause: why } => string_contains(s: why as String, pattern: "before any transformation")
+        _ => false
+      }
+      let killed = w_exec_ok(w_argv(
+        program: w_uncataloged(name: "sh"),
+        arguments: ["-c", "kill \"$1\" 2>/dev/null; rm -rf \"$2\"", "sh", pid, dir],
+      ))
+      body != "" && verdict && supplied_95 && killed
+    }
+  }
+}
+
+test fn witness_lease_adoption_publish_admits_creation_and_race() -> Bool {
+  // CREATION IS CREATE-ONLY IN BOTH EFFECTS, AND AN OCCUPIED DESTINATION IS THE RACE ARM — the
+  // verify, not the link, remains the ownership judgment (the old shell mint turned EEXIST into a
+  // silent success-by-idempotence read from stderr text; here it is a host CLASSIFICATION).
+  (match deployment_execution_lease_publish_judgment(
+    write_success: true,
+    write_error: "",
+    write_error_kind: "",
+    link: FilesystemLinked { path: "/base/.gunbc-deployment-execution.srv1.dep.inst.lock" },
+  ) {
+    PublishAdmitted {} => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_publish_judgment(
+    write_success: true,
+    write_error: "",
+    write_error_kind: "",
+    link: FilesystemLinkTargetOccupied { path: "/base/.gunbc-deployment-execution.srv1.dep.inst.lock" },
+  ) {
+    PublishRaceOccupied {} => true
+    _ => false
+  })
+}
+
+test fn witness_lease_adoption_publish_refuses_stranded_stage_without_touching_it() -> Bool {
+  // A STAGE NAME THIS INVOCATION DID NOT CREATE REFUSES THE BIND AND IS NEVER DELETED: the create-only
+  // write classifies "already existed" from the HOST's error kind, the judgment refuses, and the
+  // publisher's cleanup only ever runs against the name the publisher's own write admitted (the old
+  // mint's `rm -f "$t"` deleted whatever lived at a name built from a literal `$`).
+  match deployment_execution_lease_publish_judgment(
+    write_success: false,
+    write_error: "File exists (os error 17)",
+    write_error_kind: "already_exists",
+    link: FilesystemLinked { path: "/base/lock" },
+  ) {
+    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "did not create")
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_publish_refuses_other_write_and_link_failures_located() -> Bool {
+  // EVERY OTHER host classification is a LOCATED refusal, named by kind — permission denied on the
+  // stage, cross-device on the link, and an unrecognized kind all refuse; none of them is parsed from
+  // message text and none of them proceeds to verify.
+  (match deployment_execution_lease_publish_judgment(
+    write_success: false,
+    write_error: "Permission denied (os error 13)",
+    write_error_kind: "permission_denied",
+    link: FilesystemLinked { path: "/base/lock" },
+  ) {
+    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "permission_denied")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_publish_judgment(
+    write_success: true,
+    write_error: "",
+    write_error_kind: "",
+    link: FilesystemLinkCrossDevice { source: "/base/lock.stage.42", path: "/base/lock" },
+  ) {
+    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "cross-device")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_publish_judgment(
+    write_success: true,
+    write_error: "",
+    write_error_kind: "",
+    link: FilesystemLinkKindUnrecognized { path: "/base/lock", observed: "weird", error: "x" },
+  ) {
+    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "weird")
+    _ => false
+  })
+}
+
+test fn witness_lease_adoption_stage_path_is_invocation_private() -> Bool {
+  // THE STAGE NAME CARRIES THE INVOCATION'S OWN VALIDATED PID: two invocations never share a stage,
+  // and neither the constant ".mint.$" name of the old mint nor any other shared name can strand a
+  // later acquisition.
+  let mine = deployment_execution_lease_stage_path(lock_path: "/base/x.lock" as NonEmptyStr, token: "4242" as NonEmptyStr)
+  let other = deployment_execution_lease_stage_path(lock_path: "/base/x.lock" as NonEmptyStr, token: "4243" as NonEmptyStr)
+  mine == "/base/x.lock.stage.4242" && other != mine
+}
+
+test fn witness_lease_adoption_probe_reads_kind_and_absence_from_the_kernel() -> Bool {
+  // THE TYPE WORD IS PRESERVED WHOLE ("regular empty file" carries a space; a naive first-word split
+  // would truncate it into a foreign kind), absence comes ONLY from exit 92, an unstattable name only
+  // from exit 91, and anything else refuses: no error TEXT decides existence anywhere in this fold.
+  (match deployment_execution_lease_path_probe(read: ProcessOutputPresent { text: "64770:1234 regular empty file\n" }) {
+    PathPresentObserved { inode_identity: i, kind: k } => i == ("64770:1234" as NonEmptyStr) && k == ("regular empty file" as NonEmptyStr)
+    _ => false
+  }) &&
+  (match deployment_execution_lease_path_probe(read: ProcessOutputPresent { text: "64770:1234 directory\n" }) {
+    PathPresentObserved { inode_identity: _, kind: k } => k == ("directory" as NonEmptyStr)
+    _ => false
+  }) &&
+  (match deployment_execution_lease_path_probe(read: ProcessRefused { exit_code: 92, stderr: "cannot stat" }) {
+    PathNameAbsent {} => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_path_probe(read: ProcessRefused { exit_code: 91, stderr: "Permission denied" }) {
+    ProbeUnobservable { cause: _ } => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_path_probe(read: ProcessOutputPresent { text: "not-an-identity directory" }) {
+    ProbeUnobservable { cause: _ } => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_path_probe(read: ProcessOutputAbsent) {
+    ProbeUnobservable { cause: _ } => true
+    _ => false
+  })
+}
+
+test fn witness_lease_adoption_inode_shape_admits_only_digits_colon_digits() -> Bool {
+  deployment_execution_lease_inode_shape(s: "64770:1234") &&
+    !deployment_execution_lease_inode_shape(s: "5:") &&
+    !deployment_execution_lease_inode_shape(s: ":7") &&
+    !deployment_execution_lease_inode_shape(s: "1:2:3") &&
+    !deployment_execution_lease_inode_shape(s: "abc:def")
+}
+
+test fn witness_lease_adoption_base_root_guard_admits_closed_ground_owned_by_a_principal() -> Bool {
+  let allowed = ["root", "ghrunner", "briansrls"]
+  match deployment_execution_lease_base_root_guard(
+    read: ProcessOutputPresent { text: "directory 755 ghrunner\n" },
+    base_root: "/opt/gunbc",
+    allowed_owners: allowed,
+  ) {
+    BaseRootAdmitted {} => true
+    _ => false
+  } &&
+  (match deployment_execution_lease_base_root_guard(
+    read: ProcessOutputPresent { text: "directory 1755 root" },
+    base_root: "/opt/gunbc",
+    allowed_owners: allowed,
+  ) {
+    BaseRootAdmitted {} => true
+    _ => false
+  })
+}
+
+test fn witness_lease_adoption_base_root_guard_refuses_group_writable_775() -> Bool {
+  let allowed = ["root", "ghrunner", "briansrls"]
+  match deployment_execution_lease_base_root_guard(
+    read: ProcessOutputPresent { text: "directory 775 ghrunner" },
+    base_root: "/opt/gunbc",
+    allowed_owners: allowed,
+  ) {
+    BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "group- or other-writable")
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_base_root_guard_refuses_other_writable_757() -> Bool {
+  let allowed = ["root", "ghrunner", "briansrls"]
+  match deployment_execution_lease_base_root_guard(
+    read: ProcessOutputPresent { text: "directory 757 ghrunner" },
+    base_root: "/opt/gunbc",
+    allowed_owners: allowed,
+  ) {
+    BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "group- or other-writable")
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_base_root_guard_refuses_foreign_owner() -> Bool {
+  let allowed = ["root", "ghrunner", "briansrls"]
+  match deployment_execution_lease_base_root_guard(
+    read: ProcessOutputPresent { text: "directory 755 nobody" },
+    base_root: "/opt/gunbc",
+    allowed_owners: allowed,
+  ) {
+    BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "nobody")
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_base_root_guard_refuses_non_directory_kind() -> Bool {
+  let allowed = ["root", "ghrunner", "briansrls"]
+  match deployment_execution_lease_base_root_guard(
+    read: ProcessOutputPresent { text: "regular file 755 ghrunner" },
+    base_root: "/opt/gunbc",
+    allowed_owners: allowed,
+  ) {
+    BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "must be a directory")
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_base_root_guard_reads_the_space_carrying_kind_whole() -> Bool {
+  // THE TAIL-PINNED PARSE: "symbolic link" is ONE kernel kind with a space; the guard still decides on
+  // its (non-)directory-ness rather than truncating it into a bogus field split — and a row too short
+  // to carry all three roles refuses with the missing role named.
+  let allowed = ["root", "ghrunner", "briansrls"]
+  (match deployment_execution_lease_base_root_guard(
+    read: ProcessOutputPresent { text: "symbolic link 777 ghrunner" },
+    base_root: "/opt/gunbc",
+    allowed_owners: allowed,
+  ) {
+    BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "must be a directory")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_base_root_guard(
+    read: ProcessOutputPresent { text: "directory" },
+    base_root: "/opt/gunbc",
+    allowed_owners: allowed,
+  ) {
+    BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "no mode field")
+    _ => false
+  })
+}
+
+test fn witness_lease_adoption_base_root_guard_refuses_unstattable_ground() -> Bool {
+  let allowed = ["root", "ghrunner", "briansrls"]
+  match deployment_execution_lease_base_root_guard(
+    read: ProcessRefused { exit_code: 1, stderr: "cannot stat 'x': No such file or directory" },
+    base_root: "/opt/gunbc",
+    allowed_owners: allowed,
+  ) {
+    BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "could not even be statted")
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_capture_refuses_wrong_verb_wrong_entry_and_unsafe_words() -> Bool {
+  // THE SELF-CONSISTENCY GUARD: a gate called for one entry while the PROCESS is another refuses
+  // instead of fencing the wrong work — including the subtle case of a same-shaped invocation whose
+  // --function names a different entry. Word safety is total: whitespace or an empty word refuses.
+  let entry = "dag/gunbc/live_deploy/apply.dag" as NonEmptyStr
+  let ftxn = "live_deploy_apply_prod_role_transaction_wet" as NonEmptyStr
+  (match deployment_execution_lease_invocation_capture(
+    read: ProcessOutputPresent { text: "gunbc\nrun\n--entry\ndag/gunbc/live_deploy/apply.dag\n--function\nlive_deploy_apply_prod_role_transaction_wet\n" },
+    expected_entry_file: entry,
+    expected_entry_function: ftxn,
+  ) {
+    InvocationCaptured { argv_tail: t } =>
+      length(t) == 5 &&
+        (match list_at_optional(xs: t, index: 0) {
+          Present { value: v } => v == "run"
+          Absent => false
+        })
+    _ => false
+  }) &&
+  (match deployment_execution_lease_invocation_capture(
+    read: ProcessOutputPresent { text: "gunbc\ntest\n--entry\ndag/gunbc/live_deploy/apply.dag\n--function\nlive_deploy_apply_prod_role_transaction_wet\n" },
+    expected_entry_file: entry,
+    expected_entry_function: ftxn,
+  ) {
+    InvocationRefused { cause: _ } => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_invocation_capture(
+    read: ProcessOutputPresent { text: "gunbc\nrun\n--entry\ndag/gunbc/live_deploy/apply.dag\n--function\nlive_deploy_apply_prod_role_wet\n" },
+    expected_entry_file: entry,
+    expected_entry_function: ftxn,
+  ) {
+    InvocationRefused { cause: why } => string_contains(s: why as String, pattern: "--function does not name the entry")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_invocation_capture(
+    read: ProcessOutputPresent { text: "gunbc\nrun\n--entry\ndag/other.dag\n--function\nlive_deploy_apply_prod_role_transaction_wet\n" },
+    expected_entry_file: entry,
+    expected_entry_function: ftxn,
+  ) {
+    InvocationRefused { cause: why } => string_contains(s: why as String, pattern: "--entry does not name the entry")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_invocation_capture(
+    read: ProcessOutputPresent { text: "gunbc\nrun\n--entry\ndag/a b.dag\n--function\nlive_deploy_apply_prod_role_transaction_wet\n" },
+    expected_entry_file: entry,
+    expected_entry_function: ftxn,
+  ) {
+    InvocationRefused { cause: why } => string_contains(s: why as String, pattern: "outside the admitted invocation shape")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_invocation_capture(
+    read: ProcessOutputPresent { text: "gunbc\nrun\n--entry\ndag/a.dag\n--entry\ndag/b.dag\n--function\nlive_deploy_apply_prod_role_transaction_wet\n" },
+    expected_entry_file: "dag/a.dag" as NonEmptyStr,
+    expected_entry_function: ftxn,
+  ) {
+    InvocationRefused { cause: why } => string_contains(s: why as String, pattern: "exactly once")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_invocation_capture(
+    read: ProcessRefused { exit_code: 93, stderr: "" },
+    expected_entry_file: entry,
+    expected_entry_function: ftxn,
+  ) {
+    InvocationRefused { cause: why } => string_contains(s: why as String, pattern: "cmdline is not readable")
+    _ => false
+  })
+}
+
+test fn witness_lease_adoption_binding_verify_accepts_only_the_exact_row() -> Bool {
+  let row = deployment_execution_lease_binding_row(
+    host_identity: "srv1" as NonEmptyStr,
+    deployment_name: "dashboard" as NonEmptyStr,
+    instance_id: "srv1-live" as NonEmptyStr,
+    base_root: "/opt/gunbc",
+  )
+  (match deployment_execution_lease_binding_verdict(read: ProcessOutputPresent { text: concat(row, "\n") }, expected: row) {
+    BindingVerified {} => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_binding_verdict(read: ProcessOutputPresent { text: "gunbc-deployment-execution-lease/1 host=elsewhere deployment=other instance=x base=/y" }, expected: row) {
+    BindingRefused { cause: why } => string_contains(s: why as String, pattern: "elsewhere")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_binding_verdict(read: ProcessOutputAbsent, expected: row) {
+    BindingRefused { cause: _ } => true
+    _ => false
+  })
+}
+
+
+// PER-CLAIM FIXTURES: every acquisition lane owns its OWN base-root directory under the control root.
+// Host-lane claims execute concurrently; a shared base root would let one claim's setup (rm -rf) or its
+// chmod experiment (0555/0775) delete or close ANOTHER claim's live fixture mid-claim. Each claim
+// creates, chmods and cleans only its own directory — nothing else under the control root is touched.
+fn w_lease_adopt_dir(claim: String) -> String {
+  concat(w_lease_tmp(), "/adopt-", claim)
+}
+
+fn w_lease_adopt_setup(claim: String) -> Bool {
+  w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: ["-c", "rm -rf \"$1\" && mkdir -p \"$1\" && chmod 0755 \"$1\"", "sh", w_lease_adopt_dir(claim: claim)],
+  ))
+}
+
+fn w_lease_adopt_lock(claim: String) -> NonEmptyStr {
+  concat(w_lease_adopt_dir(claim: claim), "/deploy-adopt.lock") as NonEmptyStr
+}
+
+// THE HOST'S OWN PRINCIPAL NAME: the base-root guard admits owners by NAME, and the acquisition lanes run
+// on whatever principal the witness lane runs as — the claim supplies the deployment's ordinary owners
+// (root, the CI job user) plus THE RUNNING PRINCIPAL, exactly as production's gate passes root, the job
+// user and the spec's service user. A hard-coded name here would make the lane host-specific and would
+// silently skip the guard on a differently-owned host.
+fn w_lease_adopt_owners() -> List<NonEmptyStr> {
+  [
+    "root" as NonEmptyStr,
+    "ghrunner" as NonEmptyStr,
+    w_exec_text(w_argv(program: w_uncataloged(name: "id"), arguments: ["-un"])) as NonEmptyStr,
+  ]
+}
+
+test fn witness_lease_adoption_real_bind_creates_on_established_absence() -> Bool {
+  // REAL HOST LANE (the hermetic lane refuses these legs and reports the claim unobserved — never
+  // HELD by fixture): with the name ABSENT, the bind creates the lock through the modeled create-only
+  // authority and the SAME row the identity builds reads back from the PATH at mode 0644, with NO
+  // stage residue left behind (the publisher cleans its own private stage on every arm).
+  if !w_lease_adopt_setup("bind") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock("bind")
+    match deployment_execution_lease_bind(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: w_lease_adopt_dir("bind"),
+      mint_token: "4242" as NonEmptyStr,
+      allowed_base_root_owners: w_lease_adopt_owners(),
+    ) {
+      LeaseBound {} => {
+        let read_back = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [lock as String]))
+        let mode_row = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%a", lock as String]))
+        let stage_rows = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls \"$1\" | grep -c '\\\\.stage\\\\.' || true", "sh", w_lease_adopt_dir("bind")]))
+        read_back == "gunbc-deployment-execution-lease/1 host=srv1 deployment=dashboard instance=srv1-live base=/tmp/ws85-lease-control/adopt-bind" &&
+          mode_row == "644" &&
+          stage_rows == "0"
+      }
+      BindRefused { cause: _ } => false
+    }
+  }
+}
+
+test fn witness_lease_adoption_real_bind_existing_lock_needs_no_directory_write() -> Bool {
+  // THE P1-1 REPRODUCTION, MADE IMPOSSIBLE: with a VALID published lock in place and the DIRECTORY
+  // CLOSED TO WRITES (mode 0555 — even the owner cannot create a name in it now), a second bind still
+  // verifies and admits: dev:inode of the lock is identical before and after, proving the SAME inode
+  // was taken, not a re-created one. The old shell mint died here with exit 91.
+  if !w_lease_adopt_setup("noexist") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock("noexist")
+    let row = deployment_execution_lease_binding_row(
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: w_lease_adopt_dir("noexist"),
+    )
+    let planted = w_exec_ok(w_argv(
+      program: w_uncataloged(name: "sh"),
+      arguments: ["-c", "umask 022; printf '%s\\n' \"$2\" > \"$1\" && chmod 0644 \"$1\" && chmod 0555 \"$3\"", "sh", lock as String, row as String, w_lease_adopt_dir("noexist")],
+    ))
+    if !planted {
+      false
+    } else {
+      let before = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
+      match deployment_execution_lease_bind(
+        lock_path: lock,
+        host_identity: "srv1" as NonEmptyStr,
+        deployment_name: "dashboard" as NonEmptyStr,
+        instance_id: "srv1-live" as NonEmptyStr,
+        base_root: w_lease_adopt_dir("noexist"),
+        mint_token: "4243" as NonEmptyStr,
+        allowed_base_root_owners: w_lease_adopt_owners(),
+      ) {
+        LeaseBound {} => {
+          let after = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
+          let unlocked = w_exec_ok(w_argv(program: w_uncataloged(name: "chmod"), arguments: ["0755", w_lease_adopt_dir("noexist")]))
+          before == after && unlocked
+        }
+        BindRefused { cause: _ } => {
+          let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "chmod"), arguments: ["0755", w_lease_adopt_dir("noexist")]))
+          false
+        }
+      }
+    }
+  }
+}
+
+test fn witness_lease_adoption_real_bind_refuses_a_foreign_lock_file() -> Bool {
+  // A PRE-EXISTING file at the DERIVED path that does not name this deployment is never this
+  // deployment's lease — fail-closed at the verify, with the found row located (host-lane claim).
+  if !w_lease_adopt_setup("foreign") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock("foreign")
+    let planted = w_exec_ok(w_argv(
+      program: w_uncataloged(name: "sh"),
+      arguments: ["-c", "printf '%s\\n' \"$2\" > \"$1\"", "sh", lock as String, "gunbc-deployment-execution-lease/1 host=elsewhere deployment=other instance=x base=/y"],
+    ))
+    if !planted {
+      false
+    } else {
+      match deployment_execution_lease_bind(
+        lock_path: lock,
+        host_identity: "srv1" as NonEmptyStr,
+        deployment_name: "dashboard" as NonEmptyStr,
+        instance_id: "srv1-live" as NonEmptyStr,
+        base_root: w_lease_adopt_dir("foreign"),
+        mint_token: "4244" as NonEmptyStr,
+        allowed_base_root_owners: w_lease_adopt_owners(),
+      ) {
+        BindRefused { cause: why } => string_contains(s: why as String, pattern: "elsewhere")
+        LeaseBound {} => false
+      }
+    }
+  }
+}
+
+test fn witness_lease_adoption_real_bind_refuses_a_directory_at_the_lock_path() -> Bool {
+  // THE REVIEWER'S `ln` REPRODUCTION, CLOSED: a DIRECTORY at the derived path refuses by kernel type
+  // word, and — the part the old mint got wrong — NOTHING is created inside it: the fixture directory
+  // that sits at the lock path is provably still empty after the refusal.
+  if !w_lease_adopt_setup("dirlock") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock("dirlock")
+    let made = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", lock as String]))
+    if !made {
+      false
+    } else {
+      match deployment_execution_lease_bind(
+        lock_path: lock,
+        host_identity: "srv1" as NonEmptyStr,
+        deployment_name: "dashboard" as NonEmptyStr,
+        instance_id: "srv1-live" as NonEmptyStr,
+        base_root: w_lease_adopt_dir("dirlock"),
+        mint_token: "4245" as NonEmptyStr,
+        allowed_base_root_owners: w_lease_adopt_owners(),
+      ) {
+        BindRefused { cause: why } => {
+          let inside = w_exec_text(w_argv(program: w_uncataloged(name: "ls"), arguments: ["-A", lock as String]))
+          string_contains(s: why as String, pattern: "directory") && inside == ""
+        }
+        LeaseBound {} => false
+      }
+    }
+  }
+}
+
+test fn witness_lease_adoption_real_bind_refuses_writable_ground() -> Bool {
+  // THE DIRECTORY, NOT JUST THE FILE: with the base root GROUP-WRITABLE the bind refuses before any
+  // probe or create effect (a foreign writer could replace the lock inode while a holder has it), and
+  // an owner outside the admitted principals refuses too — the same rule the pure guard states, run
+  // against the kernel's own report.
+  if !w_lease_adopt_setup("ground") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock("ground")
+    let opened = w_exec_ok(w_argv(program: w_uncataloged(name: "chmod"), arguments: ["0775", w_lease_adopt_dir("ground")]))
+    let writable_answer = match deployment_execution_lease_bind(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: w_lease_adopt_dir("ground"),
+      mint_token: "4246" as NonEmptyStr,
+      allowed_base_root_owners: ["root", "ghrunner", "briansrls"],
+    ) {
+      BindRefused { cause: why } => string_contains(s: why as String, pattern: "group- or other-writable")
+      LeaseBound {} => false
+    }
+    let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "chmod"), arguments: ["0755", w_lease_adopt_dir("ground")]))
+    let foreign_owner_answer = match deployment_execution_lease_bind(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: w_lease_adopt_dir("ground"),
+      mint_token: "4246" as NonEmptyStr,
+      allowed_base_root_owners: ["someone-else"],
+    ) {
+      BindRefused { cause: why } => string_contains(s: why as String, pattern: "owned by")
+      LeaseBound {} => false
+    }
+    writable_answer && foreign_owner_answer
+  }
+}
+
+test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Bool {
+  // ONE INODE, TWO ACQUISITIONS, KERNEL-PROVEN: two separate bind calls (different invocation pids)
+  // and a direct flock from another process all address the SAME dev:inode. The privileged/unprivileged
+  // PAIRING (root-published lock, service-user flock) is the manager's own executed reproduction and
+  // the srv1 wet lane (0644 needs only read to lock); what THIS claim proves hermetically-to-host is
+  // that the derived path resolves to one and the same inode through every acquisition route.
+  if !w_lease_adopt_setup("oneinode") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock("oneinode")
+    let first = deployment_execution_lease_bind(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: w_lease_adopt_dir("oneinode"),
+      mint_token: "5001" as NonEmptyStr,
+      allowed_base_root_owners: w_lease_adopt_owners(),
+    )
+    let second = deployment_execution_lease_bind(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: w_lease_adopt_dir("oneinode"),
+      mint_token: "5002" as NonEmptyStr,
+      allowed_base_root_owners: w_lease_adopt_owners(),
+    )
+    let held = w_exec_ok(w_argv(
+      program: w_uncataloged(name: "flock"),
+      arguments: ["--nonblock", lock as String, "-c", "true"],
+    ))
+    let ino = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
+    (match first { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
+      (match second { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
+      held &&
+      deployment_execution_lease_inode_shape(s: ino)
+  }
+}
+
+// THE WET FOLD'S REFUSAL ARMS, PRODUCTION-CONSUMED BY THE SHARED ENTRY BODY (the comments name these
+// rows; a probe that turns contention into success, launders a failed start as completed, or swallows a
+// refusal cause flips exactly one claim each). The fold is pure exit classification: hermetic, executed.
+test fn witness_lease_adoption_fold_contention_refuses_and_never_claims_a_start() -> Bool {
+  let e = live_deploy_prod_role_gate_verdict_exit(
+    deployment: srv1_production_desired_deployment(),
+    access: ci_deploy_srv1_access,
+    approval: RouteHoldsNoApproval { route: "test.witness.lease_adoption.fold" },
+    verdict: OuterHeldByOther {},
+  )
+  match e {
+    ExitSuccess => false
+    ExitFailure { code: _, reason: r } =>
+      string_contains(s: r, pattern: "held the execution lease")
+        && string_contains(s: r, pattern: "never started")
+        && string_contains(s: r, pattern: "re-arms")
+  }
+}
+
+test fn witness_lease_adoption_fold_outer_failure_is_honest_about_the_start() -> Bool {
+  let e = live_deploy_prod_role_gate_verdict_exit(
+    deployment: srv1_production_desired_deployment(),
+    access: ci_deploy_srv1_access,
+    approval: RouteHoldsNoApproval { route: "test.witness.lease_adoption.fold" },
+    verdict: OuterFailed { exit_code: 9, stderr: "boom" },
+  )
+  match e {
+    ExitSuccess => false
+    ExitFailure { code: _, reason: r } =>
+      string_contains(s: r, pattern: "exit ")
+        && string_contains(s: r, pattern: "9")
+        && string_contains(s: r, pattern: "boom")
+        && string_contains(s: r, pattern: "not established")
+  }
+}
+
+test fn witness_lease_adoption_fold_entry_refusal_carries_the_cause() -> Bool {
+  let e = live_deploy_prod_role_gate_verdict_exit(
+    deployment: srv1_production_desired_deployment(),
+    access: ci_deploy_srv1_access,
+    approval: RouteHoldsNoApproval { route: "test.witness.lease_adoption.fold" },
+    verdict: EntryRefused { cause: "the self image digest is not a lowercase hex64" },
+  )
+  match e {
+    ExitSuccess => false
+    ExitFailure { code: _, reason: r } =>
+      string_contains(s: r, pattern: "the self image digest is not a lowercase hex64")
+        && string_contains(s: r, pattern: "no lease, no effects")
+  }
+}
+
+// ══════════ THE TRANSACTION FOLD'S RECEIPT HAND-OFF (manager P1-2) ══════════
+//
+// THE FOLD'S ARMS, PRODUCTION-CONSUMED (a probe that always writes the outer refusal on OuterFailed —
+// the pre-fix behavior — flips the retention claims; a probe that publishes NOTHING on contention flips
+// the never-started claims). Zero-document and unreadable listing arms run where the listing authority
+// runs: the pure verdict carries every arm with supplied classifier answers, the fold arms execute
+// through the production observer.
+
+test fn witness_lease_adoption_transaction_verdict_retains_child_documents() -> Bool {
+  // A CHILD DOCUMENT — APPLY-SHAPED OR ITS OWN REFUSAL — IS RETAINED, UNMODIFIED, UNDOUBLED. The
+  // outer publishes nothing over either: both are records of a decision the child actually made.
+  (match live_deploy_transaction_outer_failed_verdict(
+    listed_success: true,
+    listing_error: "",
+    json_name_count: 1,
+    docs: [ReceiptDocumentApply { name: "live_deploy_receipt.json" }],
+  ) {
+    RetainChildReceipts { count: 1 } => true
+    _ => false
+  }) &&
+  (match live_deploy_transaction_outer_failed_verdict(
+    listed_success: true,
+    listing_error: "",
+    json_name_count: 1,
+    docs: [ReceiptDocumentRefusal { name: "live_deploy_receipt.json" }],
+  ) {
+    RetainChildReceipts { count: 1 } => true
+    _ => false
+  })
+}
+
+test fn witness_lease_adoption_transaction_verdict_fabricates_nothing_on_zero_or_partial() -> Bool {
+  // ZERO DOCUMENTS, AN UNDECODABLE DOCUMENT, A PARTIAL CLASSIFIER ANSWER, AND A FAILED LISTING ALL
+  // PUBLISH NOTHING. The zero case keeps the job's own AssertZeroReceipts hand-off; an undecodable
+  // document or a classifier that answered for fewer rows than the listing yielded leaves the child's
+  // record unestablished — and fabricating over an unestablished record is exactly what breaks the
+  // exactly-one-receipt contract or buries a real child decision.
+  (match live_deploy_transaction_outer_failed_verdict(
+    listed_success: true, listing_error: "", json_name_count: 0, docs: []
+  ) {
+    PublishNothingZeroReceipts {} => true
+    _ => false
+  }) &&
+  (match live_deploy_transaction_outer_failed_verdict(
+    listed_success: true, listing_error: "", json_name_count: 1, docs: [ReceiptDocumentUnreadable { name: "x.json", reason: "both decoders refused" }]
+  ) {
+    PublishNothingUnreadable { detail: d } => string_contains(s: d, pattern: "failed both decoders")
+    _ => false
+  }) &&
+  (match live_deploy_transaction_outer_failed_verdict(
+    listed_success: true, listing_error: "", json_name_count: 2, docs: [ReceiptDocumentApply { name: "x.json" }]
+  ) {
+    PublishNothingUnreadable { detail: d } => string_contains(s: d, pattern: "fewer documents")
+    _ => false
+  }) &&
+  (match live_deploy_transaction_outer_failed_verdict(
+    listed_success: false, listing_error: "opendir: EACCES", json_name_count: 0, docs: []
+  ) {
+    PublishNothingUnreadable { detail: d } => string_contains(s: d, pattern: "EACCES")
+    _ => false
+  })
+}
+
+test fn witness_lease_adoption_transaction_fold_contention_writes_the_refusal_receipt() -> Bool {
+  // HOST LANE: THE NEVER-STARTED ARM PUBLISHES THE TRANSACTION'S REFUSAL (the outer owes it — the
+  // continuation provably never launched). The refusal document reaches the SAME directory the child
+  // would have used, decodes through the shared classifier as a REFUSAL, and names its arm. The
+  // fixture is the transaction's own relative receipt directory, cleaned up by this claim.
+  let deployment = srv1_production_desired_deployment()
+  let dir = live_deploy_apply_receipt_dir_for(instance_id: deployment.instance.instance_id as String)
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
+  let e = live_deploy_transaction_gate_verdict_exit(deployment: deployment, verdict: OuterHeldByOther {})
+  let ok = match e {
+    ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "refusal receipt written")
+    ExitSuccess => false
+  }
+  // GROUND TRUTH FROM THE SHELL: exactly one .json document now sits in the directory, and the SHARED
+  // classifier reads it as a REFUSAL naming its arm — the same classifier the deploy job's assertion
+  // uses, so this claim certifies the document the next job will actually classify.
+  let listing = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls -A \"$1\" | grep '\\.json$' || true", "sh", dir]))
+  let docs = filter(listing.split("\n"), n => n != "")
+  let classified = length(docs) == 1 &&
+    (match classify_dashboard_receipt_document(dir: dir, name: single_name_w(docs)) {
+      ReceiptDocumentRefusal { name: _ } => true
+      _ => false
+    })
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  ok && classified
+}
+
+fn single_name_w(names: List<String>) -> String {
+  match names {
+    Cons { head: h, tail: _ } => h
+    Empty => ""
+  }
+}
+
+test fn witness_lease_adoption_transaction_fold_outer_failed_keeps_the_child_receipt() -> Bool {
+  // HOST LANE, THE P1-2 CONTROL THAT MATTERS: with a DECODABLE CHILD DOCUMENT already published in
+  // the receipt directory, the OuterFailed arm exits, LEAVES THE CHILD DOCUMENT ALONE, AND WRITES
+  // NOTHING. The directory holds exactly one document after the fold — the child's — and the fold's
+  // reason names the retained count. Before this fix the arm wrote a second, outer refusal over the
+  // child's decision and doubled the directory.
+  let deployment = srv1_production_desired_deployment()
+  let dir = live_deploy_apply_receipt_dir_for(instance_id: deployment.instance.instance_id as String)
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
+  let child_doc = LiveDeployTransactionRefusalReceipt {
+    schema: live_deploy_transaction_refusal_schema,
+    transaction: "live_deploy_apply_prod_role_transaction_wet",
+    target: "srv1",
+    instance_id: deployment.instance.instance_id as String,
+    arm: "ChildRefusal",
+    detail: "the child decided NotConverged and said so itself",
+    completed_at: "1970-01-01T00:00:00Z",
+    receipt_identity: "",
+  }
+  let wrote = Filesystem.Write(path: join([dir, "/live_deploy_receipt.json"], ""), content: serialize_json(v: live_deploy_transaction_refusal_json(r: child_doc)))
+  let e = live_deploy_transaction_gate_verdict_exit(deployment: deployment, verdict: OuterFailed { exit_code: 9, stderr: "boom" })
+  let verdict_ok = match e {
+    ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "UNMODIFIED") && string_contains(s: r, pattern: "1 decodable") && !string_contains(s: r, pattern: "refusal receipt written")
+    ExitSuccess => false
+  }
+  let listing = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls -A \"$1\" | grep '\\.json$' || true", "sh", dir]))
+  let docs = filter(listing.split("\n"), n => n != "")
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  wrote.success && verdict_ok && length(docs) == 1
+}
+
+test fn witness_lease_adoption_transaction_fold_outer_failed_zero_directory_fabricates_nothing() -> Bool {
+  // HOST LANE: with the directory PRESENT AND PROVABLY EMPTY, the OuterFailed arm exits naming its own
+  // uncertainty and publishes NOTHING — no document appears, so the deploy job's own zero-receipt
+  // assertion keeps its honest hand-off. The old arm wrote a pre-mutation refusal here.
+  let deployment = srv1_production_desired_deployment()
+  let dir = live_deploy_apply_receipt_dir_for(instance_id: deployment.instance.instance_id as String)
+  let staged = w_exec_ok(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "rm -rf \"$1\" && mkdir -p \"$1\"", "sh", dir]))
+  let e = live_deploy_transaction_gate_verdict_exit(deployment: deployment, verdict: OuterFailed { exit_code: 9, stderr: "boom" })
+  // THE HONEST NO-FABRICATION ARMS, BOTH ACCEPTED: an empty directory the HOST reports as zero
+  // documents takes "fabricates none"; a listing the host could not answer takes "could not be
+  // classified" — and NEITHER arm may publish. What must not appear is a refusal document: the
+  // ground-truth count comes from the shell, so the claim's verdict does not hinge on the listing
+  // authority's own host answer.
+  let reason_ok = match e {
+    ExitFailure { code: _, reason: r } =>
+      (string_contains(s: r, pattern: "fabricates none") || string_contains(s: r, pattern: "could not be classified")) &&
+        !string_contains(s: r, pattern: "refusal receipt written")
+    ExitSuccess => false
+  }
+  let doc_rows = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls -A \"$1\" 2>/dev/null | grep -c '\\.json$' || true", "sh", dir]))
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  staged && reason_ok && doc_rows == "0"
+}
+
+test fn witness_operator_apply_route_retired_with_named_refusal() -> Bool {
+  // THE OPERATOR-RUN SRV1 APPLY IS DISSOLVED AT THE ENTRY ITSELF (operator decision msg_1d9d597d;
+  // manager P1-4 — its SshShell access files on srv1 while the lease is a LocalExec lock, so it could
+  // never be fenced where it mutates). The refusal is typed and located, and NOTHING else ran: the
+  // entry produces no effects, so no lease, no receipt, no mutation is reachable through it.
+  match live_deploy_apply_prod_role_operator_wet() {
+    ExitFailure { code: _, reason: r } =>
+      string_contains(s: r, pattern: "OperatorLocalDeployDissolved") &&
+        string_contains(s: r, pattern: "msg_1d9d597d") &&
+        string_contains(s: r, pattern: "SshShell")
+    ExitSuccess => false
+  }
 }
