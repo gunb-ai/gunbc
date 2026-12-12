@@ -265,7 +265,7 @@ import v1.compiler.infer {
   caller_resource_requirements, established_resource_binding,
   key_realization_judgment, KeyRealizationJudgment, KeyRealizationAdmitted, KeyRealizationNotAdmitted, KeyRealizationAmbiguous, KeyRealizationInconsistent,
   map_key_realization_evidence, MapKeyRealizationEvidence, MapKeyEvidenceAdmitted, MapKeyEvidenceNoOpinion, MapKeyEvidenceStructural, MapKeyEvidenceGenericBinder, MapKeyEvidenceRefused,
-  is_map_key_operation_spelling, map_key_retention_binder, v1_key_retention_demand_for_fn, map_key_type_node_mentions_binder,
+  is_map_key_write_operation_spelling, map_key_retention_binder, map_key_retention_keyed_chain_binder, v1_key_retention_demand_for_fn, map_key_type_node_mentions_binder,
   map_key_retention_binder_from_param_name, map_key_retention_collect_let_inits,
   unify_generics, unify_binding_is_concrete, map_key_evidence_from_key_type,
   is_type_variable_name,
@@ -9419,6 +9419,16 @@ fn map_key_retention_value_param_position(value_params: List<Node>, pname: Strin
 // insert (the disposition parameter exists precisely because the judgment is decidable here; if it
 // is not decidable, saying so is the only honest answer).
 fn map_key_retention_disposition_for_type(ty: Node, frame_binders: List<String>, binder: String, si: Map<String, NewlineIndex>, owner_module: String) -> String {
+  // THE KEY-POSITION CHAIN (amendment (2), the fold case): a keyed write can reach its key
+  // one product layer down -- `map_entry_insert(acc, entry)` inside the std.algebra
+  // map_from_entries fold carries the map's key K at the key position of
+  // MapIntroductionEntry<K, V>, and the retention question of that write is K's. Follow the
+  // frame's binder chain through the key position -- the same walk the demand walker used to
+  // DEMAND this parameter, one authority -- and forward the frame's own hidden parameter.
+  let chain_forward = match map_key_retention_keyed_chain_binder(fty: ty, generics: frame_binders, source_indices: si, hops: 2) {
+    Present { value: b } => Present { value: map_key_retention_param_name(binder: b) }
+    Absent => Absent
+  }
   match map_key_retention_binder(map_type_node: ty, retention_names: frame_binders) {
     Present { value: forwarded } => map_key_retention_param_name(binder: forwarded)
     Absent =>
@@ -9429,6 +9439,11 @@ fn map_key_retention_disposition_for_type(ty: Node, frame_binders: List<String>,
       // frame's binders). The forwarded hidden argument is the frame's own.
       if (ty.children |> count) == 0 && (frame_binders |> any(nm => nm == (if authored_name_at(source_indices: si, node: ty) != "" { authored_name_at(source_indices: si, node: ty) } else { ty.name }))) {
         map_key_retention_param_name(binder: if authored_name_at(source_indices: si, node: ty) != "" { authored_name_at(source_indices: si, node: ty) } else { ty.name })
+      } else if (match chain_forward { Present { value: _ } => true Absent => false }) {
+        match chain_forward {
+          Present { value: d } => d
+          Absent => map_key_retention_unsupplied_refusal(binder: binder, cause: "the key-position chain vanished mid-decision")
+        }
       } else if is_type_variable_name(name: ty_shown) {
         // A still-unbound binder name at the position: only the enclosing frame can
         // supply it (handled above by forwarding). Nothing else may decide it -- least
@@ -9500,7 +9515,10 @@ fn map_key_retention_call_args(
   match map_get(emit_info.fn_key_retention_binders, callee_key) {
     Absent => []
     Present { value: binder_map } =>
-      let frame_binders = map_keys(binder_map)
+      // Same published order as the def-site parameters (see key_retention_binders):
+      // read back through the map, then sort -- map iteration order is randomized per
+      // process and must never decide which hidden argument means which binder.
+      let frame_binders = map_keys(binder_map) |> sort_by(b => b)
       let plan = match call_semantics {
         Present { value: ResolvedDirectCallSemantics { target: _, application_plan: plan } } => plan
         _ => []
@@ -11515,6 +11533,14 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
     depth: 0,
     local_inits: key_retention_frame_inits
   )
+  // ONE ORDER, BOTH SIDES: the def site parameterizes in this order and the call site
+  // appends its hidden arguments in the same one. The demand walker's output order is
+  // walk order, but the call site can only read the binders back through the recorded
+  // MAP, whose iteration is randomized per process (measured: two_binders_with_nested_
+  // forwarding flaked between runs -- the two hidden arguments arrived in the map's
+  // order, not the signature's). Sorting both sides to one published order is the fix:
+  // the binder namespace is unique, so the order is total.
+  let key_retention_binders = key_retention_binders |> sort_by(b => b)
   let carries_key_retention = (key_retention_binders |> count) > 0
   let plain_tco = !realized_seam && !carries_key_retention && is_tco_eligible(id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si)
   let use_trmc = !realized_seam && !plain_tco && !carries_key_retention && is_trmc_eligible(body: body, fn_name: name, emit_info: emit_info, si: si)

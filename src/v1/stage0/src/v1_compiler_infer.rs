@@ -5553,6 +5553,14 @@ pub fn is_map_key_operation_spelling(name: String) -> bool {
         || (name.clone() == "contains".to_string()))
 }
 
+pub fn is_map_key_write_operation_spelling(name: String) -> bool {
+    ((((name.clone() == "map_insert".to_string())
+        || (name.clone() == "map_insert_primitive_delegate".to_string()))
+        || (name.clone() == "map_merge".to_string()))
+        || (name.clone() == "insert".to_string()))
+        || (name.clone() == "map_entry_insert".to_string())
+}
+
 pub fn map_key_retention_binder(
     map_type_node: Rc<Node>,
     retention_names: Rc<Vec<String>>,
@@ -5679,9 +5687,9 @@ pub fn map_key_retention_collect_let_inits(
 ) -> Rc<HashMap<String, Rc<Node>>> {
     let mut with_self: Rc<HashMap<String, Rc<Node>>> = match (*node.expr_data.clone()).clone() {
         ExprData::ExprLet { .. } => match node.children.clone().first().cloned() {
-            Some(v) => Rc::new(
-                (*v1_rt::rc_map_insert(acc.clone(), node.name.clone(), v.clone())).clone(),
-            ),
+            Some(v) => {
+                Rc::new((*v1_rt::rc_map_insert(acc.clone(), node.name.clone(), v.clone())).clone())
+            }
             std::option::Option::None => acc.clone(),
         },
         _ => acc.clone(),
@@ -5734,7 +5742,7 @@ pub fn map_key_retention_binder_from_param_name(
                 match v1_rt::map_get(&local_inits, inner.name.clone()) {
                     std::option::Option::None => Rc::new(vec![]),
                     Some(init) => {
-                        if !is_map_key_operation_spelling(map_key_retention_call_spelling(
+                        if !is_map_key_write_operation_spelling(map_key_retention_call_spelling(
                             init.clone(),
                         )) {
                             Rc::new(vec![])
@@ -5806,24 +5814,22 @@ pub fn map_key_retention_keyed_chain_binder(
             match fty.children.clone().first().cloned() {
                 std::option::Option::None => break std::option::Option::None,
                 Some(key_child) => {
-                    let authored =
-                        crate::v1_std_core::authored_name_at(source_indices.clone(), key_child.clone());
-                    if (authored.clone() != "".to_string())
-                        && {
-                            let mut __found = false;
-                            for nm in generics.iter().cloned() {
-                                if (nm.clone() == authored.clone()) {
-                                    __found = true;
-                                    break;
-                                }
+                    let authored = crate::v1_std_core::authored_name_at(
+                        source_indices.clone(),
+                        key_child.clone(),
+                    );
+                    if (authored.clone() != "".to_string()) && {
+                        let mut __found = false;
+                        for nm in generics.iter().cloned() {
+                            if (nm.clone() == authored.clone()) {
+                                __found = true;
+                                break;
                             }
-                            __found
                         }
-                    {
+                        __found
+                    } {
                         break Some(authored.clone());
-                    } else if ((key_child.children.clone().len() as i64) >= 1)
-                        && (hops > 0)
-                    {
+                    } else if ((key_child.children.clone().len() as i64) >= 1) && (hops > 0) {
                         __tco_loop_fty = key_child.clone();
                         __tco_loop_hops = v1_rt::int_sub(hops, 1);
                         continue;
@@ -5948,8 +5954,8 @@ pub fn v1_key_retention_demand_for_fn(
             } => body.name.clone(),
             _ => "".to_string(),
         };
-        let here = if is_map_key_operation_spelling(spelling.clone()) {
-            body.children.clone().iter().cloned().fold(
+        let here = if is_map_key_write_operation_spelling(spelling.clone()) {
+            let direct = body.children.clone().iter().cloned().fold(
                 Rc::new(vec![]),
                 |acc: Rc<Vec<String>>, child: Rc<Node>| {
                     let found = match child.inferred.clone().as_deref().cloned() {
@@ -5983,55 +5989,82 @@ pub fn v1_key_retention_demand_for_fn(
                     };
                     v1_union_string_names(acc, found.clone())
                 },
-            )
+            );
+            // THE CLOSURE-OPAQUE WRITE (measured: std.algebra map_from_entries -- the
+            // demanded map_entry_insert runs inside the fold's `fn(acc, entry)`, whose
+            // operands name CLOSURE parameters, which exist in no table the walker reads).
+            // A demanded keyed write whose operands the walk cannot resolve still has to be
+            // answered: the evidence can only ride the frame's own signature, so demand
+            // every binder that appears at a key position in this function's declared
+            // parameter types -- the same chain walk the transitive arm uses, one
+            // authority. A frame with no keyed parameter in its signature demands nothing
+            // here, and its write site takes the located refusal, never the ordinary insert.
+            if (direct.clone().len() as i64) == 0 {
+                value_params.clone().iter().cloned().fold(
+                    Rc::new(vec![]),
+                    |a: Rc<Vec<String>>, p: Rc<Node>| match map_key_retention_keyed_chain_binder(
+                        crate::v1_std_core::param_node_type_expr(p.clone()),
+                        generic_param_names.clone(),
+                        source_indices.clone(),
+                        2,
+                    ) {
+                        Some(b) => v1_union_string_names(a, Rc::new(vec![b.clone()])),
+                        std::option::Option::None => a,
+                    },
+                )
+            } else {
+                direct
+            }
         } else {
             if (depth.clone() < 3) {
                 match (*body.expr_data.clone()).clone() {
-                    ExprData::ExprCall { .. } => match v1_rt::map_get(
-                        &fn_decls,
-                        v1_rt::concat(
-                            v1_rt::concat(module_name.clone(), "::".to_string()),
-                            spelling.clone(),
-                        ),
-                    ) {
-                        std::option::Option::None => Rc::new(vec![]),
-                        Some(callee) => match callee.body.clone() {
+                    ExprData::ExprCall { .. } => {
+                        match v1_rt::map_get(
+                            &fn_decls,
+                            v1_rt::concat(
+                                v1_rt::concat(module_name.clone(), "::".to_string()),
+                                spelling.clone(),
+                            ),
+                        ) {
                             std::option::Option::None => Rc::new(vec![]),
-                            Some(callee_body) => {
-                                let callee_generics = Rc::new({
-                                    let mut __result = Vec::new();
-                                    for nm in Rc::new({
-                                        let mut __result = Vec::new();
-                                        for p in callee.params.clone().iter().cloned() {
-                                            __result.push(
-                                                crate::v1_std_core::generic_param_name_at(
-                                                    p.clone(),
-                                                    source_indices.clone(),
-                                                ),
-                                            );
-                                        }
-                                        __result
-                                    })
-                                    .iter()
-                                    .cloned()
-                                    {
-                                        if (nm.clone() != "".to_string()) {
-                                            __result.push(nm);
-                                        }
-                                    }
-                                    __result
-                                });
-                                let callee_demand = v1_key_retention_demand_for_fn(
-                                    callee_body.clone(),
-                                    callee_generics.clone(),
-                                    source_indices.clone(),
-                                    callee.params.clone(),
-                                    fn_decls.clone(),
-                                    module_name.clone(),
-                                    v1_rt::int_add(depth.clone(), 1),
-                                    local_inits.clone(),
-                                );
-                                body.children.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<String>>, child: Rc<Node>| match Rc::new({ let mut __result = Vec::new(); for p in callee.params.clone().iter().cloned() { if (crate::v1_std_core::authored_name_at(source_indices.clone(), p.clone()) == child.name.clone()) { __result.push(p); } } __result }).first().cloned() {
+                            Some(callee) => {
+                                match callee.body.clone() {
+                                    std::option::Option::None => Rc::new(vec![]),
+                                    Some(callee_body) => {
+                                        let callee_generics = Rc::new({
+                                            let mut __result = Vec::new();
+                                            for nm in Rc::new({
+                                                let mut __result = Vec::new();
+                                                for p in callee.params.clone().iter().cloned() {
+                                                    __result.push(
+                                                        crate::v1_std_core::generic_param_name_at(
+                                                            p.clone(),
+                                                            source_indices.clone(),
+                                                        ),
+                                                    );
+                                                }
+                                                __result
+                                            })
+                                            .iter()
+                                            .cloned()
+                                            {
+                                                if (nm.clone() != "".to_string()) {
+                                                    __result.push(nm);
+                                                }
+                                            }
+                                            __result
+                                        });
+                                        let callee_demand = v1_key_retention_demand_for_fn(
+                                            callee_body.clone(),
+                                            callee_generics.clone(),
+                                            source_indices.clone(),
+                                            callee.params.clone(),
+                                            fn_decls.clone(),
+                                            module_name.clone(),
+                                            v1_rt::int_add(depth.clone(), 1),
+                                            local_inits.clone(),
+                                        );
+                                        body.children.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<String>>, child: Rc<Node>| match Rc::new({ let mut __result = Vec::new(); for p in callee.params.clone().iter().cloned() { if (crate::v1_std_core::authored_name_at(source_indices.clone(), p.clone()) == child.name.clone()) { __result.push(p); } } __result }).first().cloned() {
     std::option::Option::None => acc.clone(),
     Some(formal) => match map_key_retention_formal_key_binder(formal.clone(), callee_generics.clone(), source_indices.clone()) {
     std::option::Option::None => acc.clone(),
@@ -6042,9 +6075,11 @@ pub fn v1_key_retention_demand_for_fn(
                         },
 },
 })
+                                    }
+                                }
                             }
-                        },
-                    },
+                        }
+                    }
                     _ => Rc::new(vec![]),
                 }
             } else {

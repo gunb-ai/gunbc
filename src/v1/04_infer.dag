@@ -3998,6 +3998,21 @@ fn is_map_key_operation_spelling(name: String) -> Bool {
     || name == "contains"
 }
 
+// THE WRITE DOOR. A key-retention disposition governs INSERTION: only a write through a
+// generic frame can observe kept-versus-replaced, so only these spellings DEMAND a hidden
+// parameter on the frame that performs them. A read (lookup/contains/has/get) inserts nothing:
+// its K: Eq + Hash bound already realizes the admitted comparison and hash, and its generic
+// frame carries no disposition. Establishment still sees reads -- the interpreter's operation
+// boundary closes the used-bit window on every successful key operation through the full
+// predicate above. Two judgments, two predicates, no silent coupling.
+fn is_map_key_write_operation_spelling(name: String) -> Bool {
+  name == "map_insert"
+    || name == "map_insert_primitive_delegate"
+    || name == "map_merge"
+    || name == "insert"
+    || name == "map_entry_insert"
+}
+
 // THE BINDER OF A KEYED COLLECTION'S KEY POSITION when it is one of the frame's binders. The
 // judgment's binder arm just fired, so the key IS a type parameter; the typed tree carries the
 // authored binder spelling as the key child's name.
@@ -4121,7 +4136,7 @@ fn map_key_retention_binder_from_param_name(
       match map_get(local_inits, inner.name) {
         Absent => []
         Present { value: init } =>
-          if !is_map_key_operation_spelling(name: map_key_retention_call_spelling(node: init)) { [] }
+          if !is_map_key_write_operation_spelling(name: map_key_retention_call_spelling(node: init)) { [] }
           else {
             init.children |> fold(init: [], f: (acc, child) =>
               v1_union_string_names(
@@ -4218,8 +4233,8 @@ fn v1_key_retention_demand_for_fn(
   // takes the located unsupplied refusal -- never the ordinary insert.
   if depth > 3 { return [] }
   let spelling = map_key_retention_call_spelling(node: body)
-  let here = if is_map_key_operation_spelling(name: spelling) {
-    body.children |> fold(init: [], f: (acc, child) =>
+  let here = if is_map_key_write_operation_spelling(name: spelling) {
+    let direct = body.children |> fold(init: [], f: (acc, child) =>
       let found = match child.inferred {
         Present { value: Resolved { node: ty } } =>
           match map_key_realization_evidence(map_type_node: ty, source_indices: source_indices) {
@@ -4239,6 +4254,28 @@ fn v1_key_retention_demand_for_fn(
         )
       }
       v1_union_string_names(base: acc, extra: found))
+    // THE CLOSURE-OPAQUE WRITE (measured: std.algebra map_from_entries -- the demanded
+    // map_entry_insert runs inside the fold's `fn(acc, entry)`, whose operands name CLOSURE
+    // parameters, which exist in no table the walker reads). A demanded keyed write whose
+    // operands the walk cannot resolve still has to be answered: the evidence can only ride
+    // the frame's own signature, so demand every binder that appears at a key position in
+    // this function's declared parameter types -- the same chain walk the transitive arm
+    // uses, one authority. A frame with no keyed parameter in its signature demands nothing
+    // here, and its write site takes the located refusal, never the ordinary insert.
+    if (direct |> count) == 0 {
+      value_params |> fold(init: [], f: (a, p) =>
+        match map_key_retention_keyed_chain_binder(
+          fty: param_node_type_expr(n: p),
+          generics: generic_param_names,
+          source_indices: source_indices,
+          hops: 2
+        ) {
+          Present { value: b } => v1_union_string_names(base: a, extra: [b])
+          Absent => a
+        })
+    } else {
+      direct
+    }
   } else if (depth < 3) {
     // THE TRANSITIVE ARM (DP-M6 #17729, ruling A amendment: evidence survives generic-to-generic
     // calls): a call to a SAME-MODULE generic whose formal at this position supplies a keyed

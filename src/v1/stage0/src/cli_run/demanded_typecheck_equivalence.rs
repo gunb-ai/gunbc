@@ -2897,9 +2897,62 @@ fn typed_fixture_param_type(
     None
 }
 
+/// The REAL frame inputs an emitted write site hands the verdict: the callee's declared
+/// parameter node and the operation's operand as the call tree carries it. For
+/// `kr_seed_generic_param<K>(m: Map<K, Bool>) { m }` the body is the reference `m`, the same
+/// leaf shape `arg_value` leaves at a write site. The fixture's own source indices travel
+/// with them: the syntactic binder reading consults the authored spelling at the key
+/// position, which needs the file that declared it.
+fn typed_fixture_frame_operand(
+    fn_name: &str,
+    param_name: &str,
+) -> Option<(
+    Rc<crate::v1_std_core::Node>,
+    Rc<crate::v1_std_core::Node>,
+    Rc<im::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+)> {
+    let roots = ["dag".to_string(), "src/v2".to_string()];
+    let (_sources, intern, si, _modules, graph) = graph_from_scoped(
+        "dag/test/fixture/key_realization_seeding_demanded.dag",
+        &roots,
+    );
+    let scope = Rc::new(infer::DeclarationScope::ReachableFrom {
+        requested: Rc::new(im::Vector::from(vec![
+            "kr_seed_entry_with_homonyms".to_string()
+        ])),
+    });
+    let pass = infer::typecheck_with_provider_roots(
+        graph.clone(),
+        si.clone(),
+        intern.clone(),
+        scope,
+        Rc::new(im::Vector::new()),
+        true,
+    );
+    for m in pass.graph.modules.iter() {
+        for item in m.items.iter() {
+            if item.name == fn_name {
+                let param = item.params.iter().find(|p| p.name == param_name)?.clone();
+                let operand = item
+                    .body
+                    .clone()
+                    .or_else(|| item.children.last().cloned())?;
+                return Some((param, operand, si.clone()));
+            }
+        }
+    }
+    None
+}
+
 #[test]
 fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
     let no_frame = Rc::new(im::Vector::<String>::new());
+    // The #17729 verdict widened the frame with the CALLER'S value parameters and let
+    // inits -- the untyped-argument fallback the judgment consults when the emitted tree
+    // does not speak. These controls all argue from TYPED arguments, so the frame tables
+    // are empty and the typed path is exactly what is exercised.
+    let no_value_params = Rc::new(im::Vector::<Rc<crate::v1_std_core::Node>>::new());
+    let no_let_inits = crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::Node>>();
     let admitted_param = typed_fixture_param_type("kr_seed_reader", "m")
         .expect("typed kr_seed_reader has its map parameter");
     assert_eq!(
@@ -2908,6 +2961,8 @@ fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
             Some(admitted_param.clone()),
             crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
             no_frame.clone(),
+            no_value_params.clone(),
+            no_let_inits.clone(),
         ),
         Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::AdoptAdmittedBridge),
         "a declared Map<NodeOccurrence, _> parameter position rides the representative-preserving authority"
@@ -2919,6 +2974,8 @@ fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
             Some(admitted_param.clone()),
             crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
             no_frame.clone(),
+            no_value_params.clone(),
+            no_let_inits.clone(),
         ),
         Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::KeepSelectedBridge),
         "the override redirects only the plain map-write bridge the rows already selected"
@@ -2931,18 +2988,30 @@ fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
             Some(structural_param.clone()),
             crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
             no_frame.clone(),
+            no_value_params.clone(),
+            no_let_inits.clone(),
         ),
         Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::KeepSelectedBridge),
         "a kernel-keyed map keeps the bridge its rows chose"
     );
-    let binder_param = typed_fixture_param_type("kr_seed_generic_param", "m")
-        .expect("typed kr_seed_generic_param has its map parameter");
+    // The frame inputs the call site REALLY carries: the callee's declared parameter node
+    // (authored name `m`, declared type Map<K, Bool>) and the operand as the call tree
+    // hands it -- the leaf reference `m` (the same shape `arg_value` leaves). With NO
+    // recorded binder the plain bridge still stands; with one recorded, the verdict
+    // branches. Populated tables are what make the branch reachable at all, and the
+    // recorded instantiation is what selects it.
+    let (m_param, m_operand, fixture_si) =
+        typed_fixture_frame_operand("kr_seed_generic_param", "m")
+            .expect("kr_seed_generic_param carries its parameter and its reference body");
+    let m_frame = Rc::new(im::vector![m_param.clone()]);
     assert_eq!(
         crate::v1_compiler_emit_rust::admitted_map_write_bridge_verdict(
             "rc_map_insert".to_string(),
-            Some(binder_param.clone()),
-            crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
+            Some(m_operand.clone()),
+            fixture_si.clone(),
             no_frame.clone(),
+            m_frame.clone(),
+            no_let_inits.clone(),
         ),
         Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::KeepSelectedBridge),
         "a generic binder key WITHOUT a supplied disposition is UNJUDGED -- never assumed admitted"
@@ -2954,9 +3023,11 @@ fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
     assert_eq!(
         crate::v1_compiler_emit_rust::admitted_map_write_bridge_verdict(
             "rc_map_insert".to_string(),
-            Some(binder_param),
-            crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
+            Some(m_operand),
+            fixture_si.clone(),
             supplied_k,
+            m_frame,
+            no_let_inits.clone(),
         ),
         Rc::new(
             crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::BranchOnGenericKeyRetention {
