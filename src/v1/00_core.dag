@@ -205,6 +205,124 @@ type CallTargetIdentity
   | LocallyBoundCall { name: String }
   | CallableTargetUndetermined
 
+// THE ONE SPELLING OF THE DISCRIMINANT DECLARATION IDENTITY, AND THE SEED PREDICATE OVER IT.
+//
+// `discriminant` is a declared callable (std.reflection::discriminant) whose per-target realization
+// reaches a host seam. Gates along the infer/emit route used to admit its empty-record tag probe by
+// testing the AUTHORED SPELLING of the callee (`func == "discriminant"`) -- a by-spelling waiver. THIS
+// change folds the INFER-route waiver (`v1.compiler.infer::payload_arm_tag_reference_waiver_results`)
+// onto the resolved identity and stamps the parse mint; the EMIT-route gate that keys on the primitive
+// spelling (`target_is_runtime && func == "discriminant"` in `v1.compiler.emit_rust`, at
+// 05_emit_rust.dag:14684) is a NAMED REMAINING SITE (the seed naming its own runtime primitive, same
+// carve-out as the builtin registry key) that #17565 does NOT retire -- it still keys on the primitive
+// spelling at #17565 head 422cefe7c2. ITS TRIGGER (a PR number is not a trigger; the trigger is the
+// fold): fold this emit gate onto the SAME seed predicate `callee_is_std_reflection_discriminant` in a
+// follow-up PR once #17565 has landed the qualified-identity emit realization, at the latest import-cut
+// PR 7 under gunbc.design_ruling::import_cut_series_exceptions_retired_by_series_end_2026_12_06.
+// Recorded as a sighting on integration concern
+// `v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope`. That
+// by-spelling route reads the callee's raw text, so it admits every lexical `discriminant` (a user
+// homonym, a local `let`) and REFUSES the fully-pathed reference `std.reflection.discriminant` (whose
+// spelling is not "discriminant"), the inverse of correctness. These two bindings replace the infer
+// route: THE ONE data row spells the declaration identity once, and the predicate answers "does this
+// RESOLVED call target reach that declaration" by reading only the identity-bearing arms of
+// `CallTargetIdentity` -- the resolved declaration (`SourceDeclarationCall`), or a builtin's
+// `projected_from` when PRESENT. It never reads `primitive_name` (the by-spelling route being retired),
+// and a `LocallyBoundCall` or `CallableTargetUndetermined` answers false, which is why the separate
+// `callee_is_body_binding` test is subsumed: a local binding answers `LocallyBoundCall`, not a
+// declaration identity.
+// THE ONE authority for the std.reflection::discriminant declaration identity is the primitive projection
+// row keyed by primitive_discriminant, read through std.primitive_projection.primitive_projection_row_for_primitive
+// by full path. No tree keeps a private copy (the old v1.std.core data row was a duplicate of that fact); this
+// reader is the single seed-side access. Absent (no projection row) answers "not the discriminant" (false), never a guess.
+fn std_reflection_discriminant_declaration() -> DeclarationRef? {
+  match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant) {
+    Present { value: row } => Present { value: row.declaration }
+    Absent => none
+  }
+}
+
+fn callee_is_std_reflection_discriminant(target: CallTargetIdentity) -> Bool {
+  match target {
+    SourceDeclarationCall { owner_module_path: m, decl_name: dn } =>
+      match std_reflection_discriminant_declaration() {
+        Present { value: dref } => std.decl_ref.declaration_ref_eq(a: std.decl_ref.decl_ref(module_path: m, decl_name: dn), b: dref)
+        Absent => false
+      }
+    RuntimePrimitiveCall { primitive_name: _, projected_from: Present { value: d } } =>
+      match std_reflection_discriminant_declaration() {
+        Present { value: dref } => std.decl_ref.declaration_ref_eq(a: std.decl_ref.decl_ref(module_path: d.owner_module_path, decl_name: d.decl_name), b: dref)
+        Absent => false
+      }
+    RuntimePrimitiveCall { primitive_name: _, projected_from: Absent } => false
+    LocallyBoundCall { name: _ } => false
+    CallableTargetUndetermined => false
+  }
+}
+
+// minted_source_decl_witness / minted_plain_source_target REMOVED under route B (stern-ant-257 ruling msg_d0a1d1f3):
+// the compiler-minted caret no longer carries a SourceDeclarationCall stamp -- 02_parse lowers `^(v)` to a call on
+// the canonical qualified callee `std.reflection.discriminant`, so the declaration identity travels in the path
+// itself (one carrier). There is no mint witness to read. The empty-record-arm waiver predicate over the RESOLVED
+// target (discriminant_waiver_eligible below) is unchanged.
+
+// THE LEGACY AMBIENT-BARE COMPATIBILITY EXCEPTION -- spelling, NOT resolution. This is the ONE
+// spelling-keyed admission the seed keeps, for population C only: a bare ambient `discriminant(` head
+// that binds by PRIMITIVE SPELLING with no declaration in scope, so its RESOLVED identity is
+// `RuntimePrimitiveCall{primitive_name, projected_from: Absent}` (see 04_infer, which no longer fills
+// `declared`/`projected_from` -- resolution stays honest). This arm admits such a head by its primitive
+// spelling ONLY when it equals the primitive projection row's decl_name (primitive_projection_row_for_primitive(primitive_discriminant).declaration) AND the caller's structural
+// scope conditions already hold (exactly one actual, an empty record literal, a waiver_pairs-listed bare
+// arm -- enforced in v1.compiler.infer.payload_arm_tag_reference_waiver_results, so this arm never sees a
+// call that is not already an arm-tag-reference waiver candidate). It is the SAME carve-out as the
+// builtin registry key and the emit bridge row: the SEED naming its OWN runtime primitive. It is NOT a
+// resolved declaration -- it never feeds `.declared` or `projected_from`, and `callee_is_std_reflection_discriminant`
+// stays false on this shape so the honest identity predicate is unpolluted. A homonym or a local binding
+// never produces a RuntimePrimitiveCall, so this arm structurally cannot admit them.
+// DEBT CARRIER: a sighting on integration concern
+// v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope names this arm by symbol
+// (v1.std.core::discriminant_bare_legacy_exception), its population, and the removal trigger. THE BOUND
+// IS STRUCTURAL, NOT A LIST OF SITES: it admits any bare ambient head meeting the shape (RuntimePrimitiveCall{
+// primitive_name == the projection row's decl_name, projected_from: Absent}) whose call ALSO meets the structural scope
+// conditions above -- exactly one actual, an empty record literal, a waiver-listed bare arm. So today it
+// is exercised by the bare discriminant sites in src/v2/std/compilers/target_model.dag, but ANY other
+// bare head meeting that shape is admitted too, until removal -- this is the honest reach of the exception.
+// REMOVAL TRIGGER: the follow-on routing PR qualifies the target_model.dag bare discriminant sites to
+// std.reflection.discriminant (and deletes this arm as its trigger); at latest import-cut PR 7 under
+// gunbc.design_ruling::import_cut_series_exceptions_retired_by_series_end_2026_12_06.
+fn discriminant_bare_legacy_exception(target: CallTargetIdentity) -> Bool {
+  match target {
+    RuntimePrimitiveCall { primitive_name: pn, projected_from: Absent } =>
+      match std_reflection_discriminant_declaration() {
+        Present { value: dref } => pn == dref.decl_name
+        Absent => false
+      }
+    _ => false
+  }
+}
+
+// THE WAIVER DECISION OVER THE RESOLVED TARGET (amendment B: the two-witness agreement predicate is retired).
+// A discriminant empty-record probe is waived only when its RESOLVED call target names the ONE
+// the primitive projection row (identity, read via primitive_projection_row_for_primitive(primitive_discriminant)), OR it is the bounded legacy ambient-bare spelling exception. The
+// old second witness -- the parse-mint source-decl -- and its disagreement arm are GONE: once the caret's
+// CallTargetOutcome is derived FROM the mint through call_target_outcome_for_declaration (04_lookup), the resolved
+// target IS the minted row identity by construction, so "mint and resolution disagree" is now unreachable and the
+// arm was dead machinery (stern-ant-257 amendment B). Absent target (no resolved callee) => refuse. THE ONE
+// NON-IDENTITY ADMITTANCE is discriminant_bare_legacy_exception -- the bounded, spelling-keyed compatibility arm
+// for the legacy ambient-bare `discriminant` head (RuntimePrimitiveCall{primitive_name, projected_from: Absent}),
+// authorized by the names-series ruling, carried as a sighting on integration concern
+// v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope, and bounded to the same structural
+// scope the identity branch reaches (one actual, empty record literal, waiver-listed bare arm). Every other path is
+// a pure identity decision; the spelling arm never admits a homonym (SourceDeclarationCall{other}) or a local
+// binding (LocallyBoundCall).
+fn discriminant_waiver_eligible(target: CallTargetIdentity?) -> Bool {
+  match target {
+    // A resolved discriminant admits by IDENTITY; otherwise ONLY the bounded legacy ambient-bare spelling arm may.
+    Present { value: y } => callee_is_std_reflection_discriminant(target: y) || discriminant_bare_legacy_exception(target: y)
+    Absent => false
+  }
+}
+
 // WHO OWNS A LEAF SPELLING, WITH AMBIGUITY AS AN ARM RATHER THAN AS A VALUE THE OWNER FIELD CANNOT
 // HOLD. The reverse of the item registry's key -- registry rows answer "what is THIS declaration",
 // and emission repeatedly asks "which module declares this spelling". The first encoding of that

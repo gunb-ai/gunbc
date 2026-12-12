@@ -978,6 +978,40 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
     ])
 }
 
+pub fn primitive_projection_row_for_primitive(
+    primitive: Rc<PrimitiveIdentity>,
+) -> Option<Rc<PrimitiveProjection>> {
+    {
+        let matching = primitive_projection_roster().iter().cloned().fold(
+            0,
+            |acc: i64, row: Rc<PrimitiveProjection>| {
+                if (row.primitive.slug.clone() == primitive.slug.clone()) {
+                    v1_rt::int_add(acc, 1)
+                } else {
+                    acc
+                }
+            },
+        );
+        if (matching.clone() == 1) {
+            primitive_projection_roster().iter().cloned().fold(
+                std::option::Option::None,
+                |acc: _, row: Rc<PrimitiveProjection>| match acc.clone() {
+                    Some(_) => acc.clone(),
+                    std::option::Option::None => {
+                        if (row.primitive.slug.clone() == primitive.slug.clone()) {
+                            Some(row.clone())
+                        } else {
+                            acc.clone()
+                        }
+                    }
+                },
+            )
+        } else {
+            std::option::Option::None
+        }
+    }
+}
+
 pub fn primitive_projection_row_for_declaration(
     declaration: Rc<DeclarationRef>,
 ) -> Option<Rc<PrimitiveProjection>> {

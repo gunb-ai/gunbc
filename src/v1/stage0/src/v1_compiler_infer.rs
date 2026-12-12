@@ -18795,14 +18795,7 @@ Rc::new(InferResult {
                                 }
                             }
                         };
-                        let arg_infer_results = payload_arm_tag_reference_waiver_results(
-                            func_name.clone(),
-                            crate::v1_compiler_infer_sigs::call_target_is_locally_bound(
-                                call_target.clone(),
-                            ),
-                            arg_call.results.clone(),
-                            scope.clone(),
-                        );
+                        let arg_infer_results = payload_arm_tag_reference_waiver_results(Some(crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone())), arg_call.results.clone(), scope.clone());
                         let call_subst = arg_call.subst.clone();
                         let typed_args = Rc::new({
                             let mut __result = Vec::new();
@@ -22716,12 +22709,11 @@ pub fn payload_arm_tag_reference_is_waived(arm_name: String, scope: Rc<InferScop
 }
 
 pub fn payload_arm_tag_reference_waiver_results(
-    func_name: String,
-    callee_is_body_binding: bool,
+    target: Option<Rc<CallTargetIdentity>>,
     results: Rc<Vec<Rc<ArgInferResult>>>,
     scope: Rc<InferScope>,
 ) -> Rc<Vec<Rc<ArgInferResult>>> {
-    if (((func_name.clone() != "discriminant".to_string()) || callee_is_body_binding.clone())
+    if (!crate::v1_std_core::discriminant_waiver_eligible(target)
         || ((results.clone().len() as i64) != 1))
     {
         results.clone()

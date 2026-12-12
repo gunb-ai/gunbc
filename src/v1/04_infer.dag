@@ -1287,6 +1287,10 @@ fn scope_map_disagreement_refusal(name: String, span: SourceSpan, scope: InferSc
   }
 }
 
+// CARET DISPATCH IS ROUTE B (stern-ant-257 ruling msg_d0a1d1f3): 02_parse parse_caret_expr lowers `^(v)` to a call
+// on the canonical qualified callee `std.reflection.discriminant`, so this arm resolves it on its ordinary qualified
+// route (no caret-mint authority, no side witness -- one fact, the path, read the same by infer and runtime).
+
 data constructor_reference_admission_enforced: Bool = true
 
 // Counted v1 seed realization for ConstructorReferenceAdmission (Horn 3, msg_968d6c24): unified
@@ -11697,6 +11701,11 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       let span = texpr.span
       let call_args = texpr.children
 
+      // ROUTE B (stern-ant-257 ruling msg_d0a1d1f3): a compiler-minted caret discriminant call is parsed as a call
+      // on the CANONICAL QUALIFIED callee `std.reflection.discriminant` (02_parse parse_caret_expr), so it resolves
+      // through this SAME ordinary route on its qualified path -- the dotted name is never a bare body-local key, so
+      // a same-spelled lexical `discriminant` cannot divert it. Infer and runtime read one fact (the path); there is
+      // no side witness and no special caret arm here. Authored calls (bare or dotted) are unchanged.
       let call_target = call_target_for_direct_call(scope: scope, func_name: func_name)
       match call_target {
       CallableAmbiguous { candidates: ambiguous_fn_candidates } =>
@@ -11704,6 +11713,11 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       LocallyBoundBindingMissing { name: missing_local } =>
         scope_map_disagreement_refusal(name: missing_local, span: span, scope: scope)
       _ =>
+      // CONSTRUCTOR-REFERENCE ADMISSION for the resolved outcome. Under route B the compiler-minted caret resolves
+      // on its canonical qualified callee `std.reflection.discriminant` through THIS same call_target, so its
+      // sig/formals/plan derive from the ONE declaration the path names; authored calls (bare or dotted) resolve by
+      // the ordinary route identically. Target and application plan therefore always come from one declaration --
+      // no spelling-based crosswire is admitted.
       match constructor_reference_admission_for_outcome(outcome: call_target, span: span, scope: scope) {
         Present { value: refusal } => refusal
         Absent =>
@@ -11819,7 +11833,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         }
         infer_call_arguments_generic(call_args: call_args, arg_formal_correspondence: call_arg_formal_correspondence, formals: resolved_formals, generic_names: generic_names, already_settled: settled_fold_init, scope: scope)
       }
-      let arg_infer_results = payload_arm_tag_reference_waiver_results(func_name: func_name, callee_is_body_binding: call_target_is_locally_bound(outcome: call_target), results: arg_call.results, scope: scope)
+      let arg_infer_results = payload_arm_tag_reference_waiver_results(target: Present { value: resolved_plain_call_target_for_outcome(outcome: call_target) }, results: arg_call.results, scope: scope)
 
       let call_subst = arg_call.subst
       let typed_args = arg_infer_results |> map(air => air.typed_arg)
@@ -11940,6 +11954,12 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           scope: scope
         )
         InferResult {
+          // The emitted target AND the application plan both come from the SAME resolved call_target: under route B
+          // the compiler-minted caret resolves on its dotted path `std.reflection.discriminant` via call_target_for_direct_call
+          // (DeclaredCallableResolved/BuiltinCallableResolved over the declaration the path names), and an authored call
+          // resolves identically by its own path. So target and plan always share ONE declaration, and the caret realizes
+          // exactly like an authored qualified discriminant call (resolved_plain_call_target_for_outcome over
+          // BuiltinCallableResolved -> RuntimePrimitiveCall over the row). No mint-vs-resolution substitution.
           typed: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
             name: func_name, expr_data: ExprCall { call_semantics: Present { value: ResolvedDirectCallSemantics { target: resolved_plain_call_target_for_outcome(outcome: call_target), application_plan: call_application_plan } }, descent_evidence: none },
             children: typed_arg_nodes,
@@ -13887,8 +13907,8 @@ fn payload_arm_tag_reference_is_waived(arm_name: String, scope: InferScope) -> B
   }
 }
 
-fn payload_arm_tag_reference_waiver_results(func_name: String, callee_is_body_binding: Bool, results: List<ArgInferResult>, scope: InferScope) -> List<ArgInferResult> {
-  if func_name != "discriminant" || callee_is_body_binding || (results |> count) != 1 {
+fn payload_arm_tag_reference_waiver_results(target: CallTargetIdentity?, results: List<ArgInferResult>, scope: InferScope) -> List<ArgInferResult> {
+  if !v1.std.core.discriminant_waiver_eligible(target: target) || (results |> count) != 1 {
     results
   } else {
     results |> map(air =>

@@ -1,0 +1,45 @@
+module gunbc.recurring_failure_mode.v2_does_not_parse_the_caret_mint
+
+
+// SEED/V2 GRAMMAR DIVERGENCE, CLIMBED by gunbc#17683 (stern-ant-257 ruling msg_ba1fb162: "(c) is RULED IN, in
+// this PR; declare nothing"). The v1 seed parses the compiler-minted caret call `^(<expr>)` (the parse_caret_expr
+// ShLParen arm), but the v2 NATIVE parse front end had no GRAMMAR PRODUCTION for it, so a well-formed module that
+// USES a real caret in authored code was refused by the native parse-population (v2-bootstrap "Walk parse-population")
+// at parse_g0_tokens_remain. THE TRUE LOCUS IS THE GRAMMAR PRODUCTION, NOT THE LEXER: the caret token `^` lexes
+// fine; what was absent was a registered production that reads `^ ( <expr> )` as a primary expression. This is the
+// same class as gunbc.recurring_failure_mode::v2_does_not_parse_the_coalesce_operator (the seed accepts a syntax the
+// native grammar lacked), and it is now closed the same way -- a grammar production, recorded here with the RED and
+// the green, not hidden. The fix lands the production AND its lowering to the one qualified discriminant reference,
+// so v2 and the seed produce ONE shape from the one primitive-projection row.
+
+data v2_does_not_parse_the_caret_mint: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "v2_does_not_parse_the_caret_mint" as std.types.NonEmptyStr,
+
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.AtCeiling {
+      rung: gunbc.guarantee_rung.StructurallyGuaranteed,
+      ceiling_reason: "CLIMBED (found and climbed) FOR THE PARSE CLASS by gunbc#17683: the v2 dag grammar now REGISTERS a caret-application production -- dag_grammar_caret_application_expr, emitted surface tag ^dag_surface_caret_application_expr, registered as a dag_grammar_production in the expression roster of src/v2/extdeps/languages/dag.dag -- and v2.compiler.body_lowering_fold body_lower_caret_application lowers it to a call on the canonical qualified callee std.reflection.discriminant, assembled from the one primitive_projection_row_for_primitive(primitive_discriminant) row. No Accepted module is any longer refused at parse for using `^(expr)`; the measured stop parse_g0_tokens_remain is gone from the walked corpus. The locus was the missing grammar PRODUCTION (a registered primary-expression rule), NOT the lexer -- the `^` token always lexed. The emit direction is unchanged for existing nodes: the production is dispatched before the caret-symbol arm and dag_grammar_caret_symbol_expr is untouched, so `^Tag` still selects as before (the ^(v) and ^Tag emit round trip was shown)." as std.types.NonEmptyStr,
+    },
+  },
+
+  receipts: [
+    "**the v2 native parser did not parse the compiler-minted caret** (authored .dag source using the compiler-minted `^(<expr>)`, which the v1 seed parses via parse_caret_expr / ShCaret, was refused by the native v2 parse front end). CLIMBED in gunbc#17683 by the registered caret-application grammar production named in the rung standing.",
+
+    "INVALID STATE (before the climb): a well-formed module whose body contains a real caret mint `let x = ^(v)` was refused at native parse while the seed accepted it, so the two front ends disagreed on one source (gunbc.design_argument::self_hosting: here v2 refused valid source).",
+
+    "HARM (before the climb): loud, not silent -- the native parse-population step refused the module, so v2-bootstrap went red on any PR adding such source; and no .dag claim under the walked roots (dag/, src/v2/) could contain a real caret mint, so caret-mint behaviour could be evidenced only OUTSIDE the natively-parsed corpus.",
+
+    "RED (the measured stop): SPECIMEN (gunbc#17683, 2026-12-09, native parse-population --source-root dag --source-root src/v2): 'parse_g0_tokens_remain at 139:20' on head 798299c05a3 for the control-2 mint `let via_caret = ^(v)` in dag/test/claim/infer_discriminant_identity_waiver.dag (v2-bootstrap run 48416794196, job 148706990636); the refusal fell exactly on the `^` with a parenthesised operand on its right. The v1 seed parsed the SAME module cleanly. This refusal is the locus witness for a MISSING GRAMMAR PRODUCTION: the `^` tokenized (the lexer was never implicated), and no primary-expression rule read `^ ( expr )`.",
+
+    "GREEN (the climb, measured): after the caret-application production + lowering land in this PR (head 6ac09b4f936, seed binary sha256 f6ab1a689397a143), the walked corpus PARSES `^(expr)`: the native parse-population reports file_refusals=0 for parse_g0_tokens_remain, and the caret controls stay ENROLLED IN THE WALKED CORPUS (dag/test/claim/infer_discriminant_identity_waiver) and their EXECUTION is on the CLAIM/SEED route (gunbc test //test/claim/infer_discriminant_identity_waiver:all -- the v1 seed interpreting the claim universe): 8 held / 0 did not hold, including the decisive caret_under_shadower_returns_the_real_tag_not_the_shadower HELD (claim-route eval_steps=23) and the discriminating REDs local_binding/homonym tag-probe still_refuses HELD. THE NATIVE EVIDENCE FOR THIS CLIMB IS THE PARSE HALF ONLY -- the v2 self-host parse-population reports file_refusals=0 for parse_g0_tokens_remain; the controls' native RUNTIME (v2 self-host eval) standing is INFERRED, not executed (native runtime is not reachable today for a dag-root //test/claim label). Normalize, resolve and runtime standing are NOT upgraded from this parse coverage. The controls are NOT relocated to dodge the walk: the cure removed the reason to relocate for the walk. (The admission-predicate supplied-input unit controls are NOT a seed module: by witness_one_interface the behavioral rows in this file ARE the inhabitance witnesses for the admitted/refused shapes, and the two unit-only cases are recorded as measured gaps in the PR; the primitive-projection row-cardinality controls live in the dag/test/claim lane at test.claim.discriminant_projection_cardinality.)",
+
+    "RUNG: found on rung 1 (mitigatable): the failure was loud and contained at native parse. CLIMBED to AtCeiling, StructurallyGuaranteed FOR THE PARSE CLASS ONLY (plus the emit direction unchanged), once the production is registered -- the coalesce-operator sibling is the precedent for an AtCeiling-for-parse-class standing over a registered grammar row. The normalize, resolve and runtime classes are NOT claimed climbed here; their standing over `^(expr)` is inferred from the parse climb and remains an obligation to be evidenced when a native lane for dag-root claims exists.",
+
+    "CEILING, now met for the parse class: with the grammar production registered, no Accepted program meets the refusal (the seed and v2 accept the same `^(expr)` source; both lower to the one qualified discriminant reference).",
+
+    "REVIEW TELL (kept for future neighbours): evidence that a construct parses taken from a string-literal fixture or a comment rather than authored code; a source rewrite (or a control relocation) made only so the native parser accepts it, with no row naming the grammar gap. This row is that naming, and the climb is shown by the controls remaining authored code in the walked corpus -- not by a fixture or a relocation.",
+  ],
+
+  evidence: [],
+}

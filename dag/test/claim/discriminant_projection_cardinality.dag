@@ -1,0 +1,45 @@
+module test.claim.discriminant_projection_cardinality
+
+// Cardinality controls for primitive_projection_row_for_primitive (added for the
+// #17683 side-chat rework, item 1). The consumer asking for ONE declaration by
+// primitive identity must REQUIRE uniqueness: the production roster legitimately
+// carries shared primitive keys (empty_map, map_insert, lookup, get, trim each have
+// two rows), so a singular lookup must refuse when a key matches zero or several rows,
+// and answer only for a key that matches exactly one.
+//
+// These controls reference ONLY std.primitive_projection (no src/v1 module), so they
+// live in the dag/test/claim lane on the claim route -- they are not seed-stage0
+// mirrors, and they grow no emitted population.
+
+// shared_primitive_key_refuses: BOTH primitive_trim and primitive_lookup are shared roster keys.
+// primitive_projection_roster carries two rows for each:
+//   primitive_trim   -> std.algebra::trim (line 236) + std.host_text::trim (line 237), both HostRealizedSeam;
+//   primitive_lookup -> std.algebra::map_lookup_primitive_delegate (line 208, HostRealizedSeam)
+//                        + std.algebra::map_lookup (line 281, ModeledProjection).
+// Each pair shares one PrimitiveIdentity slug ("primitive.trim" / "primitive.lookup"), so the
+// singular lookup must count 2 and refuse -- answer Absent -- not pick a winner. The accessor applies
+// NO fidelity filter and reads the SAME primitive_projection_roster() the source declares (the compiled
+// stage0 mirror matches it row-for-row); a ModeledProjection row is counted like any other. An earlier
+// reading that primitive_lookup answered Present was a stale-binary artifact, not an accessor selection
+// rule. (trim and lookup are both on the side-chat's named shared-key list.)
+test fn shared_primitive_key_refuses() -> std.types.Bool {
+  let trim_absent = match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_trim) {
+    Present { value: _ } => false,
+    Absent => true
+  }
+  let lookup_absent = match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_lookup) {
+    Present { value: _ } => false,
+    Absent => true
+  }
+  trim_absent && lookup_absent
+}
+
+// discriminant_key_answers_uniquely: primitive_discriminant has exactly one roster row
+// (std.reflection::discriminant), so the singular lookup answers Present with that
+// declaration -- proving the uniqueness requirement does not over-refuse the real key.
+test fn discriminant_key_answers_uniquely() -> std.types.Bool {
+  match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant) {
+    Present { value: prow } => prow.declaration.decl_name == "discriminant" && prow.declaration.module_path == "std.reflection",
+    Absent => false
+  }
+}
