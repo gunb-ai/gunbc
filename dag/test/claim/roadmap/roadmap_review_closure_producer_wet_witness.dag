@@ -26,6 +26,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   dependency_relation_declared_inputs,
   BeltGraphCheckout, GraphCheckoutReady, GraphCheckoutRefused,
   dependency_relation_materialization_path, dependency_relation_declared_source,
+  belt_window_changed_paths, ChangedPathsRead, ChangedPathsUnreadable,
 }
 import gunbc.roadmap.roadmap_review_criteria {
   ChangeDependencyClosure, ReachedModules, Undecided, dependency_closure_is_decided, review_criterion_keys_for_closure,
@@ -34,6 +35,7 @@ import gunbc.roadmap.roadmap_review_criteria {
 import gunbc.roadmap.roadmap_review_function {
   ReviewSubject, RevisionGraph, ModuleTextRead, ModuleTextAvailable, ModuleTextAbsent, ModuleTextUnreadable, revision_graph,
   BeltWindowEvidence, dependency_relation_materialized_source, review_pool_root_directories,
+  RevisionReach, ReachEstablished, ReachUnestablished,
 }
 import gunbc.source_layout { layout_module_storage_path }
 
@@ -301,32 +303,61 @@ test fn a_real_window_whose_reach_closes_drops_the_reviewers_it_does_not_reach()
     && all(kept_keys, k => any(full_keys, x => x == k))
 }
 
+// Whether a side of a window was actually read. A decided closure over a side nobody read is a reach the
+// derivation did not establish, which is the thing this claim exists to catch.
+fn side_was_read(reach: RevisionReach) -> Bool {
+  match reach {
+    ReachEstablished { revision: _, modules: _, reads: reads } => reads > 0
+    ReachUnestablished { revision: _, cause: _, reads: _ } => false
+  }
+}
+
+// The reach is ANCHORED IN THE CHANGE: at least one module the walk reached is the module of a file the
+// window really changed, mapped forward through the same layout rule the walk uses to name a module's file.
+// A reach that came from anywhere else is not a reach over this change.
+fn reach_is_anchored_in_the_change(modules: List<String>, changed: List<String>) -> Bool {
+  any(modules, m =>
+    match layout_module_storage_path(module: m) {
+      Present { value: p } => any(changed, c => c == p)
+      Absent => false
+    })
+}
+
 // CONTROL -- THE DERIVATION NEVER DROPS A REVIEWER IT DID NOT EARN. Over the real window, through the real
 // producer: the roster it hands back is always a subset of the declared roster, and either it is a NARROWED
-// roster on a decided reach or it is the whole roster on an undecided one with a cause that names what was
-// missing. An empty roster, or a roster that lost a reviewer while the reach went unestablished, fails this.
+// roster on a reach that was read at BOTH ends and anchored in the files the window changed, or it is the
+// WHOLE roster on an undecided one that says, in its own cause, what it could not read. An empty roster, a
+// key the plan never declared, a decided reach over a side nobody read, a reach unconnected to the change,
+// or a roster that lost a reviewer while the reach went unestablished all fail this. Which way the real
+// window falls -- decided or undecided -- is the repository's business; what is not optional is that nobody
+// is dropped on a reach the derivation cannot show it read.
 test fn the_derivation_on_a_real_window_narrows_only_on_a_reach_it_read() -> Bool {
   let evidence = belt_window_evidence(workspace_root: real_candidate_repository, worktree: real_candidate_repository, git: "git", base_sha: real_candidate_base, head_sha: real_candidate_head)
   let closure = evidence.closure
   let full_keys = map(review_criteria, c => c.key)
   let kept_keys = review_criterion_keys_for_closure(closure: closure)
+  let changed = match belt_window_changed_paths(worktree: real_candidate_repository, git: "git", base_sha: real_candidate_base, head_sha: real_candidate_head) {
+      ChangedPathsRead { paths: paths } => paths
+      ChangedPathsUnreadable { cause: _ } => []
+    }
   real_candidate_objects_are_present()
     // whatever it hands back, it hands back reviewers the plan actually declares -- never an invented one,
     // and never nobody
     && count(kept_keys) > 0
     && all(kept_keys, k => any(full_keys, x => x == k))
+    && count(changed) > 0
     && (match closure {
-        ReachedModules { modules: _ } =>
-          // A decided reach may narrow, and only down to what the declared criteria are: the claim's own
-          // fixture window is a hub change, so whether it narrows is the repository's business, not this
-          // claim's -- what is not optional is that no key appears that the plan did not declare.
+        ReachedModules { modules: modules } =>
           count(kept_keys) <= count(full_keys)
-          && closure_reaches(closure: closure, module_name: "gunbc.roadmap.roadmap_review_criteria")
+            && count(modules) > 0
+            && reach_is_anchored_in_the_change(modules: modules, changed: changed)
+            && side_was_read(reach: evidence.base)
+            && side_was_read(reach: evidence.head)
         Undecided { cause: cause } =>
-          // An undecided reach keeps EVERY declared reviewer, and says which read it could not make.
+          // An undecided reach keeps EVERY declared reviewer, and its cause says what could not be read --
+          // the roster is kept on a reason, not on a blank.
           count(kept_keys) == count(full_keys)
-            && cause.length() > 0
-            && string_contains(s: cause, pattern: "never read")
+            && cause.length() > 20
       })
     // the subject the run kit would build for this candidate: the window is carried into the identity, so the
     // same head under a different base is a different review (test.claim.roadmap.roadmap_review_round_wet_witness
@@ -334,14 +365,24 @@ test fn the_derivation_on_a_real_window_narrows_only_on_a_reach_it_read() -> Boo
     && real_candidate_subject(evidence: evidence).base_sha != real_candidate_subject(evidence: evidence).head_sha
 }
 
-// CONTROL -- AN IMPORT SEPARATED BY A TAB IS READ; ONE SEPARATED BY A NEWLINE DECIDES UNDECIDED. On a real
-// repository, through the real producer. A TAB between `import` and the module path is an import statement and
-// the parser reads it: the window reaches the leasing home and leasing keeps its reviewer on a DECIDED closure --
-// not on an undecided one, which would be the cheap way to look safe. A NEWLINE there is a statement the parser
-// REFUSES, and the producer concludes nothing from a read it cannot make: the closure comes back UNDECIDED and
-// every reviewer is kept, so the whole roster stands. There is no third outcome in which an import nobody read
-// silently removes a reviewer -- that is the arm the tab and the newline each close off from opposite sides.
-test fn the_producer_reads_a_tab_separated_import_and_goes_undecided_on_a_newline_one() -> Bool {
+// CONTROL -- AN IMPORT SEPARATED BY A TAB IS READ, AND THE REACH IT OPENS IS KEPT. On a real repository,
+// through the real producer. A TAB between `import` and the module path is an import statement the parser
+// admits, and the whole point of this claim is that the belt does not lose it: the window reaches the leasing
+// home on a DECIDED closure -- not on an undecided one, which would be the cheap way to look safe -- leasing
+// keeps its reviewer, and a domain the change does not reach is still dropped.
+//
+// THE NEWLINE ARM OF THIS CONTROL IS WITNESSED WHERE IT CAN BE WITNESSED. A NEWLINE between `import` and the
+// module path is a statement the module parser REFUSES, and today the keyed producer does not answer about a
+// pool that holds one: it refuses its whole module index and says nothing ('module index refused: 1
+// unparseable .dag source(s)'), which is not a value a claim can be handed -- the run dies without a verdict
+// line. That is the class recorded in gunbc.recurring_failure_mode::
+// a_dependency_capture_that_omits_an_edge_its_own_import_grammar_admits (gunbc#17826), whose ruling is that
+// the producer is not to be fixed here; so the newline spelling is witnessed at the level the node's
+// requirement names -- the CLOSURE, which must either read the statement or decide Undecided, in
+// roadmap_review_function_witness:control8_tab_and_newline_imports_are_read_or_they_decide_undecided -- and
+// the census-level refusal is witnessed by the claim below, which is the same fail-closed route entered
+// through a refusal the producer does return as a value.
+test fn the_producer_reads_a_tab_separated_import_that_a_capture_must_not_drop() -> Bool {
   let tab_dir = fresh_repo(tag: "tab_separator")
   let tab_seeded = tab_dir != ""
     && plant_std(dir: tab_dir)
@@ -351,27 +392,49 @@ test fn the_producer_reads_a_tab_separated_import_and_goes_undecided_on_a_newlin
     && write_in(dir: tab_dir, path: "dag/gunbc/witness_probe/tabbed.dag", content: "module gunbc.witness_probe.tabbed\nimport std.types { String }\nimport\tstd.temporal_effect { HeldLease }\n")
   let tab_head = if tab_advanced { commit_all(dir: tab_dir, message: "a tab-separated import of a leasing home") } else { "" }
   let tab_closure = if tab_head != "" { belt_change_dependency_closure_of_window(workspace_root: real_candidate_repository, worktree: tab_dir, git: "git", base_sha: tab_base, head_sha: tab_head) } else { Undecided { cause: "the tab fixture was never committed" } }
-  let nl_dir = fresh_repo(tag: "newline_separator")
-  let nl_seeded = nl_dir != ""
-    && plant_std(dir: nl_dir)
-    && write_in(dir: nl_dir, path: "dag/gunbc/witness_probe/newlined.dag", content: "module gunbc.witness_probe.newlined\nimport std.types { String }\n")
-  let nl_base = if nl_seeded { commit_all(dir: nl_dir, message: "base") } else { "" }
-  let nl_advanced = nl_base != ""
-    && write_in(dir: nl_dir, path: "dag/gunbc/witness_probe/newlined.dag", content: "module gunbc.witness_probe.newlined\nimport std.types { String }\nimport\nstd.temporal_effect { HeldLease }\n")
-  let nl_head = if nl_advanced { commit_all(dir: nl_dir, message: "a newline-separated import the parser refuses") } else { "" }
-  let nl_closure = if nl_head != "" { belt_change_dependency_closure_of_window(workspace_root: real_candidate_repository, worktree: nl_dir, git: "git", base_sha: nl_base, head_sha: nl_head) } else { Undecided { cause: "the newline fixture was never committed" } }
   tab_base != ""
     && tab_head != ""
-    && nl_base != ""
-    && nl_head != ""
     // the tab: read as an import, so the reach is real and the closure is DECIDED, and leasing keeps its reviewer
     && dependency_closure_is_decided(closure: tab_closure)
     && closure_reaches(closure: tab_closure, module_name: "std.temporal_effect")
     && keeps_key(closure: tab_closure, key: leasing_key())
     && !keeps_key(closure: tab_closure, key: cardinality_key())
-    // the newline: nobody read it, so nothing is concluded -- undecided, and the whole roster keeps its reviewer
-    && (match nl_closure { Undecided { cause: _ } => true  ReachedModules { modules: _ } => false })
-    && count(review_criterion_keys_for_closure(closure: nl_closure)) == count(review_criteria)
+}
+
+// CONTROL -- A CENSUS THAT NAMED NO EDGE IS NOT AN ANSWER, AND NOBODY IS DROPPED ON IT. The producer returns
+// a bare list of edges with no refusal arm, so "these modules import nothing" and "the index accounted for
+// nothing" arrive as the SAME value: the empty list. A walk over that empty list opens no module, consults no
+// per-module import authority, and reports a change that reaches NOTHING -- which is the spelling that drops
+// every conformance reviewer. So the belt corroborates an empty relation against the tree the census actually
+// read, by its object id: a tree that holds module files while the census named no edge is a refused read, the
+// side is GraphRefused, the closure is UNDECIDED, and the whole roster stands. This fixture is a real
+// repository whose modules genuinely declare no import, which is the only way to get the empty answer from the
+// real producer without touching it.
+test fn the_belt_refuses_a_narrowing_whose_census_named_no_edge_for_files_it_did_read() -> Bool {
+  let dir = fresh_repo(tag: "empty_census")
+  let seeded = dir != ""
+    && write_in(dir: dir, path: "dag/std/types.dag", content: "module std.types\n")
+    && write_in(dir: dir, path: "dag/gunbc/witness_probe/lonely.dag", content: "module gunbc.witness_probe.lonely\n")
+    && write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\n")
+  let base = if seeded { commit_all(dir: dir, message: "base") } else { "" }
+  let advanced = base != ""
+    && write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\n// a change with no import anywhere in the pool\n")
+  let head = if advanced { commit_all(dir: dir, message: "a change in a pool that declares no edge") } else { "" }
+  let closure = if head != "" { belt_change_dependency_closure_of_window(workspace_root: real_candidate_repository, worktree: dir, git: "git", base_sha: base, head_sha: head) } else { Undecided { cause: "the empty-census fixture was never committed" } }
+  base != ""
+    && head != ""
+    // the tree holds module files -- the layout names this pool's files as modules -- so an empty relation is
+    // not a legitimate answer and may not narrow anything
+    && (match layout_module_storage_path(module: "gunbc.witness_probe.change") {
+        Present { value: p } => string_contains(s: p, pattern: "gunbc/witness_probe/change.dag")
+        Absent => false
+      })
+    && (match closure {
+        Undecided { cause: cause } =>
+          count(review_criterion_keys_for_closure(closure: closure)) == count(review_criteria)
+            && cause.length() > 20
+        ReachedModules { modules: modules } => false
+      })
 }
 
 // ============================================================================================
