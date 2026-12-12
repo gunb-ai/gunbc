@@ -1,0 +1,89 @@
+module gunbc.roadmap.acceptance_receipt_probe
+
+// THROWAWAY ACCEPTANCE-RECEIPT PROBE (session sunny-boar-309, adhoc-e5a0c39f-d10).
+// Not a plan step and not intended to merge: it prints a roadmap node's CURRENT criteria digest
+// so an acceptance receipt can name the criteria it judged. The digest authority is
+// gunbc.roadmap.roadmap_model::node_criteria_digest over the declared row in
+// gunbc.roadmap.roadmap_authority; this file adds no law, decides nothing, and reads no state.
+//
+// `gunbc run` requires its entry to return a ProcessExit, and a ProcessExit carries no stdout
+// (src/v1/stage0/src/cli_run.rs), so — the convention the wet entries in
+// gunbc.roadmap.roadmap_event_cli already follow — the fact is emitted through the refusal
+// reason, which the runtime prints:
+//
+//   target/release/gunbc run --source-root dag --source-root src/v2 \
+//     --entry dag/gunbc/roadmap/acceptance_receipt_probe.dag \
+//     --function criteria_digest_print_cli --arg node=egress-optional-at-required-tail
+//
+// and the equality against the digest an earlier receipt recorded is decided by the second entry,
+// which exits 0 only when the printed digest is exactly the expected 16 hex chars:
+//
+//   target/release/gunbc run --source-root dag --source-root src/v2 \
+//     --entry dag/gunbc/roadmap/acceptance_receipt_probe.dag \
+//     --function criteria_digest_check_cli --arg node=<node> --arg expected=<16 hex>
+
+import std.types { String, Bool, List, NonEmptyStr }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import std.content_hash { serialize_content_hash, Fnv1a64 }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, node_criteria_digest }
+import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
+
+fn probe_id(s: String) -> RoadmapNodeId {
+  s as NonEmptyStr as RoadmapNodeId
+}
+
+fn rows_named(id: String) -> List<RoadmapNode> {
+  filter(declared_roadmap_nodes(), n => n.node == probe_id(s: id))
+}
+
+// The digest as the event log spells it: serialize_content_hash over the Fnv1a64 family tag,
+// the same rendering roadmap_event_cli uses for an acceptance receipt's digest text.
+fn digest_hex(rn: RoadmapNode) -> String {
+  match node_criteria_digest(rn: rn) {
+    Present { value: d } => serialize_content_hash(hash: Fnv1a64(d)) as String
+    Absent => "ABSENT(no ticket line)"
+  }
+}
+
+fn report_for(node: String) -> String {
+  let rows = rows_named(id: node)
+  if count(rows) != 1 {
+    join([
+      node, ": ", to_string(value: count(rows)),
+      " declared roadmap rows carry this node id (the probe expects exactly 1)"], "")
+  } else {
+    join([
+      "node_criteria_digest(", node, ") = ", digest_hex(rn: first(rows)),
+      "  [criteria = (brief=boundary, red_control, handback) of the declared row]"], "")
+  }
+}
+
+// PRINTS the current digest through the refusal reason (a ProcessExit has no stdout). Exits 1 by
+// construction: the refusal is the print, not a verdict about the node.
+fn criteria_digest_print_cli(node: String) -> ProcessExit {
+  ExitFailure { code: 1, reason: report_for(node: node) }
+}
+
+// DECIDES equality: exit 0 only when exactly one declared row carries the id and its digest is
+// byte-for-byte the expected hex. A refusal names both values so the record carries them.
+fn criteria_digest_check_cli(node: String, expected: String) -> ProcessExit {
+  let rows = rows_named(id: node)
+  if count(rows) != 1 {
+    ExitFailure {
+      code: 1,
+      reason: join([
+        "criteria_digest_check_cli: ", node, " is named by ", to_string(value: count(rows)),
+        " declared rows (expect exactly 1); no digest comparison is made"], "") }
+  } else {
+    let actual = digest_hex(rn: first(rows))
+    if actual == expected {
+      ExitSuccess
+    } else {
+      ExitFailure {
+        code: 1,
+        reason: join([
+          "criteria_digest_check_cli: ", node, " current criteria_digest=", actual,
+          " expected=", expected], "") }
+    }
+  }
+}
