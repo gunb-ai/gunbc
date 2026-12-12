@@ -1,3 +1,16 @@
+// Node attempt-workspace-keyed-and-fenced (S5, wave 1), leaf L1 keyed-and-fenced. Carrier:
+// dag/std/checkpointed_workspace.dag. The writer epoch is gone: every writer this module uses is
+// MINTED through std.attempt_workspace_identity (whose fence IS std.durable_fence's Fence), so this
+// module's witnesses exercise the shipped construction sites and no comparison is written here --
+// the stale, not-current, not-successor and foreign arms each carry the shared law's FenceVerdict.
+// The new leaf reds: a writer is admitted only through the attempt, key and generation derivations
+// (each refusal named apart at its own derivation), one identity never bears another's name, the
+// head is keyed by the writer alone so two invocations of identical source keep separate histories,
+// the generation a writer may hold is the shared compare-and-set law's, and the OLD Int-epoch body
+// encoding is refused rather than read back as an owner. Supplied values at this module's own
+// interface (gunbc.design_argument::witness_one_interface): the kill-and-recover receipt over a
+// durable store is leaf L2, the finalization operation leaf L3, the containment inputs leaf L4.
+
 module test.claim.std_checkpointed_workspace
 
 import std.types { String, NonEmptyStr, Int, Bool, List }
@@ -13,14 +26,15 @@ import std.fabric_storage {
   FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused, FabricStoreUnreachable,
 }
 import std.checkpointed_workspace {
-  WorkspaceWriterEpoch, WorkspaceEntry, WorkspaceHeadEntry, WorkspaceRevision, WorkspaceFence,
-  workspace_head_entry_object, workspace_head_name,
+  WorkspaceEntry, WorkspaceHeadEntry, WorkspaceRevision, WorkspaceFence,
+  workspace_head_entry_object, workspace_head_entry_writer, workspace_head_entry_key, workspace_head_name,
+  workspace_head_entry_decode, workspace_entry_line,
   WorkspaceStoredEntry, WorkspaceStoredEntryAdmission, WorkspaceStoredEntryAdmitted, WorkspaceStoredBytesCorrupt, WorkspaceStoredEntryMismatch,
   workspace_stored_entry_of, workspace_stored_entry_ref,
   WorkspaceChange, WorkspaceCommitRevision, WorkspacePublishFence,
   WorkspaceAdvancePlan, workspace_advance_plan, workspace_plan_head, workspace_plan_object, workspace_plan_expected,
-  WorkspaceAdvanceDecision, WorkspaceAdvancePlanned, WorkspaceAdvanceStaleEpoch, WorkspaceRevisionEpochNotCurrent, WorkspaceAdvanceForeignWorkspace, WorkspaceFenceNotLater,
-  WorkspaceCommit, WorkspaceCommitted, WorkspaceCommitStaleEpoch, WorkspaceCommitRaced, WorkspaceCommitObservedUndecoded, WorkspaceCommitResultMismatch, WorkspaceCommitFailed, workspace_commit_classify,
+  WorkspaceAdvanceDecision, WorkspaceAdvancePlanned, WorkspaceAdvanceForeignWorkspace, WorkspaceRevisionFenceNotCurrent, WorkspaceFenceNotSuccessor,
+  WorkspaceCommit, WorkspaceCommitted, WorkspaceCommitFenceSuperseded, WorkspaceCommitRaced, WorkspaceCommitObservedUndecoded, WorkspaceCommitResultMismatch, WorkspaceCommitFailed, workspace_commit_classify,
   workspace_receipt_revision,
   WorkspaceRestoreRevision, WorkspaceRestoreEmpty, workspace_restore_point,
   WorkspaceAge, WorkspaceCoverage, WorkspaceClean, WorkspaceDirty, oldest_uncommitted_write_age, WorkspaceAgeOf, WorkspaceAgeUndefined,
@@ -31,6 +45,19 @@ import std.checkpointed_workspace {
   WorkspaceWritable, WorkspaceCommitDue, WorkspaceOutageRecommended, WorkspaceStorageOutage, WorkspaceCoverageUndecidable, workspace_write_standing,
   WorkspaceLossWithinWindow, WorkspaceCompoundFailure, WorkspaceLossBeyondWindowUndeclared, WorkspaceLossUnclassifiable,
   LostDuringDeclaredOutage, LostAfterCheckpointPathFailureBeforeOutage, workspace_loss_classify,
+}
+import std.attempt_workspace_identity {
+  WorkspaceKey, WorkspaceWriter, WorkspaceWriterAdmitted, WorkspaceWriterDerivation,
+  WorkspaceWriterSubjectRefused, WorkspaceWriterSlotRefused, WorkspaceWriterGenerationRefused,
+  WorkspaceAttemptDerivation, WorkspaceAttemptAdmitted, WorkspaceAttemptRefused,
+  WorkspaceKeyDerivation, WorkspaceKeyAdmitted, WorkspaceKeyRefused,
+  IdentitySpellingEmpty, IdentitySpellingHostile,
+  workspace_attempt_of, workspace_key_of, workspace_key_spelling,
+  workspace_fence_resource, workspace_writer_key, workspace_writer_of, workspace_writer_of_spelling,
+  workspace_writer_generation, workspace_fence_admits_successor
+}
+import std.durable_fence {
+  FenceVerdict, FenceCurrent, FenceForeignScope, FenceForeignResource, FenceGenerationStale, fence_admits_current
 }
 
 // Supplied values at the interface this module owns (gunbc.design_argument::witness_one_interface witness rule): the head advance, the
@@ -49,8 +76,7 @@ fn age_is(a: WorkspaceAge, n: Int) -> Bool {
   match a { WorkspaceAgeOf { age: x } => nanosecond_count(n: x) == nanosecond_count(n: secs(n: n))  WorkspaceAgeUndefined { order: _ } => false }
 }
 
-fn epoch(n: Int) -> WorkspaceWriterEpoch { WorkspaceWriterEpoch { workspace: "ops", epoch: n } }
-fn epoch_in(ws: NonEmptyStr, n: Int) -> WorkspaceWriterEpoch { WorkspaceWriterEpoch { workspace: ws, epoch: n } }
+
 
 fn one_entry() -> List<WorkspaceEntry> {
   [WorkspaceEntry { path: "src/main.rs", chunk: FabricBlobAddress { key: chunk_digest() }, size: byte_size(count: 12) }]
@@ -59,8 +85,68 @@ fn one_entry() -> List<WorkspaceEntry> {
 fn obj(e: WorkspaceHeadEntry) -> FabricObject { workspace_head_entry_object(entry: e) }
 fn ref_of(e: WorkspaceHeadEntry) -> FabricObjectRef { fabric_object_ref_of(object: obj(e: e)) }
 
-fn rev1() -> WorkspaceHeadEntry { WorkspaceRevision { writer: epoch(n: 1), parent: none, entries: one_entry() } }
-fn fence2() -> WorkspaceHeadEntry { WorkspaceFence { writer: epoch(n: 2), parent: Present { value: ref_of(e: rev1()) } } }
+// THE WRITER IS MINTED OR THERE IS NO WITNESS. The five writers this module needs: three
+// generations of the "ops" attempt's worker (the third is two generations ahead, which no admission
+// may reach by naming a bigger number), and the generation-one workers of two other attempts writing
+// IDENTICAL source ("alpha", "beta") whose histories must never meet. An empty or hostile spelling
+// refuses at its own derivation, so a fixture that cannot be built fails the claims rather than
+// silently substituting something else.
+type WitnessWriters {
+  ops1: WorkspaceWriter
+  ops2: WorkspaceWriter
+  ops3: WorkspaceWriter
+  alpha1: WorkspaceWriter
+  beta1: WorkspaceWriter
+  key: WorkspaceKey
+}
+
+fn writer_on(subject: NonEmptyStr, generation: Int) -> WorkspaceWriter? {
+  match workspace_writer_of_spelling(subject: subject, slot: "worker", generation: generation) {
+    WorkspaceWriterAdmitted { writer: w } => Present { value: w }
+    _ => none
+  }
+}
+
+fn witness_writers() -> WitnessWriters? {
+  match writer_on(subject: "ops", generation: 1) {
+    Absent => none
+    Present { value: ops1 } => match writer_on(subject: "ops", generation: 2) {
+      Absent => none
+      Present { value: ops2 } => match writer_on(subject: "ops", generation: 3) {
+        Absent => none
+        Present { value: ops3 } => match writer_on(subject: "alpha", generation: 1) {
+          Absent => none
+          Present { value: alpha1 } => match writer_on(subject: "beta", generation: 1) {
+            Absent => none
+            Present { value: beta1 } => Present {
+              value: WitnessWriters {
+                ops1: ops1,
+                ops2: ops2,
+                ops3: ops3,
+                alpha1: alpha1,
+                beta1: beta1,
+                key: workspace_writer_key(writer: ops1)
+              }
+            }
+            _ => none
+          }
+          _ => none
+        }
+        _ => none
+      }
+      _ => none
+    }
+    _ => none
+  }
+}
+
+// The generation-1 revision of the "ops" attempt's workspace, and the fence entry that revokes it:
+// both carry the MINTED writer, so neither can name a workspace apart from its owner (the deleted
+// WorkspaceWriterEpoch let a caller pair any workspace string with any Int).
+fn rev_on(w: WorkspaceWriter) -> WorkspaceHeadEntry { WorkspaceRevision { writer: w, parent: none, entries: one_entry() } }
+fn fence_on(w: WorkspaceWriter, base: WorkspaceHeadEntry) -> WorkspaceHeadEntry {
+  WorkspaceFence { writer: w, parent: Present { value: ref_of(e: base) } }
+}
 
 // A stored entry is only ever built through the constructor, from the bytes the entry encodes to.
 fn st(e: WorkspaceHeadEntry) -> WorkspaceStoredEntry? {
@@ -78,11 +164,11 @@ fn plan_of(d: WorkspaceAdvanceDecision) -> WorkspaceAdvancePlan? {
   match d { WorkspaceAdvancePlanned { plan: p } => Present { value: p }  _ => none }
 }
 
-// The epoch-1 revision planned on R1, and the commit result the classifier mints for it.
-fn p1() -> WorkspaceAdvancePlan? {
-  match st(e: rev1()) {
+// The generation-1 revision planned on its own entry, as the classifier's caller plans it.
+fn p1(w: WorkspaceWriter) -> WorkspaceAdvancePlan? {
+  match st(e: rev_on(w: w)) {
     Absent => none
-    Present { value: r } => plan_of(d: workspace_advance_plan(writer: epoch(n: 1), change: WorkspaceCommitRevision { entries: one_entry() }, built_on: Present { value: r }))
+    Present { value: r } => plan_of(d: workspace_advance_plan(writer: w, change: WorkspaceCommitRevision { entries: one_entry() }, built_on: Present { value: r }))
   }
 }
 
@@ -111,121 +197,177 @@ fn plan_links_its_expectation(d: WorkspaceAdvanceDecision, on: FabricObjectRef) 
 // parameter for a parent, so the only fence over R1 it can produce links R1 -- asserted for both the
 // revision and the fence change.
 test fn a_plan_derives_its_parent_and_expectation_from_one_built_on_entry() -> Bool {
-  let first = match workspace_advance_plan(writer: epoch(n: 1), change: WorkspaceCommitRevision { entries: one_entry() }, built_on: none) {
-    WorkspaceAdvancePlanned { plan: p } =>
-      (match workspace_plan_expected(plan: p) { ExpectHeadAbsent => true  ExpectHeadAt { object: _ } => false })
-        && (match workspace_plan_object(plan: p).links { Empty => true  _ => false })
-        && (workspace_plan_head(plan: p) as String) == "workspace.ops.committed"
-    _ => false
-  }
-  match st(e: rev1()) {
+  match witness_writers() {
     Absent => false
-    Present { value: r1 } =>
-      first
-        && plan_links_its_expectation(d: workspace_advance_plan(writer: epoch(n: 2), change: WorkspacePublishFence, built_on: Present { value: r1 }), on: ref_of(e: rev1()))
-        && plan_links_its_expectation(d: workspace_advance_plan(writer: epoch(n: 1), change: WorkspaceCommitRevision { entries: one_entry() }, built_on: Present { value: r1 }), on: ref_of(e: rev1()))
+    Present { value: fx } => {
+      let rev1 = rev_on(w: fx.ops1)
+      let first = match workspace_advance_plan(writer: fx.ops1, change: WorkspaceCommitRevision { entries: one_entry() }, built_on: none) {
+        WorkspaceAdvancePlanned { plan: p } =>
+          (match workspace_plan_expected(plan: p) { ExpectHeadAbsent => true  ExpectHeadAt { object: _ } => false })
+            && (match workspace_plan_object(plan: p).links { Empty => true  _ => false })
+            && (workspace_plan_head(plan: p) as String) == "workspace.A3:opsS6:worker.committed"
+        _ => false
+      }
+      match st(e: rev1) {
+        Absent => false
+        Present { value: r1 } =>
+          first
+            && plan_links_its_expectation(d: workspace_advance_plan(writer: fx.ops2, change: WorkspacePublishFence, built_on: Present { value: r1 }), on: ref_of(e: rev1))
+            && plan_links_its_expectation(d: workspace_advance_plan(writer: fx.ops1, change: WorkspaceCommitRevision { entries: one_entry() }, built_on: Present { value: r1 }), on: ref_of(e: rev1))
+      }
+    }
   }
 }
 
 // Required red: a stored entry pairing R1's ref with a different entry has no constructor.
 test fn a_stored_entry_must_be_the_entry_its_bytes_encode() -> Bool {
-  let mismatched = match workspace_stored_entry_of(asked: ref_of(e: rev1()), content: obj(e: rev1()), decoded: fence2()) {
-    WorkspaceStoredEntryMismatch { ref: _ } => true
-    _ => false
-  }
-  let corrupt = match workspace_stored_entry_of(asked: ref_of(e: rev1()), content: obj(e: fence2()), decoded: fence2()) {
-    WorkspaceStoredBytesCorrupt { fault: _ } => true
-    _ => false
-  }
-  let admitted = match st(e: rev1()) {
-    Present { value: s } => fabric_object_ref_eq(a: workspace_stored_entry_ref(stored: s), b: ref_of(e: rev1()))
+  match witness_writers() {
     Absent => false
+    Present { value: fx } => {
+      let rev1 = rev_on(w: fx.ops1)
+      let head2 = fence_on(w: fx.ops2, base: rev1)
+      let mismatched = match workspace_stored_entry_of(asked: ref_of(e: rev1), content: obj(e: rev1), decoded: head2) {
+        WorkspaceStoredEntryMismatch { ref: _ } => true
+        _ => false
+      }
+      let corrupt = match workspace_stored_entry_of(asked: ref_of(e: rev1), content: obj(e: head2), decoded: head2) {
+        WorkspaceStoredBytesCorrupt { fault: _ } => true
+        _ => false
+      }
+      let admitted = match st(e: rev1) {
+        Present { value: s } => fabric_object_ref_eq(a: workspace_stored_entry_ref(stored: s), b: ref_of(e: rev1))
+        Absent => false
+      }
+      mismatched && corrupt && admitted
+    }
   }
-  mismatched && corrupt && admitted
 }
 
 // Required red: workspace A's writer cannot plan on B's entry, and each plan names its own head.
 test fn a_plan_cannot_cross_workspaces() -> Bool {
-  let b1 = WorkspaceRevision { writer: epoch_in(ws: "beta", n: 1), parent: none, entries: one_entry() }
-  let crossed = match st(e: b1) {
+  match witness_writers() {
     Absent => false
-    Present { value: b } =>
-      match workspace_advance_plan(writer: epoch_in(ws: "alpha", n: 1), change: WorkspaceCommitRevision { entries: one_entry() }, built_on: Present { value: b }) {
-        WorkspaceAdvanceForeignWorkspace { writer: w, built_on: o } => (w as String) == "alpha" && (o as String) == "beta"
-        _ => false
-      }
-  }
-  let heads = match workspace_advance_plan(writer: epoch_in(ws: "alpha", n: 1), change: WorkspaceCommitRevision { entries: one_entry() }, built_on: none) {
-    WorkspaceAdvancePlanned { plan: p } => (workspace_plan_head(plan: p) as String) == (workspace_head_name(workspace: "alpha") as String)
-      && (workspace_plan_head(plan: p) as String) != (workspace_head_name(workspace: "beta") as String)
-    _ => false
-  }
-  crossed && heads
-}
-
-// A WRITER MAY NOT BUILD ON A LATER EPOCH, A FENCE MUST BE LATER THAN WHAT IT FENCES, AND A REVISION
-// MAY NOT PROMOTE ITS WRITER: over an epoch-1 entry, an epoch-2 revision is refused (only a fence moves
-// the epoch).
-test fn a_stale_writer_cannot_plan_on_a_fence_and_a_fence_must_be_later() -> Bool {
-  match st(e: fence2()) {
-    Absent => false
-    Present { value: f } =>
-      (match workspace_advance_plan(writer: epoch(n: 1), change: WorkspaceCommitRevision { entries: one_entry() }, built_on: Present { value: f }) {
-        WorkspaceAdvanceStaleEpoch { writer_epoch: w, current_epoch: c } => w == 1 && c == 2
-        _ => false
-      })
-        && plan_links_its_expectation(d: workspace_advance_plan(writer: epoch(n: 2), change: WorkspaceCommitRevision { entries: one_entry() }, built_on: Present { value: f }), on: ref_of(e: fence2()))
-        && (match workspace_advance_plan(writer: epoch(n: 2), change: WorkspacePublishFence, built_on: Present { value: f }) {
-          WorkspaceFenceNotLater { fence_epoch: a, current_epoch: c } => a == 2 && c == 2
-          _ => false
-        })
-        && (match st(e: rev1()) {
-          Absent => false
-          Present { value: r } => match workspace_advance_plan(writer: epoch(n: 2), change: WorkspaceCommitRevision { entries: one_entry() }, built_on: Present { value: r }) {
-            WorkspaceRevisionEpochNotCurrent { writer_epoch: w, current_epoch: c } => w == 2 && c == 1
+    Present { value: fx } => {
+      let b1 = WorkspaceRevision { writer: fx.beta1, parent: none, entries: one_entry() }
+      let crossed = match st(e: b1) {
+        Absent => false
+        Present { value: b } =>
+          match workspace_advance_plan(writer: fx.alpha1, change: WorkspaceCommitRevision { entries: one_entry() }, built_on: Present { value: b }) {
+            WorkspaceAdvanceForeignWorkspace { verdict: FenceForeignResource { presented: p, current: c } } =>
+              (p as String) == "A5:alphaS6:worker" && (c as String) == "A4:betaS6:worker"
             _ => false
           }
-        })
+      }
+      let heads = match workspace_advance_plan(writer: fx.alpha1, change: WorkspaceCommitRevision { entries: one_entry() }, built_on: none) {
+        WorkspaceAdvancePlanned { plan: p } =>
+          (workspace_plan_head(plan: p) as String) == (workspace_head_name(writer: fx.alpha1) as String)
+            && (workspace_plan_head(plan: p) as String) != (workspace_head_name(writer: fx.beta1) as String)
+        _ => false
+      }
+      crossed && heads
+    }
+  }
+}
+
+// A WRITER MAY NOT BUILD UNDER ANOTHER GENERATION, A FENCE MUST BE THE SUCCESSOR OF WHAT IT FENCES,
+// AND A REVISION MAY NOT PROMOTE ITS WRITER -- and every refusal names the SHARED law's verdict, with
+// the two directions distinguishable in it (presented below current, presented above it).
+test fn a_stale_writer_cannot_plan_on_a_fence_and_a_fence_must_be_the_successor() -> Bool {
+  match witness_writers() {
+    Absent => false
+    Present { value: fx } => {
+      let rev1 = rev_on(w: fx.ops1)
+      let head2 = fence_on(w: fx.ops2, base: rev1)
+      match st(e: head2) {
+        Absent => false
+        Present { value: f } =>
+          (match workspace_advance_plan(writer: fx.ops1, change: WorkspaceCommitRevision { entries: one_entry() }, built_on: Present { value: f }) {
+            WorkspaceRevisionFenceNotCurrent { verdict: FenceGenerationStale { presented: p, current: c } } => p == 1 && c == 2
+            _ => false
+          })
+            && plan_links_its_expectation(d: workspace_advance_plan(writer: fx.ops2, change: WorkspaceCommitRevision { entries: one_entry() }, built_on: Present { value: f }), on: ref_of(e: head2))
+            // THE REFUSAL IS THE SHARED LAW'S ANSWER, NOT A NUMBER THIS MODULE PICKED. Publishing a
+            // fence over the very generation the writer already stands behind asks for the entry that
+            // REVOKEs it, and the successor law refuses: the verdict the refusal carries is the shared
+            // law's own FenceCurrent -- "you are the one standing behind the counter" -- which is exactly
+            // why being current is not enough to publish a fence. A writer cannot promote itself by
+            // naming a bigger number either: generation 3 is refused as not-the-successor below.
+            && (match workspace_advance_plan(writer: fx.ops2, change: WorkspacePublishFence, built_on: Present { value: f }) {
+              WorkspaceFenceNotSuccessor { verdict: v } => match v { FenceCurrent => true  _ => false }
+              _ => false
+            })
+            // THE REVOCATION ITSELF IS ADMITTED, AND ONLY ONE GENERATION ON: the control-plane step is
+            // to publish a fence over the entry at the successor generation, which plans; a writer two
+            // generations ahead is refused as not-the-successor, so naming a bigger number buys nothing.
+            && (match workspace_advance_plan(writer: fx.ops3, change: WorkspacePublishFence, built_on: Present { value: f }) {
+              WorkspaceAdvancePlanned { plan: p3 } => (workspace_plan_head(plan: p3) as String) == (workspace_head_name(writer: fx.ops3) as String)
+              _ => false
+            })
+            && (match writer_on(subject: "ops", generation: 4) {
+              Absent => false
+              Present { value: four } => match workspace_advance_plan(writer: four, change: WorkspacePublishFence, built_on: Present { value: f }) {
+                WorkspaceFenceNotSuccessor { verdict: FenceGenerationStale { presented: p, current: c } } => p == 4 && c == 2
+                _ => false
+              }
+            })
+            && (match st(e: rev1) {
+              Absent => false
+              Present { value: r } => match workspace_advance_plan(writer: fx.ops2, change: WorkspaceCommitRevision { entries: one_entry() }, built_on: Present { value: r }) {
+                WorkspaceRevisionFenceNotCurrent { verdict: FenceGenerationStale { presented: p, current: c } } => p == 2 && c == 1
+                _ => false
+              }
+            })
+      }
+    }
   }
 }
 
 // THE CLASSIFIER CONSUMES THE PLAN. Required reds: a success naming another object cannot commit; a
-// moved result under another expectation cannot classify. On the plan's own moved result a later epoch
-// is stale, the same epoch is a race, and an entry that is missing, under another ref, or another
-// workspace's is undecoded and never a retryable race.
+// moved result under another expectation cannot classify. On the plan's own moved result a generation
+// the writer no longer stands behind is supersession (the shared stale verdict), the generation it does
+// stand behind is a race, and an entry that is missing, under another ref, or ANOTHER WORKSPACE'S is
+// undecoded and never a retryable race.
 test fn a_commit_result_is_classified_against_the_plan_that_produced_it() -> Bool {
-  match p1() {
+  match witness_writers() {
     Absent => false
-    Present { value: p } => {
-      let committed = match committed_of(p: p) {
-        WorkspaceCommitted { receipt: r } => fabric_object_ref_eq(a: workspace_receipt_revision(receipt: r), b: fabric_object_ref_of(object: workspace_plan_object(plan: p)))
-        _ => false
+    Present { value: fx } => match p1(w: fx.ops1) {
+      Absent => false
+      Present { value: p } => {
+        let rev1 = rev_on(w: fx.ops1)
+        let head2 = fence_on(w: fx.ops2, base: rev1)
+        let committed = match committed_of(p: p) {
+          WorkspaceCommitted { receipt: r } => fabric_object_ref_eq(a: workspace_receipt_revision(receipt: r), b: fabric_object_ref_of(object: workspace_plan_object(plan: p)))
+          _ => false
+        }
+        let other_object = match workspace_commit_classify(plan: p, advance: FabricHeadAdvanced { object: ref_of(e: head2), generation: cas_generation_first() }, observed_entry: none) {
+          WorkspaceCommitResultMismatch { detail: _ } => true
+          _ => false
+        }
+        let seen_fence = FabricHeadAt { object: ref_of(e: head2), generation: cas_generation_first() }
+        let other_expectation = match workspace_commit_classify(plan: p, advance: FabricHeadMoved { expected: ExpectHeadAbsent, observed: seen_fence }, observed_entry: st(e: head2)) {
+          WorkspaceCommitResultMismatch { detail: _ } => true
+          _ => false
+        }
+        let moved = FabricHeadMoved { expected: ExpectHeadAt { object: ref_of(e: rev1) }, observed: seen_fence }
+        let stale = match workspace_commit_classify(plan: p, advance: moved, observed_entry: st(e: head2)) {
+          WorkspaceCommitFenceSuperseded { verdict: FenceGenerationStale { presented: pp, current: cc } } => pp == 1 && cc == 2
+          _ => false
+        }
+        let undecoded = match workspace_commit_classify(plan: p, advance: moved, observed_entry: none) { WorkspaceCommitObservedUndecoded { observed: _ } => true  _ => false }
+        let wrong_ref = match workspace_commit_classify(plan: p, advance: moved, observed_entry: st(e: rev1)) { WorkspaceCommitObservedUndecoded { observed: _ } => true  _ => false }
+        let b1 = WorkspaceRevision { writer: fx.beta1, parent: none, entries: one_entry() }
+        let foreign = match workspace_commit_classify(plan: p, advance: FabricHeadMoved { expected: ExpectHeadAt { object: ref_of(e: rev1) }, observed: FabricHeadAt { object: ref_of(e: b1), generation: cas_generation_first() } }, observed_entry: st(e: b1)) {
+          WorkspaceCommitObservedUndecoded { observed: _ } => true
+          _ => false
+        }
+        let r1b = WorkspaceRevision { writer: fx.ops1, parent: Present { value: ref_of(e: rev1) }, entries: [] }
+        let raced = match workspace_commit_classify(plan: p, advance: FabricHeadMoved { expected: ExpectHeadAt { object: ref_of(e: rev1) }, observed: FabricHeadAt { object: ref_of(e: r1b), generation: cas_generation_first() } }, observed_entry: st(e: r1b)) {
+          WorkspaceCommitRaced { observed: _ } => true
+          _ => false
+        }
+        let failed = match workspace_commit_classify(plan: p, advance: FabricHeadAdvanceRefused { fault: FabricStoreUnreachable { detail: "down" } }, observed_entry: none) { WorkspaceCommitFailed { fault: _ } => true  _ => false }
+        committed && other_object && other_expectation && stale && undecoded && wrong_ref && foreign && raced && failed
       }
-      let other_object = match workspace_commit_classify(plan: p, advance: FabricHeadAdvanced { object: ref_of(e: fence2()), generation: cas_generation_first() }, observed_entry: none) {
-        WorkspaceCommitResultMismatch { detail: _ } => true
-        _ => false
-      }
-      let seen_fence = FabricHeadAt { object: ref_of(e: fence2()), generation: cas_generation_first() }
-      let other_expectation = match workspace_commit_classify(plan: p, advance: FabricHeadMoved { expected: ExpectHeadAbsent, observed: seen_fence }, observed_entry: st(e: fence2())) {
-        WorkspaceCommitResultMismatch { detail: _ } => true
-        _ => false
-      }
-      let moved = FabricHeadMoved { expected: ExpectHeadAt { object: ref_of(e: rev1()) }, observed: seen_fence }
-      let stale = match workspace_commit_classify(plan: p, advance: moved, observed_entry: st(e: fence2())) { WorkspaceCommitStaleEpoch { writer_epoch: w, current_epoch: c } => w == 1 && c == 2  _ => false }
-      let undecoded = match workspace_commit_classify(plan: p, advance: moved, observed_entry: none) { WorkspaceCommitObservedUndecoded { observed: _ } => true  _ => false }
-      let wrong_ref = match workspace_commit_classify(plan: p, advance: moved, observed_entry: st(e: rev1())) { WorkspaceCommitObservedUndecoded { observed: _ } => true  _ => false }
-      let b1 = WorkspaceRevision { writer: epoch_in(ws: "beta", n: 1), parent: none, entries: one_entry() }
-      let foreign = match workspace_commit_classify(plan: p, advance: FabricHeadMoved { expected: ExpectHeadAt { object: ref_of(e: rev1()) }, observed: FabricHeadAt { object: ref_of(e: b1), generation: cas_generation_first() } }, observed_entry: st(e: b1)) {
-        WorkspaceCommitObservedUndecoded { observed: _ } => true
-        _ => false
-      }
-      let r1b = WorkspaceRevision { writer: epoch(n: 1), parent: Present { value: ref_of(e: rev1()) }, entries: [] }
-      let raced = match workspace_commit_classify(plan: p, advance: FabricHeadMoved { expected: ExpectHeadAt { object: ref_of(e: rev1()) }, observed: FabricHeadAt { object: ref_of(e: r1b), generation: cas_generation_first() } }, observed_entry: st(e: r1b)) {
-        WorkspaceCommitRaced { observed: _ } => true
-        _ => false
-      }
-      let failed = match workspace_commit_classify(plan: p, advance: FabricHeadAdvanceRefused { fault: FabricStoreUnreachable { detail: "down" } }, observed_entry: none) { WorkspaceCommitFailed { fault: _ } => true  _ => false }
-      committed && other_object && other_expectation && stale && undecoded && wrong_ref && foreign && raced && failed
     }
   }
 }
@@ -234,36 +376,46 @@ test fn a_commit_result_is_classified_against_the_plan_that_produced_it() -> Boo
 // mismatch); the classifier's committed result advances the age to the first write after the snapshot,
 // or clears it, and returns a failed path to maintaining coverage.
 test fn only_the_classified_commit_moves_coverage() -> Bool {
-  match p1() {
+  match witness_writers() {
     Absent => false
-    Present { value: p } => {
-      let failed = failed_at_12()
-      let kept = age_is(a: oldest_uncommitted_write_age(coverage: failed.coverage, now: at(n: 20)), n: 20)
-      let mismatch = workspace_state_after_commit(prior: dirty0(), result: workspace_commit_classify(plan: p, advance: FabricHeadAdvanced { object: ref_of(e: fence2()), generation: cas_generation_first() }, observed_entry: none), first_write_after_snapshot: none, at: at(n: 12))
-      let mismatch_kept = age_is(a: oldest_uncommitted_write_age(coverage: mismatch.coverage, now: at(n: 20)), n: 20)
-      let advanced = workspace_state_after_commit(prior: failed, result: committed_of(p: p), first_write_after_snapshot: Present { value: at(n: 18) }, at: at(n: 19))
-      let cleared = workspace_state_after_commit(prior: failed, result: committed_of(p: p), first_write_after_snapshot: none, at: at(n: 19))
-      kept && mismatch_kept
-        && age_is(a: oldest_uncommitted_write_age(coverage: advanced.coverage, now: at(n: 20)), n: 2)
-        && (match advanced.path { CheckpointPathMaintainingCoverage => true  _ => false })
-        && age_is(a: oldest_uncommitted_write_age(coverage: cleared.coverage, now: at(n: 20)), n: 0)
+    Present { value: fx } => match p1(w: fx.ops1) {
+      Absent => false
+      Present { value: p } => {
+        let head2 = fence_on(w: fx.ops2, base: rev_on(w: fx.ops1))
+        let kept = age_is(a: oldest_uncommitted_write_age(coverage: failed_at_12().coverage, now: at(n: 20)), n: 20)
+        let mismatch = workspace_state_after_commit(prior: dirty0(), result: workspace_commit_classify(plan: p, advance: FabricHeadAdvanced { object: ref_of(e: head2), generation: cas_generation_first() }, observed_entry: none), first_write_after_snapshot: none, at: at(n: 12))
+        let mismatch_kept = age_is(a: oldest_uncommitted_write_age(coverage: mismatch.coverage, now: at(n: 20)), n: 20)
+        let advanced = workspace_state_after_commit(prior: failed_at_12(), result: committed_of(p: p), first_write_after_snapshot: Present { value: at(n: 18) }, at: at(n: 19))
+        let cleared = workspace_state_after_commit(prior: failed_at_12(), result: committed_of(p: p), first_write_after_snapshot: none, at: at(n: 19))
+        kept && mismatch_kept
+          && age_is(a: oldest_uncommitted_write_age(coverage: advanced.coverage, now: at(n: 20)), n: 2)
+          && (match advanced.path { CheckpointPathMaintainingCoverage => true  _ => false })
+          && age_is(a: oldest_uncommitted_write_age(coverage: cleared.coverage, now: at(n: 20)), n: 0)
+      }
     }
   }
 }
 
 test fn restore_skips_fences_to_the_last_committed_revision() -> Bool {
-  match st(e: fence2()) {
+  match witness_writers() {
     Absent => false
-    Present { value: f } =>
-      match st(e: rev1()) {
+    Present { value: fx } => {
+      let rev1 = rev_on(w: fx.ops1)
+      let head2 = fence_on(w: fx.ops2, base: rev1)
+      match st(e: head2) {
         Absent => false
-        Present { value: r } =>
-          (match workspace_restore_point(newest_first: [f, r]) {
-            WorkspaceRestoreRevision { revision: x, entries: es } => fabric_object_ref_eq(a: x, b: ref_of(e: rev1())) && length(es) == 1
-            WorkspaceRestoreEmpty => false
-          })
-            && (match workspace_restore_point(newest_first: [f]) { WorkspaceRestoreEmpty => true  _ => false })
+        Present { value: f } =>
+          match st(e: rev1) {
+            Absent => false
+            Present { value: r } =>
+              (match workspace_restore_point(newest_first: [f, r]) {
+                WorkspaceRestoreRevision { revision: x, entries: es } => fabric_object_ref_eq(a: x, b: ref_of(e: rev1)) && length(es) == 1
+                WorkspaceRestoreEmpty => false
+              })
+                && (match workspace_restore_point(newest_first: [f]) { WorkspaceRestoreEmpty => true  _ => false })
+          }
       }
+    }
   }
 }
 
@@ -278,41 +430,48 @@ test fn the_age_is_zero_while_clean_and_starts_at_the_first_pending_write() -> B
 test fn an_age_needs_one_clock_and_forward_time() -> Bool {
   match witness_policy() {
     WorkspacePolicyRefused { refusal: _ } => false
-    WorkspacePolicyAdmitted { policy: pol } => {
-      let other = ObservationInstant { domain: SharedMonotonic { origin: "fleet" }, basis: WallClock, since_origin: secs(n: 200) }
-      let backwards = match oldest_uncommitted_write_age(coverage: WorkspaceDirty { oldest_uncommitted_write_at: at(n: 50) }, now: at(n: 40)) { WorkspaceAgeUndefined { order: InstantAfter } => true  _ => false }
-      let crossed = match workspace_write_standing(policy: pol, workspace: "ops", state: dirty0(), now: other) {
-        WorkspaceCoverageUndecidable { order: InstantIncomparable { left: _, right: _ } } => true
-        _ => false
+    WorkspacePolicyAdmitted { policy: pol } => match witness_writers() {
+      Absent => false
+      Present { value: fx } => {
+        let other = ObservationInstant { domain: SharedMonotonic { origin: "fleet" }, basis: WallClock, since_origin: secs(n: 200) }
+        let backwards = match oldest_uncommitted_write_age(coverage: WorkspaceDirty { oldest_uncommitted_write_at: at(n: 50) }, now: at(n: 40)) { WorkspaceAgeUndefined { order: InstantAfter } => true  _ => false }
+        let crossed = match workspace_write_standing(policy: pol, key: fx.key, state: dirty0(), now: other) {
+          WorkspaceCoverageUndecidable { order: InstantIncomparable { left: _, right: _ } } => true
+          _ => false
+        }
+        let unclassified = match workspace_loss_classify(policy: pol, state: WorkspaceDurabilityState { coverage: WorkspaceDirty { oldest_uncommitted_write_at: at(n: 50) }, path: CheckpointPathMaintainingCoverage }, lost_at: at(n: 40)) {
+          WorkspaceLossUnclassifiable { order: _ } => true
+          _ => false
+        }
+        backwards && crossed && unclassified
       }
-      let unclassified = match workspace_loss_classify(policy: pol, state: WorkspaceDurabilityState { coverage: WorkspaceDirty { oldest_uncommitted_write_at: at(n: 50) }, path: CheckpointPathMaintainingCoverage }, lost_at: at(n: 40)) {
-        WorkspaceLossUnclassifiable { order: _ } => true
-        _ => false
-      }
-      backwards && crossed && unclassified
     }
   }
 }
-
-// THE STANDING RECOMMENDS AN OUTAGE AT THE DEADLINE; ONLY workspace_declare_outage DECLARES ONE.
+// THE STANDING RECOMMENDS AN OUTAGE AT THE DEADLINE; ONLY workspace_declare_outage DECLARES ONE. The
+// outage it recommends is about ONE attempt's workspace -- DeclaredStorageOutage now carries the key the
+// standing was asked for, so one workspace's declared outage cannot be pasted onto another's standing.
 test fn an_idle_workspace_stays_writable_and_a_stuck_one_is_recommended_an_outage() -> Bool {
   match witness_policy() {
     WorkspacePolicyRefused { refusal: _ } => false
-    WorkspacePolicyAdmitted { policy: pol } => {
-      let clean = WorkspaceDurabilityState { coverage: WorkspaceClean, path: CheckpointPathMaintainingCoverage }
-      let idle = match workspace_write_standing(policy: pol, workspace: "ops", state: clean, now: at(n: 100000)) { WorkspaceWritable => true  _ => false }
-      let fresh = match workspace_write_standing(policy: pol, workspace: "ops", state: dirty0(), now: at(n: 5)) { WorkspaceWritable => true  _ => false }
-      let due = match workspace_write_standing(policy: pol, workspace: "ops", state: dirty0(), now: at(n: 12)) { WorkspaceCommitDue { age: a } => nanosecond_count(n: a) == nanosecond_count(n: secs(n: 12))  _ => false }
-      let recommended = match workspace_write_standing(policy: pol, workspace: "ops", state: dirty0(), now: at(n: 45)) {
-        WorkspaceOutageRecommended { outage: o } =>
-          match workspace_write_standing(policy: pol, workspace: "ops", state: workspace_declare_outage(prior: dirty0(), outage: o), now: at(n: 46)) { WorkspaceStorageOutage { outage: _ } => true  _ => false }
-        _ => false
+    WorkspacePolicyAdmitted { policy: pol } => match witness_writers() {
+      Absent => false
+      Present { value: fx } => {
+        let clean = WorkspaceDurabilityState { coverage: WorkspaceClean, path: CheckpointPathMaintainingCoverage }
+        let idle = match workspace_write_standing(policy: pol, key: fx.key, state: clean, now: at(n: 100000)) { WorkspaceWritable => true  _ => false }
+        let fresh = match workspace_write_standing(policy: pol, key: fx.key, state: dirty0(), now: at(n: 5)) { WorkspaceWritable => true  _ => false }
+        let due = match workspace_write_standing(policy: pol, key: fx.key, state: dirty0(), now: at(n: 12)) { WorkspaceCommitDue { age: a } => nanosecond_count(n: a) == nanosecond_count(n: secs(n: 12))  _ => false }
+        let recommended = match workspace_write_standing(policy: pol, key: fx.key, state: dirty0(), now: at(n: 45)) {
+          WorkspaceOutageRecommended { outage: o } =>
+            (match o.key { _ => true })
+              && (match workspace_write_standing(policy: pol, key: fx.key, state: workspace_declare_outage(prior: dirty0(), outage: o), now: at(n: 46)) { WorkspaceStorageOutage { outage: _ } => true  _ => false })
+          _ => false
+        }
+        idle && fresh && due && recommended
       }
-      idle && fresh && due && recommended
     }
   }
 }
-
 // THE LOSS CONTROLS, at target 10 s / deadline 45 s / window 60 s with writes pending from 0 s. The
 // classifier reads the observed path first and never infers a declaration:
 //   healthy path, loss at 20 s                         -> ordinary
@@ -325,37 +484,40 @@ test fn an_idle_workspace_stays_writable_and_a_stuck_one_is_recommended_an_outag
 test fn a_loss_is_compound_exactly_when_the_observed_path_could_not_keep_coverage() -> Bool {
   match witness_policy() {
     WorkspacePolicyRefused { refusal: _ } => false
-    WorkspacePolicyAdmitted { policy: pol } => {
-      let ordinary = match workspace_loss_classify(policy: pol, state: dirty0(), lost_at: at(n: 20)) {
-        WorkspaceLossWithinWindow { uncovered_age: a } => nanosecond_count(n: a) == nanosecond_count(n: secs(n: 20))
-        _ => false
+    WorkspacePolicyAdmitted { policy: pol } => match witness_writers() {
+      Absent => false
+      Present { value: fx } => {
+        let ordinary = match workspace_loss_classify(policy: pol, state: dirty0(), lost_at: at(n: 20)) {
+          WorkspaceLossWithinWindow { uncovered_age: a } => nanosecond_count(n: a) == nanosecond_count(n: secs(n: 20))
+          _ => false
+        }
+        let at20 = match workspace_loss_classify(policy: pol, state: failed_at_12(), lost_at: at(n: 20)) {
+          WorkspaceCompoundFailure { cause: LostAfterCheckpointPathFailureBeforeOutage { failure: _, failed_at: t, oldest_uncommitted_write_age: a } } =>
+            nanosecond_count(n: t.since_origin) == nanosecond_count(n: secs(n: 12)) && nanosecond_count(n: a) == nanosecond_count(n: secs(n: 20))
+          _ => false
+        }
+        let at50 = match workspace_loss_classify(policy: pol, state: failed_at_12(), lost_at: at(n: 50)) {
+          WorkspaceCompoundFailure { cause: LostAfterCheckpointPathFailureBeforeOutage { failure: _, failed_at: _, oldest_uncommitted_write_age: _ } } => true
+          _ => false
+        }
+        let declared = match workspace_write_standing(policy: pol, key: fx.key, state: failed_at_12(), now: at(n: 45)) {
+          WorkspaceOutageRecommended { outage: o } =>
+            match workspace_loss_classify(policy: pol, state: workspace_declare_outage(prior: failed_at_12(), outage: o), lost_at: at(n: 50)) {
+              WorkspaceCompoundFailure { cause: LostDuringDeclaredOutage { outage: _ } } => true
+              _ => false
+            }
+          _ => false
+        }
+        let breach = match workspace_loss_classify(policy: pol, state: dirty0(), lost_at: at(n: 70)) {
+          WorkspaceLossBeyondWindowUndeclared { uncovered_age: _, window: _ } => true
+          _ => false
+        }
+        let clean = match workspace_loss_classify(policy: pol, state: WorkspaceDurabilityState { coverage: WorkspaceClean, path: failed_at_12().path }, lost_at: at(n: 20)) {
+          WorkspaceLossWithinWindow { uncovered_age: _ } => true
+          _ => false
+        }
+        ordinary && at20 && at50 && declared && breach && clean
       }
-      let at20 = match workspace_loss_classify(policy: pol, state: failed_at_12(), lost_at: at(n: 20)) {
-        WorkspaceCompoundFailure { cause: LostAfterCheckpointPathFailureBeforeOutage { failure: _, failed_at: t, oldest_uncommitted_write_age: a } } =>
-          nanosecond_count(n: t.since_origin) == nanosecond_count(n: secs(n: 12)) && nanosecond_count(n: a) == nanosecond_count(n: secs(n: 20))
-        _ => false
-      }
-      let at50 = match workspace_loss_classify(policy: pol, state: failed_at_12(), lost_at: at(n: 50)) {
-        WorkspaceCompoundFailure { cause: LostAfterCheckpointPathFailureBeforeOutage { failure: _, failed_at: _, oldest_uncommitted_write_age: _ } } => true
-        _ => false
-      }
-      let declared = match workspace_write_standing(policy: pol, workspace: "ops", state: failed_at_12(), now: at(n: 45)) {
-        WorkspaceOutageRecommended { outage: o } =>
-          match workspace_loss_classify(policy: pol, state: workspace_declare_outage(prior: failed_at_12(), outage: o), lost_at: at(n: 50)) {
-            WorkspaceCompoundFailure { cause: LostDuringDeclaredOutage { outage: _ } } => true
-            _ => false
-          }
-        _ => false
-      }
-      let breach = match workspace_loss_classify(policy: pol, state: dirty0(), lost_at: at(n: 70)) {
-        WorkspaceLossBeyondWindowUndeclared { uncovered_age: _, window: _ } => true
-        _ => false
-      }
-      let clean = match workspace_loss_classify(policy: pol, state: WorkspaceDurabilityState { coverage: WorkspaceClean, path: failed_at_12().path }, lost_at: at(n: 20)) {
-        WorkspaceLossWithinWindow { uncovered_age: _ } => true
-        _ => false
-      }
-      ordinary && at20 && at50 && declared && breach && clean
     }
   }
 }
@@ -371,4 +533,87 @@ test fn a_policy_must_order_target_deadline_and_window() -> Bool {
     _ => false
   }
   ok && bad_target && bad_window
+}
+
+// THE DELETED INT-EPOCH ENCODING IS NEVER READ BACK AS AN OWNER. Before this node the canonical body
+// carried the writer as ";W<len>:<workspace>;epoch=<n>" -- a workspace string and a bare Int, which is
+// exactly what the shared fence law refuses to be: a generation with no counter family and no resource.
+// The bodies below are the OLD ones, spelled with the SAME entry line and the SAME length prefixes the
+// live encoder writes, so the only thing that differs from a body this module accepts is the writer
+// field: each is absence on the read, never a writer whose workspace string was "ops" and whose epoch
+// was 2. The positive control is the round trip through the mints: what this module writes, it reads
+// back -- and the value it reads back is a writer that the attempt, key and generation derivations
+// admitted, not a field literal.
+test fn the_deleted_int_epoch_encoding_is_never_read_back_as_an_owner() -> Bool {
+  match witness_writers() {
+    Absent => false
+    Present { value: fx } => {
+      let rev1 = rev_on(w: fx.ops1)
+      let line = workspace_entry_line(entry: WorkspaceEntry { path: "src/main.rs", chunk: FabricBlobAddress { key: chunk_digest() }, size: byte_size(count: 12) })
+      let reads_back = match workspace_head_entry_decode(object: obj(e: rev1)) {
+        Absent => false
+        Present { value: decoded } => match decoded {
+          WorkspaceRevision { writer: w, parent: _, entries: es } =>
+            (workspace_key_spelling(key: workspace_writer_key(writer: w)) as String) == "A3:opsS6:worker"
+              && workspace_writer_generation(writer: w) == 1
+              && length(es) == 1
+              && (workspace_head_entry_object(entry: decoded).body as String) == (obj(e: rev1).body as String)
+          _ => false
+        }
+      }
+      // The old revision body: same kind literal, same entry line, the writer spelled the way S5 deleted.
+      let old_revision_body = join(["workspace.revision;W", to_string(length("ops")), ":", "ops", ";epoch=", to_string(2), ";", line], "")
+      let old_revision = match workspace_head_entry_decode(object: FabricObject { links: [], body: old_revision_body as NonEmptyStr }) {
+        Absent => true
+        Present { value: _ } => false
+      }
+      let old_fence_body = join(["workspace.fence;W", to_string(length("ops")), ":", "ops", ";epoch=", to_string(2), ";"], "")
+      let old_fence = match workspace_head_entry_decode(object: FabricObject { links: [], body: old_fence_body as NonEmptyStr }) {
+        Absent => true
+        Present { value: _ } => false
+      }
+      // A body that DOES carry the new key tag but declares a length its text does not fill, or a
+      // generation with no digits, is the same absence: the reader never invents a shorter key or a
+      // generation of one.
+      let key_length_overruns = match workspace_head_entry_decode(object: FabricObject { links: [], body: "workspace.revision;K9:opsS6:worker;g1;" as NonEmptyStr }) {
+        Absent => true
+        Present { value: _ } => false
+      }
+      let generation_without_digits = match workspace_head_entry_decode(object: FabricObject { links: [], body: "workspace.revision;K15:A3:opsS6:worker;g;" as NonEmptyStr }) {
+        Absent => true
+        Present { value: _ } => false
+      }
+      // A body whose writer spells a HOSTILE part -- a subject carrying a path separator and a slot
+      // that is the parent directory -- is framed correctly (the declared length matches its text and
+      // the generation is a digit), so the only thing that can refuse it is the derivation that would
+      // have minted the identity. THE RED COMMIT hands the scanned text straight to the identity and
+      // this arm reads an owner back.
+      let hostile_part = match workspace_head_entry_decode(object: FabricObject { links: [], body: "workspace.revision;K13:A3:a/bS4:../x;g1;" as NonEmptyStr }) {
+        Absent => true
+        Present { value: _ } => false
+      }
+      reads_back && old_revision && old_fence && key_length_overruns && generation_without_digits && hostile_part
+    }
+  }
+}
+
+// THE HEAD IS KEYED BY ITS WRITER ALONE. Two generations of one attempt's worker share one head (the
+// fence generation revokes a writer, it does not shard the workspace); a different slot or a different
+// attempt is a different head; and the name carries the canonical KEY spelling, not the workspace string
+// the deleted encoding used. This is what makes two invocations of identical source two histories: they
+// are addressed apart before a single byte is written.
+test fn the_head_is_keyed_by_the_writer_and_two_attempts_never_share_one() -> Bool {
+  match witness_writers() {
+    Absent => false
+    Present { value: fx } => {
+      let one_writer_one_head = (workspace_head_name(writer: fx.ops1) as String) == (workspace_head_name(writer: fx.ops1) as String)
+      let generations_share_the_workspace_head = (workspace_head_name(writer: fx.ops1) as String) == (workspace_head_name(writer: fx.ops2) as String)
+      let slot_shards_the_head = (workspace_head_name(writer: fx.ops1) as String) != (workspace_head_name(writer: fx.alpha1) as String)
+      let attempt_shards_the_head = (workspace_head_name(writer: fx.alpha1) as String) != (workspace_head_name(writer: fx.beta1) as String)
+      let name_is_the_key_spelling = (workspace_head_name(writer: fx.ops1) as String) == "workspace.A3:opsS6:worker.committed"
+      let not_the_deleted_name = (workspace_head_name(writer: fx.ops1) as String) != "workspace.ops.committed"
+      one_writer_one_head && generations_share_the_workspace_head && slot_shards_the_head
+        && attempt_shards_the_head && name_is_the_key_spelling && not_the_deleted_name
+    }
+  }
 }

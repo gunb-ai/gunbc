@@ -1,0 +1,433 @@
+module std.attempt_workspace_identity
+
+// THE FIVE IDENTITIES OF ONE ATTEMPT'S WORK, EACH DISTINCT BY CONSTRUCTION.
+//
+// node://attempt-workspace-keyed-and-fenced (S5 of gunbc.plans.factory_dogfood section 9) names five
+// identities that must never collapse into one another: the ATTEMPT (who ran the work), the WORKSPACE
+// (where its worker writes, keyed by that attempt), the INVOCATION (one worker run of that workspace),
+// the CANDIDATE (a committed revision of that workspace offered up as the attempt's result) and the
+// REUSABLE COMPUTATION KEY (the fact that lets a later attempt share a computation already done).
+//
+// They are distinct BY CONSTRUCTION, not by discipline. Each is a `sole_constructor` record with its
+// own shape and its own derivation, so (a) no value of one is a value of another -- the compiler
+// refuses the hand-off, which is what the identity-confusion witness executes on a fixture source;
+// (b) none is a transparent alias of NonEmptyStr, so `as` cannot manufacture one from a bare spelling;
+// (c) the ONLY way to hold one is through the derivation named below, which is where every refusal
+// lives. A branded alias of NonEmptyStr would give (a) by naming alone and nothing else: a brand is a
+// nominal marker, and the carrier could still have been reached by casting a string. Here the field
+// shape differs per identity, so the wall is structural.
+//
+// THE KEY IS DERIVED FROM THE ATTEMPT, NOT SUPPLIED BESIDE IT. A workspace cannot be named by a
+// string a caller chose; `workspace_key_of` builds the spelling out of the attempt's own subject and
+// the worker's slot, and it is the only mint. So two attempts cannot write one workspace's head by
+// agreeing on a name, and an attempt cannot be moved onto another's workspace by handing that
+// workspace's spelling to a call: the spelling carries the attempt, and the two parts are separated
+// only by their length prefixes, so no pair of spellings re-splits into another pair.
+//
+// THE KEY'S HOSTILE SPELLING REFUSES AT THE KEY'S OWN DERIVATION. The workspace head is a
+// std.fabric_storage head whose name is `workspace.<key>.committed`, and the store admits a head name
+// only when it addresses one slot (gunbc.fabric.fabric_storage_file_store
+// fabric_storage_head_name_admitted, which is gunbc.durable_cas_file_store cas_key_is_slot_addressable:
+// no separator). A key that could contain a separator would therefore name a head OUTSIDE the heads
+// area -- a workspace reading or committing another workspace's head, or a control-plane store's slot.
+// The refusal cannot be left to the store alone, because by then the caller has already built a plan.
+// So every spelling this module mints passes std.types `path_segment_is_safe` -- the one authority for
+// what is hostile in a name that becomes a directory or a slot -- and a spelling that does not is
+// refused with its cause named. The store's own refusal stays as the second control in the witness:
+// two authorities answering the same hostile input, one route to each answer.
+//
+// CONSUMERS, A DECLARED FRONTIER (gunbc.design_argument::consumption). Executed today by
+// test.claim.std.attempt_workspace_identity over supplied values, and by std.checkpointed_workspace,
+// which holds the writer, the head entry that carries it and the commit that admits it. The real-path
+// consumers named by the node: gunbc.fabric.workspace_checkpoint_instrument (its two writer mints and
+// its restore barrier) and, next in the plan, product.fabric.execution's attempt execution on a
+// fabric lease (factory-attempt-execution-on-fabric-lease, S1-S3), which supplies the attempt subject
+// and the invocation nonce and cannot reach either identity except through these derivations.
+
+import std.types { NonEmptyStr, String, Bool, Int, List, path_segment_is_safe }
+import std.content_hash { ContentHash, serialize_content_hash }
+import std.durable_fence { Fence, FenceScope, FenceResource, fence_admits_current, fence_generation_count }
+import std.durable_compare_and_set { CasGeneration, CasSuccessorGeneration, CasSuccessorExhausted, cas_generation, cas_generation_count, cas_generation_successor }
+import std.coercion { unicode_scalar_unfold, unicode_scalar_fold }
+
+// ── THE FIVE CARRIERS ──────────────────────────────────────────────────────────────────────────
+
+// Who ran the work. One subject spelling, opaque to this module: the attempt's own authority names
+// it, and nothing here interprets it.
+type WorkspaceAttempt sole_constructor {
+  subject: NonEmptyStr
+}
+
+// Where that attempt's worker writes. Carries its attempt, so the key cannot be lifted off it.
+type WorkspaceKey sole_constructor {
+  attempt: WorkspaceAttempt
+  slot: NonEmptyStr
+}
+
+// One worker run of that workspace. Carries the key it ran under and a nonce that distinguishes two
+// runs, so two invocations of identical source are two invocations.
+type WorkspaceInvocation sole_constructor {
+  key: WorkspaceKey
+  nonce: NonEmptyStr
+}
+
+// A committed revision of that workspace offered as the attempt's result. Carries the key and the
+// revision's own name, so a candidate names ONE workspace's ONE committed entry and nothing else.
+type WorkspaceCandidate sole_constructor {
+  key: WorkspaceKey
+  revision: NonEmptyStr
+}
+
+// The fact that lets a later attempt reuse a computation already done: the subject whose work it is
+// and the digest of the computation's content. It carries NO workspace key and NO invocation: a
+// reusable key that named a workspace could not be shared across attempts, and a key that named an
+// invocation would be a copy of that invocation's identity.
+type ReusableComputationKey sole_constructor {
+  subject: NonEmptyStr
+  digest: ContentHash
+}
+
+// ── THE ONE CAUSE AND THE DERIVATIONS ──────────────────────────────────────────────────────────
+
+// Why a spelling cannot become an identity. `path_segment_is_safe` is the predicate; the two arms
+// name what it found, so a refusal is never a bare Bool the caller could invert.
+type IdentitySpellingCause
+  = IdentitySpellingEmpty
+  | IdentitySpellingHostile
+
+type WorkspaceAttemptDerivation
+  = WorkspaceAttemptAdmitted { attempt: WorkspaceAttempt }
+  | WorkspaceAttemptRefused { subject: String, cause: IdentitySpellingCause }
+
+type WorkspaceKeyDerivation
+  = WorkspaceKeyAdmitted { key: WorkspaceKey }
+  | WorkspaceKeyRefused { slot: String, cause: IdentitySpellingCause }
+
+type WorkspaceInvocationDerivation
+  = WorkspaceInvocationAdmitted { invocation: WorkspaceInvocation }
+  | WorkspaceInvocationRefused { nonce: String, cause: IdentitySpellingCause }
+
+type WorkspaceCandidateDerivation
+  = WorkspaceCandidateAdmitted { candidate: WorkspaceCandidate }
+  | WorkspaceCandidateRefused { revision: String, cause: IdentitySpellingCause }
+
+type ReusableComputationKeyDerivation
+  = ReusableComputationKeyAdmitted { key: ReusableComputationKey }
+  | ReusableComputationKeyRefused { subject: String, cause: IdentitySpellingCause }
+
+// The one spelling check every identity mints through. THE PARAMETER IS THE STRING IT CAN REFUSE, not a
+// NonEmptyStr: a boundary that takes the where-type could never answer the emptiness it is supposed to
+// name apart, because the type would already have refused it (std.types NonEmptyStr = String where
+// string_non_empty). Emptiness is named apart from hostility because the caller's fix differs: an empty
+// name is a missing fact, a hostile one is a hostile input, and a refusal that conflates them sends the
+// caller looking in the wrong place. What each ADMITTED carrier holds is the NonEmptyStr, checked here.
+fn identity_spelling_cause(spelling: String) -> IdentitySpellingCause? {
+  if spelling == "" {
+    Present { value: IdentitySpellingEmpty }
+  } else if !path_segment_is_safe(raw: spelling) {
+    Present { value: IdentitySpellingHostile }
+  } else {
+    none
+  }
+}
+
+// THE ATTEMPT. The only mint for WorkspaceAttempt.
+fn workspace_attempt_of(subject: String) -> WorkspaceAttemptDerivation {
+  match identity_spelling_cause(spelling: subject) {
+    Present { value: cause } => WorkspaceAttemptRefused { subject: subject, cause: cause }
+    Absent => WorkspaceAttemptAdmitted { attempt: WorkspaceAttempt { subject: subject as NonEmptyStr } }
+  }
+}
+
+// THE WORKSPACE KEY. The only mint for WorkspaceKey, from the attempt it belongs to and the worker's
+// slot. Its canonical spelling is derived below and nowhere else, length-prefixed in BOTH parts so no
+// two (subject, slot) pairs share a spelling: a bare concatenation of two free spellings would let
+// ("a", "b") and ("ab", "") collide, and the length prefix is what makes the encoding one-to-one.
+fn workspace_key_of(attempt: WorkspaceAttempt, slot: String) -> WorkspaceKeyDerivation {
+  match identity_spelling_cause(spelling: slot) {
+    Present { value: cause } => WorkspaceKeyRefused { slot: slot, cause: cause }
+    Absent => WorkspaceKeyAdmitted { key: WorkspaceKey { attempt: attempt, slot: slot as NonEmptyStr } }
+  }
+}
+
+// The canonical spelling of a key: length-prefixed in both parts, and safe in both parts because both
+// were admitted by the derivations that minted them. A key read back from a stored body is rebuilt by
+// splitting the same two prefixes and re-admitting each part through these very derivations
+// (std.checkpointed_workspace's body scan does that), never by casting the spelling.
+fn workspace_key_spelling(key: WorkspaceKey) -> NonEmptyStr {
+  let subject = key.attempt.subject as String
+  let slot = key.slot as String
+  join(
+    ["A", to_string(length(subject)), ":", subject, "S", to_string(length(slot)), ":", slot],
+    ""
+  ) as NonEmptyStr
+}
+
+// THE READER OF A CANONICAL KEY SPELLING, for the consumer that stored one and must read it back.
+// It reads `A<n>:<n code points>S<m>:<m code points>` and NOTHING else: a wrong marker, digits that
+// do not parse, a declared length below one, a field shorter than it declares, or any trailing code
+// point is absence, never a partial read. What it returns is the two parts as spellings, NOT a key:
+// the caller admits them through workspace_attempt_of and workspace_key_of, so a stored body cannot
+// mint a key the derivations would have refused -- the reader's refusal and the mint's refusal are
+// the same refusal, asked twice from opposite directions (std.checkpointed_workspace's body decoder
+// is that caller). Keeping the split here rather than in that consumer is what keeps ONE spelling
+// law: the module that writes the canonical spelling is the module that reads it.
+fn workspace_key_split(spelling: String) -> WorkspaceKeyParts? {
+  match read_key_marker(cps: unicode_scalar_unfold(s: spelling as String), marker: code_point(c: "A")) {
+    Absent => none
+    Present { value: after_subject } =>
+      match read_key_field(cps: after_subject.rest) {
+        Absent => none
+        Present { value: subject_part } =>
+          match read_key_marker(cps: subject_part.rest, marker: code_point(c: "S")) {
+            Absent => none
+            Present { value: after_slot } =>
+              match read_key_field(cps: after_slot.rest) {
+                Absent => none
+                Present { value: slot_part } =>
+                  if count(slot_part.rest) > 0 {
+                    none
+                  } else {
+                    Present { value: WorkspaceKeyParts { subject: subject_part.value, slot: slot_part.value } }
+                  }
+              }
+          }
+      }
+  }
+}
+
+// The two halves of a canonical key spelling, as separate spellings -- never a re-cast of the whole.
+type WorkspaceKeyParts {
+  subject: NonEmptyStr
+  slot: NonEmptyStr
+}
+
+type KeyFieldRead {
+  value: NonEmptyStr
+  rest: List<Int>
+}
+
+// What follows one field marker of the key spelling.
+type KeyMarkerRead {
+  rest: List<Int>
+}
+
+fn read_key_marker(cps: List<Int>, marker: Int) -> KeyMarkerRead? {
+  match cps {
+    Empty => none
+    Cons { head: c, tail: rest } => if c == marker { Present { value: KeyMarkerRead { rest: rest } } } else { none }
+  }
+}
+
+// `<digits>:<exactly that many code points>`. Absent for digits that do not parse, for a declared
+// length below one, for a missing separator, and for a field shorter than it declares.
+fn read_key_field(cps: List<Int>) -> KeyFieldRead? {
+  match read_key_digits(cps: cps, acc: []) {
+    Absent => none
+    Present { value: digits } =>
+      match parse_int(s: unicode_scalar_fold(xs: reverse(digits.digits))) {
+        Absent => none
+        Present { value: n } => if n < 1 { none } else { take_key_text(rest: digits.after_digits, remaining: n, acc: []) }
+      }
+  }
+}
+
+type KeyDigitsRead {
+  digits: List<Int>
+  after_digits: List<Int>
+}
+
+// Digits up to the ':' that ends them. Any non-digit that is not that separator reads as nothing.
+fn read_key_digits(cps: List<Int>, acc: List<Int>) -> KeyDigitsRead? {
+  match cps {
+    Empty => none
+    Cons { head: c, tail: rest } =>
+      if c == code_point(c: ":") {
+        Present { value: KeyDigitsRead { digits: acc, after_digits: rest } }
+      } else if c >= code_point(c: "0") && c <= code_point(c: "9") {
+        read_key_digits(cps: rest, acc: Cons { head: c, tail: acc })
+      } else {
+        none
+      }
+  }
+}
+
+// Exactly `remaining` code points, or nothing if the field runs out first.
+fn take_key_text(rest: List<Int>, remaining: Int, acc: List<Int>) -> KeyFieldRead? {
+  if remaining == 0 {
+    Present { value: KeyFieldRead { value: unicode_scalar_fold(xs: reverse(acc)) as NonEmptyStr, rest: rest } }
+  } else {
+    match rest {
+      Empty => none
+      Cons { head: c, tail: tail } => take_key_text(rest: tail, remaining: remaining - 1, acc: Cons { head: c, tail: acc })
+    }
+  }
+}
+
+// THE INVOCATION. The only mint. The nonce is what keeps two runs of identical source apart: the key
+// says where, the nonce says which run.
+fn workspace_invocation_of(key: WorkspaceKey, nonce: String) -> WorkspaceInvocationDerivation {
+  match identity_spelling_cause(spelling: nonce) {
+    Present { value: cause } => WorkspaceInvocationRefused { nonce: nonce, cause: cause }
+    Absent => WorkspaceInvocationAdmitted { invocation: WorkspaceInvocation { key: key, nonce: nonce as NonEmptyStr } }
+  }
+}
+
+// THE CANDIDATE. The only mint. A candidate names a committed revision of one workspace; it says
+// nothing about whether the invocation that wrote it ended, which is why "files recovered" and
+// "candidate published" cannot be read off one another.
+fn workspace_candidate_of(key: WorkspaceKey, revision: String) -> WorkspaceCandidateDerivation {
+  match identity_spelling_cause(spelling: revision) {
+    Present { value: cause } => WorkspaceCandidateRefused { revision: revision, cause: cause }
+    Absent => WorkspaceCandidateAdmitted { candidate: WorkspaceCandidate { key: key, revision: revision as NonEmptyStr } }
+  }
+}
+
+// THE REUSABLE COMPUTATION KEY. The only mint. The subject is checked because it is a name; the
+// digest needs no check here because std.content_hash already checked it (the family and the
+// hex-shape walls at its own mint).
+fn reusable_computation_key_of(subject: String, digest: ContentHash) -> ReusableComputationKeyDerivation {
+  match identity_spelling_cause(spelling: subject) {
+    Present { value: cause } => ReusableComputationKeyRefused { subject: subject, cause: cause }
+    Absent => ReusableComputationKeyAdmitted { key: ReusableComputationKey { subject: subject as NonEmptyStr, digest: digest } }
+  }
+}
+
+// ── READINGS ───────────────────────────────────────────────────────────────────────────────────
+
+fn workspace_attempt_subject(attempt: WorkspaceAttempt) -> NonEmptyStr { attempt.subject }
+fn workspace_key_attempt(key: WorkspaceKey) -> WorkspaceAttempt { key.attempt }
+fn workspace_key_slot(key: WorkspaceKey) -> NonEmptyStr { key.slot }
+fn workspace_invocation_key(invocation: WorkspaceInvocation) -> WorkspaceKey { invocation.key }
+fn workspace_invocation_nonce(invocation: WorkspaceInvocation) -> NonEmptyStr { invocation.nonce }
+fn workspace_candidate_key(candidate: WorkspaceCandidate) -> WorkspaceKey { candidate.key }
+fn workspace_candidate_revision(candidate: WorkspaceCandidate) -> NonEmptyStr { candidate.revision }
+fn reusable_computation_key_subject(key: ReusableComputationKey) -> NonEmptyStr { key.subject }
+fn reusable_computation_key_digest(key: ReusableComputationKey) -> ContentHash { key.digest }
+
+// The invocation's full name: the workspace it ran under plus the run that distinguishes it from
+// another invocation of the same source. This is what two histories are keyed on.
+fn workspace_invocation_name(invocation: WorkspaceInvocation) -> NonEmptyStr {
+  let nonce = invocation.nonce as String
+  join(
+    [workspace_key_spelling(key: invocation.key) as String, ".i", to_string(length(nonce)), ":", nonce],
+    ""
+  ) as NonEmptyStr
+}
+
+// Two candidates are the same candidate when they name the same revision of the same workspace.
+fn workspace_candidate_eq(left: WorkspaceCandidate, right: WorkspaceCandidate) -> Bool {
+  (workspace_key_spelling(key: left.key) as String) == (workspace_key_spelling(key: right.key) as String)
+    && (left.revision as String) == (right.revision as String)
+}
+
+// Two reusable keys key the same computation when the subject and the content digest both agree.
+fn reusable_computation_key_eq(left: ReusableComputationKey, right: ReusableComputationKey) -> Bool {
+  (left.subject as String) == (right.subject as String)
+    && (serialize_content_hash(hash: left.digest) as String) == (serialize_content_hash(hash: right.digest) as String)
+}
+
+// ── THE WORKSPACE'S FENCE ──────────────────────────────────────────────────────────────────────
+//
+// The writer is the key plus a std.durable_fence Fence. The epoch a checkpointed workspace fences on
+// is THAT fence's generation and nothing else: std.durable_fence is the one comparison law
+// (`fence_admits_current`, `fence_verdict`, `fence_generation_verdict`), so this module holds no
+// comparison of its own and none may be written beside it. The counter family is this carrier's,
+// named from this carrier's identity; the resource is the workspace key's canonical spelling, so two
+// workspaces are never one fenced resource and one workspace's heads are never another's.
+//
+// THE GENERATION IS A CasGeneration AND IS MINTED AS ONE. `workspace_writer_of` takes a plain Int
+// only because the value arrives from a decoded body or a caller's count; it routes through
+// std.durable_compare_and_set `cas_generation`, which refuses a generation below the family's first.
+// That closes, at this boundary, what std.durable_compare_and_set declares as its own deferred rung:
+// a writer holding generation zero has no fence to present, and here it gets no writer.
+
+// The counter family this carrier's fences belong to. Named from its own identity, as every form in
+// std.durable_fence's declared roster does.
+fn workspace_fence_scope() -> FenceScope {
+  "std.checkpointed_workspace" as FenceScope
+}
+
+// The fenced resource: the workspace key's canonical spelling.
+fn workspace_fence_resource(key: WorkspaceKey) -> FenceResource {
+  (workspace_key_spelling(key: key) as String) as FenceResource
+}
+
+// A worker's standing to write ONE workspace: its key, and the fence generation it stands behind.
+type WorkspaceWriter sole_constructor {
+  key: WorkspaceKey
+  fence: Fence
+}
+
+type WorkspaceWriterDerivation
+  = WorkspaceWriterAdmitted { writer: WorkspaceWriter }
+  | WorkspaceWriterSubjectRefused { subject: String, cause: IdentitySpellingCause }
+  | WorkspaceWriterSlotRefused { slot: String, cause: IdentitySpellingCause }
+  | WorkspaceWriterGenerationRefused { generation: Int }
+
+// THE ONLY MINT FOR A WRITER. The scope and the resource are not parameters -- they are derived from
+// the key -- so no caller can fence one workspace with another's family or resource. A generation
+// that is not a CasGeneration is refused rather than clamped.
+fn workspace_writer_of(key: WorkspaceKey, generation: Int) -> WorkspaceWriterDerivation {
+  match cas_generation(n: generation) {
+    Absent => WorkspaceWriterGenerationRefused { generation: generation }
+    Present { value: g } => WorkspaceWriterAdmitted { writer: workspace_writer_of_generation(key: key, generation: g) }
+  }
+}
+
+// The same writer from a generation the caller already holds as the durable counter itself. Reached
+// from workspace_writer_of above and from the head-entry decoder, which reads a stored generation
+// that std.fabric_storage has already admitted as a CasGeneration.
+fn workspace_writer_of_generation(key: WorkspaceKey, generation: CasGeneration) -> WorkspaceWriter {
+  WorkspaceWriter {
+    key: key,
+    fence: Fence {
+      counter_scope: workspace_fence_scope(),
+      resource: workspace_fence_resource(key: key),
+      generation: generation,
+    },
+  }
+}
+
+fn workspace_writer_key(writer: WorkspaceWriter) -> WorkspaceKey { writer.key }
+fn workspace_writer_fence(writer: WorkspaceWriter) -> Fence { writer.fence }
+
+// The generation as the count it renders to. Read through std.durable_fence so the ONE meaning of a
+// fence's generation is kept there.
+fn workspace_writer_generation(writer: WorkspaceWriter) -> Int {
+  fence_generation_count(fence: writer.fence)
+}
+
+// THE COMPOSED MINT A CALLER OUTSIDE THIS MODULE USES: subject, slot and generation in, one writer
+// out, or the first refusal that stands. It is the SAME three derivations, composed in the order that
+// asks the caller for its facts first (whose work, where, which standing) so a caller never has to
+// sequence the mints itself and cannot skip one. std.checkpointed_workspace's body decoder does NOT
+// use this: it holds the parts separately already and admits each through the individual mints,
+// because a stored body must be refused part by part with the part named.
+fn workspace_writer_of_spelling(subject: String, slot: String, generation: Int) -> WorkspaceWriterDerivation {
+  match workspace_attempt_of(subject: subject) {
+    WorkspaceAttemptRefused { subject: s0, cause: c } => WorkspaceWriterSubjectRefused { subject: s0, cause: c }
+    WorkspaceAttemptAdmitted { attempt: a } =>
+      match workspace_key_of(attempt: a, slot: slot) {
+        WorkspaceKeyRefused { slot: s1, cause: c1 } => WorkspaceWriterSlotRefused { slot: s1, cause: c1 }
+        WorkspaceKeyAdmitted { key: k } => workspace_writer_of(key: k, generation: generation)
+      }
+  }
+}
+
+// THE SUCCESSOR TEST, for the two admissions that ask "is this the writer the next revocation
+// stands behind". std.durable_fence answers only CURRENT or STALE (fence_verdict); what a workspace
+// additionally needs is "immediately later", and the ONE law for what the next generation is lives
+// in std.durable_compare_and_set (cas_generation_successor, which is also the only authority for the
+// exhausted case). So this asks the successor law for the next generation and then asks the SHARED
+// FENCE LAW whether the presented fence is the one standing behind it -- a scope or resource
+// mismatch is refused there, not here, and no consumer of this module compares two generations
+// itself. std.checkpointed_workspace uses this for the fence that must be later than the entry it
+// fences and for the moved head that shows the writer was superseded.
+fn workspace_fence_admits_successor(current: Fence, presented: Fence) -> Bool {
+  match cas_generation_successor(g: current.generation) {
+    CasSuccessorExhausted { head: _ } => false
+    CasSuccessorGeneration { generation: n } =>
+      fence_admits_current(current: Fence { counter_scope: current.counter_scope, resource: current.resource, generation: n }, presented: presented)
+  }
+}

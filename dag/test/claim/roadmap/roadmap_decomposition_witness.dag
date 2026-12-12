@@ -6,6 +6,7 @@ import gunbc.roadmap.roadmap_decomposition {
   roadmap_decompositions, decompositions_all_have_nodes, decomposition_has_node, decomposition, decomposition_nodes_unique,
   decompositions_leaf_days_bounded, piece_leaf_days_within, leaf, probe, reading_family, findings_family, join, decision, piece, waits,
   decompositions_stages_nonempty, piece_stages_nonempty, decomposition_for, stages_leaf_count, stages_findings_families,
+  stages_leaf_days, stages_leaf_days_within,
   piece_leaf_count, piece_leaf_days, piece_findings_families, decompositions_findings_probes_exist, decomposition_findings_probes_exist,
   decompositions_owners_declared, decompositions_dependencies_well_formed, dependency_is_well_formed,
   decompositions_wait_on_every_decomposed_parent, decomposition_waits_on_every_decomposed_parent,
@@ -134,4 +135,20 @@ test fn the_direct_rust_door_is_its_residual() -> Bool {
 
 test fn an_item_with_no_decomposition_reads_as_none() -> Bool {
   count(decomposition_for(node: nid(s: "shell-typed-invocation"))) == 0
+}
+
+// THE ATTEMPT-WORKSPACE NODE IS FOUR TWO-DAY LEAVES IN SERIES (node://attempt-workspace-keyed-and-fenced,
+// S5 of gunbc.plans.factory_dogfood section 9). The row rides in the L1 PR with the code it decomposes;
+// this claim is what proves it RESOLVES -- editing the plan text alone proves nothing, because CI parses
+// no roadmap plan. Four stages of one leaf each, eight working days in all, no FindingsOf family: the
+// handback's four artefacts (the keyed and fenced workspace, the kill-and-recover receipt, the finalization
+// operation, the containment inputs) are four pull requests, and every leaf is inside the leaf rule.
+test fn the_attempt_workspace_node_is_four_two_day_leaves_in_series() -> Bool {
+  let ds = decomposition_for(node: nid(s: "attempt-workspace-keyed-and-fenced"))
+  count(ds) == 1
+    && all(ds, d => counted_members(v: stages_leaf_count(stages: d.stages), want: 4)
+      && priced_days(v: stages_leaf_days(stages: d.stages), want: 8)
+      && stages_findings_families(stages: d.stages) == 0
+      && count(d.stages) == 4
+      && stages_leaf_days_within(stages: d.stages))
 }

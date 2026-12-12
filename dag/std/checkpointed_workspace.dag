@@ -5,6 +5,17 @@ import std.optional { Present, Absent }
 import std.algebra { Cons, Empty }
 import std.measure { ByteSize, byte_size, measure_count, Nanosecond, nanosecond, nanosecond_count, ObservationInstant, InstantOrder, InstantBefore, InstantSame, InstantAfter, InstantIncomparable, compare_instants }
 import std.durable_compare_and_set { CasGeneration }
+import std.durable_fence {
+  Fence, FenceScope, FenceResource, FenceVerdict, FenceCurrent, FenceForeignScope,
+  FenceForeignResource, FenceGenerationStale, fence_identity_verdict, fence_admits_current, fence_verdict,
+}
+import std.attempt_workspace_identity {
+  WorkspaceKey, WorkspaceWriter, workspace_attempt_of, WorkspaceAttemptAdmitted, WorkspaceAttemptRefused,
+  workspace_key_of, WorkspaceKeyAdmitted, WorkspaceKeyRefused, workspace_key_split, WorkspaceKeyParts,
+  workspace_key_spelling, workspace_writer_of, WorkspaceWriterAdmitted, WorkspaceWriterGenerationRefused,
+  workspace_writer_of_generation, workspace_writer_key, workspace_writer_fence, workspace_writer_generation,
+  workspace_fence_admits_successor,
+}
 import std.nat { nat_sub, NatDifference, NatSubtrahendExceedsMinuend }
 import std.fabric_blob { FabricBlobAddress, fabric_blob_object_name }
 import std.content_hash { sha256_hex_digest }
@@ -18,25 +29,45 @@ import std.fabric_storage {
   fabric_object_verified, FabricObjectVerified, FabricObjectVerificationFailed,
 }
 
-// THE CHECKPOINTED WORKSPACE: ONE PERSISTENT SURFACE, COMMITTED BY REVISION, FENCED BY EPOCH.
+// THE CHECKPOINTED WORKSPACE: ONE PERSISTENT SURFACE ON A KEYED IDENTITY, COMMITTED BY REVISION,
+// FENCED BY THE SHARED FENCE LAW.
 //
 // The contract is the private plan row volume-durability-contract (recoverable_workspace_ruling,
 // operator 2026-10-02): writes are acknowledged by a volatile local working copy; a checkpoint
 // uploads changed content-addressed chunks and then an immutable manifest naming the complete
-// revision; the revision is COMMITTED only when the head accepts it for the current writer epoch;
+// revision; the revision is COMMITTED only when the head accepts it for the writer's current fence;
 // restore always selects the last committed revision. This module is the shape of that contract and
 // nothing else. It mints no store (gunbc.design_argument::conformance): chunks are std.fabric_blob objects addressed by their
 // own SHA-256, the manifest is a std.fabric_storage object, and the committed-revision head is one
 // std.fabric_storage head, whose compare-and-set is the only linearization the contract needs.
 //
-// THE EPOCH IS FENCED BY THE SAME COMPARE-AND-SET THAT COMMITS, NOT BY A SECOND READ. A writer that
-// checked "is my epoch current" against a separate epoch record and then advanced the head would
-// race the revocation between the two steps -- a stale writer could commit after being fenced. So
-// revocation is itself an advance of the workspace head: the control plane publishes a fence entry
-// carrying the new epoch, linked to the last committed revision. Every writer advances with the
-// expectation "the head is at the entry I built on", so a fenced writer's advance observes the moved
-// head and is refused; the observed entry's epoch says whether the loss was a race inside one epoch
-// or a stale epoch. One head, one CAS, no window between the check and the commit.
+// THE WRITER IS KEYED, AND ITS STANDING IS THE SHARED FENCE. A workspace is not named by a string a
+// caller chose: it is keyed by the attempt that owns it, by std.attempt_workspace_identity
+// WorkspaceKey, and the writer who may checkpoint it is that key plus a std.durable_fence Fence whose
+// resource IS the key's canonical spelling. So "is this writer still allowed to write here" has ONE
+// answer in this repository -- std.durable_fence fence_admits_current / fence_verdict / the successor
+// test built on it (std.attempt_workspace_identity workspace_fence_admits_successor) -- and this
+// module holds no comparison of a generation of its own. An earlier revision of this module carried
+// `epoch: Int` on the writer and compared it with > and == in three places; those comparisons are
+// deleted, not wrapped, because a second comparison law is a second answer.
+//
+// THE FENCE IS CHECKED BY THE SAME COMPARE-AND-SET THAT COMMITS, NOT BY A SECOND READ. A writer that
+// checked "is my fence current" against a separate record and then advanced the head would race the
+// revocation between the two steps -- a stale writer could commit after being fenced. So revocation
+// is itself an advance of the workspace head: the control plane publishes a fence entry carrying the
+// next generation, linked to the last committed revision. Every writer advances with the expectation
+// "the head is at the entry I built on", so a fenced writer's advance observes the moved head and is
+// refused; the observed entry's FENCE, read through the shared law, says whether the loss was a race
+// inside one's own standing or a supersession. One head, one CAS, no window between the check and
+// the commit.
+//
+// THE GENERATION A FENCE MUST REACH IS THE SUCCESSOR, NOT ANY LATER VALUE. Publishing a fence over an
+// entry is admitted only when the writer stands behind the generation std.durable_compare_and_set
+// calls the successor of that entry's -- the one law for what "the next generation" is. The earlier
+// rule admitted ANY later epoch, which let a writer promote itself by naming a big number. What this
+// still does NOT close is who may name that successor at all: the control-plane reconciler that owns
+// the counter is a declared frontier (docs/plans/workspace-control-plane.md, gunbc#13084), and the
+// witnesses here are supplied-value until the instrument's head CAS is grounded.
 //
 // STORE-VISIBLE LINKS. A revision links its parent head entry (a revision or a fence) through
 // FabricObject.links, so a closure read from the head reaches every committed revision in one
@@ -57,10 +88,11 @@ import std.fabric_storage {
 //   * the control-plane reconciler that publishes WorkspaceFence entries (docs/plans/
 //     workspace-control-plane.md, gunbc#13084). TRIGGER: the same head realization on main.
 
-type WorkspaceWriterEpoch {
-  workspace: NonEmptyStr
-  epoch: Int
-}
+// THE WRITER IS THE WORKSPACE'S KEY PLUS ITS FENCE, and it has no constructor here: it is minted by
+// std.attempt_workspace_identity workspace_writer_of / workspace_writer_of_generation, which are the
+// only producers. So a writer cannot name a workspace it does not key, cannot present another
+// family's or another resource's fence, and cannot hold a generation that is not a CasGeneration.
+// (The carrier this replaces -- workspace and a bare Int epoch -- allowed all three.)
 
 // One file of the revision: its path inside the workspace, the blob holding its bytes (the chunk's
 // own SHA-256, so the fetch verifies the reading's digest equals the address), and its size. Whole
@@ -72,23 +104,38 @@ type WorkspaceEntry {
   size: ByteSize
 }
 
-// What the head points at. A revision is a complete manifest committed under an epoch; a fence
-// carries a new epoch and the revision it inherits, and commits no content.
+// What the head points at. A revision is a complete manifest committed under the writer's current
+// fence; a fence entry carries the next generation and the revision it inherits, and commits no
+// content.
 type WorkspaceHeadEntry
-  = WorkspaceRevision { writer: WorkspaceWriterEpoch, parent: FabricObjectRef?, entries: List<WorkspaceEntry> }
-  | WorkspaceFence { writer: WorkspaceWriterEpoch, parent: FabricObjectRef? }
+  = WorkspaceRevision { writer: WorkspaceWriter, parent: FabricObjectRef?, entries: List<WorkspaceEntry> }
+  | WorkspaceFence { writer: WorkspaceWriter, parent: FabricObjectRef? }
 
-fn workspace_head_entry_epoch(entry: WorkspaceHeadEntry) -> Int {
+fn workspace_head_entry_writer(entry: WorkspaceHeadEntry) -> WorkspaceWriter {
   match entry {
-    WorkspaceRevision { writer: w, parent: _, entries: _ } => w.epoch
-    WorkspaceFence { writer: w, parent: _ } => w.epoch
+    WorkspaceRevision { writer: w, parent: _, entries: _ } => w
+    WorkspaceFence { writer: w, parent: _ } => w
   }
 }
 
-// The head the workspace commits on. The name carries the workspace identity, so heads shard by
-// workspace as fabric-storage.md step 5 anticipates.
-fn workspace_head_name(workspace: NonEmptyStr) -> NonEmptyStr {
-  join(["workspace.", workspace as String, ".committed"], "") as NonEmptyStr
+// The entry's key: the workspace it is an entry OF. Read off the writer, so an entry cannot name a
+// workspace apart from the writer that committed it.
+fn workspace_head_entry_key(entry: WorkspaceHeadEntry) -> WorkspaceKey {
+  workspace_writer_key(writer: workspace_head_entry_writer(entry: entry))
+}
+
+// The entry's fence, for the shared comparison. Reading it through the writer keeps the ONE meaning
+// of a fence here (std.attempt_workspace_identity), so no caller reconstructs one from numbers.
+fn workspace_head_entry_fence(entry: WorkspaceHeadEntry) -> Fence {
+  workspace_writer_fence(writer: workspace_head_entry_writer(entry: entry))
+}
+
+// The head the workspace commits on. The name carries the KEY's canonical spelling, so heads shard by
+// workspace as fabric-storage.md step 5 anticipates -- and a hostile spelling never reaches here,
+// because the key that would carry it has no derivation that admits one
+// (std.attempt_workspace_identity identity_spelling_cause).
+fn workspace_head_name(writer: WorkspaceWriter) -> NonEmptyStr {
+  join(["workspace.", workspace_key_spelling(key: workspace_writer_key(writer: writer)) as String, ".committed"], "") as NonEmptyStr
 }
 
 fn workspace_parent_links(parent: FabricObjectRef?) -> List<FabricObjectRef> {
@@ -103,18 +150,19 @@ fn workspace_entry_line(entry: WorkspaceEntry) -> String {
         fabric_blob_object_name(address: entry.chunk) as String, " ", to_string(measure_count(m: entry.size)), ";"], "")
 }
 
-// The canonical body: kind, length-prefixed workspace, epoch, then every entry length-prefixed in order, so no two
+// The canonical body: kind, length-prefixed workspace KEY, the fence generation, then every entry
+// length-prefixed in order, so no two
 // distinct entries share a body.
 fn workspace_head_entry_object(entry: WorkspaceHeadEntry) -> FabricObject {
   match entry {
     WorkspaceRevision { writer: w, parent: p, entries: es } => FabricObject {
       links: workspace_parent_links(parent: p),
-      body: join(["workspace.revision;W", to_string(length(w.workspace as String)), ":", w.workspace as String, ";epoch=", to_string(w.epoch), ";",
+      body: join(["workspace.revision;K", to_string(length(workspace_key_spelling(key: w.key) as String)), ":", workspace_key_spelling(key: w.key) as String, ";g", to_string(workspace_writer_generation(writer: w)), ";",
                   join(map(es, e => workspace_entry_line(entry: e)), "")], "") as NonEmptyStr,
     }
     WorkspaceFence { writer: w, parent: p } => FabricObject {
       links: workspace_parent_links(parent: p),
-      body: join(["workspace.fence;W", to_string(length(w.workspace as String)), ":", w.workspace as String, ";epoch=", to_string(w.epoch), ";"], "") as NonEmptyStr,
+      body: join(["workspace.fence;K", to_string(length(workspace_key_spelling(key: w.key) as String)), ":", workspace_key_spelling(key: w.key) as String, ";g", to_string(workspace_writer_generation(writer: w)), ";"], "") as NonEmptyStr,
     }
   }
 }
@@ -131,17 +179,17 @@ fn workspace_head_entry_object(entry: WorkspaceHeadEntry) -> FabricObject {
 // field's code points are prepended as they arrive and reversed once when the field closes, so no
 // accumulator is copied; entries are prepended and reversed once at the end (gunbc.design_argument::how_to_work, bare minimum
 // cost). Length prefixes count CODE POINTS, matching length() in workspace_head_entry_object, and
-// every number (a length, the epoch, a size) is read by parse_int over its own collected digits.
+// every number (a length, a generation, a size) is read by parse_int over its own collected digits.
 // The cost control re-runs by name: gunbc.instruments.workspace_entry_decode_scaling decode_scaling.
 type WorkspaceBodyKind = WorkspaceBodyRevision | WorkspaceBodyFence
 
 type WorkspaceBodyPhase
   = BodyKindLiteral { rest: List<Int> }
-  | BodyWorkspaceTag
-  | BodyWorkspaceLength
-  | BodyWorkspaceText { remaining: Int }
-  | BodyEpochLiteral { rest: List<Int> }
-  | BodyEpochDigits
+  | BodyKeyTag
+  | BodyKeyLength
+  | BodyKeyText { remaining: Int }
+  | BodyGenerationLiteral { rest: List<Int> }
+  | BodyGenerationDigits
   | BodyEntryStart
   | BodyPathLength
   | BodyPathText { remaining: Int }
@@ -155,8 +203,8 @@ type WorkspaceBodyScan {
   kind: WorkspaceBodyKind
   phase: WorkspaceBodyPhase
   field: List<Int>
-  workspace: String
-  epoch: Int
+  key: String
+  generation: Int
   path: String
   chunk: FabricBlobAddress?
   entries: List<WorkspaceEntry>
@@ -175,11 +223,11 @@ fn workspace_body_field_text(field: List<Int>) -> String {
 }
 
 fn workspace_body_malformed(scan: WorkspaceBodyScan) -> WorkspaceBodyScan {
-  WorkspaceBodyScan { kind: scan.kind, phase: BodyMalformed, field: [], workspace: scan.workspace, epoch: scan.epoch, path: scan.path, chunk: scan.chunk, entries: scan.entries }
+  WorkspaceBodyScan { kind: scan.kind, phase: BodyMalformed, field: [], key: scan.key, generation: scan.generation, path: scan.path, chunk: scan.chunk, entries: scan.entries }
 }
 
 fn workspace_body_to(scan: WorkspaceBodyScan, phase: WorkspaceBodyPhase, field: List<Int>) -> WorkspaceBodyScan {
-  WorkspaceBodyScan { kind: scan.kind, phase: phase, field: field, workspace: scan.workspace, epoch: scan.epoch, path: scan.path, chunk: scan.chunk, entries: scan.entries }
+  WorkspaceBodyScan { kind: scan.kind, phase: phase, field: field, key: scan.key, generation: scan.generation, path: scan.path, chunk: scan.chunk, entries: scan.entries }
 }
 
 // One literal code point consumed; the phase after the literal is `then`.
@@ -210,27 +258,27 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
   match scan.phase {
     BodyMalformed => scan
     BodyComplete => workspace_body_malformed(scan: scan)
-    BodyKindLiteral { rest: rest } => workspace_body_literal_step(scan: scan, rest: rest, c: c, more: r => BodyKindLiteral { rest: r }, next_phase: BodyWorkspaceTag)
-    BodyWorkspaceTag => if c == code_point(c: "W") { workspace_body_to(scan: scan, phase: BodyWorkspaceLength, field: []) } else { workspace_body_malformed(scan: scan) }
-    BodyWorkspaceLength =>
-      if c == code_point(c: ":") { workspace_body_length_closed(scan: scan, text: n => BodyWorkspaceText { remaining: n }) } else { workspace_body_to(scan: scan, phase: BodyWorkspaceLength, field: Cons { head: c, tail: scan.field }) }
-    BodyWorkspaceText { remaining: r } => {
+    BodyKindLiteral { rest: rest } => workspace_body_literal_step(scan: scan, rest: rest, c: c, more: r => BodyKindLiteral { rest: r }, next_phase: BodyKeyTag)
+    BodyKeyTag => if c == code_point(c: "K") { workspace_body_to(scan: scan, phase: BodyKeyLength, field: []) } else { workspace_body_malformed(scan: scan) }
+    BodyKeyLength =>
+      if c == code_point(c: ":") { workspace_body_length_closed(scan: scan, text: n => BodyKeyText { remaining: n }) } else { workspace_body_to(scan: scan, phase: BodyKeyLength, field: Cons { head: c, tail: scan.field }) }
+    BodyKeyText { remaining: r } => {
       let field = Cons { head: c, tail: scan.field }
       if r > 1 {
-        workspace_body_to(scan: scan, phase: BodyWorkspaceText { remaining: r - 1 }, field: field)
+        workspace_body_to(scan: scan, phase: BodyKeyText { remaining: r - 1 }, field: field)
       } else {
-        WorkspaceBodyScan { kind: scan.kind, phase: BodyEpochLiteral { rest: unicode_scalar_unfold(s: ";epoch=") }, field: [], workspace: workspace_body_field_text(field: field), epoch: scan.epoch, path: scan.path, chunk: scan.chunk, entries: scan.entries }
+        WorkspaceBodyScan { kind: scan.kind, phase: BodyGenerationLiteral { rest: unicode_scalar_unfold(s: ";g") }, field: [], key: workspace_body_field_text(field: field), generation: scan.generation, path: scan.path, chunk: scan.chunk, entries: scan.entries }
       }
     }
-    BodyEpochLiteral { rest: rest } => workspace_body_literal_step(scan: scan, rest: rest, c: c, more: r => BodyEpochLiteral { rest: r }, next_phase: BodyEpochDigits)
-    BodyEpochDigits =>
+    BodyGenerationLiteral { rest: rest } => workspace_body_literal_step(scan: scan, rest: rest, c: c, more: r => BodyGenerationLiteral { rest: r }, next_phase: BodyGenerationDigits)
+    BodyGenerationDigits =>
       if c != code_point(c: ";") {
-        workspace_body_to(scan: scan, phase: BodyEpochDigits, field: Cons { head: c, tail: scan.field })
+        workspace_body_to(scan: scan, phase: BodyGenerationDigits, field: Cons { head: c, tail: scan.field })
       } else {
         match parse_int(s: workspace_body_field_text(field: scan.field)) {
           Absent => workspace_body_malformed(scan: scan)
           Present { value: e } =>
-            WorkspaceBodyScan { kind: scan.kind, phase: match scan.kind { WorkspaceBodyRevision => BodyEntryStart  WorkspaceBodyFence => BodyComplete }, field: [], workspace: scan.workspace, epoch: e, path: scan.path, chunk: scan.chunk, entries: scan.entries }
+            WorkspaceBodyScan { kind: scan.kind, phase: match scan.kind { WorkspaceBodyRevision => BodyEntryStart  WorkspaceBodyFence => BodyComplete }, field: [], key: scan.key, generation: e, path: scan.path, chunk: scan.chunk, entries: scan.entries }
         }
       }
     BodyEntryStart => if c == code_point(c: "F") { workspace_body_to(scan: scan, phase: BodyPathLength, field: []) } else { workspace_body_malformed(scan: scan) }
@@ -241,7 +289,7 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
       if r > 1 {
         workspace_body_to(scan: scan, phase: BodyPathText { remaining: r - 1 }, field: field)
       } else {
-        WorkspaceBodyScan { kind: scan.kind, phase: BodyPathSpace, field: [], workspace: scan.workspace, epoch: scan.epoch, path: workspace_body_field_text(field: field), chunk: scan.chunk, entries: scan.entries }
+        WorkspaceBodyScan { kind: scan.kind, phase: BodyPathSpace, field: [], key: scan.key, generation: scan.generation, path: workspace_body_field_text(field: field), chunk: scan.chunk, entries: scan.entries }
       }
     }
     BodyPathSpace => if c == code_point(c: " ") { workspace_body_to(scan: scan, phase: BodyChunkHex, field: []) } else { workspace_body_malformed(scan: scan) }
@@ -251,7 +299,7 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
       } else {
         match sha256_hex_digest(hex: workspace_body_field_text(field: scan.field)) {
           Absent => workspace_body_malformed(scan: scan)
-          Present { value: d } => WorkspaceBodyScan { kind: scan.kind, phase: BodyEntrySize, field: [], workspace: scan.workspace, epoch: scan.epoch, path: scan.path, chunk: Present { value: FabricBlobAddress { key: d } }, entries: scan.entries }
+          Present { value: d } => WorkspaceBodyScan { kind: scan.kind, phase: BodyEntrySize, field: [], key: scan.key, generation: scan.generation, path: scan.path, chunk: Present { value: FabricBlobAddress { key: d } }, entries: scan.entries }
         }
       }
     BodyEntrySize =>
@@ -267,7 +315,7 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
                 if n < 0 || scan.path == "" {
                   workspace_body_malformed(scan: scan)
                 } else {
-                  WorkspaceBodyScan { kind: scan.kind, phase: BodyEntryStart, field: [], workspace: scan.workspace, epoch: scan.epoch, path: "", chunk: none, entries: Cons { head: WorkspaceEntry { path: scan.path as NonEmptyStr, chunk: chunk, size: byte_size(count: n) }, tail: scan.entries } }
+                  WorkspaceBodyScan { kind: scan.kind, phase: BodyEntryStart, field: [], key: scan.key, generation: scan.generation, path: "", chunk: none, entries: Cons { head: WorkspaceEntry { path: scan.path as NonEmptyStr, chunk: chunk, size: byte_size(count: n) }, tail: scan.entries } }
                 }
             }
         }
@@ -276,19 +324,19 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
 }
 
 // The fold for one kind, accepted only at a phase where the body may end: after the last entry of a
-// revision, after the epoch of a fence.
+// revision, after the generation of a fence.
 fn workspace_body_scan(cps: List<Int>, kind: WorkspaceBodyKind) -> WorkspaceBodyScan? {
-  let start = WorkspaceBodyScan { kind: kind, phase: BodyKindLiteral { rest: unicode_scalar_unfold(s: workspace_body_kind_literal(kind: kind)) }, field: [], workspace: "", epoch: 0, path: "", chunk: none, entries: [] }
+  let start = WorkspaceBodyScan { kind: kind, phase: BodyKindLiteral { rest: unicode_scalar_unfold(s: workspace_body_kind_literal(kind: kind)) }, field: [], key: "", generation: 0, path: "", chunk: none, entries: [] }
   let done = fold(cps, init: start, f: (scan, c) => workspace_body_step(scan: scan, c: c))
   match done.phase {
     BodyEntryStart => match kind { WorkspaceBodyRevision => Present { value: done }  WorkspaceBodyFence => none }
     BodyComplete => match kind { WorkspaceBodyFence => Present { value: done }  WorkspaceBodyRevision => none }
     BodyKindLiteral { rest: _ } => none
-    BodyWorkspaceTag => none
-    BodyWorkspaceLength => none
-    BodyWorkspaceText { remaining: _ } => none
-    BodyEpochLiteral { rest: _ } => none
-    BodyEpochDigits => none
+    BodyKeyTag => none
+    BodyKeyLength => none
+    BodyKeyText { remaining: _ } => none
+    BodyGenerationLiteral { rest: _ } => none
+    BodyGenerationDigits => none
     BodyPathLength => none
     BodyPathText { remaining: _ } => none
     BodyPathSpace => none
@@ -310,14 +358,49 @@ fn workspace_head_entry_decode(object: FabricObject) -> WorkspaceHeadEntry? {
       let cps = unicode_scalar_unfold(s: object.body as String)
       match workspace_body_scan(cps: cps, kind: WorkspaceBodyRevision) {
         Present { value: r } =>
-          if r.workspace == "" { none } else { Present { value: WorkspaceRevision { writer: WorkspaceWriterEpoch { workspace: r.workspace as NonEmptyStr, epoch: r.epoch }, parent: link, entries: reverse(r.entries) } } }
+          match workspace_body_writer(scan: r) {
+            Absent => none
+            Present { value: w } => Present { value: WorkspaceRevision { writer: w, parent: link, entries: reverse(r.entries) } }
+          }
         Absent =>
           match workspace_body_scan(cps: cps, kind: WorkspaceBodyFence) {
             Absent => none
-            Present { value: f } => if f.workspace == "" { none } else { Present { value: WorkspaceFence { writer: WorkspaceWriterEpoch { workspace: f.workspace as NonEmptyStr, epoch: f.epoch }, parent: link } } }
+            Present { value: f } =>
+              match workspace_body_writer(scan: f) {
+                Absent => none
+                Present { value: w } => Present { value: WorkspaceFence { writer: w, parent: link } }
+              }
           }
       }
     }
+  }
+}
+
+// THE BODY'S WRITER, MINTED THROUGH THE IDENTITY DERIVATIONS -- THE DECODE HAS NO CAST.
+// The scanned text is split by the module that OWNS the spelling (std.attempt_workspace_identity
+// workspace_key_split) and each part is then admitted by the SAME derivation that mints it: a body
+// naming a hostile subject, a hostile slot or a generation that is not a CasGeneration decodes to
+// absence, because those derivations refuse it. So a stored body cannot mint an identity the mints
+// would have refused, and the refusal is one law asked twice (at the mint, at the read) rather than a
+// decoder with opinions of its own.
+fn workspace_body_writer(scan: WorkspaceBodyScan) -> WorkspaceWriter? {
+  match workspace_key_split(spelling: scan.key) {
+    Absent => none
+    Present { value: parts } =>
+      match workspace_attempt_of(subject: parts.subject) {
+        WorkspaceAttemptRefused { subject: _, cause: _ } => none
+        WorkspaceAttemptAdmitted { attempt: a } =>
+          match workspace_key_of(attempt: a, slot: parts.slot) {
+            WorkspaceKeyRefused { slot: _, cause: _ } => none
+            WorkspaceKeyAdmitted { key: k } =>
+              match workspace_writer_of(key: k, generation: scan.generation) {
+                WorkspaceWriterSubjectRefused { subject: _, cause: _ } => none
+                WorkspaceWriterSlotRefused { slot: _, cause: _ } => none
+                WorkspaceWriterGenerationRefused { generation: _ } => none
+                WorkspaceWriterAdmitted { writer: w } => Present { value: w }
+              }
+          }
+      }
   }
 }
 
@@ -364,7 +447,7 @@ type WorkspaceChange
   | WorkspacePublishFence
 
 type WorkspaceAdvancePlan sole_constructor {
-  writer: WorkspaceWriterEpoch
+  writer: WorkspaceWriter
   head: NonEmptyStr
   object: FabricObject
   expected: FabricHeadExpectation
@@ -374,50 +457,65 @@ fn workspace_plan_head(plan: WorkspaceAdvancePlan) -> NonEmptyStr { plan.head }
 fn workspace_plan_object(plan: WorkspaceAdvancePlan) -> FabricObject { plan.object }
 fn workspace_plan_expected(plan: WorkspaceAdvancePlan) -> FabricHeadExpectation { plan.expected }
 
-// THE EPOCH RULES. A revision over an existing entry is admitted only in that entry's own epoch: a
-// writer behind it is stale, and a writer AHEAD of it has promoted itself -- only the control plane's
-// fence moves the epoch. A fence is admitted only with an epoch later than the entry it fences, or it
-// revokes nothing. No change is admitted on another workspace's entry.
+// THE ADMISSION RULES, STATED IN THE SHARED LAW'S OWN WORDS. Each reads a std.durable_fence verdict;
+// this module writes NO comparison of a generation itself.
+//   * Another workspace's entry is a FENCE IDENTITY mismatch (fence_identity_verdict): a different
+//     resource is a different workspace, a different counter family is a different carrier entirely.
+//     Under the deleted Int carrier this was a string comparison beside a number comparison -- two
+//     authorities for one question.
+//   * A REVISION over an existing entry is admitted only when the writer's fence IS CURRENT for that
+//     entry (fence_admits_current). A writer behind it is superseded; a writer ahead of it has
+//     promoted itself, because only the control plane's fence moves the generation. The shared law
+//     answers both with one verdict, and the verdict's arms say which: FenceGenerationStale carries
+//     the two generations it compared.
+//   * A FENCE is admitted only when the writer stands behind the entry's SUCCESSOR generation
+//     (workspace_fence_admits_successor, built on std.durable_compare_and_set cas_generation_successor
+//     and answering through fence_admits_current). The deleted rule admitted ANY later epoch, so a
+//     writer could promote itself by naming a big number; the successor law closes that, and the
+//     exhausted case -- a head at the Int maximum, which has no successor -- refuses rather than
+//     wrapping (std.durable_compare_and_set).
 type WorkspaceAdvanceDecision
   = WorkspaceAdvancePlanned { plan: WorkspaceAdvancePlan }
-  | WorkspaceAdvanceStaleEpoch { writer_epoch: Int, current_epoch: Int }
-  | WorkspaceRevisionEpochNotCurrent { writer_epoch: Int, current_epoch: Int }
-  | WorkspaceAdvanceForeignWorkspace { writer: NonEmptyStr, built_on: NonEmptyStr }
-  | WorkspaceFenceNotLater { fence_epoch: Int, current_epoch: Int }
+  | WorkspaceAdvanceForeignWorkspace { verdict: FenceVerdict }
+  | WorkspaceRevisionFenceNotCurrent { verdict: FenceVerdict }
+  | WorkspaceFenceNotSuccessor { verdict: FenceVerdict }
 
-fn workspace_head_entry_workspace(entry: WorkspaceHeadEntry) -> NonEmptyStr {
-  match entry {
-    WorkspaceRevision { writer: w, parent: _, entries: _ } => w.workspace
-    WorkspaceFence { writer: w, parent: _ } => w.workspace
-  }
-}
-
-fn workspace_entry_of_change(writer: WorkspaceWriterEpoch, change: WorkspaceChange, parent: FabricObjectRef?) -> WorkspaceHeadEntry {
+fn workspace_entry_of_change(writer: WorkspaceWriter, change: WorkspaceChange, parent: FabricObjectRef?) -> WorkspaceHeadEntry {
   match change {
     WorkspaceCommitRevision { entries: es } => WorkspaceRevision { writer: writer, parent: parent, entries: es }
     WorkspacePublishFence => WorkspaceFence { writer: writer, parent: parent }
   }
 }
 
-// The refusal, if any, of building this change on this entry. Absent means admitted.
-fn workspace_advance_refusal(writer: WorkspaceWriterEpoch, change: WorkspaceChange, on: WorkspaceHeadEntry) -> WorkspaceAdvanceDecision? {
-  let current = workspace_head_entry_epoch(entry: on)
-  let owner = workspace_head_entry_workspace(entry: on)
-  if (owner as String) != (writer.workspace as String) {
-    Present { value: WorkspaceAdvanceForeignWorkspace { writer: writer.workspace, built_on: owner } }
-  } else if current > writer.epoch {
-    Present { value: WorkspaceAdvanceStaleEpoch { writer_epoch: writer.epoch, current_epoch: current } }
-  } else {
-    match change {
-      WorkspacePublishFence =>
-        if writer.epoch > current { none } else { Present { value: WorkspaceFenceNotLater { fence_epoch: writer.epoch, current_epoch: current } } }
-      WorkspaceCommitRevision { entries: _ } =>
-        if writer.epoch == current { none } else { Present { value: WorkspaceRevisionEpochNotCurrent { writer_epoch: writer.epoch, current_epoch: current } } }
-    }
+// The refusal, if any, of building this change on this entry. Absent means admitted. Every answer
+// comes from a std.durable_fence verdict, and the verdict is CARRIED in the refusal rather than
+// flattened into numbers this module chose -- so a witness can ask whether the loss was a foreign
+// resource, a foreign family or a generation difference, and the answer is the shared law's, word for
+// word.
+fn workspace_advance_refusal(writer: WorkspaceWriter, change: WorkspaceChange, on: WorkspaceHeadEntry) -> WorkspaceAdvanceDecision? {
+  let on_fence = workspace_head_entry_fence(entry: on)
+  let presented = workspace_writer_fence(writer: writer)
+  match fence_identity_verdict(current: on_fence, presented: presented) {
+    Present { value: foreign } => Present { value: WorkspaceAdvanceForeignWorkspace { verdict: foreign } }
+    Absent =>
+      match change {
+        WorkspacePublishFence =>
+          if workspace_fence_admits_successor(current: on_fence, presented: presented) {
+            none
+          } else {
+            Present { value: WorkspaceFenceNotSuccessor { verdict: fence_verdict(current: on_fence, presented: presented) } }
+          }
+        WorkspaceCommitRevision { entries: _ } =>
+          if fence_admits_current(current: on_fence, presented: presented) {
+            none
+          } else {
+            Present { value: WorkspaceRevisionFenceNotCurrent { verdict: fence_verdict(current: on_fence, presented: presented) } }
+          }
+      }
   }
 }
 
-fn workspace_advance_plan(writer: WorkspaceWriterEpoch, change: WorkspaceChange, built_on: WorkspaceStoredEntry?) -> WorkspaceAdvanceDecision {
+fn workspace_advance_plan(writer: WorkspaceWriter, change: WorkspaceChange, built_on: WorkspaceStoredEntry?) -> WorkspaceAdvanceDecision {
   let refusal = match built_on {
     Absent => none
     Present { value: b } => workspace_advance_refusal(writer: writer, change: change, on: b.entry)
@@ -429,7 +527,7 @@ fn workspace_advance_plan(writer: WorkspaceWriterEpoch, change: WorkspaceChange,
       WorkspaceAdvancePlanned {
         plan: WorkspaceAdvancePlan {
           writer: writer,
-          head: workspace_head_name(workspace: writer.workspace),
+          head: workspace_head_name(writer: writer),
           object: workspace_head_entry_object(entry: workspace_entry_of_change(writer: writer, change: change, parent: parent)),
           expected: match parent { Present { value: p } => ExpectHeadAt { object: p }  Absent => ExpectHeadAbsent },
         }
@@ -453,16 +551,26 @@ type WorkspaceCommitReceipt sole_constructor {
 
 fn workspace_receipt_revision(receipt: WorkspaceCommitReceipt) -> FabricObjectRef { receipt.revision }
 
-// THE COMMIT OUTCOME. A moved head whose entry carries a later epoch is a stale writer: it must stop
-// writing and never retry. A moved head inside the writer's own epoch is a lost race against itself
-// (a duplicate checkpointer), retried by planning again on the observed entry. A moved head whose
-// entry the caller could not decode, whose decoded ref is not the head the store reported, or which
-// belongs to another workspace, is NOT a race: the epoch is unknown, so it is its own arm, which a
-// writer may not retry (gunbc.design_argument::fail_closed: a failure arm refuses, never widens). A store answer that is not
-// about this plan is WorkspaceCommitResultMismatch.
+// THE COMMIT OUTCOME, read through the shared fence law. A moved head whose entry does NOT stand
+// behind the fence this plan's writer holds is a SUPERSEDED writer (WorkspaceCommitFenceSuperseded,
+// carrying the std.durable_fence verdict): it must stop writing and never retry. A moved head whose
+// entry stands behind the SAME fence is a lost race inside one's own standing -- a duplicate
+// checkpointer -- retried by planning again on the observed entry. A moved head whose entry the caller
+// could not decode, whose decoded ref is not the head the store reported, or which belongs to another
+// workspace (its fence identity differs: another resource, another counter family) is NOT a race: it
+// is its own arm, which a writer may not retry (gunbc.design_argument::fail_closed: a failure arm
+// refuses, never widens). A store answer that is not about this plan is WorkspaceCommitResultMismatch.
+//
+// WHY "NOT CURRENT" IS READ AS SUPERSEDED RATHER THAN AS A THIRD CASE. The deleted Int rule split a
+// moved head into "later epoch" (stale) and "not later" (raced), which read a moved head BACKWARDS as
+// a race -- an entry older than the writer's own standing, which the head can only reach by rewinding
+// what the compare-and-set already committed. There is no such answer: a head that moved either still
+// stands behind my fence, or it does not, and if it does not I hold nothing the store recognises. So
+// the shared law's two answers are the two outcomes, and the third case was an artefact of comparing
+// numbers instead of asking the fence.
 type WorkspaceCommit
   = WorkspaceCommitted { receipt: WorkspaceCommitReceipt }
-  | WorkspaceCommitStaleEpoch { writer_epoch: Int, current_epoch: Int }
+  | WorkspaceCommitFenceSuperseded { verdict: FenceVerdict }
   | WorkspaceCommitRaced { observed: WorkspaceStoredEntry }
   | WorkspaceCommitObservedUndecoded { observed: FabricHeadReading }
   | WorkspaceCommitResultMismatch { detail: NonEmptyStr }
@@ -496,12 +604,18 @@ fn workspace_commit_classify(plan: WorkspaceAdvancePlan, advance: FabricHeadAdva
               Present { value: s } =>
                 if !fabric_object_ref_eq(a: s.ref, b: head) {
                   WorkspaceCommitObservedUndecoded { observed: seen }
-                } else if (workspace_head_entry_workspace(entry: s.entry) as String) != (plan.writer.workspace as String) {
-                  WorkspaceCommitObservedUndecoded { observed: seen }
-                } else if workspace_head_entry_epoch(entry: s.entry) > plan.writer.epoch {
-                  WorkspaceCommitStaleEpoch { writer_epoch: plan.writer.epoch, current_epoch: workspace_head_entry_epoch(entry: s.entry) }
                 } else {
-                  WorkspaceCommitRaced { observed: s }
+                  let observed_fence = workspace_head_entry_fence(entry: s.entry)
+                  let held = workspace_writer_fence(writer: plan.writer)
+                  match fence_identity_verdict(current: observed_fence, presented: held) {
+                    Present { value: _ } => WorkspaceCommitObservedUndecoded { observed: seen }
+                    Absent =>
+                      if fence_admits_current(current: observed_fence, presented: held) {
+                        WorkspaceCommitRaced { observed: s }
+                      } else {
+                        WorkspaceCommitFenceSuperseded { verdict: fence_verdict(current: observed_fence, presented: held) }
+                      }
+                  }
                 }
             }
         }
@@ -616,7 +730,10 @@ fn at_least(span: Nanosecond, bound: Nanosecond) -> Bool {
 // target on); the outage refuses FURTHER writes and makes nothing already pending recoverable, which
 // is why it is declared and receipted rather than silent.
 type DeclaredStorageOutage {
-  workspace: NonEmptyStr
+  // The workspace this outage is declared ON, as its key -- never as a spelling a caller chose. An
+  // outage is an operator-facing declaration about one attempt's workspace; naming it by a bare string
+  // would let one workspace's declared outage be pasted onto another's standing.
+  key: WorkspaceKey
   declared_at: ObservationInstant
   oldest_uncommitted_write_at: ObservationInstant
 }
@@ -627,7 +744,8 @@ type DeclaredStorageOutage {
 // an age implies. It is maintaining coverage until an attempt fails; from the first failed attempt it
 // is unavailable, with that failure and when it was observed, until a commit succeeds; an outage is
 // declared only by the explicit transition workspace_declare_outage, never inferred. A lost race or a
-// stale epoch says nothing about the path (the store answered), so neither moves it.
+// a superseded fence or a lost race says nothing about the path (the store answered), so neither
+// moves it.
 type WorkspaceCheckpointFailure
   = CheckpointCommitRefused { fault: FabricStorageFault }
   | CheckpointHeadUndecoded { observed: FabricHeadReading }
@@ -669,7 +787,7 @@ fn workspace_state_after_commit(prior: WorkspaceDurabilityState, result: Workspa
     WorkspaceCommitObservedUndecoded { observed: o } => WorkspaceDurabilityState { coverage: prior.coverage, path: workspace_checkpoint_path_failed(path: prior.path, failure: CheckpointHeadUndecoded { observed: o }, at: at) }
     WorkspaceCommitResultMismatch { detail: d } => WorkspaceDurabilityState { coverage: prior.coverage, path: workspace_checkpoint_path_failed(path: prior.path, failure: CheckpointResultMismatch { detail: d }, at: at) }
     WorkspaceCommitRaced { observed: _ } => prior
-    WorkspaceCommitStaleEpoch { writer_epoch: _, current_epoch: _ } => prior
+    WorkspaceCommitFenceSuperseded { verdict: _ } => prior
   }
 }
 
@@ -684,15 +802,15 @@ type WorkspaceWriteStanding
   | WorkspaceStorageOutage { outage: DeclaredStorageOutage }
   | WorkspaceCoverageUndecidable { order: InstantOrder }
 
-fn workspace_write_standing(policy: WorkspaceDurabilityPolicy, workspace: NonEmptyStr, state: WorkspaceDurabilityState, now: ObservationInstant) -> WorkspaceWriteStanding {
+fn workspace_write_standing(policy: WorkspaceDurabilityPolicy, key: WorkspaceKey, state: WorkspaceDurabilityState, now: ObservationInstant) -> WorkspaceWriteStanding {
   match state.path {
     CheckpointPathOutageDeclared { outage: o } => WorkspaceStorageOutage { outage: o }
-    CheckpointPathMaintainingCoverage => workspace_standing_by_age(policy: policy, workspace: workspace, coverage: state.coverage, now: now)
-    CheckpointPathUnavailable { failure: _, observed_at: _ } => workspace_standing_by_age(policy: policy, workspace: workspace, coverage: state.coverage, now: now)
+    CheckpointPathMaintainingCoverage => workspace_standing_by_age(policy: policy, key: key, coverage: state.coverage, now: now)
+    CheckpointPathUnavailable { failure: _, observed_at: _ } => workspace_standing_by_age(policy: policy, key: key, coverage: state.coverage, now: now)
   }
 }
 
-fn workspace_standing_by_age(policy: WorkspaceDurabilityPolicy, workspace: NonEmptyStr, coverage: WorkspaceCoverage, now: ObservationInstant) -> WorkspaceWriteStanding {
+fn workspace_standing_by_age(policy: WorkspaceDurabilityPolicy, key: WorkspaceKey, coverage: WorkspaceCoverage, now: ObservationInstant) -> WorkspaceWriteStanding {
   match coverage {
     WorkspaceClean => WorkspaceWritable
     WorkspaceDirty { oldest_uncommitted_write_at: t } =>
@@ -700,7 +818,7 @@ fn workspace_standing_by_age(policy: WorkspaceDurabilityPolicy, workspace: NonEm
         WorkspaceAgeUndefined { order: o } => WorkspaceCoverageUndecidable { order: o }
         WorkspaceAgeOf { age: a } =>
           if at_least(span: a, bound: policy.outage_deadline) {
-            WorkspaceOutageRecommended { outage: DeclaredStorageOutage { workspace: workspace, declared_at: now, oldest_uncommitted_write_at: t } }
+            WorkspaceOutageRecommended { outage: DeclaredStorageOutage { key: key, declared_at: now, oldest_uncommitted_write_at: t } }
           } else {
             if at_least(span: a, bound: policy.checkpoint_target) { WorkspaceCommitDue { age: a } } else { WorkspaceWritable }
           }

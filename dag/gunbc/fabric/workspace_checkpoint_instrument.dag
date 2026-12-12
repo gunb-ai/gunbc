@@ -25,19 +25,21 @@ import std.fabric_storage {
   FabricObjectFetched, FabricObjectGetRefused,
 }
 import std.checkpointed_workspace {
-  WorkspaceWriterEpoch, WorkspaceEntry, WorkspaceHeadEntry, WorkspaceRevision, WorkspaceFence,
+  WorkspaceEntry, WorkspaceHeadEntry, WorkspaceRevision, WorkspaceFence,
   WorkspaceStoredEntry, WorkspaceStoredEntryAdmitted, WorkspaceStoredBytesCorrupt, WorkspaceStoredEntryMismatch,
   workspace_stored_entry_of, workspace_stored_entry_ref, workspace_stored_entry_entry, workspace_head_entry_decode, workspace_head_name,
   WorkspaceChange, WorkspaceCommitRevision,
-  WorkspaceAdvancePlan, WorkspaceAdvanceDecision, WorkspaceAdvancePlanned, WorkspaceAdvanceStaleEpoch, WorkspaceRevisionEpochNotCurrent,
-  WorkspaceAdvanceForeignWorkspace, WorkspaceFenceNotLater,
+  WorkspaceAdvancePlan, WorkspaceAdvanceDecision, WorkspaceAdvancePlanned,
+  WorkspaceAdvanceForeignWorkspace, WorkspaceRevisionFenceNotCurrent, WorkspaceFenceNotSuccessor,
   workspace_advance_plan, workspace_plan_object, workspace_plan_expected,
-  WorkspaceCommit, WorkspaceCommitted, WorkspaceCommitStaleEpoch, WorkspaceCommitRaced, WorkspaceCommitObservedUndecoded,
+  WorkspaceCommit, WorkspaceCommitted, WorkspaceCommitFenceSuperseded, WorkspaceCommitRaced, WorkspaceCommitObservedUndecoded,
   WorkspaceCommitResultMismatch, WorkspaceCommitFailed, workspace_commit_classify, workspace_receipt_revision,
   WorkspaceDurabilityState, WorkspaceClean, CheckpointPathMaintainingCoverage, workspace_state_after_commit,
   WorkspaceRestorePoint, WorkspaceRestoreRevision, WorkspaceRestoreEmpty, workspace_restore_point,
   WorkspaceAge, WorkspaceAgeOf, WorkspaceAgeUndefined, workspace_age_between,
 }
+import std.attempt_workspace_identity { WorkspaceKey, WorkspaceWriter, workspace_writer_of_spelling, WorkspaceWriterAdmitted, workspace_writer_key, workspace_key_spelling, workspace_writer_generation }
+import std.durable_fence { FenceVerdict, FenceCurrent, FenceForeignScope, FenceForeignResource, FenceGenerationStale }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.shell
 import extdeps.shell.exec { ProcessRunOutcome, ProcessRan, ProcessNotSpawned }
@@ -421,14 +423,14 @@ fn workspace_commit_words(c: WorkspaceInstrumentCommit) -> String {
       match a.verdict {
         R2HeadPreconditionRefused { cause: c } => join(["head-advance-precondition-refused ", c as String], "")
         R2HeadAdvanceUnwritten { settled: _ } => "head-advance-unwritten"
-        R2HeadAdvanceStep { delivery: Uncertain { cause: c } } => join(["head-advance-outcome-unknown ", c as String], "")
-        R2HeadAdvanceStep { delivery: ProvenNotSent { cause: c } } => join(["head-advance-not-sent ", c as String], "")
+        R2HeadAdvanceStep { delivery: Uncertain { cause: c } } => join(["head-advance-outcome-unknown ", c.cause as String], "")
+        R2HeadAdvanceStep { delivery: ProvenNotSent { cause: c } } => join(["head-advance-not-sent ", c.cause as String], "")
         R2HeadAdvanceStep { delivery: Answered { answer: _, running: _ } } => "head-advance-answered"
       }
     InstrumentCommitClassified { commit: k, state: _ } =>
       match k {
         WorkspaceCommitted { receipt: r } => join(["committed revision=", fabric_object_ref_wire(object: workspace_receipt_revision(receipt: r)) as String], "")
-        WorkspaceCommitStaleEpoch { writer_epoch: w, current_epoch: e } => join(["stale-epoch writer=", to_string(w), " current=", to_string(e)], "")
+        WorkspaceCommitFenceSuperseded { verdict: v } => fence_verdict_words(verdict: v)
         WorkspaceCommitRaced { observed: _ } => "raced"
         WorkspaceCommitObservedUndecoded { observed: _ } => "observed-undecoded"
         WorkspaceCommitResultMismatch { detail: d } => join(["result-mismatch ", d as String], "")
@@ -534,19 +536,47 @@ fn workspace_restore_words(c: WorkspaceRestoreComparison) -> String {
 
 data workspace_head_prefix: NonEmptyStr = "heads/"
 
+// THE INSTRUMENT'S WRITER, MINTED -- NEVER ASSEMBLED. The instrument is a stage-0 or stage-1 RUN, so
+// its attempt subject is that run's name, its worker writes at one declared slot, and the generation
+// it stands behind is a CasGeneration because std.attempt_workspace_identity says so. Absence is a
+// real answer the caller must handle: the subject or slot named a hostile spelling, so this run has no
+// workspace at all -- and a run with no workspace may not commit, restore, or name a head. The
+// instrument used to build that identity itself (workspace: "stage0-<run>", epoch: 1), which is the
+// defect this node exists to close: a tool that hands itself a workspace name is a tool that can write
+// anywhere.
+fn workspace_instrument_writer(stage: NonEmptyStr, run: NonEmptyStr) -> WorkspaceWriter? {
+  match workspace_writer_of_spelling(subject: join([stage as String, "-", run as String], "") as NonEmptyStr, slot: "checkpoint-worker", generation: 1) {
+    WorkspaceWriterAdmitted { writer: w } => Present { value: w }
+    _ => none
+  }
+}
+
 type WorkspaceHeadBinding
   = WorkspaceHeadBound { binding: R2HeadBinding }
   | WorkspaceHeadUnbound { cause: NonEmptyStr }
 
-fn workspace_head_key(workspace: NonEmptyStr) -> NonEmptyStr {
-  concat(workspace_head_prefix as String, workspace_head_name(workspace: workspace) as String) as NonEmptyStr
+// What the shared fence law answered, in the receipt's words. The verdict is CARRIED by the refusal
+// (std.checkpointed_workspace) and rendered here rather than flattened, because "another workspace",
+// "another counter family" and "the generation moved" are three different facts for an operator
+// reading a receipt -- and the one authority that separates them is std.durable_fence.
+fn fence_verdict_words(verdict: FenceVerdict) -> String {
+  match verdict {
+    FenceCurrent => "fence-current"
+    FenceForeignScope { presented: p, current: _ } => join(["fence-foreign-family ", p as String], "")
+    FenceForeignResource { presented: p, current: _ } => join(["fence-foreign-workspace ", p as String], "")
+    FenceGenerationStale { presented: p, current: c } => join(["fence-generation-moved presented=", to_string(p), " current=", to_string(c)], "")
+  }
+}
+
+fn workspace_head_key(writer: WorkspaceWriter) -> NonEmptyStr {
+  concat(workspace_head_prefix as String, workspace_head_name(writer: writer) as String) as NonEmptyStr
 }
 
 // ONE LOCATOR, TWO CREDENTIALS, both resolved from the workspace bucket's standing
 // (gunbc.cloudflare.r2_origin fabric_workspace_standing), so an unminted credential refuses here,
 // typed, before any network call.
-fn workspace_head_binding(workspace: NonEmptyStr) -> WorkspaceHeadBinding {
-  let key = workspace_head_key(workspace: workspace)
+fn workspace_head_binding(writer: WorkspaceWriter) -> WorkspaceHeadBinding {
+  let key = workspace_head_key(writer: writer)
   match resolve_fabric_blob_target(direction: FabricBlobReadDirection, key: key, purpose: FabricWorkspace {}) {
     FabricBlobTargetRefused { cause: c } => WorkspaceHeadUnbound { cause: c }
     FabricBlobTargetReady { target: r } =>
@@ -984,11 +1014,20 @@ fn workspace_measure_fail(head: String, verdict: String, why: String, custody: W
   workspace_finish(path: workspace_measure_receipt_path, receipt: join([head, workspace_custody_words(c: custody), "\nverdict=", verdict, "\n"], ""), outcome: workspace_exit_with_custody(outcome: exit_failure(reason: concat("workspace_checkpoint_measure: ", why)), custody: custody))
 }
 
+// THE WORKSPACE FIRST, THEN THE MEASUREMENT. The run's writer is minted before any effect: no
+// subvolume, no fetch, no head name exists until this run HAS a workspace (std.attempt_workspace_identity).
 fn workspace_measure_on_btrfs(parent: NonEmptyStr, run: NonEmptyStr, token_source: AccessTokenSource, head: String) -> ProcessExit {
+  match workspace_instrument_writer(stage: "stage0", run: run) {
+    Absent => workspace_measure_fail(head: head, verdict: "refused-no-workspace-key", why: "this run's attempt subject or worker slot is not a safe name, so the run has no workspace to measure", custody: workspace_custody_clean)
+    Present { value: writer } => workspace_measure_on_btrfs_with_workspace(parent: parent, run: run, token_source: token_source, head: head, writer: writer)
+  }
+}
+
+fn workspace_measure_on_btrfs_with_workspace(parent: NonEmptyStr, run: NonEmptyStr, token_source: AccessTokenSource, head: String, writer: WorkspaceWriter) -> ProcessExit {
   match workspace_source_address() {
     Absent => workspace_measure_fail(head: head, verdict: "refused-no-source-object", why: join([workspace_source_object_env as String, " does not name a 64-digit lower-hex SHA-256 (the address the srv1 source pack published)"], ""), custody: workspace_custody_clean)
     Present { value: source } =>
-      match resolve_fabric_blob_target(direction: FabricBlobWriteDirection, key: workspace_head_key(workspace: concat("stage0-", run as String) as NonEmptyStr), purpose: FabricWorkspace {}) {
+      match resolve_fabric_blob_target(direction: FabricBlobWriteDirection, key: workspace_head_key(writer: writer), purpose: FabricWorkspace {}) {
         FabricBlobTargetRefused { cause: c } => workspace_measure_fail(head: head, verdict: "refused-bucket-unbound", why: c as String, custody: workspace_custody_clean)
         FabricBlobTargetReady { target: _ } => {
           let workspace = join([parent as String, "/ws-", run as String], "")
@@ -1036,10 +1075,13 @@ fn workspace_measure_extracted(workspace: NonEmptyStr, snapshot: NonEmptyStr, sc
 }
 
 fn workspace_measure_report(workspace: NonEmptyStr, snapshot: NonEmptyStr, scratch: NonEmptyStr, run: NonEmptyStr, token_source: AccessTokenSource, custody: WorkspaceCustody, head: String, snap: WorkspaceMeasuredPart, scan: KopiaScan, upload: WorkspaceUpload, upload_timed: WorkspaceMeasuredPart) -> ProcessExit {
-  let writer = WorkspaceWriterEpoch { workspace: join(["stage0-", run as String], "") as NonEmptyStr, epoch: 1 }
   let timed_commit = match upload {
     WorkspaceUploadRefused { detail: d, custody: _ } => WorkspaceTimedCommit { commit: none, part: PartUnmeasured { label: "commit", reason: concat("the upload refused: ", d) }, custody: workspace_custody_clean }
-    WorkspaceUploaded { entries: es, stored: _, occupied: _, bytes: _, symlinks: _, custody: _ } => workspace_timed_commit(writer: writer, entries: es, token_source: token_source)
+    WorkspaceUploaded { entries: es, stored: _, occupied: _, bytes: _, symlinks: _, custody: _ } =>
+      match workspace_instrument_writer(stage: "stage0", run: run) {
+        Absent => WorkspaceTimedCommit { commit: none, part: PartUnmeasured { label: "commit", reason: "this run has no workspace key: its attempt subject or worker slot is not a safe name" }, custody: workspace_custody_clean }
+        Present { value: writer } => workspace_timed_commit(writer: writer, entries: es, token_source: token_source)
+      }
   }
   let upload_part = match upload {
     WorkspaceUploaded { entries: _, stored: _, occupied: _, bytes: _, symlinks: _, custody: _ } => upload_timed
@@ -1100,8 +1142,8 @@ type WorkspaceTimedCommit {
 
 // THE COMMIT, TIMED ONLY WHEN IT COMMITTED: a refused or unknown commit has no commit time, and its
 // absence is a named unmeasured part rather than the time a refusal took.
-fn workspace_timed_commit(writer: WorkspaceWriterEpoch, entries: List<WorkspaceEntry>, token_source: AccessTokenSource) -> WorkspaceTimedCommit {
-  match workspace_head_binding(workspace: writer.workspace) {
+fn workspace_timed_commit(writer: WorkspaceWriter, entries: List<WorkspaceEntry>, token_source: AccessTokenSource) -> WorkspaceTimedCommit {
+  match workspace_head_binding(writer: writer) {
     WorkspaceHeadUnbound { cause: c } => WorkspaceTimedCommit { commit: none, part: PartUnmeasured { label: "commit", reason: c as String }, custody: workspace_custody_clean }
     WorkspaceHeadBound { binding: b } =>
       match workspace_advance_plan(writer: writer, change: WorkspaceCommitRevision { entries: entries }, built_on: none) {
@@ -1115,10 +1157,10 @@ fn workspace_timed_commit(writer: WorkspaceWriterEpoch, entries: List<WorkspaceE
             custody: attempt.custody,
           }
         }
-        WorkspaceAdvanceStaleEpoch { writer_epoch: _, current_epoch: _ } => WorkspaceTimedCommit { commit: none, part: PartUnmeasured { label: "commit", reason: "the plan refused a first entry as stale" }, custody: workspace_custody_clean }
-        WorkspaceRevisionEpochNotCurrent { writer_epoch: _, current_epoch: _ } => WorkspaceTimedCommit { commit: none, part: PartUnmeasured { label: "commit", reason: "the plan refused a first entry's epoch" }, custody: workspace_custody_clean }
-        WorkspaceAdvanceForeignWorkspace { writer: _, built_on: _ } => WorkspaceTimedCommit { commit: none, part: PartUnmeasured { label: "commit", reason: "the plan refused a first entry as foreign" }, custody: workspace_custody_clean }
-        WorkspaceFenceNotLater { fence_epoch: _, current_epoch: _ } => WorkspaceTimedCommit { commit: none, part: PartUnmeasured { label: "commit", reason: "the plan refused a revision as a fence" }, custody: workspace_custody_clean }
+        WorkspaceAdvanceForeignWorkspace { verdict: _ } => WorkspaceTimedCommit { commit: none, part: PartUnmeasured { label: "commit", reason: "the plan refused a first entry on another workspace's entry" }, custody: workspace_custody_clean }
+        WorkspaceRevisionFenceNotCurrent { verdict: _ } => WorkspaceTimedCommit { commit: none, part: PartUnmeasured { label: "commit", reason: "the plan refused a revision whose fence is not current" }, custody: workspace_custody_clean }
+        WorkspaceFenceNotSuccessor { verdict: _ } => WorkspaceTimedCommit { commit: none, part: PartUnmeasured { label: "commit", reason: "the plan refused a revision as a fence" }, custody: workspace_custody_clean }
+
       }
   }
 }
@@ -1162,10 +1204,12 @@ fn workspace_checkpoint_restore_wet() -> ProcessExit {
   match workspace_run_subject() {
     WorkspaceRunRefused { reason: r } => workspace_finish(path: workspace_restore_receipt_path, receipt: join(["workspace_checkpoint_restore verdict=refused-subject ", r, "\n"], ""), outcome: exit_failure(reason: concat("workspace_checkpoint_restore: ", r)))
     WorkspaceRunAdmitted { run: run, token_source: ts } => {
-      let writer = WorkspaceWriterEpoch { workspace: join(["stage1-", run as String], "") as NonEmptyStr, epoch: 1 }
-      let head = join(["workspace_checkpoint_restore host=", workspace_checkpoint_host as String, " run=", run as String, " workspace=", writer.workspace as String, "\n"], "")
+      match workspace_instrument_writer(stage: "stage1", run: run) {
+        Absent => workspace_restore_fail(head: join(["workspace_checkpoint_restore host=", workspace_checkpoint_host as String, " run=", run as String, "\n"], ""), verdict: "refused-no-workspace-key", why: "this run's attempt subject or worker slot is not a safe name, so the run has no workspace to restore", custody: workspace_custody_clean)
+        Present { value: writer } => {
+      let head = join(["workspace_checkpoint_restore host=", workspace_checkpoint_host as String, " run=", run as String, " workspace=", workspace_key_spelling(key: workspace_writer_key(writer: writer)) as String, "\n"], "")
       let scratch = shell.Mktemp.Dir()
-      match workspace_head_binding(workspace: writer.workspace) {
+      match workspace_head_binding(writer: writer) {
         WorkspaceHeadUnbound { cause: c } => workspace_restore_fail(head: head, verdict: "refused-head-unbound", why: c as String, custody: workspace_custody_clean)
         WorkspaceHeadBound { binding: b } =>
           if scratch.success == false {
@@ -1180,19 +1224,21 @@ fn workspace_checkpoint_restore_wet() -> ProcessExit {
             }
           }
       }
+        }
+      }
     }
   }
 }
 
-fn workspace_restore_barrier(head: String, writer: WorkspaceWriterEpoch, binding: R2HeadBinding, dir: NonEmptyStr, scratch: NonEmptyStr, token_source: AccessTokenSource) -> ProcessExit {
+fn workspace_restore_barrier(head: String, writer: WorkspaceWriter, binding: R2HeadBinding, dir: NonEmptyStr, scratch: NonEmptyStr, token_source: AccessTokenSource) -> ProcessExit {
   match workspace_upload_tree(root: dir, token_source: token_source) {
     WorkspaceUploadRefused { detail: d, custody: c } => workspace_restore_fail(head: head, verdict: "refused-barrier-upload", why: d, custody: c)
     WorkspaceUploaded { entries: es, stored: _, occupied: _, bytes: _, symlinks: _, custody: upload_custody } =>
       match workspace_advance_plan(writer: writer, change: WorkspaceCommitRevision { entries: es }, built_on: none) {
-        WorkspaceAdvanceStaleEpoch { writer_epoch: _, current_epoch: _ } => workspace_restore_fail(head: head, verdict: "refused-plan", why: "stale epoch on a first entry", custody: upload_custody)
-        WorkspaceRevisionEpochNotCurrent { writer_epoch: _, current_epoch: _ } => workspace_restore_fail(head: head, verdict: "refused-plan", why: "epoch not current on a first entry", custody: upload_custody)
-        WorkspaceAdvanceForeignWorkspace { writer: _, built_on: _ } => workspace_restore_fail(head: head, verdict: "refused-plan", why: "foreign workspace on a first entry", custody: upload_custody)
-        WorkspaceFenceNotLater { fence_epoch: _, current_epoch: _ } => workspace_restore_fail(head: head, verdict: "refused-plan", why: "a revision planned as a fence", custody: upload_custody)
+        WorkspaceAdvanceForeignWorkspace { verdict: _ } => workspace_restore_fail(head: head, verdict: "refused-plan", why: "another workspace's entry on a first entry", custody: upload_custody)
+        WorkspaceRevisionFenceNotCurrent { verdict: _ } => workspace_restore_fail(head: head, verdict: "refused-plan", why: "a fence that is not current on a first entry", custody: upload_custody)
+        WorkspaceFenceNotSuccessor { verdict: _ } => workspace_restore_fail(head: head, verdict: "refused-plan", why: "a revision planned as a fence", custody: upload_custody)
+
         WorkspaceAdvancePlanned { plan: plan } => {
           let attempt = workspace_instrument_commit(admission: r2_head_cas_admission(ground: r2_head_cas_ground()), plan: plan, binding: binding, token_source: token_source)
           let custody = workspace_custody_join(a: upload_custody, b: attempt.custody)
