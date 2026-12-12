@@ -1401,7 +1401,8 @@ fn bounded_fold_outcome(
         v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => {
           let minted = bounded_minted_from_items(items: items)
           let _mint_peak = mark_peak(stage: "bounded_minted")
-    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
+      match bounded_mint_refusal(minted: minted) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => {
       let built_pool = bounded_pool_of(minted: minted)
       let _pool_line = mark(field: "bounded_pool_roster", value: to_string(value: std.algebra.length(xs: built_pool.roster)))
@@ -1481,6 +1482,7 @@ fn bounded_fold_outcome(
       }
         }
       }
+        }
     }
   }
 }
