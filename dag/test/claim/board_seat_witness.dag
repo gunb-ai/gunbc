@@ -2,7 +2,9 @@ module test.claim.board_seat_witness
 import std.types {Bool,Int,List,String}
 import product.printed_chassis.printable_assembly {PrintableAssemblySelection}
 import product.printed_chassis.board_seat {SeatPost,SeatWindow,altra_seat,BoardSeatReady,BoardSeatRefused,seat_posts,seat_windows,admitted_posts,seat_nub_diameter}
-import product.printed_chassis.cassette {lap_joints,LapJoint,SeamSpan,span_laps,seam_spans,vent_spans,window_keepout,printed_parts,interfaces,lap_seam_length}
+import product.printed_chassis.cassette {printed_parts,interfaces}
+import product.printed_chassis.tray {tray_realization,TrayRealized,TrayRefused,vent_spans,window_keepout}
+import product.printed_chassis.puzzle_join {Connection,RunAlongZ,RunAlongX,join_dimensions,socket_radius}
 import extdeps.standards.micro_atx {micro_atx_standard_hole_diameter}
 import std.measure {micrometer_count}
 import product.printed_chassis.cassette {board_support_interface_for,cassette_revision}
@@ -39,25 +41,20 @@ test fn no_post_meets_the_window_and_the_nub_clears_a_standard_hole() -> Bool {
  all(seat_posts(),p=>all(seat_windows(),w=>{let k=window_keepout(w:w) p.x<k.x0-4000 || p.x>k.x1+4000 || p.z<k.z0-4000 || p.z>k.z1+4000}))
   && micrometer_count(m:seat_nub_diameter)+800<micrometer_count(m:micro_atx_standard_hole_diameter)
 }
-// Every seam keeps at least one lap and its clamp, and none of them lands in the window's keep-out.
-fn lap_clear(j:LapJoint,w:SeatWindow) -> Bool {
+// Every connection keeps its two tabs, and no socket reaches the window's keep-out or a post (r09: tabs in place
+// of r08's laps and clamps). The socket's reach along the seam is its radius.
+fn tray_connections() -> List<Connection> {match tray_realization() {TrayRealized {parts:_,connections:c,interfaces:_,report:_}=>c TrayRefused {reason:_}=>[]}}
+fn tabs_clear(c:Connection,w:SeatWindow) -> Bool {
  let k=window_keepout(w:w)
- let h=micrometer_count(m:lap_seam_length) as Int/2
- all(j.laps,p=>if j.along_x {p+h<=k.z0 || p-h>=k.z1} else {p+h<=k.x0 || p-h>=k.x1})
+ let r=socket_radius(d:join_dimensions(size:c.size))
+ match c.run {
+  RunAlongZ {x:s}=>all(c.tabs,t=>s<k.x0 || s>k.x1 || t+r<=k.z0 || t-r>=k.z1)
+  RunAlongX {z:s}=>all(c.tabs,t=>s<k.z0 || s>k.z1 || t+r<=k.x0 || t-r>=k.x1)
+ }
 }
-test fn every_seam_keeps_a_lap_and_a_clamp_clear_of_the_window() -> Bool {
- let js=lap_joints()
- count(js)==4 && all(js,j=>count(j.laps)>0 && count(filter(j.laps,p=>(if j.along_x {p==j.clamp_z} else {p==j.clamp_x})))==1)
-  && all(js,j=>all(seat_windows(),w=>lap_clear(j:j,w:w)))
-  && count(filter(js,j=>j.id=="left-column" && count(j.laps)==2))==1
-  && count(filter(js,j=>j.id=="right-column" && count(j.laps)==1))==1
-}
-// A span too short for a lap yields none (the seam test above then refuses); one with room for one
-// yields one; with room for two and the gap, two.
-test fn the_lap_rule_refuses_rather_than_overlapping() -> Bool {
- count(span_laps(s:SeamSpan {lo:0,hi:20000,lo_at_window:true,hi_at_window:true}))==0
-  && count(span_laps(s:SeamSpan {lo:0,hi:40000,lo_at_window:true,hi_at_window:true}))==1
-  && count(span_laps(s:SeamSpan {lo:0,hi:61000,lo_at_window:true,hi_at_window:true}))==2
+test fn every_connection_keeps_two_tabs_clear_of_the_window() -> Bool {
+ let cs=tray_connections()
+ count(cs)==4 && all(cs,c=>count(c.tabs)==2) && all(cs,c=>all(seat_windows(),w=>tabs_clear(c:c,w:w)))
 }
 // The vent through post H's column is split around it: no remaining span comes within the post's keep.
 test fn vents_split_around_posts_and_the_window() -> Bool {
@@ -94,12 +91,12 @@ test fn a_refused_seat_refuses_the_assembly_and_the_interface_names_why() -> Boo
 }
 
 // The selected ResidentialCassette manifest names one revision, the one the geometry is: its revision field
-// and its readme both say r08 (review 5789347012), and neither names an earlier revision.
+// and its readme both say r09 (review 5789347012), and neither names an earlier revision.
 test fn the_selected_cassette_manifest_names_one_revision() -> Bool {
  match select_printable_assembly(root:ResidentialCassette) {
  PrintableAssemblyReady {assembly:a}=>{
   let revisions=map(filter(a.presentation,kv=>kv.key=="revision"),kv=>serialize_json(v:kv.value))
-  cassette_revision=="08" && count(revisions)==1 && all(revisions,r=>r=="\"08\"") && string_contains(s:a.readme,pattern:"Cassette r08 review package")
+  cassette_revision=="09" && count(revisions)==1 && all(revisions,r=>r=="\"09\"") && string_contains(s:a.readme,pattern:"Cassette r09 review package")
  }
  PrintableAssemblyRefused {reason:_}=>false
  }

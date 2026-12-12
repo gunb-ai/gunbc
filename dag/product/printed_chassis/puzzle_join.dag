@@ -1,0 +1,175 @@
+module product.printed_chassis.puzzle_join
+import std.types {Int,List,Bool,String}
+import std.optional {Present,Absent}
+import std.measure {Micrometer,micrometer,micrometer_count}
+import std.euclidean_geometry {Axis3Y}
+import product.printed_chassis.assembly_geometry {Primitive,block,round}
+import product.printed_chassis.tray_panel_features {panel_seam_um}
+
+// ONE CONSTRUCTION FOR EVERY PRINTED-TO-PRINTED JOIN (operator, 2026-11-21; gunbc-private
+// docs/plans/2026-11-21-join-standard-brief.md). A connection is a puzzle tab: a neck and a round head the
+// full thickness of the plate, standing on the donor's edge and pressed straight down into a matching
+// socket in the receiver. Printed flat, the head and neck are vertical extrusions, so neither side needs
+// support. One relation owns each connection (Connection below) and generates both sides from it, so
+// moving or removing it moves or removes both; no part draws its own half.
+//
+// THREE SIZES, a construction parameter (operator: small, medium, large). The dimensions are proposals to
+// be settled by the join coupon, not measured strengths.
+type JoinSize = JoinSmall | JoinMedium | JoinLarge
+type JoinDimensions {neck_width:Micrometer,neck_length:Micrometer,head_diameter:Micrometer,pitch:Micrometer,min_wall:Micrometer}
+fn join_dimensions(size:JoinSize) -> JoinDimensions {
+ match size {
+  JoinSmall=>JoinDimensions {neck_width:micrometer(count: 5000),neck_length:micrometer(count: 2500),head_diameter:micrometer(count: 8000),pitch:micrometer(count: 4000),min_wall:micrometer(count: 3000)}
+  JoinMedium=>JoinDimensions {neck_width:micrometer(count: 7000),neck_length:micrometer(count: 3500),head_diameter:micrometer(count: 12000),pitch:micrometer(count: 6000),min_wall:micrometer(count: 3000)}
+  JoinLarge=>JoinDimensions {neck_width:micrometer(count: 10000),neck_length:micrometer(count: 5000),head_diameter:micrometer(count: 16000),pitch:micrometer(count: 8000),min_wall:micrometer(count: 4000)}
+ }
+}
+fn join_size_name(size:JoinSize) -> String {match size {JoinSmall=>"small" JoinMedium=>"medium" JoinLarge=>"large"}}
+// The gap the socket leaves around the tab on every face, horizontal and vertical. A proposal (r08's laps used
+// the same figure); the coupon settles it.
+data join_clearance:Micrometer = micrometer(count: 250)
+
+// WHAT HOLDS A SEATED TAB DOWN. A puzzle tab locks in the plane but can lift straight out, so the lock is a
+// separate choice per connection (operator, 2026-12-12: "one of each on different seams so i can try them").
+// PlainSeat: nothing beyond the tab; the plates rest on the rails and the board's weight. SplitSnap: the head is
+// split so its halves flex together while it is pressed in, and a ridge round its middle springs into a groove
+// in the socket; the flex is only during insertion, the seated tab is not preloaded. SteppedUndercut: the lower
+// half of the head is wider than the upper, and the socket matches, so the receiver is lowered over the donor's
+// tab and the donor cannot then lift out from under it. The operator asked for a tapered wedge; a wedge holds by
+// friction, which needs a lasting elastic preload, and PETG creeps (brief: "relying on continuing elastic preload
+// to stay closed is not [allowed]"), so the third trial is the stepped undercut, which holds by its shape.
+type JoinLock = PlainSeat | SplitSnap | SteppedUndercut
+fn join_lock_name(lock:JoinLock) -> String {match lock {PlainSeat=>"plain seat" SplitSnap=>"split snap" SteppedUndercut=>"stepped undercut"}}
+data split_snap_catch:Micrometer = micrometer(count: 600)
+data split_snap_ridge_height:Micrometer = micrometer(count: 1500)
+data split_snap_slit:Micrometer = micrometer(count: 1500)
+data stepped_undercut_step:Micrometer = micrometer(count: 500)
+
+fn um(m:Micrometer) -> Int {micrometer_count(m: m) as Int}
+fn larger(a:Int,b:Int) -> Int {if a>b {a} else {b}}
+// How far the head reaches beyond its nominal diameter, for the widest lock.
+fn lock_reach() -> Int {larger(a:um(m: split_snap_catch),b:um(m: stepped_undercut_step))}
+// The head's centre, measured from the seam's centre line toward the receiver.
+fn head_center(d:JoinDimensions) -> Int {um(m: panel_seam_um)/2+um(m: d.neck_length)+um(m: d.head_diameter)/2}
+// How far a tab stands past the seam's centre line into the receiver: the bed allowance the donor needs on
+// that side. The partition reads this (cassette_layout), so the bed fit counts the connector.
+fn join_protrusion(size:JoinSize) -> Micrometer {
+ let d=join_dimensions(size: size)
+ micrometer(count: head_center(d: d)+um(m: d.head_diameter)/2+lock_reach())
+}
+// The socket's radius at its widest, which is what must stay clear of other features and of the next socket.
+fn socket_radius(d:JoinDimensions) -> Int {um(m: d.head_diameter)/2+lock_reach()+um(m: join_clearance)}
+
+// WHERE A SEAM RUNS, in the tray's own frame (origin at its centre): across columns the seam is the line x = at
+// and runs along Z; across rows it is z = at and runs along X. The donor is on the low side.
+type SeamRun = RunAlongZ {x:Int} | RunAlongX {z:Int}
+// A placed connection: its tabs' centres along the run (tray coordinates), a whole number of pitches apart.
+type Connection {id:String,donor:String,receiver:String,run:SeamRun,size:JoinSize,lock:JoinLock,tabs:List<Int>}
+
+// A block given its extent across the seam (n) and along it (a), in tray coordinates, shifted into a part frame.
+fn seam_block(run:SeamRun,n_lo:Int,n_hi:Int,a_lo:Int,a_hi:Int,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> Primitive {
+ match run {
+  RunAlongZ {x:s}=>block(w:n_hi-n_lo,h:y_hi-y_lo,d:a_hi-a_lo,x:s+(n_lo+n_hi)/2-cx,y:(y_lo+y_hi)/2,z:(a_lo+a_hi)/2-cz)
+  RunAlongX {z:s}=>block(w:a_hi-a_lo,h:y_hi-y_lo,d:n_hi-n_lo,x:(a_lo+a_hi)/2-cx,y:(y_lo+y_hi)/2,z:s+(n_lo+n_hi)/2-cz)
+ }
+}
+fn seam_round(run:SeamRun,n:Int,a:Int,diameter:Int,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> Primitive {
+ match run {
+  RunAlongZ {x:s}=>round(diameter:diameter,length:y_hi-y_lo,axis:Axis3Y,x:s+n-cx,y:(y_lo+y_hi)/2,z:a-cz)
+  RunAlongX {z:s}=>round(diameter:diameter,length:y_hi-y_lo,axis:Axis3Y,x:a-cx,y:(y_lo+y_hi)/2,z:s+n-cz)
+ }
+}
+// THE TAB, added to the donor. The neck starts 1 mm inside the donor's plate so the two are one solid. The plate
+// spans y_lo..y_hi.
+fn tab_adds(c:Connection,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> List<Primitive> {
+ let d=join_dimensions(size: c.size)
+ let h=head_center(d: d)
+ let dia=um(m: d.head_diameter)
+ let mid=(y_lo+y_hi)/2
+ let neck_w=um(m: d.neck_width)
+ flat_map(c.tabs,a=>concat([seam_block(run:c.run,n_lo:0-um(m: panel_seam_um)/2-1000,n_hi:h,a_lo:a-neck_w/2,a_hi:a+neck_w/2,y_lo:y_lo,y_hi:y_hi,cx:cx,cz:cz)],match c.lock {
+  PlainSeat=>[seam_round(run:c.run,n:h,a:a,diameter:dia,y_lo:y_lo,y_hi:y_hi,cx:cx,cz:cz)]
+  SplitSnap=>{
+   let r=um(m: split_snap_ridge_height)/2
+   [seam_round(run:c.run,n:h,a:a,diameter:dia,y_lo:y_lo,y_hi:y_hi,cx:cx,cz:cz),seam_round(run:c.run,n:h,a:a,diameter:dia+2*um(m: split_snap_catch),y_lo:mid-r,y_hi:mid+r,cx:cx,cz:cz)]
+  }
+  SteppedUndercut=>[seam_round(run:c.run,n:h,a:a,diameter:dia+2*um(m: stepped_undercut_step),y_lo:y_lo,y_hi:mid,cx:cx,cz:cz),seam_round(run:c.run,n:h,a:a,diameter:dia,y_lo:mid,y_hi:y_hi,cx:cx,cz:cz)]
+ }))
+}
+// The split snap's slit, cut from the donor: it runs from a quarter of the way into the head to past its far
+// edge, the full height, so the head's two halves can close on it during insertion.
+fn tab_cuts(c:Connection,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> List<Primitive> {
+ let d=join_dimensions(size: c.size)
+ let h=head_center(d: d)
+ let dia=um(m: d.head_diameter)
+ let s=um(m: split_snap_slit)
+ match c.lock {
+  SplitSnap=>map(c.tabs,a=>seam_block(run:c.run,n_lo:h-dia/4,n_hi:h+dia/2+um(m: split_snap_catch)+1000,a_lo:a-s/2,a_hi:a+s/2,y_lo:y_lo-1000,y_hi:y_hi+1000,cx:cx,cz:cz))
+  PlainSeat=>[]
+  SteppedUndercut=>[]
+ }
+}
+// THE SOCKET, cut from the receiver: the tab grown by the clearance on every face, running 1 mm past the plate
+// above and below where the tab is the same the whole height.
+fn socket_cuts(c:Connection,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> List<Primitive> {
+ let d=join_dimensions(size: c.size)
+ let h=head_center(d: d)
+ let k=um(m: join_clearance)
+ let dia=um(m: d.head_diameter)+2*k
+ let mid=(y_lo+y_hi)/2
+ let neck_w=um(m: d.neck_width)+2*k
+ flat_map(c.tabs,a=>concat([seam_block(run:c.run,n_lo:um(m: panel_seam_um)/2-1000,n_hi:h,a_lo:a-neck_w/2,a_hi:a+neck_w/2,y_lo:y_lo-1000,y_hi:y_hi+1000,cx:cx,cz:cz)],match c.lock {
+  PlainSeat=>[seam_round(run:c.run,n:h,a:a,diameter:dia,y_lo:y_lo-1000,y_hi:y_hi+1000,cx:cx,cz:cz)]
+  SplitSnap=>{
+   let r=um(m: split_snap_ridge_height)/2+k
+   [seam_round(run:c.run,n:h,a:a,diameter:dia,y_lo:y_lo-1000,y_hi:y_hi+1000,cx:cx,cz:cz),seam_round(run:c.run,n:h,a:a,diameter:dia+2*um(m: split_snap_catch),y_lo:mid-r,y_hi:mid+r,cx:cx,cz:cz)]
+  }
+  SteppedUndercut=>[seam_round(run:c.run,n:h,a:a,diameter:dia+2*um(m: stepped_undercut_step),y_lo:y_lo-1000,y_hi:mid+k,cx:cx,cz:cz),seam_round(run:c.run,n:h,a:a,diameter:dia,y_lo:mid+k,y_hi:y_hi+1000,cx:cx,cz:cz)]
+ }))
+}
+
+// THE POSITIONAL CODE. A profile scaled by size excludes only one way (a small tab drops loosely into a large
+// socket), so each connection's tabs sit at a spacing of its own, like the cuts on a key
+// (operator, 2026-11-21). A tab seats only where a socket is, so a set of tabs seats in a set of sockets when
+// some shift along the seam, with or without turning the piece end for end, carries every tab onto a socket.
+fn code_seats(tabs:List<Int>,sockets:List<Int>) -> Bool {
+ match tabs.first() {
+  Absent=>true
+  Present {value:_}=>any([tabs,map(tabs,t=>0-t)],ts=>match ts.first() {
+   Absent=>true
+   Present {value:f}=>any(sockets,s=>all(ts,t=>any(sockets,q=>q==t+s-f)))
+  })
+ }
+}
+// Two connections exclude each other when neither's tabs seat in the other's sockets.
+fn codes_exclude(a:Connection,b:Connection) -> Bool {!code_seats(tabs:a.tabs,sockets:b.tabs) && !code_seats(tabs:b.tabs,sockets:a.tabs)}
+// Every pair of distinct connections excludes each other. The check reads positions only, so it holds across
+// sizes as well: a small tab dropping loosely into a large socket is exactly what the code must refuse.
+fn connections_exclude(cs:List<Connection>) -> Bool {
+ all(enumerate(cs),a=>all(enumerate(cs),b=>a.first>=b.first || codes_exclude(a:a.second,b:b.second)))
+}
+
+// THE CODE FOR ONE SEAM. A span is an interval along the run where a tab's centre may stand; the
+// caller has already removed the seam's ends and every keep-out. A code is two tabs a number of pitches apart;
+// connection i of a set receives the i-th spacing from the smallest the socket walls allow, and the set is
+// ordered by the room each connection has, so the tightest seam takes the shortest key. The pair is centred in
+// the longest span that holds it. Only the spacing is the code (code_seats reads positions under any shift), so
+// the pair is not snapped to a grid along the seam: a grid anchored at the seam's end left the tightest seam
+// (2.3 mm of slack on the A1 mini) with no grid position at all.
+type TabSpan {lo:Int,hi:Int}
+fn min_gap_pitches(d:JoinDimensions) -> Int {
+ let need=2*socket_radius(d: d)+um(m: d.min_wall)
+ (need+um(m: d.pitch)-1)/um(m: d.pitch)
+}
+fn longest(spans:List<TabSpan>) -> Int {fold(spans,init:0,f:fn(acc,s){larger(a:acc,b:s.hi-s.lo)})}
+type TabPlacement = TabsPlaced {tabs:List<Int>} | TabsDoNotFit {room:Int,needed:Int}
+fn place_pair(spans:List<TabSpan>,gap:Int) -> TabPlacement {
+ let placed=map(sort_by(filter(spans,s=>s.hi-s.lo>=gap),s=>0-(s.hi-s.lo)),s=>{
+  let lo=(s.lo+s.hi-gap)/2
+  [lo,lo+gap]
+ })
+ match placed.first() {
+  Present {value:t}=>TabsPlaced {tabs:t}
+  Absent=>TabsDoNotFit {room:longest(spans:spans),needed:gap}
+ }
+}

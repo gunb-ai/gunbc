@@ -2,7 +2,8 @@ module product.printed_chassis.residential_review
 import product.printed_chassis.assembly_inventory { required_slots_json }
 import std.measure {micrometer,micrometer_count,millimeter}
 import product.printed_chassis.harness_census {selected_fan_harness_json}
-import product.printed_chassis.cassette {printed_parts,tray_w,tray_d,board_w,board_d,rear_socket_bolt_clearances}
+import product.printed_chassis.cassette {tray_w,tray_d,board_w,board_d,rear_socket_bolt_clearances}
+import product.printed_chassis.tray {tray_realization,TrayRealization,TrayRealized,TrayRefused}
 import product.printed_chassis.board_seat {BoardSeat,altra_seat,BoardSeatReady,BoardSeatRefused}
 import product.printed_chassis.rack_assembly {hardware}
 import product.printed_chassis.cooler_configuration {noctua_envelope,residential_cooler}
@@ -26,13 +27,19 @@ type ResidentialAssembly = ResidentialAssemblyReady {parts:List<AssemblyPart>,jo
 // seat refuses the whole residential assembly with the seat's own cause, and the print route
 // (select_printable_assembly) refuses with it rather than slicing a tray that cannot hold the board.
 fn residential_assembly() -> ResidentialAssembly {residential_assembly_for(seat:altra_seat())}
-fn residential_assembly_for(seat:BoardSeat) -> ResidentialAssembly {
+fn residential_assembly_for(seat:BoardSeat) -> ResidentialAssembly {residential_assembly_with(seat:seat,tray:tray_realization())}
+fn residential_assembly_with(seat:BoardSeat,tray:TrayRealization) -> ResidentialAssembly {
  match seat {
   BoardSeatRefused {cause:c}=>ResidentialAssemblyRefused {reason:concat("The board seat refused, so the tray would carry no posts and no socket window: ",c as String)}
-  BoardSeatReady {posts:_,window:_}=>residential_assembly_seated()
+  BoardSeatReady {posts:_,window:_}=>match tray {
+   TrayRefused {reason:r}=>ResidentialAssemblyRefused {reason:concat("The tray cannot be realized for the selected printer: ",r)}
+   TrayRealized {parts:pieces,connections:_,interfaces:tray_joints,report:_}=>residential_assembly_seated(tray:pieces,tray_joints:tray_joints)
+  }
  }
 }
-fn residential_assembly_seated() -> ResidentialAssembly {
+// THE TRAY COMES FROM ITS REALIZATION, bodies and connections together (r09). r08 took the panels from a fixed
+// roster and its joint list only from the rear assembly, so the tray's own connections were never reviewed.
+fn residential_assembly_seated(tray:List<AssemblyPart>,tray_joints:List<MechanicalInterface>) -> ResidentialAssembly {
  let pitch=stack_pitch_for_cooler(cooler:residential_cooler,contact_plane_um:micrometer(count: 30000))
  let selection=select_rear_fans(candidates:rear_fan_candidates,opening:rear_opening(width_um:tray_w,pitch_um:micrometer(count: pitch),left_um:micrometer(count: 20000),right_um:micrometer(count: 20000),bottom_um:micrometer(count: 20000),top_um:micrometer(count: 20000),depth_um:micrometer(count: 60000)),bed_um:micrometer(count: 170000))
  match selection {
@@ -41,7 +48,7 @@ fn residential_assembly_seated() -> ResidentialAssembly {
    match rear_assembly(bank:b) {
     RearAssemblyGeometry {parts:rear,interfaces:joints}=>match stack_joinery(pitch_um:micrometer(count: pitch)) {
      StackJoineryGeometry {parts:posts}=>ResidentialAssemblyReady {
-      parts:concat(filter(printed_parts(),p=>p.id=="P1"||p.id=="P2"||p.id=="P3"||p.id=="P4"),concat(filter(hardware(),p=>p.id=="BOARD"||p.id=="RAM1"||p.id=="RAM2"||p.id=="IO"),concat([noctua_envelope(contact_plane_um:micrometer(count: 30000))],concat(rear,concat(posts,rear_socket_bolt_clearances()))))),joints:joints,pitch:pitch,cooling:selection}
+      parts:concat(tray,concat(filter(hardware(),p=>p.id=="BOARD"||p.id=="RAM1"||p.id=="RAM2"||p.id=="IO"),concat([noctua_envelope(contact_plane_um:micrometer(count: 30000))],concat(rear,concat(posts,rear_socket_bolt_clearances()))))),joints:concat(tray_joints,joints),pitch:pitch,cooling:selection}
      StackJoineryHeightUnsupported=>ResidentialAssemblyRefused {reason:"Stack joinery height unsupported"}
     }
     RearAssemblyUnsupportedBank=>ResidentialAssemblyRefused {reason:"Rear assembly refused"} RearAssemblyMountRefused=>ResidentialAssemblyRefused {reason:"Rear assembly refused"}

@@ -1,0 +1,260 @@
+module product.printed_chassis.tray
+import std.types {Int,List,Bool,String,NonEmptyStr}
+import std.optional {Present,Absent}
+import std.measure {Micrometer,micrometer,micrometer_count}
+import std.euclidean_geometry {Axis3Y}
+import product.printed_chassis.assembly_geometry {Primitive,AssemblyPart,MechanicalInterface,Printed,Cassette,LayOnXZ,block,round,prism,rounded_rectangle,part,mechanical_interface,PrintedPuzzleTab,Proposed,fastener_adds_hardware}
+import product.printed_chassis.board_seat {SeatWindow,seat_posts,seat_windows,seat_post_height,seat_post_diameter,seat_nub_height,seat_nub_diameter}
+import product.printed_chassis.tray_panel_features {panel_seam_um,rail_foot_width_um,rail_foot_inset_um,rail_foot_height_um,rail_wall_width_um,rail_wall_offset_um,handle_center_from_edge_um,handle_depth_um,handle_support_center_from_edge_um,handle_support_depth_um,rear_socket_inset_um}
+import product.printed_chassis.cassette_layout {CassetteLayout,current_layout,TrayPrintProcess,a1_mini_tray_process,TrayPolicyReading,TrayPolicyKnown,TrayPolicyRecipeWithoutBrim,process_print_policy,TrayPrintPolicy,partition_layout,TrayPartition,TrayCell,TrayEdge,AcrossColumns,AcrossRows,TrayPartitionKnown,TrayPartitionInvalid,TrayPartitionNeedsOutline}
+import product.printed_chassis.bed_partition {single_piece_capacity}
+import product.printed_chassis.puzzle_join {JoinSize,JoinMedium,JoinLock,PlainSeat,SplitSnap,SteppedUndercut,join_dimensions,join_size_name,join_lock_name,join_protrusion,join_clearance,socket_radius,min_gap_pitches,SeamRun,RunAlongZ,RunAlongX,Connection,TabSpan,TabPlacement,TabsPlaced,TabsDoNotFit,place_pair,longest,tab_adds,tab_cuts,socket_cuts,connections_exclude}
+
+// THE CASSETTE TRAY, REALIZED FROM THE DERIVED PARTITION (roadmap printed-tray-realized-from-derived-partition;
+// gunbc-private docs/plans/2026-11-21-join-standard-brief.md). r08 listed four panels P1-P4 by hand and held each
+// seam with an M3 clamp. Here the selected printer and process decide the partition (cassette_layout
+// partition_layout over bed_partition allocate_axis), each cell becomes one printed body, and each partition edge
+// becomes one generated puzzle-tab connection (product.printed_chassis.puzzle_join) with no added hardware. A
+// printer large enough for the whole tray yields one body and no connection; a smaller one yields the derived
+// split. Nothing here names a printer: the process is an argument.
+
+// The tray's connections use one size. Its lock is a trial, one per connection in partition-edge order and
+// cycling past the end (operator, 2026-12-12: "one of each on different seams so i can try them"); swapping a
+// trial is editing this row. On the A1 mini the Altra's tray has four connections, in edge order P1-P2 (rear),
+// P1-P3 (left), P2-P4 (right), P3-P4 (front).
+data tray_join_size:JoinSize = JoinMedium
+data tray_lock_trial:List<JoinLock> = [PlainSeat,SplitSnap,SteppedUndercut,PlainSeat]
+
+fn um(m:Micrometer) -> Int {micrometer_count(m: m) as Int}
+fn larger(a:Int,b:Int) -> Int {if a>b {a} else {b}}
+fn smaller(a:Int,b:Int) -> Int {if a<b {a} else {b}}
+fn absolute(v:Int) -> Int {if v<0 {0-v} else {v}}
+fn sign(v:Int) -> Int {if v<0 {0-1} else {if v>0 {1} else {0}}}
+
+// THE PLATE. Moved unchanged from r08 (product.printed_chassis.cassette): the plate lies in the rail foot's
+// bearing plane, so a piece printed flat rests on the bed over its whole footprint, and the board's seat plane
+// stays seat_post_height above r07's plate top.
+data panel_t: Micrometer = micrometer(count: 8000)
+fn plate_bottom_y() -> Int {0-um(m: rail_foot_height_um)}
+fn plate_center_y() -> Int {plate_bottom_y()+um(m: panel_t)/2}
+fn plate_top_y() -> Int {plate_bottom_y()+um(m: panel_t)}
+fn seat_plane_y() -> Int {um(m: panel_t)+um(m: seat_post_height)}
+// Joints and vents keep this far from the socket window's edge; a vent keeps this much wall from a post.
+data seat_window_clearance: Micrometer = micrometer(count: 4000)
+data vent_post_clearance: Micrometer = micrometer(count: 3000)
+fn window_keepout(w:SeatWindow) -> SeatWindow {
+ let k=um(m: seat_window_clearance)
+ SeatWindow {x0:w.x0-k,x1:w.x1+k,z0:w.z0-k,z1:w.z1+k}
+}
+// An interval less another: zero, one or two intervals.
+fn span_without(s:TabSpan,a:Int,b:Int) -> List<TabSpan> {
+ if b<=s.lo || a>=s.hi {[s]} else {concat(if a>s.lo {[TabSpan {lo:s.lo,hi:a}]} else {[]},if b<s.hi {[TabSpan {lo:b,hi:s.hi}]} else {[]})}
+}
+
+// ONE PIECE PER CELL, its plate the cell less half the seam gap on each side another piece shares. Coordinates
+// are the tray's own (origin at its centre); the cell's are from the tray's low corner.
+type TrayPiece {id:String,column:Int,row:Int,x_lo:Int,x_hi:Int,z_lo:Int,z_hi:Int}
+fn piece_id(index:Int) -> String {concat("P",to_string(index+1))}
+fn tray_piece(p:TrayPartition,c:TrayCell,l:CassetteLayout) -> TrayPiece {
+ let s2=um(m: panel_seam_um)/2
+ let hx=um(m: l.tray_width)/2
+ let hz=um(m: l.tray_depth)/2
+ TrayPiece {id:piece_id(index:c.index),column:c.column,row:c.row,
+  x_lo:um(m: c.x0_um)-hx+(if c.column>0 {s2} else {0}),x_hi:um(m: c.x1_um)-hx-(if c.column+1<p.columns {s2} else {0}),
+  z_lo:um(m: c.z0_um)-hz+(if c.row>0 {s2} else {0}),z_hi:um(m: c.z1_um)-hz-(if c.row+1<p.rows {s2} else {0})}
+}
+
+// THE SEAM A PARTITION EDGE NAMES, and where along it a tab's centre may stand: its length less the board
+// seat's window keep-out and every post's, where they reach the band the joint occupies, and less the socket's
+// radius and a wall at every end.
+type TraySeam {index:Int,donor:String,receiver:String,run:SeamRun,spans:List<TabSpan>}
+fn edge_seam(i:Int,e:TrayEdge,p:TrayPartition,l:CassetteLayout,size:JoinSize) -> List<TraySeam> {
+ let hx=um(m: l.tray_width)/2
+ let hz=um(m: l.tray_depth)/2
+ match e {
+  AcrossColumns {donor:a,receiver:b}=>map(filter(p.cells,c=>c.index==a),c=>seam_for(i:i,donor:a,receiver:b,run:RunAlongZ {x:um(m: c.x1_um)-hx},lo:um(m: c.z0_um)-hz,hi:um(m: c.z1_um)-hz,size:size))
+  AcrossRows {donor:a,receiver:b}=>map(filter(p.cells,c=>c.index==a),c=>seam_for(i:i,donor:a,receiver:b,run:RunAlongX {z:um(m: c.z1_um)-hz},lo:um(m: c.x0_um)-hx,hi:um(m: c.x1_um)-hx,size:size))
+ }
+}
+fn seam_for(i:Int,donor:Int,receiver:Int,run:SeamRun,lo:Int,hi:Int,size:JoinSize) -> TraySeam {
+ let d=join_dimensions(size: size)
+ let band=um(m: join_protrusion(size: size))+um(m: join_clearance)+um(m: d.min_wall)
+ let inset=socket_radius(d: d)+um(m: d.min_wall)
+ let cross=match run {RunAlongZ {x:s}=>s RunAlongX {z:s}=>s}
+ let along_z=match run {RunAlongZ {x:_}=>true RunAlongX {z:_}=>false}
+ let windows=fold(seat_windows(),init:[TabSpan {lo:lo,hi:hi}],f:fn(acc,w0){
+  let w=window_keepout(w: w0)
+  let crosses=if along_z {w.x0<cross+band && w.x1>cross-band} else {w.z0<cross+band && w.z1>cross-band}
+  if crosses {flat_map(acc,s=>if along_z {span_without(s:s,a:w.z0,b:w.z1)} else {span_without(s:s,a:w.x0,b:w.x1)})} else {acc}
+ })
+ let keep=um(m: seat_post_diameter)/2+um(m: vent_post_clearance)
+ let posts=fold(seat_posts(),init:windows,f:fn(acc,q){
+  let n=if along_z {q.x} else {q.z}
+  let a=if along_z {q.z} else {q.x}
+  if absolute(v:n-cross)<band+keep {flat_map(acc,s=>span_without(s:s,a:a-keep,b:a+keep))} else {acc}
+ })
+ TraySeam {index:i,donor:piece_id(index:donor),receiver:piece_id(index:receiver),run:run,spans:filter(map(posts,s=>TabSpan {lo:s.lo+inset,hi:s.hi-inset}),s=>s.hi>=s.lo)}
+}
+fn lock_at(trial:List<JoinLock>,i:Int) -> JoinLock {
+ let n=count(trial)
+ match filter(enumerate(trial),e=>n>0 && e.first==i%n).first() {Present {value:e}=>e.second Absent=>PlainSeat}
+}
+// THE CODES. Seams are ranked by the room they have (then by edge order), and the k-th receives two tabs
+// min_gap_pitches + k pitches apart, so no two connections share a spacing and the tightest seam gets the
+// shortest key.
+type ConnectionReading = ConnectionPlaced {connection:Connection} | ConnectionDoesNotFit {seam:String,room:Int,needed:Int}
+fn place_connections(seams:List<TraySeam>,size:JoinSize,trial:List<JoinLock>) -> List<ConnectionReading> {
+ let d=join_dimensions(size: size)
+ let pitch=um(m: d.pitch)
+ let ranked=sort_by(seams,s=>longest(spans:s.spans)*1000+s.index)
+ map(enumerate(ranked),r=>{
+  let s=r.second
+  let id=concat("tray-join-",concat(s.donor,concat("-",s.receiver)))
+  match place_pair(spans:s.spans,gap:(min_gap_pitches(d: d)+r.first)*pitch) {
+   TabsPlaced {tabs:t}=>ConnectionPlaced {connection:Connection {id:id,donor:s.donor,receiver:s.receiver,run:s.run,size:size,lock:lock_at(trial:trial,i:s.index),tabs:t}}
+   TabsDoNotFit {room:room,needed:needed}=>ConnectionDoesNotFit {seam:id,room:room,needed:needed}
+  }
+ })
+}
+
+// THE PIECE'S FEATURES, each with its origin: the plate; a rail on every outer side edge; the front handle and
+// its supports where the piece is on the front edge (tray-level features, clipped to the piece); the board's
+// posts that stand on the piece; the tabs of the connections it donates; the sockets of those it receives; the
+// vents; the rear-arm socket's pin hole where the piece holds it; and the socket window where it crosses.
+fn clip_x(lo:Int,hi:Int,pc:TrayPiece) -> List<TabSpan> {
+ let a=larger(a:lo,b:pc.x_lo)
+ let b=smaller(a:hi,b:pc.x_hi)
+ if a<b {[TabSpan {lo:a,hi:b}]} else {[]}
+}
+fn handle_features(pc:TrayPiece,p:TrayPartition,l:CassetteLayout,cx:Int,cz:Int) -> List<Primitive> {
+ if pc.row+1<p.rows {return []}
+ let front=um(m: l.tray_depth)/2
+ let grip=map(clip_x(lo: -55000,hi:55000,pc:pc),s=>block(w:s.hi-s.lo,h:8000,d:um(m: handle_depth_um),x:(s.lo+s.hi)/2-cx,y:plate_center_y(),z:front+um(m: handle_center_from_edge_um)-cz))
+ let supports=flat_map([-1,1],side=>map(clip_x(lo:side*50000-5000,hi:side*50000+5000,pc:pc),s=>block(w:s.hi-s.lo,h:8000,d:um(m: handle_support_depth_um),x:(s.lo+s.hi)/2-cx,y:plate_center_y(),z:front+um(m: handle_support_center_from_edge_um)-cz)))
+ concat(grip,supports)
+}
+fn rail_features(pc:TrayPiece,p:TrayPartition) -> List<Primitive> {
+ let w=pc.x_hi-pc.x_lo
+ let d=pc.z_hi-pc.z_lo
+ let foot=um(m: rail_foot_height_um)
+ let sides=concat(if pc.column==0 {[0-1]} else {[]},if pc.column+1==p.columns {[1]} else {[]})
+ flat_map(sides,sx=>[block(w:um(m: rail_foot_width_um),h:foot,d:d,x:sx*(w/2-um(m: rail_foot_inset_um)),y:0-foot/2,z:0),block(w:um(m: rail_wall_width_um),h:12000,d:d,x:sx*(w/2+um(m: rail_wall_offset_um)),y:4000,z:0)])
+}
+fn post_features(pc:TrayPiece,cx:Int,cz:Int) -> List<Primitive> {
+ let n=um(m: seat_nub_height)
+ let base=plate_top_y()
+ let top=seat_plane_y()
+ flat_map(filter(seat_posts(),q=>q.x>pc.x_lo && q.x<pc.x_hi && q.z>pc.z_lo && q.z<pc.z_hi),q=>[
+  round(diameter:um(m: seat_post_diameter),length:top-base,axis:Axis3Y,x:q.x-cx,y:(base+top)/2,z:q.z-cz),
+  round(diameter:um(m: seat_nub_diameter),length:n,axis:Axis3Y,x:q.x-cx,y:top+n/2,z:q.z-cz)])
+}
+// A vent slot is a stadium along Z: its centreline runs lo..hi at tray x `x`, radius r, split around each post
+// and the socket window's keep-out (unchanged from r08, per piece: four columns, 28 mm in from the piece's sides).
+fn vent_spans(x:Int,r:Int,lo:Int,hi:Int) -> List<TabSpan> {
+ let keep=um(m: seat_post_diameter)/2+um(m: vent_post_clearance)
+ let posts=fold(seat_posts(),init:[TabSpan {lo:lo,hi:hi}],f:fn(acc,q){
+  if absolute(v:q.x-x)<keep+r {flat_map(acc,s=>span_without(s:s,a:q.z-keep-r,b:q.z+keep+r))} else {acc}
+ })
+ fold(seat_windows(),init:posts,f:fn(acc,w0){
+  let w=window_keepout(w: w0)
+  if x+r>w.x0 && x-r<w.x1 {flat_map(acc,s=>span_without(s:s,a:w.z0-r,b:w.z1+r))} else {acc}
+ })
+}
+fn vent_slot(x_local:Int,width:Int,s:TabSpan,cz:Int) -> List<Primitive> {
+ let ends=[round(diameter:width,length:12000,axis:Axis3Y,x:x_local,y:plate_center_y(),z:s.lo-cz),round(diameter:width,length:12000,axis:Axis3Y,x:x_local,y:plate_center_y(),z:s.hi-cz)]
+ if s.hi>s.lo {concat([block(w:width,h:12000,d:s.hi-s.lo,x:x_local,y:plate_center_y(),z:(s.lo+s.hi)/2-cz)],ends)} else {if s.hi==s.lo {[round(diameter:width,length:12000,axis:Axis3Y,x:x_local,y:plate_center_y(),z:s.lo-cz)]} else {[]}}
+}
+fn vent_features(pc:TrayPiece,cx:Int,cz:Int) -> List<Primitive> {
+ let w=pc.x_hi-pc.x_lo
+ let d=pc.z_hi-pc.z_lo
+ let slot_w=(w-56000)/4
+ flat_map([0,1,2,3],fn(i){
+  let x=0-w/2+28000+slot_w/2+i*slot_w
+  let width=slot_w-5000
+  let half=(d-65000-width)/2
+  flat_map(vent_spans(x:cx+x,r:width/2,lo:cz-half,hi:cz+half),sp=>vent_slot(x_local:x,width:width,s:sp,cz:cz))
+ })
+}
+fn hole_y(d:Int,x:Int,z:Int) -> Primitive {round(diameter:d,length:50000,axis:Axis3Y,x:x,y:0,z:z)}
+// The rear-arm socket's pin hole, where a rear-edge piece holds the socket's footprint.
+fn dock_features(pc:TrayPiece,l:CassetteLayout,cx:Int,cz:Int) -> List<Primitive> {
+ if pc.row>0 {return []}
+ let z=0-um(m: l.tray_depth)/2+22000
+ map(filter([-1,1],sx=>{let x=sx*(um(m: l.tray_width)/2-um(m: rear_socket_inset_um)) x>pc.x_lo && x<pc.x_hi}),sx=>hole_y(d:4400,x:sx*(um(m: l.tray_width)/2-um(m: rear_socket_inset_um))-cx,z:z-cz))
+}
+// The socket window, cut through every piece it reaches. As in r08, its corners on the seam side (low x) are
+// square and the outer corners rounded so the opening does not start a crack.
+fn window_features(pc:TrayPiece,cx:Int,cz:Int) -> List<Primitive> {
+ map(filter(seat_windows(),w=>w.x0<pc.x_hi && w.x1>pc.x_lo && w.z0<pc.z_hi && w.z1>pc.z_lo),w=>prism(outline:rounded_rectangle(u_lo:w.x0-cx,u_hi:w.x1-cx,v_lo:w.z0-cz,v_hi:w.z1-cz,r_bottom_left:0,r_bottom_right:5000,r_top_right:5000,r_top_left:0),axis:Axis3Y,length:50000,x:0,y:0,z:0))
+}
+fn piece_part(pc:TrayPiece,p:TrayPartition,l:CassetteLayout,cs:List<Connection>) -> AssemblyPart {
+ let cx=(pc.x_lo+pc.x_hi)/2
+ let cz=(pc.z_lo+pc.z_hi)/2
+ let donated=filter(cs,c=>c.donor==pc.id)
+ let received=filter(cs,c=>c.receiver==pc.id)
+ let plate=block(w:pc.x_hi-pc.x_lo,h:um(m: panel_t),d:pc.z_hi-pc.z_lo,x:0,y:plate_center_y(),z:0)
+ let tabs=flat_map(donated,c=>tab_adds(c:c,y_lo:plate_bottom_y(),y_hi:plate_top_y(),cx:cx,cz:cz))
+ let slits=flat_map(donated,c=>tab_cuts(c:c,y_lo:plate_bottom_y(),y_hi:plate_top_y(),cx:cx,cz:cz))
+ let sockets=flat_map(received,c=>socket_cuts(c:c,y_lo:plate_bottom_y(),y_hi:plate_top_y(),cx:cx,cz:cz))
+ let joins=join(map(concat(donated,received),c=>concat(c.id,concat(" (",concat(join_lock_name(lock:c.lock),")")))),", ")
+ part(id:pc.id,name:concat("Tray piece ",pc.id),kind:Printed,scope:Cassette,
+  adds:concat([plate],concat(rail_features(pc:pc,p:p),concat(handle_features(pc:pc,p:p,l:l,cx:cx,cz:cz),concat(post_features(pc:pc,cx:cx,cz:cz),tabs)))),
+  cuts:concat(sockets,concat(slits,concat(vent_features(pc:pc,cx:cx,cz:cz),concat(dock_features(pc:pc,l:l,cx:cx,cz:cz),window_features(pc:pc,cx:cx,cz:cz))))),
+  x:cx,y:0,z:cz,ex:sign(v:cx)*65000,ey:12000,ez:sign(v:cz)*55000,plane:LayOnXZ,
+  notes:concat("Generated from the derived partition: one body per bed cell, printed flat without support. Board posts with locating nubs at the confirmed holes; the CPU socket backplate stands over an open window. Joins, printed puzzle tabs with no hardware: ",if joins=="" {"none, the whole tray is one body."} else {concat(joins,". The lock styles are a trial; tab size and clearance are proposals for the coupon to settle.")}))
+}
+fn connection_interface(c:Connection) -> MechanicalInterface {
+ mechanical_interface(id:c.id,members:[c.donor,c.receiver],fastener:PrintedPuzzleTab,quantity:count(c.tabs),status:Proposed,
+  requirement:join([to_string(count(c.tabs))," ",join_size_name(size:c.size)," puzzle tabs on ",c.donor," pressed down into sockets in ",c.receiver,", lock: ",join_lock_name(lock:c.lock),". Their spacing is this connection's code: no other tray connection's tabs seat in its sockets. Generated by one relation (product.printed_chassis.puzzle_join); clearance and lock are untested proposals."],""))
+}
+
+// WHAT THE REALIZATION REPORTS (brief, "What the selected realization reports"). Every count is read off the
+// realized parts and connections, not a separate inventory.
+// Why a seam remains: the tray's span along the seam's normal exceeds what one piece can hold on this bed.
+type SeamSeparation {connection:String,tray_span:Int,single_piece_capacity:Int}
+// The scope of the minimum, from the brief's four: a feasible split, the best one a search found, the minimum
+// within a declared candidate family, or the minimum against a proved lower bound. The tray reports the third
+// (operator, 2026-11-21: "good enough for now"): the fewest cells the axis-aligned allocator admits, with no
+// wider search. No search here yet produces the other three.
+type MinimumScope = FeasibleOnly | BestFound | MinimumWithinAxisAlignedFamily | MinimumAgainstProvedLowerBound
+type TrayReport {printer:NonEmptyStr,pieces:Int,connections:Int,tabs:Int,loose_pieces:Int,distinct_designs:Int,added_hardware:Int,separations:List<SeamSeparation>,scope:MinimumScope}
+// Pieces counts every body; a loose piece is one that is not a cell of the tray (a key or a pin), so supplying
+// one raises both. Each cell's piece carries tabs and sockets at its own connections' codes, which exclude each
+// other, so no two cells are one design.
+fn tray_report(printer:NonEmptyStr,cells:Int,parts:List<AssemblyPart>,interfaces:List<MechanicalInterface>,separations:List<SeamSeparation>) -> TrayReport {
+ TrayReport {printer:printer,pieces:count(parts),connections:count(interfaces),tabs:fold(interfaces,init:0,f:fn(acc,i){acc+(if fastener_adds_hardware(f:i.fastener) {0} else {i.quantity})}),
+  loose_pieces:count(parts)-cells,distinct_designs:count(parts),
+  added_hardware:fold(interfaces,init:0,f:fn(acc,i){acc+(if fastener_adds_hardware(f:i.fastener) {i.quantity} else {0})}),separations:separations,scope:MinimumWithinAxisAlignedFamily}
+}
+fn separation(c:Connection,l:CassetteLayout,policy:TrayPrintPolicy) -> SeamSeparation {
+ match c.run {
+  RunAlongZ {x:_}=>SeamSeparation {connection:c.id,tray_span:um(m: l.tray_width),single_piece_capacity:single_piece_capacity(a:policy.along_width)}
+  RunAlongX {z:_}=>SeamSeparation {connection:c.id,tray_span:um(m: l.tray_depth),single_piece_capacity:single_piece_capacity(a:policy.along_depth)}
+ }
+}
+
+type TrayRealization = TrayRealized {parts:List<AssemblyPart>,connections:List<Connection>,interfaces:List<MechanicalInterface>,report:TrayReport} | TrayRefused {reason:String}
+fn tray_realization_for(process:TrayPrintProcess,layout:CassetteLayout,size:JoinSize,trial:List<JoinLock>) -> TrayRealization {
+ match process_print_policy(process:process,join:size) {
+  TrayPolicyRecipeWithoutBrim {recipe:r}=>TrayRefused {reason:concat("The tray's print recipe sets no brim width, so its bed allowance is unknown: ",r as String)}
+  TrayPolicyKnown {policy:policy}=>match partition_layout(layout:layout,policy:policy) {
+   TrayPartitionInvalid=>TrayRefused {reason:concat("No partition of the tray fits the bed of ",process.printer as String)}
+   TrayPartitionNeedsOutline=>TrayRefused {reason:"The tray's board outline is unknown"}
+   TrayPartitionKnown {partition:p}=>{
+    let readings=place_connections(seams:flat_map(enumerate(p.edges),e=>edge_seam(i:e.first,e:e.second,p:p,l:layout,size:size)),size:size,trial:trial)
+    let unfit=flat_map(readings,r=>match r {ConnectionDoesNotFit {seam:s,room:room,needed:needed}=>[join([s," has ",to_string(room)," um of room for a tab pair needing ",to_string(needed)],"")] ConnectionPlaced {connection:_}=>[]})
+    let cs=sort_by(flat_map(readings,r=>match r {ConnectionPlaced {connection:c}=>[c] ConnectionDoesNotFit {seam:_,room:_,needed:_}=>[]}),c=>c.id)
+    if count(unfit)>0 {return TrayRefused {reason:concat("A tray connection cannot hold its code: ",join(unfit,"; "))}}
+    if !connections_exclude(cs:cs) {return TrayRefused {reason:"Two tray connections' codes seat in each other"}}
+    let parts=map(p.cells,c=>piece_part(pc:tray_piece(p:p,c:c,l:layout),p:p,l:layout,cs:cs))
+    let interfaces=map(cs,c=>connection_interface(c:c))
+    TrayRealized {parts:parts,connections:cs,interfaces:interfaces,report:tray_report(printer:process.printer,cells:count(p.cells),parts:parts,interfaces:interfaces,separations:map(cs,c=>separation(c:c,l:layout,policy:policy)))}
+   }
+  }
+ }
+}
+// The Altra's tray on the printer the operator has, with the declared trial.
+fn tray_realization() -> TrayRealization {tray_realization_for(process:a1_mini_tray_process,layout:current_layout(),size:tray_join_size,trial:tray_lock_trial)}
+fn tray_parts() -> List<AssemblyPart> {match tray_realization() {TrayRealized {parts:p,connections:_,interfaces:_,report:_}=>p TrayRefused {reason:_}=>[]}}
+fn tray_interfaces() -> List<MechanicalInterface> {match tray_realization() {TrayRealized {parts:_,connections:_,interfaces:i,report:_}=>i TrayRefused {reason:_}=>[]}}
+fn tray_piece_ids() -> List<String> {map(tray_parts(),p=>p.id)}

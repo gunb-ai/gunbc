@@ -1,0 +1,96 @@
+module test.claim.cassette_tray_witness
+import std.types {Bool,Int,List,String}
+import std.measure {micrometer,millimeter}
+import extdeps.printing.fdm {build_envelope,Petg}
+import product.printing.print_recipe {PrintRecipe,a1_mini_petg_functional_v2}
+import product.printed_chassis.cassette_layout {TrayPrintProcess,a1_mini_tray_process,current_layout}
+import product.printed_chassis.tray {tray_realization,tray_realization_for,tray_join_size,tray_lock_trial,TrayRealization,TrayRealized,TrayRefused,tray_report,TrayReport,MinimumWithinAxisAlignedFamily,FeasibleOnly,BestFound,MinimumAgainstProvedLowerBound}
+import product.printed_chassis.puzzle_join {Connection,RunAlongZ,JoinMedium,JoinLarge,PlainSeat,SplitSnap,SteppedUndercut,codes_exclude,connections_exclude}
+import product.printed_chassis.assembly_geometry {Printed,Cassette,LayOnXZ,M4SocketThroughBolt,Proposed,block,part,mechanical_interface}
+import product.printed_chassis.board_seat {altra_seat}
+import product.printed_chassis.residential_review {residential_assembly_with,ResidentialAssemblyReady,ResidentialAssemblyRefused}
+import product.printed_chassis.cassette_review {rack_review_selection_with}
+import product.printed_chassis.printable_assembly {PrintableAssemblyReady,PrintableAssemblyRefused}
+
+// THE TRAY REALIZED FROM THE DERIVED PARTITION (roadmap printed-tray-realized-from-derived-partition). The larger
+// printers below are SUPPLIED FIXTURES, not printers the operator has: they exist only to show that another
+// printer is another row and changes the pieces through the same path. No production fold can read them.
+fn fixture_process(edge_mm:Int) -> TrayPrintProcess {
+ TrayPrintProcess {printer:"fixture printer",envelope:build_envelope(x:millimeter(count:edge_mm),y:millimeter(count:edge_mm),z:millimeter(count:edge_mm)),recipe:a1_mini_petg_functional_v2,edge_clearance_each_side_um:micrometer(count: 500)}
+}
+fn realize(process:TrayPrintProcess) -> TrayRealization {tray_realization_for(process:process,layout:current_layout(),size:tray_join_size,trial:tray_lock_trial)}
+fn ids(r:TrayRealization) -> List<String> {match r {TrayRealized {parts:p,connections:_,interfaces:_,report:_}=>map(p,q=>q.id) TrayRefused {reason:_}=>[]}}
+fn report_of(r:TrayRealization) -> List<TrayReport> {match r {TrayRealized {parts:_,connections:_,interfaces:_,report:x}=>[x] TrayRefused {reason:_}=>[]}}
+fn connections_of(r:TrayRealization) -> List<Connection> {match r {TrayRealized {parts:_,connections:c,interfaces:_,report:_}=>c TrayRefused {reason:_}=>[]}}
+fn refused_with(r:TrayRealization,pattern:String) -> Bool {match r {TrayRefused {reason:x}=>string_contains(s:x,pattern:pattern) TrayRealized {parts:_,connections:_,interfaces:_,report:_}=>false}}
+
+// The Altra on the A1 mini: the derived partition is 2 x 2, so the pieces are P1-P4 in cell order (P1 rear left,
+// P2 rear right, P3 front left, P4 front right), the ids the rear-arm interfaces and the plate plans name. Four
+// connections, no added hardware, every seam explained by the bed, the minimum's scope stated.
+test fn the_a1_mini_yields_p1_to_p4_joined_without_hardware() -> Bool {
+ let r=tray_realization()
+ ids(r:r)==["P1","P2","P3","P4"] && all(report_of(r:r),x=>x.pieces==4 && x.connections==4 && x.tabs==8 && x.loose_pieces==0 && x.added_hardware==0 && count(x.separations)==4 && all(x.separations,s=>s.tray_span>s.single_piece_capacity) && match x.scope {MinimumWithinAxisAlignedFamily=>true FeasibleOnly=>false BestFound=>false MinimumAgainstProvedLowerBound=>false}) && count(report_of(r:r))==1
+}
+// A printer whose bed holds the whole tray yields one body and no seam; one that holds its width but not its depth
+// yields two. The ids follow the partition, so a different partition is a different set: the red for reading
+// P1-P4 as a constant.
+test fn a_larger_bed_yields_fewer_pieces_through_the_same_path() -> Bool {
+ let whole=realize(process:fixture_process(edge_mm:350))
+ let two=realize(process:fixture_process(edge_mm:300))
+ ids(r:whole)==["P1"] && count(connections_of(r:whole))==0 && all(report_of(r:whole),x=>x.pieces==1 && count(x.separations)==0)
+  && ids(r:two)==["P1","P2"] && count(connections_of(r:two))==1 && all(report_of(r:two),x=>x.pieces==2 && x.added_hardware==0)
+  && ids(r:realize(process:a1_mini_tray_process))==["P1","P2","P3","P4"]
+}
+// A separate retaining key is a piece: supplying one to the report raises the pieces and the loose pieces.
+test fn a_separate_key_raises_the_piece_count() -> Bool {
+ match tray_realization() {
+  TrayRealized {parts:p,connections:_,interfaces:i,report:x}=>{
+   let key=part(id:"KEY",name:"Separate retaining key",kind:Printed,scope:Cassette,adds:[block(w:5000,h:5000,d:20000,x:0,y:0,z:0)],cuts:[],x:0,y:0,z:0,ex:0,ey:0,ez:0,plane:LayOnXZ,notes:"supplied")
+   let keyed=tray_report(printer:x.printer,cells:4,parts:concat(p,[key]),interfaces:i,separations:x.separations)
+   keyed.pieces==x.pieces+1 && keyed.loose_pieces==1
+  }
+  TrayRefused {reason:_}=>false
+ }
+}
+// A screw left in a connection blocks the zero-hardware result: supplying a bolted interface counts its bolts.
+test fn a_remaining_bolt_counts_as_added_hardware() -> Bool {
+ match tray_realization() {
+  TrayRealized {parts:p,connections:_,interfaces:i,report:x}=>{
+   let bolted=tray_report(printer:x.printer,cells:4,parts:p,interfaces:concat(i,[mechanical_interface(id:"bolted",members:["P1","P2"],fastener:M4SocketThroughBolt,quantity:2,status:Proposed,requirement:"supplied")]),separations:x.separations)
+   x.added_hardware==0 && bolted.added_hardware==2
+  }
+  TrayRefused {reason:_}=>false
+ }
+}
+// Every pair of the tray's connections excludes the other, and two connections with the same spacing do not:
+// the second is the red, with the same pattern placed elsewhere along a seam and turned end for end.
+test fn same_size_connections_with_different_codes_cannot_swap() -> Bool {
+ let a=Connection {id:"a",donor:"X",receiver:"Y",run:RunAlongZ {x:0},size:JoinMedium,lock:PlainSeat,tabs:[0,18000]}
+ let same=Connection {id:"b",donor:"X",receiver:"Y",run:RunAlongZ {x:0},size:JoinMedium,lock:PlainSeat,tabs:[100000,82000]}
+ let other=Connection {id:"c",donor:"X",receiver:"Y",run:RunAlongZ {x:0},size:JoinMedium,lock:PlainSeat,tabs:[100000,124000]}
+ connections_exclude(cs:connections_of(r:tray_realization())) && count(connections_of(r:tray_realization()))==4
+  && !codes_exclude(a:a,b:same) && codes_exclude(a:a,b:other)
+}
+// The lock trial puts one of each style on the Altra's tray.
+test fn the_tray_carries_one_of_each_lock_trial() -> Bool {
+ let cs=connections_of(r:tray_realization())
+ any(cs,c=>match c.lock {PlainSeat=>true SplitSnap=>false SteppedUndercut=>false})
+  && any(cs,c=>match c.lock {SplitSnap=>true PlainSeat=>false SteppedUndercut=>false})
+  && any(cs,c=>match c.lock {SteppedUndercut=>true PlainSeat=>false SplitSnap=>false})
+}
+// Refusals: a recipe that sets no brim leaves the bed allowance unknown; a join too large for the shortest seam
+// cannot hold its code there. Neither yields a tray.
+test fn a_brimless_recipe_and_an_unplaceable_join_refuse() -> Bool {
+ let brimless=PrintRecipe {name:"brimless-fixture",material:Petg,machine:"fixture",filament:"fixture",process:"fixture",process_name:"fixture",process_overrides:[]}
+ let p=TrayPrintProcess {printer:"Bambu Lab A1 mini",envelope:a1_mini_tray_process.envelope,recipe:brimless,edge_clearance_each_side_um:micrometer(count: 500)}
+ refused_with(r:realize(process:p),pattern:"brimless-fixture")
+  && refused_with(r:tray_realization_for(process:a1_mini_tray_process,layout:current_layout(),size:JoinLarge,trial:tray_lock_trial),pattern:"cannot hold its code")
+}
+// A refused tray refuses both cassette roots with its reason; the real tray leaves them ready.
+test fn a_refused_tray_refuses_both_cassette_roots() -> Bool {
+ let red=TrayRefused {reason:"tray-red-control"}
+ let residential=match residential_assembly_with(seat:altra_seat(),tray:red) {ResidentialAssemblyRefused {reason:r}=>string_contains(s:r,pattern:"tray-red-control") ResidentialAssemblyReady {parts:_,joints:_,pitch:_,cooling:_}=>false}
+ let rack=match rack_review_selection_with(seat:altra_seat(),tray:red) {PrintableAssemblyRefused {reason:r}=>string_contains(s:r,pattern:"tray-red-control") PrintableAssemblyReady {assembly:_}=>false}
+ let real=match residential_assembly_with(seat:altra_seat(),tray:tray_realization()) {ResidentialAssemblyReady {parts:_,joints:j,pitch:_,cooling:_}=>any(j,x=>x.id=="tray-join-P1-P2") ResidentialAssemblyRefused {reason:_}=>false}
+ residential && rack && real
+}
