@@ -21075,8 +21075,8 @@ fn emit_candidate_cli_host_method(sub: CliSubcommandRow, method: String) -> Stri
 // operation_and_paths, source_roots, wet. The field names and types come from
 // modeled_subcommand_bound_fields / cli_dispatch_field_type, so host and surface cannot drift, and
 // the rendered text is byte-equal (modulo formatting) to the retained host body in main.rs. The
-// dry_run is plumbed the way the committed body does: CandidateCliHost carries it and main() sets
-// it from cli.dry_run, mirroring RetainedCliHost. `stage0_command` is brought into scope by
+// dry_run is plumbed the way the committed body does: RetainedCliHost carries it and main() sets
+// it from cli.dry_run, the retained host's own type name. `stage0_command` is brought into scope by
 // emit_retained_host_main_mod_uses, exactly as the retained host main imports it.
 fn emit_candidate_stage0_host_method(sub: CliSubcommandRow, method: String) -> String {
   let fields = modeled_subcommand_bound_fields(sub: sub)
@@ -21132,7 +21132,7 @@ fn emit_candidate_invoke_bound_host_method(sub: CliSubcommandRow, method: String
 // THE run_verb HOST BODY IS NO LONGER A CANDIDATE REFUSAL (emitter-produces-main-rs, finding 3). It is
 // emitted verbatim so the candidate main.rs carries the SAME delegation the retained seed host body does:
 // `run_verb(&source_roots, &functions, entry.as_deref(), self.dry_run, &args).apply()` -- the free run verb
-// over the bound fields (the entry Option passed by as_deref, dry_run plumbed through CandidateCliHost as
+// over the bound fields (the entry Option passed by as_deref, dry_run plumbed through RetainedCliHost as
 // main() sets it from cli.dry_run) and the apply that ends the process, byte-equal (modulo formatting) to
 // the committed body. Field names and types come from modeled_subcommand_bound_fields /
 // cli_dispatch_field_type, so host and surface cannot drift. The free run_verb it delegates to, and the
@@ -21229,8 +21229,8 @@ fn emit_candidate_cli_host(crate_name: String) -> String {
     Absent => []
   }) |> join(separator: "")
   concat(
-    "struct CandidateCliHost {\n    dry_run: bool,\n}\n\n",
-    "impl ", crate_name, "::gunbc_cli_dispatch_generated::CliDispatchHost for CandidateCliHost {\n",
+    "struct RetainedCliHost {\n    dry_run: bool,\n}\n\n",
+    "impl ", crate_name, "::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliHost {\n",
     methods,
     "}\n\n")
 }
@@ -21539,7 +21539,7 @@ fn emit_gunbc_cli_dispatch_generated(crate_name: String) -> TextFile {
 
 // THE DIRECT-INGEST DRIVER RETURNS EARLY, AHEAD OF EVERY RETAINED-HOST DECISION IN THIS FUNCTION.
 // Nothing below that branch is true of it: it has no clap surface, no generated dispatch, no
-// PipelineResult and no CandidateCliHost, because those are the seed's realization rather than
+// PipelineResult and no RetainedCliHost, because those are the seed's realization rather than
 // properties of having an entry point. Rendering it through the retained-host path would emit a
 // main naming v1_compiler.cli_run, which a self-emitted crate does not contain -- trading a correct
 // refusal for a call that does not link.
@@ -22328,7 +22328,7 @@ fn emit_main_rs(modules: List<TypedModule>, has_services: Bool, crate_name: Stri
       "    ", crate_name, "::cli_run::pre_entry_phase::record_invocation_start();\n",
       "    ", crate_name, "::cli_run::bind_seed_build_identity(GUNBC_BUILD_IDENTITY);\n",
       "    let cli = parse_cli();\n",
-      "    let host = CandidateCliHost {\n        dry_run: cli.dry_run,\n    };\n",
+      "    let host = RetainedCliHost {\n        dry_run: cli.dry_run,\n    };\n",
       "    ", crate_name, "::gunbc_cli_dispatch_generated::dispatch(cli.command, cli.dry_run, &host)\n",
       "}\n\n",
       "const GUNBC_BUILD_IDENTITY: &str = env!(\"GUNBC_BUILD_IDENTITY\");\n\n",
