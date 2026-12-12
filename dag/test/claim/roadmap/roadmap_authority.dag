@@ -121,7 +121,7 @@ import gunbc.roadmap.roadmap_model {
   LiveAcceptanceReceiptsReplayRefused,
   roadmap_parent_ids,
   is_top_level,
-  Pointer,
+  Pointer, RepositoryFile, pointer_target_text,
   RoadmapNodeIdentity,
   Dispatchable,
   NotDispatchable,
@@ -442,11 +442,11 @@ fn edge_exists(child: String, parent: String) -> Bool {
 }
 
 fn node_has_carrier_path(path: String) -> Bool {
-  nodes() |> any(n => n.carriers |> any(p => p.path == path))
+  nodes() |> any(n => n.carriers |> any(p => pointer_target_text(target: p.target) == path))
 }
 
 fn node_count_with_carrier_path(path: String) -> Int {
-  nodes() |> filter(n => n.carriers |> any(p => p.path == path)) |> count
+  nodes() |> filter(n => n.carriers |> any(p => pointer_target_text(target: p.target) == path)) |> count
 }
 
 fn mechanical_graph() -> CallGraph {
@@ -493,7 +493,7 @@ fn red_fixture(line: RoadmapItem) -> RoadmapNode {
     identity: "rnfx_8E5PG4F7CAZ148VZ8MNY" as RoadmapNodeIdentity,
     node: "red-fixture",
     line: line,
-    carriers: [Pointer { label: "authority", path: "DESIGN.md" }],
+    carriers: [Pointer { label: "authority", target: RepositoryFile { path: "DESIGN.md" } }],
     dispatch: Dispatchable {
       repo: "gunbc",
       acceptance: ManualAcceptance,
@@ -1441,7 +1441,7 @@ test fn witness_projected_dependency_edges_include_closing_contract_projection()
 }
 
 test fn witness_fleet_state_frontier_authority_is_host_converge_carrier() -> Bool {
-  node_has_carrier_path(path: "dag/gunbc/host/host_converge.dag")
+  node_has_carrier_path(path: "gunbc.host.host_converge")
     && !node_has_carrier_path(path: "docs/plans/host-converge-inventory.md")
     && string_length(s: filesystem_read(path: "dag/gunbc/host/host_converge.dag").content) > 0
 }

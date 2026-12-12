@@ -2,7 +2,7 @@ module gunbc.roadmap.roadmap_spawner
 
 import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection }
 import gunbc.roadmap.roadmap_model {
-  RoadmapNode, RoadmapEdge, Pointer, RoadmapNodeId,
+  RoadmapNode, RoadmapEdge, Pointer, RepositoryFile, RoadmapNodeId, pointer_repository_path,
   Acceptance, PrsMerged, ManualAcceptance,
   WorkItemDispatch, NotDispatchable, Dispatchable,
   node_sizing_derivation,
@@ -157,7 +157,7 @@ fn roadmap_ghost_probe_node() -> RoadmapNode {
   roadmap_node(
     identity: "rn_GHOSTPROBEAAAAAAAAAAAAAAAA", id: "synthetic-ghost-probe",
     owner: "compiler-guarantee",
-    carriers: carrier(path: "docs/plans/compiler-guarantee-recovery-gap-analysis.md"),
+    carriers: carrier(target: RepositoryFile { path: "docs/plans/compiler-guarantee-recovery-gap-analysis.md" }),
     line: ticket(t: fields(
       headline: "SYNTHETIC: a rendered node that no declared authority carries",
       boundary: "Negative control for the containment witness — never declared, never rendered outside the probe.",
@@ -399,8 +399,8 @@ fn acceptance_json_value(a: Acceptance, line: RoadmapItem) -> JsonValue {
 }
 
 fn node_plan_doc_json(carriers: List<Pointer>) -> JsonValue {
-  match (carriers |> filter(p => p.label == "plan")).first() {
-    Present { value: p } => json_string(s: p.path)
+  match (carriers |> filter(p => p.label == "plan" && pointer_repository_path(target: p.target) != "")).first() {
+    Present { value: p } => json_string(s: pointer_repository_path(target: p.target))
     Absent => json_null()
   }
 }

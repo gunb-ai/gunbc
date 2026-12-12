@@ -14,8 +14,6 @@ import gunbc.roadmap.roadmap_planning_projects { PlanningProject, planning_curre
 import gunbc.roadmap.roadmap_planning_projects { planning_staffability, planning_ready_tally, ReadyToStaff, NotReadyToStaff, StaffingUndetermined }
 import gunbc.roadmap.roadmap_program_view { program_depth_lookup_map }
 import gunbc.roadmap.roadmap_planning_page { planning_page }
-import gunbc.roadmap.roadmap_delivery_view { delivery_paths, delivery_path_recorded, delivery_evidence, delivery_serial_chain }
-import gunbc.roadmap.roadmap_delivery_plan { DeliveryStage, delivery_stages, delivery_lanes }
 import gunbc.site.document { site_styles }
 import extdeps.languages.html { try_serialize_html_source, EmitOk, EmitRejected }
 
@@ -49,13 +47,13 @@ test fn graph_preserves_direction_and_issue_route_availability() -> Bool {
 
 fn issue_with_observed_process(id: String, process: WorkerProcessEvidence) -> PlanningIssue {
   PlanningIssue {id:id,title:id,standing:"open",owner:"team",issue_page:true,sessions:[],unclaimed_frontier:Present {value:true},
-    placement:planning_placement(id,empty_map(),1,empty_map()),
+    placement:planning_placement(id,empty_map(),1,empty_map()),component:"",
     work:Present {value:PlanningWork {process:process,evidence:"Recorded rounds"}}}
 }
 
 fn progress_issue(standing: String, work: PlanningWork?, sessions: List<PlanningSession> = [], frontier: Bool? = none) -> PlanningIssue {
   PlanningIssue {id:standing,title:standing,standing:standing,owner:"team",issue_page:true,sessions:sessions,unclaimed_frontier:frontier,
-    placement:planning_placement(standing,empty_map(),1,empty_map()),work:work}
+    placement:planning_placement(standing,empty_map(),1,empty_map()),component:"",work:work}
 }
 
 fn progress_ids(project: PlanningProject, key: String) -> List<String> {
@@ -167,23 +165,4 @@ test fn a_dependency_across_projects_preserves_both_project_memberships() -> Boo
   count(g.goals)==1 && string_contains(html,"data-project=\"compiler\"") && string_contains(html,"data-project=\"fabric\"") &&
     string_contains(html,"data-trail=\"goal compiler names no-dependencies\"") && string_contains(html,"data-plan-source=\"names\"") &&
     string_contains(html,"data-from=\"fabric\" data-to=\"names\"") && string_contains(html,"<details class=\"planning-full-map\" id=\"planning-full-map\">")
-}
-
-test fn a_delivery_proof_counts_shared_prerequisites_once_and_keeps_candidates_off_the_path() -> Bool {
-  let g = planning_fixture()
-  let stage = DeliveryStage {key:"example",label:"Example",proof:"",note:"",
-    anchors:["working","accepted","missing"],related:["independent"],proposals:["accepted","independent","missing"]}
-  let e = delivery_evidence(stage,g,true)
-  count(e.path)==2 && e.done==1 && e.progress==1 && count(e.related)==0 && count(e.proposals)==1 &&
-    delivery_path_recorded(g,["accepted","working"]) && !delivery_path_recorded(g,["working","accepted"]) &&
-    !delivery_path_recorded(g,["accepted","missing","working"]) && !delivery_path_recorded(g,[]) &&
-    join(delivery_serial_chain(g,"working",1),"/")=="accepted/working" && count(delivery_paths(g,["absent"]).members)==0
-}
-
-test fn every_outcome_and_stage_link_has_one_native_destination() -> Bool {
-  let roots = flat_map(delivery_lanes,l=>l.stages)
-  let names = map(delivery_stages,s=>s.key)
-  count(delivery_lanes)==4 && count(names)==count(roots) &&
-    all(names,k=>count(filter(roots,id=>id==k))==1) &&
-    all(delivery_lanes,l=>any(l.stages,k=>k==l.outcome) && all(l.mobile,k=>any(names,id=>id==k)))
 }

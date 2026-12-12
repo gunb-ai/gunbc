@@ -3,7 +3,7 @@ module gunbc.roadmap.roadmap_planning_graph
 import std.types { String, Int, Bool, List, Map, Set }
 import std.graph { DfsFinishAcc, SccComponentAcc, dfs_finish_order, dfs_collect_component }
 import extdeps.units.iso8601_calendar { iso8601_utc_text }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapEdge }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapEdge, Pointer, PointerTarget, DeclaredModule, ModuleNamespace, SeedRetainedSource, RepositoryFile }
 import gunbc.roadmap.roadmap_lineage { lineage_index, lineage_lookup, lineage_root_ids }
 import gunbc.roadmap.roadmap_intention_binding { IntentionBinding, bindings_by_node }
 import gunbc.roadmap.roadmap_planning_direction { PlanningPlacement, planning_placement }
@@ -38,7 +38,22 @@ fn planning_work(p: WorkflowAttemptProgress) -> PlanningWork {
   }
 }
 
-type PlanningIssue { id: String, title: String, owner: String, standing: String, issue_page: Bool, work: PlanningWork?, sessions: List<PlanningSession>, unclaimed_frontier: Bool?, placement: PlanningPlacement }
+type PlanningIssue { id: String, title: String, owner: String, standing: String, issue_page: Bool, work: PlanningWork?, sessions: List<PlanningSession>, unclaimed_frontier: Bool?, placement: PlanningPlacement, component: String }
+// The component of a node is the first module, namespace or seed source it cites. A node that cites
+// only repository files has none.
+fn planning_target_component(target: PointerTarget) -> String {
+  match target {
+    DeclaredModule { module: m } => m
+    ModuleNamespace { prefix: p } => p
+    SeedRetainedSource { crate_relative_path: p } => concat("seed.", replace(replace(p, "src/", ""), "/", "."))
+    RepositoryFile { path: _ } => ""
+  }
+}
+
+fn planning_component(carriers: List<Pointer>) -> String {
+  fold(carriers, init: "", f: (found, p) => if found != "" { found } else { planning_target_component(target: p.target) })
+}
+
 type PlanningLinks { seen: Set<String>, parents: Map<String, List<String>>, adjacent: Map<String, List<String>>, count: Int }
 type PlanningComponents { visited: Set<String>, groups: List<List<String>> }
 type PlanningGoal { id: String, title: String }
@@ -95,6 +110,7 @@ fn planning_graph(standings: List<RoadmapStandingsDocumentRow>, nodes: List<Road
       work: map_get(work, row.node), sessions:planning_sessions_for_node(roster:session_roster,id:row.node),
       unclaimed_frontier:match unclaimed_frontier {Present {value:ids} => Present {value:set_contains(ids,row.node)} Absent => none},
       placement:planning_placement(id:row.node,nodes:declarations,fuel:fuel,bindings:bound),
+      component: match declaration { Present { value: n } => planning_component(carriers: n.carriers) Absent => "" },
     }
   })
   let ids = map(issues, n => n.id)
