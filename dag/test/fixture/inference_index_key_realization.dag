@@ -1,0 +1,91 @@
+module test.fixture.inference_index_key_realization
+
+import std.types { Bool, Int }
+import std.optional { Absent, Present }
+import std.algebra { empty_map }
+import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
+import v2.std.node {
+  Atom, DeclaresAt, Edge, EdgeDeclaration, Node, NotADeclaration, Positional, Symbol, TypeNode
+}
+import v2.compiler.infer { inferred_facts_index_enter, lookup_inferred_facts_in_entries }
+import v2.compiler.inferred_tree { InferredFacts, InferredFactsEntry }
+import v2.test.lens_common.infer_fixture { claim_inferred_facts }
+
+// THE PRODUCTION-INDEX KEY-REALIZATION CONTROLS (gunbc.roadmap::routed-carrier-key-equality-realization).
+//
+// Where test.fixture.key_realization_lookup proves the KEY itself (a record field Map<NodeOccurrence, Int>
+// keys a Rust HashMap by the delegating impls), THIS fixture drives the same realization THROUGH the
+// production consumer: v2.compiler.infer inferred_facts_index_enter and lookup_inferred_facts_in_entries,
+// the functions the inference index and the program-partition facts now use. The map they build is
+// Map<NodeOccurrence, List<InferredFacts>>, so on the emitted route its Rust HashMap<NodeOccurrence, _>
+// requires the carrier's Eq + Hash -- the DELEGATING impls (Eq -> node_occurrence_eq -> node_same_occurrence;
+// Hash -> node_occurrence_hash), NOT a field-by-field derive. Each control returns the correct Bool; the arm
+// is held when all agree. Their agreement with the interpreted arm is the executed evidence that the
+// generated Rust trait impls realize the interpreter's key semantics on the path inference actually walks.
+//
+// WHY THE ANSWER IS WHAT IT IS (the two discriminators the review asked for, kept apart):
+//  - PROVENANCE REWRITE KEEPS A FACT READABLE: a fact entered at a node is still found after an
+//    Edge.declaration inside its subtree is rewritten. node_same_occurrence DROPS Edge.declaration, so the
+//    key is unchanged and the read returns the fact. A derived field PartialEq would compare declaration,
+//    split the key, and LOSE the fact -- so this is the control that discriminates against derived field
+//    equality.
+//  - DISTINCT OCCURRENCES STAY SEPARATE: two structurally equal nodes with distinct occurrence ids are
+//    separate keys. content_hash ignores occurrence_id, so a hash-only / occurrence-blind key would COLLIDE
+//    and merge them and report present; the exact relation keeps them apart -- so this is the control that
+//    discriminates against occurrence-blind / hash-only equality.
+// (The first-answer and synthetic-key controls live with the inference lane itself and are kept as they are.)
+
+// A node with ONE child edge whose declaration is settable while label/target/occurrence stay fixed.
+fn iikr_leaf_with_declared_edge(name: Symbol, at: Int, decl: EdgeDeclaration) -> Node {
+  let child = Node {
+    kind: TypeNode { connective: Atom { identity: ^iikr_child } },
+    children: [],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 100 } }
+  }
+  Node {
+    kind: TypeNode { connective: Atom { identity: name } },
+    children: [Edge { label: Positional, target: child, declaration: decl }],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+  }
+}
+
+fn iikr_facts() -> InferredFacts {
+  claim_inferred_facts(
+    type_symbol: ^iikr_type,
+    algebra_symbol: ^iikr_algebra,
+    descent_symbol: ^iikr_descent
+  )
+}
+
+// CONTROL 1 -- provenance rewrite keeps the fact readable (discriminates against derived field equality).
+fn iikr_provenance_rewrite_keeps_facts_readable() -> Bool {
+  let stored = iikr_leaf_with_declared_edge(name: ^iikr_a, at: 1, decl: NotADeclaration)
+  let index = inferred_facts_index_enter(
+    index: empty_map(),
+    entry: InferredFactsEntry { node: stored, facts: iikr_facts() }
+  )
+  let probe = iikr_leaf_with_declared_edge(
+    name: ^iikr_a,
+    at: 1,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 99 } } }
+  )
+  match lookup_inferred_facts_in_entries(entries: index, key: probe) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+// CONTROL 2 -- distinct occurrences stay separate (discriminates against occurrence-blind / hash-only equality).
+fn iikr_distinct_occurrences_stay_separate() -> Bool {
+  let stored = iikr_leaf_with_declared_edge(name: ^iikr_a, at: 1, decl: NotADeclaration)
+  let index = inferred_facts_index_enter(
+    index: empty_map(),
+    entry: InferredFactsEntry { node: stored, facts: iikr_facts() }
+  )
+  // Same structure (same root label, same child, same child occurrence) but a DIFFERENT root occurrence id.
+  let other = iikr_leaf_with_declared_edge(name: ^iikr_a, at: 2, decl: NotADeclaration)
+  match lookup_inferred_facts_in_entries(entries: index, key: other) {
+    Present { value: _ } => false
+    Absent => true
+  }
+}

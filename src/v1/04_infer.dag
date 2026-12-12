@@ -10,11 +10,14 @@ import std.types { SourceSpan, NonEmptyStr, container_param_name, container_temp
 import std.content_hash {
   ContentHash,
   Fnv1a64Structural,
+  content_hash_atom,
+  content_hash_combine_structural,
   content_hash_validate_lower_hex_length,
 }
 import extdeps.container.oci.digest { oci_other_digest_algorithm, oci_other_digest_encoded }
 import std.syntax { Add, Sub, Mul, Div, Mod, Eq, Ne, Lt, Gt, Le, Ge, And, Or, NullCoalesce, BinOp, LitStr, LitInt, LitBool, LiteralValue }
 import std.decl_ref { DeclarationRef, DeclField, WholeDeclaration, NamedField, TypeParameter, decl_ref, decl_field_ref, declaration_ref_eq, declaration_ref_display_key, declaration_ref_is_type_parameter }
+import std.kernel_spelling { kernel_spelling_holds_home }
 import std.target_representation { VariantParentIdentity, VariantParentIdentified, VariantParentBeforeInference, VariantParentUnrecovered, VariantParentDeclaration, VariantParentKernelType }
 import std.kernel_type_name { kernel_type_name, KernelTypeNameAdmitted, NotAKernelTypeName }
 import std.operator_realization {
@@ -228,6 +231,7 @@ import v1.compiler.infer_service {
   is_typed_service_call_receiver, extract_typed_service_name,
   service_endpoint_supply, service_endpoint_answer, EndpointOperationParameter, service_operation_items, service_data_values,
   collect_typed_service_calls,
+  CalleeEdge, ResolvedCallee, CalleeAccum, push_callee_edge_unique,
   expand_transitive_services,
   EffectIncompleteness, UnresolvedCalleeEdge, ExpansionBudgetExhausted,
   ResolvedCalleeRegistryRowAbsent, FunctionValueEffectsUnresolved, LocalBindingEffectsUnresolved,
@@ -3788,15 +3792,25 @@ data equality_extensional_container_rows: Map<String, Bool> = carrier_container_
 // gap is a native v2 == operand judgment (gunbc.rung_drop native_equality_operand_judgment).
 type EqualityRouteDeclaration {
   decl_file: String
+  // The module that DECLARES the carrier. This is the carrier's declaration identity in the SAME grain
+  // the key-realization admission and the derive decision use (owner_module + declared_name), so the
+  // key-realization join matches field-wise and never keys on where the comparison FUNCTION happens to
+  // live. There is no module<->file derivation available in this emit/infer layer (the compiler loads a
+  // module by its dotted path; the source file is not re-derived from it), so the route row authors both
+  // its walk grain (decl_file, consumed by the equality walk's file-based identity) and its join grain
+  // (carrier_module) at THIS single mint and nothing else mints the carrier's module -- the one place the
+  // two identity spellings are reconciled, per gunbc.source_layout (paths follow names). A carrier merely
+  // sharing a leaf spelling is not routed: BOTH the module and the declared name must agree.
+  carrier_module: String
   declared_name: String
   function: DeclarationRef
   admitted_at_root: Bool
 }
 
 data equality_route_declarations: List<EqualityRouteDeclaration> = [
-  EqualityRouteDeclaration { decl_file: "src/v2/std/node.dag", declared_name: "Edge", function: decl_ref(module_path: "v2.std.node", decl_name: "node_edge_equal_ignoring_provenance"), admitted_at_root: false },
-  EqualityRouteDeclaration { decl_file: "src/v2/std/node.dag", declared_name: "Node", function: decl_ref(module_path: "v2.std.node", decl_name: "node_equal_ignoring_provenance"), admitted_at_root: false },
-  EqualityRouteDeclaration { decl_file: "src/v2/std/node.dag", declared_name: "NodeOccurrence", function: decl_ref(module_path: "v2.std.node", decl_name: "node_occurrence_eq"), admitted_at_root: true },
+  EqualityRouteDeclaration { decl_file: "src/v2/std/node.dag", carrier_module: "v2.std.node", declared_name: "Edge", function: decl_ref(module_path: "v2.std.node", decl_name: "node_edge_equal_ignoring_provenance"), admitted_at_root: false },
+  EqualityRouteDeclaration { decl_file: "src/v2/std/node.dag", carrier_module: "v2.std.node", declared_name: "Node", function: decl_ref(module_path: "v2.std.node", decl_name: "node_equal_ignoring_provenance"), admitted_at_root: false },
+  EqualityRouteDeclaration { decl_file: "src/v2/std/node.dag", carrier_module: "v2.std.node", declared_name: "NodeOccurrence", function: decl_ref(module_path: "v2.std.node", decl_name: "node_occurrence_eq"), admitted_at_root: true },
   // LOCUS IS A DATA COPRODUCT THAT CALLERS COMPARE WITH `==` (a diagnostic head locus, `d.head.at ==
   // node_locus(...)`), but its NodeLocus arm embeds LocusAnchor<NodeOccurrence>, whose argument is
   // routed by gunbc#15175. So Locus cannot derive PartialEq (the emitted impl<T: PartialEq> bound
@@ -3806,11 +3820,748 @@ data equality_route_declarations: List<EqualityRouteDeclaration> = [
   // NodeOccurrence. admitted_at_root: true, because `==` on a Locus is the legitimate comparison the
   // claim corpus performs; the walk admits it at the top via the route and never descends into the
   // routed argument. See gunbc.recurring_failure_mode::an_applied_generic_argument_reaching_a_routed_carrier_refuses_derived_equality.
-  EqualityRouteDeclaration { decl_file: "src/v2/std/diagnostic.dag", declared_name: "Locus", function: decl_ref(module_path: "v2.std.diagnostic", decl_name: "locus_eq"), admitted_at_root: true }
+  EqualityRouteDeclaration { decl_file: "src/v2/std/diagnostic.dag", carrier_module: "v2.std.diagnostic", declared_name: "Locus", function: decl_ref(module_path: "v2.std.diagnostic", decl_name: "locus_eq"), admitted_at_root: true }
 ]
 
 fn equality_route_for(identity: String) -> EqualityRouteDeclaration? {
   equality_route_declarations |> filter(d => type_declaration_identity_key(decl_file: d.decl_file, declared_name: d.declared_name) == identity) |> first
+}
+
+// KEY-REALIZATION ADMISSION (gunbc.roadmap::routed-carrier-key-equality-realization).
+// A SEPARATE, INDEPENDENT FACT from the equality route above. The route declares WHAT equality means
+// for a declaration and WHETHER it is admitted at the root; this roster declares only whether that
+// declared relation has a valid KEY realization - a collection carrier may consume it as a map key -
+// and the hash that realizes it. It does NOT name the equality function: the comparison always comes
+// from the route (key_realization_judgment's Admitted.comparison), so a route change flows through and this
+// roster cannot drift into a second equality authority (gunbc.design_argument::single_authority).
+// map_key_required CONSUMES the join of the two facts and must never manufacture either: a missing,
+// ambiguous or route-incompatible admission REFUSES the key demand at the affected derive decision rather
+// than silently granting an implicit all-fields equality.
+//
+// ONE IDENTITY SPELLING. The row carries the MODULE-based declaration identity (owner_module +
+// declared_name), which is exactly what the derive decision has (env.module_path + name); it does NOT
+// also pin the file spelling that equality_route_declarations matches on. The two are reconciled at the
+// join in key_realization_judgment, which selects the route row by its carrier_module + declared_name
+// (the carrier's declaration identity in the SAME grain as the admission and the derive decision), never
+// by where the comparison function lives -- so no second spelling of one fact is stored in this row and
+// the name-to-path mapping still runs one way (gunbc.source_layout: paths follow names). A carrier merely
+// sharing a leaf spelling is not admitted, because BOTH the carrier module and the declared name must agree.
+// Bare Node and Edge are DELIBERATELY absent: their route rows keep admitted_at_root false and a key
+// demand on either must make the source state the relation it intends; no unrestricted host Eq/Hash is
+// granted here.
+type KeyRealizationAdmission {
+  owner_module: String
+  declared_name: String
+  // The hash realization compatible with the carrier's DECLARED equality (from the route): equal under
+  // that relation implies equal hash; it is permitted to be coarser, and exact equality settles every
+  // collision. It never compares Edge.declaration, which the occurrence relation ignores.
+  hash_function: DeclarationRef
+}
+
+data key_realization_admissions: List<KeyRealizationAdmission> = [
+  // NodeOccurrence's Eq delegates to the route's node_occurrence_eq (-> node_same_occurrence); the hash
+  // is realized through the single content_hash authority, which is coarser than occurrence equality
+  // (occurrence equality implies structural equality), so equal occurrences hash equal.
+  KeyRealizationAdmission { owner_module: "v2.std.node", declared_name: "NodeOccurrence", hash_function: decl_ref(module_path: "v2.std.node", decl_name: "node_occurrence_hash") }
+]
+
+// THE ONE KEY-REALIZATION JUDGMENT. The derive decision has the carrier's module-based declaration
+// identity (owner_module + declared_name) and consumes THIS single judgment; nothing else re-derives
+// admission or route, and the emitter repeats no field checks. It joins two independently established
+// facts by EXACT carrier declaration identity (both matched field-wise on owner_module/carrier_module +
+// declared_name, so a same-named declaration in another module matches neither):
+//   (1) the key-realization admission -- this carrier's declared relation has a valid hash realization;
+//   (2) the existing equality route -- what the comparison MEANS, and whether it is admitted at the root.
+// Three honest outcomes, never collapsed:
+//   NotAdmitted -- the carrier has no admission row: ordinary derive eligibility stands (the consumer-
+//     migration gate that refuses a bare Node/Edge key is a SEPARATE obligation, not made here).
+//   Admitted    -- exactly one well-formed admission AND exactly one route, agreeing on the carrier, the
+//     route admitted at the root, both naming their functions: the emitter delegates Eq to the route's
+//     current comparison and Hash to the admitted realization (a route change flows through).
+//   Ambiguous   -- more than one admission or route row for the identity: REFUSE, never silently `first`.
+//   Inconsistent -- an admission that is present but malformed, or that has no unique root-admitted route:
+//     REFUSE, never fall back silently to ordinary field derives (a demand never manufactures an admission).
+type KeyRealizationJudgment
+  = KeyRealizationAdmitted { comparison: DeclarationRef, hash: DeclarationRef }
+  | KeyRealizationNotAdmitted
+  | KeyRealizationAmbiguous { carrier: String }
+  | KeyRealizationInconsistent { carrier: String, reason: String }
+
+fn key_realization_judgment(owner_module: String, declared_name: String) -> KeyRealizationJudgment {
+  let carrier = concat(owner_module, "::", declared_name)
+  let adm_rows = key_realization_admissions |> filter(a => a.owner_module == owner_module && a.declared_name == declared_name)
+  let route_rows = equality_route_declarations |> filter(d => d.carrier_module == owner_module && d.declared_name == declared_name)
+  let adm_count = adm_rows |> count
+  let route_count = route_rows |> count
+  if adm_count == 0 {
+    KeyRealizationNotAdmitted
+  } else if adm_count > 1 {
+    KeyRealizationAmbiguous { carrier: carrier }
+  } else {
+    match adm_rows |> first {
+      Absent => KeyRealizationNotAdmitted
+      Present { value: a } =>
+        if a.hash_function.module_path == "" || a.hash_function.decl_name == "" {
+          KeyRealizationInconsistent { carrier: carrier, reason: "the admission names no hash realization" }
+        } else if route_count == 0 {
+          KeyRealizationInconsistent { carrier: carrier, reason: "admitted for a key realization but no equality route names its comparison; the source must state the relation it intends" }
+        } else if route_count > 1 {
+          KeyRealizationAmbiguous { carrier: carrier }
+        } else {
+          match route_rows |> first {
+            Absent => KeyRealizationInconsistent { carrier: carrier, reason: "admitted but no equality route names its comparison" }
+            Present { value: r } =>
+              if !r.admitted_at_root {
+                KeyRealizationInconsistent { carrier: carrier, reason: "the carrier's declared equality is not admitted at the root; the key demand must state the relation it intends" }
+              } else if r.function.module_path == "" || r.function.decl_name == "" {
+                KeyRealizationInconsistent { carrier: carrier, reason: "the equality route names no comparison function" }
+              } else {
+                KeyRealizationAdmitted { comparison: r.function, hash: a.hash_function }
+              }
+          }
+        }
+    }
+  }
+}
+
+// ── KEY REALIZATION AT THE RUNTIME BOUNDARY ────────────────────────────────────────────────────
+// The emitter realizes a map's key relation from the carrier declaration it is emitting for, by the
+// join at `key_realization_judgment` just above. The seed interpreter owes the same realization at a
+// different place: a map VALUE is built where its construction expression's declared type lives,
+// while the runtime value carries no declaring identity at all (`Value::Record.type_name` is the
+// literal's SPELLING, which structural equality ignores). So the interpreter asks ONE question of
+// .dag and keeps no key semantics of its own: given a construction expression's declared map type,
+// what relation answers its keys? The shape is `05_emit_rust.map_literal_key_is_string`'s, which the
+// interpreter likewise asks rather than decide (gunbc.design_argument::single_authority).
+//
+// THE VERDICTS ARE THE ROW, so the three that are easily confused are stated apart:
+//  - NoOpinion: the position says nothing - not a keyed collection, no readable key axis, or a key
+//    type carrying no declaring identity. The carrier's standing is left EXACTLY as it was. Silence
+//    is never a structural judgment: a corpus map that never reaches a declared position stays
+//    unjudged, and nothing becomes "Structural" by default.
+//  - Structural: POSITIVELY judged structural, in two distinguishable ways - the key type holds a
+//    kernel spelling's home (std.kernel_spelling, read from the declaring identity so a corpus
+//    declaration that only SHARES a kernel leaf name falls through to the judgment), or it is a
+//    concrete declared type whose `key_realization_judgment` answers NotAdmitted (a user record
+//    carrying no admission). Both are answers reached by authority, and an established Structural
+//    never turns into Admitted.
+//  - GenericBinder: the key type is a type parameter. Its concrete instantiation, not the binder,
+//    could establish a relation; the seed holds no instantiated key type at a generic body's
+//    construction sites, so the free-standing and generic-construction controls stay ENROLLED
+//    against this arm. It must never be read as structural: the emitted route gives every
+//    Map<K, _> its key's Eq/Hash at every instantiation, so calling a binder structural is exactly
+//    the route disagreement this node exists to remove.
+//  - Admitted: the ONE case where the interpreter realizes a declared relation. It carries the
+//    carrier's declaring identity plus the comparison and hash the judgment named, so the runtime
+//    consumes the identities the emitter consumed - no second roster, no NodeOccurrence exception,
+//    no decision beside the judgment.
+//  - Refused: the JUDGMENT itself refused - several admission rows matched the carrier (Ambiguous),
+//    or it is admitted yet inconsistent (no route, no named comparison, or its declared equality is
+//    not admitted at the root). The runtime refuses the operation instead of comparing structurally:
+//    a silent fallback here answers key questions by a relation the source never stated, which is
+//    the failure this row is written against (gunbc.design_argument::fail_closed).
+type MapKeyStructuralBasis
+  = MapKeyStructuralKernel
+  | MapKeyStructuralDeclaredNotAdmitted
+
+type MapKeyRealizationEvidence
+  = MapKeyEvidenceNoOpinion
+  | MapKeyEvidenceStructural { basis: MapKeyStructuralBasis }
+  | MapKeyEvidenceAdmitted { carrier_identity: String, comparison: DeclarationRef, hash: DeclarationRef }
+  | MapKeyEvidenceGenericBinder
+  | MapKeyEvidenceRefused { at: Node, carrier: String, reason: String }
+
+// WHAT THE DECLARED MAP TYPE AT A CONSTRUCTION BOUNDARY ESTABLISHES. Keyedness comes from
+// `node_is_keyed_collection` - the same `04_types` relation the emitter reads when it renders the
+// value as a `HashMap` - and the key axis is the first child, the position
+// `map_literal_key_is_string` reads for the same decision. Neither is re-derived here.
+fn map_key_realization_evidence(map_type_node: Node, source_indices: Map<String, NewlineIndex>) -> MapKeyRealizationEvidence {
+  if !node_is_keyed_collection(n: map_type_node, source_indices: source_indices) {
+    MapKeyEvidenceNoOpinion
+  } else {
+    match map_type_node.children |> first {
+      // A keyed collection with no children is not something the corpus builds; the key axis is
+      // unreadable, so the position says nothing. Unreadable is not read as structural.
+      Absent => MapKeyEvidenceNoOpinion
+      Present { value: key_child } => map_key_evidence_from_key_type(key_child: key_child)
+    }
+  }
+}
+
+fn map_key_evidence_from_key_type(key_child: Node) -> MapKeyRealizationEvidence {
+  match declaration_carried_through_resolution(n: key_child, hops: 8) {
+    // No declaring identity is evidence ABSENCE, not a negative answer: the standing is untouched.
+    Absent => MapKeyEvidenceNoOpinion
+    Present { value: r } =>
+      if std.decl_ref.declaration_ref_is_type_parameter(ref: r) {
+        MapKeyEvidenceGenericBinder
+      } else if std.kernel_spelling.kernel_spelling_holds_home(module_path: (r.module_path as String), decl_name: (r.decl_name as String)) {
+        MapKeyEvidenceStructural { basis: MapKeyStructuralKernel }
+      } else {
+        match key_realization_judgment(owner_module: (r.module_path as String), declared_name: (r.decl_name as String)) {
+          KeyRealizationAdmitted { comparison: c, hash: h } =>
+            MapKeyEvidenceAdmitted {
+              carrier_identity: type_declaration_identity_key(decl_file: (r.module_path as String), declared_name: (r.decl_name as String)),
+              comparison: c,
+              hash: h
+            }
+          KeyRealizationNotAdmitted => MapKeyEvidenceStructural { basis: MapKeyStructuralDeclaredNotAdmitted }
+          KeyRealizationAmbiguous { carrier: carrier } =>
+            MapKeyEvidenceRefused { at: key_child, carrier: carrier, reason: "the carrier matches more than one key realization admission, so the source does not name one relation" }
+          KeyRealizationInconsistent { carrier: carrier, reason: why } =>
+            MapKeyEvidenceRefused { at: key_child, carrier: carrier, reason: why }
+        }
+      }
+  }
+}
+
+// THE MAP-KEY OPERATION SPELLINGS (DP-M6 #17729, one authority). These are the operations whose
+// map argument carries the key whose realization a frame must decide: writes ride the retention
+// disposition (Admitted -> representative-preserving insert, Ordinary -> today's insert), reads ride
+// the carrier's realized Eq/Hash. Enumeration/observation spellings are deliberately absent --
+// they transport an already-realized map and decide nothing. The interpreted operation boundary and
+// the emitted def/call sites all read THIS roster; no route keeps a second list
+// (gunbc.design_argument::single_authority).
+fn is_map_key_operation_spelling(name: String) -> Bool {
+  name == "map_insert"
+    || name == "map_insert_primitive_delegate"
+    || name == "map_lookup"
+    || name == "map_lookup_primitive_delegate"
+    || name == "map_contains_key"
+    || name == "map_has"
+    || name == "map_merge"
+    || name == "insert"
+    || name == "lookup"
+    || name == "map_get"
+    || name == "contains"
+}
+
+// THE WRITE DOOR. A key-retention disposition governs INSERTION: only a write through a
+// generic frame can observe kept-versus-replaced, so only these spellings DEMAND a hidden
+// parameter on the frame that performs them. A read (lookup/contains/has/get) inserts nothing:
+// its K: Eq + Hash bound already realizes the admitted comparison and hash, and its generic
+// frame carries no disposition. Establishment still sees reads -- the interpreter's operation
+// boundary closes the used-bit window on every successful key operation through the full
+// predicate above. Two judgments, two predicates, no silent coupling.
+fn is_map_key_write_operation_spelling(name: String) -> Bool {
+  name == "map_insert"
+    || name == "map_insert_primitive_delegate"
+    || name == "map_merge"
+    || name == "insert"
+    || name == "map_entry_insert"
+}
+
+// THE BINDER OF A KEYED COLLECTION'S KEY POSITION when it is one of the frame's binders. The
+// judgment's binder arm just fired, so the key IS a type parameter; the typed tree carries the
+// authored binder spelling as the key child's name.
+fn map_key_retention_binder(map_type_node: Node, retention_names: List<String>) -> String? {
+  if (retention_names |> count) == 0 { return Absent }
+  match map_type_node.children |> first {
+    Absent => Absent
+    Present { value: key_child } =>
+      if retention_names |> any(nm => nm == key_child.name) { Present { value: key_child.name } } else { Absent }
+  }
+}
+
+// THE SYNTACTIC BINDER READING of a keyed carrier's KEY position (DP-M6 #17729). The declared
+// type of a frame parameter is read PRE-INSTANTIATION, where the resolution-bearing
+// `map_key_realization_evidence` sees no declaring identity on a binder reference (absence is
+// evidence ABSENCE, correctly saying nothing there). When nothing else spoke, the frame's own
+// declaration still names its binders: a two-child keyed kernel carrier (the Map spelling or its
+// algebra alias -- the same gate class the emitter's container lowering reads, see
+// node_is_keyed_algebra_spelling's tracked residue) whose key child is spelled as one of the
+// frame's binders supplies that binder's demand. The head gate is what keeps `List<K>`-shaped
+// element positions from being read as keys.
+fn map_key_retention_binder_syntactic(
+  map_type_node: Node,
+  retention_names: List<String>,
+  source_indices: Map<String, NewlineIndex>
+) -> String? {
+  if (retention_names |> count) == 0 { return Absent }
+  if (map_type_node.children |> count) != 2 { return Absent }
+  if !container_spelling_is_algebra(
+    name: qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: map_type_node)),
+    algebra: "FinitelySupportedFunction"
+  ) { return Absent }
+  // The key child's NAME is the carrier declaration's own type variable (`Map<K, V>`'s K), not the
+  // referring frame's binder spelling -- a two-binder frame `fn f<K1, K2>(...)` names its keys K1
+  // and K2 in the source while both children carry the carrier's K. Read the AUTHORED spelling at
+  // the key position, like every other reading of a declaration's source grain.
+  match map_type_node.children |> first {
+    Absent => Absent
+    Present { value: key_child } =>
+      match retention_names |> filter(nm => authored_name_at(source_indices: source_indices, node: key_child) == nm) |> first {
+        Present { value: nm } => Present { value: nm }
+        Absent => Absent
+      }
+  }
+}
+
+// THE CALL'S KEY-OPERATION SPELLING (the one reading the demand walker and the local-binding flow
+// below share): the resolved primitive identity when the call semantics carries one (the authored
+// name can be an alias), else the call's own name; a method call's name is its method.
+fn map_key_retention_call_spelling(node: Node) -> String {
+  match node.expr_data {
+    ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match cs {
+        Present { value: ResolvedDirectCallSemantics { target: RuntimePrimitiveCall { primitive_name: pn, projected_from: _ }, application_plan: _ } } => pn
+        Present { value: PlainCallSemantics { target: RuntimePrimitiveCall { primitive_name: pn, projected_from: _ } } } => pn
+        _ => node.name
+      }
+    ExprMethodCall { method_semantics: _ } => node.name
+    _ => ""
+  }
+}
+
+// THE LET-BINDINGS OF A FRAME (name -> initializer), read from the frame's own body: a keyed
+// operation on a map bound by `let` (the corpus's `let once = map_insert(m, first, 7)` shape) is
+// the SAME key demand as the operation on the parameter the binding was built from. The demand
+// walker collects this from the body it walks; the emitted write-site verdict reads it from the
+// frame's emit-info -- both from this one collector over the same tree.
+fn map_key_retention_collect_let_inits(node: Node, acc: Map<String, Node>) -> Map<String, Node> {
+  let with_self = match node.expr_data {
+    ExprLet =>
+      match node.children |> first {
+        Present { value: v } => map_insert(acc, node.name, v)
+        Absent => acc
+      }
+    _ => acc
+  }
+  node.children |> fold(init: with_self, f: (a, c) => map_key_retention_collect_let_inits(node: c, acc: a))
+}
+
+fn map_key_retention_binder_from_param_name(
+  operand: Node,
+  value_params: List<Node>,
+  generic_param_names: List<String>,
+  source_indices: Map<String, NewlineIndex>,
+  local_inits: Map<String, Node>,
+  depth: Int
+) -> List<String> {
+  if (generic_param_names |> count) == 0 { return [] }
+  // The call tree labels each keyed-operation child with the callee's FORMAL; the actual argument
+  // reference lives one level below. Read the actual, not the label.
+  let inner = if (operand.children |> count) == 1 {
+    match operand.children |> first { Present { value: c } => c, Absent => operand }
+  } else { operand }
+  if (inner.children |> count) != 0 { return [] }
+  let matches = value_params |> filter(p => authored_name_at(source_indices: source_indices, node: p) == inner.name)
+  match matches |> first {
+    Present { value: p } =>
+      match map_key_realization_evidence(map_type_node: param_node_type_expr(n: p), source_indices: source_indices) {
+        MapKeyEvidenceGenericBinder => match map_key_retention_binder(map_type_node: param_node_type_expr(n: p), retention_names: generic_param_names) {
+          Present { value: binder } => [binder]
+          Absent => []
+        }
+        _ =>
+          // SYNTACTIC BINDER ARM: the declared type of a frame parameter is read pre-instantiation,
+          // so the resolution-bearing evidence judgment sees no declaring identity there. A keyed
+          // kernel collection whose KEY position is spelled as one of the frame's binders supplies
+          // that binder's demand; the head gate keeps `List<K>`-shaped children (element positions)
+          // from being read as keys.
+          match map_key_retention_binder_syntactic(map_type_node: param_node_type_expr(n: p), retention_names: generic_param_names, source_indices: source_indices) {
+            Present { value: binder } => [binder]
+            Absent => []
+          }
+      }
+    Absent =>
+      // THE LOCAL-BINDING FLOW: an operand that names a frame-local `let` is judged from the
+      // binding's initializer -- a keyed operation on a map bound by `let` demands exactly what the
+      // same operation demands on the operand the binding was built from. Bounded (development
+      // limitation, disclosed): chains of at most 3 bindings; longer chains stay undemanded and
+      // their write sites take the located refusal, never the ordinary insert.
+      if depth > 3 {
+        []
+      } else {
+      match map_get(local_inits, inner.name) {
+        Absent => []
+        Present { value: init } =>
+          if !is_map_key_write_operation_spelling(name: map_key_retention_call_spelling(node: init)) { [] }
+          else {
+            init.children |> fold(init: [], f: (acc, child) =>
+              v1_union_string_names(
+                base: acc,
+                extra: map_key_retention_binder_from_param_name(
+                  operand: child,
+                  value_params: value_params,
+                  generic_param_names: generic_param_names,
+                  source_indices: source_indices,
+                  local_inits: local_inits,
+                  depth: depth + 1
+                )))
+          }
+      }
+      }
+  }
+}
+
+// THE KEY-RETENTION DEMAND OF A DECLARATION (DP-M6 #17729, narrowed ruling B): the frame's binders
+// that supply a map-key operation's key position somewhere in its body. This is THE RECORDED BINDER
+// EVIDENCE both routes key on -- the emitter's def site parameterizes a generic frame exactly on
+// this list, the call site appends hidden dispositions exactly for this list, and the interpreted
+// call site records an instantiation exactly when it is non-empty. Deriving the def-site decision
+// from anything else (a declaration-shape filter, per-call argument presence) reintroduces the
+// def/call asymmetry that refused to compile `empty_map<K, V>()`: a declared `Map<K, V>` parameter
+// with no keyed operation anywhere in the body supplies no binder evidence and gets no parameter,
+// on every route, because nothing inside can ask for a disposition.
+// THE FORMAL POSITION THAT SUPPLIES A KEYED POSITION ON ONE OF THE CALLEE'S BINDERS: a keyed
+// carrier `Map<B, _>` (two children, key child first) or a bare key operand whose type IS the
+// binder (one child). The key child's AUTHORED spelling names the callee's binder -- the child
+// node's `name` is the carrier declaration's own type variable, so the source grain is read, as
+// everywhere else a declaration is consulted.
+// The KEY position of a declared parameter type, following the key child through at most
+// two algebra/container layers. A demand can ride a nested carrier: map_from_entries<K,V>
+// (#gunbc.crate_partition::assignment_has_scc_split, std.algebra) folds its
+// `entries: FreeMonoid<MapIntroductionEntry<K, V>>` into map_entry_insert, whose keyed formal
+// demands K -- the binder sits two layers under the parameter's declared type. Only the KEY
+// position (first child) is followed: an algebra's value position is never its key.
+fn map_key_retention_keyed_chain_binder(
+  fty: Node,
+  generics: List<String>,
+  source_indices: Map<String, NewlineIndex>,
+  hops: Int
+) -> String? {
+  if hops < 0 { return Absent }
+  let n = fty.children |> count
+  if n != 1 && n != 2 { return Absent }
+  match fty.children |> first {
+    Absent => Absent
+    Present { value: key_child } =>
+      let authored = authored_name_at(source_indices: source_indices, node: key_child)
+      if authored != "" && (generics |> any(nm => nm == authored)) {
+        Present { value: authored }
+      } else if (key_child.children |> count) >= 1 {
+        map_key_retention_keyed_chain_binder(
+          fty: key_child,
+          generics: generics,
+          source_indices: source_indices,
+          hops: hops - 1
+        )
+      } else {
+        Absent
+      }
+  }
+}
+
+fn map_key_retention_formal_key_binder(
+  formal: Node,
+  callee_generics: List<String>,
+  source_indices: Map<String, NewlineIndex>
+) -> String? {
+  map_key_retention_keyed_chain_binder(
+    fty: param_node_type_expr(n: formal),
+    generics: callee_generics,
+    source_indices: source_indices,
+    hops: 2
+  )
+}
+
+fn v1_key_retention_demand_for_fn(
+  body: Node,
+  generic_param_names: List<String>,
+  source_indices: Map<String, NewlineIndex>,
+  value_params: List<Node>,
+  fn_decls: Map<String, Node>,
+  module_name: String,
+  depth: Int,
+  local_inits: Map<String, Node>
+) -> List<String> {
+  if (generic_param_names |> count) == 0 { return [] }
+  // BOUND for the transitive reading (development limitation, disclosed): the same-module callee
+  // walk recurses through at most 3 frames of generic forwarding. Corpus forwarding chains are
+  // one frame deep; the bound keeps a mutual-recursion pair from diverging where no groundings
+  // exist to stop it. A demanded op behind a longer chain is undemanded there and its write site
+  // takes the located unsupplied refusal -- never the ordinary insert.
+  if depth > 3 { return [] }
+  let spelling = map_key_retention_call_spelling(node: body)
+  let here = if is_map_key_write_operation_spelling(name: spelling) {
+    let direct = body.children |> fold(init: [], f: (acc, child) =>
+      let found = match child.inferred {
+        Present { value: Resolved { node: ty } } =>
+          match map_key_realization_evidence(map_type_node: ty, source_indices: source_indices) {
+            MapKeyEvidenceGenericBinder => match map_key_retention_binder(map_type_node: ty, retention_names: generic_param_names) {
+              Present { value: binder } => [binder]
+              Absent => []
+            }
+            _ => []
+          }
+        _ => map_key_retention_binder_from_param_name(
+          operand: child,
+          value_params: value_params,
+          generic_param_names: generic_param_names,
+          source_indices: source_indices,
+          local_inits: local_inits,
+          depth: 0
+        )
+      }
+      v1_union_string_names(base: acc, extra: found))
+    // THE CLOSURE-OPAQUE WRITE (measured: std.algebra map_from_entries -- the demanded
+    // map_entry_insert runs inside the fold's `fn(acc, entry)`, whose operands name CLOSURE
+    // parameters, which exist in no table the walker reads). A demanded keyed write whose
+    // operands the walk cannot resolve still has to be answered: the evidence can only ride
+    // the frame's own signature, so demand every binder that appears at a key position in
+    // this function's declared parameter types -- the same chain walk the transitive arm
+    // uses, one authority. A frame with no keyed parameter in its signature demands nothing
+    // here, and its write site takes the located refusal, never the ordinary insert.
+    if (direct |> count) == 0 {
+      value_params |> fold(init: [], f: (a, p) =>
+        match map_key_retention_keyed_chain_binder(
+          fty: param_node_type_expr(n: p),
+          generics: generic_param_names,
+          source_indices: source_indices,
+          hops: 2
+        ) {
+          Present { value: b } => v1_union_string_names(base: a, extra: [b])
+          Absent => a
+        })
+    } else {
+      direct
+    }
+  } else if (depth < 3) {
+    // THE TRANSITIVE ARM (DP-M6 #17729, ruling A amendment: evidence survives generic-to-generic
+    // calls): a call to a SAME-MODULE generic whose formal at this position supplies a keyed
+    // position on one of ITS binders, and that binder is demanded inside the callee (computed by
+    // THIS walker -- one relation), forwards the demand to the binder the actual names here. The
+    // call tree labels each child with the callee's formal; the callee is looked up by spelling
+    // under the emitting module. Cross-module user generics are out of this cut's reach (no
+    // declared identity is consulted here): such a chain stays undemanded and refuses at its
+    // write site rather than answering ordinary.
+    match body.expr_data {
+      ExprCall { call_semantics: _, descent_evidence: _ } =>
+        match map_get(fn_decls, concat(module_name, "::", spelling)) {
+          Absent => []
+          Present { value: callee } =>
+            match callee.body {
+              Absent => []
+              Present { value: callee_body } =>
+                let callee_generics = callee.params |> map(p => generic_param_name_at(n: p, source_indices: source_indices))
+                  |> filter(nm => nm != "")
+                let callee_demand = v1_key_retention_demand_for_fn(
+                  body: callee_body,
+                  generic_param_names: callee_generics,
+                  source_indices: source_indices,
+                  value_params: callee.params,
+                  fn_decls: fn_decls,
+                  module_name: module_name,
+                  depth: depth + 1,
+                  local_inits: map_key_retention_collect_let_inits(node: callee_body, acc: empty_map())
+                )
+                body.children |> fold(init: [], f: (acc, child) =>
+                  match callee.params |> filter(p => authored_name_at(source_indices: source_indices, node: p) == child.name) |> first {
+                    Absent => acc
+                    Present { value: formal } =>
+                      match map_key_retention_formal_key_binder(formal: formal, callee_generics: callee_generics, source_indices: source_indices) {
+                        Absent => acc
+                        Present { value: gb } =>
+                          if !(callee_demand |> any(d => d == gb)) { acc }
+                          else {
+                            let direct = map_key_retention_binder_from_param_name(
+                              operand: child,
+                              value_params: value_params,
+                              generic_param_names: generic_param_names,
+                              source_indices: source_indices,
+                              local_inits: local_inits,
+                              depth: 0
+                            )
+                            match direct |> first {
+                              Present { value: binder } => v1_union_string_names(base: acc, extra: [binder])
+                              Absent =>
+                                // CONSERVATIVE FRAME DEMAND: the callee demands keyed evidence
+                                // and the actual here is not a resolvable name (a fold
+                                // accumulator or closure parameter, as in map_from_entries
+                                // #gunbc.crate_partition::assignment_has_scc_split folding
+                                // entries into map_entry_insert). The evidence can only ride the
+                                // frame's own signature: demand every binder that appears at a
+                                // key position in this function's declared parameter types.
+                                v1_union_string_names(
+                                  base: acc,
+                                  extra: value_params |> fold(init: [], f: (a, p) =>
+                                    match map_key_retention_keyed_chain_binder(
+                                      fty: param_node_type_expr(n: p),
+                                      generics: generic_param_names,
+                                      source_indices: source_indices,
+                                      hops: 2
+                                    ) {
+                                      Present { value: b } => v1_union_string_names(base: a, extra: [b])
+                                      Absent => a
+                                    })
+                                )
+                            }
+                          }
+                      }
+                  })
+            }
+        }
+      _ => []
+    }
+  } else { [] }
+  body.children |> fold(init: here, f: (acc, child) =>
+    v1_union_string_names(
+      base: acc,
+      extra: v1_key_retention_demand_for_fn(
+        body: child,
+        generic_param_names: generic_param_names,
+        source_indices: source_indices,
+        value_params: value_params,
+        fn_decls: fn_decls,
+        module_name: module_name,
+        depth: depth,
+        local_inits: local_inits
+      )))
+}
+
+// Does this declared type mention the frame's binder anywhere in its spine? The binder reference in
+// the typed tree carries the authored binder spelling as its name (the same reading
+// `map_key_retention_binder` uses on a keyed collection's key child), so a name walk is the
+// spelling-level question spelled correctly.
+fn map_key_type_node_mentions_binder(n: Node, binder: String) -> Bool {
+  n.name == binder || n.children |> any(c => map_key_type_node_mentions_binder(n: c, binder: binder))
+}
+
+fn v1_union_string_names(base: List<String>, extra: List<String>) -> List<String> {
+  extra |> fold(init: base, f: (acc, n) =>
+    if acc |> any(x => x == n) { acc } else { concat(acc, [n]) })
+}
+
+// THE ONE INSTANTIATION-IDENTITY AUTHORITY FOR THE KEY-RETENTION MEMO (DP-M6 #17729, manager
+// ruling 2026-12-11). The memo over zero-arg generic constructions must treat two calls as ONE
+// computation exactly when the checker treats their instantiations as the same types at the keyed
+// position, so the identity is declared ONCE, here, beside the key-realization roster, and the
+// interpreter memo consumes this export (v1_interpreter.rs key_retention_instantiation_ids) -- it
+// defines no second identity of its own.
+// WHY NOT BUCKET-BY-HASH-AND-SETTLE-BY-COMPARISON LIKE THE ADMITTED MapCarrier (the ruling's first
+// preference, taken seriously before falling back): MapCarrier realizes that scheme by INTERPRETING
+// the declared v2.std.node authorities (node_equal_ignoring_provenance, the roster's hash) through
+// a live callee `Env` over reified Node VALUES (MapCarrier::declared_call). The memo path has none
+// of those three: the substituted type arguments are typed-AST nodes at a dispatch boundary BEFORE
+// any callee frame exists, v2.std.node is not compiled into the v1 seed as a callable Rust
+// authority, and minting a value reifier plus a synthetic Env per probe would be new machinery AND
+// a second place for the relation to drift -- the exact failure the ruling was written against.
+// So the memo settles against THIS exported authority instead: one relation, consulted, not
+// restated, at every memo probe on both routes.
+// THE FIELD GRAIN IS THE CHECKER'S OWN PROVENANCE-FREE VIEW of a typed node: name, ident, the
+// ORDERED child forest, the ORDERED param forest. Spans, occurrence identity and inferred
+// annotations are deliberately absent, so two renderings of one instantiation agree; everything the
+// checker can observe at a keyed position splits the identity. ORDER IS PART OF THE IDENTITY (the
+// #17676 collision lesson): a permutation of ordered children is a different type to the checker
+// and must never share a memo entry, while equal instantiations share by construction.
+// THE BINDER NAME RIDES BESIDE ITS SUBSTITUTED NODE -- the ASSOCIATION, not an unordered set:
+// {K: Int, V: String} and {K: String, V: Int} are different instantiations. Entries are sorted by
+// their full string so the RECORD is independent of enumeration order, never of content.
+type KeyRetentionInstantiationEntry {
+  binder: String
+  node: Node
+}
+
+// THE MEMO KEY FOLDS THE DECLARED STRUCTURAL-HASH FAMILY (std.content_hash, the same
+// combinators v2.std.node's `content_hash` is built from): an Fnv1a64Structural fold with NO
+// structural string allocation and NOTHING but a 16-hex digest retained per memo key -- the
+// earlier string restatement allocated the whole AST grain per probe (a production wet run
+// OOMed in 24 GiB before this moved to the declared fold). Bucket-and-settle over the declared
+// `content_hash` + `node_equal_ignoring_provenance` pair (the #17676 roster pattern) is not
+// available on this path: that pair is authored v2, interpreted, and the memo key fold runs
+// below module scope where those declarations are not resolved -- interpreting it per probe is
+// the cost the memo exists to remove. So this stays the ONE checker-exported instantiation
+// authority (manager ruling 2026-12-11), composed ONLY from the declared combinators, never a
+// hand-rolled mixing function.
+fn key_retention_instantiation_identity(entries: List<KeyRetentionInstantiationEntry>) -> String {
+  let folded = entries
+    |> sort_by(e => e.binder)
+    |> fold(
+      init: content_hash_atom(value: ^v1_key_retention_instantiation_v0),
+      f: (acc, e) =>
+        content_hash_combine_structural(
+          left: content_hash_combine_structural(left: acc, right: content_hash_atom(value: e.binder as NonEmptyStr)),
+          right: key_retention_node_hash(n: e.node)
+        )
+    )
+  folded.digest as String
+}
+
+// The provenance-free grain documented at `key_retention_instantiation_identity`: name, ident,
+// ORDERED children, ORDERED params -- each step a declared combine. ORDER IS SIGNIFICANT: the
+// fold is positional, so a permutation of ordered children -- which the bare occurrence
+// content_hash does NOT separate (its step fold sorts labelled children; the #17676 collision
+// witness) -- lands on a different digest here, as `node_equal_ignoring_provenance` demands.
+// THE BINDER NAME RIDES BESIDE ITS SUBSTITUTED NODE -- the ASSOCIATION, never an unordered
+// set: {K: Int, V: String} and {K: String, V: Int} fold differently. Entries are put in binder
+// order so the digest is independent of record enumeration order, never of content.
+fn key_retention_node_hash(n: Node) -> Fnv1a64Structural {
+  let kind_base = content_hash_combine_structural(
+    left: content_hash_atom(value: ^v1_key_retention_node_v0),
+    right: content_hash_atom(value: n.name as NonEmptyStr)
+  )
+  let with_ident = match n.ident {
+    Present { value: v } => content_hash_combine_structural(left: kind_base, right: content_hash_atom(value: to_string(value: v) as NonEmptyStr))
+    Absent => content_hash_combine_structural(left: kind_base, right: content_hash_atom(value: ^v1_key_retention_absent_ident))
+  }
+  let children_folded = n.children |> fold(
+    init: content_hash_combine_structural(left: with_ident, right: content_hash_atom(value: ^v1_key_retention_children_begin)),
+    f: (acc, c) => content_hash_combine_structural(left: acc, right: key_retention_node_hash(n: c))
+  )
+  n.params |> fold(
+    init: content_hash_combine_structural(left: children_folded, right: content_hash_atom(value: ^v1_key_retention_params_begin)),
+    f: (acc, p) => content_hash_combine_structural(left: acc, right: key_retention_node_hash(n: p))
+  )
+}
+
+// THE DERIVED CALLEE EDGES, KEYED BY THE DECLARATION THAT CAN EXECUTE THEM. Same trigger as the closure
+// demand above -- a keyed collection whose key type the ONE judgment answers Admitted -- and the same two
+// declaration identities, but a different question: the closure asks what this run must LOAD, this asks what
+// a declaration can EXECUTE. A declaration with no body is left out by the consumer (v1.compiler.infer_service
+// item_callees_for), because it executes nothing; establishing an empty admitted map therefore demands both
+// authorities and invokes neither, while an insert or a lookup reaches both through the callee graph, and
+// calling a function that performs key operations reaches them transitively.
+//
+// The edges are handed to the effect pass as DATA (v1.compiler.infer_service expand_transitive_services),
+// which merges them under its own dedup grain, accounts for the authorities, and refuses over a missing or
+// effectful one. No authored call syntax is fabricated: the edge's call site is the declared key type
+// position that made the dependency true.
+fn derived_key_realization_callee_edges(modules: List<TypedModule>) -> Map<String, List<CalleeEdge>> {
+  modules |> fold(init: empty_map(), f: (acc, m) =>
+    m.items |> fold(init: acc, f: (acc2, item) =>
+      let edges = derived_key_realization_edges_for_item(item: item, source_indices: m.type_env.source_indices)
+      if edges |> count == 0 { acc2 }
+      else {
+        map_insert(acc2, callable_identity(id: DeclaredCallableIdentity {
+          owner_module_path: authored_name_at(source_indices: m.type_env.source_indices, node: m.module),
+          decl_name: authored_name_at(source_indices: m.type_env.source_indices, node: item)
+        }), edges)
+      }))
+}
+
+fn derived_key_realization_edges_for_item(item: Node, source_indices: Map<String, NewlineIndex>) -> List<CalleeEdge> {
+  let keyed = keyed_collection_type_nodes(n: item, source_indices: source_indices, acc: [])
+  let walked = fold(keyed, init: CalleeAccum { seen: empty_map(), result: [] }, f: (acc, map_node) =>
+      match map_key_realization_evidence(map_type_node: map_node, source_indices: source_indices) {
+        MapKeyEvidenceAdmitted { comparison: c, hash: h, carrier_identity: _ } =>
+          push_callee_edge_unique(
+            acc: push_callee_edge_unique(acc: acc, edge: derived_key_authority_edge(authority: c, at: map_node.span)),
+            edge: derived_key_authority_edge(authority: h, at: map_node.span))
+        MapKeyEvidenceNoOpinion => acc
+        MapKeyEvidenceStructural { basis: _ } => acc
+        MapKeyEvidenceGenericBinder => acc
+        MapKeyEvidenceRefused { at: _, carrier: _, reason: _ } => acc
+      })
+  walked.result
+}
+
+fn derived_key_authority_edge(authority: DeclarationRef, at: SourceSpan) -> CalleeEdge {
+  ResolvedCallee {
+    identity: DeclaredCallableIdentity { owner_module_path: authority.module_path, decl_name: authority.decl_name },
+    call_site: at
+  }
+}
+
+// THE EFFECT PASS, WITH THE DERIVED KEY-REALIZATION DEPENDENCY IN IT. Both production callers enter here
+// (v1.compiler.infer's own whole-graph typecheck, and the CLI's prepared-subject analysis) so no route
+// computes service effects over a keyed population without accounting for the relation its keys run under.
+fn effect_analysis_with_key_realization(modules: List<TypedModule>, registry: Map<String, ItemInfo>) -> ServiceEffectAnalysis {
+  expand_transitive_services(
+    modules: modules,
+    registry: registry,
+    derived: derived_key_realization_callee_edges(modules: modules)
+  )
 }
 
 // WHY THE DECLARED NAME IS READ AS WELL AS THE IDENTITY (measured on the bare-Node fixture, 2026-10-24):
@@ -17839,12 +18590,17 @@ type RealizationEdge { reader: String, name: String, span: SourceSpan }
 type Realization {
   active: Bool,
   realized: Map<String, Bool>,
+  // The names the demand wave inserted by SCANNING a declaration (v1.compiler.infer DemandWave.grown).
+  // Seeds are inserted before any scan; the exact-identity test for a derived edge (a key-realization
+  // authority named by the checker's own DeclarationRef) asks THIS census, so a qualified authority
+  // identity counts only when the authority's item was actually reached -- a seed cannot answer for it.
+  grown: Map<String, Bool>,
   declared: Map<String, Bool>
 }
 
 // The whole-closure typecheck: every declaration is realized, nothing is filtered, nothing refuses.
 fn inactive_realization() -> Realization {
-  Realization { active: false, realized: empty_map(), declared: empty_map() }
+  Realization { active: false, realized: empty_map(), grown: empty_map(), declared: empty_map() }
 }
 
 // A realization is either none at all (the whole-closure typecheck) or the enforcing one; there is no
@@ -17961,6 +18717,16 @@ type RuntimeKeyReader =
   | DeclaredKeyRow { name: String, reader_module: String, row_name: String }
   | RestCarrier { name: String }
   | OperationReference { name: String }
+  // THE ADMITTED KEY AUTHORITIES: the seed interpreter consults a demanded map key's declared
+  // comparison and hash BY DECLARATION IDENTITY at every key operation (v1_interpreter
+  // AdmittedKeyRealization), and the identities are the ones `key_realization_judgment` returns --
+  // never a spelled call the source wrote, because the seed makes those calls on the program's
+  // behalf. The reader SEEDS the exact identities the judgment returned for the keyed positions this
+  // graph declares (`realization_key_authority_edges`, the same function the edge arm uses) and it
+  // DESIGNATES: an authority the graph does not declare is a located refusal, never a silent
+  // structural fallback (gunbc.design_argument::fail_closed). Seed and edge are one fact, so the
+  // closure cannot grow behind the refusal it is audited against.
+  | KeyRealizationAuthority { name: String, reader: String }
 
 // THE REGISTRY. `wire_contract_index` (#16241, the first instance): the interpreter decodes a
 // coproduct through the wire-contract row keyed by its `coproduct` DeclarationRef -- the category
@@ -18011,6 +18777,7 @@ data runtime_key_readers: List<RuntimeKeyReader> = [
   DeclaredKeyRow { name: "witness_frame_host_reads", reader_module: "v2.std.witness_evaluation", row_name: "witness_frame_host_reads" },
   RestCarrier { name: "rest_result_carrier" },
   OperationReference { name: "operation_reference_service" },
+  KeyRealizationAuthority { name: "admitted_map_key_authority", reader: "key_realization" },
 ]
 
 // The declared-key row of this class, when the module that owns it is in THIS graph: a run that
@@ -18101,7 +18868,44 @@ fn runtime_key_reader_seed_names(modules: List<ResolvedModule>, source_indices: 
       // AN OPERATION REFERENCE SEEDS NOTHING: its key lives in the declaration that writes it, so it
       // enters through that declaration's edges when the run demands it, never as a category.
       OperationReference { name: _ } => acc
+      // The admitted-key-authority seeds are DEMAND-SCOPED, not an item scan: they ride
+      // `key_authority_seeds_for_demanded_items`, which seeds only the keyed positions of
+      // declarations the wave has actually reached. A keyed position no seed and no spelling
+      // reaches is never read at run time, and an authority that is never executed owes no
+      // realization -- seeding it would demand two declarations for a declaration no route
+      // calls, growing the closure ahead of what any audit refuses on.
+      KeyRealizationAuthority { name: _, reader: _ } => acc
     })
+}
+
+// THE ADMITTED KEY AUTHORITIES SEED ONLY FOR THE KEYED POSITIONS THE RUN DEMANDS. The wave scans
+// only declarations whose names it reached; a declaration no seed and no spelling reaches is pruned
+// before anything can call it, so its keyed position is never read at run time -- and an authority
+// that is never executed owes no realization. The seed for a DEMANDED item is the same fact the
+// audit tests, produced from the ONE function `realization_key_authority_edges` the edge arm uses:
+// the closure can neither grow behind what the audit refuses on, nor ahead of it, and there is no
+// second loader -- one wave, one fixed point, this pass riding its own growth.
+// WHY THE SEED TAKES THE WAVE GRAIN AND THE EDGE DOES NOT. A seed is handed to the wave, whose
+// declaration index is keyed by the names a declaration ANSWERS TO (v1.compiler.resolve
+// get_declared_names), and a module-qualified identity is not one of them: seeding only the spine
+// demands the module rows along the path and prunes the authority itself (measured: the carrier
+// module loaded, its two authority items did not). The seed is derived FROM the qualified identity,
+// never spelled beside it. The EDGE keeps the qualified spelling, because the edge is what the
+// audit and the runtime call settle on: a same-named declaration in another module must never be
+// selected, and a bare edge name would allow exactly that (`realization_reader_realized`).
+fn key_authority_seeds_for_demanded_items(
+  modules: List<ResolvedModule>,
+  demanded: Map<String, Bool>,
+  source_indices: Map<String, NewlineIndex>
+) -> List<String> {
+  flat_map(modules, m => module_items(n: m.module))
+    |> flat_map(item =>
+      if !map_has(m: demanded, key: authored_name_at(source_indices: source_indices, node: item)) {
+        []
+      } else {
+        realization_key_authority_edges(item: item, source_indices: source_indices)
+          |> map(edge => realization_wave_name(name: edge.name))
+      })
 }
 
 // THE SINGLE EDGE INVENTORY CONTRIBUTION FOR ALL RUNTIME READERS. The wire instance keeps its own
@@ -18133,6 +18937,10 @@ fn runtime_key_reader_row_edges(item: Node, source_indices: Map<String, NewlineI
         } else {
           acc
         }
+      // The admitted-key-authority edges are contributed per item by the ONE judgment
+      // (`realization_key_authority_edges`), from the typed items where the key type carries its
+      // declaring identity -- not from this registry, which holds no carrier list.
+      KeyRealizationAuthority { name: _, reader: _ } => acc
       OperationReference { name: name } =>
         fold(operation_reference_literals(n: item, source_indices: source_indices, acc: []), init: acc, f: (a, literal) =>
           match realization_record_string_field(record: literal, field_name: "service", source_indices: source_indices) {
@@ -18168,6 +18976,7 @@ fn runtime_key_reader_designates(edge: RealizationEdge) -> Bool {
   realization_last_segment(name: edge.name, pos: 0, length: string_length(s: edge.name)) != edge.name
   && fold(runtime_key_readers, init: false, f: (hit, r) => hit || match r {
        DeclaredKeyRow { name: n, reader_module: _, row_name: _ } => n == edge.reader
+       KeyRealizationAuthority { name: _, reader: r } => r == edge.reader
        WireContractShape { name: _ } => false
        RestCarrier { name: _ } => false
        OperationReference { name: _ } => false
@@ -18408,14 +19217,106 @@ fn realization_provider_row_edges(item: Node, source_indices: Map<String, Newlin
     })
 }
 
+// EVERY KEYED COLLECTION TYPE NODE IN A SUBTREE, in preorder. `node_is_keyed_collection` is the same
+// relation the emitter reads when it renders a value as a `HashMap` and the same one
+// `map_literal_key_is_string` reads for its key decision; this only collects the positions where it holds,
+// nested collections included. It answers a question about TYPES, so it is consulted by both halves of the
+// key-realization contract: the closure demand below, and the derived callee edges.
+fn keyed_collection_type_nodes(n: Node, source_indices: Map<String, NewlineIndex>, acc: List<Node>) -> List<Node> {
+  keyed_collection_type_nodes_walk(n: n, source_indices: source_indices, acc: acc, deep: true)
+}
+
+// THE TRAVERSAL, shared with `spelled_names_into`'s convention (see its `deep` block): the extent --
+// children, parameters, properties, uses, body, type annotation, transport -- at any depth, plus
+// `inferred` ONE level per node, because what a field or parameter is TYPED BY is kept inside `inferred`
+// rather than in the extent (v1.compiler.resolve records a parsed field's type ONLY there: no child, no
+// annotation, no declaration reference). A walk over children alone therefore never reached a declared
+// `Map` position at all -- measured on the claim route: zero keyed positions over the seventeen modules a
+// claim scope resolves, while that very fixture's field carries `Map<NodeOccurrence, Int>` in its
+// `inferred`. A position that is never seen can neither demand the authorities its key operations execute
+// nor report an effect on them, which is how both halves of this contract silently missed their own case.
+// `deep: false` bounds the `inferred` descent exactly as `spelled_names_into` does: a row reached by NAME is
+// walked again as its own declaration by the wave, so no chain of type nodes is followed here and the walk
+// cannot cycle through a self-referential type.
+fn keyed_collection_type_nodes_walk(n: Node, source_indices: Map<String, NewlineIndex>, acc: List<Node>, deep: Bool) -> List<Node> {
+  let with_self = if node_is_keyed_collection(n: n, source_indices: source_indices) { list_push(acc: acc, item: n) } else { acc }
+  let with_self = if !deep { with_self } else {
+    match n.inferred {
+      Present { value: Resolved { node: rn } } => keyed_collection_type_nodes_walk(n: rn, source_indices: source_indices, acc: with_self, deep: false)
+      _ => with_self
+    }
+  }
+  let with_self = fold(n.children, init: with_self, f: (a, c) => keyed_collection_type_nodes_walk(n: c, source_indices: source_indices, acc: a, deep: true))
+  let with_self = fold(n.params, init: with_self, f: (a, c) => keyed_collection_type_nodes_walk(n: c, source_indices: source_indices, acc: a, deep: true))
+  let with_self = fold(n.properties, init: with_self, f: (a, c) => keyed_collection_type_nodes_walk(n: c, source_indices: source_indices, acc: a, deep: true))
+  let with_self = fold(n.uses, init: with_self, f: (a, c) => keyed_collection_type_nodes_walk(n: c, source_indices: source_indices, acc: a, deep: true))
+  let with_self = match n.body { Present { value: b } => keyed_collection_type_nodes_walk(n: b, source_indices: source_indices, acc: with_self, deep: true)  Absent => with_self }
+  let with_self = match n.type_annotation { Present { value: b } => keyed_collection_type_nodes_walk(n: b, source_indices: source_indices, acc: with_self, deep: true)  Absent => with_self }
+  match n.transport { Present { value: b } => keyed_collection_type_nodes_walk(n: b, source_indices: source_indices, acc: with_self, deep: true)  Absent => with_self }
+}
+
+// THE NAMES A DEMANDED KEY REALIZATION DEPENDS ON. When a declared position's `Map` key type resolves to an
+// ADMITTED carrier, `map_key_realization_evidence` -- the ONE judgment, the same one the emitter's
+// delegating Eq/Hash and the runtime's establishment consume -- names the carrier's comparison and hash
+// declarations. Those two declarations are then part of what this run must realize: the source never
+// spells a call to them, because the seed makes those calls on the program's behalf, so a walk over
+// authored names alone would prune the very declarations the key operations execute and the run would
+// refuse its own capability (measured: the six-case fixture loaded `v2.std.node`'s types and their derived
+// equality rows but neither authority).
+//
+// WHAT THIS DOES NOT DO. It is not keyed on the carrier's NAME: constructing, comparing or returning a
+// `NodeOccurrence` adds nothing here, because constructing a carrier does not execute its collection-key
+// machinery -- only a demanded key realization does. It is not the whole declaring module and not the
+// admission roster: the two names are the exact declaration identities the judgment returned, carried at
+// the grain the judgment returns them at -- `module_path` and `decl_name` joined -- so the audit asks about
+// THE declaration, and a same-named declaration in another module cannot answer for it. No spine of module
+// rows is grown from the path: the module's row is realized because the declaration in it is realized, and
+// the wave's index is keyed by authored names, so the demand side seeds the authored name of the SAME edge
+// (`realization_wave_name`). One source, two grains, no second spelling of the identity.
+fn realization_key_authority_edges(item: Node, source_indices: Map<String, NewlineIndex>) -> List<RealizationEdge> {
+  keyed_collection_type_nodes(n: item, source_indices: source_indices, acc: [])
+    |> flat_map(map_node =>
+      match map_key_realization_evidence(map_type_node: map_node, source_indices: source_indices) {
+        MapKeyEvidenceAdmitted { comparison: c, hash: h, carrier_identity: _ } =>
+          concat(realization_authority_name(authority: c), realization_authority_name(authority: h))
+            |> map(nm => RealizationEdge { reader: "key_realization", name: nm, span: map_node.span })
+        MapKeyEvidenceNoOpinion => []
+        MapKeyEvidenceStructural { basis: _ } => []
+        MapKeyEvidenceGenericBinder => []
+        MapKeyEvidenceRefused { at: _, carrier: _, reason: _ } => []
+      })
+}
+
+// THE ONE NAME THE JUDGMENT'S IDENTITY BECOMES: `module_path` joined to `decl_name`, exactly as
+// DeclarationRef spells it. It is NOT run through the dotted-spine walk a spelled qualified lexeme uses --
+// that walk exists to realize the module rows a SOURCE path resolves through, and this identity is not a
+// source path: it is the declaration the checker derived, and the census that answers for it is
+// `realization_declared_names`, which holds this exact spelling next to the bare authored name.
+fn realization_authority_name(authority: DeclarationRef) -> List<String> {
+  [concat(authority.module_path, ".", authority.decl_name)]
+}
+
+// The name the DEMAND side seeds for an edge: the wave's declaration index is keyed by authored names
+// (`get_declared_names`), so a module-qualified identity is seeded under its authored name. Audit and growth
+// still read ONE inventory (`realization_key_authority_edges`); this is the grain each side asks at, not a
+// second inventory.
+fn realization_wave_name(name: String) -> String {
+  realization_last_segment(name: name, pos: 0, length: string_length(s: name))
+}
+
 // The name set one declaration's row makes the checker read: its spelled extent, its alias or refinement
 // right-hand side, and the provider rows its dotted calls resolve through. THE ONE INVENTORY -- closure
 // growth and the audit's edges both derive from it, so growth cannot drift behind the edges it refuses on.
+// The derived key-realization dependency rides this inventory for the same reason: an edge the audit may
+// refuse on is an edge the closure grew, and there is no private expansion that loads an authority the
+// audited graph does not know why it has.
 fn realization_row_names(item: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
   concat(realization_read_names(n: item, source_indices: source_indices),
     concat(
       realization_row_edges(item: item, source_indices: source_indices) |> map(e => e.name),
-      realization_provider_row_edges(item: item, source_indices: source_indices) |> map(e => e.name)))
+      concat(
+        realization_provider_row_edges(item: item, source_indices: source_indices) |> map(e => e.name),
+        realization_key_authority_edges(item: item, source_indices: source_indices) |> map(e => realization_wave_name(name: e.name)))))
 }
 
 // THE READS THAT ONLY EXIST AFTER THE CHECKER HAS DONE ITS WORK: desugaring a pipe into a `filter`
@@ -18439,19 +19340,64 @@ fn realization_read_names(n: Node, source_indices: Map<String, NewlineIndex>) ->
 // realized. Reuses the wave machinery of demanded_declaration_names, whose index is keyed by authored
 // name -- so a row reached only by an implicit-read edge is realized in whatever module declares it.
 fn realization_names(modules: List<ResolvedModule>, seeds: List<String>, source_indices: Map<String, NewlineIndex>) -> Map<String, Bool> {
-  let items = fold(modules, init: [], f: (acc, m) => concat(acc, module_items(n: m.module)))
-  // Keyed by every name the declaration answers to (v1.compiler.resolve get_declared_names), so a variant
-  // spelled in a reached declaration realizes the coproduct that declares it.
-  let declaration_index = fold(items, init: empty_map(), f: (idx, item) =>
-    fold(get_declared_names(item: item, source_indices: source_indices), init: idx, f: (ix, nm) =>
-      map_insert(ix, nm, list_push(match map_get(ix, nm) { Present { value: l } => l  Absent => [] }, item))))
+  realization_closure(modules: modules, seeds: seeds, source_indices: source_indices).demanded
+}
+
+// The demand fixed point and the names its GROWTH inserted. The wave starts from the requested seeds
+// plus the reader-category seeds; then each round seeds the admitted key authorities of the keyed
+// positions the wave has REACHED, and grows again, until no new name arrives. Growth and audit read
+// ONE inventory (`realization_row_names` carries the key-realization edges), and the seeding pass is
+// derived from the same edges at the wave grain: no second loader, one wave, one fixed point.
+// `grown` records the names the wave inserted by SCANNING a declaration -- as opposed to seeds, which
+// are inserted before any scan. The audit's exact-identity test for derived edges consumes it, so a
+// qualified authority identity counts only when the authority's item was actually scanned.
+fn realization_closure(modules: List<ResolvedModule>, seeds: List<String>, source_indices: Map<String, NewlineIndex>) -> RealizationCensus {
+  let entries = scan_entries(modules: modules, source_indices: source_indices)
+  // Keyed by every name the declaration answers to (v1.compiler.resolve get_declared_names); each
+  // entry carries the qualified identity its module earns it, so the scan records the exact identity
+  // of what it reached (the grain the derived key-realization edges name).
+  let declaration_index = fold(entries, init: empty_map(), f: (idx, entry) =>
+    fold(get_declared_names(item: entry.item, source_indices: source_indices), init: idx, f: (ix, nm) =>
+      map_insert(ix, nm, list_push(match map_get(ix, nm) { Present { value: l } => l  Absent => [] }, entry))))
   let demand_seeds = concat(seeds, runtime_key_reader_seed_names(modules: modules, source_indices: source_indices))
   let seeded = fold(demand_seeds, init: empty_map(), f: (acc, name) => map_insert(acc, name, true))
-  let first = fold(map_keys(seeded), init: DemandWave { demanded: seeded, fresh: map_keys(seeded) }, f: (w, nm) =>
-    fold(match map_get(declaration_index, nm) { Present { value: l } => l  Absent => [] }, init: w, f: (a, item) =>
-      demand_wave_add(w: a, item: item, source_indices: source_indices)))
-  demand_wave_loop(w: first, fn_index: declaration_index, source_indices: source_indices).demanded
+  let first = fold(map_keys(seeded), init: DemandWave { demanded: seeded, fresh: map_keys(seeded), grown: empty_map() }, f: (w, nm) =>
+    fold(match map_get(declaration_index, nm) { Present { value: l } => l  Absent => [] }, init: w, f: (a, entry) =>
+      demand_wave_add(w: a, entry: entry, source_indices: source_indices)))
+  realization_seed_key_authorities(
+    w: demand_wave_loop(w: first, fn_index: declaration_index, source_indices: source_indices),
+    modules: modules,
+    declaration_index: declaration_index,
+    source_indices: source_indices)
 }
+
+// One fixed point, one extra pass per growth of the demand-scoped key-authority seeds: the authorities
+// of the keyed positions of DEMANDED declarations seed the same wave; when a round adds no missing
+// name the census has settled. Growth is monotone and the name space finite (every seed is derived
+// from an edge of a loaded item), so the pass terminates.
+fn realization_seed_key_authorities(
+  w: DemandWave,
+  modules: List<ResolvedModule>,
+  declaration_index: Map<String, List<ScanEntry>>,
+  source_indices: Map<String, NewlineIndex>
+) -> RealizationCensus {
+  let kr = key_authority_seeds_for_demanded_items(modules: modules, demanded: w.demanded, source_indices: source_indices)
+  let missing = filter(kr, nm => !map_has(m: w.demanded, key: nm))
+  if count(missing) == 0 {
+    RealizationCensus { demanded: w.demanded, grown: w.grown }
+  } else {
+    realization_seed_key_authorities(
+      w: demand_wave_loop(
+        w: DemandWave { demanded: w.demanded, fresh: missing, grown: w.grown },
+        fn_index: declaration_index,
+        source_indices: source_indices),
+      modules: modules,
+      declaration_index: declaration_index,
+      source_indices: source_indices)
+  }
+}
+
+type RealizationCensus { demanded: Map<String, Bool>, grown: Map<String, Bool> }
 
 // The census the refusal is distinguished against: a name nothing in the graph can resolve is the reader's
 // own business ('no such declaration'), and a name the graph CAN resolve but this run did not realize is
@@ -18463,8 +19409,18 @@ fn realization_declared_names(
   symbol_index: SymbolIndex,
   source_indices: Map<String, NewlineIndex>
 ) -> Map<String, Bool> {
-  let by_item = fold(fold(modules, init: [], f: (acc, m) => concat(acc, module_items(n: m.module))), init: empty_map(), f: (acc, item) =>
-    map_insert(acc, authored_name_at(source_indices: source_indices, node: item), true))
+  // Each item enters under its OWN authored name and under its MODULE-QUALIFIED identity. The bare name is
+  // what an authored read arrives under and what the wave's declaration index is keyed by; the qualified
+  // identity is what a demanded declaration that the source never spells is named by, so the audit can ask
+  // about the exact declaration -- module and name -- and a same-named declaration in another module cannot
+  // answer for it. That is the grain v1.compiler.infer key_realization_judgment returns its authorities at
+  // (DeclarationRef { module_path, decl_name }), and this census is the one the audit tests.
+  let by_item = fold(modules, init: empty_map(), f: (acc, m) =>
+    fold(module_items(n: m.module), init: acc, f: (a, item) =>
+      map_insert(
+        map_insert(a, authored_name_at(source_indices: source_indices, node: item), true),
+        concat(authored_name_at(source_indices: source_indices, node: m.module), ".", authored_name_at(source_indices: source_indices, node: item)),
+        true)))
   fold(concat(map_keys(symbol_index.entries), map_keys(symbol_index.global_bare)), init: by_item, f: (acc, name) =>
     map_insert(acc, name, true))
 }
@@ -18475,9 +19431,11 @@ fn realization_of(
   symbol_index: SymbolIndex,
   source_indices: Map<String, NewlineIndex>
 ) -> Realization {
+  let census = realization_closure(modules: modules, seeds: seeds, source_indices: source_indices)
   Realization {
     active: true,
-    realized: realization_names(modules: modules, seeds: seeds, source_indices: source_indices),
+    realized: census.demanded,
+    grown: census.grown,
     declared: realization_declared_names(modules: modules, symbol_index: symbol_index, source_indices: source_indices)
   }
 }
@@ -18516,6 +19474,40 @@ fn realization_name_variants(name: String) -> List<String> {
     item: realization_last_segment(name: name, pos: 0, length: string_length(s: name)))
 }
 
+// THE CENSUS TEST A SPELLED DESIGNATION ANSWERS TO. A qualified or parameterized spelling DESIGNATES a
+// declaration rather than naming one (`std.nat.Nat` resolves to the item authored `Nat`, `Map<K, V>` to the
+// item authored `Map`), so the audit's folds ask about every form a read can arrive under -- here, through
+// `realization_name_variants`, the same test `realization_includes` applies to the realized population.
+// DERIVED IDENTITIES DO NOT PASS HERE: a key-realization edge names its comparison and hash by the checker's
+// module-qualified DeclarationRef (v1.compiler.infer key_realization_judgment), and its census tests are the
+// exact spelling -- `realization_reader_declared` and `realization_reader_realized`, whose realized arm reads
+// the GROWN census so a seed cannot answer for an unscanned item -- because a variant test on a derived name
+// would let a same-named declaration in another module answer for it. Refusal stays refusal: a name no form
+// of which the census holds is still the reader's located refusal, never a structural answer.
+fn realization_census_has(names: Map<String, Bool>, name: String) -> Bool {
+  fold(realization_name_variants(name: name), init: false, f: (hit, v) => hit || map_has(m: names, key: v))
+}
+
+// THE IDENTITY OF A DERIVED EDGE IS CONSUMED EXACTLY. A key-realization edge is named by the
+// checker's own DeclarationRef -- `module_path` joined to `decl_name` -- not by a spelled lexeme, so
+// its census tests are the EXACT spelling: an authored spelling resolves through variants because the
+// checker resolves `std.nat.Nat` to the item authored `Nat`, but a derived identity never arrives as
+// a variant, and a same-named declaration in another module must never answer for it. The realized
+// test asks the GROWN census (the names the wave read off scanned declarations), not the demanded
+// one: a seed cannot answer for a declaration the wave never reached, so the qualified authority
+// identity counts only when the authority's item was actually scanned.
+fn realization_edge_derived_identity(edge: RealizationEdge) -> Bool { edge.reader == "key_realization" }
+
+fn realization_reader_declared(realization: Realization, edge: RealizationEdge) -> Bool {
+  if realization_edge_derived_identity(edge: edge) { map_has(m: realization.declared, key: edge.name) }
+  else { realization_census_has(names: realization.declared, name: edge.name) }
+}
+
+fn realization_reader_realized(realization: Realization, edge: RealizationEdge) -> Bool {
+  if realization_edge_derived_identity(edge: edge) { map_has(m: realization.grown, key: edge.name) }
+  else { realization_census_has(names: realization.realized, name: edge.name) }
+}
+
 // THE BOUNDARY AUDIT. The declarations this module realized each owe the checker the edges of
 // `realization_edges`; every one of them must be realized, or the run read a row it never built.
 // Refusal at the OWING declaration's span, naming the reading check that asked and the module the row
@@ -18531,8 +19523,8 @@ fn realization_audit(realization: Realization, edges: List<RealizationEdge>, mod
       else { acc })
     let asked = fold(edges, init: empty_map(), f: (acc, edge) =>
       if map_has(m: unresolved, key: edge.name) { acc }
-      else if fold(realization_name_variants(name: edge.name), init: false, f: (hit, v) => hit || map_has(m: realization.realized, key: v)) { acc }
-      else if !fold(realization_name_variants(name: edge.name), init: false, f: (hit, v) => hit || map_has(m: realization.declared, key: v)) { acc }
+      else if realization_reader_realized(realization: realization, edge: edge) { acc }
+      else if !realization_reader_declared(realization: realization, edge: edge) { acc }
       else if map_has(m: acc, key: edge.name) { acc }
       else { map_insert(acc, edge.name, edge) })
     let gaps = fold(map_keys(m: asked), init: [], f: (acc, name) =>
@@ -18633,40 +19625,73 @@ fn spelled_names_into(n: Node, source_indices: Map<String, NewlineIndex>, acc: M
 // Non-function declarations are realized only when this wave reaches their names -- spelled in a
 // demanded declaration, or named by a declared read such as an alias right-hand side
 // (realization_row_edges) -- so a data row or type this closure cannot reach is not realized.
+// A declaration the wave can SCAN, paired with the QUALIFIED IDENTITY ITS MODULE EARNS IT: the wave
+// index is keyed by the names a declaration answers to, but a Node does not carry its module, so the
+// scan-earned qualified identity (the grain `realization_declared_names` records and the derived
+// key-realization edges name) must travel with the entry. The pairing is made where the modules are
+// known -- the scan -- never at the seed.
+type ScanEntry {
+  item: Node
+  qualified: String
+}
+
 fn demanded_declaration_names(modules: List<ResolvedModule>, seeds: List<String>, source_indices: Map<String, NewlineIndex>) -> Map<String, Bool> {
-  let items = flat_map(modules, m => module_items(n: m.module))
+  let entries = scan_entries(modules: modules, source_indices: source_indices)
   let seeded = fold(seeds, init: empty_map(), f: (acc, name) => map_insert(acc, name, true))
   // Index the function bodies by authored name once; every non-function declaration is wanted, so its
   // spelled names are the first wave. Each later wave scans ONLY the bodies of names newly demanded,
   // so a declaration is scanned at most once per name (linear in the closure, not rounds x items).
-  let fn_index = fold(items, init: empty_map(), f: (idx, item) =>
-    if declares_function_body(item: item) {
-      let nm = authored_name_at(source_indices: source_indices, node: item)
-      map_insert(idx, nm, list_push(match map_get(idx, nm) { Present { value: l } => l  Absent => [] }, item))
+  let fn_index = fold(entries, init: empty_map(), f: (idx, entry) =>
+    if declares_function_body(item: entry.item) {
+      let nm = authored_name_at(source_indices: source_indices, node: entry.item)
+      map_insert(idx, nm, list_push(match map_get(idx, nm) { Present { value: l } => l  Absent => [] }, entry))
     } else { idx })
-  let first = fold(items, init: DemandWave { demanded: seeded, fresh: map_keys(seeded) }, f: (w, item) =>
-    if declares_function_body(item: item) { w } else { demand_wave_add(w: w, item: item, source_indices: source_indices) })
+  let first = fold(entries, init: DemandWave { demanded: seeded, fresh: map_keys(seeded), grown: empty_map() }, f: (w, entry) =>
+    if declares_function_body(item: entry.item) { w } else { demand_wave_add(w: w, entry: entry, source_indices: source_indices) })
   demand_wave_loop(w: first, fn_index: fn_index, source_indices: source_indices).demanded
 }
 
-fn demand_wave_add(w: DemandWave, item: Node, source_indices: Map<String, NewlineIndex>) -> DemandWave {
+// The wave index entries for a module set: each item paired with the qualified identity its owning
+// module earns it, under EVERY name the declaration answers to (v1.compiler.resolve
+// get_declared_names), so a variant spelled in a reached declaration realizes the coproduct that
+// declares it and the scan can record the exact identity of what it reached.
+fn scan_entries(modules: List<ResolvedModule>, source_indices: Map<String, NewlineIndex>) -> List<ScanEntry> {
+  fold(modules, init: [], f: (acc, m) =>
+    let module_name = authored_name_at(source_indices: source_indices, node: m.module)
+    concat(acc, module_items(n: m.module) |> map(item => ScanEntry {
+      item: item,
+      qualified: concat(module_name, ".", authored_name_at(source_indices: source_indices, node: item))
+    })))
+}
+
+fn demand_wave_add(w: DemandWave, entry: ScanEntry, source_indices: Map<String, NewlineIndex>) -> DemandWave {
   // The names one declaration's row makes the checker read: its spelled extent plus, for a type, the
   // alias or refinement right-hand side it is declared to be. THE SAME INVENTORY the boundary audit
   // holds a module to (realization_row_names), so growth cannot drift behind the edges it refuses on.
-  fold(realization_row_names(item: item, source_indices: source_indices), init: w, f: (acc, nm) =>
+  // Row names are DEMAND GROWTH only: a name another declaration merely DESIGNATES grows the demand
+  // but earns nothing -- `grown` is the census of scan-EARNED qualified identities, filled by exactly
+  // one population: the scanned declaration's OWN identity below. The audit's exact-identity test for
+  // derived edges asks this census, so neither a seed planted before any scan nor a read that names a
+  // qualified name from some other row can answer for a declaration the wave never actually scanned.
+  let with_rows = fold(realization_row_names(item: entry.item, source_indices: source_indices), init: w, f: (acc, nm) =>
     if map_has(m: acc.demanded, key: nm) { acc }
-    else { DemandWave { demanded: map_insert(acc.demanded, nm, true), fresh: list_push(acc.fresh, nm) } })
+    else { DemandWave { demanded: map_insert(acc.demanded, nm, true), fresh: list_push(acc.fresh, nm), grown: acc.grown } })
+  DemandWave {
+    demanded: with_rows.demanded,
+    fresh: with_rows.fresh,
+    grown: map_insert(with_rows.grown, entry.qualified, true)
+  }
 }
 
-fn demand_wave_loop(w: DemandWave, fn_index: Map<String, List<Node>>, source_indices: Map<String, NewlineIndex>) -> DemandWave {
+fn demand_wave_loop(w: DemandWave, fn_index: Map<String, List<ScanEntry>>, source_indices: Map<String, NewlineIndex>) -> DemandWave {
   if count(w.fresh) == 0 { w } else {
-    let next = fold(w.fresh, init: DemandWave { demanded: w.demanded, fresh: [] }, f: (acc, nm) =>
-      fold(match map_get(fn_index, nm) { Present { value: l } => l  Absent => [] }, init: acc, f: (a2, item) => demand_wave_add(w: a2, item: item, source_indices: source_indices)))
+    let next = fold(w.fresh, init: DemandWave { demanded: w.demanded, fresh: [], grown: w.grown }, f: (acc, nm) =>
+      fold(match map_get(fn_index, nm) { Present { value: l } => l  Absent => [] }, init: acc, f: (a2, entry) => demand_wave_add(w: a2, entry: entry, source_indices: source_indices)))
     demand_wave_loop(w: next, fn_index: fn_index, source_indices: source_indices)
   }
 }
 
-type DemandWave { demanded: Map<String, Bool>, fresh: List<String> }
+type DemandWave { demanded: Map<String, Bool>, fresh: List<String>, grown: Map<String, Bool> }
 
 fn infer_items(items: List<Node>, scope: InferScope) -> List<TypedItemResult> {
   infer_items_demanded(items: items, scope: scope, demand: AllDeclarations, equality_key_census: true)
@@ -23942,7 +24967,20 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
   // owing declaration's own span, before anything downstream can consume the missing row.
   let source_edges = fold(realized_items, init: [], f: (acc, item) => concat(acc, realization_edges(n: item, source_indices: source_indices)))
   let typed_edges = fold(typed_items, init: [], f: (acc, item) => concat(acc, realization_typed_edges(n: item, source_indices: source_indices)))
-  let audit_diags = realization_audit(realization: realization, edges: concat(source_edges, typed_edges), module_name: resolved_module_name)
+  // THE ADMITTED KEY AUTHORITIES, AUDITED WHERE THEY ARE VISIBLE. The two declarations a demanded key
+  // realization runs under are named by the key type's DECLARING identity, and before inference no type
+  // node carries one: so this contribution comes from the typed items, exactly as the desugar/synth
+  // reads do, and a name the source never spelled is still not allowed to go missing quietly. Declared
+  // but unrealized is a gap -- which the realization fixpoint seeds and retypes, restoring the
+  // capability -- and not declared anywhere is the registry's located refusal, never a structural answer.
+  // ... AND ONLY WHERE THE RUN DEMANDS THEM. A keyed position on a declaration this run prunes is
+  // never read: its authority owes no realization, and an edge from it would demand two declarations
+  // for a declaration no route calls. The filter is the very predicate `infer_items_demanded` pruned
+  // with, so the audit asks exactly about the items whose key operations can execute.
+  let key_authority_edges = fold(typed_items, init: [], f: (acc, item) =>
+    if !declaration_demanded(demand: demand, item: item, source_indices: source_indices) { acc }
+    else { concat(acc, realization_key_authority_edges(item: item, source_indices: source_indices)) })
+  let audit_diags = realization_audit(realization: realization, edges: concat(concat(source_edges, typed_edges), key_authority_edges), module_name: resolved_module_name)
   let infer_emissions = infer_emissions_concat_all(chunks: map(typed_item_results, tir => tir.emissions))
   let updated_func_env = populate_output_provenance(
     typed_items: typed_items, func_env: ctx.func_env,
@@ -24347,6 +25385,10 @@ fn build_value_ref_graph_info(modules: List<TypedModule>, registry: Map<String, 
     fn_decl_items: base.fn_decl_items,
     fn_decl_identity_items: base.fn_decl_identity_items,
     fn_map_key_bounds: base.fn_map_key_bounds,
+    fn_key_retention_binders: empty_map(),
+    frame_key_retention_binders: [],
+    frame_value_params: [],
+    frame_let_inits: empty_map(),
     fn_equality_bounds: base.fn_equality_bounds,
     recursive_type_set: base.recursive_type_set,
     fielded_variants: base.fielded_variants,
@@ -24397,6 +25439,10 @@ fn build_emit_graph_info(modules: List<TypedModule>, registry: Map<String, ItemI
     fn_decl_items: built.fn_decl_items,
     fn_decl_identity_items: built.fn_decl_identity_items,
     fn_map_key_bounds: empty_map(),
+    fn_key_retention_binders: empty_map(),
+    frame_key_retention_binders: [],
+    frame_value_params: [],
+    frame_let_inits: empty_map(),
     fn_equality_bounds: empty_map(),
     recursive_type_set: all_recursive,
     fielded_variants: variant_shapes.fielded,
@@ -24560,7 +25606,7 @@ fn scoped_module_demand(demand: DeclarationDemand, module_path: String, provider
       OnlyDeclarations { names: names, realization: realization } =>
         let local_names = fold(roots, init: names, f: (acc, name) => map_insert(acc, name, true))
         OnlyDeclarations { names: local_names, realization: Realization {
-          active: realization.active, realized: local_names, declared: realization.declared
+          active: realization.active, realized: local_names, grown: realization.grown, declared: realization.declared
         } }
     }
   }
@@ -24654,7 +25700,7 @@ fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String,
       Absent => []
     }
   )
-  let analysis = expand_transitive_services(modules: modules, registry: state.item_registry)
+  let analysis = effect_analysis_with_key_realization(modules: modules, registry: state.item_registry)
   let analysed_registry = match analysis {
     EffectsComplete { registry: registry } => registry
     EffectsIncomplete { partial: partial, causes: _ } => partial
@@ -24804,6 +25850,18 @@ fn effect_incompleteness_diagnostics(causes: List<EffectIncompleteness>) -> List
           diagnostic: EffectSummaryIncompleteAtLocalBinding { caller: callable_identity(id: caller), name: name, span: call_site },
           module_name: caller.owner_module_path
         )
+      AdmittedKeyAuthorityUngrounded { authority: authority, call_site: call_site } =>
+        inference_error(
+          message: concat("key realization authority ungrounded: ", callable_identity(id: authority), " is named by the key realization admission for a demanded Map key, but no declaration of that identity has a row in this run's registry, so the declared key relation cannot be executed (the authority is never re-implemented in the seed)"),
+          span: call_site,
+          module_name: authority.owner_module_path
+        )
+      AdmittedKeyAuthorityNotEffectFree { authority: authority, service: service, call_site: call_site } =>
+        inference_error(
+          message: concat("key realization authority is not effect free: ", callable_identity(id: authority), " performs service '", service, "', so it cannot realize a map key comparison or hash; a key operation must be total over the carrier's declared relation, not perform a service on the way to answering it"),
+          span: call_site,
+          module_name: authority.owner_module_path
+        )
     }
   )
 }
@@ -24869,8 +25927,14 @@ fn realization_gap_names(state: RealizeState) -> List<String> {
     match map_get(state.diags_by_name, key) {
       Present { value: ds } => fold(ds, init: acc, f: (b, d) =>
         match d.diagnostic {
-          DeclarationRealizationGap { reader: _, target_module: _, name: gname, span: _ } =>
-            fold(realization_name_variants(name: gname), init: b, f: (b2, v) => map_insert(b2, v, true))
+          DeclarationRealizationGap { reader: reader, target_module: _, name: gname, span: _ } =>
+            // A derived identity is repaired at the grain the INDEX resolves -- its authored name, derived
+            // FROM the qualified identity, never spelled beside it: seeding the exact spelling would plant
+            // it in the demanded census before any scan, and the audit's exact test (grown) could never
+            // be satisfied by it. An authored-name gap keeps the variants a spelled designation resolves
+            // through.
+            if reader == "key_realization" { map_insert(b, realization_wave_name(name: gname), true) }
+            else { fold(realization_name_variants(name: gname), init: b, f: (b2, v) => map_insert(b2, v, true)) }
           _ => b })
       Absent => acc })
   map_keys(set)

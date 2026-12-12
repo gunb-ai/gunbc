@@ -666,6 +666,26 @@ fn node_occurrence_eq(a: NodeOccurrence, b: NodeOccurrence) -> Bool {
   node_same_occurrence(a: a.node, b: b.node)
 }
 
+// THE KEY-REALIZATION HASH for NodeOccurrence, admitted by v1.compiler.infer
+// key_realization_admissions so a collection carrier may key on it. It must satisfy the hash law over
+// the DECLARED relation node_occurrence_eq: a == b under that relation implies equal hash. The converse
+// is not required; a coarser hash is permitted and exact equality settles every collision.
+//
+// WHY content_hash IS A LEGITIMATE OCCURRENCE HASH AND NOT ONLY A STRUCTURAL ONE:
+// node_same_occurrence compares occurrence_id AND kind AND labels AND children recursively;
+// node_equal_ignoring_provenance compares kind AND labels AND children recursively. Dropping only the
+// id test, every occurrence-equal pair is also structure-equal: node_same_occurrence(a, b) =>
+// node_equal_ignoring_provenance(a, b). content_hash is the single authority for the structural question
+// (it folds kind and labels and never reads Edge.declaration, and its canonicalized child order makes it
+// no finer than the ordered-sequence structural equality the relation implies). So occurrence-equal
+// nodes hash equal -- the law holds -- while two nodes differing only in occurrence_id (structure-equal)
+// collide here and are separated by node_occurrence_eq. Realizing the hash through content_hash rather
+// than a new fold is deliberate: it keeps ONE hash authority (gunbc.design_argument::single_authority) and cannot drift from
+// the structural identity every other reader already trusts.
+fn node_occurrence_hash(o: NodeOccurrence) -> Hash {
+  content_hash(n: o.node)
+}
+
 // THE EQUALITY ROUTES FOR THESE CARRIERS LIVE IN ONE TABLE: v1.compiler.infer
 // equality_route_declarations, which the seed checker folds into every equality plan. They are NOT
 // copied here. A row is (the carrier, the function that compares it, whether a bare operand of that

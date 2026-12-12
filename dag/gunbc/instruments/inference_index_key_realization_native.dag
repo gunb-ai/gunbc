@@ -1,0 +1,47 @@
+module gunbc.instruments.inference_index_key_realization_native
+
+import std.types { Int, List, String, Bool }
+import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimHeld, NativeClaimNotHeld }
+import test.fixture.inference_index_key_realization {
+  iikr_provenance_rewrite_keeps_facts_readable, iikr_distinct_occurrences_stay_separate
+}
+
+// THE EMITTED ARM of the production-index key-realization fixture
+// (test.fixture.inference_index_key_realization): it drives v2.compiler.infer inferred_facts_index_enter
+// and lookup_inferred_facts_in_entries, which key Map<NodeOccurrence, List<InferredFacts>> -- so the emitted
+// Rust keys a HashMap<NodeOccurrence, _> requiring the carrier's Eq + Hash. For this admitted carrier those
+// are the DELEGATING impls (Eq -> node_occurrence_eq -> node_same_occurrence; Hash -> node_occurrence_hash),
+// NOT a field-by-field derive. So this instrument RUNS the delegating impls on the path inference actually
+// walks, and is RED if a field equality keyed the map instead. The interpreted arm is
+// v2.test.claim.inference_index_key_realization with the same expectations; their agreement is the executed
+// two-route comparison that the generated Rust trait impls realize the interpreter's key semantics.
+
+data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+
+type FixtureCase {
+  name: String
+  observed: Bool
+  expected: Bool
+}
+
+fn fixture_cases() -> List<FixtureCase> {
+  [
+    FixtureCase { name: "provenance_rewrite_keeps_facts_readable", observed: iikr_provenance_rewrite_keeps_facts_readable(), expected: true },
+    FixtureCase { name: "distinct_occurrences_stay_separate", observed: iikr_distinct_occurrences_stay_separate(), expected: true },
+  ]
+}
+
+fn verdict_word(held: Bool) -> String { if held { "held" } else { "not_held" } }
+
+fn bool_word(b: Bool) -> String { if b { "true" } else { "false" } }
+
+fn case_line(c: FixtureCase) -> String {
+  concat("case ", c.name, " ", verdict_word(held: c.observed == c.expected), " observed=", bool_word(b: c.observed), " expected=", bool_word(b: c.expected), "\n")
+}
+
+fn native_claim_report() -> NativeClaimReport {
+  let cases = fixture_cases()
+  let failed = count(filter(cases, c => c.observed != c.expected))
+  let terminal = if failed > 0 { NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their expected answer") } } else { NativeClaimHeld }
+  NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
+}

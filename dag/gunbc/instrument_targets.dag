@@ -688,6 +688,56 @@ fn derived_equality_routes_binding() -> TargetBinding {
   TargetBinding { target: derived_equality_routes_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/derived_equality_routes_native.dag" deadline: native_claim_policy_child_deadline() } }
 }
 
+fn key_realization_lookup_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "key-realization-lookup" } }
+}
+
+// The key-realization lookup controls on the emitted path: Map<NodeOccurrence, _> keyed by the admitted
+// delegating Eq/Hash (route comparison + admitted hash), agreeing case for case with the interpreted arm
+// (test.claim.key_realization_lookup, the CLAIM route) -- the executed two-route comparison of one key realization.
+fn key_realization_lookup_binding() -> TargetBinding {
+  TargetBinding { target: key_realization_lookup_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/key_realization_lookup_native.dag" deadline: native_claim_policy_child_deadline() } }
+}
+
+fn inference_index_key_realization_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "inference-index-key-realization" } }
+}
+
+// The production-index key-realization controls on the emitted path: v2.compiler.infer
+// inferred_facts_index_enter + lookup_inferred_facts_in_entries key Map<NodeOccurrence, List<InferredFacts>>
+// by the admitted delegating Eq/Hash, agreeing case for case with the interpreted arm
+// (v2.test.claim.inference_index_key_realization) -- the executed two-route comparison of the realization
+// AS CONSUMED BY THE PRODUCTION INFERENCE INDEX.
+fn inference_index_key_realization_binding() -> TargetBinding {
+  TargetBinding { target: inference_index_key_realization_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/inference_index_key_realization_native.dag" deadline: native_claim_policy_child_deadline() } }
+}
+
+fn key_realization_carrier_controls_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "key-realization-carrier-controls" } }
+}
+
+// The focused carrier controls on the emitted path: the descendant-occurrence split, the original-key
+// readback after an equivalent-key overwrite, the NotAdmitted declared key, and the two frontier arms
+// (free-standing, generic transport) -- agreeing case for case with the interpreted arm
+// (test.claim.key_realization_carrier_controls), whose free-standing row is enrolled expected-red in
+// v2.workflow.floor_expected_red while the construction-site grounding frontier is open.
+fn key_realization_carrier_controls_binding() -> TargetBinding {
+  TargetBinding { target: key_realization_carrier_controls_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/key_realization_carrier_controls_native.dag" deadline: native_claim_policy_child_deadline() } }
+}
+
+fn generic_key_retention_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "generic-key-retention" } }
+}
+
+// The generic-key retention controls on the emitted path (DP-M6 #17729 narrowed ruling B): the four
+// fixture calls of test.fixture.generic_key_retention, executed where the frame is generic over the KEY
+// and the retention disposition rides the hidden v1_rt::KeyRetention parameter decided at each call site,
+// agreeing case for case with the interpreted arm (v2.test.claim.generic_key_retention) -- the executed
+// two-route comparison of the call-site key-retention handoff.
+fn generic_key_retention_binding() -> TargetBinding {
+  TargetBinding { target: generic_key_retention_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/generic_key_retention_native.dag" deadline: native_claim_policy_child_deadline() } }
+}
+
 fn roster_kind_index_key_realization_label() -> Label {
   Label { package: instruments_package() target: TargetName { name: "roster-kind-index-key-realization" } }
 }
@@ -699,8 +749,7 @@ fn roster_kind_index_key_realization_label() -> Label {
 // realization AS CONSUMED BY THE ROSTER KIND INDEX. Consumer: v2.compiler.infer
 // infer_roster_kind_first_declared.
 fn roster_kind_index_key_realization_binding() -> TargetBinding {
-  TargetBinding { target: roster_kind_index_key_realization_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/roster_kind_index_key_realization_native.dag" deadline: native_claim_policy_child_deadline() } }
-}
+  TargetBinding { target: roster_kind_index_key_realization_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/roster_kind_index_key_realization_native.dag" deadline: native_claim_policy_child_deadline() } }}
 
 fn exit_return_ownership_label() -> Label {
   Label { package: instruments_package() target: TargetName { name: "exit-return-ownership" } }
@@ -1109,8 +1158,7 @@ fn instrument_bindings() -> List<TargetBinding> {
     self_host_behavioral_equivalence_binding(), self_host_frontier_binding(),
     cardinality_realization_binding(),
     credential_acquisition_systemd_rows_binding(),
-    known_red_derivation_binding(), append_chain_ladder_binding(), last_use_move_binding(), exit_return_ownership_binding(), cons_tail_recursion_binding(), pattern_binder_capture_binding(), member_home_cost_binding(), roster_import_sweep_controls_binding(), roster_import_sweep_real_route_binding(), roster_rehome_controls_binding(), compute_run_unit_cold_binding(), compute_run_unit_sccache_probe_binding(), compute_run_unit_cold_same_path_binding(), compute_wrong_capture_binding(), derived_equality_routes_binding(), roster_kind_index_key_realization_binding(),
-    compute_dependency_wrong_capture_binding(),
+    known_red_derivation_binding(), append_chain_ladder_binding(), last_use_move_binding(), exit_return_ownership_binding(), cons_tail_recursion_binding(), pattern_binder_capture_binding(), member_home_cost_binding(), roster_import_sweep_controls_binding(), roster_import_sweep_real_route_binding(), roster_rehome_controls_binding(), compute_run_unit_cold_binding(), compute_run_unit_sccache_probe_binding(), compute_run_unit_cold_same_path_binding(), compute_wrong_capture_binding(), derived_equality_routes_binding(), key_realization_lookup_binding(), inference_index_key_realization_binding(), key_realization_carrier_controls_binding(), generic_key_retention_binding(), roster_kind_index_key_realization_binding(),    compute_dependency_wrong_capture_binding(),
     emitted_crate_workspace_binding(),
     native_crypto_vectors_binding(), native_app_attest_binding(), dag_emit_real_grammar_round_trips_binding(),
     native_materialization_store_closure_binding(),

@@ -1,0 +1,62 @@
+module gunbc.integration_concern.demanded_frame_binding_typecheck_does_not_terminate
+
+// THE DEMANDED-FRAME-BINDING TYPECHECK DOES NOT TERMINATE. The lib test
+// cli_run::demanded_typecheck_equivalence::a_demanded_frame_binding_realizes_the_service_its_reference_names
+// (src/v1/stage0/src/cli_run/demanded_typecheck_equivalence.rs) drives
+// v1.compiler.infer.typecheck_with_provider_roots over the frame-reference fixture
+// dag/test/fixture/demanded_scope/frame_operation_reference.dag (roots dag, src/v2) and never
+// returns. Measured on a CLEAN checkout of main at ef3eb7e7862 in an isolated target directory:
+// the test process ran 1h10m at ~99% CPU with flat RSS (~160 MiB) -- computing, not allocating,
+// not swapping, not blocked. The same non-termination appears on the DP-M6 #17729 generic-frontier
+// branch, identically, so it is NOT introduced by that tranche (or by #17642): it is a standing
+// main defect the frontier lane surfaced while running its demanded_typecheck_equivalence subset.
+// Every other test in that module -- the ten-test subset the frontier ran green, including the
+// write-site verdict, the keyed-position demand pair, the purity-boundary controls and the
+// frame-reference controls -- terminates and passes; this one is the sole outlier. gunbc CI
+// executes no claims and the hang predates the frontier, so no gate currently turns red on it.
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.optional { Absent }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, HomeUnresolved, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged }
+
+data demanded_frame_binding_typecheck_does_not_terminate: IntegrationConcern = IntegrationConcern {
+  identity: "demanded_frame_binding_typecheck_does_not_terminate",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v1.compiler.infer", decl_name: "typecheck_with_provider_roots"),
+    requirement: "typecheck_with_provider_roots terminates on every corpus fixture, including the demanded frame-reference fixture whose frame binding realizes the service its reference names",
+    standing: RequirementEstablished {
+      by: CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run.demanded_typecheck_equivalence", decl_name: "a_demanded_frame_binding_realizes_the_service_its_reference_names") },
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1.compiler.infer", decl_name: "typecheck_with_provider_roots"),
+    tail: [decl_ref(module_path: "v1_compiler.cli_run.demanded_typecheck_equivalence", decl_name: "a_demanded_frame_binding_realizes_the_service_its_reference_names")],
+  },
+  question: "Which loop inside the demanded-scoped typecheck of the frame-reference fixture fails to reach a fixed point (or descends without bound), and which control distinguishes the non-terminating shape from the frame-reference controls that do terminate?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "ef3eb7e7862",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run.demanded_typecheck_equivalence", decl_name: "a_demanded_frame_binding_realizes_the_service_its_reference_names") },
+        tail: [],
+      },
+      account: "cargo test -p v1-compiler --lib -- a_demanded_frame_binding on a clean main worktree (ef3eb7e7862, separate target dir): 1h10m at ~99% CPU, flat RSS ~160 MiB, no progress signal, not terminating. Identical behaviour on the #17729 generic-frontier branch, so the frontier commits are not the cause; the ten sibling demanded_typecheck_equivalence controls all pass.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: HomeUnresolved {
+      question: "is the non-termination in the demand walker of v1.compiler.infer (key-retention demand, local-binding flow, or transitive callee walk) or in the frame-binding realization fixed point the test drives -- and does the owning home sit beside the demand walker or in the scoped typecheck's fixed-point loop",
+    },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "v1_compiler.cli_run.demanded_typecheck_equivalence", decl_name: "a_demanded_frame_binding_realizes_the_service_its_reference_names"),
+        control: Absent,
+        statement: "the demanded frame binding still realizes the service its reference names: the repair makes this test terminate with its current expected verdict, it does not retire the test",
+      },
+    ],
+    next: climbs_when(capability: "a_demanded_frame_binding_realizes_the_service_its_reference_names terminates with its expected verdict on a clean main checkout, with a discriminator naming the loop that failed to terminate"),
+  },
+}
