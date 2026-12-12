@@ -61,7 +61,8 @@ module gunbc.integration_concern.native_eval_consults_caller_facts_for_a_foreign
 import std.algebra { FreeSemigroup }
 import std.content_hash { Sha256Digest, Sha256DigestHex }
 import std.decl_ref { decl_ref }
-import gunbc.integration_concern { CitesArtifact, CitesDeclaration, ConcernSighting, IntegrationConcern, RequirementEstablished, SuspectedCapabilityGap, Withdrawn }
+import gunbc.integration_concern { CitesArtifact, CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged }
+import gunbc.guarantee_stall { climbs_when }
 
 data native_eval_consults_caller_facts_for_a_foreign_callee_body: IntegrationConcern = IntegrationConcern {
   identity: "native_eval_consults_caller_facts_for_a_foreign_callee_body",
@@ -154,5 +155,15 @@ data native_eval_consults_caller_facts_for_a_foreign_callee_body: IntegrationCon
       },
     ],
   },
-  disposition: Withdrawn { reason: "Withdrawn 2026-12-12 under gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12 (draft gunb-ai/gunbc#17880): a native test verdict is not pursued through v2.compiler.eval, so this row's requirement -- that eval answer a demand for a foreign callee body's facts from that module's own inferred tree -- is not on the plan; the refusal half landed in #17760 and stays as eval's guard, and the answering half (PR #17791, eval taking a demanded facts provider) was closed today. Not restated in place, because the row's model, affected declarations and every sighting are eval-route measurements: rewritten to an emit requirement it would keep sending a reader to the evaluator. The emitted route's own need is different and is carried by roadmap node native-test-verdict-realization's first_slice: the emit path must infer each member against the resolved declarations of the modules it reaches (types for the callee's module), where v2.compiler.self_host.closure_emission closure_resolve_member passes symbol_index as closure_declarations today. Candidate reuse for that, and only that: the provider half of closed PR #17791 (branch native-eval-demanded-facts-provider), the demand-on-entry preparation of a foreign module's InferredTree from the run's closed ingest set in src/v2/compiler/source_root_eval.dag (NativeTestContext.roster via native_census_modules); its eval half is not to be revived." },
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "v2.compiler.eval", decl_name: "inferred_facts_for_eval") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_callee_body_is_foreign_without_its_facts"),
+        control: decl_ref(module_path: "v2.test.claim.callexec.foreign_callee_body_refusal_controls", decl_name: "fc_a_foreign_callee_body_refuses_with_its_own_reason_holds"),
+        statement: "the #17760 guard stays: a foreign callee body whose facts the handed tree has no authority over refuses at the callee reference with its own reason, never walks under the caller's table",
+      },
+    ],
+    next: climbs_when(capability: "PARKED 2026-12-12 under gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12 (on main as 6f1c641d0fb via gunb-ai/gunbc#17880): the provider request (eval answering the demand from the callee module's own inferred tree; closed PR #17791) is not pursued while native test verdicts are not pursued through v2.compiler.eval. It resumes only if an operator ruling reopens an evaluator consumer. Emitted-route work does not cite this concern: it is justified from the emitted route's own recorded refusals, the 2026-12-11 stage-0 receipt on roadmap node native-test-verdict-realization."),
+  },
 }
