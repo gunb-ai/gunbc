@@ -22706,8 +22706,6 @@ fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, e
   // `compiler_nullary_rows`): one key per distinct T, deduplicated per (module, T).
   let nullary_rows = compiler_nullary_rows(items: items, module_name: module_name, env: env)
   let rows = concat(concat(equality_rows, nullary_rows), compiler_realization_rows())
-  rows |> flat_map(row =>
-    match synthesize_realization(row: row, scope: scope) {
   let outcomes = rows |> map(row => synthesize_realization(row: row, scope: scope))
   let synthesized_items = outcomes |> flat_map(o =>
     match o {
@@ -22843,6 +22841,19 @@ fn synthesize_realization(row: RealizeRow, scope: RealizeScope) -> RealizeOutcom
         Present { value: synthesized_item } => Synthesized {
           item: synthesized_item,
           realized_ref: decl_ref(module_path: scope.module_name, decl_name: nullary_synthesized_fn_name(module_path: key.module_path, t_name: key.decl_name))
+        }
+      }
+    ArgumentFreeRow { key: k } =>
+      if (k.module_path as String) != scope.module_name {
+        Refused { reason: concat("argument-free realization row answers only in its declaring module, not in ", scope.module_name) }
+      } else if count(scope.program_source_closure) == 0 {
+        // Host-handed data only: an unpopulated closure is a LOCATED refusal -- never a tree read,
+        // never a compiler closure routine called from this arm. The authored seam declaration stays.
+        Refused { reason: concat("running-program source closure not handed in by the loader for ", scope.module_name) }
+      } else {
+        Synthesized {
+          item: closure_list_declaration(module_name: scope.module_name, decl_name: k.decl_name as String, members: scope.program_source_closure),
+          realized_ref: k
         }
       }
   }
@@ -23639,20 +23650,6 @@ fn nullary_redirect_call(texpr: Node, scope: InferScope) -> Node {
         }
       }
     }
-  }
-    ArgumentFreeRow { key: k } =>
-      if (k.module_path as String) != scope.module_name {
-        Refused { reason: concat("argument-free realization row answers only in its declaring module, not in ", scope.module_name) }
-      } else if count(scope.program_source_closure) == 0 {
-        // Host-handed data only: an unpopulated closure is a LOCATED refusal -- never a tree read,
-        // never a compiler closure routine called from this arm. The authored seam declaration stays.
-        Refused { reason: concat("running-program source closure not handed in by the loader for ", scope.module_name) }
-      } else {
-        Synthesized {
-          item: closure_list_declaration(module_name: scope.module_name, decl_name: k.decl_name as String, members: scope.program_source_closure),
-          realized_ref: k
-        }
-      }
   }
 }
 
