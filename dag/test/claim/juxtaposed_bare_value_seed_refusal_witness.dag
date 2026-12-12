@@ -3,12 +3,10 @@ module test.claim.juxtaposed_bare_value_seed_refusal_witness
 import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  ClaimScopeFixtureOutcome,
-  fixture_source,
-  claim_scope_fixture,
-  claim_scope_was_accepted,
-  claim_scope_compile_refusal_has_class
+  CompileFixtureRow, RunnerFixtureManifest,
+  inline_fixture_module, inline_fixture_module_at, single_module_fixture, manifest_fixture,
+  row_count, selector_classes, severity_blocking, cmp_at_least,
+  row_completed_emission
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -66,57 +64,79 @@ data juxtaposed_unary_source: String = "module juxtap.unary\n\nfn bad_unary() ->
 data single_literal_source: String = "module juxtap.one\n\nfn ok_single() -> Int {\n  1\n}\n"
 data let_then_tail_source: String = "module juxtap.lettail\n\nfn ok_let_tail() -> Int {\n  let x = 1\n  x\n}\n"
 
-fn juxtaposed_scope(path: String, module_name: String, source: String) -> ClaimScopeFixtureOutcome {
-  claim_scope_fixture(
-    MultiModuleCompileFixture {
-      sources: [fixture_source(path, source)],
-      entry: path
-    },
-    module_name
-  )
+// ROUTE: the deleted seed helper `claim_scope_fixture` drove the scope-builder fold and then the
+// compile, answering a typed outcome; the port hands the same bytes to the tested runner
+// realization. The refusal arms read the blocking census of the class the seed required
+// (`claim_scope_compile_refusal_has_class` filtered the BLOCKING rows by class), so they measure
+// through the measure-armed single source; the accepted arms assert the completed-emission
+// bracket (`row_completed_emission`), the positive fact `claim_scope_was_accepted` witnessed.
+fn juxtaposed_refusal_measure(source: String) -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(content: source))
+}
+
+fn juxtaposed_accepted_render(path: String, source: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [inline_fixture_module_at(path: path, content: source)], entry: path)
 }
 
 // THE SEED REFUSES: the fold hands a blocking located refusal for a body whose statement sequence
 // leaves a non-final bare value, instead of evaluating to the last one. Red at the base revision,
 // where the body compiled clean; green once `v1.compiler.infer::infer_block_stmts` refuses.
-test fn juxtaposed_bare_value_statements_refuse_at_the_seed_fold_holds() -> Bool {
-  let o = juxtaposed_scope("juxtap/lit.dag", "juxtap.lit", juxtaposed_literals_source)
-  claim_scope_compile_refusal_has_class(o: o, wanted: "InternalError")
+test fn juxtaposed_bare_value_statements_refuse_at_the_seed_fold_holds() -> CompileFixtureRow {
+  row_count(
+    fixture: juxtaposed_refusal_measure(source: juxtaposed_literals_source),
+    selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
 
-test fn juxtaposed_bracketed_list_literals_refuse_at_the_seed_fold_holds() -> Bool {
-  let o = juxtaposed_scope("juxtap/lists.dag", "juxtap.lists", juxtaposed_lists_source)
-  claim_scope_compile_refusal_has_class(o: o, wanted: "InternalError")
+test fn juxtaposed_bracketed_list_literals_refuse_at_the_seed_fold_holds() -> CompileFixtureRow {
+  row_count(
+    fixture: juxtaposed_refusal_measure(source: juxtaposed_lists_source),
+    selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
 
-test fn juxtaposed_bare_name_statements_refuse_at_the_seed_fold_holds() -> Bool {
-  let o = juxtaposed_scope("juxtap/names.dag", "juxtap.names", juxtaposed_names_source)
-  claim_scope_compile_refusal_has_class(o: o, wanted: "InternalError")
+test fn juxtaposed_bare_name_statements_refuse_at_the_seed_fold_holds() -> CompileFixtureRow {
+  row_count(
+    fixture: juxtaposed_refusal_measure(source: juxtaposed_names_source),
+    selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
 
 // AND THE NON-BINDING VARIANTS: a pure value expression that is not a literal or a name — a
 // binop, a unary — is the same invalid state, and the admitted-set fold catches it by
 // exclusion (gunbc.design_argument::fail_closed: "A failure arm refuses, never widens").
-test fn juxtaposed_binop_statement_refuses_at_the_seed_fold_holds() -> Bool {
-  let o = juxtaposed_scope("juxtap/binop.dag", "juxtap.binop", juxtaposed_binop_source)
-  claim_scope_compile_refusal_has_class(o: o, wanted: "InternalError")
+test fn juxtaposed_binop_statement_refuses_at_the_seed_fold_holds() -> CompileFixtureRow {
+  row_count(
+    fixture: juxtaposed_refusal_measure(source: juxtaposed_binop_source),
+    selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
 
-test fn juxtaposed_unary_statement_refuses_at_the_seed_fold_holds() -> Bool {
-  let o = juxtaposed_scope("juxtap/unary.dag", "juxtap.unary", juxtaposed_unary_source)
-  claim_scope_compile_refusal_has_class(o: o, wanted: "InternalError")
+test fn juxtaposed_unary_statement_refuses_at_the_seed_fold_holds() -> CompileFixtureRow {
+  row_count(
+    fixture: juxtaposed_refusal_measure(source: juxtaposed_unary_source),
+    selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
 
 // THE REFUSAL IS NOT OVER-BROAD: a well-formed body of one value statement still compiles. This is
 // what stops a fold that refuses EVERY multi-expression reading from passing as repaired.
-test fn a_single_bare_value_body_is_still_accepted_holds() -> Bool {
-  let o = juxtaposed_scope("juxtap/one.dag", "juxtap.one", single_literal_source)
-  claim_scope_was_accepted(o: o)
+test fn a_single_bare_value_body_is_still_accepted_holds() -> CompileFixtureRow {
+  row_completed_emission(juxtaposed_accepted_render(path: "juxtap/one.dag", source: single_literal_source))
 }
 
 // AND `let` REMAINS THE ADMITTED BINDING: a binding statement followed by its tail is the corpus
 // shape this class must never refuse.
-test fn a_let_bound_statement_then_its_tail_is_still_accepted_holds() -> Bool {
-  let o = juxtaposed_scope("juxtap/lettail.dag", "juxtap.lettail", let_then_tail_source)
-  claim_scope_was_accepted(o: o)
+test fn a_let_bound_statement_then_its_tail_is_still_accepted_holds() -> CompileFixtureRow {
+  row_completed_emission(juxtaposed_accepted_render(path: "juxtap/lettail.dag", source: let_then_tail_source))
 }

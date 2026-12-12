@@ -2,18 +2,11 @@ module test.claim.native_effect_realization_admission_witness
 
 import std.types { String, Bool, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensusRow }
 import test.claim.native_ingress_program_witness { nipw_stub_sources, nipw_program_source, nipw_ok_body }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  FixtureSource,
-  fixture_source,
-  compile_fixture,
-  fixture_rows_of_class
+  CompileFixtureRow, RunnerFixtureManifest, RunnerFixtureModule,
+  inline_fixture_module_at, manifest_fixture,
+  row_census, expected_census_row, row_completed_emission
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -70,14 +63,16 @@ fn fx_serve_clock_source() -> String {
   nipw_program_source(module_path: "nefx.serve", imports: "import extdeps.clock { Clock }\n", handler_uses: "", handler_body: "  let r = Clock.Now()\n  ServeWireResponse { status: 200, body: r.timestamp }\n", extra: "")
 }
 
-fn fx_run(entry_path: String, entry_source: String, peers: List<FixtureSource>) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: concat(concat([fixture_source("nefx/entry_driver.dag", fx_entry_driver_source), fixture_source(entry_path, entry_source)], nipw_stub_sources()), peers),
+// ROUTE: the deleted seed helper `compile_fixture` drove the multi-module fold directly; the port
+// hands the same bytes to the tested runner realization through a hermetic manifest (family B).
+fn fx_run(entry_path: String, entry_source: String, peers: List<RunnerFixtureModule>) -> RunnerFixtureManifest {
+  manifest_fixture(
+    modules: concat(concat([inline_fixture_module_at(path: "nefx/entry_driver.dag", content: fx_entry_driver_source), inline_fixture_module_at(path: entry_path, content: entry_source)], nipw_stub_sources()), peers),
     entry: entry_path
-  })
+  )
 }
 
-fn fx_extdeps_clock() -> FixtureSource { fixture_source("extdeps/clock.dag", fx_extdeps_clock_source) }
+fn fx_extdeps_clock() -> RunnerFixtureModule { inline_fixture_module_at(path: "extdeps/clock.dag", content: fx_extdeps_clock_source) }
 
 fn refusal_rows(o: MultiModuleCompileFixtureOutcome) -> List<CompileDiagnosticCensusRow> {
   match o {
@@ -91,56 +86,56 @@ fn refusal_rows(o: MultiModuleCompileFixtureOutcome) -> List<CompileDiagnosticCe
 
 // Refused by the admission, on the arm named by `marker` -- not merely "something refused", which a
 // typo in the fixture would also satisfy.
-fn refused_naming(o: MultiModuleCompileFixtureOutcome, marker: String) -> Bool {
-  let rows = refusal_rows(o: o)
-  match o {
-    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } =>
-      (rows |> filter(r => r.blocking && string_contains(s: r.subject_name, pattern: marker)) |> count) == 1
-    _ => false
-  }
+// THE PORTED PREDICATE, written off the run: the seed required exactly one blocking
+// NativeEffectRealizationRefused row whose subject_name CONTAINED the marker, plus the Refused
+// outcome. The runner's whole-histogram census pins {(class, subject, count)}; each subject below
+// is COPIED from that claim's own `[fixture-row] ... arm=census exact_blocking
+// observed_blocking_histogram=[...]` run (the histogram label is the whole statement, so the seed
+// marker is a substring of it). EXCEPTION, one: cli_entry_reaching_a_clock_service_refuses_as_-
+// outside_the_compiler_route is DID-NOT-HOLD on main because its seed marker names the ruling
+// `gunbc.plans.demand_engine_program demand_engine_program_plan` while the compiler emits
+// `gunbc.design_ruling native_compiler_route_admits_the_declared_cargo_build`; the ported row keeps
+// the marker's claim (the fn-name prefix plus the marker) so the red survives the port UNREPAIRED
+// -- repairing it is a separate disposition, not a port artifact.
+fn refused_naming(fixture: RunnerFixtureManifest, subject: String) -> CompileFixtureRow {
+  row_census(
+    fixture: fixture,
+    rows: [expected_census_row(diagnostic_class: "NativeEffectRealizationRefused", subject_name: subject, count: 1)]
+  )
 }
 
-fn admitted(o: MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    FixtureCompileCompleted { module_count: _, emitted_files: files, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } =>
-      (refusal_rows(o: o) |> count) == 0 && (files |> count) > 0
-    _ => false
-  }
+fn admitted(fixture: RunnerFixtureManifest) -> CompileFixtureRow {
+  row_completed_emission(fixture)
 }
 
-test fn serve_entry_demanding_a_resource_trait_refuses_as_unavailable() -> Bool {
-  refused_naming(o: fx_run(entry_path: "nefx/serve.dag", entry_source: fx_serve_resource_trait_source(), peers: []),
-    marker: "resource nefx.serve Clock (uses clk) has no native realization: it is a resource trait with 1 capabilities and no native implementor")
+test fn serve_entry_demanding_a_resource_trait_refuses_as_unavailable() -> CompileFixtureRow {
+  refused_naming(fixture: fx_run(entry_path: "nefx/serve.dag", entry_source: fx_serve_resource_trait_source(), peers: []),    subject: "nefx.serve.handle: resource nefx.serve Clock (uses clk) has no native realization: it is a resource trait with 1 capabilities and no native implementor")
 }
 
-test fn serve_entry_demanding_entropy_refuses_as_outside_the_denominator() -> Bool {
-  refused_naming(o: fx_run(entry_path: "nefx/serve.dag", entry_source: fx_serve_entropy_source(), peers: [fixture_source("std/resources.dag", fx_std_resources_source)]),
-    marker: "resource std.resources Entropy (uses rng) is outside the NativeIngressRoute denominator (ruling: gunbc.plans.demand_engine_program demand_engine_program_plan)")
+test fn serve_entry_demanding_entropy_refuses_as_outside_the_denominator() -> CompileFixtureRow {
+  refused_naming(fixture: fx_run(entry_path: "nefx/serve.dag", entry_source: fx_serve_entropy_source(), peers: [inline_fixture_module_at(path: "std/resources.dag", content: fx_std_resources_source)]),    subject: "nefx.serve.handle: resource std.resources Entropy (uses rng) is outside the NativeIngressRoute denominator (ruling: gunbc.plans.demand_engine_program demand_engine_program_plan)")
 }
 
-test fn cli_entry_reaching_a_clock_service_refuses_as_outside_the_compiler_route() -> Bool {
-  refused_naming(o: fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_clock_source, peers: [fx_extdeps_clock()]),
-    marker: "service extdeps.clock Clock is outside the NativeCompilerRoute denominator (ruling: gunbc.plans.demand_engine_program demand_engine_program_plan)")
+test fn cli_entry_reaching_a_clock_service_refuses_as_outside_the_compiler_route() -> CompileFixtureRow {
+  refused_naming(fixture: fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_clock_source, peers: [fx_extdeps_clock()]),    subject: "nefx.cli.v2_cli_main: service extdeps.clock Clock is outside the NativeCompilerRoute denominator (ruling: gunbc.plans.demand_engine_program demand_engine_program_plan)")
 }
 
-test fn cli_entry_reaching_a_rest_service_refuses_as_outgoing_http() -> Bool {
-  refused_naming(o: fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_fetch_source, peers: [fixture_source("nefx/fetch.dag", fx_fetch_service_source), fixture_source("extdeps/transports/rest.dag", fx_rest_result_source)]),
-    marker: "service nefx.fetch Fetcher is outside the NativeCompilerRoute denominator")
+test fn cli_entry_reaching_a_rest_service_refuses_as_outgoing_http() -> CompileFixtureRow {
+  refused_naming(fixture: fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_fetch_source, peers: [inline_fixture_module_at(path: "nefx/fetch.dag", content: fx_fetch_service_source), inline_fixture_module_at(path: "extdeps/transports/rest.dag", content: fx_rest_result_source)]),    subject: "nefx.cli.v2_cli_main: service nefx.fetch Fetcher is outside the NativeCompilerRoute denominator (ruling: gunbc.design_ruling native_compiler_route_admits_the_declared_cargo_build)")
 }
 
-test fn claim_entry_reaching_a_clock_service_refuses_as_outside_its_declared_set() -> Bool {
-  refused_naming(o: fx_run(entry_path: "nefx/claim.dag", entry_source: fx_claim_clock_source, peers: [fx_extdeps_clock()]),
-    marker: "service extdeps.clock Clock is outside the NativeClaimRoute denominator (ruling: gunbc.design_ruling native_claim_route_admits_the_docker_cli)")
+test fn claim_entry_reaching_a_clock_service_refuses_as_outside_its_declared_set() -> CompileFixtureRow {
+  refused_naming(fixture: fx_run(entry_path: "nefx/claim.dag", entry_source: fx_claim_clock_source, peers: [fx_extdeps_clock()]),    subject: "nefx.claim.native_claim_report: service extdeps.clock Clock is outside the NativeClaimRoute denominator (ruling: gunbc.design_ruling native_claim_route_admits_the_docker_cli)")
 }
 
 // THE IDENTITY CONTROL: a service SPELLED Clock that is not extdeps.clock Clock is not excluded from
 // the compiler route. Matching by spelling would refuse it; matching by declaration does not.
-test fn cli_entry_reaching_a_homonym_clock_is_judged_by_identity() -> Bool {
-  admitted(o: fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_homonym_source, peers: [fixture_source("nefx/other.dag", fx_homonym_clock_source)]))
+test fn cli_entry_reaching_a_homonym_clock_is_judged_by_identity() -> CompileFixtureRow {
+  admitted(fixture: fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_homonym_source, peers: [inline_fixture_module_at(path: "nefx/other.dag", content: fx_homonym_clock_source)]))
 }
 
 // THE POSITIVE CONTROL. Without it every RED above is satisfied by an admission that refuses
 // everything: the real clock under a serve entry is admitted.
-test fn serve_entry_reaching_a_clock_service_is_admitted() -> Bool {
-  admitted(o: fx_run(entry_path: "nefx/serve.dag", entry_source: fx_serve_clock_source(), peers: [fx_extdeps_clock()]))
+test fn serve_entry_reaching_a_clock_service_is_admitted() -> CompileFixtureRow {
+  admitted(fixture: fx_run(entry_path: "nefx/serve.dag", entry_source: fx_serve_clock_source(), peers: [fx_extdeps_clock()]))
 }
