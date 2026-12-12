@@ -10,10 +10,14 @@ module test.claim.host.host_held_state_collector_wet_witness
 //
 // THE ROOT IS THE CLAIM'S OWN, AND THAT IS THE WHOLE SAFETY STORY. Every run below happens under a directory
 // this file minted with mktemp (`/tmp/gunbc-host-held-state-wet-<label>.XXXXXX`), never under an instance root,
-// never under the lab, never under a deployed release. Only the DONE-STAGE class runs here: the failed-unit
-// class's effect is `systemctl --user reset-failed`, and no claim in this file may reach a unit manager at all
-// -- that class's decision is claimed purely (the manager's reading is supplied), and its effect is reached only
-// by a run the operator approves.
+// never under the lab, never under a deployed release. Only the DONE-STAGE class runs its removal here: the
+// failed-unit class's effect is `systemctl --user reset-failed`, and NO CLAIM IN THIS FILE EFFECTS ON A UNIT
+// MANAGER -- that class's decision is claimed purely (the manager's reading is supplied), and its effect is
+// reached only by a run the operator approves. One claim touches a unit manager at all, the dry-run entry's, and
+// what it does is READ: `systemctl --user list-units` on this running account's own manager, through the modeled
+// list the collector already uses for its report. A read of one's own manager's list removes nothing, resets
+// nothing and reloads nothing; it is what lets that report name the failed-unit class observed rather than
+// invented.
 //
 // WHY NO FIXTURE BACKDATES A MODIFICATION TIME. A past-dated entry would need `touch -d`, a second host program
 // modeled only to make a fixture lie about its age. The same discrimination comes from the other side, at no
@@ -43,6 +47,7 @@ import gunbc.host.host_held_state_collector {
   HostHeldStateDryRunOutcome, HostHeldStateDryRunWritten, HostHeldStateDryRunRefused, host_held_state_dry_run_report,
 }
 import gunbc.roadmap.roadmap_dashboard_instance { macbook_local_dashboard_instance }
+import extdeps.posix.identity { posix_owner_names_text }
 import extdeps.filesystem.filesystem_io { Filesystem }
 
 // THE FIXTURES. One exit record of THIS instance's attempt, spelled the way the stop hook spells it: the record
@@ -395,15 +400,21 @@ test fn the_dry_run_entry_writes_its_report_and_removes_nothing() -> Bool {
     HostHeldStateDryRunRefused { reason: _ } => false
     HostHeldStateDryRunWritten { report_path, ran } => {
       let readback = Filesystem.Read(path: report_path as FilePath)
-      ran
+      let said = ran
         && shell.Test.IsFile(path: report_path as FilePath).is_file
         && readback.success
         && string_contains(s: readback.content, pattern: "DRY RUN")
         && string_contains(s: readback.content, pattern: "PROPOSED, NOT RULED")
-        // the report names the account whose roots the entry is about to read, spelled from the declaration
-        // rather than from a literal the claim and the report could each drift away from.
-        && string_contains(s: readback.content, pattern: join(["expected account: ", posix_owner_names_text(names: linux_service_directory_owner()), " --"], ""))
+        // the report names the account whose roots the entry is about to read, spelled from the SAME declaration
+        // the entry reads it from -- the instance's own directory_owner -- rather than from a literal, and rather
+        // than from a different account's pair that this instance does not declare.
+        && string_contains(s: readback.content, pattern: join(["expected account: ", posix_owner_names_text(names: macbook_local_dashboard_instance().directory_owner), " --"], ""))
         && string_contains(s: readback.content, pattern: "failed-unit class:")
+      // THE CLAIM REMOVES THE REPORT IT MINTED, whatever it found. The entry writes create-new, so a claim that
+      // left its approval document behind would fail on its own second run rather than on a defect; what is
+      // removed here is a path this claim made in /tmp, not a host's state.
+      let cleaned = shell.Remove.RecursiveForce(path: report_path as FilePath).success
+      said && cleaned
     }
   }
 }
