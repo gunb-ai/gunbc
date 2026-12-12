@@ -187,3 +187,19 @@ test data w_candidate_renders_the_main_instrumentation_test: CompileFixtureRow =
     ],
     excludes: []
   )
+
+// FINDING B (main()/const comment blocks + the unused top-level clap import). The retained seed main() carries
+// the §5a outer-boundary note and the commit-stamp marker note on the const, and it has NO top-level
+// `use clap::{Parser, Subcommand}` (Parser lives only in a #[cfg(test)] mod). The emitted candidate main.rs now
+// renders both comment blocks verbatim and drops the unused top-level clap import. Red before (comments absent,
+// import present), green after.
+test data w_candidate_renders_the_main_comment_blocks_and_drops_the_clap_import_test: CompileFixtureRow =
+  row_with_emitted_text(
+    fixture: single_module_fixture(inline_fixture_module(stage0_host_probe_source)),
+    emitted_file: "src/main.rs",
+    includes: [
+      "// THE OUTER BOUNDARY STARTS HERE (§5a amendment A), before argv decode:",
+      "// THE ONE PLACE THE COMMIT STAMP IS READ (#test.claim.entry_authority_witness::ea_seed_build_identity_marker:"
+    ],
+    excludes: ["use clap::"]
+  )
