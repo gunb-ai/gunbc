@@ -99,6 +99,19 @@ fn row_names_a_parsed_function(names: List<String>, row: ScheduleWitnessEntry) -
 // coarse name-only join this replaces went DID-NOT-HOLD under that probe; the FnItem join must stay
 // HELD there, and the fn-plant probe (-8t-binwet-fnplant) is its red control -- plant the decoy names
 // as REAL functions and the absence claim must fire.
+// The ANY-declaration population: every parsed top-level binding's name, kind-agnostic. The
+// deleted original's ENTRY-LEVEL fact accepted any named parsed declaration at the home (data and
+// type included), so whole-file rows and the nonempty-home guard answer from THIS list -- taken from
+// the same acquired read, so no second read exists (#17875 review P2). Named-function rows keep
+// answering from binding_names, the FnItem half.
+fn all_binding_names(bindings: List<ModuleRootBinding>) -> List<String> {
+  fold_list(
+    xs: bindings,
+    empty: [],
+    cons: fn(acc, b) { list_snoc_item(xs: acc, item: symbol_lexeme(sym: b.name)) }
+  )
+}
+
 fn binding_names(bindings: List<ModuleRootBinding>) -> List<String> {
   fold_list(
     xs: bindings,
@@ -239,7 +252,12 @@ type RosterHome {
   name: String
   read: Bool
   cause: String
+  // The FnItem half: parsed bindings whose authored kind (from the ONE kind reader,
+  // v2.compiler.module_file_read.declaration_authored_kind) is FnItem. Named-function rows join here.
   names: List<String>
+  // The ANY-declaration half, from the SAME acquired read: whole-file rows (function == "") and the
+  // nonempty-home guard answer here -- the deleted original accepted any named parsed declaration.
+  decl_names: List<String>
 }
 
 // The declared name a roster path implies, or a refusal text. Pure layout arithmetic -- no read.
@@ -279,13 +297,14 @@ fn roster_home_for(homes: List<RosterHome>, name: String) -> Optional<RosterHome
 fn acquire_roster_home(prepared: PreparedGrammar, name: String) -> RosterHome {
   match home_module_read(home: name, prepared: prepared, lex: dag_prepared_lex()) {
     HomeModuleUnread { home: _, file: _, cause: c } =>
-      RosterHome { name: name, read: false, cause: c, names: [] }
+      RosterHome { name: name, read: false, cause: c, names: [], decl_names: [] }
     HomeModuleParsed { home: _, file: _, root: r, imported: _, bindings: _ } =>
       RosterHome {
         name: name,
         read: true,
         cause: "",
-        names: binding_names(bindings: module_root_declaration_bindings(root: r))
+        names: binding_names(bindings: module_root_declaration_bindings(root: r)),
+        decl_names: all_binding_names(bindings: module_root_declaration_bindings(root: r))
       }
   }
 }
@@ -323,10 +342,13 @@ fn roster_row_join_holds(homes: List<RosterHome>, row: ScheduleWitnessEntry) -> 
         Absent => false
         // THE ENTRY-LEVEL ARM, verbatim in meaning from the deleted original's fact_matches_row: a
         // row whose function is the empty string (a CommitWitnessClaim.check_fns: [] projection) asks
-        // only that the home was read AND carries at least one parsed binding -- never a name test.
+        // only that the home was read AND carries at least one parsed DECLARATION -- any kind, data
+        // and type included, exactly as the original accepted -- never a name test. Named rows join
+        // on the FnItem half, so a data declaration never satisfies a named-function row (#17875
+        // review P2: both halves ride the same acquired read; no kind is minted from shape).
         Present { value: h } =>
           if row.function == "" {
-            h.read && length(xs: h.names) > 0
+            h.read && length(xs: h.decl_names) > 0
           } else {
             h.read && contains(xs: h.names, item: row.function, eq: string_eq)
           }
@@ -362,7 +384,7 @@ test fn every_binwet_row_names_an_existing_function() -> ProcessExit {
       let homes = acquire_roster_homes(prepared: prepared, rows: rows)
       let bad_rows = filter(rows, row => !roster_row_join_holds(homes: homes, row: row))
       let unread_homes = filter(homes, h => !h.read)
-      let empty_homes = filter(homes, h => h.read && length(xs: h.names) == 0)
+      let empty_homes = filter(homes, h => h.read && length(xs: h.decl_names) == 0)
       let rows_ok = length(xs: rows) >= 80
       let all_ok = rows_ok && length(xs: bad_rows) == 0
         && length(xs: unread_homes) == 0 && length(xs: empty_homes) == 0
@@ -398,8 +420,8 @@ test fn every_binwet_row_names_an_existing_function() -> ProcessExit {
 // a home that never read, refuse when no home matches -- so the live claim's refusals cannot come from
 // a join that answers true (or false) whatever it is given. No keyed read here: the population is
 // supplied; the live half runs inside the claim above over the acquired homes.
-fn roster_twin_home(name: String, read: Bool, names: List<String>) -> RosterHome {
-  RosterHome { name: name, read: read, cause: "", names: names }
+fn roster_twin_home(name: String, read: Bool, fn_names: List<String>, decl_names: List<String>) -> RosterHome {
+  RosterHome { name: name, read: read, cause: "", names: fn_names, decl_names: decl_names }
 }
 
 fn roster_twin_row(function: String) -> ScheduleWitnessEntry {
@@ -414,9 +436,24 @@ test fn the_binwet_roster_join_reads_real_inputs() -> ProcessExit {
       reason: concat("the declared path->name composition derives no name for ", decoy_fixture_path)
     }
     Present { value: name } => {
-      let carried = roster_twin_home(name: name, read: true, names: [bw_real_fn_name, "one_more_declared_fn"])
-      let never_read = roster_twin_home(name: name, read: false, names: [])
-      let carried_empty = roster_twin_home(name: name, read: true, names: [])
+      let carried = roster_twin_home(
+        name: name,
+        read: true,
+        fn_names: [bw_real_fn_name, "one_more_declared_fn"],
+        decl_names: [bw_real_fn_name, "one_more_declared_fn", "row_shaped_data_value"]
+      )
+      let never_read = roster_twin_home(name: name, read: false, fn_names: [], decl_names: [])
+      let carried_empty = roster_twin_home(name: name, read: true, fn_names: [], decl_names: [])
+      // THE ADJACENT PAIR (#17875 review P2): a home whose ONLY parsed declaration is DATA -- same
+      // spelling side by side. The whole-file (entry-level) rule accepts it, because the deleted
+      // original's entry fact accepted any parsed declaration; the named-function rule REJECTS the
+      // same spelling, because a data declaration is not a function (kind from the one reader).
+      let data_only = roster_twin_home(
+        name: name,
+        read: true,
+        fn_names: [],
+        decl_names: ["data_named_like_a_function"]
+      )
       let real_holds = roster_row_join_holds(homes: [carried], row: roster_twin_row(function: bw_real_fn_name))
       let invented_holds = roster_row_join_holds(homes: [carried], row: roster_twin_row(function: "a_function_nothing_declared"))
       let unread_holds = roster_row_join_holds(homes: [never_read], row: roster_twin_row(function: bw_real_fn_name))
@@ -425,8 +462,14 @@ test fn the_binwet_roster_join_reads_real_inputs() -> ProcessExit {
       let entry_level = ScheduleWitnessEntry { entry: decoy_fixture_path, function: "", kind: ExecutionWitnessKind }
       let entry_holds = roster_row_join_holds(homes: [carried], row: entry_level)
       let entry_unread_holds = roster_row_join_holds(homes: [never_read], row: entry_level)
+      let entry_data_only_holds = roster_row_join_holds(homes: [data_only], row: entry_level)
+      let data_as_named_fn_holds = roster_row_join_holds(
+        homes: [data_only],
+        row: roster_twin_row(function: "data_named_like_a_function")
+      )
       let sensitive = real_holds && !invented_holds && !unread_holds && !empty_holds && !missing_holds
         && entry_holds && !entry_unread_holds
+        && entry_data_only_holds && !data_as_named_fn_holds
       if sensitive {
         ExitSuccess
       } else {
@@ -440,7 +483,9 @@ test fn the_binwet_roster_join_reads_real_inputs() -> ProcessExit {
             concat("; bindingless-home accepted ", if empty_holds { "WRONGLY YES" } else { "no" },
             concat("; missing-home accepted ", if missing_holds { "WRONGLY YES" } else { "no" },
             concat("; entry-level accepted ", if entry_holds { "yes" } else { "NO" },
-            concat("; entry-level on unread home ", if entry_unread_holds { "WRONGLY YES" } else { "no" }, "")))))))))
+            concat("; entry-level on unread home ", if entry_unread_holds { "WRONGLY YES" } else { "no" },
+            concat("; entry-level on data-only home ", if entry_data_only_holds { "yes" } else { "NO" },
+            concat("; data-as-named-fn accepted ", if data_as_named_fn_holds { "WRONGLY YES" } else { "no" }, ""))))))))))
           }
         }
       }

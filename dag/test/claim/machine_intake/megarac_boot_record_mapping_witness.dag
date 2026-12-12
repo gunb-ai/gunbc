@@ -22,7 +22,7 @@ import std.types { NonEmptyStr }
 import std.algebra { FreeSemigroup, fold_list, length, non_empty_to_list, string_contains }
 import v2.std.node { symbol_lexeme }
 import v2.compiler.lexical_scope { module_root_declaration_bindings }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.module_file_read { HomeModuleAcquired, HomeModuleFileAbsent, HomeModuleRefused, home_module_acquire }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.std.diagnostic { Accepted, Rejected }
 import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
@@ -1573,7 +1573,7 @@ test fn a_blind_clear_raises_a_finding_of_its_own() -> Bool {
 // the six declarations the boot_attempt roster retires, the eight control declarations that make
 // the fold's Fired a verdict about ABSENT DEBT ITEMS rather than an empty read, and the four
 // declarations the neutral home's own roster admits. So the observation belongs on
-// v2.compiler.module_file_read.home_module_read of exactly those five homes, taken once, in the one
+// v2.compiler.module_file_read.home_module_acquire of exactly those five homes, taken once, in the one
 // inhabitance claim below (gunbc.design_argument::witness_one_interface); the two restored
 // identities are supplied twins over the SAME pure predicates. No host reader returns, nothing is
 // cached, no home is read twice in this module.
@@ -1590,17 +1590,22 @@ test fn a_blind_clear_raises_a_finding_of_its_own() -> Bool {
 // live, both verified declared at gunbc.host.boot_console_observation) is the successor the debt's
 // header says to expect, not a second copy of the debt.
 //
-// WHAT AN UNREAD HOME PROVES, AND WHAT IT DOES NOT. A home whose text the read cannot obtain, or
-// whose text it refuses for tokenize/parse/header/normalize reasons, is recorded as
-// ConsoleHomeUnread and yields NO population. The witness never folds an unread home into an
-// absence of a CONTROL or of a neutral-home item -- those require a FOUND read, so a broken
-// checkout reddens the claim instead of quietly discharging debt (gunbc.design_argument::fail_closed:
-// a failure arm refuses, never widens). Absence of a RETIRED name IS accepted from an Unread home,
-// because the keyed read is the only admitted route to a module's declarations and a home with no
-// admitted text declares nothing. The caveat, stated plainly: the witness does not distinguish a
-// missing file from a file the read refused, and it does not need to -- the same read that reports
-// those homes unread must report the three control homes FOUND, which is what keeps "the read
-// broke" from reading as "the debt discharged".
+// WHAT EACH ACQUISITION OUTCOME PROVES, AND WHAT IT DOES NOT (#17875 review: only ESTABLISHED
+// absence discharges; a read, parse, normalization or presence refusal establishes nothing).
+// home_module_acquire keeps the outcomes apart BY KIND, and the witness consumes them as kinds,
+// never as cause prose:
+//   FOUND   -- the only outcome that credits a CONTROL or an admitted item (name_carried); its
+//              non-carrying is also what establishes a retired name's absence;
+//   ABSENT  -- the presence listing spoke. established: true (the parent directory was enumerated
+//              and does not contain the entry) is how a RETIRED home discharges its items -- the
+//              whole home is gone, so every name it once held is established absent. An
+//              INDETERMINATE presence (established: false) is NOT absence and discharges nothing;
+//   BROKEN  -- name derives no file, the listing refused, the file did not read, or tokenize /
+//              parse / header / normalize refused the text. A BROKEN home neither carries nor
+//              absents anything: any retired item it names stays undischarged, so a refusal at ANY
+//              roster home -- including a retirement-only home -- reddens the claim while the
+//              control homes answer. The supplied twin carries the bounded refusal control
+//              (DISCRIMINATIONS 3 and 4) so this rule is pinned, not prose.
 
 data console_debt_control_decls: List<DeclarationRef> = [
   decl_ref(module_path: "gunbc.host.boot_attempt", decl_name: "StaleMediumPowerOff"),
@@ -1648,11 +1653,13 @@ type ConsoleDeclObservation {
   decl_name: String
 }
 
-// THE READ OUTCOME, TYPED. `ConsoleHomeUnread` is the absence of an answer, never an answer that
-// something is absent from a control's home.
+// THE READ OUTCOME, TYPED, WITH PRESENCE KEPT APART FROM REFUSAL (#17875 review). FOUND answers;
+// ABSENT(established) says the home's file is listed-gone; ABSENT(indeterminate) and BROKEN are the
+// absence of an answer -- never an answer that something is absent.
 type ConsoleHomeRead
   = ConsoleHomeFound { home: String, observations: List<ConsoleDeclObservation> }
-  | ConsoleHomeUnread { home: String, cause: String }
+  | ConsoleHomeAbsent { home: String, established: Bool, cause: String }
+  | ConsoleHomeBroken { home: String, cause: String }
 
 data console_no_observations: List<ConsoleDeclObservation> = []
 
@@ -1667,15 +1674,18 @@ fn console_debt_reads() -> List<ConsoleHomeRead> {
   match dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } => map(
       console_debt_homes,
-      home => match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } => ConsoleHomeFound {
+      home => match home_module_acquire(home: home, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleAcquired { home: h, file: _, root: root, imported: _, bindings: _ } => ConsoleHomeFound {
           home: h,
           observations: map(
             module_root_declaration_bindings(root: root),
             binding => ConsoleDeclObservation { home: h, decl_name: symbol_lexeme(sym: binding.name) }
           ),
         }
-        HomeModuleUnread { home: h, file: _, cause: cause } => ConsoleHomeUnread { home: h, cause: cause }
+        // PRESENCE AND REFUSAL KEPT APART BY KIND, not by cause text (review of #17875): the
+        // established/indeterminate split rides on the typed arm from the one reader.
+        HomeModuleFileAbsent { home: h, path: _, established: e, cause: c } => ConsoleHomeAbsent { home: h, established: e, cause: c }
+        HomeModuleRefused { home: h, cause: c } => ConsoleHomeBroken { home: h, cause: c }
       }
     )
     Rejected { diagnostics: _ } => console_no_home_reads
@@ -1685,7 +1695,8 @@ fn console_debt_reads() -> List<ConsoleHomeRead> {
 fn console_debt_read_matches(read: ConsoleHomeRead, home: String) -> Bool {
   match read {
     ConsoleHomeFound { home: h, observations: _ } => h == home
-    ConsoleHomeUnread { home: h, cause: _ } => h == home
+    ConsoleHomeAbsent { home: h, established: _, cause: _ } => h == home
+    ConsoleHomeBroken { home: h, cause: _ } => h == home
   }
 }
 
@@ -1694,7 +1705,7 @@ fn console_debt_read_matches(read: ConsoleHomeRead, home: String) -> Bool {
 fn console_debt_read_of(reads: List<ConsoleHomeRead>, home: String) -> ConsoleHomeRead {
   fold_list(
     xs: reads,
-    empty: ConsoleHomeUnread { home: home, cause: "the witness never read this home" },
+    empty: ConsoleHomeBroken { home: home, cause: "the witness never read this home" },
     cons: fn(acc, read) { if console_debt_read_matches(read: read, home: home) { read } else { acc } }
   )
 }
@@ -1702,21 +1713,32 @@ fn console_debt_read_of(reads: List<ConsoleHomeRead>, home: String) -> ConsoleHo
 fn console_debt_name_carried(reads: List<ConsoleHomeRead>, ref: DeclarationRef) -> Bool {
   match console_debt_read_of(reads: reads, home: ref.module_path) {
     ConsoleHomeFound { observations: observations } => any(observations, o => o.decl_name == ref.decl_name)
-    ConsoleHomeUnread { home: _, cause: _ } => false
+    // Nothing is CARRIED by an absent or broken home -- only a read that answered can credit a control.
+    ConsoleHomeAbsent { home: _, established: _, cause: _ } => false
+    ConsoleHomeBroken { home: _, cause: _ } => false
   }
 }
 
+// ONLY ESTABLISHED ABSENCE DISCHARGES (review of #17875; gunbc.design_argument::fail_closed).
+// A FOUND read that did not carry the name establishes the absence; a home whose FILE is established
+// absent (a listing enumerated the parent directory and did not contain the entry) establishes that
+// every declaration the home once held is gone -- that is what a retired home is. A BROKEN home
+// (read/tokenize/parse/normalize/header refusal), an INDETERMINATE presence (established: false) and
+// a never-read home establish NOTHING: they answer no question, so the debt stays undischarged rather
+// than resting on a refusal that could not tell.
 fn console_debt_name_absent(reads: List<ConsoleHomeRead>, ref: DeclarationRef) -> Bool {
   match console_debt_read_of(reads: reads, home: ref.module_path) {
     ConsoleHomeFound { observations: observations } => !any(observations, o => o.decl_name == ref.decl_name)
-    ConsoleHomeUnread { home: _, cause: _ } => true
+    ConsoleHomeAbsent { home: _, established: established, cause: _ } => established
+    ConsoleHomeBroken { home: _, cause: _ } => false
   }
 }
 
 fn console_debt_read_is_found(read: ConsoleHomeRead) -> Bool {
   match read {
     ConsoleHomeFound { home: _, observations: _ } => true
-    ConsoleHomeUnread { home: _, cause: _ } => false
+    ConsoleHomeAbsent { home: _, established: _, cause: _ } => false
+    ConsoleHomeBroken { home: _, cause: _ } => false
   }
 }
 
@@ -1795,7 +1817,13 @@ test fn the_console_debt_fold_reads_the_real_corpus_and_reads_discharged() -> Bo
     home: console_debt_power_account_home,
     observations: [ConsoleDeclObservation { home: console_debt_power_account_home, decl_name: "power_on_account_receipt_text" }],
   }
-  let milestone_unread = ConsoleHomeUnread { home: console_debt_milestone_home, cause: "unreadable (the module was re-homed)" }
+  // The milestone home is RETIRED: its file is gone, and the presence listing says so with
+  // establishment. That is the only absence a retired home's items may discharge on (#17875 review).
+  let milestone_absent = ConsoleHomeAbsent {
+    home: console_debt_milestone_home,
+    established: true,
+    cause: "established: the parent directory was listed and does not contain the entry",
+  }
   let firmware_found = ConsoleHomeFound {
     home: console_debt_firmware_home,
     observations: [
@@ -1804,7 +1832,7 @@ test fn the_console_debt_fold_reads_the_real_corpus_and_reads_discharged() -> Bo
       ConsoleDeclObservation { home: console_debt_firmware_home, decl_name: "is_firmware_err_code_line" },
     ],
   }
-  let census = [boot_attempt_found, neutral_found, power_account_found, milestone_unread, firmware_found]
+  let census = [boot_attempt_found, neutral_found, power_account_found, milestone_absent, firmware_found]
   let discharged = boot_attempt_debt_fold_discharged(reads: census)
   // DISCRIMINATION 1: plant the retired name back into the home it was retired from. The fold must
   // stop saying the debt is gone -- the absence is doing real work, not the controls.
@@ -1815,7 +1843,7 @@ test fn the_console_debt_fold_reads_the_real_corpus_and_reads_discharged() -> Bo
     ),
   }
   let planted_red = !boot_attempt_debt_fold_discharged(
-    reads: [planted, neutral_found, power_account_found, milestone_unread, firmware_found]
+    reads: [planted, neutral_found, power_account_found, milestone_absent, firmware_found]
   )
   // DISCRIMINATION 2: drop a control. A census that no longer carries a control the core declares
   // has not read its homes; the claim reddens rather than resting on a thinner read.
@@ -1824,9 +1852,25 @@ test fn the_console_debt_fold_reads_the_real_corpus_and_reads_discharged() -> Bo
     observations: filter(boot_attempt_observations, o => o.decl_name != "BootRunRecord"),
   }
   let thinned_red = !boot_attempt_debt_fold_discharged(
-    reads: [thinned, neutral_found, power_account_found, milestone_unread, firmware_found]
+    reads: [thinned, neutral_found, power_account_found, milestone_absent, firmware_found]
   )
-  discharged && planted_red && thinned_red
+  // DISCRIMINATION 3 (#17875 review, the bounded refusal control): the milestone home BROKEN --
+  // its text refuses to tokenize -- while every control home ANSWERS. A refusal is not a discharge:
+  // the debt stays outstanding.
+  let milestone_broken = ConsoleHomeBroken { home: console_debt_milestone_home, cause: "tokenize refused" }
+  let broken_red = !boot_attempt_debt_fold_discharged(
+    reads: [boot_attempt_found, neutral_found, power_account_found, milestone_broken, firmware_found]
+  )
+  // DISCRIMINATION 4: presence INDETERMINATE (a listing that could not tell) is not absence either.
+  let milestone_indeterminate = ConsoleHomeAbsent {
+    home: console_debt_milestone_home,
+    established: false,
+    cause: "the listing could not say whether the entry is there",
+  }
+  let indeterminate_red = !boot_attempt_debt_fold_discharged(
+    reads: [boot_attempt_found, neutral_found, power_account_found, milestone_indeterminate, firmware_found]
+  )
+  discharged && planted_red && thinned_red && broken_red && indeterminate_red
 }
 
 // RESTORED IDENTITY (B), as the supplied twin: the same predicate over supplied observations, plus
@@ -1863,8 +1907,8 @@ test fn the_neutral_home_admits_its_debts_on_declarations_the_corpus_holds() -> 
   // DISCRIMINATION 3: an UNREAD home never counts as admitted. Both homes unread is not "the debt is
   // gone"; it is no answer at all.
   let unread_red = !boot_console_observation_debt_still_admitted(reads: [
-    ConsoleHomeUnread { home: console_debt_neutral_home, cause: "unreadable" },
-    ConsoleHomeUnread { home: console_debt_firmware_home, cause: "unreadable" },
+    ConsoleHomeBroken { home: console_debt_neutral_home, cause: "unreadable" },
+    ConsoleHomeBroken { home: console_debt_firmware_home, cause: "unreadable" },
   ])
   admitted && thinned_red && emptied_red && unread_red
 }
