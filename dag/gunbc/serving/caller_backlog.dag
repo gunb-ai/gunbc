@@ -16,7 +16,7 @@ import product.fabric.execution { ReservationRef }
 import product.capacity.event_chain { PartitionId }
 import product.fabric.budget { MoneyAccount, held_money_generation, money_fence_of }
 import product.capacity.lease { LeaseGrant, lease_grant_expired_at }
-import std.durable_fence { Fence, fence_verdict, fence_admits_current, FenceCurrent, FenceGenerationStale, FenceForeignResource, FenceForeignScope }
+import std.durable_fence { Fence, fence_admits_current }
 import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused }
 import std.bytes { bytes_qualified_octets, utf8_encode_bytes }
 import std.encoding { base64_encode, UrlSafe }
@@ -825,8 +825,23 @@ type AttemptFence
   = ComputeCellFence { account: MoneyAccount, fence: Fence }
   | SeatLeaseFence { grant: LeaseGrant, holder: Fence, at: EpochSecs }
 
-// THE MONEY FENCE ARM reads the held epoch and compares against the presented fence; the seat arm
-// compares the holder fence against the grant's fence. Both route through std.durable_fence.
+// THE ONE FENCE, TWO HOLDER SHAPES. AttemptFence is a sum over the two shapes of HOLDER, NOT two
+// commit folds and NOT two fence representations: a compute cell is fenced by its money account's lease
+// epoch (money scope, resource = (account, reservation)); a serving seat is not a money-settling cell
+// (docs/plans/serving-capacity-home-ruling.md) and is fenced by its product.capacity.lease LeaseGrant's
+// fence (capacity scope, resource = the event chain). Both arms CARRY the one std.durable_fence `Fence`
+// and BOTH admit through the single shared reading `fence_admits_current` (which delegates to
+// `fence_verdict`: identity first, then generation), so no arm can remember the generation and forget
+// the scope or the resource. Each arm keeps its OWN scope -- the sum does not collapse the money scope
+// and the capacity scope into one scope; it re-expresses both holders on the one Fence representation.
+// The seat arm's lease-grant guards (the grant must be the work's reservation, and unexpired at `at`)
+// are lease-grant facts, not fence-comparison facts, so they stay on the arm alongside the shared reading.
+
+// BOTH ARMS ADMIT THROUGH THE ONE SHARED READING. The money arm reads the held epoch and calls
+// fence_admits_current against the money fence built from the account and the reservation being acted on;
+// the seat arm calls the SAME fence_admits_current against the grant's own fence. There is no per-consumer
+// restatement of the current/stale/foreign-scope/foreign-resource match -- the four arms live only in
+// std.durable_fence, reached once through fence_admits_current.
 
 fn attempt_fence_admits(fence: AttemptFence, reservation: ReservationRef) -> Bool {
   match fence {
@@ -839,12 +854,7 @@ fn attempt_fence_admits(fence: AttemptFence, reservation: ReservationRef) -> Boo
     SeatLeaseFence { grant: g, holder: h, at: now } =>
       (g.reference as String) == (reservation as String)
         && !lease_grant_expired_at(grant: g, at: now)
-        && (match fence_verdict(current: g.fence, presented: h) {
-          FenceCurrent => true
-          FenceGenerationStale { presented: _, current: _ } => false
-          FenceForeignResource { presented: _, current: _ } => false
-          FenceForeignScope { presented: _, current: _ } => false
-        })
+        && fence_admits_current(current: g.fence, presented: h)
   }
 }
 

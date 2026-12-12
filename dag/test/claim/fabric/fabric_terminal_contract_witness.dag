@@ -1,5 +1,9 @@
 module test.claim.fabric.fabric_terminal_contract_witness
 
+import std.durable_exclusive_hold { hold_fence_of }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
+import std.durable_compare_and_set { cas_generation_first }
+
 import test.claim.fabric.provider_use_fixture { fixture_route, fixture_permit_for }
 import std.types { NonEmptyStr, String, Bool, Int }
 import std.measure { money_amount_micro, money_amount_micro_count, hardware_thread_count, second, Second, MoneyRate }
@@ -375,6 +379,7 @@ test fn escalation_and_infrastructure_retry_do_not_read_as_each_other() -> Bool 
 // distinguishable from a current one.
 
 data stale_receipt: Receipt<NonEmptyStr> = Receipt {
+  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
   id: FabricIdentity { principal: "operator", key: "receipt-1" },
   attempt: FabricIdentity { principal: "operator", key: "attempt-1" },
   lease: execution_lease_identity(
@@ -407,6 +412,7 @@ fn fixture_grant() -> ExecutionGrant<NonEmptyStr>? {
           attempt: first_attempt.id,
           executor: "srv3",
           lease: lease_gen_9,
+          acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
           issued_at: "2026-08-18T01:00:00Z",
           maximum_liability: money_amount_micro(1000000),
         },
@@ -433,6 +439,7 @@ fn fixture_grant() -> ExecutionGrant<NonEmptyStr>? {
 // independently, so two unrelated leases share a number almost immediately.
 
 data other_slice_receipt: Receipt<NonEmptyStr> = Receipt {
+  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
   id: FabricIdentity { principal: "operator", key: "receipt-2" },
   attempt: FabricIdentity { principal: "operator", key: "attempt-1" },
   lease: execution_lease_identity(
@@ -452,6 +459,7 @@ data other_slice_receipt: Receipt<NonEmptyStr> = Receipt {
 // key-only comparison admits this one.
 
 data foreign_principal_receipt: Receipt<NonEmptyStr> = Receipt {
+  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
   id: FabricIdentity { principal: "other-tenant", key: "receipt-4" },
   attempt: FabricIdentity { principal: "other-tenant", key: "attempt-1" },
   lease: lease_gen_9,
@@ -464,6 +472,7 @@ data foreign_principal_receipt: Receipt<NonEmptyStr> = Receipt {
 }
 
 data foreign_attempt_receipt: Receipt<NonEmptyStr> = Receipt {
+  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
   id: FabricIdentity { principal: "operator", key: "receipt-3" },
   attempt: FabricIdentity { principal: "operator", key: "attempt-99" },
   lease: lease_gen_9,
@@ -509,6 +518,7 @@ test fn a_receipt_from_another_principal_is_not_the_same_attempt() -> Bool {
 }
 
 data granted_lease_receipt: Receipt<NonEmptyStr> = Receipt {
+  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
   id: FabricIdentity { principal: "operator", key: "receipt-ok" },
   attempt: first_attempt.id,
   lease: lease_gen_9,

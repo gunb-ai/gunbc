@@ -1,0 +1,124 @@
+module test.claim.roadmap.roadmap_review_outcome_consumer_witness
+
+// THE THREE DECLARATIONS BETWEEN THE JOIN AND THE BELT, EACH CALLED BY A CLAIM. The claim route type-checks
+// only the declarations a claim REACHES (proved by planting a type error in an unreached declaration of an
+// imported module: the claims still held), so a consumer function that no claim calls can land on main with
+// no check of any kind. Three declarations sit between the join this node adds and the belt that reads it,
+// and each is CALLED here -- not restated, not mocked:
+//
+//   gunbc.roadmap.roadmap_belt_actuate belt_review_outcome_read  -- the two reads beside the join;
+//   gunbc.roadmap.roadmap_belt_tick_cli belt_review_outcome_cli  -- the verb that serves the outcome as a
+//     receipt file, and refuses when the repo root holds no dashboard instance;
+//   gunbc.harness.harness_cli harness_verdict_brief              -- the brief a reviewer or auditor process
+//     is handed, which appends the ONE fact only that process holds: its own invocation identity.
+//
+// WHY WET. belt_review_outcome_read reads the instance's verdict file and the manager's exit spool from the
+// host, and belt_review_outcome_cli resolves the dashboard instance from the repo root: all three are reads
+// of host state the host prelude admits, so this module runs wet:
+//   gunbc test --wet --source-root dag --source-root src/v1 --source-root src/v2 \
+//     //test/claim/roadmap/roadmap_review_outcome_consumer_witness:all
+// Nothing is written: the instance is rooted in a directory the witness names and never creates, and the CLI
+// case is the refusal path, which writes no receipt.
+//
+// Serves gunbc.plans.factory_dogfood section 9 step S8 and stage 0 of
+// gunbc.roadmap.roadmap_authority review-and-hand-in-outcomes-are-typed.
+
+import std.types { String, Bool, NonEmptyStr, FilePath }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import gunbc.roadmap.roadmap_review_role {
+  ReviewJoinedOutcome, ReviewOutcomeNothingToJoin,
+  review_joined_outcome_key, review_joined_outcome_text, review_verdict_invocation_member,
+}
+import gunbc.roadmap.roadmap_belt_actuate { belt_review_outcome_read }
+import gunbc.roadmap.roadmap_belt_tick_cli { belt_review_outcome_cli }
+import gunbc.harness.harness_cli { harness_verdict_brief }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  HostDashboardInstance, isolated_dashboard_instance, DashboardActuating,
+}
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.deployment_risk { deployment_id }
+
+// THE COORDINATES OF ONE LAUNCH, the same shape the join witness uses, so a reader comparing the two runs
+// sees the same launch.
+data consumer_node: String = "review-and-hand-in-outcomes-are-typed"
+data consumer_attempt: String = "a1b2c3d4"
+data consumer_criterion: String = "conformance-leasing"
+data consumer_head: String = "2f3a9c1d"
+
+// AN INSTANCE ROOTED IN A DIRECTORY THIS WITNESS NEVER CREATES. The read under it therefore observes
+// neither a verdict nor an exit record -- which is the state of a launch that has not been admitted yet,
+// and the state the belt asks about on every tick.
+fn consumer_instance() -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "review-outcome-consumer-witness" as NonEmptyStr),
+    instance_id: "review-outcome-consumer-witness" as NonEmptyStr,
+    layout: srv1_host_layout(),
+    root: "/tmp/gunbc-review-outcome-consumer-witness-absent" as FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18097,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+// THE BELT'S READ, EXECUTED. With neither record written the launch has nothing to join -- and it is NOT
+// "no verdict", which would be a claim about a reviewer that may never have been admitted, and NOT a
+// verdict, which the belt would read as the reviewer having spoken.
+test fn the_belt_read_of_a_launch_with_neither_record_answers_nothing_to_join() -> Bool {
+  let outcome = belt_review_outcome_read(
+    instance: consumer_instance(),
+    node_id: consumer_node,
+    attempt_key: consumer_attempt,
+    criterion_key: consumer_criterion,
+    head_sha: consumer_head,
+  )
+  match outcome {
+    ReviewOutcomeNothingToJoin { coordinate, reason } =>
+      review_joined_outcome_key(outcome: outcome) == "nothing_to_join"
+        && coordinate.node_id == consumer_node
+        && coordinate.attempt_key == consumer_attempt
+        && coordinate.criterion_key == consumer_criterion
+        && coordinate.head_sha == consumer_head
+        && string_contains(s: review_joined_outcome_text(outcome: outcome), pattern: "nothing to join")
+    _ => false
+  }
+}
+
+// THE TICK'S VERB, EXECUTED ON ITS REFUSAL PATH. A repo root that holds no dashboard instance has no
+// launch to read: the verb names what is missing and fails, instead of minting an outcome from a
+// fabricated instance.
+test fn the_tick_verb_names_the_instance_that_is_not_there_inst_of_minting_an_outcome() -> Bool {
+  let exit = belt_review_outcome_cli(
+    repo_root: "/tmp/gunbc-review-outcome-consumer-witness-absent/repo",
+    node_id: consumer_node,
+    attempt_key: consumer_attempt,
+    criterion_key: consumer_criterion,
+    head_sha: consumer_head,
+    receipt_path: "/tmp/gunbc-review-outcome-consumer-witness-absent/receipt.json",
+  )
+  match exit {
+    ExitFailure { code: _, reason } =>
+      string_contains(s: reason, pattern: "belt_review_outcome_cli")
+        && string_contains(s: reason, pattern: "no dashboard instance is rooted at")
+    ExitSuccess => false
+  }
+}
+
+// THE BRIEF A VERDICT WRITER IS HANDED, EXECUTED. Both halves are present and each is the authority that
+// holds it: the belt's facts (the criterion, the verdict path -- gunbc.roadmap.roadmap_review_role
+// review_verdict_shape_text) and the launch identity this process holds in its own environment, which the
+// belt cannot supply because it is not this process.
+test fn the_verdict_brief_carries_the_belt_facts_and_the_identity_only_this_process_holds() -> Bool {
+  let briefed = harness_verdict_brief(brief: "read the goal and the diff")
+  // The belt's words are still there -- the brief is not replaced by the launch fact -- and the member the
+  // verdict must carry is named. Which of the two instructions follows depends on this process's own
+  // environment, which is exactly the fact only it holds: a unit started by the service manager is told the
+  // id to write, and a process with no $INVOCATION_ID is told to omit the member rather than invent one.
+  string_contains(s: briefed, pattern: "read the goal and the diff")
+    && string_contains(s: briefed, pattern: review_verdict_invocation_member)
+    && (
+         string_contains(s: briefed, pattern: "the invocation identity the service manager gave")
+      || string_contains(s: briefed, pattern: "names no $INVOCATION_ID")
+    )
+}

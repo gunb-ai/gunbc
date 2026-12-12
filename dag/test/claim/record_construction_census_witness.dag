@@ -10,7 +10,7 @@ module test.claim.record_construction_census_witness
 // keyed-module-reads-prepare-the-front-end-once-per-run) -- and the module's other claims take SUPPLIED
 // inputs shaped exactly like the read's output. No cache, no memo, no module-scope data row.
 
-import std.algebra { list_append, list_map }
+import std.algebra { length, list_append, list_head, list_map }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import std.types { Bool, List }
 import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
@@ -23,7 +23,9 @@ import v2.std.node {
   Authored,
   ComputationNode,
   Conj,
+  ConstructTagEdge,
   Edge,
+  MatchArmPatternEdge,
   Node,
   NodeFold,
   NotADeclaration,
@@ -33,51 +35,57 @@ import v2.std.node {
   Symbol,
   TypeNode,
   Value,
+  edge_is_core,
   fold_node,
   symbol_intern_lexeme,
   symbol_lexeme,
 }
 import v2.std.text { String }
+import v2.std.node_query { ConstructTagAuthored, ConstructTagElided, NotAConstruct, construct_tag_reading }
 
 // THE WITHHELD ROWS, NAMED AT THEIR PREREQUISITE (gunbc.plans.interpreter_back_doors frontier ledger).
-// Six of the seven deleted identities ask about the Authored { name: ^record_construction_spelling }
-// edge: the three positives (planted_construction_counts_exactly_one, qualified_construction_cannot_hide_target,
+// Six of the seven deleted identities ask about the construction-provenance edge: the three positives
+// (planted_construction_counts_exactly_one, qualified_construction_cannot_hide_target,
 // same_spelling_other_module_counts_toward_bare_target) cannot count anything without it, and the three
 // zeros (match_pattern_only_counts_zero, string_literal_same_lexeme_counts_zero,
 // nullary_variant_construction_invisible_at_this_edge) would green VACUOUSLY without it -- the deleted
 // fixture's own note says a zero over a fieldless declaration "is VACUOUS and must never ground a
 // deletion" (gunbc.design_argument::fail_closed: crediting them is the empty-observation narrow that
-// argument forbids). All six are WITHHELD at
+// argument forbids). All six were WITHHELD at
 // roadmap node keyed-read-conserves-construction-spelling-provenance (rn_YF9ILOJHSBS4FIGTZMS9C2TT5N).
-// EXECUTED basis that the keyed read does not conserve that edge (named commit, never invented): at
+// EXECUTED basis that the keyed read did not conserve the host's edge (named commit, never invented): at
 // d3da0443934ce04d9a7e1819f53a737dbf7972d6 the throwaway instrument module test.claim.lzb_pr6_cause_probe
 // (never a tree claim) answered
 //   //test/claim/lzb_pr6_cause_probe:cspell_specimens_construction_edges DID-NOT-HOLD outcome=Fail eval_steps=2500366 cpu_ms=7731
 // (zero construction-spelling edges on the read's normalized nodes) with its non-vacuity control
 //   //test/claim/lzb_pr6_cause_probe:cspell_synthetic_leaf_counts_zero HELD outcome=Pass eval_steps=23 cpu_ms=1
 // (the same fold over a supplied leaf counts 0, so the zero above is a measurement, not a fold bug).
-// Corroborated at the producing authority: src/v2/std/decl_facts_skeleton.dag:149-180 states "The host
-// marks a record-literal's authored constructor name with a SECOND, NAMED edge (record_construction_spelling)"
-// -- parse plus normalize cannot carry it. Nothing is ported around the node: no lexeme-value exclusion,
-// no witness-local Cons/Empty filter.
+// Corroborated at the producing authority: src/v2/std/decl_facts_skeleton.dag stated "The host marks a
+// record-literal's authored constructor name with a SECOND, NAMED edge (record_construction_spelling)"
+// -- parse plus normalize could not carry it. Nothing was ported around the node: no lexeme-value
+// exclusion, no witness-local Cons/Empty filter.
 //
-// THE WITHHOLDING PREDICATE AND ITS REPLACEMENT CONTRACT. The read claim below does NOT rest on a
-// target-specific zero count. It asserts, over each whole home, that the construction-provenance
-// REPRESENTATION is absent: no subtree edge carries any label from the provenance-carrier class
-// (census_provenance_carrier_names below). The class is the hook, not a mandate: the prerequisite node's
-// boundary explicitly permits a carrier other than record_construction_spelling, so the class is not the
-// old edge re-asserted -- it is the set of names by which a provenance edge would be recognizable today.
-// HONEST LIMIT: a predicate over a name class cannot by itself notice an entirely novel carrier name. The
-// trigger is therefore the DELIVERY ITSELF: landing rn_YF9ILOJHSBS4FIGTZMS9C2TT5N must replace this
-// withholding predicate and re-credit the six named rows (the node's own acceptance is red-gated on their
-// restoration -- its red is the executed DID-NOT-HOLD set; do not land it with this file untouched). When
-// a carrier appears under a known name, the claim below goes red on its own.
+// THE RESTORATION (this delivery). The node's boundary permitted a carrier other than
+// record_construction_spelling, and the keyed route's own carrier is v2.std.node CoreEdgeLabel
+// ConstructTagEdge (v2.std.node_query construct_node, written by the body lowering's record-construct
+// builder): the tag edge targets the constructor-reference spine and the declared-field inits ride
+// Authored edges beside it on the same Conj. The read claim below now asserts, over each whole home,
+// that the provenance carrier IS present (census_provenance_representation_present), and the six rows
+// are re-credited as conjuncts of the same three acquired roots, EACH APPLIED TO ITS ORIGINAL NAMED
+// DECLARATION (typed unique resolution over the acquired root bindings; absent or ambiguous subjects
+// read false, zero-count subjects included). Pattern position (v2.std.node CoreEdgeLabel
+// MatchArmPatternEdge) is suppressed on edge provenance -- a match pattern never constructs (the
+// fixture note: patterns marshal without construction identity) and the keyed route writes the same
+// tag edge there, so the suppression is exactly the distinction the host route's absent edge carried.
+// What counts as a construction is decided by the construct-tag reader ALONE
+// (v2.std.node_query construct_tag_reading): ConstructTagAuthored whose reference spine suffix-names
+// the target counts once -- an explicitly tagged zero-field construction counts -- while the elided
+// reading (anonymous-literal artifacts) and pattern position never do. No field-edge shape rule.
 //
-// LEDGER MAPPING, stated plainly: six deleted identities, WITHHELD -- the read claim carries the typed
-// withheld STATE (carrier-class absence over each whole home, plus the atom-presence non-vacuity conjunct
-// that keeps the zeros honest), not six separate claims, because a second read of the same home in one
-// module is forbidden and the six themselves need the withheld edge. A withheld obligation is not a
-// restored guarantee, and no count of claims here is a count of restored guarantees.
+// LEDGER MAPPING, stated plainly: six deleted identities, RESTORED as conjuncts of the one read claim
+// (not six separate claims, because a second read of the same home in one module is forbidden). The
+// mechanism control below (restored_fold_counts_a_supplied_construction) still exercises the host-route
+// named-edge path on supplied nodes; the keyed-route path above is the real-population credit.
 
 data census_home_specimens: String = "test.fixture.record_construction_census.specimens"
 data census_home_homonym: String = "test.fixture.record_construction_census.homonym"
@@ -104,13 +112,20 @@ data census_planted_names: List<String> = [
 // declaring-edge bindings the keyed read attributes to each home (v2.compiler.lexical_scope
 // module_root_declaration_bindings -- provenance over declaring edges, never a lexeme filter) cover the
 // planted roster AND the original missing-subject lookup over the ACQUIRED population (typed: the name the
-// fixtures never author is MISSING), and (b) the TYPED WITHHELD STATE of the census mechanism: the
-// construction-provenance REPRESENTATION is absent over each whole home (no carrier-class edge anywhere),
-// with a non-vacuity conjunct that the census target atom itself IS present in the specimens root -- so
-// the absence is about the provenance edge class, not about a missing subject. If a carrier appears under
-// a known name this goes RED; the delivery's replacement contract (see the withheld paragraph) covers a
-// novel carrier name.
-test fn w_census_fixture_homes_read_and_edge_provenance_is_withheld() -> Bool {
+// fixtures never author is MISSING), and (b) the CONSERVED construction-provenance state (restored at
+// rn_YF9ILOJHSBS4FIGTZMS9C2TT5N, gunbc.plans.interpreter_back_doors): the provenance carrier IS present
+// over each whole home (ConstructTagEdge on keyed-read construct nodes, v2.std.node_query construct_node),
+// with the non-vacuity conjunct that the census target atom itself IS present in the specimens root -- the
+// presence is about the provenance edge class, not about a subject that happens to be absent -- AND (c)
+// the six rows the prerequisite withheld: planted_construction_counts_exactly_one,
+// qualified_construction_cannot_hide_target, same_spelling_other_module_counts_toward_bare_target,
+// match_pattern_only_counts_zero, string_literal_same_lexeme_counts_zero, and
+// nullary_variant_construction_invisible_at_this_edge (paired with its non-vacuity conjunct: the nullary
+// atom IS present, the zero measures the edge's limit, not an absent subject). All over the same three
+// acquired roots: no second read of any home (gunbc.design_argument::witness_one_interface). A
+// witness-local exclusion, a lexeme-value filter or a shape filter would turn these red at the producer,
+// not here.
+test fn w_census_fixture_homes_read_and_construction_provenance_is_conserved() -> Bool {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => false
     Accepted { value: prepared, diagnostics: _ } =>
@@ -129,9 +144,15 @@ test fn w_census_fixture_homes_read_and_edge_provenance_is_withheld() -> Bool {
                       decl: "census_probe_absent_decl",
                     )
                     && census_target_atom_present(n: root_s, target: symbol_of(text: "CensusProbeSubject"))
-                    && census_provenance_representation_absent(n: root_s)
-                    && census_provenance_representation_absent(n: root_h)
-                    && census_provenance_representation_absent(n: root_q)
+                    && census_provenance_representation_present(n: root_s)
+                    && census_provenance_representation_present(n: root_h)
+                    && census_provenance_representation_present(n: root_q)
+                    // The six rows the prerequisite withheld, applied PER NAMED DECLARATION exactly as
+                    // originally written: each row selects its original subject from the acquired home
+                    // by typed UNIQUE resolution (absent or ambiguous reads false, including the
+                    // zero-count subjects, so no zero is vacuous over a missing name) and applies the
+                    // original count to that subject's own subtree.
+                    && census_per_declaration_rows(root_s: root_s, root_h: root_h, root_q: root_q)
               }
           }
       }
@@ -200,15 +221,20 @@ fn census_atom_occurrences(n: Node, target: Symbol) -> Int {
 }
 
 // The provenance-carrier CLASS: names by which a construction-provenance edge would be recognizable today.
-// NOT a mandate to reproduce the old edge: see the replacement contract in the withheld paragraph.
+// The keyed route's carrier is v2.std.node CoreEdgeLabel ConstructTagEdge (rn_YF9ILOJHSBS4FIGTZMS9C2TT5N):
+// body_lower_record_construct → construct_node writes it targeting the constructor-reference spine. The fold
+// in skeleton_atom_lexeme_census_fold consumes it for occurrence-based exclusion. The old host-route carrier
+// name (record_construction_spelling) is retained for the supplied-input mechanism control (restored_fold_counts_a_supplied_construction)
+// which exercises the fold's lexeme-subtraction path; on the keyed route it is the ConstructTagEdge that fires.
 data census_provenance_carrier_names: List<String> = ["record_construction_spelling"]
 
 fn census_edge_is_carrier(e: Edge) -> Bool {
-  match e.label {
-    StructuralLabel { label: _ } => false
-    Positional => false
-    Authored { name: nm } => census_member(needle: symbol_lexeme(sym: nm), hay: census_provenance_carrier_names)
-  }
+  edge_is_core(e: e, marker: ConstructTagEdge)
+    || match e.label {
+      StructuralLabel { label: _ } => false
+      Positional => false
+      Authored { name: nm } => census_member(needle: symbol_lexeme(sym: nm), hay: census_provenance_carrier_names)
+    }
 }
 
 fn census_carrier_edge_count(n: Node) -> Int {
@@ -221,8 +247,11 @@ fn census_carrier_edge_count(n: Node) -> Int {
   )
 }
 
-fn census_provenance_representation_absent(n: Node) -> Bool {
-  census_carrier_edge_count(n: n) == 0
+// The provenance carrier IS present (rn_YF9ILOJHSBS4FIGTZMS9C2TT5N restored): ConstructTagEdge now appears
+// on keyed-read construct nodes. This replaces the withholding predicate `census_provenance_representation_absent`.
+// The carrier count must be > 0 for the six WITHHELD rows to be non-vacuous.
+fn census_provenance_representation_present(n: Node) -> Bool {
+  census_carrier_edge_count(n: n) > 0
 }
 
 fn census_binding_names(root: Node) -> List<String> {
@@ -247,11 +276,32 @@ fn census_member(needle: String, hay: List<String>) -> Bool {
   }
 }
 
-// ---- the census fold, restored VERBATIM from 3839fd3e9b7^ (:39-:74) ----
-
+// ---- the census fold: host-route named-edge path + keyed-route construct-tag-reader path ----
+// (rn_YF9ILOJHSBS4FIGTZMS9C2TT5N, gunbc.plans.interpreter_back_doors; reviewer follow-up: count with
+// the construct-tag reader ALONE). The host route marked each record-literal construction with an
+// Authored { record_construction_spelling } edge targeting the constructor atom -- the path the
+// supplied-input mechanism control still exercises. The keyed route's carrier is v2.std.node
+// CoreEdgeLabel ConstructTagEdge (v2.std.node_query construct_node); counting consumes it through the
+// SINGLE classifier v2.std.node_query construct_tag_reading: a Conj whose reading is
+// ConstructTagAuthored { reference } counts once when the reference spine suffix-names the target --
+// including an EXPLICIT zero-field construction, which no field-edge shape rule may drop. The elided
+// reading (ConstructTagElided: anonymous-literal artifacts) and NotAConstruct never count: that
+// distinction is the tag's READING, not a shape filter. Pattern position (v2.std.node CoreEdgeLabel
+// MatchArmPatternEdge) is suppressed on edge provenance -- a match pattern never constructs (the
+// fixture's own note: patterns marshal without construction identity), and the keyed route writes the
+// same tag edge there, so the suppression is exactly the distinction the host route's absent edge carried.
 type CensusConstructionCount {
   constructions: Int
   self_is_target_atom: Bool
+  target_atoms_below: Int
+}
+
+fn census_construction_count_default() -> CensusConstructionCount {
+  CensusConstructionCount {
+    constructions: 0,
+    self_is_target_atom: false,
+    target_atoms_below: 0,
+  }
 }
 
 fn census_edge_is_construction(e: Edge) -> Bool {
@@ -267,25 +317,70 @@ fn census_spelling_names_target(spelling: String, target: Symbol) -> Bool {
     || ends_with(s: spelling, suffix: concat(".", symbol_lexeme(sym: target)))
 }
 
+// The authored tag's reference spine suffix-names the target: the same suffix-aware target test the
+// host route applied to its named edge's target atom, applied to every atom of the spine.
+fn census_reference_names_target(reference: Node, target: Symbol) -> Bool {
+  fold_node(
+    n: reference,
+    algebra: NodeFold {
+      init: fn(n0) {
+        match n0.kind {
+          TypeNode { connective: Atom { identity: s } } =>
+            if census_spelling_names_target(spelling: symbol_lexeme(sym: s), target: target) { 1 } else { 0 }
+          _ => 0
+        }
+      },
+      step: fn(acc, e, child) { acc + child }
+    }
+  ) > 0
+}
+
+// The construct-tag reader alone decides what a construction is.
+fn census_self_is_counted_construct(n0: Node, target: Symbol) -> Bool {
+  match construct_tag_reading(n: n0) {
+    ConstructTagAuthored { reference: reference } => census_reference_names_target(reference: reference, target: target)
+    ConstructTagElided => false
+    NotAConstruct => false
+  }
+}
+
 fn census_construction_fold(n: Node, target: Symbol) -> CensusConstructionCount {
   fold_node(
     n: n,
     algebra: NodeFold {
       init: fn(n0) {
+        let self_construct = if census_self_is_counted_construct(n0: n0, target: target) { 1 } else { 0 }
         match n0.kind {
           TypeNode { connective: Atom { identity: s } } =>
-            CensusConstructionCount {
-              constructions: 0,
-              self_is_target_atom: census_spelling_names_target(spelling: symbol_lexeme(sym: s), target: target),
+            if census_spelling_names_target(spelling: symbol_lexeme(sym: s), target: target) {
+              CensusConstructionCount {
+                constructions: self_construct,
+                self_is_target_atom: true,
+                target_atoms_below: 1,
+              }
+            } else {
+              CensusConstructionCount {
+                constructions: self_construct,
+                self_is_target_atom: false,
+                target_atoms_below: 0,
+              }
             }
-          _ => CensusConstructionCount { constructions: 0, self_is_target_atom: false }
+          _ => CensusConstructionCount {
+            constructions: self_construct,
+            self_is_target_atom: false,
+            target_atoms_below: 0,
+          }
         }
       },
       step: fn(acc, e, child) {
+        let suppressed = edge_is_core(e: e, marker: MatchArmPatternEdge)
+        let old_path = census_edge_is_construction(e: e) && child.self_is_target_atom
         CensusConstructionCount {
-          constructions: acc.constructions + child.constructions
-            + (if census_edge_is_construction(e: e) && child.self_is_target_atom { 1 } else { 0 }),
+          constructions: acc.constructions
+            + (if suppressed { 0 } else { child.constructions })
+            + (if old_path { 1 } else { 0 }),
           self_is_target_atom: acc.self_is_target_atom,
+          target_atoms_below: acc.target_atoms_below + (if suppressed { 0 } else { child.target_atoms_below }),
         }
       }
     }
@@ -294,6 +389,68 @@ fn census_construction_fold(n: Node, target: Symbol) -> CensusConstructionCount 
 
 fn census_construction_count(n: Node, target: Symbol) -> Int {
   census_construction_fold(n: n, target: target).constructions
+}
+
+// ---- per-declaration row machinery (the ORIGINAL shape of the six rows) ----
+// Each row names its subject declaration; resolution over the acquired home's root bindings is TYPED
+// and UNIQUE: exactly one binding, or the row reads false -- zero-count subjects included, so a zero
+// measures the mechanism over a subject that exists, never a name that doesn't.
+type CensusSubjectResolution
+  = CensusSubjectResolved { decl: String, node: Node }
+  | CensusSubjectAbsent { decl: String }
+  | CensusSubjectAmbiguous { decl: String, count: Int }
+
+fn census_named_subject(root: Node, decl: String) -> CensusSubjectResolution {
+  let matches = filter(xs: module_root_declaration_bindings(root: root), predicate: fn(b) { symbol_lexeme(sym: b.name) == decl })
+  match list_head(xs: matches) {
+    Absent => CensusSubjectAbsent { decl: decl }
+    Present { value: only } =>
+      if length(xs: matches) == 1 {
+        CensusSubjectResolved { decl: decl, node: only.declaration }
+      } else {
+        CensusSubjectAmbiguous { decl: decl, count: length(xs: matches) }
+      }
+  }
+}
+
+fn census_subject_count(root: Node, decl: String, target: Symbol, expected: Int) -> Bool {
+  match census_named_subject(root: root, decl: decl) {
+    CensusSubjectResolved { decl: _, node: node } => census_construction_count(n: node, target: target) == expected
+    CensusSubjectAbsent { decl: _ } => false
+    CensusSubjectAmbiguous { decl: _, count: _ } => false
+  }
+}
+
+// The nullary row carries its non-vacuity pair INSIDE the resolved subject: the nullary atom is
+// present in the subject's own subtree, and the count over that subtree is zero.
+fn census_subject_nullary_row(root: Node, decl: String, target: Symbol) -> Bool {
+  match census_named_subject(root: root, decl: decl) {
+    CensusSubjectResolved { decl: _, node: node } =>
+      census_target_atom_present(n: node, target: target)
+        && census_construction_count(n: node, target: target) == 0
+    CensusSubjectAbsent { decl: _ } => false
+    CensusSubjectAmbiguous { decl: _, count: _ } => false
+  }
+}
+
+// The six rows, per named declaration, over the three acquired roots (one read per home).
+fn census_per_declaration_rows(root_s: Node, root_h: Node, root_q: Node) -> Bool {
+  let subject = symbol_of(text: "CensusProbeSubject")
+  let nullary_target = symbol_of(text: "CensusNullaryProbeMode")
+  // planted_construction_counts_exactly_one
+  census_subject_count(root: root_s, decl: "census_probe_constructs_subject", target: subject, expected: 1)
+    // match_pattern_only_counts_zero
+    && census_subject_count(root: root_s, decl: "census_probe_matches_subject_only", target: subject, expected: 0)
+    // string_literal_same_lexeme_counts_zero
+    && census_subject_count(root: root_s, decl: "census_probe_string_literal_same_lexeme", target: subject, expected: 0)
+    // nullary_variant_construction_invisible_at_this_edge (with its atom-presence non-vacuity pair)
+    && census_subject_nullary_row(root: root_s, decl: "census_probe_constructs_nullary", target: nullary_target)
+    // qualified_construction_cannot_hide_target: the dotted authored spelling still passes the
+    // suffix-aware target test on the tag's reference spine.
+    && census_subject_count(root: root_q, decl: "census_probe_constructs_subject_qualified", target: subject, expected: 1)
+    // same_spelling_other_module_counts_toward_bare_target: spelling census, not resolved
+    // declaration identity -- the fixture note's stated over-approximation.
+    && census_subject_count(root: root_h, decl: "census_probe_constructs_homonym_subject", target: subject, expected: 1)
 }
 
 // ---- supplied-input claims: no second read of any home; inputs shaped like the read's output ----

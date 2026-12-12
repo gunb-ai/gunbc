@@ -202,6 +202,39 @@ test fn restart_with_unchanged_closure_starts_the_stored_product_without_resolve
   kept && removed
 }
 
+// CONTROL 2, THE RECEIPT HALF (the restart SHOWS it). A restart that reused must carry its own
+// pre-entry receipt: the two phases the reuse actually paid, each under its own name --
+// `stored_program_lookup` (the scope fold, the read-set check that re-reads each recorded file to
+// recompute its digest, and the read and decode of the stored product, inclusive from the origin the
+// miss path measures its resolve from) and `stored_program_load` (handing the graph to the
+// evaluator) -- plus the population line naming the stored graph's size and the process line with
+// its peak RSS at the sampling point. Never a borrowed `resolve_entry_graph_inclusive`. The two
+// phase names that would say the work was done again stay absent. RED AT CURRENT MAIN: the reuse arm
+// returned before any report was reached, so a restart carried NO [pre-entry] line at all -- an
+// operator could not tell a reuse from a start that never happened -- while all thirteen other
+// claims here stayed HELD; that head is the recorded red.
+test fn the_reuse_boot_reports_its_pre_entry_receipt() -> Bool {
+  let dir = w_stage(label: "reuse-receipt")
+  let bins = w_bin_dir(label: "reuse-receipt")
+  let bin = w_bin(dir: bins, store: true)
+  let first = w_child(dir: dir, bin: bin, qty: 40)
+  let again = w_child(dir: dir, bin: bin, qty: 40)
+  let kept =
+    bin != ""
+      && first.code == w_expected_code(qty: 40)
+      && string_contains(s: first.stderr, pattern: "[resolved-program] committed entry key=")
+      && again.code == w_expected_code(qty: 40)
+      && w_reused(stderr: again.stderr)
+      && string_contains(s: again.stderr, pattern: "[pre-entry] phase=stored_program_lookup")
+      && string_contains(s: again.stderr, pattern: "[pre-entry] phase=stored_program_load")
+      && string_contains(s: again.stderr, pattern: "[pre-entry] population")
+      && w_line_value(stderr: again.stderr, marker: "[pre-entry] process_cpu", field: "max_rss_kib") != ""
+      && !w_paid_resolve(stderr: again.stderr)
+      && !w_paid_typing(stderr: again.stderr)
+  let removed = w_cleanup(dirs: [dir, bins])
+  kept && removed
+}
+
 // CONTROL 1 (same responses). The same program answers the same way with no store beside its binary,
 // on the run that fills a store, and on the run that reuses it: the stored product is not a different
 // program, and a binary with no store directory beside it has no store at all -- and says so, naming the

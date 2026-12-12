@@ -16,6 +16,7 @@ import std.durable_compare_and_set {
   cas_store_failure_detail,
 }
 import std.durable_exclusive_hold {
+  Fence,
   DurableHoldOwnerRef,
   DurableHoldReleaseRef,
   DurableHoldReleaseRefusal,
@@ -134,6 +135,7 @@ type TransitionLeaseHeld sole_constructor {
   store: TransitionLeaseStore
   owner: DurableHoldOwnerRef
   generation: CasGeneration
+  acquisition_fence: Fence
 }
 
 // EVERY WAY AN ACQUIRE ENDS, KEPT APART BECAUSE THE REMEDIES DIFFER: held means wait for the holder;
@@ -207,9 +209,9 @@ fn transition_lease_acquire_refused(location: String, outcome: FileHoldAcquireOu
 fn transition_lease_acquire(store: TransitionLeaseStore, owner: NonEmptyStr) -> TransitionLeaseAcquire {
   let outcome = file_hold_acquire(root: store.root, slot_key: transition_lease_slots.member, requested_owner: owner as DurableHoldOwnerRef)
   match outcome {
-    FileHoldAcquired { slot_key: k, owner: o, generation: g } =>
+    FileHoldAcquired { slot_key: k, owner: o, generation: g, acquisition_fence: fence } =>
       if (k as String) == (transition_lease_slots.member as String) {
-        TransitionLeaseAcquired { held: TransitionLeaseHeld { store: store, owner: o, generation: g } }
+        TransitionLeaseAcquired { held: TransitionLeaseHeld { store: store, owner: o, generation: g, acquisition_fence: fence } }
       } else {
         TransitionLeaseRefused {
           refusal: TransitionLeaseUnavailable {
@@ -232,6 +234,8 @@ fn transition_lease_release_refusal_text(refusal: DurableHoldReleaseRefusal) -> 
       join(["the lease is already free at generation ", to_string(cas_generation_count(g: g)), ", released by ", r as String], "")
     HoldReleaseHeldByAnotherOwner { generation: g, holder: h } =>
       join(["the lease is held by ", h as String, " at generation ", to_string(cas_generation_count(g: g)), ", not by this holder"], "")
+    HoldReleasePresentedForAnotherHold { presented: p, current: c } =>
+      join(["the presented acquisition names ", p as String, ", not the lease being released ", c as String], "")
     HoldReleaseAgainstAnotherGeneration { acquired: a, observed: o } =>
       join(["the lease was acquired at generation ", to_string(cas_generation_count(g: a)), " and the slot now stands at ", to_string(cas_generation_count(g: o))], "")
     HoldReleaseSlotUndecodable { generation: g, detail: d } =>
@@ -250,7 +254,7 @@ fn transition_lease_release(held: TransitionLeaseHeld, released_by: NonEmptyStr)
     root: held.store.root,
     slot_key: transition_lease_slots.member,
     owner: held.owner,
-    acquired_generation: held.generation,
+    presented: held.acquisition_fence,
     released_by: released_by as DurableHoldReleaseRef,
   ) {
     FileHoldReleaseNotEligible { slot_key: _, refusal: r } =>

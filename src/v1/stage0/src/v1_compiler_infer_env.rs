@@ -3,6 +3,7 @@
 
 use self::BareOccurrenceBinding::*;
 use self::GlobalBareLookupState::*;
+use self::OwnerImportRead::*;
 use self::TypeNodeDeclarationReading::*;
 use self::TypeNodeUnidentifiedCause::*;
 use self::TypeRefMeasureBinding::*;
@@ -364,6 +365,13 @@ pub struct SymbolIndex {
     pub type_head_exposures: Rc<HashMap<String, Rc<TypeHeadExposure>>>,
     pub file_modules: Rc<HashMap<String, String>>,
     pub module_named_imports: Rc<HashMap<String, Rc<HashMap<String, String>>>>,
+    pub module_imports: Rc<HashMap<String, Rc<Vec<Rc<CensusImportRow>>>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CensusImportRow {
+    pub src_module: String,
+    pub names: Rc<HashMap<String, bool>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -381,6 +389,7 @@ pub fn empty_symbol_index() -> Rc<SymbolIndex> {
         type_head_exposures: v1_rt::rc_empty_map::<String, Rc<TypeHeadExposure>>(),
         file_modules: v1_rt::rc_empty_map::<String, String>(),
         module_named_imports: v1_rt::rc_empty_map::<String, Rc<HashMap<String, String>>>(),
+        module_imports: v1_rt::rc_empty_map::<String, Rc<Vec<Rc<CensusImportRow>>>>(),
     })
 }
 
@@ -730,6 +739,7 @@ pub fn symbol_index_insert(
         let __rb_5_0 = index.type_head_exposures.clone();
         let __rb_6_0 = index.file_modules.clone();
         let __rb_7_0 = index.module_named_imports.clone();
+        let __rb_8_0 = index.module_imports.clone();
         let mut __rb_h = index;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -741,6 +751,7 @@ pub fn symbol_index_insert(
                 __rb_r.type_head_exposures = __rb_5_0;
                 __rb_r.file_modules = __rb_6_0;
                 __rb_r.module_named_imports = __rb_7_0;
+                __rb_r.module_imports = __rb_8_0;
             }
             None => {
                 __rb_h = Rc::new(SymbolIndex {
@@ -752,6 +763,7 @@ pub fn symbol_index_insert(
                     type_head_exposures: __rb_5_0,
                     file_modules: __rb_6_0,
                     module_named_imports: __rb_7_0,
+                    module_imports: __rb_8_0,
                 });
             }
         }
@@ -784,6 +796,7 @@ pub fn symbol_index_insert_decl(
         let __rb_5_0 = index.type_head_exposures.clone();
         let __rb_6_0 = index.file_modules.clone();
         let __rb_7_0 = index.module_named_imports.clone();
+        let __rb_8_0 = index.module_imports.clone();
         let mut __rb_h = index;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -795,6 +808,7 @@ pub fn symbol_index_insert_decl(
                 __rb_r.type_head_exposures = __rb_5_0;
                 __rb_r.file_modules = __rb_6_0;
                 __rb_r.module_named_imports = __rb_7_0;
+                __rb_r.module_imports = __rb_8_0;
             }
             None => {
                 __rb_h = Rc::new(SymbolIndex {
@@ -806,6 +820,7 @@ pub fn symbol_index_insert_decl(
                     type_head_exposures: __rb_5_0,
                     file_modules: __rb_6_0,
                     module_named_imports: __rb_7_0,
+                    module_imports: __rb_8_0,
                 });
             }
         }
@@ -835,6 +850,7 @@ pub fn symbol_index_insert_service(
         let __rb_5_0 = index.type_head_exposures.clone();
         let __rb_6_0 = index.file_modules.clone();
         let __rb_7_0 = index.module_named_imports.clone();
+        let __rb_8_0 = index.module_imports.clone();
         let mut __rb_h = index;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -846,6 +862,7 @@ pub fn symbol_index_insert_service(
                 __rb_r.type_head_exposures = __rb_5_0;
                 __rb_r.file_modules = __rb_6_0;
                 __rb_r.module_named_imports = __rb_7_0;
+                __rb_r.module_imports = __rb_8_0;
             }
             None => {
                 __rb_h = Rc::new(SymbolIndex {
@@ -857,6 +874,7 @@ pub fn symbol_index_insert_service(
                     type_head_exposures: __rb_5_0,
                     file_modules: __rb_6_0,
                     module_named_imports: __rb_7_0,
+                    module_imports: __rb_8_0,
                 });
             }
         }
@@ -2782,6 +2800,131 @@ pub fn census_declaration_type_env(
             equality_by_target: v1_rt::rc_empty_map::<String, bool>(),
         });
         env_with_type_variable_bindings(base, tp_names)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CensusImportHit {
+    pub src_module: String,
+    pub node: Rc<Node>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum OwnerImportRead {
+    OwnerImportFound {
+        node: Rc<Node>,
+        declaring_module: String,
+    },
+    OwnerImportAbsent,
+    OwnerImportAmbiguous,
+}
+impl OwnerImportRead {
+    pub fn node(&self) -> Rc<Node> {
+        match self {
+            OwnerImportRead::OwnerImportFound { node: __val, .. } => __val.clone(),
+            OwnerImportRead::OwnerImportAbsent => panic!("no node on unit variant"),
+            OwnerImportRead::OwnerImportAmbiguous => panic!("no node on unit variant"),
+        }
+    }
+    pub fn declaring_module(&self) -> String {
+        match self {
+            OwnerImportRead::OwnerImportFound {
+                declaring_module: __val,
+                ..
+            } => __val.clone(),
+            OwnerImportRead::OwnerImportAbsent => panic!("no declaring_module on unit variant"),
+            OwnerImportRead::OwnerImportAmbiguous => panic!("no declaring_module on unit variant"),
+        }
+    }
+}
+
+pub fn census_owner_import_decl(
+    census: Rc<SymbolIndex>,
+    owner_module_path: String,
+    name: String,
+) -> Rc<OwnerImportRead> {
+    {
+        let rows = match v1_rt::map_get(&census.module_imports.clone(), owner_module_path.clone()) {
+            std::option::Option::None => Rc::new(vec![]),
+            Some(rows) => rows.clone(),
+        };
+        let is_qualified = (qualified_all_but_last(name.clone()) != "".to_string());
+        let hits = Rc::new({
+            let mut __result = Vec::new();
+            for r in Rc::new({
+                let mut __result = Vec::new();
+                for r in rows.iter().cloned() {
+                    if match v1_rt::map_get(&r.names.clone(), name.clone()) {
+                        Some(_) => true,
+                        std::option::Option::None => false,
+                    } {
+                        __result.push(r);
+                    }
+                }
+                __result
+            })
+            .iter()
+            .cloned()
+            {
+                __result.extend(
+                    (*match symbol_index_lookup(
+                        census.clone(),
+                        if is_qualified.clone() {
+                            name.clone()
+                        } else {
+                            v1_rt::concat(
+                                r.src_module.clone(),
+                                v1_rt::concat(".".to_string(), name.clone()),
+                            )
+                        },
+                    ) {
+                        Some(n) => Rc::new(vec![Rc::new(CensusImportHit {
+                            src_module: r.src_module.clone(),
+                            node: n.clone(),
+                        })]),
+                        std::option::Option::None => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let distinct_modules = hits.iter().cloned().fold(
+            Rc::new(vec![]),
+            |acc: Rc<Vec<String>>, h: Rc<CensusImportHit>| {
+                if {
+                    let mut __found = false;
+                    for m in acc.iter().cloned() {
+                        if (m.clone() == h.src_module.clone()) {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                } {
+                    acc.clone()
+                } else {
+                    v1_rt::rc_list_push(acc.clone(), h.src_module.clone())
+                }
+            },
+        );
+        if ((distinct_modules.clone().len() as i64) == 0) {
+            Rc::new(OwnerImportRead::OwnerImportAbsent)
+        } else {
+            if ((distinct_modules.clone().len() as i64) > 1) {
+                Rc::new(OwnerImportRead::OwnerImportAmbiguous)
+            } else {
+                match hits.clone().first().cloned() {
+                    std::option::Option::None => Rc::new(OwnerImportRead::OwnerImportAbsent),
+                    Some(h) => Rc::new(OwnerImportRead::OwnerImportFound {
+                        node: h.node.clone(),
+                        declaring_module: h.src_module.clone(),
+                    }),
+                }
+            }
+        }
     }
 }
 

@@ -5171,9 +5171,8 @@ pub struct NewlineIndex {
     pub char_codes: Rc<Vec<i64>>,
 }
 
-pub fn build_newline_index(file: String, source: String) -> Rc<NewlineIndex> {
+pub fn newline_index_from_chars(file: String, char_codes: Rc<Vec<i64>>) -> Rc<NewlineIndex> {
     {
-        let char_codes = Rc::new(source.clone().chars().map(|c| c as i64).collect::<Vec<_>>());
         let offsets = Rc::new(
             char_codes
                 .clone()
@@ -5197,6 +5196,16 @@ pub fn build_newline_index(file: String, source: String) -> Rc<NewlineIndex> {
             offsets: offsets.clone(),
             char_codes: char_codes.clone(),
         })
+    }
+}
+
+pub fn build_newline_index(file: String, source: String) -> Rc<NewlineIndex> {
+    {
+        let _ = v1_rt::record_host_text_chars_conversion();
+        newline_index_from_chars(
+            file,
+            Rc::new(source.clone().chars().map(|c| c as i64).collect::<Vec<_>>()),
+        )
     }
 }
 

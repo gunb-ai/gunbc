@@ -15,6 +15,7 @@ pub enum EvalBuiltinArm {
     FreeCallGet,
     FreeCallParseInt,
     FreeCallRecordSourceCharsIndexLookup,
+    FreeCallRecordHostTextCharsConversion,
     FreeCallTraceMark,
     FreeCallConcat,
     FreeCallCount,
@@ -98,6 +99,7 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "get" => Some(EvalBuiltinArm::FreeCallGet),
         "parse_int" => Some(EvalBuiltinArm::FreeCallParseInt),
         "record_source_chars_index_lookup" => Some(EvalBuiltinArm::FreeCallRecordSourceCharsIndexLookup),
+        "record_host_text_chars_conversion" => Some(EvalBuiltinArm::FreeCallRecordHostTextCharsConversion),
         "trace_mark" => Some(EvalBuiltinArm::FreeCallTraceMark),
         "concat" => Some(EvalBuiltinArm::FreeCallConcat),
         "count" => Some(EvalBuiltinArm::FreeCallCount),
@@ -185,6 +187,7 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.get") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallGet };
     ("free_call.parse_int") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParseInt };
     ("free_call.record_source_chars_index_lookup") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallRecordSourceCharsIndexLookup };
+    ("free_call.record_host_text_chars_conversion") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallRecordHostTextCharsConversion };
     ("free_call.trace_mark") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallTraceMark };
     ("free_call.concat") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallConcat };
     ("free_call.count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCount };
@@ -456,24 +459,6 @@ pub fn lookup_eval_call_bridge_std_machine_word(spelling: &str) -> Option<EvalCa
 #[rustfmt::skip]
 macro_rules! eval_call_bridge__std_machine_word_arm {
     ("v4_bridge.machine_word_native_operate") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdMachineWordArm::V4BridgeMachineWordNativeOperate };
-}
-#[rustfmt::skip]
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum EvalCallBridgeStdNodeReflectionArm {
-    V4BridgeCoproductNullaryInhabitants,
-}
-
-#[rustfmt::skip]
-pub fn lookup_eval_call_bridge_std_node_reflection(spelling: &str) -> Option<EvalCallBridgeStdNodeReflectionArm> {
-    match spelling {
-        "coproduct_nullary_inhabitants" => Some(EvalCallBridgeStdNodeReflectionArm::V4BridgeCoproductNullaryInhabitants),
-        _ => None,
-    }
-}
-
-#[rustfmt::skip]
-macro_rules! eval_call_bridge__v2_std_node_reflection_arm {
-    ("v4_bridge.coproduct_nullary_inhabitants") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdNodeReflectionArm::V4BridgeCoproductNullaryInhabitants };
 }
 #[rustfmt::skip]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

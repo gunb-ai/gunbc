@@ -1,12 +1,21 @@
 module gunbc.roadmap.roadmap_review_role
 
 import std.types { String, Int, List, Bool, NonEmptyStr }
-import extdeps.posix.signal { linux_standard_signal_render }
+import extdeps.posix.signal { linux_standard_signal_render, linux_standard_signal_number }
+import extdeps.systemd.invocation_id { SystemdInvocationId, systemd_invocation_id_of }
+import extdeps.systemd.service_exec { ServiceResult, service_result_wire_label }
+import gunbc.roadmap.roadmap_attempt_exit_spool {
+  AttemptExitRecord, AttemptExitRecordObservation,
+  AttemptExitRecordFound, AttemptExitRecordNone, AttemptExitRecordWriterUnsubstituted, AttemptExitRecordUnreadable,
+  AttemptProcessEnd, AttemptProcessExitedWith, AttemptProcessSignaled,
+}
 import extdeps.languages.json.parse {
   parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
   json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
 }
-import extdeps.languages.json.emit { JsonValue, JsonString, JsonArray, JsonObject }
+import extdeps.languages.json.emit {
+  JsonValue, JsonString, JsonArray, JsonObject, json_object, json_kv, json_string, json_null, json_bool,
+}
 import gunbc.roadmap.roadmap_workflow_stage {
   WorkflowSegmentState, WorkflowSegmentComplete, WorkflowSegmentFailed, WorkflowSegmentRefused,
   WorkflowSegmentPending, WorkflowSegmentActive,
@@ -49,16 +58,6 @@ type ReviewReceiptSource
 
 data review_verdict_schema: String = "roadmap-review-verdict/v1"
 
-// The grammar the reviewer is told and the decoder enforces, one authority for both.
-fn review_verdict_shape_text() -> String {
-  join([
-    "{\"schema\": \"", review_verdict_schema, "\", \"verdict\": \"approve\" | \"request_changes\" | \"cannot_judge\", ",
-    "\"summary\": \"<one sentence, required for approve>\", ",
-    "\"reasons\": [{\"path\": \"<file>\", \"reason\": \"<what is wrong or missing>\"}] (required and non-empty for request_changes), ",
-    "\"reason\": \"<which fact could not be established>\" (required for cannot_judge)}",
-  ], "")
-}
-
 fn review_member_string(doc: JsonValue, key: String) -> String? {
   match json_object_unique_member(v: doc, key: key) {
     JsonMemberFound { value: JsonString { value: s } } => Present { value: s }
@@ -100,8 +99,15 @@ fn review_reasons_of(doc: JsonValue) -> List<ReviewReason>? {
 fn review_verdict_decode(text: String) -> ReviewVerdictDecode {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap } => ReviewVerdictUndecodable { reason: join(["verdict file is not JSON: ", json_document_gap_text(gap: gap)], "") }
-    JsonDocumentParsed { value: doc } =>
-      match review_member_string(doc: doc, key: "schema") {
+    JsonDocumentParsed { value: doc } => review_verdict_of_document(doc: doc)
+  }
+}
+
+// THE SAME GRAMMAR OVER AN ALREADY-PARSED DOCUMENT. One authority for the shape, read by the text
+// decoder above and by review_verdict_reading below, so a reader that needs the launch's identity claim
+// beside the verdict parses the receipt once and cannot drift from the verdict's grammar.
+fn review_verdict_of_document(doc: JsonValue) -> ReviewVerdictDecode {
+  match review_member_string(doc: doc, key: "schema") {
         Absent => ReviewVerdictUndecodable { reason: "verdict file has no schema member" }
         Present { value: s } =>
           if s != review_verdict_schema {
@@ -112,7 +118,6 @@ fn review_verdict_decode(text: String) -> ReviewVerdictDecode {
               Present { value: w } => review_verdict_of_word(doc: doc, word: w)
             }
           }
-      }
   }
 }
 
@@ -156,6 +161,410 @@ fn review_verdict_detail(v: HeadVerdict) -> String {
     ReviewApproved { summary } => summary
     ReviewChangesRequested { reasons } => join(map(reasons, r => review_reason_text(r: r)), "; ")
     ReviewCannotJudge { reason } => reason
+  }
+}
+
+// =================== THE JOIN: ONE LAUNCH'S VERDICT AND ITS OBSERVED END ===================
+// gunbc.plans.factory_dogfood section 9 step S8, gunbc.roadmap.roadmap_authority
+// review-and-hand-in-outcomes-are-typed stage 0.
+//
+// TWO AUTHORITIES ALREADY EXIST AND STAY SEPARATE. This module's HeadVerdict is what the reviewer
+// concluded about the candidate. gunbc.roadmap.roadmap_attempt_exit_spool AttemptExitRecord is systemd's
+// observation of how the reviewer's process ended, written by the manager's stop hook under the
+// invocation identity it gave the unit. This join READS both and RE-MITS NEITHER: it has no arm that
+// turns an exit status into a verdict, and the exit record gains no verdict field. A reader that wants
+// one fact opens the record that owns it; a reader that wants to know whether the run that ended this
+// way is the run that said this asks the join, which is the only place the two are put beside each other.
+//
+// WHAT THE JOIN ADDS OVER READING BOTH IS THE IDENTITY TEST. Four coordinates must agree: the attempt,
+// the criterion, the head and the invocation. The first three are fixed by where the two records live --
+// the receipt's path (gunbc.roadmap.roadmap_attempt_state_store AttemptReviewVerdict names head and
+// criterion inside the attempt's review directory) and the record's role
+// (AttemptReviewerRole names criterion and head). The fourth is NOT fixed by either path, and that is
+// the defect this closes: a criterion re-reviewed at the SAME head re-uses the SAME receipt path while
+// being a DIFFERENT unit run with a different $INVOCATION_ID, so before this join a reviewer that
+// crashed next to a stale receipt read as whatever the stale receipt said, and a reviewer that requested
+// changes was told apart from one that crashed only by opening the issue page. So the receipt names the
+// invocation it was written under -- the reviewer's entry reads its own $INVOCATION_ID
+// (extdeps.systemd.service_exec InvocationIdVariable; systemd.exec(5) sets it for every process the
+// manager spawns for the unit) and states it in the shape below. That claim is the reviewer's own
+// statement about its launch, exactly as the entry name is the manager's statement about the end: it is
+// not a copy of the exit record's fact, which remains the record's alone.
+//
+// WHAT THE JOIN IS NOT. It is not the review's segment reconciliation (criterion_standing below), which
+// folds the roster into a workflow state and keeps its own dominance order; not the exit drain's settling
+// of spool entries; and not the publication gate. It is one launch's two outcomes, readable as fields.
+
+// WHERE THE JOIN READS. The node id rides with the three coordinates the records fix, because an attempt
+// key is unique only inside one node's attempt directory and the exit entry names its node too: without
+// it, one node's attempt could be joined to another node's end.
+type ReviewLaunchCoordinate {
+  node_id: String
+  attempt_key: String
+  criterion_key: String
+  head_sha: String
+}
+
+// WHAT THE RECEIPT CLAIMS ABOUT THE LAUNCH THAT WROTE IT. A CLAIM, not an observation: the record that
+// observes the invocation is the exit record, and it keeps that authority. Three readings land here as
+// `unstated` with the receipt's own words as the detail -- no member (a reviewer the manager did not
+// start, or a receipt written before this member existed), a member that is not a string, and a member
+// that is not 32 lowercase hex. Such a receipt is STILL the reviewer's verdict for every other reader
+// (criterion_standing, the carried-forward approvals, the worker's feedback all read it unchanged); it is
+// only not ADMITTED to a launch's join, which is what keeps a verdict from being certified to a run it
+// did not come from. Deliberately not `ReviewVerdictUndecodable`: destroying the verdict because its
+// identity claim is unusable would let the process-exit authority reach into the review authority.
+type ReviewVerdictInvocation
+  = VerdictInvocationNamed { id: SystemdInvocationId }
+  | VerdictInvocationUnstated { detail: String }
+
+data review_verdict_invocation_member: String = "invocation"
+
+// THE IDENTITY CLAIM, read from the same document the verdict was read from. Read with
+// extdeps.systemd.invocation_id's decoder, so the shape the reviewer is TOLD and the shape the join
+// ADMITS are one grammar (closed_grounded_substrate): there is no second spelling of "an invocation id"
+// in this module.
+fn review_verdict_invocation_of(doc: JsonValue) -> ReviewVerdictInvocation {
+  match json_object_unique_member(v: doc, key: review_verdict_invocation_member) {
+    JsonMemberFound { value: JsonString { value: s } } =>
+      match systemd_invocation_id_of(text: s) {
+        Present { value: id } => VerdictInvocationNamed { id: id }
+        Absent => VerdictInvocationUnstated { detail: join(["the ", review_verdict_invocation_member, " member is not 32 lowercase hexadecimal digits"], "") }
+      }
+    JsonMemberFound { value: _ } => VerdictInvocationUnstated { detail: join(["the ", review_verdict_invocation_member, " member is not a string"], "") }
+    JsonMemberAbsent => VerdictInvocationUnstated { detail: join(["the receipt has no ", review_verdict_invocation_member, " member"], "") }
+    JsonMemberDuplicated { count: times } => VerdictInvocationUnstated { detail: join(["the receipt names the ", review_verdict_invocation_member, " member ", to_string(value: times), " times"], "") }
+    JsonMemberNotAnObject => VerdictInvocationUnstated { detail: "the receipt is not a JSON object" }
+  }
+}
+
+// THE RECEIPT READ FOR ONE LAUNCH: the verdict AND the identity claim, from ONE parse, in separate
+// fields. The refusals are separate arms because their remedies are separate -- a reader can fix a read,
+// tell the reviewer about its shape, or wait for a receipt; it cannot do any of those from a single
+// "no verdict" string.
+type ReviewVerdictReading
+  = ReviewVerdictRead { verdict: HeadVerdict, invocation: ReviewVerdictInvocation }
+  | ReviewVerdictReadUndecodable { reason: String }
+  | ReviewVerdictReadUnreadable { detail: String }
+  | ReviewVerdictReadAbsent
+
+fn review_verdict_reading(receipt: ReviewReceiptSource) -> ReviewVerdictReading {
+  match receipt {
+    ReviewReceiptAbsent => ReviewVerdictReadAbsent
+    ReviewReceiptUnreadable { detail } => ReviewVerdictReadUnreadable { detail: detail }
+    ReviewReceiptPresent { text } =>
+      match parse_json_document(s: text) {
+        JsonDocumentUnreadable { gap } => ReviewVerdictReadUndecodable { reason: join(["verdict file is not JSON: ", json_document_gap_text(gap: gap)], "") }
+        JsonDocumentParsed { value: doc } =>
+          match review_verdict_of_document(doc: doc) {
+            ReviewVerdictUndecodable { reason } => ReviewVerdictReadUndecodable { reason: reason }
+            ReviewVerdictDecoded { verdict } => ReviewVerdictRead { verdict: verdict, invocation: review_verdict_invocation_of(doc: doc) }
+          }
+      }
+  }
+}
+
+// WHY ONE LAUNCH HAS NO ADMITTED VERDICT. Both halves are the record's OWN fact: the receipt names its
+// own refusal, and the end is what systemd observed for the unit. Neither is inferred from the other --
+// an exit status says nothing about what the reviewer thought, and a missing receipt says nothing about
+// whether the process broke. The exit entry is carried so the cause is LOCATED: the reader can open the
+// record this cause reads, instead of opening a page.
+type ReviewReceiptRefusal
+  = ReceiptSaidNothing
+  | ReceiptRefusedToRead { detail: String }
+  | ReceiptNotInShape { reason: String }
+  | ReceiptNamedNoInvocation { detail: String }
+
+type ReviewNoVerdictCause {
+  receipt: ReviewReceiptRefusal
+  result: ServiceResult
+  end: AttemptProcessEnd
+  exit_entry: String
+}
+
+// THE JOINED OUTCOME OF ONE LAUNCH. Five endings, and no arm that mixes the two authorities:
+// no_verdict carries the end and the receipt's refusal but NO verdict; invocation_differs carries the
+// two identities and NO verdict, because a verdict from another invocation is precisely the thing that
+// must not be readable from a read of this launch; end_unobserved carries the verdict, the invocation
+// that verdict CLAIMS, and the reason the end is unknown -- a verdict does not become false because its
+// hook did not write, and the claimed identity is shown rather than trusted precisely because nothing
+// here corroborates it. A reader sees the claim and the absence beside each other.
+type ReviewJoinedOutcome
+  = ReviewOutcomeJoined {
+      coordinate: ReviewLaunchCoordinate,
+      invocation_id: SystemdInvocationId,
+      verdict: HeadVerdict,
+      result: ServiceResult,
+      end: AttemptProcessEnd,
+      exit_entry: String,
+    }
+  | ReviewOutcomeNoVerdict {
+      coordinate: ReviewLaunchCoordinate,
+      invocation_id: SystemdInvocationId,
+      cause: ReviewNoVerdictCause,
+    }
+  | ReviewOutcomeInvocationDiffers {
+      coordinate: ReviewLaunchCoordinate,
+      verdict_invocation: SystemdInvocationId,
+      exit_invocation: SystemdInvocationId,
+    }
+  | ReviewOutcomeEndUnobserved {
+      coordinate: ReviewLaunchCoordinate,
+      verdict: HeadVerdict,
+      claimed_invocation: SystemdInvocationId,
+      reason: String,
+    }
+  | ReviewOutcomeNothingToJoin {
+      coordinate: ReviewLaunchCoordinate,
+      reason: String,
+    }
+
+// THE JOIN. Pure over the two observations, so the controls are executed without a filesystem and the
+// wet read (gunbc.roadmap.roadmap_belt_actuate belt_review_outcome_read) is only the two reads beside it.
+fn review_outcome_join(
+  coordinate: ReviewLaunchCoordinate,
+  reading: ReviewVerdictReading,
+  exit_observation: AttemptExitRecordObservation,
+) -> ReviewJoinedOutcome {
+  match exit_observation {
+    AttemptExitRecordFound { record } =>
+      match systemd_invocation_id_of(text: record.invocation_id) {
+        // THE RECORD IS THE MANAGER'S, but a record whose invocation is not an invocation id identifies
+        // no launch, and an unidentified launch joins nothing. Reported, never guessed at.
+        Absent => ReviewOutcomeNothingToJoin { coordinate: coordinate, reason: join(["the exit record ", record.entry_name, " names an invocation that is not 32 lowercase hexadecimal digits, so it cannot be put beside any verdict"], "") }
+        Present { value: exit_invocation } => review_outcome_of_record(coordinate: coordinate, reading: reading, record: record, exit_invocation: exit_invocation)
+      }
+    AttemptExitRecordNone =>
+      review_outcome_without_end(coordinate: coordinate, reading: reading, reason: "the exit spool holds no record of this launch's reviewer unit ending")
+    AttemptExitRecordWriterUnsubstituted { entries, variables } =>
+      review_outcome_without_end(
+        coordinate: coordinate,
+        reading: reading,
+        reason: join(["an exit entry for this launch (", join(entries, "; "), ") still spells the stop variables unexpanded (", join(variables, ", "), "), so it was written by something that never went through the manager's substitution and reports no end"], ""),
+      )
+    AttemptExitRecordUnreadable { reason } =>
+      review_outcome_without_end(coordinate: coordinate, reading: reading, reason: join(["the exit spool could not be read: ", reason], ""))
+  }
+}
+
+// THE END IS KNOWN. The verdict's identity claim is tested against it, and the four ways to have no
+// admitted verdict all read as no verdict WITH this cause -- never as changes requested, which is the
+// candidate's verdict and this run's judgment, and which no arm here can manufacture.
+fn review_outcome_of_record(
+  coordinate: ReviewLaunchCoordinate,
+  reading: ReviewVerdictReading,
+  record: AttemptExitRecord,
+  exit_invocation: SystemdInvocationId,
+) -> ReviewJoinedOutcome {
+  match reading {
+    ReviewVerdictRead { verdict, invocation: VerdictInvocationNamed { id } } =>
+      if id == exit_invocation {
+        ReviewOutcomeJoined {
+          coordinate: coordinate,
+          invocation_id: id,
+          verdict: verdict,
+          result: record.result,
+          end: record.end,
+          exit_entry: record.entry_name,
+        }
+      } else {
+        ReviewOutcomeInvocationDiffers { coordinate: coordinate, verdict_invocation: id, exit_invocation: exit_invocation }
+      }
+    ReviewVerdictRead { verdict: _, invocation: VerdictInvocationUnstated { detail } } =>
+      review_outcome_no_verdict(coordinate: coordinate, record: record, receipt: ReceiptNamedNoInvocation { detail: detail })
+    ReviewVerdictReadUndecodable { reason } =>
+      review_outcome_no_verdict(coordinate: coordinate, record: record, receipt: ReceiptNotInShape { reason: reason })
+    ReviewVerdictReadUnreadable { detail } =>
+      review_outcome_no_verdict(coordinate: coordinate, record: record, receipt: ReceiptRefusedToRead { detail: detail })
+    ReviewVerdictReadAbsent =>
+      review_outcome_no_verdict(coordinate: coordinate, record: record, receipt: ReceiptSaidNothing)
+  }
+}
+
+fn review_outcome_no_verdict(
+  coordinate: ReviewLaunchCoordinate,
+  record: AttemptExitRecord,
+  receipt: ReviewReceiptRefusal,
+) -> ReviewJoinedOutcome {
+  match systemd_invocation_id_of(text: record.invocation_id) {
+    Absent => ReviewOutcomeNothingToJoin { coordinate: coordinate, reason: join(["the exit record ", record.entry_name, " names an invocation that is not 32 lowercase hexadecimal digits, so it cannot be put beside any verdict"], "") }
+    Present { value: exit_invocation } =>
+      ReviewOutcomeNoVerdict {
+        coordinate: coordinate,
+        invocation_id: exit_invocation,
+        cause: ReviewNoVerdictCause { receipt: receipt, result: record.result, end: record.end, exit_entry: record.entry_name },
+      }
+  }
+}
+
+// THE END IS NOT KNOWN. An admitted verdict survives its own hook's silence -- the reviewer said what it
+// said -- and with nothing to join it to, the launch has an outcome the reader must not read as a verdict
+// about the process. Without an admitted verdict either, the launch simply has not told the host anything
+// yet: not "no verdict", which would be a claim about a reviewer that may still be running.
+fn review_outcome_without_end(
+  coordinate: ReviewLaunchCoordinate,
+  reading: ReviewVerdictReading,
+  reason: String,
+) -> ReviewJoinedOutcome {
+  match reading {
+    ReviewVerdictRead { verdict, invocation: VerdictInvocationNamed { id } } =>
+      ReviewOutcomeEndUnobserved { coordinate: coordinate, verdict: verdict, claimed_invocation: id, reason: reason }
+    ReviewVerdictRead { verdict: _, invocation: VerdictInvocationUnstated { detail } } =>
+      ReviewOutcomeNothingToJoin { coordinate: coordinate, reason: join([detail, "; and ", reason], "") }
+    ReviewVerdictReadUndecodable { reason: shape } =>
+      ReviewOutcomeNothingToJoin { coordinate: coordinate, reason: join(["the verdict file is not in shape: ", shape, "; and ", reason], "") }
+    ReviewVerdictReadUnreadable { detail } =>
+      ReviewOutcomeNothingToJoin { coordinate: coordinate, reason: join(["the verdict file could not be read: ", detail, "; and ", reason], "") }
+    ReviewVerdictReadAbsent =>
+      ReviewOutcomeNothingToJoin { coordinate: coordinate, reason: join(["no verdict is recorded, and ", reason], "") }
+  }
+}
+
+// THE ONE PREDICATE A CONSUMER ASKS FOR A VERDICT: is there a verdict ADMITTED to this launch? Joined and
+// end-unobserved answer it -- in both the reviewer spoke, under the identity its record agrees with or with
+// no record to disagree. The other three answer none, which is the brief's "an exit with no admitted verdict
+// stays no verdict, with its cause" read as a type rather than as prose.
+fn review_admitted_verdict(outcome: ReviewJoinedOutcome) -> HeadVerdict? {
+  match outcome {
+    ReviewOutcomeJoined { verdict } => Present { value: verdict }
+    ReviewOutcomeEndUnobserved { verdict } => Present { value: verdict }
+    ReviewOutcomeNoVerdict { cause: _ } => none
+    ReviewOutcomeInvocationDiffers { exit_invocation: _ } => none
+    ReviewOutcomeNothingToJoin { reason: _ } => none
+  }
+}
+
+fn review_receipt_refusal_text(refusal: ReviewReceiptRefusal) -> String {
+  match refusal {
+    ReceiptSaidNothing => "no verdict file was written for this launch"
+    ReceiptRefusedToRead { detail } => join(["the verdict file could not be read: ", detail], "")
+    ReceiptNotInShape { reason } => join(["the verdict file is not in shape: ", reason], "")
+    ReceiptNamedNoInvocation { detail } => join(["the verdict file names no invocation identity: ", detail], "")
+  }
+}
+
+// THE END, in words, for the reader's line. Rendered from the record's OWN end -- a signal is never
+// flattened to an exit status, exactly as gunbc.roadmap.roadmap_attempt_exit_spool keeps them apart.
+fn review_joined_end_text(end: AttemptProcessEnd) -> String {
+  match end {
+    AttemptProcessExitedWith { status } => join(["exited ", to_string(value: status)], "")
+    AttemptProcessSignaled { signal } => join(["killed by ", linux_standard_signal_render(n: linux_standard_signal_number(signal: signal))], "")
+  }
+}
+
+fn review_joined_outcome_key(outcome: ReviewJoinedOutcome) -> String {
+  match outcome {
+    ReviewOutcomeJoined { verdict: _ } => "joined"
+    ReviewOutcomeNoVerdict { cause: _ } => "no_verdict"
+    ReviewOutcomeInvocationDiffers { exit_invocation: _ } => "invocation_differs"
+    ReviewOutcomeEndUnobserved { verdict: _ } => "end_unobserved"
+    ReviewOutcomeNothingToJoin { reason: _ } => "nothing_to_join"
+  }
+}
+
+fn review_joined_outcome_text(outcome: ReviewJoinedOutcome) -> String {
+  match outcome {
+    ReviewOutcomeJoined { coordinate, invocation_id, verdict, result, end, exit_entry } =>
+      join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": ", review_verdict_key(v: verdict), " (", review_verdict_detail(v: verdict), ") under invocation ", invocation_id as String, ", which ", service_result_wire_label(result: result), " with ", review_joined_end_text(end: end), " in ", exit_entry], "")
+    ReviewOutcomeNoVerdict { coordinate, invocation_id, cause } =>
+      join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": no verdict under invocation ", invocation_id as String, " -- ", review_receipt_refusal_text(refusal: cause.receipt), "; the unit ", service_result_wire_label(result: cause.result), " with ", review_joined_end_text(end: cause.end), " in ", cause.exit_entry], "")
+    ReviewOutcomeInvocationDiffers { coordinate, verdict_invocation, exit_invocation } =>
+      join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": not joined -- the verdict names invocation ", verdict_invocation as String, " and the exit record names ", exit_invocation as String], "")
+    ReviewOutcomeEndUnobserved { coordinate, verdict, claimed_invocation, reason } =>
+      join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": ", review_verdict_key(v: verdict), " is recorded and admitted under the invocation it claims (", claimed_invocation as String, "), which no exit record corroborates, and its end is not observed: ", reason], "")
+    ReviewOutcomeNothingToJoin { coordinate, reason } =>
+      join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": nothing to join -- ", reason], "")
+  }
+}
+
+// THE JOINED OUTCOME AS FIELDS. This is the answer to "must open a page or a log": a reader takes the
+// outcome, the verdict word, the invocation and the end as members, and an absent verdict is an absent
+// member with a located cause beside it -- never an inferred one.
+data review_joined_outcome_schema: String = "roadmap-review-outcome/v1"
+
+fn review_joined_outcome_json(outcome: ReviewJoinedOutcome) -> JsonValue {
+  json_object(members: concat(
+    [
+      json_kv(key: "schema", value: json_string(s: review_joined_outcome_schema)),
+      json_kv(key: "outcome", value: json_string(s: review_joined_outcome_key(outcome: outcome))),
+      json_kv(key: "node", value: json_string(s: review_joined_coordinate(outcome: outcome).node_id)),
+      json_kv(key: "attempt_key", value: json_string(s: review_joined_coordinate(outcome: outcome).attempt_key)),
+      json_kv(key: "criterion_key", value: json_string(s: review_joined_coordinate(outcome: outcome).criterion_key)),
+      json_kv(key: "head_sha", value: json_string(s: review_joined_coordinate(outcome: outcome).head_sha)),
+    ],
+    match outcome {
+      ReviewOutcomeJoined { invocation_id, verdict, result, end, exit_entry } => [
+        json_kv(key: "invocation_id", value: json_string(s: invocation_id as String)),
+        json_kv(key: "verdict", value: json_string(s: review_verdict_key(v: verdict))),
+        json_kv(key: "verdict_detail", value: json_string(s: review_verdict_detail(v: verdict))),
+        json_kv(key: "service_result", value: json_string(s: service_result_wire_label(result: result))),
+        json_kv(key: "end", value: json_string(s: review_joined_end_text(end: end))),
+        json_kv(key: "exit_entry", value: json_string(s: exit_entry)),
+      ]
+      ReviewOutcomeNoVerdict { invocation_id, cause } => [
+        json_kv(key: "invocation_id", value: json_string(s: invocation_id as String)),
+        json_kv(key: "verdict", value: json_null()),
+        json_kv(key: "cause", value: json_string(s: review_receipt_refusal_text(refusal: cause.receipt))),
+        json_kv(key: "service_result", value: json_string(s: service_result_wire_label(result: cause.result))),
+        json_kv(key: "end", value: json_string(s: review_joined_end_text(end: cause.end))),
+        json_kv(key: "exit_entry", value: json_string(s: cause.exit_entry)),
+      ]
+      ReviewOutcomeInvocationDiffers { verdict_invocation, exit_invocation } => [
+        json_kv(key: "verdict", value: json_null()),
+        json_kv(key: "verdict_invocation", value: json_string(s: verdict_invocation as String)),
+        json_kv(key: "exit_invocation", value: json_string(s: exit_invocation as String)),
+      ]
+      ReviewOutcomeEndUnobserved { verdict, claimed_invocation, reason } => [
+        json_kv(key: "verdict", value: json_string(s: review_verdict_key(v: verdict))),
+        json_kv(key: "verdict_detail", value: json_string(s: review_verdict_detail(v: verdict))),
+        json_kv(key: "claimed_invocation", value: json_string(s: claimed_invocation as String)),
+        json_kv(key: "corroborated_by_exit_record", value: json_bool(b: false)),
+        json_kv(key: "reason", value: json_string(s: reason)),
+      ]
+      ReviewOutcomeNothingToJoin { reason } => [
+        json_kv(key: "verdict", value: json_null()),
+        json_kv(key: "reason", value: json_string(s: reason)),
+      ]
+    },
+  ))
+}
+
+fn review_joined_coordinate(outcome: ReviewJoinedOutcome) -> ReviewLaunchCoordinate {
+  match outcome {
+    ReviewOutcomeJoined { coordinate } => coordinate
+    ReviewOutcomeNoVerdict { coordinate } => coordinate
+    ReviewOutcomeInvocationDiffers { coordinate } => coordinate
+    ReviewOutcomeEndUnobserved { coordinate } => coordinate
+    ReviewOutcomeNothingToJoin { coordinate } => coordinate
+  }
+}
+
+// THE SHAPE THE REVIEWER IS TOLD, and review_verdict_of_document enforces: one authority for both. The
+// invocation member is named once here and read once by review_verdict_invocation_of.
+fn review_verdict_shape_text() -> String {
+  join([
+    "{\"schema\": \"", review_verdict_schema, "\", \"verdict\": \"approve\" | \"request_changes\" | \"cannot_judge\", ",
+    "\"summary\": \"<one sentence, required for approve>\", ",
+    "\"reasons\": [{\"path\": \"<file>\", \"reason\": \"<what is wrong or missing>\"}] (required and non-empty for request_changes), ",
+    "\"reason\": \"<which fact could not be established>\" (required for cannot_judge), ",
+    "\"", review_verdict_invocation_member, "\": \"<the 32-hex $INVOCATION_ID named in your instructions>\"}",
+  ], "")
+}
+
+// THE INVOCATION THE REVIEWER IS TOLD TO WRITE, from the environment of the process systemd started
+// (gunbc.harness.harness_cli harness_reviewer_cli reads it). Naming the value rather than describing it
+// keeps the reviewer from inventing one; when the manager named none, the instruction says to omit the
+// member and the join reads the verdict as unadmitted -- never guesses an identity to make a join succeed.
+fn review_verdict_invocation_instruction(invocation: SystemdInvocationId?) -> String {
+  match invocation {
+    Present { value: id } => join([
+      "Include the member \"", review_verdict_invocation_member, "\": \"", id as String,
+      "\" in your verdict file, exactly as spelled here. It is the invocation identity the service manager gave the unit running you; the host joins your verdict to that unit's process-exit record by it, and without it your verdict is not admitted to that launch.\n",
+    ], "")
+    Absent => join([
+      "Your environment names no $INVOCATION_ID, so omit the \"", review_verdict_invocation_member,
+      "\" member from your verdict file entirely. Do not invent a value: a verdict that names an invocation it did not run under is read as no verdict at all.\n",
+    ], "")
   }
 }
 

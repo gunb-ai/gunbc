@@ -88,7 +88,8 @@ pub enum Commands {
     /// plan -> hashed bundle -> lease -> apply -> receipt spine the fleet-converge workflow runs,
     /// under an operator-local run binding. `--mode plan` writes /tmp/fleet-converge-plan and
     /// prints the plan receipt; `--mode apply` takes that plan's run id and bundle hash;
-    /// `--mode deploy` converges the srv1 dashboard deployment from this checkout's HEAD.
+    /// `--mode deploy` is RETIRED (operator decision 2026-12-10): it refuses with
+    /// OperatorLocalDeployDissolved — the CI dashboard_deploy transaction is the one deploy path.
     Converge {
         /// Fleet host identity (e.g. "srv1") this process is expected to be running on; refuses on mismatch
         #[arg(long)]
@@ -108,7 +109,7 @@ pub enum Commands {
         /// Spark target host; required for scope:spark-serving, refused elsewhere
         #[arg(long, default_value = "")]
         target: String,
-        /// If set, the checkout must be on this branch for --mode deploy; empty admits HEAD's branch
+        /// Accepted for grammar compatibility; its only consumer was the retired --mode deploy arm (operator decision 2026-12-10, escalation msg_1d9d597d)
         #[arg(long, default_value = "")]
         candidate_branch: String,
     },

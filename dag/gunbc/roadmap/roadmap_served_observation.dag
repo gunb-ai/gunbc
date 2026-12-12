@@ -81,6 +81,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_launch_host_standing_for_page_over,
   belt_sessions_observe_for_instance, belt_sessions_observed_json, belt_sessions_http_status,
   belt_attempts_observe_for_instance, belt_attempts_observed_json, belt_attempts_http_status,
+  belt_attempt_outcome_rows_for_instance, BeltAttempts, AttemptsObserved, AttemptsRefused,
   belt_workflow_attempts_observe_for_instance,
   belt_workflow_attempts_observed_json_for_instance, belt_workflow_attempts_http_status,
   BeltWorkflowAttempts, WorkflowAttemptsObserved, WorkflowAttemptsRefused,
@@ -334,7 +335,16 @@ fn served_observation_attempts_surface_for_instance(instance: HostDashboardInsta
     SessionStoresResolved { stores } => session_placement_slot_records(stores: stores)
     SessionStoresUnresolved { detail } => SessionSlotRecordsRefused { detail: detail }
   }
-  ServedObservationSurface { kind: AttemptsJson, status: belt_attempts_http_status(a: a), body: belt_attempts_observed_json(a: a, slots: slots) }
+  // THE REPORT'S FOUR OUTCOME STANDINGS COME FROM THE LAB'S RECORDS, gathered here over exactly the
+  // attempts the branch listing observed: the route asks the attempt-state store for each one, so what the
+  // served JSON says about a change, an audit, a review or a publication is what the attempt recorded, and
+  // what it recorded nothing about reads unrecorded. An attempt with no gathered row (impossible from this
+  // fold, which builds one per observed attempt) would read unreadable at the projection, never absent.
+  let outcomes = match a {
+    AttemptsObserved { attempts } => belt_attempt_outcome_rows_for_instance(instance: instance, attempts: attempts)
+    AttemptsRefused { reason: _ } => []
+  }
+  ServedObservationSurface { kind: AttemptsJson, status: belt_attempts_http_status(a: a), body: belt_attempts_observed_json(a: a, slots: slots, outcomes: outcomes) }
 }
 
 // The workflow wire names each attempt's compact view revision, and that view includes whether

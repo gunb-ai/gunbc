@@ -15,7 +15,7 @@ import v2.extdeps.file_system { Filesystem }
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.std.decl_index { DeclFact, DataItem, FnItem, OtherItem, qualified_name_from_module }
 import v2.std.node { Atom, Node, TypeNode, symbol_lexeme }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, declaration_authored_kind, home_module_read }
 import gunbc.source_root_read { source_root_child_path }
 import v2.compiler.parse { PreparedGrammar }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
@@ -165,30 +165,36 @@ test fn scaffold_disposition_census_identity_adversarial_controls_both_expect_re
 // alone, and every other claim here -- the four restored controls and the seven rows that survived layer 0
 // -- reads nothing and judges supplied input shaped like the read's output.
 //
-// WHAT THE READ CAN AND CANNOT ESTABLISH, STATED HONESTLY. The keyed read hands over the NORMALIZED tree,
-// and normalize consumes the `dag_surface_data_decl` production: a `data` declaration lands as a named
-// nullary Arrow member (v2.lens.mandatory_tag records the lowered carrier shape, citing
-// v2.compiler.body_lowering_fold body_lower_data_decl_to_member, #12197). So the DataItem/FnItem SPLIT of
+// WHAT THE READ ESTABLISHES, KIND INCLUDED. The keyed read hands over the NORMALIZED tree, and normalize
+// consumes the `dag_surface_data_decl` production: a `data` declaration lands as a named nullary Arrow
+// member (v2.lens.mandatory_tag records the lowered carrier shape, citing
+// v2.compiler.body_lowering_fold body_lower_data_decl_to_member, #12197) MARKED with v2.std.node
+// ConstantMemberEdge, while a nullary `fn`'s Arrow is left UNMARKED -- the pair that no shape, arity or name
+// can separate, which is why the kind may only be read from that provenance. So the DataItem/FnItem SPLIT of
 // the acquired population -- the half the deleted `..._fn_kind_declarations_are_excluded_from_data_facts`
-// row carried -- is NOT derivable from the read by any shared authority today, and no consumer-side kind
-// classifier is invented here (an invented one is exactly the lexeme-shape heuristic this repo refuses).
-// That half is therefore WITHHELD at a representation-conservation prerequisite of its own -- the keyed
-// read must conserve a declaration's KIND (function vs data) the way it conserves a file's identity,
+// row carried -- is LIVE here, and it is live through ONE named reader: the acquired facts take their kind
+// from v2.compiler.module_file_read declaration_authored_kind, the keyed read's own answer to "was this
+// declaration authored as a function or as data", which asks only the marker's ONE shared reader
+// v2.std.node_query.arrow_constant_member_codomain (marked Arrow -> DataItem) and the shared value-naming
+// predicate v2.compiler.lexical_scope.declaration_names_value (unmarked Arrow -> FnItem). No consumer-side
+// kind classifier is invented here (an invented one is exactly the lexeme-shape heuristic this repo refuses),
+// and no second marker or reader appears. This half was WITHHELD at
 // `keyed-read-conserves-declaration-kind-fn-vs-data` (roadmap node rn_Y1BZ15Z8YBS7G0R09D2GJVEUP8, filed on main by
-// gunbc#17682 from this PR's review and a prerequisite of this work item). The node's own boundary names the gap
-// this comment states: the only kind authorities in the tree, v2.std.decl_index.decl_facts_is_fn_like and
-// v2.compiler.lexical_scope.declaration_names_value, take a kind somebody else established, and the authored kind
-// lives only in the `ConstantMemberEdge` that v2.compiler.body_lowering_fold body_lower_constant_member_arrow
-// writes for a lowered data declaration -- read through the shared reader v2.std.node_query
-// arrow_constant_member_codomain, whose survival through the keyed read that node must first establish. It is NOT withheld at
+// gunbc#17682 from this PR's review), whose first slice established BY EXECUTION that the marker survives this
+// read into ModuleRootBinding.declaration -- the `data` row's binding answers Present through the shared
+// reader, both fns' bindings Absent, the nullary one included -- and then conserved the fact at that carrier.
+// The `OtherItem` this file hardcoded while withheld is now only what a NON-Arrow honestly gets (a `type` or
+// a `service`, out of this reader's contract). It is NOT withheld at
 // `keyed-read-conserves-construction-spelling-provenance`, which is about constructor occurrence vs
-// authored identity, not about declaration kind. Reported rather than ported around; the
-// acquired facts carry `kind: OtherItem`, which is the honest "this observation does not classify kind"
-// arm (no consumer below reads `kind`). What the single acquisition DOES establish live, over the real
+// authored identity, not about declaration kind. What the single acquisition establishes live, over the real
 // three homes, is the identity set in BOTH directions: the pool is non-empty, it contains every oracle
 // name, it contains the two named fn declarations, it contains NOTHING ELSE (so an extra declaration, a
-// moved file, or a header that names another module all go red), the planted-missing identity has zero
-// matches in the real pool, and every acquired fact's path sits under the one declared pool root.
+// moved file, or a header that names another module all go red); the KIND split in BOTH directions: the
+// DataItem projection is exactly the oracle's 17 names, the FnItem projection exactly the two authored fn
+// declarations, and the two projections exhaust the acquired population (so a data declaration read as a
+// function, or a function read as data, goes red here rather than being smoothed over); the planted-missing
+// identity has zero matches in the real pool; and every acquired fact's path sits under the one declared
+// pool root.
 // ---------------------------------------------------------------------------
 
 // The three named homes, spelled as module names, from the one declared pool root. Directory membership
@@ -215,11 +221,13 @@ data scaffold_census_pool_home_decoy_record: String = "test.fixture.scaffold_dis
 data scaffold_census_pool_home_decoy_nullary: String = "test.fixture.scaffold_disposition_census.pool.decoy_nullary"
 
 // The two root bindings the three homes carry that the oracle does NOT list: the two `fn` declarations.
-// AUTHORED (an expectation, not a measurement) rather than derived from the read, because the read's
-// normalized tree cannot classify kind for any shared authority today (see the withheld half above). The
-// inhabitance claim requires the acquired value-declaration population to be exactly the oracle's 17 names
-// plus these 2, in both directions, so a declaration added anywhere in the pool, or removed from it, goes
-// red here instead of widening the claim unnoticed.
+// AUTHORED (an expectation, not a measurement) rather than derived from the read: this file states which
+// declarations it EXPECTS to be functions, and the acquisition below ANSWERS for it. The read decides each
+// acquired declaration's kind through v2.compiler.module_file_read declaration_authored_kind -- the marker's
+// one shared reader, not a shape -- and the inhabitance claim requires the FnItem projection to be EXACTLY
+// these two names and the DataItem projection to be exactly the oracle's 17, in both directions. So a
+// declaration added anywhere in the pool, removed from it, or authored with the other kind goes red here
+// instead of widening the claim unnoticed.
 data scaffold_census_pool_non_oracle_names: List<String> = [
   "test.fixture.scaffold_disposition_census.pool.specimens.compute_disposition_specimen_value",
   "test.fixture.scaffold_disposition_census.pool.specimens.plain_fn_specimen"
@@ -244,7 +252,17 @@ fn scaffold_census_fact_of(home: String, binding: ModuleRootBinding, read_file: 
   DeclFact {
     qualified_name: qualified_name_from_module(module_name: home, name: symbol_lexeme(sym: binding.name)),
     name: symbol_lexeme(sym: binding.name),
-    kind: OtherItem,
+    // THE AUTHORED KIND, FROM THE PROVENANCE THE FRONT END WROTE. While this row was withheld it hardcoded
+    // `kind: OtherItem`, the honest "this observation does not classify kind" arm. It no longer has to: the
+    // keyed read conserves the ConstantMemberEdge that v2.compiler.body_lowering_fold
+    // body_lower_constant_member_arrow writes for a lowered `data` declaration into this very binding's
+    // declaration node (established by execution, not inspection), and the keyed read's own named reader
+    // v2.compiler.module_file_read.declaration_authored_kind answers the question by asking that marker
+    // through its one shared reader v2.std.node_query.arrow_constant_member_codomain -- marked Arrow is
+    // `data`, an unmarked Arrow that names a value is `fn`. Nothing here inspects a name, an arity or a
+    // body, and no second kind authority appears: v2.std.decl_index.decl_facts_is_fn_like stays the only
+    // consumer of the kind this supplies.
+    kind: declaration_authored_kind(declaration: binding.declaration),
     node: binding.declaration,
     rel_path: read_file
   }
@@ -430,6 +448,15 @@ test fn scaffold_disposition_census_fixture_pool_is_nonempty() -> Bool {
   // binds a lowered member alongside its declaration is the front end's business, not this claim's.
   let names = scaffold_census_distinct(names: qualified_names_of(facts: facts))
   let expected = scaffold_census_expected_pool_names()
+  // The two KIND projections of the ONE acquired population, by the same two projections the supplied
+  // kind-split control below uses (is_data_item / is_fn_item), so the live row and its control ask the
+  // same question of the same shape.
+  let data_names = scaffold_census_distinct(names: qualified_names_of(facts: filter(xs: facts, predicate: fn(fact) {
+    is_data_item(fact: fact)
+  })))
+  let fn_names = scaffold_census_distinct(names: qualified_names_of(facts: filter(xs: facts, predicate: fn(fact) {
+    is_fn_item(fact: fact)
+  })))
   scaffold_census_pool_all_read(observations: observations)
     // non-emptiness of the real pool, the deleted claim's own words
     && length(xs: facts) > 0
@@ -458,6 +485,33 @@ test fn scaffold_disposition_census_fixture_pool_is_nonempty() -> Bool {
       })
     })
     && scaffold_census_pool_directory_membership(observations: observations)
+    // THE KIND SPLIT, LIVE over the acquired three-home population. This is the half this file withheld at
+    // `keyed-read-conserves-declaration-kind-fn-vs-data` (rn_Y1BZ15Z8YBS7G0R09D2GJVEUP8): the deleted
+    // `..._fn_kind_declarations_are_excluded_from_data_facts` row's real-population content. It is an
+    // identity join in BOTH directions like the name join above, over the kind the keyed read itself
+    // supplied: the DATA projection is exactly the oracle's 17 declarations, the FUNCTION projection is
+    // exactly the two authored fn declarations, and the two projections EXHAUST the acquired population.
+    // Together those three are the discriminating pair the prerequisite exists for -- the `data` row
+    // `computed_disposition_specimen` and the NULLARY fn `compute_disposition_specimen_value` differ from
+    // each other in NOTHING the read can see but the ConstantMemberEdge, so a population that classified
+    // either of them by shape, arity or name could not satisfy both directions, and a declaration whose
+    // kind neither projection answers (an OtherItem in a value population) goes red on the exhaustion
+    // conjunct rather than being smoothed over.
+    && for_all(xs: scaffold_disposition_census_oracle_qualified_names, predicate: fn(name) {
+      contains(xs: data_names, item: name, eq: str_eq)
+    })
+    && for_all(xs: data_names, predicate: fn(name) {
+      contains(xs: scaffold_disposition_census_oracle_qualified_names, item: name, eq: str_eq)
+    })
+    && for_all(xs: scaffold_census_pool_non_oracle_names, predicate: fn(name) {
+      contains(xs: fn_names, item: name, eq: str_eq)
+    })
+    && for_all(xs: fn_names, predicate: fn(name) {
+      contains(xs: scaffold_census_pool_non_oracle_names, item: name, eq: str_eq)
+    })
+    && for_all(xs: names, predicate: fn(name) {
+      contains(xs: data_names, item: name, eq: str_eq) || contains(xs: fn_names, item: name, eq: str_eq)
+    })
 }
 
 // ---- SUPPLIED CONTROLS: the other five restored identities -----------------
@@ -531,15 +585,20 @@ test fn scaffold_disposition_census_identity_join_discriminates_incomplete_oracl
 
 // RESTORED identity: fn declarations are excluded from the data facts. The MECHANISM is established here
 // over supplied input -- a population containing one FnItem and one DataItem, where the data projection
-// drops the fn and the fn projection keeps it. The real-population split (the census-era kind tags on the
-// three homes' own declarations) is WITHHELD at the declaration-kind prerequisite
-// `keyed-read-conserves-declaration-kind-fn-vs-data` (rn_Y1BZ15Z8YBS7G0R09D2GJVEUP8, gunbc#17682; see the module
-// header -- its handback makes THIS row live), because normalize lowers a data declaration to a named nullary Arrow member
-// and no shared authority re-derives the tag from the read's node. It is NOT withheld at
-// `keyed-read-conserves-construction-spelling-provenance`, which conserves constructor occurrence vs
-// authored identity and is silent on declaration kind. No witness-local classifier replaces it, and no
-// lexeme-value exclusion is built here either (that other node's own red control includes a same-spelling
-// case, so nothing in this file may depend on comparing lexeme values to classify).
+// drops the fn and the fn projection keeps it. The REAL-POPULATION split (the census-era kind tags on the
+// three homes' own declarations) is LIVE, in the inhabitance claim above: the acquisition answers each
+// declaration's kind through v2.compiler.module_file_read.declaration_authored_kind, and the claim requires
+// the DataItem projection to be exactly the oracle's 17 names and the FnItem projection exactly the two
+// authored fn declarations, both directions, exhausting the population. This control is what remains of the
+// row: the DECISION over a population shaped like the read's output, kept so the projections can be driven
+// with a population the fixture cannot supply. It was withheld at the declaration-kind prerequisite
+// `keyed-read-conserves-declaration-kind-fn-vs-data` (rn_Y1BZ15Z8YBS7G0R09D2GJVEUP8, gunbc#17682) while that node
+// still had to establish, by execution, that the ConstantMemberEdge survives the keyed read into
+// ModuleRootBinding.declaration; it did, and the prerequisite conserved the fact at that carrier. It was NOT
+// withheld at `keyed-read-conserves-construction-spelling-provenance`, which conserves constructor
+// occurrence vs authored identity and is silent on declaration kind. No witness-local classifier replaced the
+// withheld half, and no lexeme-value exclusion is built here either (that other node's own red control
+// includes a same-spelling case, so nothing in this file may depend on comparing lexeme values to classify).
 data scaffold_census_kind_split_supplied_facts: List<DeclFact> = [
   DeclFact {
     qualified_name: "test.fixture.scaffold_disposition_census.pool.specimens.plain_int_specimen",

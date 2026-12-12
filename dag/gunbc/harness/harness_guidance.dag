@@ -179,7 +179,7 @@ fn harness_premise_text(p: HarnessPremise) -> String {
     AcceptanceIsTheContractValidation =>
       "The check that decides this task is the node's contract validation named in your brief, and the verifier runs it on your committed head; it is not the pattern you iterate with."
     TestProcessIs { command, receipt_path } =>
-      join(["The canonical test process is one tool call: `", command, "` (the validate_worktree tool, not a shell command). Replace <package> with the directory under dag/test/claim that mirrors the modules you changed (the pattern is a bazel target pattern: //pkg/... for a subtree, //pkg:all for one package, //pkg:name for one module). It snapshots this worktree, builds it once, and runs the selected witness modules hermetically; it exits 0 only when every selected module ran green, and writes one row per module to ", receipt_path, "."], "")
+      join(["The canonical test process is one tool call: `", command, "` (the validate_worktree tool, not a shell command). Replace <package> with the module path under test.claim, written with slashes, that covers the modules you changed (the pattern is a claim pattern as `gunbc test` reads one -- the declared module path, not the file path: //test/claim/pkg/... for a subtree, //test/claim/pkg/module:all for one module, //test/claim/pkg/module:fn for one claim). It snapshots this worktree, builds it once, and runs the selected witness modules hermetically; it exits 0 only when every selected module ran green, and writes one row per module to ", receipt_path, "."], "")
   }
 }
 
@@ -208,8 +208,8 @@ fn harness_worker_guidance_at(worktree: String, test_command: String, test_recei
              module_path: "gunbc.compute.test_run", decl_name: "compile_entry_cli"),
     grounded(premise: TestProcessIs { command: test_command, receipt_path: test_receipt_path },
              module_path: "gunbc.compute.test_run", decl_name: "test_pattern_cli"),
-    grounded(premise: IterationSelectsByPattern { grain: "//pkg:name" },
-             module_path: "gunbc.compute.test_selection", decl_name: "select_witness_files"),
+    grounded(premise: IterationSelectsByPattern { grain: "//test/claim/<module>:all" },
+             module_path: "gunbc.compute.test_selection", decl_name: "select_test_claims"),
     grounded(premise: RunRebuildsOnTreeChange,
              module_path: "gunbc.compute.work_provider_local", decl_name: "compute_work_identity"),
     grounded(premise: AcceptanceIsTheContractValidation,
@@ -239,7 +239,7 @@ fn harness_conclusion_text(c: HarnessConclusion) -> String {
     IterateNarrowThenAccept { iterate } =>
       join([
         "So iterate with `", iterate,
-        "` using the narrowest pattern that covers the witness modules for the declarations you changed and for the modules that import them (find those with grep -rln 'import <your.module>' dag src/v2). Run one pattern at a time, never //dag/test/claim/..., and batch your edits before each run because every run after an edit rebuilds. Read each receipt and fix what it names. Run the acceptance check named in your brief last, once, when the narrow runs are green.",
+        "` using the narrowest pattern that covers the witness modules for the declarations you changed and for the modules that import them (find those with grep -rln 'import <your.module>' dag src/v2). Run one pattern at a time, never //test/claim/..., and batch your edits before each run because every run after an edit rebuilds. Read each receipt and fix what it names. Run the acceptance check named in your brief last, once, when the narrow runs are green.",
       ], "")
   }
 }
