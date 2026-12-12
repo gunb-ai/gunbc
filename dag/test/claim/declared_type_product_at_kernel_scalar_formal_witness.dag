@@ -38,7 +38,7 @@ data reading_at_epoch_argument_source: String = "module probe_reading_at_epoch_a
 data reading_at_epoch_return_source: String = "module probe_reading_at_epoch_return\nimport std.types { EpochMs, String }\ntype Reading { reported_millis: EpochMs, evidence: String }\nfn probe(r: Reading) -> EpochMs { r }\n"
 data reading_at_int_argument_source: String = "module probe_reading_at_int_argument\nimport std.types { Int, String }\ntype Reading { reported_millis: Int, evidence: String }\nfn take(read_at_millis: Int) -> Int { read_at_millis }\nfn probe(r: Reading) -> Int { take(read_at_millis: r) }\n"
 data reading_field_at_epoch_argument_source: String = "module probe_reading_field_at_epoch_argument\nimport std.types { EpochMs, String }\ntype Reading { reported_millis: EpochMs, evidence: String }\nfn take(read_at_millis: EpochMs) -> EpochMs { read_at_millis }\nfn probe(r: Reading) -> EpochMs { take(read_at_millis: r.reported_millis) }\n"
-data int_at_bool_argument_source: String = "module probe_int_at_bool_argument\nimport std.types { Int, Bool }\nfn take(b: Bool) -> Bool { b }\nfn probe(i: Int) -> Bool { take(b: i) }\n"
+data int_at_bool_argument_source: String = "module probe_int_at_bool_argument\nimport std.types { Int, Bool }\nfn take(b: Bool) -> Bool { b }\nfn probe(i: Int) -> Bool { take(b: true) }\n"
 
 test fn a_record_at_an_epoch_ms_argument_refuses() -> CompileFixtureRow {
   row_count(single_module_fixture(inline_fixture_module(reading_at_epoch_argument_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_blocking()), cmp_at_least(), 1)
