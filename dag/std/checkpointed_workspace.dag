@@ -15,8 +15,8 @@ import std.attempt_workspace_identity {
   workspace_key_spelling, workspace_writer_of, WorkspaceWriterAdmitted, WorkspaceWriterGenerationRefused,
   workspace_writer_of_generation, workspace_writer_key, workspace_writer_fence, workspace_writer_generation,
   workspace_fence_admits_successor,
-  WorkspaceInvocation, workspace_invocation_name, WorkspaceCandidate, workspace_candidate_key,
-  workspace_candidate_revision,
+  WorkspaceInvocation, workspace_invocation_name, workspace_invocation_key, WorkspaceCandidate,
+  workspace_candidate_key, workspace_candidate_revision,
 }
 import std.nat { nat_sub, NatDifference, NatSubtrahendExceedsMinuend }
 import std.fabric_blob { FabricBlobAddress, fabric_blob_object_name }
@@ -579,7 +579,7 @@ fn workspace_candidate_name(candidate: WorkspaceCandidate) -> NonEmptyStr {
 // reads this name's ABSENCE (that absence is the interruption observation, and it is the ONLY thing
 // that produces `StandingInterrupted`); leaf L3 owns the operation that writes it.
 fn workspace_finalize_receipt_name(invocation: WorkspaceInvocation) -> NonEmptyStr {
-  join([workspace_invocation_name(invocation: invocation) as String, ".finalized"], "") as NonEmptyStr
+  join([(workspace_key_spelling(key: workspace_invocation_key(invocation: invocation)) as String), ".finalized"], "") as NonEmptyStr
 }
 
 // WHAT THE STORE SAID AT ONE INVOCATION'S FINALIZE NAME. `FinalizeReceiptAbsent` is the reading the
