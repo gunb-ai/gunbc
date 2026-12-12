@@ -285,7 +285,7 @@ fn project_markers(home: String, file: String, tree: NormalizedTree, bindings: L
           Absent =>
             FnIndexDeclRefused { refusal: FnIndexProvenanceRefusal { home: home, file: file, name: symbol_lexeme(sym: name), cause: "the test-marker channel names a member the module root binds no lowered node for" } }
           Present { value: node } =>
-            match declaration_authored_kind(declaration: node) {
+            match declaration_authored_kind_of_marked(node: node) {
               FnItem => match fn_arrow_decl_of_arrow(
               home: home,
               file: file,
@@ -880,4 +880,10 @@ fn fn_index_refusal_diagnostic(refusal: FnIndexSourceRefusal) -> Diagnostic {
     module_file: fn_index_refusal_file(refusal: refusal),
     correction: Unavailable { reason: ExternalContractUnknown }
   )
+}
+
+// RED CONTROL: the authored-kind gate is removed -- every marked name is projected as if it
+// were a function, which is the state where `test data` becomes an `FnArrowDecl`.
+fn declaration_authored_kind_of_marked(node: Node) -> ItemKind {
+  FnItem
 }
