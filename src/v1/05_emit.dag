@@ -1445,7 +1445,9 @@ fn shell_channel_realized_by_target(c: ShellResultChannel, target: RenderTarget)
     // map_shell_outputs. A non-rust target has no route to those group-kill primitives (they live in
     // the stage0 runtime), so it stays unrealized there and the emit gate still refuses it loudly.
     // @ref(gunbc.recurring_failure_mode.a_compiled_shell_leg_runs_past_its_declared_wall_deadline::a_compiled_shell_leg_runs_past_its_declared_wall_deadline)
-    target_is_rust(target: target)
+    // RED CONTROL PROBE (leaf host-effect-realize-closure-emits-without-refusal): revert so the rust
+    // target does NOT realize these channels, so the emit gate refuses them with TransportEmissionNotModeled.
+    false
   } else {
     target_renders_shell_transport(target: target)
   }
