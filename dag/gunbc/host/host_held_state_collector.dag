@@ -1,0 +1,1164 @@
+module gunbc.host.host_held_state_collector
+
+// THE COLLECTOR FOR THE STATE AN INSTANCE LEAVES ON ITS HOST
+// (node host-held-state-has-declared-retention; gunbc.design_ruling::
+// rollout_and_state_consolidation_decisions_2026_12_08, gunbc.plans.factory_dogfood section 9).
+//
+// An instance writes state into its own root, and nothing outlives it that must be able to read that state
+// forever, so the state is the instance's to bound. The bound is DATA in gunbc.persistent_instance_roots --
+// one retention row per class, each with its revision trigger named beside it -- and this module is the half
+// that acts on the row. Three properties hold a collector to its name, and test.claim.host.
+// host_held_state_retention_witness carries one control per property:
+//
+//   1. IT REMOVES ONLY WHAT ITS RETENTION HAS RELEASED. Age alone decides, against the class's row, on the
+//      entry's own recorded instant. Nothing here decides that an entry is old enough by its name, its size,
+//      or an operator's expectation, and an entry inside its retention is kept by a decision that never
+//      reaches the effect route at all -- there is no effect call to fail to skip.
+//   2. IT REPORTS WHAT IT REMOVED. Every entry the run touched leaves an action in the report, carrying the
+//      age the decision saw and the host's own answer to the effect. A collector that removes silently is
+//      indistinguishable from one that removed nothing, and that difference is the whole of what an operator
+//      can audit after the fact.
+//   3. IT REFUSES RATHER THAN GUESSING ON AN UNREADABLE ENTRY. An entry whose age the host will not state is
+//      REPORTED AND LEFT ALONE. The listing, the stat, the name decode and the record decode each have their
+//      own refusal arm and none of them is an empty result, so an unreadable entry cannot be mistaken for
+//      "nothing to do" either. This is the property the discriminating red targets: the red routes unreadable
+//      entries into the removal set and leaves the age comparison intact, so the keep-inside and release-past
+//      controls stay green while this one alone goes red.
+//
+// THE AGE CARRIER, AND WHAT IT RESTS ON. Both classes below are aged on the entry's modification time, read
+// through the modeled `stat -c %Y` route (extdeps.tools.stat::stat_mtime_epoch_command) that
+// gunbc.roadmap.roadmap_belt_actuate::belt_exit_spool_stage_times already reads for the launch receipt's
+// backlog row. It is read as THE RECORDED INSTANT, on the premise that an exit record's directory is created
+// by the unit's stop hook and never written after -- gunbc.roadmap.roadmap_attempt_exit_spool declares the hook
+// an `install -d`, and the backlog read states the same premise. THE PREMISE IS NOT PROVED: a later writer
+// could move the mtime, which direction it would lie is not knowable from here, and no reading of a directory
+// can tell that it was only ever created. What the collector does about that is the re-stat below: the entry's
+// modification time is read a second time immediately before the effect, and the effect runs only while the
+// two readings agree, so an entry whose mtime moved between the decision and the removal is left in place and
+// reported. That is a guard against a CONCURRENT WRITER and nothing else -- a directory's mtime moves when
+// entries are added, removed or renamed under it, never when a process reads it -- so nothing here claims that
+// an old entry is not being READ. That claim rests on the retention figure alone, which sits far above the
+// longest serve-path read of the spool (gunbc.live_deploy.spec::dashboard_serve_wall_limit, 119999 ms).
+//
+// BOTH READINGS ARE ONE CLOCK. `now` comes from the executing host's clock (gunbc.fabric.fabric_event_log_host::
+// now_epoch_seconds, the modeled Clock.UnixSecs read) and the entry's mtime comes from that same host's clock,
+// because the entry is on that host's own filesystem. An age is therefore a difference between two readings of
+// ONE clock, not a comparison across machines: no clock-skew bound enters it. A clock that has been moved
+// backwards shows up as an entry dated in the future, which the clock-behind arm keeps rather than releases.
+//
+// WHAT IS NOT COLLECTED, AND WHERE THAT IS SAID. The classes this run drains are exactly the closed set
+// gunbc.persistent_instance_roots::HostHeldStateClass -- the instance's own attempt-exit-spool `done` stage,
+// and the failed attempt units in its own user manager. `refused` and `withheld` are untouched: one is a
+// refusal the drain already reported, the other a held record whose release belongs to a separate reviewed
+// release (gunbc.spool_queue). The compute seat's uid-partitioned `done` directory is named as
+// declared-but-uncollected beside the retention rows, and a record naming a compute seat identity is reported
+// and never removed by either class here, because that store is partitioned by the seat's uid and is not this
+// root's to drain. An absent collector is a recorded decision, never a hole in a closed set that reads as
+// complete.
+//
+// THE ORDER OF THE TWO CLASSES IS A DATA DEPENDENCY, NOT A CONVENTION. The failed-unit class reads the exit
+// RECORD to know that a unit failed and how long ago; the done-stage class removes that record. So the unit
+// pass runs first, while the record it decides on still exists, and only then are released records removed.
+// Reversed, the unit pass would report the records this same run had already removed as unreadable, and the
+// report would name a defect that the report itself caused.
+
+import std.types { String, Bool, List, NonEmptyStr, Int, FilePath, EpochSecs, checked_int_to_epoch_secs }
+import std.algebra { trim }
+import std.integer { nat_to_int }
+import std.measure { second_count }
+import std.optional { Present, Absent }
+import gunbc.persistent_instance_roots {
+  HostHeldStateClass, ExitSpoolDoneStage, FailedAttemptUnit, HostHeldStateRetention, host_held_state_retention,
+  host_held_state_exit_spool_done_retention_days, host_held_state_failed_attempt_unit_retention_days,
+  host_held_state_roadmap_event_snapshot_retention_days, host_held_state_collection_max_entries_per_run,
+}
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, public_builtin_dashboard_instances }
+import extdeps.posix.identity { posix_owner_names_text }
+import extdeps.systemd.systemctl {
+  systemctl_path_resolved_program, systemctl_list_all_user_service_units_argv, systemctl_reset_failed_user_argv,
+}
+import gunbc.systemctl_list_units { systemctl_list_units_line_as_unit, systemctl_list_units_line_nonempty }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.access.posix { FileMode, PermissionBits, file_mode_bits }
+import std.filesystem { path_parent_directory }
+import gunbc.roadmap.roadmap_event_carrier { roadmap_event_snapshot_stem, roadmap_event_snapshot_path_is_private }
+import gunbc.spool_queue {
+  SpoolAttemptExit, SpoolRole, RoleDone, SpoolStore, spool_open, spool_role_path, spool_queue_list,
+  SpoolListing, SpoolListed, SpoolListingUnreadable, spool_directory_listing,
+  SpoolKeyMint, SpoolKeyMinted, SpoolKeyRefused, spool_entry_key_of_name,
+}
+import gunbc.roadmap.roadmap_attempt_exit_spool {
+  AttemptExitEntryDecode, AttemptExitEntryDecoded, AttemptExitEntryMalformed, AttemptExitRecord, attempt_exit_entry_decode,
+}
+import extdeps.systemd.service_exec { service_result_is_success, service_result_wire_label }
+import gunbc.roadmap.roadmap_dispatch_actuator {
+  AttemptUnitObservation, AttemptUnitAbsent, AttemptUnitActive, AttemptUnitFinished, AttemptUnitUnreadable,
+  attempt_unit_observation,
+}
+import gunbc.roadmap.roadmap_session_activation_ensure { activation_reset_failed }
+import gunbc.roadmap.roadmap_attempt_occurrence {
+  UnitLaunchManagerRoute, UnitRunOnSystemManager, UnitRunOnUserManager, occurrence_unit_launch_manager_route,
+}
+import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
+import extdeps.tools.stat { stat_mtime_epoch_command }
+import extdeps.tools.gnu_coreutils { rm_recursive_force_one_file_system_command }
+import extdeps.shell
+import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
+
+// ── WHETHER THIS RUN MAY REMOVE ANYTHING ───────────────────────────────────────────────────────
+//
+// THE MODE IS AN ARGUMENT, NOT AN ENVIRONMENT. A collector whose dry run is a flag on the process is a
+// collector whose dry run depends on what the operator remembered to set; here the effect routes take the mode
+// as an input and the report carries which of the two ran. In a dry run every release reaches the report with
+// its effect NOT ATTEMPTED, so a dry run says "would remove" and cannot be misread as a report of bytes gone.
+// The first run against srv1's srv1-live instance is a dry run, and its report is the document the operator
+// approves against; the apply run that may follow it is a different call with a different argument.
+type HostStateCollectionMode
+  = HostStateDryRun
+  | HostStateApply
+
+fn host_state_collection_mode_wire(mode: HostStateCollectionMode) -> String {
+  match mode {
+    HostStateDryRun => "dry-run"
+    HostStateApply => "apply"
+  }
+}
+
+// ── THE READING OF ONE ENTRY ────────────────────────────────────────────────────────────────────
+//
+// What the host will state about one entry, before anything is decided. Readable carries the modification time
+// as the epoch it names; Unreadable carries WHY, in the host's own words. It is its own arm rather than an
+// absent time because "the host refused" and "the entry has no age to state" would collapse into one another
+// if the refusal were carried as an absence, and the two have different answers: an absent age on a known
+// entry is a refusal to touch, while an entry the listing never named is not an entry at all.
+type HostHeldStateEntryReading
+  = HostHeldStateEntryReadable { name: String, mtime_epoch: EpochSecs }
+  | HostHeldStateEntryUnreadable { name: String, reason: String }
+
+// ── THE DECISION, PURE ──────────────────────────────────────────────────────────────────────────
+//
+// The age comparison, with no host in reach: readings go in, decisions come out. Everything that removes
+// anything is downstream of this one function, which is why it is the surface the claims drive.
+type HostHeldStateEntryDecision
+  = HostHeldStateKeepInsideRetention { name: String, age_seconds: Int }
+  // An entry dated AHEAD of the clock the run read. Its retention has not elapsed by any reading of this
+  // clock, so it is kept; releasing it would release an entry the host's own statement dates to today. The
+  // arm is separate from KeepInsideRetention rather than folded into it because the two are different facts to
+  // report: one is an entry that has aged, the other is a clock or a writer this collector does not
+  // understand, and an operator reading the report should be able to tell them apart.
+  | HostHeldStateKeepClockBehind { name: String, age_seconds: Int }
+  | HostHeldStateReleasePastRetention { name: String, age_seconds: Int }
+  | HostHeldStateReportUnreadable { name: String, reason: String }
+
+// HOW LONG THE COLLECTOR WAITS before it releases, as seconds, and how many releases one run may make. Both
+// come from the class's row in gunbc.persistent_instance_roots; this module holds no figure of its own.
+fn host_held_state_retention_seconds(policy: HostHeldStateRetention) -> Int {
+  second_count(s: policy.retention)
+}
+
+fn host_held_state_age_seconds(mtime_epoch: EpochSecs, now: EpochSecs) -> Int {
+  (now as Int) - (mtime_epoch as Int)
+}
+
+// THE COMPARISON. `age >= retention` releases: an entry that has stood its retention exactly has reached the
+// end of it, and one that has not has not. The unreadable arm reaches no comparison at all -- it is decided
+// before any age exists, so there is no default age to compare against and nothing to guess from.
+fn host_held_state_decide(
+  reading: HostHeldStateEntryReading,
+  now: EpochSecs,
+  policy: HostHeldStateRetention,
+) -> HostHeldStateEntryDecision {
+  match reading {
+    HostHeldStateEntryUnreadable { name, reason } =>
+      HostHeldStateReportUnreadable { name: name, reason: reason }
+    HostHeldStateEntryReadable { name, mtime_epoch } => {
+      let age = host_held_state_age_seconds(mtime_epoch: mtime_epoch, now: now)
+      let released_after = host_held_state_retention_seconds(policy: policy)
+      if age < 0 {
+        HostHeldStateKeepClockBehind { name: name, age_seconds: age }
+      } else if age >= released_after {
+        HostHeldStateReleasePastRetention { name: name, age_seconds: age }
+      } else {
+        HostHeldStateKeepInsideRetention { name: name, age_seconds: age }
+      }
+    }
+  }
+}
+
+// ── THE ACTION, AND THE RUN'S REPORT ────────────────────────────────────────────────────────────
+//
+// ONE ACTION PER ENTRY THE RUN TOUCHED. The effect is a field rather than an arm of the action because an
+// entry's disposition (released, kept, unreadable) and the host's answer to the effect are two facts: a
+// released entry whose removal the host refused was still released by its retention, and the report has to say
+// both. The three effect arms are exactly the three states this collector can be in with respect to a byte on
+// disk: the effect ran and the host accepted it, the host refused it, or this run was never allowed to try.
+type HostStateEffect
+  = HostStateEffectRan
+  | HostStateEffectRefused { cause: String }
+  | HostStateEffectNotAttempted { because: String }
+
+fn host_state_effect_wire(effect: HostStateEffect) -> String {
+  match effect {
+    HostStateEffectRan => "removed"
+    HostStateEffectRefused { cause } => join(["the effect was refused: ", cause], "")
+    HostStateEffectNotAttempted { because } => join(["would remove; not attempted (", because, ")"], "")
+  }
+}
+
+type HostHeldStateAction
+  = HostStateReleaseAction { entry: String, age_seconds: Int, effect: HostStateEffect }
+  | HostStateCapAction { entry: String, age_seconds: Int, reason: String }
+  | HostStateKeepAction { entry: String, reason: String }
+  | HostStateUnreadableAction { entry: String, reason: String }
+
+fn host_held_state_action_name(action: HostHeldStateAction) -> String {
+  match action {
+    HostStateReleaseAction { entry, age_seconds: _, effect: _ } => entry
+    HostStateCapAction { entry, age_seconds: _, reason: _ } => entry
+    HostStateKeepAction { entry, reason: _ } => entry
+    HostStateUnreadableAction { entry, reason: _ } => entry
+  }
+}
+
+fn host_held_state_action_wire(action: HostHeldStateAction) -> String {
+  match action {
+    HostStateReleaseAction { entry, age_seconds, effect } =>
+      join([entry, " (age ", to_string(value: age_seconds), "s): ", host_state_effect_wire(effect: effect)], "")
+    HostStateCapAction { entry, age_seconds, reason } =>
+      join([entry, " (age ", to_string(value: age_seconds), "s): held back -- ", reason], "")
+    HostStateKeepAction { entry, reason } => join([entry, ": kept -- ", reason], "")
+    HostStateUnreadableAction { entry, reason } => join([entry, ": REPORTED, NOT REMOVED -- ", reason], "")
+  }
+}
+
+type HostHeldStatePass
+  = HostHeldStatePassRan {
+      class: HostHeldStateClass,
+      mode: HostStateCollectionMode,
+      actions: List<HostHeldStateAction>,
+    }
+  | HostHeldStatePassRefused { class: HostHeldStateClass, detail: String }
+
+fn host_held_state_class_wire(class: HostHeldStateClass) -> String {
+  match class {
+    ExitSpoolDoneStage => "exit-spool-done-stage"
+    FailedAttemptUnit => "failed-attempt-unit"
+    RoadmapEventSnapshotWorktree => "roadmap-event-snapshot-worktree"
+  }
+}
+
+// THE REPORT: ONE LINE PER CLASS. This is the record the collector leaves -- what it removed, what it kept and
+// why, and what it could not read and so did not touch. A leak it cannot remove stays in this report, run
+// after run, until it is gone. It is not written to a file from here: the caller that runs the collector
+// carries the lines (the srv1 receipt run prints them; the wet claim asserts on them).
+fn host_held_state_pass_wire(pass: HostHeldStatePass) -> String {
+  match pass {
+    HostHeldStatePassRan { class, mode, actions } =>
+      join(
+        [
+          host_held_state_class_wire(class: class),
+          " [",
+          host_state_collection_mode_wire(mode: mode),
+          "] ",
+          to_string(value: count(actions)),
+          " entries touched: ",
+          join(map(actions, a => host_held_state_action_wire(action: a)), "; "),
+        ],
+        "",
+      )
+    HostHeldStatePassRefused { class, detail } =>
+      join([host_held_state_class_wire(class: class), " REFUSED: ", detail], "")
+  }
+}
+
+fn host_held_state_run_wire(run: HostHeldStateRun) -> String {
+  match run {
+    HostHeldStateRunRan { now, passes } =>
+      join(["host-held-state collection at epoch ", to_string(value: now as Int), "\n", join(map(passes, p => host_held_state_pass_wire(pass: p)), "\n")], "")
+    HostHeldStateRunRefused { detail } => join(["host-held-state collection REFUSED: ", detail], "")
+  }
+}
+
+// ── THE SCREEN, PURE ────────────────────────────────────────────────────────────────────────────
+//
+// What a name says about itself, read before the host is asked anything about it. A name the spool's own
+// decoder refuses, or one the exit-record decoder refuses, or one that names a compute seat identity, is
+// REPORTED AND NEVER REMOVED: the collector does not build a path out of a string the spool would not have
+// minted (spool_entry_key_of_name splits on the declared separator and re-mints every part through
+// path_segment_is_safe, so a traversing or foreign name cannot reach rm), and it does not drain a store that
+// belongs to another principal's uid partition. The failed-unit class screens one thing further: a record
+// whose stop hook recorded a CLEAN result names no failed standing, so there is nothing in that class for it
+// to collect, and it is reported as kept without being aged at all.
+type HostHeldStateScreenKind
+  = ScreenCandidate
+  | ScreenReportedUnreadable
+  | ScreenKept
+
+type HostHeldStateScreen
+  = HostHeldStateScreened { name: String, kind: HostHeldStateScreenKind, reason: String }
+  | HostHeldStateCandidate { name: String, path: String }
+
+fn host_held_state_entry_path(root_dir: String, name: String) -> String {
+  join([root_dir, "/", name], "")
+}
+
+// THE ADMISSIBLE-NAME TEST IS CLASS'S OWN, AND IT RUNS BEFORE THE ENTRY IS TOUCHED.
+// A name this function refuses never becomes a path: the age read and the effect are downstream of it, so a
+// foreign or traversing name reaches no host call at all. Each class answers "may a collector of this
+// instance act on a name at all" from its OWN grammar — the spool classes from the seven-part record
+// encoding, the snapshot class from the shape the carrier itself declares. The refusal is reported, because a
+// name the collector cannot read is exactly the entry an operator needs to hear about.
+// THE WORDS A COMPUTE SEAT'S RECORD IS REPORTED WITH, spelled ONCE. The seat's records live in that uid's own
+// partitioned store, which no instance root owns or drains (gunbc.persistent_instance_roots declares the class
+// uncollected, and this is the report that keeps the declaration visible rather than silent).
+fn host_held_state_compute_seat_reason(identity: String) -> String {
+  join(["the record names compute seat identity ", identity, ", whose records live in that uid's own partitioned store; this instance's collector neither owns nor drains it"], "")
+}
+
+fn host_held_state_screen(class: HostHeldStateClass, root_dir: String, name: String) -> HostHeldStateScreen {
+  if class == RoadmapEventSnapshotWorktree {
+    if roadmap_event_snapshot_path_is_private(path: join([root_dir, "/", name], "")) {
+      HostHeldStateCandidate { name: name, path: host_held_state_entry_path(root_dir: root_dir, name: name) }
+    } else {
+      HostHeldStateScreened {
+        name: name,
+        kind: ScreenReportedUnreadable,
+        reason: "the name is not the private event-snapshot shape the carrier declares (16-hex digest, ten-character suffix), so it is not this instance's serve-path leak to collect",
+      }
+    }
+  } else {
+  match spool_entry_key_of_name(kind: SpoolAttemptExit, name: name) {
+    SpoolKeyRefused { detail } =>
+      // A name this instance's spool will not mint is not therefore meaningless: a COMPUTE SEAT's record is
+      // spelled by a different grammar (identity, attempt, invocation, result, code, status) and belongs to
+      // the uid partition that seat's provider reads. Reported as what it is, so the report names the class
+      // the carrier declares uncollected rather than calling it a bad name.
+      match attempt_exit_entry_decode(entry_name: name) {
+        AttemptExitEntryDecoded { record } =>
+          match record.subject {
+            ComputeAttemptExit { identity, attempt: _ } =>
+              HostHeldStateScreened { name: name, kind: ScreenReportedUnreadable, reason: host_held_state_compute_seat_reason(identity: identity) }
+            RoadmapAttemptExit { node_id: _, attempt_key: _, role: _ } =>
+              HostHeldStateScreened {
+                name: name,
+                kind: ScreenReportedUnreadable,
+                reason: join(["the name is not an admissible exit-spool entry name: ", detail], ""),
+              }
+          }
+        AttemptExitEntryMalformed { reason: _ } =>
+          HostHeldStateScreened {
+            name: name,
+            kind: ScreenReportedUnreadable,
+            reason: join(["the name is not an admissible exit-spool entry name: ", detail], ""),
+          }
+      }
+    SpoolKeyMinted { key: _ } =>
+      match attempt_exit_entry_decode(entry_name: name) {
+        AttemptExitEntryMalformed { reason } =>
+          HostHeldStateScreened {
+            name: name,
+            kind: ScreenReportedUnreadable,
+            reason: join(["the name is not an exit record this build can decode, so what it records is not known: ", reason], ""),
+          }
+        AttemptExitEntryDecoded { record } =>
+          match record.subject {
+            ComputeAttemptExit { identity, attempt: _ } =>
+              HostHeldStateScreened {
+                name: name,
+                kind: ScreenReportedUnreadable,
+                reason: host_held_state_compute_seat_reason(identity: identity),
+              }
+            RoadmapAttemptExit { node_id: _, attempt_key: _, role: _ } =>
+              if class == FailedAttemptUnit && service_result_is_success(result: record.result) {
+                HostHeldStateScreened {
+                  name: name,
+                  kind: ScreenKept,
+                  reason: join(["its exit record reads the clean result ", service_result_wire_label(result: record.result), "; no failed standing of ", record.unit as String, " is collected by this class"], ""),
+                }
+              } else {
+                HostHeldStateCandidate {
+                  name: name,
+                  path: host_held_state_entry_path(root_dir: root_dir, name: name),
+                }
+              }
+          }
+      }
+  }
+  }
+}
+
+// ── THE PLAN: THE DECISION OVER A LISTING, WITH NO HOST AND NO EFFECT ───────────────────────────
+//
+// The pure half of a pass: the readings of the entries that reached a decision, the instant the run read, and
+// the class's row, in; one action per entry, out. Releases are numbered in listing order and the first
+// `max_entries_per_run` of them carry the effect the caller will try; the rest are held back as cap actions
+// naming the bound. A cap is not a refusal of the retention -- those entries ARE released, and they are the
+// next run's to take -- and it is not silence either: each one is in the report with its age.
+// THE FOLD'S ACCUMULATOR, named: the running count of releases this plan has granted and the actions it has
+// produced. It is a record rather than a pair of folds because the bound has to be applied to the releases in
+// the ORDER the host listed the entries -- a collector that counted releases in a second pass would cap a
+// different set of entries from the one it removed.
+type HostStatePlanWalk {
+  released_seen: Int
+  actions: List<HostHeldStateAction>
+}
+
+fn host_held_state_release_plan(
+  readings: List<HostHeldStateEntryReading>,
+  now: EpochSecs,
+  policy: HostHeldStateRetention,
+) -> List<HostHeldStateAction> {
+  let bound = policy.max_entries_per_run
+  let decisions = map(readings, r => host_held_state_decide(reading: r, now: now, policy: policy))
+  let walked = fold(
+    decisions,
+    init: HostStatePlanWalk { released_seen: 0, actions: [] },
+    f: (acc, d) => match d {
+      HostHeldStateReleasePastRetention { name, age_seconds } =>
+        if acc.released_seen >= bound {
+          HostStatePlanWalk {
+            released_seen: acc.released_seen,
+            actions: concat(acc.actions, [HostStateCapAction {
+              entry: name,
+              age_seconds: age_seconds,
+              reason: join(["the per-run bound of ", to_string(value: bound), " released entries is already reached; this entry is released by its retention and left for the next run"], ""),
+            }]),
+          }
+        } else {
+          HostStatePlanWalk {
+            released_seen: acc.released_seen + 1,
+            actions: concat(acc.actions, [HostStateReleaseAction {
+              entry: name,
+              age_seconds: age_seconds,
+              effect: HostStateEffectNotAttempted { because: "a plan performs no effect" },
+            }]),
+          }
+        }
+      HostHeldStateKeepInsideRetention { name, age_seconds } =>
+        HostStatePlanWalk {
+          released_seen: acc.released_seen,
+          actions: concat(acc.actions, [HostStateKeepAction {
+            entry: name,
+            reason: join(["inside its retention: age ", to_string(value: age_seconds), "s of the ", to_string(value: host_held_state_retention_seconds(policy: policy)), "s it is allowed"], ""),
+          }]),
+        }
+      HostHeldStateKeepClockBehind { name, age_seconds } =>
+        HostStatePlanWalk {
+          released_seen: acc.released_seen,
+          actions: concat(acc.actions, [HostStateKeepAction {
+            entry: name,
+            reason: join(["its recorded instant is ahead of the instant this run read (age ", to_string(value: age_seconds), "s); its retention has not elapsed on any reading of this clock"], ""),
+          }]),
+        }
+      HostHeldStateReportUnreadable { name, reason } =>
+        HostStatePlanWalk {
+          released_seen: acc.released_seen,
+          actions: concat(acc.actions, [HostStateUnreadableAction { entry: name, reason: reason }]),
+        }
+    },
+  )
+  walked.actions
+}
+
+// SCREENED NAMES AND PLANNED ENTRIES, BACK IN LISTING ORDER. The screen and the plan are both pure and each is
+// the single surface for its own question, so the report is assembled from the two halves rather than from a
+// second decision path that would have to be kept in step with the first. A name appears in exactly one half,
+// so the merge cannot duplicate or drop an entry: `plan_for` answers the planned action for a name when the
+// plan carries one, and the screened action otherwise.
+fn host_held_state_merge(screened: List<HostHeldStateScreen>, plan: List<HostHeldStateAction>) -> List<HostHeldStateAction> {
+  map(screened, s => match s {
+    HostHeldStateScreened { name, kind, reason } =>
+      if kind == ScreenKept {
+        HostStateKeepAction { entry: name, reason: reason }
+      } else {
+        HostStateUnreadableAction { entry: name, reason: reason }
+      }
+    HostHeldStateCandidate { name, path: _ } =>
+      match plan |> filter(a => host_held_state_action_name(action: a) == name) |> first() {
+        Present { value: a } => a
+        Absent => HostStateUnreadableAction {
+          entry: name,
+          reason: "no decision was reached for it; an entry with no decision is never removed",
+        }
+      }
+  })
+}
+
+// THE ADMISSION RUNS IN THE PLAN, NOT ONLY AT THE EFFECT. A dry run is the document an operator approves a
+// removal against, and a dry run that said "would reset" about a unit it had never asked its manager about
+// would be asking approval on a guess. So for the failed-unit class the release actions from the plan are put
+// through the same admission the effect applies (route gate first, then the manager's answer): a unit the
+// manager still shows active, or will not state, or whose name no launcher claims, or which the attempt
+// launcher put on the SYSTEM manager, leaves the release set here and reaches the report as kept or as
+// reported-not-removed. The other two classes have no unit to admit, and their actions pass through unchanged
+// -- this is not a second decision path, it is the one admission called one stage earlier.
+fn host_held_state_unit_review(class: HostHeldStateClass, actions: List<HostHeldStateAction>) -> List<HostHeldStateAction> {
+  match class {
+    ExitSpoolDoneStage => actions
+    RoadmapEventSnapshotWorktree => actions
+    FailedAttemptUnit => map(actions, a => match a {
+      HostStateReleaseAction { entry, age_seconds, effect } =>
+        match attempt_exit_entry_decode(entry_name: entry) {
+          AttemptExitEntryMalformed { reason } => HostStateUnreadableAction {
+            entry: entry,
+            reason: join(["its name does not decode to an exit record, so no unit's standing can be admitted: ", reason], ""),
+          }
+          AttemptExitEntryDecoded { record } => match host_held_state_unit_admission_for(record: record) {
+            HostHeldStateUnitCollectable { unit: _, detail: _ } =>
+              HostStateReleaseAction { entry: entry, age_seconds: age_seconds, effect: effect }
+            HostHeldStateUnitKeep { unit: _, reason } => HostStateKeepAction { entry: entry, reason: reason }
+            HostHeldStateUnitReportUnreadable { unit: _, reason } => HostStateUnreadableAction { entry: entry, reason: reason }
+          }
+        }
+      HostStateCapAction { entry, age_seconds, reason } =>
+        HostStateCapAction { entry: entry, age_seconds: age_seconds, reason: reason }
+      HostStateKeepAction { entry, reason } => HostStateKeepAction { entry: entry, reason: reason }
+      HostStateUnreadableAction { entry, reason } => HostStateUnreadableAction { entry: entry, reason: reason }
+    })
+  }
+}
+
+// ── THE HOST READS ──────────────────────────────────────────────────────────────────────────────
+//
+// ONE LISTING, ONE STAT PER ENTRY, ONE RE-STAT BEFORE EACH EFFECT, all through the modeled routes the corpus
+// already owns: the spool's own listing spelling (names, or unreadable -- never empty) and `stat -c %Y`. Unlike
+// the launch receipt's backlog read, which refuses its whole read on the first unparseable time
+// (belt_exit_spool_stage_times), this fold KEEPS GOING and carries each failure as that one entry's unreadable
+// reading: one entry the host will not state must not hide the state of every other entry in the directory,
+// and the entry it hides is the one most at risk of being guessed at.
+
+fn host_held_state_done_store(instance_root: String) -> SpoolStore {
+  spool_open(kind: SpoolAttemptExit, instance_root: instance_root)
+}
+
+// ONE STAT OF ONE ENTRY PATH, as a reading. A refused spawn, a non-zero exit, and text that is not a
+// non-negative epoch integer are the same answer here: the host will not state this entry's age, so the entry
+// is reported and no effect is issued against it. The crossing is the checked one
+// (std.types::checked_int_to_epoch_secs), never a cast: a negative or unparsable text has no epoch to carry,
+// and `t as EpochSecs` with a non-literal is a cast the evaluator refuses anyway
+// (gunbc.recurring_failure_mode::the_checker_admits_a_cast_the_evaluator_refuses).
+fn host_held_state_entry_time(entry_path: String, name: String, label: String) -> HostHeldStateEntryReading {
+  let cmd = stat_mtime_epoch_command(path: entry_path)
+  let run = shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
+  match run.outcome {
+    ShellSpawnRefused { program, cause } =>
+      HostHeldStateEntryUnreadable {
+        name: name,
+        reason: join(["the modification time of ", label, " ", name, " could not be read: ", program as String, " could not be spawned (", cause as String, ")"], ""),
+      }
+    ShellExited =>
+      if run.exit_code != 0 {
+        HostHeldStateEntryUnreadable {
+          name: name,
+          reason: join(["the modification time of ", label, " ", name, " could not be read: stat exited ", to_string(value: run.exit_code), ": ", trim(s: run.stderr)], ""),
+        }
+      } else {
+        match parse_int(text: trim(s: run.stdout)) {
+          Absent =>
+            HostHeldStateEntryUnreadable {
+              name: name,
+              reason: join(["the modification time of ", label, " ", name, " did not parse as an epoch second: ", trim(s: run.stdout)], ""),
+            }
+          Present { value: n } =>
+            match checked_int_to_epoch_secs(n: n) {
+              Absent =>
+                HostHeldStateEntryUnreadable {
+                  name: name,
+                  reason: join(["the modification time of ", label, " ", name, " is negative: ", to_string(value: n)], ""),
+                }
+              Present { value: mtime } => HostHeldStateEntryReadable { name: name, mtime_epoch: mtime }
+            }
+        }
+      }
+  }
+}
+
+// ── THE EFFECTS ─────────────────────────────────────────────────────────────────────────────────
+//
+// TWO, AND ONLY TWO, and each is the modeled route for its one job. A released done entry is removed by the
+// recursive delete that cannot cross a mount (extdeps.tools.gnu_coreutils::
+// rm_recursive_force_one_file_system_command -- `rm -rf --one-file-system`, which skips any directory on a
+// different file system, fails, and leaves the directory present rather than emptying a host path through a
+// mount). A released failed unit is cleared by `systemctl --user reset-failed`, through the one operation the
+// corpus already owns for that effect (gunbc.roadmap.roadmap_session_activation_ensure::
+// activation_reset_failed, whose transport row is `systemctl --user reset-failed {unit}` and nothing else).
+// There is no third: nothing here stops, kills, restarts, disables, masks or reloads anything, never in system
+// scope, and no unit is touched whose live state does not read ended.
+
+fn host_held_state_remove_entry(entry_path: String) -> HostStateEffect {
+  let cmd = rm_recursive_force_one_file_system_command(path: entry_path)
+  let run = shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
+  match run.outcome {
+    ShellSpawnRefused { program, cause } =>
+      HostStateEffectRefused { cause: join([program as String, " could not be spawned: ", cause as String], "") }
+    ShellExited =>
+      if run.exit_code == 0 {
+        HostStateEffectRan
+      } else {
+        HostStateEffectRefused { cause: join(["exit ", to_string(value: run.exit_code), ": ", trim(s: run.stderr)], "") }
+      }
+  }
+}
+
+fn host_held_state_reset_failed(unit: NonEmptyStr) -> HostStateEffect {
+  if activation_reset_failed(unit: unit) {
+    HostStateEffectRan
+  } else {
+    HostStateEffectRefused { cause: join(["systemctl --user reset-failed refused for ", unit as String], "") }
+  }
+}
+
+// ── THE FAILED-UNIT ADMISSION, PURE ─────────────────────────────────────────────────────────────
+//
+// The unit half of the decision, with the manager's answer SUPPLIED. A record in the done stage is what makes
+// a unit's failure a fact this build can read (gunbc.roadmap.roadmap_attempt_exit_spool: THIS RECORD REPLACES
+// UNIT-LOADED STATE AS THE EXIT EVIDENCE), so the questions are asked in that order: does the record decode as
+// one of THIS instance's roadmap attempts, does what it recorded read as a failure, and does the manager now
+// state the unit is ended. Only the last is a live read, and it is a guard on the EFFECT rather than the reason
+// for it: `reset-failed` on a unit the manager still shows active would be a collector interfering with a
+// running process, so a live unit is kept on the manager's statement, and an unreadable unit is kept for want
+// of one. The name's ownership is not re-derived here: a name no launcher prefix claims answers Unreadable --
+// which this predicate keeps, never collects.
+//
+// WHICH MANAGER THE UNIT RUNS ON IS A SEPARATE QUESTION, AND IT COMES FIRST. `attempt_unit_observation` will
+// read EITHER manager and answer the same vocabulary, so a read of the system manager looks like evidence to
+// an admission that only holds a USER-manager effect: resetting the failed standing of a unit the SYSTEM
+// manager launched through `systemctl --user reset-failed` would ask the wrong manager about a unit that
+// belongs to a running prod or lab process. So the route is consulted before any manager is asked anything,
+// through the row that owns the prefix rule (gunbc.roadmap.roadmap_attempt_occurrence::
+// occurrence_unit_launch_manager_route -- the prefixes are never spelled here): a name no launcher claims has
+// NO route and is reported, a name the attempt launcher claims runs on the system manager and is KEPT, and only
+// a name the user manager runs reaches the live read. That is the standing rule "never system scope" as code.
+
+type HostHeldStateRouteGate
+  = HostHeldStateRouteMayAskUserManager
+  | HostHeldStateRouteRefused { reason: String }
+
+// PURE: a name's route comes from the declared prefix row, not from a host read.
+fn host_held_state_unit_route_gate(unit: NonEmptyStr) -> HostHeldStateRouteGate {
+  match occurrence_unit_launch_manager_route(unit: unit as String) {
+    Absent => HostHeldStateRouteRefused {
+      reason: join(["no launcher prefix claims ", unit as String, "; the manager whose standing would be reset is not known, so none is reset"], ""),
+    }
+    Present { value: UnitRunOnSystemManager } => HostHeldStateRouteRefused {
+      reason: join([unit as String, " is launched on the SYSTEM manager; this collector's only unit effect is a user-manager reset-failed, and system scope is out of its bounds"], ""),
+    }
+    Present { value: UnitRunOnUserManager } => HostHeldStateRouteMayAskUserManager
+  }
+}
+
+// THE ADMISSION THE PASS AND THE EFFECT BOTH RUN: the pure admission above, behind the route gate, with the
+// manager's answer taken ONLY once the gate has said which manager is even allowed to be asked. Both callers
+// go through this, so no route reaches a live read of a manager the gate refuses.
+fn host_held_state_unit_admission_for(record: AttemptExitRecord) -> HostHeldStateUnitAdmission {
+  match host_held_state_unit_route_gate(unit: record.unit) {
+    HostHeldStateRouteRefused { reason } => HostHeldStateUnitKeep { unit: record.unit as String, reason: reason }
+    HostHeldStateRouteMayAskUserManager =>
+      host_held_state_unit_admission(record: record, loaded: attempt_unit_observation(unit: record.unit))
+  }
+}
+
+type HostHeldStateUnitAdmission
+  = HostHeldStateUnitCollectable { unit: NonEmptyStr, detail: String }
+  | HostHeldStateUnitKeep { unit: String, reason: String }
+  | HostHeldStateUnitReportUnreadable { unit: String, reason: String }
+
+fn host_held_state_unit_admission(record: AttemptExitRecord, loaded: AttemptUnitObservation) -> HostHeldStateUnitAdmission {
+  if service_result_is_success(result: record.result) {
+    HostHeldStateUnitKeep {
+      unit: record.unit as String,
+      reason: join(["its exit record reads the clean result ", service_result_wire_label(result: record.result), "; this class collects no standing for a unit that did not fail"], ""),
+    }
+  } else {
+    match loaded {
+      AttemptUnitAbsent =>
+        HostHeldStateUnitKeep {
+          unit: record.unit as String,
+          reason: join(["the user manager holds no state for ", record.unit as String, "; there is no failed standing left to clear"], ""),
+        }
+      AttemptUnitActive =>
+        HostHeldStateUnitKeep {
+          unit: record.unit as String,
+          reason: join([record.unit as String, " reads ACTIVE in its user manager; a live unit is never collected"], ""),
+        }
+      AttemptUnitUnreadable { reason } =>
+        HostHeldStateUnitReportUnreadable {
+          unit: record.unit as String,
+          reason: join(["the user manager will not state the standing of ", record.unit as String, ": ", reason, "; nothing is reset on a unit whose state cannot be read"], ""),
+        }
+      AttemptUnitFinished { exit_status } =>
+        HostHeldStateUnitCollectable {
+          unit: record.unit,
+          detail: join(["its exit record reads the failed result ", service_result_wire_label(result: record.result), " and the manager states it ended (", exit_status, ")"], ""),
+        }
+    }
+  }
+}
+
+// ── THE PASS ────────────────────────────────────────────────────────────────────────────────────
+//
+// ONE PASS, EITHER CLASS, over ONE directory: the instance's own attempt-exit-spool `done` stage -- never a
+// compute seat's partition of it, and never `refused` or `withheld`. A listing the host will not answer refuses
+// that class's pass whole: there is no entry to decide on, and an empty listing is never inferred from a
+// refusal (the promise gunbc.spool_queue::spool_directory_listing already makes). Both classes share the
+// screen, the reading, the comparison and the cap, because they share the questions; they differ only in the
+// effect, which is chosen by the class at the effect boundary and nowhere else.
+
+// THE ROOT THE SERVE PATH LEAKS INTO, DERIVED rather than restated: the parent of the stem the carrier opens
+// its snapshots under, so a carrier that moves its stem moves this collector's root with it instead of leaving
+// it pointing at a directory that holds no leak.
+fn host_held_state_snapshot_root() -> String {
+  path_parent_directory(path: roadmap_event_snapshot_stem)
+}
+
+// THE SERVE PATH'S LEAK, OVER A ROOT DERIVED FROM THE CARRIER.
+// /tmp sits under no instance root, so the containment guard the instance's own two classes get cannot apply
+// here — what applies instead is threefold, and it is why this drain is spelled separately rather than as a
+// third arm of the spool drain: the root comes from the carrier's own stem (a root that no longer holds the
+// leak lists some other directory and reports EVERY entry in it as an inadmissible name, removing nothing),
+// only the private shape the carrier declares is ever admitted as a name, and the listing is a read while the
+// only effect is a removal of a path inside that shape. The unit effect is unreachable from this class: no
+// arm of the effect's class match routes a snapshot entry to reset-failed.
+fn host_held_state_snapshot_drain(root_dir: String, now: EpochSecs, mode: HostStateCollectionMode) -> HostHeldStatePass {
+  let policy = host_held_state_retention(class: RoadmapEventSnapshotWorktree)
+  match spool_directory_listing(directory: root_dir) {
+    SpoolListingUnreadable { reason } => HostHeldStatePassRefused {
+      class: RoadmapEventSnapshotWorktree,
+      detail: reason,
+    }
+    SpoolListed { names } => {
+      let screened = map(names, n => host_held_state_screen(class: RoadmapEventSnapshotWorktree, root_dir: root_dir, name: n))
+      let candidates = screened |> filter(s => match s {
+        HostHeldStateCandidate { name: _ } => true
+        HostHeldStateScreened { name: _, kind: _, reason: _ } => false
+      })
+      let readings = map(candidates, c => match c {
+        HostHeldStateCandidate { name, path } =>
+          host_held_state_entry_time(entry_path: path, name: name, label: label_of(class: RoadmapEventSnapshotWorktree))
+        HostHeldStateScreened { name: _, kind: _, reason: _ } =>
+          HostHeldStateEntryUnreadable { name: "", reason: "unreachable: only candidates are read" }
+      })
+      HostHeldStatePassRan {
+        class: RoadmapEventSnapshotWorktree,
+        mode: mode,
+        actions: host_held_state_effect_run(
+          class: RoadmapEventSnapshotWorktree,
+          root_dir: root_dir,
+          mode: mode,
+          now: now,
+          actions: host_held_state_merge(screened: screened, plan: host_held_state_release_plan(readings: readings, now: now, policy: policy)),
+        ),
+      }
+    }
+  }
+}
+
+fn collect_roadmap_event_snapshot_worktrees(mode: HostStateCollectionMode) -> HostHeldStatePass {
+  match now_epoch_seconds() {
+    Absent => HostHeldStatePassRefused {
+      class: RoadmapEventSnapshotWorktree,
+      detail: "the host clock could not be read as epoch seconds, and every disposition in this pass is an age read against it",
+    }
+    Present { value: now } => host_held_state_snapshot_drain(root_dir: host_held_state_snapshot_root(), now: now, mode: mode)
+  }
+}
+
+fn host_held_state_drain(
+  class: HostHeldStateClass,
+  instance_root: String,
+  now: EpochSecs,
+  mode: HostStateCollectionMode,
+) -> HostHeldStatePass {
+  let policy = host_held_state_retention(class: class)
+  match spool_role_path(store: host_held_state_done_store(instance_root: instance_root), role: RoleDone) {
+    Absent => HostHeldStatePassRefused {
+      class: class,
+      detail: "the exit spool declares no done directory, so there is no entry whose age this pass could decide on",
+    }
+    Present { value: dir } => {
+      let root_dir = dir as String
+      match spool_queue_list(store: host_held_state_done_store(instance_root: instance_root), role: RoleDone) {
+        SpoolListingUnreadable { reason } =>
+          HostHeldStatePassRefused { class: class, detail: reason }
+        SpoolListed { names } => {
+          let screened = map(names, n => host_held_state_screen(class: class, root_dir: root_dir, name: n))
+          let candidates = screened |> filter(s => match s {
+            HostHeldStateCandidate { name: _ } => true
+            HostHeldStateScreened { name: _, kind: _, reason: _ } => false
+          })
+          let readings = map(candidates, c => match c {
+            HostHeldStateCandidate { name, path } =>
+              host_held_state_entry_time(entry_path: path, name: name, label: label_of(class))
+            HostHeldStateScreened { name: _, kind: _, reason: _ } =>
+              HostHeldStateEntryUnreadable { name: "", reason: "unreachable: only candidates are read" }
+          })
+          HostHeldStatePassRan {
+            class: class,
+            mode: mode,
+            actions: host_held_state_effect_run(
+              class: class,
+              root_dir: root_dir,
+              mode: mode,
+              now: now,
+              actions: host_held_state_unit_review(
+                class: class,
+                actions: host_held_state_merge(screened: screened, plan: host_held_state_release_plan(readings: readings, now: now, policy: policy)),
+              ),
+            ),
+          }
+        }
+      }
+    }
+  }
+}
+
+fn label_of(class: HostHeldStateClass) -> String {
+  match class {
+    ExitSpoolDoneStage => "done entry"
+    FailedAttemptUnit => "exit record"
+    RoadmapEventSnapshotWorktree => "event-snapshot worktree"
+  }
+}
+
+// PLAN -> EFFECTS. The plan's release actions are the ONLY entries the effect route is reached for; every other
+// action passes through unchanged, so an entry the retention did not release has no path to an effect. In a
+// dry run no effect is attempted for any of them, which is what makes a dry run safe to point at srv1.
+//
+// THE RE-STAT LIVES HERE: immediately before the effect, and the effect runs only while the entry still states
+// the instant the decision was made on, measured against the SAME instant the run read. See the module's note
+// on the age carrier: this is the concurrent-writer guard, and it is not a claim about readers.
+fn host_held_state_effect_run(
+  class: HostHeldStateClass,
+  root_dir: String,
+  mode: HostStateCollectionMode,
+  now: EpochSecs,
+  actions: List<HostHeldStateAction>,
+) -> List<HostHeldStateAction> {
+  map(actions, a => match a {
+    HostStateReleaseAction { entry, age_seconds, effect: _ } =>
+      HostStateReleaseAction {
+        entry: entry,
+        age_seconds: age_seconds,
+        effect: match mode {
+          HostStateDryRun =>
+            HostStateEffectNotAttempted { because: join(["this run is a dry run; its retention released it at age ", to_string(value: age_seconds), "s"], "") }
+          HostStateApply => host_held_state_effect(class: class, root_dir: root_dir, entry: entry, age_seconds: age_seconds, now: now)
+        },
+      }
+    HostStateCapAction { entry, age_seconds, reason } =>
+      HostStateCapAction { entry: entry, age_seconds: age_seconds, reason: reason }
+    HostStateKeepAction { entry, reason } => HostStateKeepAction { entry: entry, reason: reason }
+    HostStateUnreadableAction { entry, reason } => HostStateUnreadableAction { entry: entry, reason: reason }
+  })
+}
+
+fn host_held_state_effect(
+  class: HostHeldStateClass,
+  root_dir: String,
+  entry: String,
+  age_seconds: Int,
+  now: EpochSecs,
+) -> HostStateEffect {
+  let entry_path = host_held_state_entry_path(root_dir: root_dir, name: entry)
+  match host_held_state_screen(class: class, root_dir: root_dir, name: entry) {
+    HostHeldStateScreened { name: _, kind: _, reason } => HostStateEffectRefused { cause: reason }
+    HostHeldStateCandidate { name: _, path: _ } =>
+      match host_held_state_entry_time(entry_path: entry_path, name: entry, label: label_of(class)) {
+        HostHeldStateEntryUnreadable { reason } => HostStateEffectRefused { cause: reason }
+        HostHeldStateEntryReadable { mtime_epoch } =>
+          if host_held_state_age_seconds(mtime_epoch: mtime_epoch, now: now) != age_seconds {
+            HostStateEffectRefused {
+              cause: join(["its modification time moved while this run was deciding: the decision saw age ", to_string(value: age_seconds), "s and the entry now states otherwise; it is left in place"], ""),
+            }
+          } else {
+            match class {
+              ExitSpoolDoneStage => host_held_state_remove_entry(entry_path: entry_path)
+              RoadmapEventSnapshotWorktree => host_held_state_remove_entry(entry_path: entry_path)
+              FailedAttemptUnit =>
+                match attempt_exit_entry_decode(entry_name: entry) {
+                  AttemptExitEntryMalformed { reason } => HostStateEffectRefused {
+                    cause: join(["its name does not decode to an exit record, so the unit whose failed standing would be reset is not known: ", reason], ""),
+                  }
+                  AttemptExitEntryDecoded { record } =>
+                    match host_held_state_unit_admission_for(record: record) {
+                      HostHeldStateUnitKeep { unit: _, reason } => HostStateEffectRefused { cause: reason }
+                      HostHeldStateUnitReportUnreadable { unit: _, reason } => HostStateEffectRefused { cause: reason }
+                      HostHeldStateUnitCollectable { unit, detail: _ } => host_held_state_reset_failed(unit: unit)
+                    }
+                }
+            }
+          }
+      }
+  }
+}
+
+// ── THE RUN ─────────────────────────────────────────────────────────────────────────────────────
+//
+// ONE CALL, ONE CLOCK READING, BOTH CLASSES, in the order the data dependency forces: the failed units whose
+// records this run may remove are cleared FIRST, while those records still exist. The clock is read once for
+// the run and passed to both passes, so every entry in the report is aged against one instant -- which is also
+// what makes the re-stat guard mean anything, since two independent clock reads would move with the clock and
+// could never show a writer having moved an entry. If the host will not state the instant, the whole run
+// refuses: an age is exactly the difference that reading supplies.
+
+type HostHeldStateRun
+  = HostHeldStateRunRan { now: EpochSecs, passes: List<HostHeldStatePass> }
+  | HostHeldStateRunRefused { detail: String }
+
+fn collect_host_held_state(instance_root: String, mode: HostStateCollectionMode) -> HostHeldStateRun {
+  match now_epoch_seconds() {
+    Absent => HostHeldStateRunRefused {
+      detail: "the host clock could not be read as epoch seconds, and every disposition in this run is an age read against it",
+    }
+    Present { value: now } => HostHeldStateRunRan {
+      now: now,
+      passes: [
+        host_held_state_drain(class: FailedAttemptUnit, instance_root: instance_root, now: now, mode: mode),
+        host_held_state_drain(class: ExitSpoolDoneStage, instance_root: instance_root, now: now, mode: mode),
+        host_held_state_snapshot_drain(root_dir: host_held_state_snapshot_root(), now: now, mode: mode),
+      ],
+    }
+  }
+}
+
+// ── THE OPERATOR'S DRY RUN, AS AN ENTRY ───────────────────────────────────────────────────────────
+//
+// WHY AN ENTRY AND NOT A CLAIM. A claim answers "is this true of the world"; an entry says "look at this host"
+// and prints what it saw. The operator needs the second: a report of what a run WOULD remove, on a named
+// instance, before any removal is approved -- the safety rule for this node is that the srv1 run is approved on
+// its dry-run report, so the report is an artifact with a path, not a log line. It is not a claim because a
+// claim that asserted nothing could not fail, and a second decision route beside the collector's would be the
+// thing this repository keeps deleting. Every disposition in this report comes from the collector's own
+// decision functions, called with HostStateDryRun; the entry adds only the reading of the user manager that
+// the report is required to show.
+//
+// THE ROUTE TAKES A DECLARED INSTANCE NAME AND NOTHING ELSE. There is no path argument in either direction:
+// the roots it can read are the ones the model declares for that instance (its instance_root, where the
+// attempt-exit-spool's done stage lives, and the snapshot root the carrier names), and the report's path is
+// MINTED from the declared instance's own id and the run's instant rather than supplied. A caller therefore
+// cannot point the collector at an arbitrary directory, and a typo in a name cannot turn the dry run into a
+// tour of the host: an unknown name is refused. What the trust boundary is: the roster
+// (gunbc.roadmap.roadmap_dashboard_instance::public_builtin_dashboard_instances) is the only source of a target
+// and of the id embedded in the report path, so the path inherits the declaration's safety rather than a
+// caller's.
+//
+// IT CONTAINS NO APPLY CALL. Both spool classes and the snapshot class run in HostStateDryRun, so the only
+// host effects this entry performs are reads: the listings the drains already perform, the stat of each entry
+// they decide on, the re-stat that precedes every effect, and the user manager's own listing. The effect arm is
+// unreachable from here -- the drain itself substitutes `HostStateEffectNotAttempted` for every release before
+// an effect function is named -- so this entry never runs rm, never runs `systemctl --user reset-failed`, and
+// never reaches daemon-reload, which the instance move route forbids absolutely and this route does not need.
+//
+// WHICH ACCOUNT, stated in the report and read from the model rather than assumed. Each instance declares the
+// owner of its directories (HostDashboardInstance::directory_owner), and the instance's attempt-exit-spool and
+// its records belong to that account; the roadmap event-snapshot root is /tmp, whose entries the SERVING
+// instance's account creates 0700, so another account can list the name but cannot read the worktree -- which
+// lands in the report as an unreadable entry, the refusal, not a collection. The failed-unit half is sharper
+// and the report says it: `systemctl --user` reaches the user manager of the account RUNNING this entry, so if
+// that is not the instance's account, the listing names some other principal's units and the class is reported
+// UNOBSERVED for the instance rather than observed for the wrong one.
+
+data host_held_state_dry_run_heading: String =
+  "host-held-state DRY RUN: no entry was removed and no unit's failed standing was reset by this run"
+
+data host_held_state_figures_are_proposed: String =
+  "retention figures applied (PROPOSED, NOT RULED -- they are a policy proposal pending the operator's ruling):"
+
+// The report carries what a run would have removed, so it is written 0600 and only ever CREATED: an existing
+// path is refused rather than overwritten, because the document an operator approves against must not be
+// replaceable by a later run of the same name.
+data host_held_state_dry_run_report_mode: FileMode = FileMode {
+  owner: PermissionBits { read: true, write: true, execute: false },
+  group: PermissionBits { read: false, write: false, execute: false },
+  other: PermissionBits { read: false, write: false, execute: false },
+  setuid: false, setgid: false, sticky: false,
+}
+
+data host_held_state_dry_run_report_prefix: String = "/tmp/gunbc-host-held-state-dry-run-"
+
+type HostHeldStateDryRunOutcome
+  = HostHeldStateDryRunWritten { report_path: String, ran: Bool }
+  | HostHeldStateDryRunRefused { reason: String }
+
+// THE ONLY WAY THIS ROUTE GETS A TARGET: the declared roster, matched on its own id.
+fn host_held_state_declared_instance(name: String) -> HostDashboardInstance? {
+  filter(public_builtin_dashboard_instances(), instance => (instance.instance_id as String) == name).first()
+}
+
+// THE READ-ONLY HALF OF THE FAILED-UNIT CLASS: the instance user manager's OWN listing argv, run as a read, with
+// every row's text carried into the report as the host stated it. A refused spawn or a non-zero exit is the
+// class UNOBSERVED, not an empty class: silence from the manager is not absence of failed units, and naming a
+// reset-failed off a text the host would not stand behind would be guessing.
+type HostHeldStateUnitListing
+  = HostHeldStateUnitsRead { rows: List<String> }
+  | HostHeldStateUnitsUnreadable { reason: String }
+
+fn host_held_state_user_unit_listing() -> HostHeldStateUnitListing {
+  let read = shell.Exec.RunArgvOutcome(
+    program: systemctl_path_resolved_program().invocation as String,
+    arguments: systemctl_list_all_user_service_units_argv(),
+  )
+  match read.outcome {
+    ShellSpawnRefused { program, cause } => HostHeldStateUnitsUnreadable {
+      reason: join([program as String, " could not be spawned (", cause as String, "), so the user manager was not read"], ""),
+    }
+    ShellExited =>
+      if read.exit_code != 0 {
+        HostHeldStateUnitsUnreadable {
+          reason: join(["the user manager's listing exited ", to_string(value: read.exit_code), "; its text is not trusted as state"], ""),
+        }
+      } else {
+        HostHeldStateUnitsRead {
+          rows: filter(split(s: trim(s: read.stdout), delimiter: "\n"), line => systemctl_list_units_line_nonempty(line: line)),
+        }
+      }
+  }
+}
+
+// WHICH ROWS THE COLLECTOR WOULD TOUCH, read back out of the pass it just ran: a release action in the
+// failed-unit pass names an exit record this instance's done stage still holds, and the record names the unit
+// whose failed standing its retention released. Anything not in that set is reported too, so the operator can
+// see what the collector DECLINES and judge the admission -- a report that printed only its own decisions could
+// not be checked against the host.
+fn host_held_state_failed_unit_pass(run: HostHeldStateRun) -> HostHeldStatePass? {
+  match run {
+    HostHeldStateRunRefused { detail: _ } => none
+    HostHeldStateRunRan { now: _, passes } => filter(passes, p => match p {
+      HostHeldStatePassRan { class: FailedAttemptUnit, mode: _, actions: _ } => true
+      HostHeldStatePassRan { class: ExitSpoolDoneStage, mode: _, actions: _ } => false
+      HostHeldStatePassRan { class: RoadmapEventSnapshotWorktree, mode: _, actions: _ } => false
+      HostHeldStatePassRefused { class: FailedAttemptUnit, detail: _ } => true
+      HostHeldStatePassRefused { class: _, detail: _ } => false
+    }).first()
+  }
+}
+
+fn host_held_state_released_unit_names(pass: HostHeldStatePass?) -> List<String> {
+  match pass {
+    Absent => []
+    Present { value: p } => match p {
+      HostHeldStatePassRefused { class: _, detail: _ } => []
+      HostHeldStatePassRan { class: _, mode: _, actions } => filter(
+        map(actions, a => match a {
+          HostStateReleaseAction { entry, age_seconds: _, effect: _ } =>
+            match attempt_exit_entry_decode(entry_name: entry) {
+              AttemptExitEntryDecoded { record } => record.unit as String
+              AttemptExitEntryMalformed { reason: _ } => ""
+            }
+          HostStateCapAction { entry: _, age_seconds: _, reason: _ } => ""
+          HostStateKeepAction { entry: _, reason: _ } => ""
+          HostStateUnreadableAction { entry: _, reason: _ } => ""
+        }),
+        name => name != "",
+      )
+    }
+  }
+}
+
+fn host_held_state_listed_unit_line(row: String, admitted: List<String>) -> String {
+  let unit = systemctl_list_units_line_as_unit(line: row)
+  join(
+    ["  ", trim(s: row), "  -> ",
+     if any(admitted, name => name == (unit as String)) {
+       join(["WOULD run ", systemctl_path_resolved_program().invocation as String, " ",
+             join(systemctl_reset_failed_user_argv(unit: unit), " "), " -- admitted by the collector"], "")
+     } else {
+       "would NOT be touched by this collector (no released exit record in this instance's done stage names it,"
+         + " or its manager's answer or its launch manager kept it)"
+     }],
+    "",
+  )
+}
+
+fn host_held_state_listed_unit_section(listing: HostHeldStateUnitListing, admitted: List<String>) -> String {
+  match listing {
+    HostHeldStateUnitsUnreadable { reason } =>
+      join(["failed-unit class: UNOBSERVED -- ", reason, "; no reset-failed is named for any unit"], "")
+    HostHeldStateUnitsRead { rows } => join(
+      [
+        "failed-unit class: listed through ", systemctl_path_resolved_program().invocation as String, " ",
+        join(systemctl_list_all_user_service_units_argv(), " "), "; ", to_string(value: count(rows)), " row(s)",
+        if count(rows) == 0 {
+          " (this account's user manager holds none)"
+        } else {
+          join(["\n", join(map(rows, row => host_held_state_listed_unit_line(row: row, admitted: admitted)), "\n")], "")
+        },
+      ],
+      "",
+    )
+  }
+}
+
+fn host_held_state_figures_line() -> String {
+  join(
+    [host_held_state_figures_are_proposed,
+     " exit-spool done stage ", to_string(value: nat_to_int(n: host_held_state_exit_spool_done_retention_days)), " days;",
+     " failed attempt units ", to_string(value: nat_to_int(n: host_held_state_failed_attempt_unit_retention_days)), " days;",
+     " roadmap event-snapshot worktrees ", to_string(value: nat_to_int(n: host_held_state_roadmap_event_snapshot_retention_days)), " day;",
+     " at most ", to_string(value: host_held_state_collection_max_entries_per_run), " removals per run"],
+    "",
+  )
+}
+
+fn host_held_state_done_stage_text(instance_root: String) -> String {
+  match spool_role_path(store: host_held_state_done_store(instance_root: instance_root), role: RoleDone) {
+    Present { value: dir } => dir as String
+    Absent => "UNDECLARED (the done stage has no path, so the pass refuses without touching anything)"
+  }
+}
+
+// THE ENTRY THE OPERATOR RUNS. One argument, a declared instance name; no path in, no path out except the
+// minted report file; dry run in both spool classes and the snapshot class; the failed-unit class read but
+// never reset.
+fn host_held_state_dry_run_report(instance: String) -> HostHeldStateDryRunOutcome {
+  match host_held_state_declared_instance(name: instance) {
+    Absent => HostHeldStateDryRunRefused {
+      reason: join(["no declared instance is named ", instance,
+        "; this route reads only the roots a declared instance declares for itself and takes no path argument"], ""),
+    }
+    Present { value: declared } => {
+      let run = collect_host_held_state(instance_root: declared.instance_root as String, mode: HostStateDryRun)
+      let listing = host_held_state_user_unit_listing()
+      let admitted = host_held_state_released_unit_names(pass: host_held_state_failed_unit_pass(run: run))
+      let owner = declared.directory_owner
+      let stamp = match run {
+        HostHeldStateRunRan { now, passes: _ } => to_string(value: now as Int)
+        HostHeldStateRunRefused { detail: _ } => "clock-unreadable"
+      }
+      let report_path = join([host_held_state_dry_run_report_prefix, declared.instance_id as String, "-", stamp, ".report"], "")
+      let text = join(
+        [
+          host_held_state_dry_run_heading,
+          join(["instance: ", declared.instance_id as String, "  host: ", declared.host_identity as String], ""),
+          join(["expected account: ", posix_owner_names_text(names: owner),
+            " -- instance_root and attempt-exit-spool/done belong to it, and the snapshot root's entries belong to whichever"
+              + " instance serves the port. Run as another account, every entry reads unreadable and nothing is removed, and the"
+              + " failed-unit listing below is THIS running account's own manager: for another principal's instance the class is"
+              + " reported UNOBSERVED rather than observed for the wrong account."], ""),
+          join(["roots read, all declared and never caller-supplied: instance_root=", declared.instance_root as String,
+            "  done_stage=", host_held_state_done_stage_text(instance_root: declared.instance_root as String),
+            "  snapshot_root=", host_held_state_snapshot_root()], ""),
+          host_held_state_figures_line(),
+          host_held_state_listed_unit_section(listing: listing, admitted: admitted),
+          host_held_state_run_wire(run: run),
+        ],
+        "\n",
+      )
+      if Filesystem.WriteCreateNewWithMode(
+        path: report_path as FilePath,
+        content: text,
+        mode: file_mode_bits(mode: host_held_state_dry_run_report_mode),
+      ).success {
+        HostHeldStateDryRunWritten {
+          report_path: report_path,
+          ran: match run { HostHeldStateRunRan { now: _, passes: _ } => true HostHeldStateRunRefused { detail: _ } => false },
+        }
+      } else {
+        HostHeldStateDryRunRefused {
+          reason: join(["the report could not be created new at ", report_path,
+            "; this route never writes its approval document over an existing file"], ""),
+        }
+      }
+    }
+  }
+}
