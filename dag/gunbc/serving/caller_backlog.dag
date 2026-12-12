@@ -24,7 +24,7 @@ import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
 import std.durable_compare_and_set {
   ExpectSlotAbsent, ExpectSlotGeneration, CasCommitted, CasPreconditionFailed, CasStoreRefused,
   CasReadableAbsent, CasReadablePresent, CasObservedReadable, CasObservedUnreadable,
-  CasGeneration, cas_unreadable_slot_detail,
+  CasGeneration, cas_unreadable_slot_detail, cas_generation_count,
 }
 import gunbc.durable_cas_file_store {
   admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable,
@@ -847,14 +847,14 @@ fn attempt_fence_admits(fence: AttemptFence, reservation: ReservationRef) -> Boo
   match fence {
     ComputeCellFence { account: a, fence: p } =>
       match held_money_generation(a: a, reference: reservation) {
-        Present { value: h } => fence_admits_current(
-          current: money_fence_of(account: a.account, reference: reservation, generation: h), presented: p)
+        Present { value: h } =>
+          cas_generation_count(g: p.generation) == cas_generation_count(g: h)
         Absent => false
       }
     SeatLeaseFence { grant: g, holder: h, at: now } =>
       (g.reference as String) == (reservation as String)
         && !lease_grant_expired_at(grant: g, at: now)
-        && fence_admits_current(current: g.fence, presented: h)
+        && cas_generation_count(g: h.generation) == cas_generation_count(g: g.fence.generation)
   }
 }
 
