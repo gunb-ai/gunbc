@@ -53,12 +53,13 @@ import gunbc.compute.work_provider_local { ComputeExec, ComputeExecOk, ComputeEx
 import gunbc.compute.test_run {
   SnapshotResolved, SnapshotRefused, snapshot_worktree, test_exec,
   compute_snapshot_author_name, compute_snapshot_author_email,
-  list_tree, show_file, TreeListed, TreeListingRefused,
+  list_tree, TreeListed, TreeListingRefused,
+  CandidateReading, CandidatesRead, CandidateUnreadable, read_claim_candidates,
 }
 import gunbc.compute.test_selection {
-  SelectedFile, select_witness_files, WitnessModuleSelection, WitnessModuleSelected, WitnessModuleNotAWitness, classify_witness_module,
+  ClaimPatternAdmitted, ClaimPatternRefused, admit_claim_pattern, claim_pattern_refusal_text, claim_candidate_paths,
+  ClaimModuleMatch, TestSelection, TestSelectionMade, TestSelectionRefused, select_test_claims, test_selection_refusal_text,
 }
-import extdeps.bazel.target_pattern { TargetPattern, TargetPatternParsed, TargetPatternRefused, parse_target_pattern, render_target_pattern, target_pattern_refusal_text }
 import std.algebra { zip_map }
 import extdeps.languages.json.emit { JsonArray }
 import gunbc.compute.remote_build_wire { remote_build_claims_word, remote_build_claims_operand_limit, remote_build_claim_standing_members, remote_build_claim_standing_of, RemoteBuildClaimStandingOf, RemoteBuildClaimStandingMalformed }
@@ -1850,9 +1851,12 @@ fn remote_build_operator_cli_dispatch(operation: String, target: String, receipt
 // ── THE REMOTE TEST ──────────────────────────────────────────────────────────────────────────────────
 //
 // `gunbc remote test <pattern>`: the remote twin of gunbc.compute.test_run test_pattern_cli, under the operator's
-// ruling gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07. The selection is the
-// local route's own (gunbc.compute.test_selection): the same pattern selects the same witness modules over the same
-// snapshot, and the same home policy plans the same functions. The selected modules are PACKED, whole, into as few
+// ruling gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07. The pattern is a claim
+// pattern in `gunbc test`'s own label space, admitted by `gunbc test`'s own admission (gunbc.compute.test_selection
+// admit_claim_pattern), and the selection is the local route's own: the same pattern selects the same claims over the
+// same snapshot, and the same home policy plans the same functions. Only the selection moved when the path-derived
+// label space was deleted (roadmap N4): the wire still names each module by its entry path and its functions, so a
+// host on an older revision serves a request from this client unchanged. The selected modules are PACKED, whole, into as few
 // requests as the wire's operand bound admits, and the requests are asked one after another (gunbc.design_ruling
 // restricted_compile_claims_packed_one_process_per_module_operator_approved_2026_12_08): one request is one build,
 // and on the host each module is its own process, so a module too large for the build's memory is that module's
@@ -1862,14 +1866,11 @@ fn remote_build_operator_cli_dispatch(operation: String, target: String, receipt
 // no result.
 
 // THE MODULES ONE RUN ASKS FOR: each selected module that plans a claim, in selection order, carrying only its
-// planned functions. A module whose every function the home policy declined, and a file that is not a witness, ask
-// for nothing -- as on the local route, where neither runs.
-fn remote_test_claim_modules(selections: List<WitnessModuleSelection>) -> List<RemoteClaimModule> {
-  flat_map(selections, s => match s {
-    WitnessModuleSelected { path, label: _, module_path: _, planned, declined: _ } =>
-      if count(planned) == 0 { [] } else { [RemoteClaimModule { entry: path as FilePath, functions: map(planned, f => f as NonEmptyStr) }] }
-    WitnessModuleNotAWitness { path: _, label: _, reason: _ } => []
-  })
+// planned functions. A module whose every named function the home policy declined asks for nothing -- as on the
+// local route, where it does not run.
+fn remote_test_claim_modules(selections: List<ClaimModuleMatch>) -> List<RemoteClaimModule> {
+  flat_map(selections, m =>
+    if count(m.planned) == 0 { [] } else { [RemoteClaimModule { entry: m.path as FilePath, functions: map(m.planned, f => f as NonEmptyStr) }] })
 }
 
 // WHAT ONE MODULE SPENDS OF A REQUEST'S OPERAND BOUND: its words on the wire (gunbc.compute.remote_build
@@ -1927,40 +1928,25 @@ fn remote_test_operations(packs: List<List<RemoteClaimModule>>) -> List<RemoteBu
   map(packs, p => RemoteRunClaims { modules: p })
 }
 
-// WHAT A SELECTION SENDS, or the reason nothing is sent. A pattern that plans no claim sends nothing: there is no request
-// to make, and an empty claim run would answer nothing a caller could read as a verdict. A module too large for any
-// request refuses the selection before anything is sent.
+// WHAT A SELECTION SENDS, or the reason nothing is sent. A selection that plans no claim sends nothing, and the reason
+// is the selection's own typed refusal (gunbc.compute.test_selection TestSelectionRefusal): no module where the pattern
+// points, modules with no test fn it names, or every named claim declined by the home policy -- three causes with three
+// remedies, never one "selected nothing". A module too large for any request refuses before anything is sent.
 type RemoteTestRequest
   = RemoteTestSend { modules: List<RemoteClaimModule>, packs: List<List<RemoteClaimModule>> }
   | RemoteTestNotSent { step: String, detail: String }
 
-fn remote_test_request_of(pattern: String, selections: List<WitnessModuleSelection>) -> RemoteTestRequest {
-  let modules = remote_test_claim_modules(selections: selections)
-  if count(modules) == 0 {
-    RemoteTestNotSent { step: "selection", detail: join(["the pattern selected no planned claim: ", pattern], "") }
-  } else {
-    match remote_test_packs(modules: modules) {
-      RemoteTestModuleOverOperandBound { entry, operands } => RemoteTestNotSent { step: "packing", detail: remote_test_pack_refusal(entry: entry, operands: operands) }
-      RemoteTestPacked { packs } => RemoteTestSend { modules: modules, packs: packs }
+fn remote_test_request_of(selection: TestSelection) -> RemoteTestRequest {
+  match selection {
+    TestSelectionRefused { cause } => RemoteTestNotSent { step: "selection", detail: test_selection_refusal_text(cause: cause) }
+    TestSelectionMade { modules: selected } => {
+      let modules = remote_test_claim_modules(selections: selected)
+      match remote_test_packs(modules: modules) {
+        RemoteTestModuleOverOperandBound { entry, operands } => RemoteTestNotSent { step: "packing", detail: remote_test_pack_refusal(entry: entry, operands: operands) }
+        RemoteTestPacked { packs } => RemoteTestSend { modules: modules, packs: packs }
+      }
     }
   }
-}
-
-// The selected modules' text is read from the snapshot, not the working tree, so what is selected is what is sent. A
-// selected file the snapshot cannot show refuses the run rather than being skipped.
-type RemoteTestSelection
-  = RemoteTestSelected { selections: List<WitnessModuleSelection> }
-  | RemoteTestSelectionRefused { step: String, detail: String }
-
-fn remote_test_classified(worktree: String, commit: String, files: List<SelectedFile>) -> RemoteTestSelection {
-  let none_yet: List<WitnessModuleSelection> = []
-  fold(files, init: RemoteTestSelected { selections: none_yet }, f: (acc, file) => match acc {
-    RemoteTestSelectionRefused { step, detail } => RemoteTestSelectionRefused { step: step, detail: detail }
-    RemoteTestSelected { selections } => match show_file(git: remote_build_client_git_program, worktree: worktree, commit: commit, path: file.path) {
-      Absent => RemoteTestSelectionRefused { step: "git show", detail: concat("the snapshot does not show a selected file: ", file.path) }
-      Present { value: content } => RemoteTestSelected { selections: append(selections, items: [classify_witness_module(file: file, content: content)]) }
-    }
-  })
 }
 
 // ONE CLAIM AS THE ANSWER REPORTS IT: the module it was asked of, its label, its verdict, and the eval-step standing the
@@ -2369,9 +2355,9 @@ fn remote_test_not_sent(receipt_path: String, step: String, detail: String) -> P
 // The pattern and the isolation are read before any effect; the snapshot, the listing and the selected files are
 // read before any host is asked.
 fn remote_test_cli_bounded(worktree: String, pattern: String, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: Second? = none) -> ProcessExit {
-  match parse_target_pattern(text: pattern) {
-    TargetPatternRefused { cause } => ExitFailure { code: 2, reason: join(["gunbc remote test: the pattern is refused: ", target_pattern_refusal_text(r: cause)], "") }
-    TargetPatternParsed { pattern: parsed } =>
+  match admit_claim_pattern(operand: pattern) {
+    ClaimPatternRefused { operand, cause } => ExitFailure { code: 2, reason: join(["gunbc remote test: the pattern is refused: ", claim_pattern_refusal_text(operand: operand, cause: cause)], "") }
+    ClaimPatternAdmitted { pattern: parsed } =>
       match remote_build_cli_isolation(text: isolation) {
         Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote test", text: isolation) }
         Present { value: profile } =>
@@ -2381,10 +2367,10 @@ fn remote_test_cli_bounded(worktree: String, pattern: String, receipt_path: Stri
               match list_tree(git: remote_build_client_git_program, worktree: worktree, commit: commit) {
                 TreeListingRefused { detail } => remote_test_not_sent(receipt_path: receipt_path, step: "git ls-tree", detail: detail)
                 TreeListed { paths } =>
-                  match remote_test_classified(worktree: worktree, commit: commit, files: select_witness_files(pattern: parsed, paths: paths)) {
-                    RemoteTestSelectionRefused { step, detail } => remote_test_not_sent(receipt_path: receipt_path, step: step, detail: detail)
-                    RemoteTestSelected { selections } =>
-                      match remote_test_request_of(pattern: render_target_pattern(pattern: parsed), selections: selections) {
+                  match read_claim_candidates(git: remote_build_client_git_program, worktree: worktree, commit: commit, paths: claim_candidate_paths(pattern: parsed, paths: paths)) {
+                    CandidateUnreadable { path } => remote_test_not_sent(receipt_path: receipt_path, step: "git show", detail: concat("the snapshot does not show a candidate file: ", path))
+                    CandidatesRead { candidates } =>
+                      match remote_test_request_of(selection: select_test_claims(pattern: parsed, paths: paths, candidates: candidates)) {
                         RemoteTestNotSent { step, detail } => remote_test_not_sent(receipt_path: receipt_path, step: step, detail: detail)
                         RemoteTestSend { modules, packs: _ } => remote_test_exit(
                           receipt_path: receipt_path,

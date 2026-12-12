@@ -337,6 +337,13 @@ data builtin_function_registry: Map<String, BuiltinSignature> = {
   "json_unescape_checked": BuiltinSignature { params: [BuiltinParam { name: "s", ty: NamedTemplate { name: "String" } }], returns: with_optional_cardinality(n: string_type) },
   "chars_to_string": BuiltinSignature { params: [BuiltinParam { name: "chars", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "Int" } } }, BuiltinParam { name: "start", ty: NamedTemplate { name: "Int" } }, BuiltinParam { name: "end", ty: NamedTemplate { name: "Int" } }], returns: string_type },
   "record_source_chars_index_lookup": BuiltinSignature { params: [], returns: unit_type },
+  // One conversion of host text into its sequence of Unicode scalar values, counted where it
+  // happens. The sibling row above counts an index LOOKUP into a list someone already converted;
+  // nothing counted the conversion itself until parse_witness source_chars needed it to tell a
+  // route that consumes the lex's characters from one that converts the text again
+  // (node://v1-source-chars-converted-once). Zero arguments, Unit result: a count, not a
+  // computation over text. Emitted body: src/v1/runtime_rust.dag.
+  "record_host_text_chars_conversion": BuiltinSignature { params: [], returns: unit_type },
   "resolution_silent_pick_is_enabled": BuiltinSignature { params: [], returns: bool_type },
   "name_resolution_policy_is_namespace_only": BuiltinSignature { params: [], returns: bool_type },
   "type_ref_hit_ne_bind_measure_active": BuiltinSignature { params: [], returns: bool_type },
