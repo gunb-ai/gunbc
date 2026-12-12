@@ -1,5 +1,18 @@
 module v2.std.live_read
 
+// THE RESULT SHAPE OF filesystem_read, DECLARED HERE AS THE ONE HOME so a caller of the seam's
+// .dag declaration can read its fields. It matches the builtin registry row
+// (src/v1/04_method.dag filesystem_read_result_type) and the host realization struct
+// (src/v1/runtime_rust.dag rt_filesystem: `pub struct FilesystemReadResult { pub content: String }`)
+// field-for-field: one field, content: String. Without this declaration the seam's `->
+// FilesystemReadResult` annotation named a type with no .dag fields, so `filesystem_read(...).content`
+// on the qualified seam call refused with "no field 'content'"; the bare builtin call reached the
+// registry's rich result type, but the native prepare does not bind the bare ambient name.
+
+type FilesystemReadResult {
+  content: String
+}
+
 // THE filesystem_read SEAM. filesystem_read is a declared v1 builtin (src/v1/04_method.dag
 // builtin_function_registry, name string at filesystem_read_result_type there) whose calls today
 // resolve to the builtin directly, so nothing in the .dag corpus NAMES it as a declaration: no
