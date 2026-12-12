@@ -5977,6 +5977,8 @@ fn roster_companion_tag_debug_dump_exit() -> ProcessExit {
                     }
                   })
                   let carets = "CARET_PARAM_LIST " + symbol_lexeme(sym: ^dag_surface_param_list) + "\nCARET_MATCH_ARM " + symbol_lexeme(sym: ^dag_surface_match_arm) + "\nCARET_FIELD_PATTERN " + symbol_lexeme(sym: ^dag_surface_field_pattern) + "\n"
+                    + "PROBE_SYM_MATCHES " + int_to_decimal_string(value: fold_list(xs: node_subtree_nodes(root: artifact.tree), empty: 0, cons: fn(acc, n) { if roster_tag_ctx_emitted_is(node: n, id: ^dag_surface_param_list) { acc + 1 } else { acc } })) + "\n"
+                    + "PROBE_STR_MATCHES " + int_to_decimal_string(value: fold_list(xs: node_subtree_nodes(root: artifact.tree), empty: 0, cons: fn(acc, n) { match parse_production_emitted_identity_optional(node: n) { Present { value: s } => if symbol_lexeme(sym: s) == "dag_surface_param_list" { acc + 1 } else { acc }  Absent => acc } })) + "\n"
                   let ctx = roster_tag_context(parse_root: artifact.tree, spans: parsed_spans, call: "map_get", to: "map_lookup", ret_head: "Optional")
                   let starts = fold_list(xs: ctx.provable_toplevel_starts, empty: "CTX_STARTS ", cons: fn(acc, s) { acc + int_to_decimal_string(value: s) + "," }) + "\n"
                   match roster_companion_outcome(sites: sites, companions: roster_companion_tag_debug_companion(), parse_root: artifact.tree, spans: parsed_spans, normalized_root: scoped.tree.root, imported: scoped.tree.import_bindings, homes: roster_companion_tag_debug_homes()) {
