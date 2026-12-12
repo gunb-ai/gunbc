@@ -127,7 +127,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, inline_fixture_module, single_module_fixture,
   rows_all, row_count, row_located_blocking_eq, row_census_pair,
   selector_located, selector_all_blocking, severity_blocking, cmp_at_least,
-  census_relation_count_delta, delta_cmp_at_most,
+  census_relation_count_delta, delta_cmp_at_most, measure_occurrences,
 }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
@@ -675,7 +675,7 @@ test data w_typed_waiting_persist_is_the_admitted_publication_path: CompileFixtu
         diagnostic_class: "ConstructorCallAdmissionRefused",
         subject_name: "persist_waiting_on_store",
         severity: severity_blocking()),
-      cmp: cmp_at_least(), k: 1),
+      cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
     // (ii) THE WHOLE-POPULATION CHECK, in its differential form: the admitted source's total blocking is
     // no greater than a baseline with the IDENTICAL import list (AtMost 0 delta), so the two
     // TypeRefMeasureBindingDisagreement rows the shared closure emits cancel and the obligation is
@@ -683,7 +683,7 @@ test data w_typed_waiting_persist_is_the_admitted_publication_path: CompileFixtu
     row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: admitted_waiting_persist_source)),
       source_b: baseline_waiting_persist_source,
-      relation: census_relation_count_delta(selector_all_blocking(), delta_cmp_at_most(), 0))
+      relation: census_relation_count_delta(selector_all_blocking(), delta_cmp_at_most(), 0, measure_occurrences()))
   ])
 
 // THE PORTED PREMISE. The original was `census_premise("the pool holds no decl fact for
