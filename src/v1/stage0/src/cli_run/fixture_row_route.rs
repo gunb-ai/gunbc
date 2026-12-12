@@ -643,11 +643,16 @@ fn parse_subject_filter(
             ..
         }) => match ctx.resolve(*variant_name).as_str() {
             "SubjectAny" => Ok(SubjectFilter::Any),
-            "SubjectContains" => Ok(SubjectFilter::Contains(str_field(
-                ctx,
-                inner,
-                "subject_substring",
-            )?)),
+            "SubjectContains" => {
+                let needle = str_field(ctx, inner, "subject_substring")?;
+                if needle.is_empty() {
+                    return Err(
+                        "`SubjectContains` requires a non-empty `subject_substring`: an empty needle matches every subject and silently behaves like `SubjectAny`"
+                            .to_string(),
+                    );
+                }
+                Ok(SubjectFilter::Contains(needle))
+            }
             "SubjectIs" => Ok(SubjectFilter::Is(str_field(ctx, inner, "subject_name")?)),
             "SubjectIsNot" => Ok(SubjectFilter::IsNot(str_field(ctx, inner, "subject_name")?)),
             other => Err(format!(
