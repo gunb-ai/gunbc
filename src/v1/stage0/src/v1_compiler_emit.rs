@@ -2875,7 +2875,8 @@ pub fn shell_channel_realized_by_target(c: ShellResultChannel, target: RenderTar
         if ((c.clone() == ShellResultChannel::ShellChanOverran)
             || (c.clone() == ShellResultChannel::ShellChanWallDeadlineSeconds))
         {
-            target_is_rust(target.clone())
+            // RED CONTROL PROBE: rust does not realize these channels -> emit refuses TransportEmissionNotModeled
+            false
         } else {
             target_renders_shell_transport(target.clone())
         }
