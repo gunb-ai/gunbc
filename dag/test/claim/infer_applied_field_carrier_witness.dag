@@ -4,7 +4,7 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.types { String }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, cmp_eq, inline_fixture_module, row_count, rows_all, selector_all_blocking,
-  selector_classes, severity_blocking, single_module_fixture,
+  selector_classes, severity_blocking, single_module_fixture, measure_occurrences,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -54,8 +54,8 @@ data concat_carrier_source: String = "module afc.concat\nimport std.types { Int,
 // AND zero blocking diagnostics overall, so a regression that surfaces a different class also reds.
 test fn a_bare_list_field_carries_instantiated_state_type() -> CompileFixtureRow {
   rows_all([
-    row_count(single_module_fixture(inline_fixture_module(bare_carrier_source)), selector_classes(["ArithmeticWithoutCarrier"], severity_blocking()), cmp_eq(), 0),
-    row_count(single_module_fixture(inline_fixture_module(bare_carrier_source)), selector_all_blocking(), cmp_eq(), 0),
+    row_count(single_module_fixture(inline_fixture_module(bare_carrier_source)), selector_classes(["ArithmeticWithoutCarrier"], severity_blocking()), cmp_eq(), 0, measure_occurrences()),
+    row_count(single_module_fixture(inline_fixture_module(bare_carrier_source)), selector_all_blocking(), cmp_eq(), 0, measure_occurrences()),
   ])
 }
 
@@ -64,7 +64,7 @@ test fn a_bare_list_field_carries_instantiated_state_type() -> CompileFixtureRow
 // authoring error. Zero blocking overall, and a non-runnable census is a failure.
 test fn a_concat_list_field_carries_instantiated_state_type() -> CompileFixtureRow {
   rows_all([
-    row_count(single_module_fixture(inline_fixture_module(concat_carrier_source)), selector_classes(["ArithmeticWithoutCarrier"], severity_blocking()), cmp_eq(), 0),
-    row_count(single_module_fixture(inline_fixture_module(concat_carrier_source)), selector_all_blocking(), cmp_eq(), 0),
+    row_count(single_module_fixture(inline_fixture_module(concat_carrier_source)), selector_classes(["ArithmeticWithoutCarrier"], severity_blocking()), cmp_eq(), 0, measure_occurrences()),
+    row_count(single_module_fixture(inline_fixture_module(concat_carrier_source)), selector_all_blocking(), cmp_eq(), 0, measure_occurrences()),
   ])
 }

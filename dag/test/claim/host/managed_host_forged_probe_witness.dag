@@ -12,7 +12,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   selector_located,
   severity_blocking,
   cmp_eq,
-  cmp_at_least,
+  cmp_at_least, measure_occurrences,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -45,14 +45,14 @@ test fn the_harness_runs_and_a_clean_source_emits_neither_wall_class() -> Compil
       single_module_fixture(inline_fixture_module(harness_control_source)),
       selector_classes(["SoleConstructorViolation"], severity_blocking()),
       cmp_eq(),
-      0
-    ),
+      0,
+    measure_occurrences()),
     row_count(
       single_module_fixture(inline_fixture_module(harness_control_source)),
       selector_classes(["ConstructorCallAdmissionRefused"], severity_blocking()),
       cmp_eq(),
-      0
-    )
+      0,
+    measure_occurrences())
   ])
 }
 
@@ -63,26 +63,26 @@ test fn each_forged_managed_host_carrier_is_refused_at_its_literal() -> CompileF
       single_module_fixture(inline_fixture_module(forged_probe_source)),
       selector_located("SoleConstructorViolation", "ManagedHost", severity_blocking()),
       cmp_at_least(),
-      1
-    ),
+      1,
+    measure_occurrences()),
     row_count(
       single_module_fixture(inline_fixture_module(forged_probe_source)),
       selector_located("SoleConstructorViolation", "BmcControlBinding", severity_blocking()),
       cmp_at_least(),
-      1
-    ),
+      1,
+    measure_occurrences()),
     row_count(
       single_module_fixture(inline_fixture_module(forged_probe_source)),
       selector_located("SoleConstructorViolation", "BmcControlBoundRoute", severity_blocking()),
       cmp_at_least(),
-      1
-    ),
+      1,
+    measure_occurrences()),
     row_count(
       single_module_fixture(inline_fixture_module(forged_probe_source)),
       selector_located("SoleConstructorViolation", "AdmittedResetSubject", severity_blocking()),
       cmp_at_least(),
-      1
-    )
+      1,
+    measure_occurrences())
   ])
 }
 
@@ -94,8 +94,8 @@ test fn a_forged_boot_subject_carrying_the_reset_selection_is_refused_at_its_lit
     single_module_fixture(inline_fixture_module(forged_probe_source)),
     selector_located("SoleConstructorViolation", "AdmittedBootSubject", severity_blocking()),
     cmp_at_least(),
-    1
-    )
+    1,
+    measure_occurrences())
 }
 
 // THE FIXTURE MINT AND THE RUN'S ISSUING STEP REFUSE A CALLER OUTSIDE THEIR ADMITTED ROOTS.
@@ -105,20 +105,20 @@ test fn the_fixture_mint_and_the_issuing_step_refuse_an_outside_caller() -> Comp
       single_module_fixture(inline_fixture_module(forged_probe_source)),
       selector_located("ConstructorCallAdmissionRefused", "managed_host_fixture", severity_blocking()),
       cmp_at_least(),
-      1
-    ),
+      1,
+    measure_occurrences()),
     row_count(
       single_module_fixture(inline_fixture_module(forged_probe_source)),
       selector_located("ConstructorCallAdmissionRefused", "host_reset_return_issue_and_watch", severity_blocking()),
       cmp_at_least(),
-      1
-    ),
+      1,
+    measure_occurrences()),
     row_count(
       single_module_fixture(inline_fixture_module(forged_probe_source)),
       selector_located("ConstructorCallAdmissionRefused", "boot_drive_handoff", severity_blocking()),
       cmp_at_least(),
-      1
-    )
+      1,
+    measure_occurrences())
   ])
 }
 
@@ -131,8 +131,8 @@ test fn a_boot_medium_fetch_from_outside_its_entries_is_refused() -> CompileFixt
     single_module_fixture(inline_fixture_module(forged_probe_source)),
     selector_located("ConstructorCallAdmissionRefused", "fetch_boot_medium", severity_blocking()),
     cmp_at_least(),
-    1
-    )
+    1,
+    measure_occurrences())
 }
 
 // THE EVIDENCE-FIXTURE SEALS, DIRECT AND INDIRECT, EACH BESIDE THE ADMITTED CONTROL (side-chat
@@ -158,8 +158,8 @@ test fn an_unrostered_caller_is_refused_at_the_evidence_fixture_mint() -> Compil
     single_module_fixture(inline_fixture_module(forged_probe_source)),
     selector_located("ConstructorCallAdmissionRefused", "megarac_operation_evidence_fixture_for", severity_blocking()),
     cmp_at_least(),
-    1
-    )
+    1,
+    measure_occurrences())
 }
 
 test fn an_unrostered_caller_is_refused_at_the_witness_evidence_helper() -> CompileFixtureRow {
@@ -167,8 +167,8 @@ test fn an_unrostered_caller_is_refused_at_the_witness_evidence_helper() -> Comp
     single_module_fixture(inline_fixture_module(forged_probe_source)),
     selector_located("ConstructorCallAdmissionRefused", "witness_evidence_reporting", severity_blocking()),
     cmp_at_least(),
-    1
-    )
+    1,
+    measure_occurrences())
 }
 
 // THE FORGERY GOES THROUGH THE DOOR, NOT A LITERAL. MegaRacOperationEvidence is sole_constructor
@@ -183,6 +183,6 @@ test fn the_evidence_forgery_goes_through_the_door_and_not_a_literal() -> Compil
     single_module_fixture(inline_fixture_module(forged_probe_source)),
     selector_located("SoleConstructorViolation", "MegaRacOperationEvidence", severity_blocking()),
     cmp_eq(),
-    0
-    )
+    0,
+    measure_occurrences())
 }

@@ -12,7 +12,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   severity_blocking,
   cmp_eq,
   cmp_at_least,
-  CompileFixtureRow,
+  CompileFixtureRow, measure_occurrences,
 }
 
 // A LAMBDA PARAMETER WHOSE DECLARED TYPE IS A TYPE VARIABLE MUST BIND THAT TYPE VARIABLE.
@@ -59,8 +59,8 @@ fn blocking_verdict_eq(source: String, wanted: String, expected: Int) -> Compile
     fixture: single_module_fixture(source: inline_fixture_module(content: source)),
     selector: selector_classes(classes: [wanted], severity: severity_blocking()),
     cmp: cmp_eq(),
-    k: expected
-  )
+    k: expected,
+  measure: measure_occurrences())
 }
 
 fn blocking_verdict_at_least(source: String, wanted: String, k: Int) -> CompileFixtureRow {
@@ -68,8 +68,8 @@ fn blocking_verdict_at_least(source: String, wanted: String, k: Int) -> CompileF
     fixture: single_module_fixture(source: inline_fixture_module(content: source)),
     selector: selector_classes(classes: [wanted], severity: severity_blocking()),
     cmp: cmp_at_least(),
-    k: k
-  )
+    k: k,
+  measure: measure_occurrences())
 }
 
 fn total_blocking_eq(source: String, expected: Int) -> CompileFixtureRow {
@@ -77,8 +77,8 @@ fn total_blocking_eq(source: String, expected: Int) -> CompileFixtureRow {
     fixture: single_module_fixture(source: inline_fixture_module(content: source)),
     selector: selector_all_blocking(),
     cmp: cmp_eq(),
-    k: expected
-  )
+    k: expected,
+  measure: measure_occurrences())
 }
 
 fn total_blocking_at_least(source: String, k: Int) -> CompileFixtureRow {
@@ -86,8 +86,8 @@ fn total_blocking_at_least(source: String, k: Int) -> CompileFixtureRow {
     fixture: single_module_fixture(source: inline_fixture_module(content: source)),
     selector: selector_all_blocking(),
     cmp: cmp_at_least(),
-    k: k
-  )
+    k: k,
+  measure: measure_occurrences())
 }
 
 fn subject_blocking_at_least(source: String, diagnostic_class: String, subject_name: String, k: Int) -> CompileFixtureRow {
@@ -95,8 +95,8 @@ fn subject_blocking_at_least(source: String, diagnostic_class: String, subject_n
     fixture: single_module_fixture(source: inline_fixture_module(content: source)),
     selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: severity_blocking()),
     cmp: cmp_at_least(),
-    k: k
-  )
+    k: k,
+  measure: measure_occurrences())
 }
 
 data record_field_lambda_source: String = "module probe_generic_record_lambda_field\nimport std.types { Int, List }\ntype Sink<R> {\n  emit: fn(R) -> Int\n  seed: R\n}\nfn use_sink<R>(s: Sink<R>) -> Int {\n  s.emit(s.seed)\n}\nfn asks() -> Int {\n  use_sink(s: Sink { emit: xs => xs |> count, seed: [1, 2, 3] })\n}\n"
