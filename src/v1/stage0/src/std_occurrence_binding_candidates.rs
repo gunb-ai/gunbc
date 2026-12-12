@@ -359,37 +359,16 @@ pub fn declaration_exposure_from_containment(
     bind_slot: crate::std_optional::Optional<BindSlot>,
 ) -> Rc<DeclarationExposure> {
     match grounding.clone() {
-        DeclarationExposureGrounding::NamespaceStructuralRootExposure => {
-            declaration_exposure_namespace_structural_root(module_path.clone(), containment.clone())
-        }
-        DeclarationExposureGrounding::ModuleLocalMemberExposure => {
-            declaration_exposure_module_local_member(
-                module_path.clone(),
-                containment.clone(),
-                binder_body_scope_answers(bind_slot),
-            )
-        }
-        DeclarationExposureGrounding::CrossFileProviderExportedExposure => {
-            match (*declaration_exposure_module_local_member(
-                module_path.clone(),
-                containment.clone(),
-                false,
-            ))
-            .clone()
-            {
-                DeclarationExposure::ModuleExposure { module: _, .. } => {
-                    Rc::new(DeclarationExposure::RootExposure)
-                }
-                DeclarationExposure::LexicalExposure {
-                    exposing_scope: exposing_scope,
-                    ..
-                } => Rc::new(DeclarationExposure::LexicalExposure {
-                    exposing_scope: exposing_scope.clone(),
-                }),
-                DeclarationExposure::RootExposure => Rc::new(DeclarationExposure::RootExposure),
-            }
-        }
-    }
+    crate::std_occurrence_binding_candidates::DeclarationExposureGrounding::NamespaceStructuralRootExposure => declaration_exposure_namespace_structural_root(module_path.clone(), containment.clone()),
+    crate::std_occurrence_binding_candidates::DeclarationExposureGrounding::ModuleLocalMemberExposure => declaration_exposure_module_local_member(module_path.clone(), containment.clone(), binder_body_scope_answers(bind_slot)),
+    crate::std_occurrence_binding_candidates::DeclarationExposureGrounding::CrossFileProviderExportedExposure => match (*declaration_exposure_module_local_member(module_path.clone(), containment.clone(), false)).clone() {
+    crate::std_occurrence_binding_candidates::DeclarationExposure::ModuleExposure { module: _, .. } => Rc::new(DeclarationExposure::RootExposure),
+    crate::std_occurrence_binding_candidates::DeclarationExposure::LexicalExposure { exposing_scope: exposing_scope, .. } => Rc::new(DeclarationExposure::LexicalExposure {
+    exposing_scope: exposing_scope.clone(),
+}),
+    crate::std_occurrence_binding_candidates::DeclarationExposure::RootExposure => Rc::new(DeclarationExposure::RootExposure),
+},
+}
 }
 
 pub fn declaration_exposure_fold_step(
@@ -555,7 +534,10 @@ pub fn module_exposure_declaration_missing_path_refusal(
     ) {
         std::option::Option::None => std::option::Option::None,
         Some(exposure) => match (*exposure.clone()).clone() {
-            DeclarationExposure::ModuleExposure { module: _, .. } => {
+            crate::std_occurrence_binding_candidates::DeclarationExposure::ModuleExposure {
+                module: _,
+                ..
+            } => {
                 match v1_rt::map_get(&module_by_occurrence, declaration.occurrence.value.clone()) {
                     std::option::Option::None => Some(Rc::new(
                         OccurrenceModulePathIndexRefusal::MissingOccurrenceModulePathRow {
@@ -565,10 +547,13 @@ pub fn module_exposure_declaration_missing_path_refusal(
                     Some(_) => std::option::Option::None,
                 }
             }
-            DeclarationExposure::LexicalExposure {
-                exposing_scope: _, ..
+            crate::std_occurrence_binding_candidates::DeclarationExposure::LexicalExposure {
+                exposing_scope: _,
+                ..
             } => std::option::Option::None,
-            DeclarationExposure::RootExposure => std::option::Option::None,
+            crate::std_occurrence_binding_candidates::DeclarationExposure::RootExposure => {
+                std::option::Option::None
+            }
         },
     }
 }
@@ -746,11 +731,11 @@ pub fn declaration_exposed_on_reference_chain(
     match exposure_of_occurrence(exposure_by_occurrence, declaration.occurrence.clone()) {
         std::option::Option::None => false,
         Some(exposure) => match (*exposure.clone()).clone() {
-            DeclarationExposure::LexicalExposure {
+            crate::std_occurrence_binding_candidates::DeclarationExposure::LexicalExposure {
                 exposing_scope: exposing_scope,
                 ..
             } => declaration_lexically_exposed(exposing_scope.clone(), reference.clone()),
-            DeclarationExposure::ModuleExposure {
+            crate::std_occurrence_binding_candidates::DeclarationExposure::ModuleExposure {
                 module: exposure_module,
                 ..
             } => declaration_module_sibling_exposed(
@@ -760,7 +745,7 @@ pub fn declaration_exposed_on_reference_chain(
                 module_by_occurrence,
                 order_by_occurrence,
             ),
-            DeclarationExposure::RootExposure => true,
+            crate::std_occurrence_binding_candidates::DeclarationExposure::RootExposure => true,
         },
     }
 }
@@ -820,50 +805,27 @@ pub fn declarations_by_name_build(
     declarations: Rc<Vec<Rc<DeclarationOccurrence>>>,
 ) -> Rc<DeclarationsByNameBuild> {
     {
-        let fold_result = declarations.iter().cloned().fold(
-            Rc::new(DeclarationsByNameFold::DeclarationsByNameFoldReady {
-                by_name: v1_rt::rc_empty_map::<_, _>(),
-            }),
-            |acc: Rc<DeclarationsByNameFold>, declaration: Rc<DeclarationOccurrence>| match (*acc
-                .clone())
-            .clone()
-            {
-                DeclarationsByNameFold::DeclarationsByNameFoldMissing { occurrence: _, .. } => {
-                    acc.clone()
-                }
-                DeclarationsByNameFold::DeclarationsByNameFoldReady {
-                    by_name: by_name, ..
-                } => match v1_rt::map_get(&entries_by_id, declaration.occurrence.value.clone()) {
-                    std::option::Option::None => {
-                        Rc::new(DeclarationsByNameFold::DeclarationsByNameFoldMissing {
-                            occurrence: declaration.occurrence.clone(),
-                        })
-                    }
-                    Some(entry) => Rc::new(DeclarationsByNameFold::DeclarationsByNameFoldReady {
-                        by_name: declarations_by_name_insert(
-                            by_name.clone(),
-                            entry.projection.authored_name.clone(),
-                            declaration.clone(),
-                        ),
-                    }),
-                },
-            },
-        );
+        let fold_result = declarations.iter().cloned().fold(Rc::new(DeclarationsByNameFold::DeclarationsByNameFoldReady {
+    by_name: v1_rt::rc_empty_map::<_, _>(),
+}), |acc: Rc<DeclarationsByNameFold>, declaration: Rc<DeclarationOccurrence>| match (*acc.clone()).clone() {
+    crate::std_occurrence_binding_candidates::DeclarationsByNameFold::DeclarationsByNameFoldMissing { occurrence: _, .. } => acc.clone(),
+    crate::std_occurrence_binding_candidates::DeclarationsByNameFold::DeclarationsByNameFoldReady { by_name: by_name, .. } => match v1_rt::map_get(&entries_by_id, declaration.occurrence.value.clone()) {
+    std::option::Option::None => Rc::new(DeclarationsByNameFold::DeclarationsByNameFoldMissing {
+    occurrence: declaration.occurrence.clone(),
+}),
+    Some(entry) => Rc::new(DeclarationsByNameFold::DeclarationsByNameFoldReady {
+    by_name: declarations_by_name_insert(by_name.clone(), entry.projection.authored_name.clone(), declaration.clone()),
+}),
+},
+});
         match (*fold_result.clone()).clone() {
-            DeclarationsByNameFold::DeclarationsByNameFoldReady {
-                by_name: by_name, ..
-            } => Rc::new(DeclarationsByNameBuild::DeclarationsByNameReady {
-                by_name: by_name.clone(),
-            }),
-            DeclarationsByNameFold::DeclarationsByNameFoldMissing {
-                occurrence: occurrence,
-                ..
-            } => Rc::new(
-                DeclarationsByNameBuild::DeclarationsByNameMissingIndexEntry {
-                    occurrence: occurrence.clone(),
-                },
-            ),
-        }
+    crate::std_occurrence_binding_candidates::DeclarationsByNameFold::DeclarationsByNameFoldReady { by_name: by_name, .. } => Rc::new(DeclarationsByNameBuild::DeclarationsByNameReady {
+    by_name: by_name.clone(),
+}),
+    crate::std_occurrence_binding_candidates::DeclarationsByNameFold::DeclarationsByNameFoldMissing { occurrence: occurrence, .. } => Rc::new(DeclarationsByNameBuild::DeclarationsByNameMissingIndexEntry {
+    occurrence: occurrence.clone(),
+}),
+}
     }
 }
 
@@ -895,22 +857,14 @@ pub fn occurrence_candidate_index_build(
     inputs: Rc<OccurrenceBindingCandidateInputs>,
 ) -> Rc<OccurrenceCandidateIndexBuild> {
     match (*crate::std_occurrence_identity::occurrence_transport_validate(transport)).clone() {
-        OccurrenceTransportValidation::OccurrenceTransportRefused {
-            refusal: refusal, ..
-        } => Rc::new(
-            OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexTransportRefused {
-                refusal: refusal.clone(),
-            },
-        ),
-        OccurrenceTransportValidation::OccurrenceTransportValidated {
-            transport: validated,
-            ..
-        } => {
-            let module_path_build = module_by_occurrence_build(inputs.module_paths.clone());
-            let exposure_build = exposure_by_occurrence_build(inputs.exposure_rows.clone());
-            let order_build =
-                authored_order_by_occurrence_build(inputs.authored_order_rows.clone());
-            match module_path_build.refusal.clone() {
+    crate::std_occurrence_identity::OccurrenceTransportValidation::OccurrenceTransportRefused { refusal: refusal, .. } => Rc::new(OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexTransportRefused {
+    refusal: refusal.clone(),
+}),
+    crate::std_occurrence_identity::OccurrenceTransportValidation::OccurrenceTransportValidated { transport: validated, .. } => {
+        let module_path_build = module_by_occurrence_build(inputs.module_paths.clone());
+let exposure_build = exposure_by_occurrence_build(inputs.exposure_rows.clone());
+let order_build = authored_order_by_occurrence_build(inputs.authored_order_rows.clone());
+match module_path_build.refusal.clone() {
     Some(refusal) => Rc::new(OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexModulePathRefused {
     refusal: refusal.clone(),
 }),
@@ -935,10 +889,10 @@ pub fn occurrence_candidate_index_build(
     refusal: refusal.clone(),
 }),
     std::option::Option::None => match (*declarations_by_name_build(validated.entries_by_id.clone(), validated.declarations.clone())).clone() {
-    DeclarationsByNameBuild::DeclarationsByNameMissingIndexEntry { occurrence: occurrence, .. } => Rc::new(OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexDeclarationBucketRefused {
+    crate::std_occurrence_binding_candidates::DeclarationsByNameBuild::DeclarationsByNameMissingIndexEntry { occurrence: occurrence, .. } => Rc::new(OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexDeclarationBucketRefused {
     occurrence: occurrence.clone(),
 }),
-    DeclarationsByNameBuild::DeclarationsByNameReady { by_name: by_name, .. } => Rc::new(OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexReady {
+    crate::std_occurrence_binding_candidates::DeclarationsByNameBuild::DeclarationsByNameReady { by_name: by_name, .. } => Rc::new(OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexReady {
     index: Rc::new(OccurrenceCandidateIndex {
     validated: validated.clone(),
     declarations_by_name: by_name.clone(),
@@ -954,8 +908,8 @@ pub fn occurrence_candidate_index_build(
 },
 },
 }
-        }
-    }
+},
+}
 }
 
 pub fn candidate_occurrence_ids_for_reference(
@@ -1127,176 +1081,120 @@ pub fn bound_reference_population_fold_step(
     projection: Rc<ReferenceBindingProjection>,
 ) -> Rc<BoundReferencePopulationBuild> {
     match (*projection.clone()).clone() {
-        ReferenceBindingProjection::ReferenceBindingProjectionBound {
-            provider: provider, ..
-        } => Rc::new(BoundReferencePopulationBuild {
-            providers_reversed: v1_rt::concat(
-                Rc::new(vec![provider.clone()]),
-                acc.providers_reversed.clone(),
-            ),
-            first_failure: acc.first_failure.clone(),
-            more_failures_reversed: acc.more_failures_reversed.clone(),
-        }),
-        ReferenceBindingProjection::ReferenceBindingProjectionUnbound { occurrence: _, .. } => {
-            match acc.first_failure.clone() {
-                std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
-                    providers_reversed: acc.providers_reversed.clone(),
-                    first_failure: Some(projection.clone()),
-                    more_failures_reversed: acc.more_failures_reversed.clone(),
-                }),
-                Some(_) => Rc::new(BoundReferencePopulationBuild {
-                    providers_reversed: acc.providers_reversed.clone(),
-                    first_failure: acc.first_failure.clone(),
-                    more_failures_reversed: v1_rt::concat(
-                        Rc::new(vec![projection.clone()]),
-                        acc.more_failures_reversed.clone(),
-                    ),
-                }),
-            }
-        }
-        ReferenceBindingProjection::ReferenceBindingProjectionAmbiguous {
-            occurrence: _, ..
-        } => match acc.first_failure.clone() {
-            std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
-                providers_reversed: acc.providers_reversed.clone(),
-                first_failure: Some(projection.clone()),
-                more_failures_reversed: acc.more_failures_reversed.clone(),
-            }),
-            Some(_) => Rc::new(BoundReferencePopulationBuild {
-                providers_reversed: acc.providers_reversed.clone(),
-                first_failure: acc.first_failure.clone(),
-                more_failures_reversed: v1_rt::concat(
-                    Rc::new(vec![projection.clone()]),
-                    acc.more_failures_reversed.clone(),
-                ),
-            }),
-        },
-        ReferenceBindingProjection::ReferenceBindingProjectionTransportRefused {
-            refusal: _,
-            ..
-        } => match acc.first_failure.clone() {
-            std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
-                providers_reversed: acc.providers_reversed.clone(),
-                first_failure: Some(projection.clone()),
-                more_failures_reversed: acc.more_failures_reversed.clone(),
-            }),
-            Some(_) => Rc::new(BoundReferencePopulationBuild {
-                providers_reversed: acc.providers_reversed.clone(),
-                first_failure: acc.first_failure.clone(),
-                more_failures_reversed: v1_rt::concat(
-                    Rc::new(vec![projection.clone()]),
-                    acc.more_failures_reversed.clone(),
-                ),
-            }),
-        },
-        ReferenceBindingProjection::ReferenceBindingProjectionModulePathRefused {
-            refusal: _,
-            ..
-        } => match acc.first_failure.clone() {
-            std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
-                providers_reversed: acc.providers_reversed.clone(),
-                first_failure: Some(projection.clone()),
-                more_failures_reversed: acc.more_failures_reversed.clone(),
-            }),
-            Some(_) => Rc::new(BoundReferencePopulationBuild {
-                providers_reversed: acc.providers_reversed.clone(),
-                first_failure: acc.first_failure.clone(),
-                more_failures_reversed: v1_rt::concat(
-                    Rc::new(vec![projection.clone()]),
-                    acc.more_failures_reversed.clone(),
-                ),
-            }),
-        },
-        ReferenceBindingProjection::ReferenceBindingProjectionExposureRefused {
-            refusal: _,
-            ..
-        } => match acc.first_failure.clone() {
-            std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
-                providers_reversed: acc.providers_reversed.clone(),
-                first_failure: Some(projection.clone()),
-                more_failures_reversed: acc.more_failures_reversed.clone(),
-            }),
-            Some(_) => Rc::new(BoundReferencePopulationBuild {
-                providers_reversed: acc.providers_reversed.clone(),
-                first_failure: acc.first_failure.clone(),
-                more_failures_reversed: v1_rt::concat(
-                    Rc::new(vec![projection.clone()]),
-                    acc.more_failures_reversed.clone(),
-                ),
-            }),
-        },
-        ReferenceBindingProjection::ReferenceBindingProjectionAuthoredOrderRefused {
-            refusal: _,
-            ..
-        } => match acc.first_failure.clone() {
-            std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
-                providers_reversed: acc.providers_reversed.clone(),
-                first_failure: Some(projection.clone()),
-                more_failures_reversed: acc.more_failures_reversed.clone(),
-            }),
-            Some(_) => Rc::new(BoundReferencePopulationBuild {
-                providers_reversed: acc.providers_reversed.clone(),
-                first_failure: acc.first_failure.clone(),
-                more_failures_reversed: v1_rt::concat(
-                    Rc::new(vec![projection.clone()]),
-                    acc.more_failures_reversed.clone(),
-                ),
-            }),
-        },
-        ReferenceBindingProjection::ReferenceBindingProjectionDeclarationBucketRefused {
-            occurrence: _,
-            ..
-        } => match acc.first_failure.clone() {
-            std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
-                providers_reversed: acc.providers_reversed.clone(),
-                first_failure: Some(projection.clone()),
-                more_failures_reversed: acc.more_failures_reversed.clone(),
-            }),
-            Some(_) => Rc::new(BoundReferencePopulationBuild {
-                providers_reversed: acc.providers_reversed.clone(),
-                first_failure: acc.first_failure.clone(),
-                more_failures_reversed: v1_rt::concat(
-                    Rc::new(vec![projection.clone()]),
-                    acc.more_failures_reversed.clone(),
-                ),
-            }),
-        },
-        ReferenceBindingProjection::ReferenceBindingProjectionModulePathMissing {
-            occurrence: _,
-            ..
-        } => match acc.first_failure.clone() {
-            std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
-                providers_reversed: acc.providers_reversed.clone(),
-                first_failure: Some(projection.clone()),
-                more_failures_reversed: acc.more_failures_reversed.clone(),
-            }),
-            Some(_) => Rc::new(BoundReferencePopulationBuild {
-                providers_reversed: acc.providers_reversed.clone(),
-                first_failure: acc.first_failure.clone(),
-                more_failures_reversed: v1_rt::concat(
-                    Rc::new(vec![projection.clone()]),
-                    acc.more_failures_reversed.clone(),
-                ),
-            }),
-        },
-        ReferenceBindingProjection::ReferenceBindingProjectionWrongCategory { .. } => {
-            match acc.first_failure.clone() {
-                std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
-                    providers_reversed: acc.providers_reversed.clone(),
-                    first_failure: Some(projection.clone()),
-                    more_failures_reversed: acc.more_failures_reversed.clone(),
-                }),
-                Some(_) => Rc::new(BoundReferencePopulationBuild {
-                    providers_reversed: acc.providers_reversed.clone(),
-                    first_failure: acc.first_failure.clone(),
-                    more_failures_reversed: v1_rt::concat(
-                        Rc::new(vec![projection.clone()]),
-                        acc.more_failures_reversed.clone(),
-                    ),
-                }),
-            }
-        }
-    }
+    crate::std_occurrence_binding_candidates::ReferenceBindingProjection::ReferenceBindingProjectionBound { provider: provider, .. } => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: v1_rt::concat(Rc::new(vec![provider.clone()]), acc.providers_reversed.clone()),
+    first_failure: acc.first_failure.clone(),
+    more_failures_reversed: acc.more_failures_reversed.clone(),
+}),
+    crate::std_occurrence_binding_candidates::ReferenceBindingProjection::ReferenceBindingProjectionUnbound { occurrence: _, .. } => match acc.first_failure.clone() {
+    std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: Some(projection.clone()),
+    more_failures_reversed: acc.more_failures_reversed.clone(),
+}),
+    Some(_) => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: acc.first_failure.clone(),
+    more_failures_reversed: v1_rt::concat(Rc::new(vec![projection.clone()]), acc.more_failures_reversed.clone()),
+}),
+},
+    crate::std_occurrence_binding_candidates::ReferenceBindingProjection::ReferenceBindingProjectionAmbiguous { occurrence: _, .. } => match acc.first_failure.clone() {
+    std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: Some(projection.clone()),
+    more_failures_reversed: acc.more_failures_reversed.clone(),
+}),
+    Some(_) => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: acc.first_failure.clone(),
+    more_failures_reversed: v1_rt::concat(Rc::new(vec![projection.clone()]), acc.more_failures_reversed.clone()),
+}),
+},
+    crate::std_occurrence_binding_candidates::ReferenceBindingProjection::ReferenceBindingProjectionTransportRefused { refusal: _, .. } => match acc.first_failure.clone() {
+    std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: Some(projection.clone()),
+    more_failures_reversed: acc.more_failures_reversed.clone(),
+}),
+    Some(_) => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: acc.first_failure.clone(),
+    more_failures_reversed: v1_rt::concat(Rc::new(vec![projection.clone()]), acc.more_failures_reversed.clone()),
+}),
+},
+    crate::std_occurrence_binding_candidates::ReferenceBindingProjection::ReferenceBindingProjectionModulePathRefused { refusal: _, .. } => match acc.first_failure.clone() {
+    std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: Some(projection.clone()),
+    more_failures_reversed: acc.more_failures_reversed.clone(),
+}),
+    Some(_) => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: acc.first_failure.clone(),
+    more_failures_reversed: v1_rt::concat(Rc::new(vec![projection.clone()]), acc.more_failures_reversed.clone()),
+}),
+},
+    crate::std_occurrence_binding_candidates::ReferenceBindingProjection::ReferenceBindingProjectionExposureRefused { refusal: _, .. } => match acc.first_failure.clone() {
+    std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: Some(projection.clone()),
+    more_failures_reversed: acc.more_failures_reversed.clone(),
+}),
+    Some(_) => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: acc.first_failure.clone(),
+    more_failures_reversed: v1_rt::concat(Rc::new(vec![projection.clone()]), acc.more_failures_reversed.clone()),
+}),
+},
+    crate::std_occurrence_binding_candidates::ReferenceBindingProjection::ReferenceBindingProjectionAuthoredOrderRefused { refusal: _, .. } => match acc.first_failure.clone() {
+    std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: Some(projection.clone()),
+    more_failures_reversed: acc.more_failures_reversed.clone(),
+}),
+    Some(_) => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: acc.first_failure.clone(),
+    more_failures_reversed: v1_rt::concat(Rc::new(vec![projection.clone()]), acc.more_failures_reversed.clone()),
+}),
+},
+    crate::std_occurrence_binding_candidates::ReferenceBindingProjection::ReferenceBindingProjectionDeclarationBucketRefused { occurrence: _, .. } => match acc.first_failure.clone() {
+    std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: Some(projection.clone()),
+    more_failures_reversed: acc.more_failures_reversed.clone(),
+}),
+    Some(_) => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: acc.first_failure.clone(),
+    more_failures_reversed: v1_rt::concat(Rc::new(vec![projection.clone()]), acc.more_failures_reversed.clone()),
+}),
+},
+    crate::std_occurrence_binding_candidates::ReferenceBindingProjection::ReferenceBindingProjectionModulePathMissing { occurrence: _, .. } => match acc.first_failure.clone() {
+    std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: Some(projection.clone()),
+    more_failures_reversed: acc.more_failures_reversed.clone(),
+}),
+    Some(_) => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: acc.first_failure.clone(),
+    more_failures_reversed: v1_rt::concat(Rc::new(vec![projection.clone()]), acc.more_failures_reversed.clone()),
+}),
+},
+    crate::std_occurrence_binding_candidates::ReferenceBindingProjection::ReferenceBindingProjectionWrongCategory { .. } => match acc.first_failure.clone() {
+    std::option::Option::None => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: Some(projection.clone()),
+    more_failures_reversed: acc.more_failures_reversed.clone(),
+}),
+    Some(_) => Rc::new(BoundReferencePopulationBuild {
+    providers_reversed: acc.providers_reversed.clone(),
+    first_failure: acc.first_failure.clone(),
+    more_failures_reversed: v1_rt::concat(Rc::new(vec![projection.clone()]), acc.more_failures_reversed.clone()),
+}),
+},
+}
 }
 
 pub fn bound_reference_population_from_projections(
@@ -1340,20 +1238,13 @@ pub fn direct_module_dependencies_from_bound_population(
     population: Rc<BoundReferencePopulation>,
 ) -> Rc<DirectModuleDependencyBuild> {
     match (*population.clone()).clone() {
-        BoundReferencePopulation::AllReferencesBound {
-            providers: providers,
-            ..
-        } => Rc::new(
-            DirectModuleDependencyBuild::DirectModuleDependencyListReady {
-                edges: direct_module_dependencies_from_providers(providers.clone()),
-            },
-        ),
-        BoundReferencePopulation::ReferencePopulationRefused { .. } => Rc::new(
-            DirectModuleDependencyBuild::DirectModuleDependencyPopulationRefused {
-                population: population.clone(),
-            },
-        ),
-    }
+    crate::std_occurrence_binding_candidates::BoundReferencePopulation::AllReferencesBound { providers: providers, .. } => Rc::new(DirectModuleDependencyBuild::DirectModuleDependencyListReady {
+    edges: direct_module_dependencies_from_providers(providers.clone()),
+}),
+    crate::std_occurrence_binding_candidates::BoundReferencePopulation::ReferencePopulationRefused { .. } => Rc::new(DirectModuleDependencyBuild::DirectModuleDependencyPopulationRefused {
+    population: population.clone(),
+}),
+}
 }
 
 pub fn module_path_file_row_dissolution_note() -> String {
@@ -1614,8 +1505,8 @@ pub fn cross_file_binding_provenance_fold_step(
         let projection =
             cross_file_binding_provenance_from_provider(provider, acc.module_files.clone());
         match (*projection.clone()).clone() {
-    CrossFileBindingProvenanceProjection::CrossFileBindingProvenanceProjectionBound { provenance: provenance, .. } => { let __rb_0_0 = acc.module_files.clone(); let __rb_1_0 = v1_rt::concat(Rc::new(vec![provenance.clone()]), acc.provenances_reversed.clone()); let __rb_2_0 = acc.first_failure.clone(); let __rb_3_0 = acc.more_failures_reversed.clone(); let mut __rb_h = acc; match Rc::get_mut(&mut __rb_h) { Some(__rb_r) => { __rb_r.module_files = __rb_0_0; __rb_r.provenances_reversed = __rb_1_0; __rb_r.first_failure = __rb_2_0; __rb_r.more_failures_reversed = __rb_3_0; } None => { __rb_h = Rc::new(CrossFileBindingProvenanceBuild { module_files: __rb_0_0, provenances_reversed: __rb_1_0, first_failure: __rb_2_0, more_failures_reversed: __rb_3_0 }); } } __rb_h },
-    CrossFileBindingProvenanceProjection::CrossFileBindingProvenanceProjectionFilePathMissing { module_path: _, .. } => match acc.first_failure.clone() {
+    crate::std_occurrence_binding_candidates::CrossFileBindingProvenanceProjection::CrossFileBindingProvenanceProjectionBound { provenance: provenance, .. } => { let __rb_0_0 = acc.module_files.clone(); let __rb_1_0 = v1_rt::concat(Rc::new(vec![provenance.clone()]), acc.provenances_reversed.clone()); let __rb_2_0 = acc.first_failure.clone(); let __rb_3_0 = acc.more_failures_reversed.clone(); let mut __rb_h = acc; match Rc::get_mut(&mut __rb_h) { Some(__rb_r) => { __rb_r.module_files = __rb_0_0; __rb_r.provenances_reversed = __rb_1_0; __rb_r.first_failure = __rb_2_0; __rb_r.more_failures_reversed = __rb_3_0; } None => { __rb_h = Rc::new(CrossFileBindingProvenanceBuild { module_files: __rb_0_0, provenances_reversed: __rb_1_0, first_failure: __rb_2_0, more_failures_reversed: __rb_3_0 }); } } __rb_h },
+    crate::std_occurrence_binding_candidates::CrossFileBindingProvenanceProjection::CrossFileBindingProvenanceProjectionFilePathMissing { module_path: _, .. } => match acc.first_failure.clone() {
     std::option::Option::None => { let __rb_0_0 = acc.module_files.clone(); let __rb_1_0 = acc.provenances_reversed.clone(); let __rb_2_0 = Some(projection.clone()); let __rb_3_0 = acc.more_failures_reversed.clone(); let mut __rb_h = acc; match Rc::get_mut(&mut __rb_h) { Some(__rb_r) => { __rb_r.module_files = __rb_0_0; __rb_r.provenances_reversed = __rb_1_0; __rb_r.first_failure = __rb_2_0; __rb_r.more_failures_reversed = __rb_3_0; } None => { __rb_h = Rc::new(CrossFileBindingProvenanceBuild { module_files: __rb_0_0, provenances_reversed: __rb_1_0, first_failure: __rb_2_0, more_failures_reversed: __rb_3_0 }); } } __rb_h },
     Some(_) => { let __rb_0_0 = acc.module_files.clone(); let __rb_1_0 = acc.provenances_reversed.clone(); let __rb_2_0 = acc.first_failure.clone(); let __rb_3_0 = v1_rt::concat(Rc::new(vec![projection.clone()]), acc.more_failures_reversed.clone()); let mut __rb_h = acc; match Rc::get_mut(&mut __rb_h) { Some(__rb_r) => { __rb_r.module_files = __rb_0_0; __rb_r.provenances_reversed = __rb_1_0; __rb_r.first_failure = __rb_2_0; __rb_r.more_failures_reversed = __rb_3_0; } None => { __rb_h = Rc::new(CrossFileBindingProvenanceBuild { module_files: __rb_0_0, provenances_reversed: __rb_1_0, first_failure: __rb_2_0, more_failures_reversed: __rb_3_0 }); } } __rb_h },
 },
@@ -1628,41 +1519,27 @@ pub fn cross_file_binding_provenance_from_bound_population(
     module_files: Rc<HashMap<String, String>>,
 ) -> Rc<CrossFileBindingProvenancePopulation> {
     match (*population.clone()).clone() {
-        BoundReferencePopulation::ReferencePopulationRefused { .. } => Rc::new(
-            CrossFileBindingProvenancePopulation::CrossFileBindingPopulationBindingRefused {
-                population: population.clone(),
-            },
-        ),
-        BoundReferencePopulation::AllReferencesBound {
-            providers: providers,
-            ..
-        } => {
-            let build = providers.iter().cloned().fold(
-                Rc::new(CrossFileBindingProvenanceBuild {
-                    module_files: module_files.clone(),
-                    provenances_reversed: Rc::new(vec![]),
-                    first_failure: std::option::Option::None,
-                    more_failures_reversed: Rc::new(vec![]),
-                }),
-                |acc: Rc<CrossFileBindingProvenanceBuild>, provider: Rc<BoundReferenceProvider>| {
-                    cross_file_binding_provenance_fold_step(acc, provider.clone())
-                },
-            );
-            match build.first_failure.clone() {
-                std::option::Option::None => Rc::new(
-                    CrossFileBindingProvenancePopulation::AllCrossFileBindingsBound {
-                        provenances: v1_rt::reverse(build.provenances_reversed.clone()),
-                    },
-                ),
-                Some(first_failure) => Rc::new(
-                    CrossFileBindingProvenancePopulation::CrossFileBindingPopulationRefused {
-                        first_failure: first_failure.clone(),
-                        more_failures: v1_rt::reverse(build.more_failures_reversed.clone()),
-                    },
-                ),
-            }
-        }
-    }
+    crate::std_occurrence_binding_candidates::BoundReferencePopulation::ReferencePopulationRefused { .. } => Rc::new(CrossFileBindingProvenancePopulation::CrossFileBindingPopulationBindingRefused {
+    population: population.clone(),
+}),
+    crate::std_occurrence_binding_candidates::BoundReferencePopulation::AllReferencesBound { providers: providers, .. } => {
+        let build = providers.iter().cloned().fold(Rc::new(CrossFileBindingProvenanceBuild {
+    module_files: module_files.clone(),
+    provenances_reversed: Rc::new(vec![]),
+    first_failure: std::option::Option::None,
+    more_failures_reversed: Rc::new(vec![]),
+}), |acc: Rc<CrossFileBindingProvenanceBuild>, provider: Rc<BoundReferenceProvider>| cross_file_binding_provenance_fold_step(acc, provider.clone()));
+match build.first_failure.clone() {
+    std::option::Option::None => Rc::new(CrossFileBindingProvenancePopulation::AllCrossFileBindingsBound {
+    provenances: v1_rt::reverse(build.provenances_reversed.clone()),
+}),
+    Some(first_failure) => Rc::new(CrossFileBindingProvenancePopulation::CrossFileBindingPopulationRefused {
+    first_failure: first_failure.clone(),
+    more_failures: v1_rt::reverse(build.more_failures_reversed.clone()),
+}),
+}
+},
+}
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1813,26 +1690,16 @@ pub fn direct_file_dependencies_from_cross_file_population(
     population: Rc<CrossFileBindingProvenancePopulation>,
 ) -> Rc<DirectFileDependencyBuild> {
     match (*population.clone()).clone() {
-        CrossFileBindingProvenancePopulation::AllCrossFileBindingsBound {
-            provenances: provenances,
-            ..
-        } => Rc::new(DirectFileDependencyBuild::DirectFileDependencyListReady {
-            dependencies: direct_file_dependencies_from_provenances(provenances.clone()),
-        }),
-        CrossFileBindingProvenancePopulation::CrossFileBindingPopulationBindingRefused {
-            population: _,
-            ..
-        } => Rc::new(
-            DirectFileDependencyBuild::DirectFileDependencyPopulationRefused {
-                population: population.clone(),
-            },
-        ),
-        CrossFileBindingProvenancePopulation::CrossFileBindingPopulationRefused { .. } => Rc::new(
-            DirectFileDependencyBuild::DirectFileDependencyPopulationRefused {
-                population: population.clone(),
-            },
-        ),
-    }
+    crate::std_occurrence_binding_candidates::CrossFileBindingProvenancePopulation::AllCrossFileBindingsBound { provenances: provenances, .. } => Rc::new(DirectFileDependencyBuild::DirectFileDependencyListReady {
+    dependencies: direct_file_dependencies_from_provenances(provenances.clone()),
+}),
+    crate::std_occurrence_binding_candidates::CrossFileBindingProvenancePopulation::CrossFileBindingPopulationBindingRefused { population: _, .. } => Rc::new(DirectFileDependencyBuild::DirectFileDependencyPopulationRefused {
+    population: population.clone(),
+}),
+    crate::std_occurrence_binding_candidates::CrossFileBindingProvenancePopulation::CrossFileBindingPopulationRefused { .. } => Rc::new(DirectFileDependencyBuild::DirectFileDependencyPopulationRefused {
+    population: population.clone(),
+}),
+}
 }
 
 pub fn reference_derived_provider_files_for_consumer(
@@ -1841,13 +1708,13 @@ pub fn reference_derived_provider_files_for_consumer(
     consumer_file: String,
 ) -> Rc<ReferenceDerivedProviderFileProjection> {
     match (*cross_file_binding_provenance_from_bound_population(population.clone(), module_files)).clone() {
-    CrossFileBindingProvenancePopulation::AllCrossFileBindingsBound { provenances: provenances, .. } => Rc::new(ReferenceDerivedProviderFileProjection::ReferenceDerivedProviderFileProjectionReady {
+    crate::std_occurrence_binding_candidates::CrossFileBindingProvenancePopulation::AllCrossFileBindingsBound { provenances: provenances, .. } => Rc::new(ReferenceDerivedProviderFileProjection::ReferenceDerivedProviderFileProjectionReady {
     provider_files: provider_files_for_consumer_file(provenances.clone(), consumer_file),
 }),
-    CrossFileBindingProvenancePopulation::CrossFileBindingPopulationBindingRefused { population: _, .. } => Rc::new(ReferenceDerivedProviderFileProjection::ReferenceDerivedProviderFileProjectionBindingRefused {
+    crate::std_occurrence_binding_candidates::CrossFileBindingProvenancePopulation::CrossFileBindingPopulationBindingRefused { population: _, .. } => Rc::new(ReferenceDerivedProviderFileProjection::ReferenceDerivedProviderFileProjectionBindingRefused {
     population: population.clone(),
 }),
-    CrossFileBindingProvenancePopulation::CrossFileBindingPopulationRefused { first_failure, more_failures, .. } => Rc::new(ReferenceDerivedProviderFileProjection::ReferenceDerivedProviderFileProjectionFileRefused {
+    crate::std_occurrence_binding_candidates::CrossFileBindingProvenancePopulation::CrossFileBindingPopulationRefused { first_failure, more_failures, .. } => Rc::new(ReferenceDerivedProviderFileProjection::ReferenceDerivedProviderFileProjectionFileRefused {
     first_failure: first_failure.clone(),
     more_failures: more_failures.clone(),
 }),
@@ -1891,15 +1758,15 @@ pub fn reference_derived_dependency_projection(
     module_files: Rc<HashMap<String, String>>,
 ) -> Rc<ReferenceDerivedDependencyProjection> {
     match (*cross_file_binding_provenance_from_bound_population(population.clone(), module_files)).clone() {
-    CrossFileBindingProvenancePopulation::AllCrossFileBindingsBound { provenances: provenances, .. } => Rc::new(ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionReady {
+    crate::std_occurrence_binding_candidates::CrossFileBindingProvenancePopulation::AllCrossFileBindingsBound { provenances: provenances, .. } => Rc::new(ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionReady {
     binding_provenance: provenances.clone(),
     file_dependencies: direct_file_dependencies_from_provenances(provenances.clone()),
     bound_population: population.clone(),
 }),
-    CrossFileBindingProvenancePopulation::CrossFileBindingPopulationBindingRefused { population: refused_population, .. } => Rc::new(ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionBindingRefused {
+    crate::std_occurrence_binding_candidates::CrossFileBindingProvenancePopulation::CrossFileBindingPopulationBindingRefused { population: refused_population, .. } => Rc::new(ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionBindingRefused {
     population: refused_population.clone(),
 }),
-    CrossFileBindingProvenancePopulation::CrossFileBindingPopulationRefused { first_failure, more_failures, .. } => Rc::new(ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionFileRefused {
+    crate::std_occurrence_binding_candidates::CrossFileBindingProvenancePopulation::CrossFileBindingPopulationRefused { first_failure, more_failures, .. } => Rc::new(ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionFileRefused {
     first_failure: first_failure.clone(),
     more_failures: more_failures.clone(),
 }),
@@ -1913,10 +1780,10 @@ pub fn reference_derived_dependency_binding_references(
         let build = references.iter().cloned().fold(Rc::new(ReferenceDerivedDependencyBindingReferenceBuild {
     references_reversed: Rc::new(vec![]),
 }), |acc: Rc<ReferenceDerivedDependencyBindingReferenceBuild>, reference: Rc<ReferenceOccurrence>| match (*crate::std_occurrence_identity::occurrence_category_clause_e_dependency_inducing_verdict(reference.category.clone())).clone() {
-    OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyInducing => Rc::new(ReferenceDerivedDependencyBindingReferenceBuild {
+    crate::std_occurrence_identity::OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyInducing => Rc::new(ReferenceDerivedDependencyBindingReferenceBuild {
     references_reversed: v1_rt::concat(Rc::new(vec![reference.clone()]), acc.references_reversed.clone()),
 }),
-    OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyNotInducing { category: _, .. } => acc.clone(),
+    crate::std_occurrence_identity::OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyNotInducing { category: _, .. } => acc.clone(),
 });
         v1_rt::reverse(build.references_reversed.clone())
     }
@@ -1933,64 +1800,35 @@ pub fn structural_binding_walk_selected_references(
     references: Rc<Vec<Rc<ReferenceOccurrence>>>,
 ) -> Rc<StructuralBindingWalk> {
     match (*occurrence_candidate_index_build(transport, inputs)).clone() {
-        OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexTransportRefused {
-            refusal: refusal,
-            ..
-        } => Rc::new(StructuralBindingWalk::StructuralBindingWalkRefused {
-            refusal: Rc::new(
-                StructuralBindingIndexRefusal::StructuralBindingTransportRefusal {
-                    refusal: refusal.clone(),
-                },
-            ),
-        }),
-        OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexModulePathRefused {
-            refusal: refusal,
-            ..
-        } => Rc::new(StructuralBindingWalk::StructuralBindingWalkRefused {
-            refusal: Rc::new(
-                StructuralBindingIndexRefusal::StructuralBindingModulePathRefusal {
-                    refusal: refusal.clone(),
-                },
-            ),
-        }),
-        OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexExposureRefused {
-            refusal: refusal,
-            ..
-        } => Rc::new(StructuralBindingWalk::StructuralBindingWalkRefused {
-            refusal: Rc::new(
-                StructuralBindingIndexRefusal::StructuralBindingExposureRefusal {
-                    refusal: refusal.clone(),
-                },
-            ),
-        }),
-        OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexAuthoredOrderRefused {
-            refusal: refusal,
-            ..
-        } => Rc::new(StructuralBindingWalk::StructuralBindingWalkRefused {
-            refusal: Rc::new(
-                StructuralBindingIndexRefusal::StructuralBindingAuthoredOrderRefusal {
-                    refusal: refusal.clone(),
-                },
-            ),
-        }),
-        OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexDeclarationBucketRefused {
-            occurrence: occurrence,
-            ..
-        } => Rc::new(StructuralBindingWalk::StructuralBindingWalkRefused {
-            refusal: Rc::new(
-                StructuralBindingIndexRefusal::StructuralBindingDeclarationBucketRefusal {
-                    occurrence: occurrence.clone(),
-                },
-            ),
-        }),
-        OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexReady { index: index, .. } => {
-            Rc::new(StructuralBindingWalk::StructuralBindingWalkReady {
-                population: bound_reference_population_from_projections(
-                    resolve_all_references_via_structural_candidates(index.clone(), references),
-                ),
-            })
-        }
-    }
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexTransportRefused { refusal: refusal, .. } => Rc::new(StructuralBindingWalk::StructuralBindingWalkRefused {
+    refusal: Rc::new(StructuralBindingIndexRefusal::StructuralBindingTransportRefusal {
+    refusal: refusal.clone(),
+}),
+}),
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexModulePathRefused { refusal: refusal, .. } => Rc::new(StructuralBindingWalk::StructuralBindingWalkRefused {
+    refusal: Rc::new(StructuralBindingIndexRefusal::StructuralBindingModulePathRefusal {
+    refusal: refusal.clone(),
+}),
+}),
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexExposureRefused { refusal: refusal, .. } => Rc::new(StructuralBindingWalk::StructuralBindingWalkRefused {
+    refusal: Rc::new(StructuralBindingIndexRefusal::StructuralBindingExposureRefusal {
+    refusal: refusal.clone(),
+}),
+}),
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexAuthoredOrderRefused { refusal: refusal, .. } => Rc::new(StructuralBindingWalk::StructuralBindingWalkRefused {
+    refusal: Rc::new(StructuralBindingIndexRefusal::StructuralBindingAuthoredOrderRefusal {
+    refusal: refusal.clone(),
+}),
+}),
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexDeclarationBucketRefused { occurrence: occurrence, .. } => Rc::new(StructuralBindingWalk::StructuralBindingWalkRefused {
+    refusal: Rc::new(StructuralBindingIndexRefusal::StructuralBindingDeclarationBucketRefusal {
+    occurrence: occurrence.clone(),
+}),
+}),
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexReady { index: index, .. } => Rc::new(StructuralBindingWalk::StructuralBindingWalkReady {
+    population: bound_reference_population_from_projections(resolve_all_references_via_structural_candidates(index.clone(), references)),
+}),
+}
 }
 
 pub fn structural_binding_walk(
@@ -2283,62 +2121,42 @@ pub fn rekey_occurrence_binding_inputs(
                 }
             },
         );
-        let exposure_rows_build = inputs.exposure_rows.clone().iter().cloned().fold(
-            Rc::new(OccurrenceExposureRekeyBuild {
-                rows_reversed: Rc::new(vec![]),
-                state: module_paths_build.state.clone(),
-            }),
-            |acc: Rc<OccurrenceExposureRekeyBuild>, row: Rc<DeclarationExposureRow>| {
-                let remapped_occ = remap_occurrence_id(row.occurrence.clone(), acc.state.clone());
-                match (*row.exposure.clone()).clone() {
-                    DeclarationExposure::LexicalExposure {
-                        exposing_scope: exposing_scope,
-                        ..
-                    } => {
-                        let remapped_scope = remap_containment_path(
-                            exposing_scope.clone(),
-                            remapped_occ.state.clone(),
-                        );
-                        Rc::new(OccurrenceExposureRekeyBuild {
-                            rows_reversed: v1_rt::concat(
-                                Rc::new(vec![Rc::new(DeclarationExposureRow {
-                                    occurrence: remapped_occ.id.clone(),
-                                    exposure: Rc::new(DeclarationExposure::LexicalExposure {
-                                        exposing_scope: remapped_scope.path.clone(),
-                                    }),
-                                })]),
-                                acc.rows_reversed.clone(),
-                            ),
-                            state: remapped_scope.state.clone(),
-                        })
-                    }
-                    DeclarationExposure::ModuleExposure { module: module, .. } => {
-                        Rc::new(OccurrenceExposureRekeyBuild {
-                            rows_reversed: v1_rt::concat(
-                                Rc::new(vec![Rc::new(DeclarationExposureRow {
-                                    occurrence: remapped_occ.id.clone(),
-                                    exposure: Rc::new(DeclarationExposure::ModuleExposure {
-                                        module: module.clone(),
-                                    }),
-                                })]),
-                                acc.rows_reversed.clone(),
-                            ),
-                            state: remapped_occ.state.clone(),
-                        })
-                    }
-                    DeclarationExposure::RootExposure => Rc::new(OccurrenceExposureRekeyBuild {
-                        rows_reversed: v1_rt::concat(
-                            Rc::new(vec![Rc::new(DeclarationExposureRow {
-                                occurrence: remapped_occ.id.clone(),
-                                exposure: Rc::new(DeclarationExposure::RootExposure),
-                            })]),
-                            acc.rows_reversed.clone(),
-                        ),
-                        state: remapped_occ.state.clone(),
-                    }),
-                }
-            },
-        );
+        let exposure_rows_build = inputs.exposure_rows.clone().iter().cloned().fold(Rc::new(OccurrenceExposureRekeyBuild {
+    rows_reversed: Rc::new(vec![]),
+    state: module_paths_build.state.clone(),
+}), |acc: Rc<OccurrenceExposureRekeyBuild>, row: Rc<DeclarationExposureRow>| {
+            let remapped_occ = remap_occurrence_id(row.occurrence.clone(), acc.state.clone());
+match (*row.exposure.clone()).clone() {
+    crate::std_occurrence_binding_candidates::DeclarationExposure::LexicalExposure { exposing_scope: exposing_scope, .. } => {
+                let remapped_scope = remap_containment_path(exposing_scope.clone(), remapped_occ.state.clone());
+Rc::new(OccurrenceExposureRekeyBuild {
+    rows_reversed: v1_rt::concat(Rc::new(vec![Rc::new(DeclarationExposureRow {
+    occurrence: remapped_occ.id.clone(),
+    exposure: Rc::new(DeclarationExposure::LexicalExposure {
+    exposing_scope: remapped_scope.path.clone(),
+}),
+})]), acc.rows_reversed.clone()),
+    state: remapped_scope.state.clone(),
+})
+},
+    crate::std_occurrence_binding_candidates::DeclarationExposure::ModuleExposure { module: module, .. } => Rc::new(OccurrenceExposureRekeyBuild {
+    rows_reversed: v1_rt::concat(Rc::new(vec![Rc::new(DeclarationExposureRow {
+    occurrence: remapped_occ.id.clone(),
+    exposure: Rc::new(DeclarationExposure::ModuleExposure {
+    module: module.clone(),
+}),
+})]), acc.rows_reversed.clone()),
+    state: remapped_occ.state.clone(),
+}),
+    crate::std_occurrence_binding_candidates::DeclarationExposure::RootExposure => Rc::new(OccurrenceExposureRekeyBuild {
+    rows_reversed: v1_rt::concat(Rc::new(vec![Rc::new(DeclarationExposureRow {
+    occurrence: remapped_occ.id.clone(),
+    exposure: Rc::new(DeclarationExposure::RootExposure),
+})]), acc.rows_reversed.clone()),
+    state: remapped_occ.state.clone(),
+}),
+}
+});
         let order_rows_build = inputs.authored_order_rows.clone().iter().cloned().fold(
             Rc::new(OccurrenceOrderRekeyBuild {
                 rows_reversed: Rc::new(vec![]),
@@ -2545,12 +2363,12 @@ pub fn assemble_cross_file_binding_closure(
         );
         let assembled_module_files = v1_rt::reverse(assembled.module_files_reversed.clone());
         match (*module_path_file_index_from_rows(assembled_module_files.clone())).clone() {
-    ModulePathFileIndex::ModulePathFileIndexRefused { refusal: refusal, .. } => Rc::new(AssembledCrossFileBindingClosure::AssembledCrossFileBindingClosureRefused {
+    crate::std_occurrence_binding_candidates::ModulePathFileIndex::ModulePathFileIndexRefused { refusal: refusal, .. } => Rc::new(AssembledCrossFileBindingClosure::AssembledCrossFileBindingClosureRefused {
     refusal: Rc::new(AssembledCrossFileBindingClosureRefusal::AssembledCrossFileBindingClosureModulePathFileRefused {
     refusal: refusal.clone(),
 }),
 }),
-    ModulePathFileIndex::ModulePathFileIndexReady { entries: _, .. } => Rc::new(AssembledCrossFileBindingClosure::AssembledCrossFileBindingClosureReady {
+    crate::std_occurrence_binding_candidates::ModulePathFileIndex::ModulePathFileIndexReady { entries: _, .. } => Rc::new(AssembledCrossFileBindingClosure::AssembledCrossFileBindingClosureReady {
     transport: Rc::new(OccurrenceTransport {
     index: Rc::new(OccurrenceIndex {
     entries: v1_rt::reverse(assembled.entries_reversed.clone()),
@@ -2603,41 +2421,41 @@ pub fn reference_derived_dependency_projection_for_assembled_closure(
     closure: Rc<AssembledCrossFileBindingClosure>,
 ) -> Rc<AssembledClosureDependencyProjection> {
     match (*closure.clone()).clone() {
-    AssembledCrossFileBindingClosure::AssembledCrossFileBindingClosureRefused { refusal: refusal, .. } => Rc::new(AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionRefused {
+    crate::std_occurrence_binding_candidates::AssembledCrossFileBindingClosure::AssembledCrossFileBindingClosureRefused { refusal: refusal, .. } => Rc::new(AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionRefused {
     refusal: Rc::new(AssembledClosureDependencyProjectionRefusal::AssembledClosureDependencyProjectionModulePathFileRefused {
     refusal: match (*refusal.clone()).clone() {
-    AssembledCrossFileBindingClosureRefusal::AssembledCrossFileBindingClosureModulePathFileRefused { refusal: module_refusal, .. } => module_refusal.clone(),
+    crate::std_occurrence_binding_candidates::AssembledCrossFileBindingClosureRefusal::AssembledCrossFileBindingClosureModulePathFileRefused { refusal: module_refusal, .. } => module_refusal.clone(),
 },
 }),
 }),
-    AssembledCrossFileBindingClosure::AssembledCrossFileBindingClosureReady { transport, inputs, module_files: module_file_rows, .. } => match (*module_path_file_index_from_rows(module_file_rows.clone())).clone() {
-    ModulePathFileIndex::ModulePathFileIndexRefused { refusal: refusal, .. } => Rc::new(AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionRefused {
+    crate::std_occurrence_binding_candidates::AssembledCrossFileBindingClosure::AssembledCrossFileBindingClosureReady { transport, inputs, module_files: module_file_rows, .. } => match (*module_path_file_index_from_rows(module_file_rows.clone())).clone() {
+    crate::std_occurrence_binding_candidates::ModulePathFileIndex::ModulePathFileIndexRefused { refusal: refusal, .. } => Rc::new(AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionRefused {
     refusal: Rc::new(AssembledClosureDependencyProjectionRefusal::AssembledClosureDependencyProjectionModulePathFileRefused {
     refusal: refusal.clone(),
 }),
 }),
-    ModulePathFileIndex::ModulePathFileIndexReady { entries: module_files, .. } => match (*structural_binding_walk_selected_references(transport.clone(), inputs.clone(), reference_derived_dependency_binding_references(transport.references.clone()))).clone() {
-    StructuralBindingWalk::StructuralBindingWalkReady { population: population, .. } => match (*reference_derived_dependency_projection(population.clone(), module_files.clone())).clone() {
-    ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionReady { binding_provenance, file_dependencies, bound_population, .. } => Rc::new(AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionReady {
+    crate::std_occurrence_binding_candidates::ModulePathFileIndex::ModulePathFileIndexReady { entries: module_files, .. } => match (*structural_binding_walk_selected_references(transport.clone(), inputs.clone(), reference_derived_dependency_binding_references(transport.references.clone()))).clone() {
+    crate::std_occurrence_binding_candidates::StructuralBindingWalk::StructuralBindingWalkReady { population: population, .. } => match (*reference_derived_dependency_projection(population.clone(), module_files.clone())).clone() {
+    crate::std_occurrence_binding_candidates::ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionReady { binding_provenance, file_dependencies, bound_population, .. } => Rc::new(AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionReady {
     projection: Rc::new(ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionReady {
     binding_provenance: binding_provenance.clone(),
     file_dependencies: file_dependencies.clone(),
     bound_population: bound_population.clone(),
 }),
 }),
-    ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionBindingRefused { population: refused_population, .. } => Rc::new(AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionRefused {
+    crate::std_occurrence_binding_candidates::ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionBindingRefused { population: refused_population, .. } => Rc::new(AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionRefused {
     refusal: Rc::new(AssembledClosureDependencyProjectionRefusal::AssembledClosureDependencyProjectionBindingRefused {
     population: refused_population.clone(),
 }),
 }),
-    ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionFileRefused { first_failure, more_failures, .. } => Rc::new(AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionRefused {
+    crate::std_occurrence_binding_candidates::ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionFileRefused { first_failure, more_failures, .. } => Rc::new(AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionRefused {
     refusal: Rc::new(AssembledClosureDependencyProjectionRefusal::AssembledClosureDependencyProjectionFileRefused {
     first_failure: first_failure.clone(),
     more_failures: more_failures.clone(),
 }),
 }),
 },
-    StructuralBindingWalk::StructuralBindingWalkRefused { refusal: refusal, .. } => Rc::new(AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionRefused {
+    crate::std_occurrence_binding_candidates::StructuralBindingWalk::StructuralBindingWalkRefused { refusal: refusal, .. } => Rc::new(AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionRefused {
     refusal: Rc::new(AssembledClosureDependencyProjectionRefusal::AssembledClosureDependencyProjectionStructuralRefused {
     refusal: refusal.clone(),
 }),
@@ -2662,23 +2480,23 @@ pub fn reference_derived_provider_files_for_assembled_closure(
     closure: Rc<AssembledCrossFileBindingClosure>,
 ) -> Rc<ReferenceDerivedProviderFilesForAssembledClosure> {
     match (*reference_derived_dependency_projection_for_assembled_closure(closure)).clone() {
-    AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionReady { projection: projection, .. } => match (*projection.clone()).clone() {
-    ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionReady { file_dependencies: dependencies, .. } => Rc::new(ReferenceDerivedProviderFilesForAssembledClosure::ReferenceDerivedProviderFilesForAssembledClosureReady {
+    crate::std_occurrence_binding_candidates::AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionReady { projection: projection, .. } => match (*projection.clone()).clone() {
+    crate::std_occurrence_binding_candidates::ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionReady { file_dependencies: dependencies, .. } => Rc::new(ReferenceDerivedProviderFilesForAssembledClosure::ReferenceDerivedProviderFilesForAssembledClosureReady {
     provider_files: Rc::new({ let mut __result = Vec::new(); for edge in dependencies.iter().cloned() { __result.push(edge.provider_file.clone()); } __result }),
 }),
-    ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionBindingRefused { population: population, .. } => Rc::new(ReferenceDerivedProviderFilesForAssembledClosure::ReferenceDerivedProviderFilesForAssembledClosureRefused {
+    crate::std_occurrence_binding_candidates::ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionBindingRefused { population: population, .. } => Rc::new(ReferenceDerivedProviderFilesForAssembledClosure::ReferenceDerivedProviderFilesForAssembledClosureRefused {
     refusal: Rc::new(AssembledClosureDependencyProjectionRefusal::AssembledClosureDependencyProjectionBindingRefused {
     population: population.clone(),
 }),
 }),
-    ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionFileRefused { first_failure, more_failures, .. } => Rc::new(ReferenceDerivedProviderFilesForAssembledClosure::ReferenceDerivedProviderFilesForAssembledClosureRefused {
+    crate::std_occurrence_binding_candidates::ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionFileRefused { first_failure, more_failures, .. } => Rc::new(ReferenceDerivedProviderFilesForAssembledClosure::ReferenceDerivedProviderFilesForAssembledClosureRefused {
     refusal: Rc::new(AssembledClosureDependencyProjectionRefusal::AssembledClosureDependencyProjectionFileRefused {
     first_failure: first_failure.clone(),
     more_failures: more_failures.clone(),
 }),
 }),
 },
-    AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionRefused { refusal: refusal, .. } => Rc::new(ReferenceDerivedProviderFilesForAssembledClosure::ReferenceDerivedProviderFilesForAssembledClosureRefused {
+    crate::std_occurrence_binding_candidates::AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionRefused { refusal: refusal, .. } => Rc::new(ReferenceDerivedProviderFilesForAssembledClosure::ReferenceDerivedProviderFilesForAssembledClosureRefused {
     refusal: refusal.clone(),
 }),
 }
@@ -2717,14 +2535,14 @@ pub fn reference_derived_clause_e_production_from_assembled_closure(
     closure: Rc<AssembledCrossFileBindingClosure>,
 ) -> Rc<ReferenceDerivedClauseEProduction> {
     match (*closure.clone()).clone() {
-    AssembledCrossFileBindingClosure::AssembledCrossFileBindingClosureRefused { refusal: refusal, .. } => Rc::new(ReferenceDerivedClauseEProduction::ReferenceDerivedClauseEProductionRefused {
+    crate::std_occurrence_binding_candidates::AssembledCrossFileBindingClosure::AssembledCrossFileBindingClosureRefused { refusal: refusal, .. } => Rc::new(ReferenceDerivedClauseEProduction::ReferenceDerivedClauseEProductionRefused {
     refusal: Rc::new(ReferenceDerivedClauseEProductionRefusal::ReferenceDerivedClauseEProductionAssemblyRefused {
     refusal: refusal.clone(),
 }),
 }),
-    AssembledCrossFileBindingClosure::AssembledCrossFileBindingClosureReady { consumer_file, .. } => match (*reference_derived_dependency_projection_for_assembled_closure(closure.clone())).clone() {
-    AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionReady { projection: projection, .. } => match (*projection.clone()).clone() {
-    ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionReady { binding_provenance: provenances, file_dependencies: dependencies, bound_population, .. } => Rc::new(ReferenceDerivedClauseEProduction::ReferenceDerivedClauseEProductionReady {
+    crate::std_occurrence_binding_candidates::AssembledCrossFileBindingClosure::AssembledCrossFileBindingClosureReady { consumer_file, .. } => match (*reference_derived_dependency_projection_for_assembled_closure(closure.clone())).clone() {
+    crate::std_occurrence_binding_candidates::AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionReady { projection: projection, .. } => match (*projection.clone()).clone() {
+    crate::std_occurrence_binding_candidates::ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionReady { binding_provenance: provenances, file_dependencies: dependencies, bound_population, .. } => Rc::new(ReferenceDerivedClauseEProduction::ReferenceDerivedClauseEProductionReady {
     projection: Rc::new(ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionReady {
     binding_provenance: provenances.clone(),
     file_dependencies: dependencies.clone(),
@@ -2732,14 +2550,14 @@ pub fn reference_derived_clause_e_production_from_assembled_closure(
 }),
     consumer_file: consumer_file.clone(),
 }),
-    ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionBindingRefused { population: population, .. } => Rc::new(ReferenceDerivedClauseEProduction::ReferenceDerivedClauseEProductionRefused {
+    crate::std_occurrence_binding_candidates::ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionBindingRefused { population: population, .. } => Rc::new(ReferenceDerivedClauseEProduction::ReferenceDerivedClauseEProductionRefused {
     refusal: Rc::new(ReferenceDerivedClauseEProductionRefusal::ReferenceDerivedClauseEProductionProjectionRefused {
     refusal: Rc::new(AssembledClosureDependencyProjectionRefusal::AssembledClosureDependencyProjectionBindingRefused {
     population: population.clone(),
 }),
 }),
 }),
-    ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionFileRefused { first_failure, more_failures, .. } => Rc::new(ReferenceDerivedClauseEProduction::ReferenceDerivedClauseEProductionRefused {
+    crate::std_occurrence_binding_candidates::ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionFileRefused { first_failure, more_failures, .. } => Rc::new(ReferenceDerivedClauseEProduction::ReferenceDerivedClauseEProductionRefused {
     refusal: Rc::new(ReferenceDerivedClauseEProductionRefusal::ReferenceDerivedClauseEProductionProjectionRefused {
     refusal: Rc::new(AssembledClosureDependencyProjectionRefusal::AssembledClosureDependencyProjectionFileRefused {
     first_failure: first_failure.clone(),
@@ -2748,7 +2566,7 @@ pub fn reference_derived_clause_e_production_from_assembled_closure(
 }),
 }),
 },
-    AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionRefused { refusal: refusal, .. } => Rc::new(ReferenceDerivedClauseEProduction::ReferenceDerivedClauseEProductionRefused {
+    crate::std_occurrence_binding_candidates::AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionRefused { refusal: refusal, .. } => Rc::new(ReferenceDerivedClauseEProduction::ReferenceDerivedClauseEProductionRefused {
     refusal: Rc::new(ReferenceDerivedClauseEProductionRefusal::ReferenceDerivedClauseEProductionProjectionRefused {
     refusal: refusal.clone(),
 }),
@@ -2799,42 +2617,44 @@ pub fn resolve_type_reference_containment_binding(
     reference: Rc<ReferenceOccurrence>,
 ) -> Rc<ReferenceBindingProjection> {
     match reference.category.clone() {
-        OccurrenceCategory::TypeOccurrence => resolve_reference_binding_via_structural_candidates(
-            transport,
-            inputs,
-            reference.clone(),
-        ),
-        OccurrenceCategory::LexicalValueOccurrence => Rc::new(
+        crate::std_occurrence_identity::OccurrenceCategory::TypeOccurrence => {
+            resolve_reference_binding_via_structural_candidates(
+                transport,
+                inputs,
+                reference.clone(),
+            )
+        }
+        crate::std_occurrence_identity::OccurrenceCategory::LexicalValueOccurrence => Rc::new(
             ReferenceBindingProjection::ReferenceBindingProjectionWrongCategory {
                 occurrence: reference.occurrence.clone(),
                 observed: reference.category.clone(),
             },
         ),
-        OccurrenceCategory::CallableOccurrence => Rc::new(
+        crate::std_occurrence_identity::OccurrenceCategory::CallableOccurrence => Rc::new(
             ReferenceBindingProjection::ReferenceBindingProjectionWrongCategory {
                 occurrence: reference.occurrence.clone(),
                 observed: reference.category.clone(),
             },
         ),
-        OccurrenceCategory::ConstructorOccurrence => Rc::new(
+        crate::std_occurrence_identity::OccurrenceCategory::ConstructorOccurrence => Rc::new(
             ReferenceBindingProjection::ReferenceBindingProjectionWrongCategory {
                 occurrence: reference.occurrence.clone(),
                 observed: reference.category.clone(),
             },
         ),
-        OccurrenceCategory::NamespaceSegmentOccurrence => Rc::new(
+        crate::std_occurrence_identity::OccurrenceCategory::NamespaceSegmentOccurrence => Rc::new(
             ReferenceBindingProjection::ReferenceBindingProjectionWrongCategory {
                 occurrence: reference.occurrence.clone(),
                 observed: reference.category.clone(),
             },
         ),
-        OccurrenceCategory::FieldOccurrence => Rc::new(
+        crate::std_occurrence_identity::OccurrenceCategory::FieldOccurrence => Rc::new(
             ReferenceBindingProjection::ReferenceBindingProjectionWrongCategory {
                 occurrence: reference.occurrence.clone(),
                 observed: reference.category.clone(),
             },
         ),
-        OccurrenceCategory::MethodOccurrence => Rc::new(
+        crate::std_occurrence_identity::OccurrenceCategory::MethodOccurrence => Rc::new(
             ReferenceBindingProjection::ReferenceBindingProjectionWrongCategory {
                 occurrence: reference.occurrence.clone(),
                 observed: reference.category.clone(),
@@ -2850,17 +2670,17 @@ pub fn resolve_reference_via_structural_candidates(
     {
         let candidates = candidate_occurrence_ids_for_reference(index.clone(), reference.clone());
         match (*crate::std_occurrence_binding_resolve::resolve_reference_occurrence_binding_validated(index.validated.clone(), reference.occurrence.clone(), candidates)).clone() {
-    OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingTransportRefused { refusal: refusal, .. } => Rc::new(ReferenceBindingProjection::ReferenceBindingProjectionTransportRefused {
+    crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingTransportRefused { refusal: refusal, .. } => Rc::new(ReferenceBindingProjection::ReferenceBindingProjectionTransportRefused {
     refusal: refusal.clone(),
 }),
-    OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingDecided { result: result, .. } => match (*result.clone()).clone() {
-    OccurrenceBindingResult::OccurrenceUnbound { occurrence: _, .. } => Rc::new(ReferenceBindingProjection::ReferenceBindingProjectionUnbound {
+    crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingDecided { result: result, .. } => match (*result.clone()).clone() {
+    crate::std_occurrence_binding::OccurrenceBindingResult::OccurrenceUnbound { occurrence: _, .. } => Rc::new(ReferenceBindingProjection::ReferenceBindingProjectionUnbound {
     occurrence: reference.occurrence.clone(),
 }),
-    OccurrenceBindingResult::OccurrenceAmbiguous { .. } => Rc::new(ReferenceBindingProjection::ReferenceBindingProjectionAmbiguous {
+    crate::std_occurrence_binding::OccurrenceBindingResult::OccurrenceAmbiguous { .. } => Rc::new(ReferenceBindingProjection::ReferenceBindingProjectionAmbiguous {
     occurrence: reference.occurrence.clone(),
 }),
-    OccurrenceBindingResult::OccurrenceBound { binding: binding, .. } => {
+    crate::std_occurrence_binding::OccurrenceBindingResult::OccurrenceBound { binding: binding, .. } => {
             let declaration_occurrence = binding.candidate.containment.terminal.clone();
 match module_of_occurrence(index.module_by_occurrence.clone(), reference.occurrence.clone()) {
     std::option::Option::None => Rc::new(ReferenceBindingProjection::ReferenceBindingProjectionModulePathMissing {
@@ -2892,50 +2712,23 @@ pub fn resolve_reference_binding_via_structural_candidates(
     reference: Rc<ReferenceOccurrence>,
 ) -> Rc<ReferenceBindingProjection> {
     match (*occurrence_candidate_index_build(transport, inputs)).clone() {
-        OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexTransportRefused {
-            refusal: refusal,
-            ..
-        } => Rc::new(
-            ReferenceBindingProjection::ReferenceBindingProjectionTransportRefused {
-                refusal: refusal.clone(),
-            },
-        ),
-        OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexModulePathRefused {
-            refusal: refusal,
-            ..
-        } => Rc::new(
-            ReferenceBindingProjection::ReferenceBindingProjectionModulePathRefused {
-                refusal: refusal.clone(),
-            },
-        ),
-        OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexExposureRefused {
-            refusal: refusal,
-            ..
-        } => Rc::new(
-            ReferenceBindingProjection::ReferenceBindingProjectionExposureRefused {
-                refusal: refusal.clone(),
-            },
-        ),
-        OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexAuthoredOrderRefused {
-            refusal: refusal,
-            ..
-        } => Rc::new(
-            ReferenceBindingProjection::ReferenceBindingProjectionAuthoredOrderRefused {
-                refusal: refusal.clone(),
-            },
-        ),
-        OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexDeclarationBucketRefused {
-            occurrence: occurrence,
-            ..
-        } => Rc::new(
-            ReferenceBindingProjection::ReferenceBindingProjectionDeclarationBucketRefused {
-                occurrence: occurrence.clone(),
-            },
-        ),
-        OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexReady { index: index, .. } => {
-            resolve_reference_via_structural_candidates(index.clone(), reference)
-        }
-    }
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexTransportRefused { refusal: refusal, .. } => Rc::new(ReferenceBindingProjection::ReferenceBindingProjectionTransportRefused {
+    refusal: refusal.clone(),
+}),
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexModulePathRefused { refusal: refusal, .. } => Rc::new(ReferenceBindingProjection::ReferenceBindingProjectionModulePathRefused {
+    refusal: refusal.clone(),
+}),
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexExposureRefused { refusal: refusal, .. } => Rc::new(ReferenceBindingProjection::ReferenceBindingProjectionExposureRefused {
+    refusal: refusal.clone(),
+}),
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexAuthoredOrderRefused { refusal: refusal, .. } => Rc::new(ReferenceBindingProjection::ReferenceBindingProjectionAuthoredOrderRefused {
+    refusal: refusal.clone(),
+}),
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexDeclarationBucketRefused { occurrence: occurrence, .. } => Rc::new(ReferenceBindingProjection::ReferenceBindingProjectionDeclarationBucketRefused {
+    occurrence: occurrence.clone(),
+}),
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexReady { index: index, .. } => resolve_reference_via_structural_candidates(index.clone(), reference),
+}
 }
 
 pub fn resolve_all_references_via_structural_candidates(
@@ -3243,7 +3036,7 @@ pub fn section13_adjudicate_row(
     required_head: String,
 ) -> Rc<Section13PopulationLawRosterVerdict> {
     match (*row.evidence.clone()).clone() {
-    Section13PopulationLawEvidence::Section13PopulationLawExecuting { receipt: receipt, .. } => if !section13_module_path_is_symbolic(receipt.module_path.clone()) {
+    crate::std_occurrence_binding_candidates::Section13PopulationLawEvidence::Section13PopulationLawExecuting { receipt: receipt, .. } => if !section13_module_path_is_symbolic(receipt.module_path.clone()) {
         Rc::new(Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedPositionalModulePath {
     receipt: receipt.clone(),
 })
@@ -3258,7 +3051,7 @@ pub fn section13_adjudicate_row(
     Some(true) => Rc::new(Section13PopulationLawRosterVerdict::Section13PopulationLawRosterHolds),
 }
     },
-    Section13PopulationLawEvidence::Section13PopulationLawDeferredProductionOccurrenceCollectorMissing { dissolve_on: dissolve_on, .. } => match dissolve_on.clone() {
+    crate::std_occurrence_binding_candidates::Section13PopulationLawEvidence::Section13PopulationLawDeferredProductionOccurrenceCollectorMissing { dissolve_on: dissolve_on, .. } => match dissolve_on.clone() {
     Some(trigger) => if section13_module_path_is_symbolic(trigger.module_path.clone()) {
         Rc::new(Section13PopulationLawRosterVerdict::Section13PopulationLawRosterHolds)
     } else {
@@ -3286,13 +3079,13 @@ pub fn section13_population_law_roster_adjudicate(
     law: law.clone(),
 }),
     std::option::Option::None => rows.iter().cloned().fold(Rc::new(Section13PopulationLawRosterVerdict::Section13PopulationLawRosterHolds), |verdict: Rc<Section13PopulationLawRosterVerdict>, row: Rc<Section13PopulationLawRosterRow>| match (*verdict.clone()).clone() {
-    Section13PopulationLawRosterVerdict::Section13PopulationLawRosterHolds => section13_adjudicate_row(row.clone(), observations.clone(), required_head.clone()),
-    Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedDuplicateLaw { law: _, .. } => verdict.clone(),
-    Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedUncoveredLaw { law: _, .. } => verdict.clone(),
-    Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedPositionalModulePath { receipt: _, .. } => verdict.clone(),
-    Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedMissingObservation { receipt: _, .. } => verdict.clone(),
-    Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedFailedOrStaleObservation { receipt: _, .. } => verdict.clone(),
-    Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedDeferredMissingTrigger => verdict.clone(),
+    crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterHolds => section13_adjudicate_row(row.clone(), observations.clone(), required_head.clone()),
+    crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedDuplicateLaw { law: _, .. } => verdict.clone(),
+    crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedUncoveredLaw { law: _, .. } => verdict.clone(),
+    crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedPositionalModulePath { receipt: _, .. } => verdict.clone(),
+    crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedMissingObservation { receipt: _, .. } => verdict.clone(),
+    crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedFailedOrStaleObservation { receipt: _, .. } => verdict.clone(),
+    crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedDeferredMissingTrigger => verdict.clone(),
 }),
 },
 }
@@ -3304,13 +3097,13 @@ pub fn section13_population_law_roster_denominator_holds(
     required_head: String,
 ) -> bool {
     match (*section13_population_law_roster_adjudicate(observations, required_head)).clone() {
-    Section13PopulationLawRosterVerdict::Section13PopulationLawRosterHolds => true,
-    Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedDuplicateLaw { law: _, .. } => false,
-    Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedUncoveredLaw { law: _, .. } => false,
-    Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedPositionalModulePath { receipt: _, .. } => false,
-    Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedMissingObservation { receipt: _, .. } => false,
-    Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedFailedOrStaleObservation { receipt: _, .. } => false,
-    Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedDeferredMissingTrigger => false,
+    crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterHolds => true,
+    crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedDuplicateLaw { law: _, .. } => false,
+    crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedUncoveredLaw { law: _, .. } => false,
+    crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedPositionalModulePath { receipt: _, .. } => false,
+    crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedMissingObservation { receipt: _, .. } => false,
+    crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedFailedOrStaleObservation { receipt: _, .. } => false,
+    crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedDeferredMissingTrigger => false,
 }
 }
 

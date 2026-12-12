@@ -99,13 +99,11 @@ pub fn resolve_exact_binding<R: Clone>(
 
 pub fn exact_binding_is_resolved<R: Clone>(resolution: Rc<ExactBindingResolution<R>>) -> bool {
     match (*resolution.clone()).clone() {
-        ExactBindingResolution::ResolvedExactBinding { binding: _, .. } => true,
-        ExactBindingResolution::ExactBindingAbsent => false,
-        ExactBindingResolution::ExactBindingAmbiguous {
-            candidate_count: _, ..
-        } => false,
-        ExactBindingResolution::ExactSourceIdentityUnavailable { cause: _, .. } => false,
-    }
+    crate::std_target_representation::ExactBindingResolution::ResolvedExactBinding { binding: _, .. } => true,
+    crate::std_target_representation::ExactBindingResolution::ExactBindingAbsent => false,
+    crate::std_target_representation::ExactBindingResolution::ExactBindingAmbiguous { candidate_count: _, .. } => false,
+    crate::std_target_representation::ExactBindingResolution::ExactSourceIdentityUnavailable { cause: _, .. } => false,
+}
 }
 
 pub fn representation_spelling_for<R: Clone>(
@@ -151,9 +149,17 @@ pub fn checkpoint_row_disposition_keeps_bare_row(
     disposition: Rc<CheckpointRowDisposition>,
 ) -> bool {
     match (*disposition.clone()).clone() {
-        CheckpointRowDisposition::MigratedToExactBinding { bindings: _, .. } => false,
-        CheckpointRowDisposition::ProvenUniqueKernelBinding { proof: _, .. } => true,
-        CheckpointRowDisposition::StillBareNameDebt { .. } => true,
+        crate::std_target_representation::CheckpointRowDisposition::MigratedToExactBinding {
+            bindings: _,
+            ..
+        } => false,
+        crate::std_target_representation::CheckpointRowDisposition::ProvenUniqueKernelBinding {
+            proof: _,
+            ..
+        } => true,
+        crate::std_target_representation::CheckpointRowDisposition::StillBareNameDebt {
+            ..
+        } => true,
     }
 }
 
@@ -190,20 +196,30 @@ pub enum VariantParentKey {
 
 pub fn variant_parent_key_eq(a: Rc<VariantParentKey>, b: Rc<VariantParentKey>) -> bool {
     match (*a.clone()).clone() {
-        VariantParentKey::VariantParentDeclaration {
-            declaration: da, ..
+        crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
+            declaration: da,
+            ..
         } => match (*b.clone()).clone() {
-            VariantParentKey::VariantParentDeclaration {
-                declaration: db, ..
+            crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
+                declaration: db,
+                ..
             } => crate::std_decl_ref::declaration_ref_eq(da.clone(), db.clone()),
-            VariantParentKey::VariantParentKernelType { kernel_name: _, .. } => false,
+            crate::std_target_representation::VariantParentKey::VariantParentKernelType {
+                kernel_name: _,
+                ..
+            } => false,
         },
-        VariantParentKey::VariantParentKernelType {
-            kernel_name: ka, ..
+        crate::std_target_representation::VariantParentKey::VariantParentKernelType {
+            kernel_name: ka,
+            ..
         } => match (*b.clone()).clone() {
-            VariantParentKey::VariantParentDeclaration { declaration: _, .. } => false,
-            VariantParentKey::VariantParentKernelType {
-                kernel_name: kb, ..
+            crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
+                declaration: _,
+                ..
+            } => false,
+            crate::std_target_representation::VariantParentKey::VariantParentKernelType {
+                kernel_name: kb,
+                ..
             } => (ka.name.clone() == kb.name.clone()),
         },
     }
@@ -211,13 +227,17 @@ pub fn variant_parent_key_eq(a: Rc<VariantParentKey>, b: Rc<VariantParentKey>) -
 
 pub fn variant_parent_key_label(k: Rc<VariantParentKey>) -> String {
     match (*k.clone()).clone() {
-        VariantParentKey::VariantParentDeclaration { declaration: d, .. } => v1_rt::concat(
+        crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
+            declaration: d,
+            ..
+        } => v1_rt::concat(
             v1_rt::concat(d.module_path.clone(), ".".to_string()),
             d.decl_name.clone(),
         ),
-        VariantParentKey::VariantParentKernelType { kernel_name: n, .. } => {
-            v1_rt::concat("kernel ".to_string(), n.name.clone())
-        }
+        crate::std_target_representation::VariantParentKey::VariantParentKernelType {
+            kernel_name: n,
+            ..
+        } => v1_rt::concat("kernel ".to_string(), n.name.clone()),
     }
 }
 
@@ -320,88 +340,43 @@ pub fn variant_value_realization<R: Clone>(
     same_representation: impl Fn(R, R) -> bool + Clone,
 ) -> Rc<VariantValueRealization> {
     match (*parent.clone()).clone() {
-        VariantParentIdentity::VariantParentBeforeInference => {
-            Rc::new(VariantValueRealization::VariantParentIdentityUnavailable {
-                cause: "the variant was never read by inference".to_string(),
-            })
+    crate::std_target_representation::VariantParentIdentity::VariantParentBeforeInference => Rc::new(VariantValueRealization::VariantParentIdentityUnavailable {
+    cause: "the variant was never read by inference".to_string(),
+}),
+    crate::std_target_representation::VariantParentIdentity::VariantParentUnrecovered { cause: c, .. } => Rc::new(VariantValueRealization::VariantParentIdentityUnavailable {
+    cause: c.clone(),
+}),
+    crate::std_target_representation::VariantParentIdentity::VariantParentIdentified { key: key, .. } => match (*key.clone()).clone() {
+    crate::std_target_representation::VariantParentKey::VariantParentKernelType { kernel_name: _, .. } => {
+        let kernel_rows = Rc::new({ let mut __result = Vec::new(); for v in values.iter().cloned() { if variant_parent_key_eq(v.parent.clone(), key.clone()) { __result.push(v); } } __result });
+if ((kernel_rows.clone().len() as i64) == 0) {
+            Rc::new(VariantValueRealization::VariantRealizesStructurally)
+        } else {
+            variant_value_from_hits(key.clone(), variant.clone(), variant_rows_for(key.clone(), variant.clone(), values.clone()))
         }
-        VariantParentIdentity::VariantParentUnrecovered { cause: c, .. } => {
-            Rc::new(VariantValueRealization::VariantParentIdentityUnavailable { cause: c.clone() })
-        }
-        VariantParentIdentity::VariantParentIdentified { key: key, .. } => match (*key.clone())
-            .clone()
-        {
-            VariantParentKey::VariantParentKernelType { kernel_name: _, .. } => {
-                let kernel_rows = Rc::new({
-                    let mut __result = Vec::new();
-                    for v in values.iter().cloned() {
-                        if variant_parent_key_eq(v.parent.clone(), key.clone()) {
-                            __result.push(v);
-                        }
-                    }
-                    __result
-                });
-                if ((kernel_rows.clone().len() as i64) == 0) {
-                    Rc::new(VariantValueRealization::VariantRealizesStructurally)
-                } else {
-                    variant_value_from_hits(
-                        key.clone(),
-                        variant.clone(),
-                        variant_rows_for(key.clone(), variant.clone(), values.clone()),
-                    )
-                }
-            }
-            VariantParentKey::VariantParentDeclaration { declaration: d, .. } => {
-                match (*resolve_exact_binding(Some(d.clone()), bindings)).clone() {
-                    ExactBindingResolution::ExactBindingAbsent => {
-                        Rc::new(VariantValueRealization::VariantRealizesStructurally)
-                    }
-                    ExactBindingResolution::ExactSourceIdentityUnavailable { cause: c, .. } => {
-                        Rc::new(VariantValueRealization::VariantParentIdentityUnavailable {
-                            cause: c.clone(),
-                        })
-                    }
-                    ExactBindingResolution::ExactBindingAmbiguous {
-                        candidate_count: n, ..
-                    } => Rc::new(VariantValueRealization::VariantTargetValueAmbiguous {
-                        parent: key.clone(),
-                        variant: variant.clone(),
-                        candidate_count: n.clone(),
-                    }),
-                    ExactBindingResolution::ResolvedExactBinding { binding: b, .. } => {
-                        variant_value_from_hits(
-                            key.clone(),
-                            variant.clone(),
-                            Rc::new({
-                                let mut __result = Vec::new();
-                                for v in
-                                    variant_rows_for(key.clone(), variant.clone(), values.clone())
-                                        .iter()
-                                        .cloned()
-                                {
-                                    if same_representation(
-                                        v.value.representation.clone(),
-                                        b.representation.clone(),
-                                    ) {
-                                        __result.push(v);
-                                    }
-                                }
-                                __result
-                            }),
-                        )
-                    }
-                }
-            }
-        },
-    }
+},
+    crate::std_target_representation::VariantParentKey::VariantParentDeclaration { declaration: d, .. } => match (*resolve_exact_binding(Some(d.clone()), bindings)).clone() {
+    crate::std_target_representation::ExactBindingResolution::ExactBindingAbsent => Rc::new(VariantValueRealization::VariantRealizesStructurally),
+    crate::std_target_representation::ExactBindingResolution::ExactSourceIdentityUnavailable { cause: c, .. } => Rc::new(VariantValueRealization::VariantParentIdentityUnavailable {
+    cause: c.clone(),
+}),
+    crate::std_target_representation::ExactBindingResolution::ExactBindingAmbiguous { candidate_count: n, .. } => Rc::new(VariantValueRealization::VariantTargetValueAmbiguous {
+    parent: key.clone(),
+    variant: variant.clone(),
+    candidate_count: n.clone(),
+}),
+    crate::std_target_representation::ExactBindingResolution::ResolvedExactBinding { binding: b, .. } => variant_value_from_hits(key.clone(), variant.clone(), Rc::new({ let mut __result = Vec::new(); for v in variant_rows_for(key.clone(), variant.clone(), values.clone()).iter().cloned() { if same_representation(v.value.representation.clone(), b.representation.clone()) { __result.push(v); } } __result })),
+},
+},
+}
 }
 
 pub fn variant_value_realization_refusal_message(r: Rc<VariantValueRealization>) -> Option<String> {
     match (*r.clone()).clone() {
-    VariantValueRealization::VariantRealizesAsTargetValue { value_spelling: _, .. } => std::option::Option::None,
-    VariantValueRealization::VariantRealizesStructurally => std::option::Option::None,
-    VariantValueRealization::VariantTargetValueUnbound { parent: p, variant: v, .. } => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("variant realization: ".to_string(), variant_parent_key_label(p.clone())), " realizes natively on this target but its arm `".to_string()), v.clone()), "` has no target value row; the source spelling cannot be emitted against the native carrier".to_string())),
-    VariantValueRealization::VariantTargetValueAmbiguous { parent: p, variant: v, candidate_count: n, .. } => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("variant realization: arm `".to_string(), v.clone()), "` of ".to_string()), variant_parent_key_label(p.clone())), " has ".to_string()), (n.clone()).to_string()), " target value rows (corpus authoring defect)".to_string())),
-    VariantValueRealization::VariantParentIdentityUnavailable { cause: c, .. } => Some(v1_rt::concat(v1_rt::concat("variant realization: the coproduct this variant belongs to was not recovered (".to_string(), c.clone()), "), so whether it realizes natively cannot be decided".to_string())),
+    crate::std_target_representation::VariantValueRealization::VariantRealizesAsTargetValue { value_spelling: _, .. } => std::option::Option::None,
+    crate::std_target_representation::VariantValueRealization::VariantRealizesStructurally => std::option::Option::None,
+    crate::std_target_representation::VariantValueRealization::VariantTargetValueUnbound { parent: p, variant: v, .. } => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("variant realization: ".to_string(), variant_parent_key_label(p.clone())), " realizes natively on this target but its arm `".to_string()), v.clone()), "` has no target value row; the source spelling cannot be emitted against the native carrier".to_string())),
+    crate::std_target_representation::VariantValueRealization::VariantTargetValueAmbiguous { parent: p, variant: v, candidate_count: n, .. } => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("variant realization: arm `".to_string(), v.clone()), "` of ".to_string()), variant_parent_key_label(p.clone())), " has ".to_string()), (n.clone()).to_string()), " target value rows (corpus authoring defect)".to_string())),
+    crate::std_target_representation::VariantValueRealization::VariantParentIdentityUnavailable { cause: c, .. } => Some(v1_rt::concat(v1_rt::concat("variant realization: the coproduct this variant belongs to was not recovered (".to_string(), c.clone()), "), so whether it realizes natively cannot be decided".to_string())),
 }
 }

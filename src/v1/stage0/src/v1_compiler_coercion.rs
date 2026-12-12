@@ -65,28 +65,28 @@ use std::rc::Rc;
 
 pub fn target_checkpoints(target: RenderTarget) -> Rc<Vec<Rc<TypeCheckpoint>>> {
     match target.clone() {
-        RenderTarget::Rust => rust_type_checkpoints(),
-        RenderTarget::Python => python_type_checkpoints(),
-        RenderTarget::Go => go_type_checkpoints(),
-        RenderTarget::Dag => dag_type_checkpoints(),
+        crate::v1_compiler_artifact::RenderTarget::Rust => rust_type_checkpoints(),
+        crate::v1_compiler_artifact::RenderTarget::Python => python_type_checkpoints(),
+        crate::v1_compiler_artifact::RenderTarget::Go => go_type_checkpoints(),
+        crate::v1_compiler_artifact::RenderTarget::Dag => dag_type_checkpoints(),
     }
 }
 
 pub fn target_inhabitants(target: RenderTarget) -> Rc<Vec<Rc<InhabitantDecl>>> {
     match target.clone() {
-        RenderTarget::Rust => rust_algebra_inhabitants(),
-        RenderTarget::Python => python_algebra_inhabitants(),
-        RenderTarget::Go => go_algebra_inhabitants(),
-        RenderTarget::Dag => Rc::new(vec![]),
+        crate::v1_compiler_artifact::RenderTarget::Rust => rust_algebra_inhabitants(),
+        crate::v1_compiler_artifact::RenderTarget::Python => python_algebra_inhabitants(),
+        crate::v1_compiler_artifact::RenderTarget::Go => go_algebra_inhabitants(),
+        crate::v1_compiler_artifact::RenderTarget::Dag => Rc::new(vec![]),
     }
 }
 
 pub fn target_callable(target: RenderTarget) -> Rc<CallableRepr> {
     match target.clone() {
-        RenderTarget::Rust => rust_callable(),
-        RenderTarget::Python => python_callable(),
-        RenderTarget::Go => go_callable(),
-        RenderTarget::Dag => Rc::new(CallableRepr {
+        crate::v1_compiler_artifact::RenderTarget::Rust => rust_callable(),
+        crate::v1_compiler_artifact::RenderTarget::Python => python_callable(),
+        crate::v1_compiler_artifact::RenderTarget::Go => go_callable(),
+        crate::v1_compiler_artifact::RenderTarget::Dag => Rc::new(CallableRepr {
             template: "fn({params}) -> {return}".to_string(),
             param_separator: ", ".to_string(),
             return_separator: " -> ".to_string(),
@@ -97,19 +97,19 @@ pub fn target_callable(target: RenderTarget) -> Rc<CallableRepr> {
 
 pub fn target_optional_template(target: RenderTarget) -> String {
     match target.clone() {
-        RenderTarget::Rust => rust_optional_template(),
-        RenderTarget::Python => python_optional_template(),
-        RenderTarget::Go => go_optional_template(),
-        RenderTarget::Dag => "{0}?".to_string(),
+        crate::v1_compiler_artifact::RenderTarget::Rust => rust_optional_template(),
+        crate::v1_compiler_artifact::RenderTarget::Python => python_optional_template(),
+        crate::v1_compiler_artifact::RenderTarget::Go => go_optional_template(),
+        crate::v1_compiler_artifact::RenderTarget::Dag => "{0}?".to_string(),
     }
 }
 
 pub fn target_cast_syntax(target: RenderTarget) -> Option<Rc<CastSyntax>> {
     match target.clone() {
-        RenderTarget::Rust => Some(rust_cast_syntax()),
-        RenderTarget::Python => Some(python_cast_syntax()),
-        RenderTarget::Go => Some(go_cast_syntax()),
-        RenderTarget::Dag => std::option::Option::None,
+        crate::v1_compiler_artifact::RenderTarget::Rust => Some(rust_cast_syntax()),
+        crate::v1_compiler_artifact::RenderTarget::Python => Some(python_cast_syntax()),
+        crate::v1_compiler_artifact::RenderTarget::Go => Some(go_cast_syntax()),
+        crate::v1_compiler_artifact::RenderTarget::Dag => std::option::Option::None,
     }
 }
 
@@ -197,7 +197,7 @@ pub fn numeric_realization_declaring_modules() -> Rc<Vec<String>> {
 
 pub fn provenance_realizes_natively(p: Rc<TypeDeclarationProvenance>) -> bool {
     match (*p.clone()).clone() {
-        TypeDeclarationProvenance::CorpusDeclared { decl_file: f, .. } => {
+        crate::std_coercion::TypeDeclarationProvenance::CorpusDeclared { decl_file: f, .. } => {
             let mut __found = false;
             for m in numeric_realization_declaring_modules().iter().cloned() {
                 if v1_rt::contains(f.clone(), m.clone()) {
@@ -207,8 +207,8 @@ pub fn provenance_realizes_natively(p: Rc<TypeDeclarationProvenance>) -> bool {
             }
             __found
         }
-        TypeDeclarationProvenance::KernelMinted { minted_name: _, .. } => true,
-        TypeDeclarationProvenance::DeclarationIdentityAbsent => false,
+        crate::std_coercion::TypeDeclarationProvenance::KernelMinted { minted_name: _, .. } => true,
+        crate::std_coercion::TypeDeclarationProvenance::DeclarationIdentityAbsent => false,
     }
 }
 
@@ -232,26 +232,28 @@ pub fn type_realization_decision(
     provenance: Rc<TypeDeclarationProvenance>,
 ) -> Rc<TypeRealizationDecision> {
     match (*provenance.clone()).clone() {
-        TypeDeclarationProvenance::DeclarationIdentityAbsent => match Rc::new({
-            let mut __result = Vec::new();
-            for cp in target_checkpoints(target.clone()).iter().cloned() {
-                if (cp.dag_name.clone() == dag_name.clone()) {
-                    __result.push(cp);
+        crate::std_coercion::TypeDeclarationProvenance::DeclarationIdentityAbsent => {
+            match Rc::new({
+                let mut __result = Vec::new();
+                for cp in target_checkpoints(target.clone()).iter().cloned() {
+                    if (cp.dag_name.clone() == dag_name.clone()) {
+                        __result.push(cp);
+                    }
                 }
+                __result
+            })
+            .first()
+            .cloned()
+            {
+                Some(cp) => Rc::new(TypeRealizationDecision::Realized {
+                    checkpoint: cp.clone(),
+                    ground: RealizationGround::GroundedByUnidentifiedBareRow,
+                }),
+                std::option::Option::None => Rc::new(TypeRealizationDecision::RealizationRefused {
+                    cause: Rc::new(RealizationRefusalCause::DeclarationIdentityUnavailable),
+                }),
             }
-            __result
-        })
-        .first()
-        .cloned()
-        {
-            Some(cp) => Rc::new(TypeRealizationDecision::Realized {
-                checkpoint: cp.clone(),
-                ground: RealizationGround::GroundedByUnidentifiedBareRow,
-            }),
-            std::option::Option::None => Rc::new(TypeRealizationDecision::RealizationRefused {
-                cause: Rc::new(RealizationRefusalCause::DeclarationIdentityUnavailable),
-            }),
-        },
+        }
         _ => {
             if ((target.clone() == RenderTarget::Rust)
                 && !rust_checkpoint_row_keeps_bare_row(dag_name.clone()))
@@ -386,16 +388,20 @@ pub fn declaration_realization(
 
 pub fn realized_checkpoint(decision: Rc<TypeRealizationDecision>) -> Option<Rc<TypeCheckpoint>> {
     match (*decision.clone()).clone() {
-        TypeRealizationDecision::Realized { checkpoint: cp, .. } => Some(cp.clone()),
-        TypeRealizationDecision::Unrealized => std::option::Option::None,
-        TypeRealizationDecision::RealizationRefused { cause: _, .. } => std::option::Option::None,
+        crate::std_coercion::TypeRealizationDecision::Realized { checkpoint: cp, .. } => {
+            Some(cp.clone())
+        }
+        crate::std_coercion::TypeRealizationDecision::Unrealized => std::option::Option::None,
+        crate::std_coercion::TypeRealizationDecision::RealizationRefused { cause: _, .. } => {
+            std::option::Option::None
+        }
     }
 }
 
 pub fn realization_is_host_numeric(decision: Rc<TypeRealizationDecision>) -> bool {
     match (*decision.clone()).clone() {
-        TypeRealizationDecision::Realized {
-            ground: RealizationGround::GroundedByHostNumericAlias,
+        crate::std_coercion::TypeRealizationDecision::Realized {
+            ground: crate::std_coercion::RealizationGround::GroundedByHostNumericAlias,
             ..
         } => true,
         _ => false,
@@ -404,9 +410,9 @@ pub fn realization_is_host_numeric(decision: Rc<TypeRealizationDecision>) -> boo
 
 pub fn realization_host_numeric_spelling(decision: Rc<TypeRealizationDecision>) -> Option<String> {
     match (*decision.clone()).clone() {
-        TypeRealizationDecision::Realized {
+        crate::std_coercion::TypeRealizationDecision::Realized {
             checkpoint: cp,
-            ground: RealizationGround::GroundedByHostNumericAlias,
+            ground: crate::std_coercion::RealizationGround::GroundedByHostNumericAlias,
             ..
         } => Some(cp.target_type.clone()),
         _ => std::option::Option::None,
@@ -423,37 +429,27 @@ pub fn rust_exact_realization_decision(
     source: Option<Rc<DeclarationRef>>,
 ) -> Rc<TypeRealizationDecision> {
     match (*rust_lookup_exact_binding(source)).clone() {
-        ExactBindingResolution::ResolvedExactBinding { binding: b, .. } => {
-            match crate::extdeps_languages_rust_representation::rust_exact_type_checkpoint(
-                b.clone(),
-            ) {
-                Some(cp) => Rc::new(TypeRealizationDecision::Realized {
-                    checkpoint: cp.clone(),
-                    ground: RealizationGround::GroundedByCheckpointRow,
-                }),
-                std::option::Option::None => Rc::new(TypeRealizationDecision::RealizationRefused {
-                    cause: Rc::new(
-                        RealizationRefusalCause::BoundRepresentationHasNoRealizationRow {
-                            decl_name: b.source.decl_name.clone(),
-                        },
-                    ),
-                }),
-            }
-        }
-        ExactBindingResolution::ExactBindingAbsent => Rc::new(TypeRealizationDecision::Unrealized),
-        ExactBindingResolution::ExactBindingAmbiguous {
-            candidate_count: _, ..
-        } => Rc::new(TypeRealizationDecision::RealizationRefused {
-            cause: Rc::new(RealizationRefusalCause::ExactBindingAmbiguousForOneDeclaration),
-        }),
-        ExactBindingResolution::ExactSourceIdentityUnavailable { cause: c, .. } => {
-            Rc::new(TypeRealizationDecision::RealizationRefused {
-                cause: Rc::new(RealizationRefusalCause::ExactSourceIdentityAbsent {
-                    detail: c.clone(),
-                }),
-            })
-        }
-    }
+    crate::std_target_representation::ExactBindingResolution::ResolvedExactBinding { binding: b, .. } => match crate::extdeps_languages_rust_representation::rust_exact_type_checkpoint(b.clone()) {
+    Some(cp) => Rc::new(TypeRealizationDecision::Realized {
+    checkpoint: cp.clone(),
+    ground: RealizationGround::GroundedByCheckpointRow,
+}),
+    std::option::Option::None => Rc::new(TypeRealizationDecision::RealizationRefused {
+    cause: Rc::new(RealizationRefusalCause::BoundRepresentationHasNoRealizationRow {
+    decl_name: b.source.decl_name.clone(),
+}),
+}),
+},
+    crate::std_target_representation::ExactBindingResolution::ExactBindingAbsent => Rc::new(TypeRealizationDecision::Unrealized),
+    crate::std_target_representation::ExactBindingResolution::ExactBindingAmbiguous { candidate_count: _, .. } => Rc::new(TypeRealizationDecision::RealizationRefused {
+    cause: Rc::new(RealizationRefusalCause::ExactBindingAmbiguousForOneDeclaration),
+}),
+    crate::std_target_representation::ExactBindingResolution::ExactSourceIdentityUnavailable { cause: c, .. } => Rc::new(TypeRealizationDecision::RealizationRefused {
+    cause: Rc::new(RealizationRefusalCause::ExactSourceIdentityAbsent {
+    detail: c.clone(),
+}),
+}),
+}
 }
 
 pub fn declaration_realizes_natively_on_rust(
@@ -461,7 +457,7 @@ pub fn declaration_realizes_natively_on_rust(
     spelling_decision: Rc<TypeRealizationDecision>,
 ) -> bool {
     match (*rust_exact_realization_decision(Some(declaration.clone()))).clone() {
-        TypeRealizationDecision::Realized { .. } => true,
+        crate::std_coercion::TypeRealizationDecision::Realized { .. } => true,
         _ => (realized_checkpoint(spelling_decision) != std::option::Option::None),
     }
 }
@@ -584,10 +580,10 @@ pub struct CoercionTestEntry {
 
 pub fn target_label(target: RenderTarget) -> String {
     match target.clone() {
-        RenderTarget::Rust => "rust".to_string(),
-        RenderTarget::Python => "python".to_string(),
-        RenderTarget::Go => "go".to_string(),
-        RenderTarget::Dag => "dag".to_string(),
+        crate::v1_compiler_artifact::RenderTarget::Rust => "rust".to_string(),
+        crate::v1_compiler_artifact::RenderTarget::Python => "python".to_string(),
+        crate::v1_compiler_artifact::RenderTarget::Go => "go".to_string(),
+        crate::v1_compiler_artifact::RenderTarget::Dag => "dag".to_string(),
     }
 }
 
