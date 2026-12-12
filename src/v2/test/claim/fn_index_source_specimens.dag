@@ -1,0 +1,155 @@
+module v2.test.claim.fn_index_source_specimens
+
+import std.algebra { Cons, Empty }
+import std.types { List }
+
+// THE SPECIMENS FOR THE ONE PRODUCER (`v2.compiler.fn_index_source`). This module carries NO
+// `live_tree_disposition` row: it is not a claim, it is the SUBJECT a claim reads by key. Every shape the
+// producer's parameter rule and call representation are judged against lives here, in .dag source, so the
+// fact under judgment is what a real module AUTHORS -- not a value a witness hand-built.
+//
+// ELIGIBILITY AND LIVENESS ARE DIFFERENT QUESTIONS, AND THESE SPECIMENS KEEP THEM APART (side-chat at the
+// approval of PR #17771, binding): `declared_and_dead` has a value parameter the body never mentions. It is
+// ELIGIBLE -- a declared value parameter of the arrow, so it belongs in `FnArrowDecl.params` -- and it is
+// UNLIVE -- the skeleton must not be seen to reach it. An implementation that dropped it from `params` would
+// make the dead-wire lens read a wire that was never declared, i.e. green with nothing judged.
+
+fn fn_index_source_specimen_declared_and_dead(used: Bool, unused: Bool) -> Bool {
+  used
+}
+
+// The underscore prefix is the language's own "deliberately unused" mark: `_dropped` is NOT eligible, so it
+// must not appear in `params` at all -- a different answer from the specimen above, and the two must not be
+// conflated.
+fn fn_index_source_specimen_underscore(kept: Bool, _dropped: Bool) -> Bool {
+  kept
+}
+
+// A type parameter is not eligible either: it rides the Arrow's separate TypeParams edge, off the declared
+// domain order. `items` is the one eligible parameter here.
+fn fn_index_source_specimen_type_param<Element>(items: List<Element>) -> Bool {
+  match items {
+    Empty => true
+    Cons { head: _, tail: _ } => true
+  }
+}
+
+// A NAMED CALL, so the real skeleton must carry the carrier the compiler's lowering produces: a
+// `ComputationNode { behavior: Transform }` with the callee identity leaf first, which is what
+// `v2.std.compilers.body_lowering.application_head_read` reads. A skeleton that spelled this call as a bare
+// Conj would be refused by that reader -- the call-representation red control plants exactly that.
+fn fn_index_source_specimen_call(target: Bool) -> Bool {
+  fn_index_source_specimen_declared_and_dead(used: target, unused: false)
+}
+
+// A `let` whose binder the rest of the body never mentions drops its OWN VALUE from the skeleton, which is
+// what makes the parameter that value alone fed a dead wire. Compare the corpus's inert-let probe, where the
+// underscore binder force-keeps the value and the parameter stays live.
+fn fn_index_source_specimen_dead_let(seed: Bool) -> Bool {
+  let dead = fn_index_source_specimen_underscore(kept: seed, _dropped: false)
+  true
+}
+
+// TWO STRING LITERALS that differ ONLY in payload. The projection must keep the payload edges the compiler
+// built (`v2.extdeps.languages.dag dag_string_literal_node_from_lexeme` hangs the decoded value on the
+// `string_literal_value_field` edge, and `v2.compiler.body_lowering_fold
+// body_lower_string_literal_value_optional` reads the literal whole for exactly this reason); collapsed to the
+// token-class leaf these two bodies would spell identically, and no witness could tell the skeleton apart.
+fn fn_index_source_specimen_literal_alpha() -> Bool {
+  "alpha"
+}
+
+fn fn_index_source_specimen_literal_beta() -> Bool {
+  "beta"
+}
+
+// THE LEXICAL-SCOPE CONTROL, in two halves. A lambda may capture the OUTER parameter -- then the parameter is
+// wired, and the only thing in the body that mentions it is the lambda -- or it may bind a LOCAL of the SAME
+// SPELLING, which is not the parameter at all and must not keep the parameter live. The marshal removed
+// lambda-bound names from its live set for this reason; the projection may answer the same way only by what the
+// lowering establishes, never by re-spelling a scope of its own.
+fn fn_index_source_specimen_lambda_capture(captured: Bool) -> Bool {
+  let pick = fn(other) { captured }
+  pick(other: true)
+}
+
+fn fn_index_source_specimen_lambda_shadow(shadowed: Bool) -> Bool {
+  let pick = fn(shadowed) { shadowed }
+  pick(shadowed: true)
+}
+
+// THE CALL INSIDE A LAMBDA keeps its compiler-owned shape: a lowered `Transform` whose FIRST POSITIONAL child
+// is the callee, readable through `application_head_read` as an `AtomHead`. An earlier cut of the projection
+// folded a lambda's children by recursing on the tail and snoc'ing the head onto the RESULT -- reverse order --
+// so the callee landed last and the call was simultaneously present and unreadable.
+fn fn_index_source_specimen_helper(flag: Bool) -> Bool {
+  flag
+}
+
+fn fn_index_source_specimen_lambda_call(seed: Bool) -> Bool {
+  let run = fn(flag) { fn_index_source_specimen_helper(flag: flag) }
+  run(seed)
+}
+
+// THE LAMBDA'S OWN NAME IN CALL-HEAD POSITION. `helper` here is the lambda's binder -- a function value is
+// passed at the call below -- and it shares its spelling with the OUTER PARAMETER `helper` and with the module
+// fn above. The projection must keep the call's head readable (`application_head_read` still answers
+// `ApplicationHeadFound` with `AtomHead { identity: helper }`) while that same-spelled head credits NOTHING to
+// the outer parameter: the dead-wire lens reports `helper` dead here, and reports it WIRED in the specimen
+// below, where the body reaches the name outside the lambda. One spelling, three bindings, one reading.
+fn fn_index_source_specimen_lambda_local_head(seed: Bool, helper: Bool) -> Bool {
+  let run = fn(helper) { helper(seed) }
+  run(fn(flag) { flag })
+}
+
+fn fn_index_source_specimen_lambda_local_head_outer(seed: Bool, helper: Bool) -> Bool {
+  let run = fn(helper) { helper(seed) }
+  if run(fn(flag) { flag }) { helper } else { seed }
+}
+
+// THE MARKER CHANNEL MARKS DATA AS WELL AS FUNCTIONS. `test data` lowers to an Arrow that carries a body, so
+// the only thing keeping it out of the fn index is the front end's own authored-kind marker, read through the
+// keyed read's reader (`declaration_authored_kind`). `fn_index_source_specimen_marked_data` must never become
+// an `FnArrowDecl`; `fn_index_source_specimen_marked_fn` must, carrying `test_marked`; the ordinary pair is the
+// control that the gate reads KIND, not mark.
+data fn_index_source_specimen_plain_data: Bool = true
+
+test data fn_index_source_specimen_marked_data: Bool = true
+
+test fn fn_index_source_specimen_marked_fn() -> Bool {
+  true
+}
+
+// THE INNER LET THAT SHADOWS THE LAMBDA LOCAL. Inside the lambda, `x` is lambda-bound; the inner `let x`
+// REBINDS that spelling, so the continuation's `x` is the LET's use -- not a suppressed lambda-local reference.
+// Reading it after suppression would drop the initializer and report `seed` dead; reading it before, and reading
+// the initializer in the enclosing scope, keeps `seed` wired.
+fn fn_index_source_specimen_keep_seed(seed: Bool) -> Bool {
+  let run = fn(x) { let x = seed  x }
+  run(false)
+}
+
+// THE LET THAT SHADOWS A PARAMETER. The body's `x` is the let's binding, so the parameter `x` is never
+// referenced: it stays ELIGIBLE (in `params`) and must be reported DEAD -- no synthetic reference may credit
+// it. The initializer here (`true`) touches nothing.
+fn fn_index_source_specimen_shadow_param(x: Bool) -> Bool {
+  let x = true
+  x
+}
+
+// THE OTHER DIRECTION. The initializer `not(p)` reads the OUTER parameter before the binder takes the name,
+// so `p` must stay WIRED even though the same-spelled let binding shadows it afterwards.
+fn fn_index_source_specimen_shadow_param_init(p: Bool) -> Bool {
+  let p = not(p)
+  p
+}
+
+// THE CHAINED DIRECTION. Two lets take the spelling `p` in turn; the INNER initializer `not(p)` reads the
+// OUTER let's `p`, so the outer binding is used and its initializer -- which reads the PARAMETER -- must
+// survive: `p` is WIRED. The binder's own name may only be stripped from its continuation, never from an
+// initializer evaluated in the enclosing scope.
+fn fn_index_source_specimen_keep_p(p: Bool) -> Bool {
+  let p = not(p)
+  let p = not(p)
+  p
+}

@@ -320,71 +320,6 @@ pub enum CallTargetIdentity {
     CallableTargetUndetermined,
 }
 
-pub fn std_reflection_discriminant_declaration() -> Option<Rc<DeclarationRef>> {
-    match crate::std_primitive_projection::primitive_projection_row_for_primitive(
-        crate::std_primitive_projection::primitive_discriminant(),
-    ) {
-        Some(row) => Some(row.declaration.clone()),
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
-pub fn callee_is_std_reflection_discriminant(target: Rc<CallTargetIdentity>) -> bool {
-    match (*target.clone()).clone() {
-        CallTargetIdentity::SourceDeclarationCall {
-            owner_module_path: m,
-            decl_name: dn,
-            ..
-        } => match std_reflection_discriminant_declaration() {
-            Some(dref) => crate::std_decl_ref::declaration_ref_eq(
-                crate::std_decl_ref::decl_ref(m.clone(), dn.clone()),
-                dref.clone(),
-            ),
-            std::option::Option::None => false,
-        },
-        CallTargetIdentity::RuntimePrimitiveCall {
-            projected_from: Some(d),
-            ..
-        } => match std_reflection_discriminant_declaration() {
-            Some(dref) => crate::std_decl_ref::declaration_ref_eq(
-                crate::std_decl_ref::decl_ref(d.owner_module_path.clone(), d.decl_name.clone()),
-                dref.clone(),
-            ),
-            std::option::Option::None => false,
-        },
-        CallTargetIdentity::RuntimePrimitiveCall {
-            projected_from: std::option::Option::None,
-            ..
-        } => false,
-        CallTargetIdentity::LocallyBoundCall { name: _, .. } => false,
-        CallTargetIdentity::CallableTargetUndetermined => false,
-    }
-}
-
-pub fn discriminant_bare_legacy_exception(target: Rc<CallTargetIdentity>) -> bool {
-    match (*target.clone()).clone() {
-        CallTargetIdentity::RuntimePrimitiveCall {
-            primitive_name: pn,
-            projected_from: std::option::Option::None,
-            ..
-        } => match std_reflection_discriminant_declaration() {
-            Some(dref) => (pn.clone() == dref.decl_name.clone()),
-            std::option::Option::None => false,
-        },
-        _ => false,
-    }
-}
-
-pub fn discriminant_waiver_eligible(target: Option<Rc<CallTargetIdentity>>) -> bool {
-    match target.clone() {
-        Some(y) => {
-            (callee_is_std_reflection_discriminant(y.clone())
-                || discriminant_bare_legacy_exception(y.clone()))
-        }
-        std::option::Option::None => false,
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum LeafOwner {
@@ -5236,9 +5171,8 @@ pub struct NewlineIndex {
     pub char_codes: Rc<Vec<i64>>,
 }
 
-pub fn build_newline_index(file: String, source: String) -> Rc<NewlineIndex> {
+pub fn newline_index_from_chars(file: String, char_codes: Rc<Vec<i64>>) -> Rc<NewlineIndex> {
     {
-        let char_codes = Rc::new(source.clone().chars().map(|c| c as i64).collect::<Vec<_>>());
         let offsets = Rc::new(
             char_codes
                 .clone()
@@ -5262,6 +5196,16 @@ pub fn build_newline_index(file: String, source: String) -> Rc<NewlineIndex> {
             offsets: offsets.clone(),
             char_codes: char_codes.clone(),
         })
+    }
+}
+
+pub fn build_newline_index(file: String, source: String) -> Rc<NewlineIndex> {
+    {
+        let _ = v1_rt::record_host_text_chars_conversion();
+        newline_index_from_chars(
+            file,
+            Rc::new(source.clone().chars().map(|c| c as i64).collect::<Vec<_>>()),
+        )
     }
 }
 
