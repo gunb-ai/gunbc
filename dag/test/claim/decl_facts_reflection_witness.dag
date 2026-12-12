@@ -2121,6 +2121,33 @@ fn dfi_probe_program() -> Optional<DfiProgram> {
   dfi_program_of(ingest: dfi_probe_ingest, subject_text: dfi_probe_subject)
 }
 
+// AN ACTUALLY DIFFERENT RESOLUTION. Every inline route above shares ONE ingest, so their programs share one
+// resolved root: handing one route's checked output to another route's resolution would not be a mismatch, and a
+// control that tests "the producer refuses a foreign checked tree" must not rest on a pair that is secretly the
+// same tree. This ingest carries ONLY the b-side module and the carrier it imports, so its resolution covers a
+// different module set -- the foreign tree is foreign by construction, not by name.
+data dfi_b_side_only_ingest: List<DagSourceReadWitness> = [
+  dfi_probe_read(
+    text: dfi_carrier_b_source,
+    id: ^dfi_probe_carrier_b_artifact,
+    path: dfi_path_of(subject: dfi_probe_carrier_b)
+  ),
+  dfi_probe_read(
+    text: dfi_probe_b_side_source,
+    id: ^dfi_probe_b_side_artifact,
+    path: dfi_path_of(subject: dfi_probe_b_side)
+  ),
+]
+
+data dfi_b_side_only_program_value: Optional<DfiProgram> = dfi_program_of(
+  ingest: dfi_b_side_only_ingest,
+  subject_text: dfi_probe_b_side
+)
+
+fn dfi_b_side_only_program() -> Optional<DfiProgram> {
+  dfi_b_side_only_program_value
+}
+
 fn dfi_b_side_program() -> Optional<DfiProgram> {
   dfi_program_of(ingest: dfi_probe_ingest, subject_text: dfi_probe_b_side)
 }
@@ -2179,7 +2206,7 @@ test fn w_producer_refuses_a_checked_output_that_is_not_this_resolutions() -> Bo
   match dfi_probe_program() {
     Absent => false
     Present { value: fixture } =>
-      match dfi_b_side_program() {
+      match dfi_b_side_only_program() {
         Absent => false
         Present { value: probe } =>
           match dfi_produce_from(
