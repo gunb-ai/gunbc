@@ -5651,7 +5651,12 @@ fn roster_tag_ctx_scrutiny(parse_root: Node, spans: SpanIndex, call: String, to:
             Present { value: sym } =>
               match roster_tag_ctx_range(node: x, spans: spans) {
                 Absent => a2
-                Present { value: xr } => list_snoc_item(xs: a2, item: RosterAtomPair { at: xr.start, lex: symbol_lexeme(sym: sym) })
+                Present { value: xr } =>
+                  if fold_list(xs: a2, empty: false, cons: fn(seen, p) { seen || p.at == xr.start }) {
+                    a2
+                  } else {
+                    list_snoc_item(xs: a2, item: RosterAtomPair { at: xr.start, lex: symbol_lexeme(sym: sym) })
+                  }
               }
           }
         }))
@@ -5675,7 +5680,12 @@ fn roster_tag_ctx_bare_name(node: Node, spans: SpanIndex) -> Optional<String> {
           Present { value: sym } =>
             match roster_tag_ctx_range(node: x, spans: spans) {
               Absent => a2
-              Present { value: xr } => list_snoc_item(xs: a2, item: RosterAtomPair { at: xr.start, lex: symbol_lexeme(sym: sym) })
+              Present { value: xr } =>
+                if fold_list(xs: a2, empty: false, cons: fn(seen, p) { seen || p.at == xr.start }) {
+                  a2
+                } else {
+                  list_snoc_item(xs: a2, item: RosterAtomPair { at: xr.start, lex: symbol_lexeme(sym: sym) })
+                }
             }
         }
       })
@@ -5697,13 +5707,21 @@ fn roster_tag_param_skip_generics(xs: List<RosterAtomPair>) -> List<RosterAtomPa
 }
 
 // Pair the flat atom stream of the file's parameter lists: `name : TypeHead , name : TypeHead ...`
-// becomes one pair (name byte start, type-head lexeme) per annotated parameter. A bare parameter
-// (no colon), its name, is dropped; so is any name whose annotation cannot be read this far.
+// becomes one pair (name byte start, type-head lexeme) per annotated parameter — the pair carries the
+// atom AFTER the colon, never the colon. A bare parameter (no colon) is dropped with its name; so is
+// any name whose annotation cannot be read this far.
 fn roster_tag_param_pairs(xs: List<RosterAtomPair>) -> List<RosterAtomPair> {
   match xs {
     Cons { head: a, tail: Cons { head: b, tail: bs } } =>
       if b.lex == ":" {
-        list_append(left: [RosterAtomPair { at: a.at, lex: b.lex }], right: roster_tag_param_pairs(xs: bs))
+        match bs {
+          Cons { head: c, tail: cs } =>
+            list_append(
+              left: [RosterAtomPair { at: a.at, lex: c.lex }],
+              right: roster_tag_param_pairs(xs: (if c.lex == "<" { roster_tag_param_skip_generics(xs: cs) } else { cs }))
+            )
+          _ => []
+        }
       } else if b.lex == "," {
         roster_tag_param_pairs(xs: bs)
       } else {
@@ -6016,6 +6034,7 @@ fn roster_companion_tag_debug_dump_exit() -> ProcessExit {
                   let carets = "CARET_PARAM_LIST " + symbol_lexeme(sym: ^dag_surface_param_list) + "\nCARET_MATCH_ARM " + symbol_lexeme(sym: ^dag_surface_match_arm) + "\nCARET_FIELD_PATTERN " + symbol_lexeme(sym: ^dag_surface_field_pattern) + "\n"
                     + "PROBE_SYM_MATCHES " + int_to_decimal_string(value: fold_list(xs: node_subtree_nodes(root: artifact.tree), empty: 0, cons: fn(acc, n) { if roster_tag_ctx_emitted_is(node: n, id: ^dag_surface_param_list) { acc + 1 } else { acc } })) + "\n"
                     + "PROBE_STR_MATCHES " + int_to_decimal_string(value: fold_list(xs: node_subtree_nodes(root: artifact.tree), empty: 0, cons: fn(acc, n) { match parse_production_emitted_identity_optional(node: n) { Present { value: s } => if symbol_lexeme(sym: s) == "dag_surface_param_list" { acc + 1 } else { acc }  Absent => acc } })) + "\n"
+                    + "PROBE_PAIRS " + fold_list(xs: roster_tag_param_pairs(xs: roster_tag_ctx_scrutiny(parse_root: artifact.tree, spans: parsed_spans, call: "map_get", to: "map_lookup").param_atoms), empty: "", cons: fn(acc, p) { acc + int_to_decimal_string(value: p.at) + ":" + p.lex + " " }) + "\n"
                   let ctx = roster_tag_context(parse_root: artifact.tree, spans: parsed_spans, call: "map_get", to: "map_lookup", ret_head: "Optional")
                   let starts = fold_list(xs: ctx.provable_toplevel_starts, empty: "CTX_STARTS ", cons: fn(acc, s) { acc + int_to_decimal_string(value: s) + "," }) + "\n"
                   match roster_companion_outcome(sites: sites, companions: roster_companion_tag_debug_companion(), parse_root: artifact.tree, spans: parsed_spans, normalized_root: scoped.tree.root, imported: scoped.tree.import_bindings, homes: roster_companion_tag_debug_homes()) {
