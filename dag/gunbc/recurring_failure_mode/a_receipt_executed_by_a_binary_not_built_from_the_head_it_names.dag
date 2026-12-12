@@ -1,0 +1,58 @@
+module gunbc.recurring_failure_mode.a_receipt_executed_by_a_binary_not_built_from_the_head_it_names
+
+import std.types { NonEmptyStr }
+import gunbc.recurring_failure_mode { BlockerClassUnstated, RecurringFailureMode, RungUnread }
+
+// THE CLASS: A RECEIPT EXECUTED BY A BINARY NOT BUILT FROM THE HEAD IT NAMES.
+//
+// A receipt says "run at head H, exit N" while the bytes that executed were built from some other
+// tree. The runner makes this possible by a harmless-looking split: the BUILD step and the RUN step
+// are separate commands, the run step executes whatever executable the last build left behind, and
+// nothing in the receipt records which binary answered. Between the last build and a later run the
+// tree moves -- a rebase, a cherry-pick, a fix commit pushed to the branch under review -- and every
+// receipt produced after that moment is wrong in the only way a receipt can be wrong: it is
+// right-shaped. Exit codes, control listings and memory figures are all genuine observations of a
+// real run; only the subject of the run is fiction. The class is adjacent to
+// a_per_run_receipt_read_back_without_binding_the_run_it_answers (a receipt read without its run's
+// identity) and to a_revision_pinned_reading_cites_a_declaration_without_its_revision (a citation
+// without a revision), but it is neither: here the run itself is bound to no build, so no readback
+// discipline can recover the missing identity -- it was never recorded.
+//
+// THE SIGNATURE IS AN IDENTITY THE RUNNER COULD HAVE RECORDED AND DID NOT. The receipt records the
+// expensive, visible facts (exit, maxrss, the ran-listing) and omits the cheap, invisible one
+// (which bytes executed). A session that builds once and then runs many times accumulates receipts
+// whose stated heads drift from the executed head, and the drift surfaces only when a control's
+// verdict is the fingerprint of OLDER code -- two controls disagreeing in a combination the current
+// classifier cannot produce is the tell, because the classifier cannot lie about a binary it never
+// saw.
+//
+// THE FIX SHAPE, FOR THE NEXT OCCURRENCE: one flow, not two commands. The runner forces the build
+// from the pinned worktree FIRST, refuses to proceed on a dirty tree or a failed build, records the
+// git revision, the porcelain status and the sha256 of the executable it is about to execute INTO
+// the receipt inputs before the run starts, and stamps them into the receipt. Every previously
+// cited receipt that cannot now prove its binary gets a one-line correction on the artifact that
+// cites it -- silence about a suspect receipt is how the shape survives a discovery.
+data a_receipt_executed_by_a_binary_not_built_from_the_head_it_names: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_receipt_executed_by_a_binary_not_built_from_the_head_it_names" as NonEmptyStr,
+  // UNREAD, NOT UNFOUND. What this row can state now is the class and its shape; the rung's
+  // trigger capability -- the census that reads every posted receipt's recorded binary against a
+  // pinned build of its stated head -- is not yet named, and there is no lower rung to place it at.
+  rung: RungUnread { cause: BlockerClassUnstated },
+  receipts: [
+    "found by warm-stag-880 (2026-12-12) while receipting gunbc PR #17864: the session runner",
+    "run_at.sh executed the binary a previous cargo build had left in the shared target directory,",
+    "so a wire run reported at head 3b8406d912a exhibited the pre-fix control fingerprint (one",
+    "control failing in a combination the head's classifier cannot produce). The runner never",
+    "rebuilt, and no receipt had recorded a binary identity to check against.",
+    "correction posted on the cited receipt: gunbc PR #17853 comment IC_kwDORCvEH88AAAABx7cSow --",
+    "its quoted binary sha256 was read from the shared target after the run, so the hash is real",
+    "but the build-to-tree binding is unproven; the PR's merge rests on the reviewer's own pinned",
+    "execution, not on this receipt.",
+    "fixed in the session runner pinned_run.sh: gate, then flock, then forced cargo build from the",
+    "pinned worktree, then git rev + porcelain + binary sha256 recorded before the run; the run is",
+    "refused on a dirty tree or a failed build.",
+  ],
+  // The first occurrence is session tooling (a shell runner outside the repo), so there is no
+  // in-repo declaration to cite until the fix shape lands in a checked runner.
+  evidence: [],
+}
