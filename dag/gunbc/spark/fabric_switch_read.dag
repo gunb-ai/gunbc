@@ -5,8 +5,8 @@ import extdeps.mikrotik.crs812 {
   Crs812EthernetWire,
   Crs812LaneSpeedFromWire, LaneSpeedParsed, LaneSpeedWireUnmodelled, crs812_lane_speed_from_wire,
   Crs812FecModeFromWire, FecModeParsed, FecModeWireUnmodelled, crs812_fec_mode_from_wire,
-  Crs812WireBool, WireBoolTrue, WireBoolFalse, WireBoolUnmodelled, crs812_wire_bool,
 }
+import extdeps.mikrotik.routeros { RouterOsWireBool, WireBoolTrue, WireBoolFalse, WireBoolUnmodelled, routeros_wire_bool }
 import gunbc.spark.fabric_switch_assessment {
   Crs812LaneReading, LaneReadingTaken,
   Crs812SwitchSubject, crs812_switch_subject,
@@ -57,7 +57,7 @@ fn crs812_lane_read_one(w: Crs812EthernetWire) -> Crs812LaneReadOutcome {
         FecModeWireUnmodelled { wire: f } =>
           LaneReadWireRefused { interface: w.name, field: "fec-mode" as NonEmptyStr, wire: f }
         FecModeParsed { fec: fc } =>
-          match crs812_wire_bool(w: w.disabled) {
+          match routeros_wire_bool(w: w.disabled) {
             WireBoolUnmodelled { wire: d } =>
               LaneReadWireRefused { interface: w.name, field: "disabled" as NonEmptyStr, wire: d }
             WireBoolTrue =>

@@ -1,0 +1,295 @@
+module gunbc.fleet.site_router
+
+import std.types { Bool, List, NonEmptyStr, Secret, String }
+import std.nat { Nat }
+import std.resources { Network }
+import std.error_primitives { Never }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import std.algebra { length }
+import std.goal_assessment {
+  ObservationAttempt, ObservationEstablished, ObservationRefused,
+  GoalAssessment, GoalInspection, GoalInspected, GoalObservationRefused,
+  GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused,
+  inspect_goal, assess_by_deviations,
+}
+import product.placement_supply { PhysicalAssetIdentity }
+import extdeps.cloud.gcp.secret_ref { SecretRef }
+import extdeps.transports.rest { RestAnswered, RestRefused, RestRefusal }
+import extdeps.mikrotik.routeros
+import extdeps.mikrotik.routeros {
+  RouterOsEthernetWire, RouterOsWireBool, WireBoolTrue, WireBoolFalse, WireBoolUnmodelled, routeros_wire_bool,
+  routeros_factory_admin_username,
+}
+import extdeps.network.mikrotik_rb5009 { rb5009_facts, rb5009_factory_internet_port, rb5009_factory_setup_address }
+import gunbc.fleet.fleet_asset_identity { router_01 }
+import gunbc.secret_provision { fleet_secret_ref, secret_ref_pin_version }
+import gunbc.auth.access_token_source {
+  resolve_access_token, AccessTokenReady, AccessTokenUpsertRequired, AccessTokenEnsureRefused,
+  access_token_upsert_required_reason,
+}
+import gunbc.auth.secret_ref_credential {
+  fetch_secret_ref_credential_with_token, SecretCredentialReady, SecretCredentialAccessUpsertRequired,
+  SecretCredentialWireDecodeRefused, SecretCredentialFetchRefused, SecretCredentialResolvedVersionMismatch,
+}
+
+// A SITE ROUTER AS A CONVERGENCE SUBJECT: the observe and assess stages of the cycle
+// (gunbc.design_argument::selection_precedes_convergence), bound to std.goal_assessment. The decision
+// and the actuation are a declared frontier: nothing here writes to a router. Every operation it calls
+// is a GET, though the credential it reads with is the factory admin's, which could write.
+
+// ================= THE GOAL =================
+//
+// Derived, not authored: the identity is the router's asset name, and the RouterOS major version and
+// the ethernet population are the board's published facts. RouterOS lists an SFP cage under
+// /interface/ethernet as it does a copper port (the CRS812's sfp56 cages, read back over REST,
+// extdeps.mikrotik.crs812), so the population is the sum of the three port counts.
+type SiteRouterIntent sole_constructor {
+  identity: NonEmptyStr
+  routeros_major_version: Nat
+  ethernet_interfaces: Nat
+}
+
+fn site_router_intent(router: PhysicalAssetIdentity) -> SiteRouterIntent {
+  SiteRouterIntent {
+    identity: router as NonEmptyStr,
+    routeros_major_version: rb5009_facts.routeros_major_version,
+    ethernet_interfaces: rb5009_facts.gigabit_ethernet_ports
+      + rb5009_facts.multigigabit_ethernet_ports
+      + rb5009_facts.sfp_plus_ports,
+  }
+}
+
+// ================= THE READ =================
+//
+// Three GETs, all or nothing: a refusal names the operation that refused and carries the transport's
+// typed refusal, so a 401, an unreachable address and an undecodable body stay distinct.
+type SiteRouterRead
+  = SiteRouterReadTaken {
+      identity: String,
+      board_name: String,
+      version: String,
+      ethernet: List<RouterOsEthernetWire>,
+    }
+  | SiteRouterReadRefused { operation: NonEmptyStr, refusal: RestRefusal }
+
+fn read_site_router(base: String, username: String, password: Secret) -> SiteRouterRead uses net: Network {
+  match routeros.Rest.GetIdentity(base: base, username: username, password: password) {
+    RestRefused { refusal: r } => SiteRouterReadRefused { operation: "routeros.Rest.GetIdentity", refusal: r }
+    RestAnswered { answer: identity } =>
+      match routeros.Rest.GetResource(base: base, username: username, password: password) {
+        RestRefused { refusal: r } => SiteRouterReadRefused { operation: "routeros.Rest.GetResource", refusal: r }
+        RestAnswered { answer: resource } =>
+          match routeros.Rest.ListEthernet(base: base, username: username, password: password) {
+            RestRefused { refusal: r } => SiteRouterReadRefused { operation: "routeros.Rest.ListEthernet", refusal: r }
+            RestAnswered { answer: ethernet } => SiteRouterReadTaken {
+              identity: identity.name,
+              board_name: resource.board_name,
+              version: resource.version,
+              ethernet: ethernet.interfaces,
+            }
+          }
+      }
+  }
+}
+
+// ================= THE OBSERVATION =================
+type ObservedEthernet {
+  name: String
+  enabled: Bool
+  running: Bool
+}
+
+type SiteRouterObserved sole_constructor {
+  identity: String
+  board_name: String
+  version: String
+  ethernet: List<ObservedEthernet>
+}
+
+type SiteRouterObserveRefusal
+  = SiteRouterUnread { operation: NonEmptyStr, refusal: RestRefusal }
+  | EthernetFieldUnmodelled { interface: String, field: NonEmptyStr, wire: String }
+
+type EthernetDecode
+  = EthernetDecoded { port: ObservedEthernet }
+  | EthernetUndecoded { field: NonEmptyStr, wire: String }
+
+fn decode_ethernet(w: RouterOsEthernetWire) -> EthernetDecode {
+  match routeros_wire_bool(w: w.disabled) {
+    WireBoolUnmodelled { wire: d } => EthernetUndecoded { field: "disabled", wire: d }
+    WireBoolTrue => decode_running(w: w, enabled: false)
+    WireBoolFalse => decode_running(w: w, enabled: true)
+  }
+}
+
+fn decode_running(w: RouterOsEthernetWire, enabled: Bool) -> EthernetDecode {
+  match routeros_wire_bool(w: w.running) {
+    WireBoolUnmodelled { wire: r } => EthernetUndecoded { field: "running", wire: r }
+    WireBoolTrue => EthernetDecoded { port: ObservedEthernet { name: w.name, enabled: enabled, running: true } }
+    WireBoolFalse => EthernetDecoded { port: ObservedEthernet { name: w.name, enabled: enabled, running: false } }
+  }
+}
+
+type EthernetFold
+  = EthernetFoldOk { ports: List<ObservedEthernet> }
+  | EthernetFoldRefused { interface: String, field: NonEmptyStr, wire: String }
+
+fn decode_all_ethernet(wires: List<RouterOsEthernetWire>) -> EthernetFold {
+  fold(wires, init: EthernetFoldOk { ports: [] }, f: fn(acc, w) {
+    match acc {
+      EthernetFoldRefused { interface: i, field: f, wire: x } => acc
+      EthernetFoldOk { ports: ps } => match decode_ethernet(w: w) {
+        EthernetUndecoded { field: f, wire: x } => EthernetFoldRefused { interface: w.name, field: f, wire: x }
+        EthernetDecoded { port: p } => EthernetFoldOk { ports: ps + [p] }
+      }
+    }
+  })
+}
+
+// The observer is goal-blind: it decodes what the read returned and nothing else.
+fn observe_site_router(router: PhysicalAssetIdentity, read: SiteRouterRead) -> ObservationAttempt<SiteRouterObserved, SiteRouterObserveRefusal> {
+  match read {
+    SiteRouterReadRefused { operation: o, refusal: r } => ObservationRefused { cause: SiteRouterUnread { operation: o, refusal: r } }
+    SiteRouterReadTaken { identity: i, board_name: b, version: v, ethernet: es } =>
+      match decode_all_ethernet(wires: es) {
+        EthernetFoldRefused { interface: n, field: f, wire: x } =>
+          ObservationRefused { cause: EthernetFieldUnmodelled { interface: n, field: f, wire: x } }
+        EthernetFoldOk { ports: ps } =>
+          ObservationEstablished { observed: SiteRouterObserved { identity: i, board_name: b, version: v, ethernet: ps } }
+      }
+  }
+}
+
+// ================= THE ASSESSMENT =================
+type SiteRouterDeviation
+  = IdentityDiffers { desired: NonEmptyStr, reported: String }
+  | RouterOsMajorDiffers { desired: Nat, reported_version: String }
+  | EthernetCountDiffers { desired: Nat, reported: Nat }
+
+// The board name is carried, not judged: what RouterOS reports for this board is read on first
+// contact, and no published page states it.
+type SiteRouterReceipt sole_constructor {
+  board_name: String
+  version: String
+}
+
+fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) -> List<SiteRouterDeviation> {
+  let identity = if observed.identity == (goal.identity as String) { [] }
+    else { [IdentityDiffers { desired: goal.identity, reported: observed.identity }] }
+  let major = if starts_with(s: observed.version, prefix: concat(to_string(goal.routeros_major_version), ".")) { [] }
+    else { [RouterOsMajorDiffers { desired: goal.routeros_major_version, reported_version: observed.version }] }
+  let count = if length(xs: observed.ethernet) == goal.ethernet_interfaces { [] }
+    else { [EthernetCountDiffers { desired: goal.ethernet_interfaces, reported: length(xs: observed.ethernet) }] }
+  identity + major + count
+}
+
+fn assess_site_router(goal: SiteRouterIntent, observed: SiteRouterObserved) -> GoalAssessment<SiteRouterReceipt, SiteRouterDeviation, Never, Never> {
+  assess_by_deviations(
+    evidence: SiteRouterReceipt { board_name: observed.board_name, version: observed.version },
+    deviations: site_router_deviations(goal: goal, observed: observed),
+  )
+}
+
+type SiteRouterInspection = GoalInspection<PhysicalAssetIdentity, SiteRouterIntent, SiteRouterRead, SiteRouterObserved, SiteRouterReceipt, SiteRouterDeviation, Never, SiteRouterObserveRefusal, Never>
+
+fn inspect_site_router(router: PhysicalAssetIdentity, read: SiteRouterRead) -> SiteRouterInspection {
+  inspect_goal(
+    subject: router,
+    goal: site_router_intent(router: router),
+    request: read,
+    observe: observe_site_router,
+    assess: assess_site_router,
+  )
+}
+
+// ================= THE CREDENTIAL =================
+//
+// The factory admin (operator, 2026-12-12): the username is RouterOS's, and the operator stores the
+// unit's sticker password as the secret's first version.
+fn site_router_admin_password_ref(router: PhysicalAssetIdentity) -> SecretRef {
+  secret_ref_pin_version(
+    ref: fleet_secret_ref(secret_id: concat(router as String, "-admin-password") as NonEmptyStr),
+    version: "1",
+  )
+}
+
+type SiteRouterCredential
+  = SiteRouterCredentialReady { password: Secret }
+  | SiteRouterCredentialRefused { cause: NonEmptyStr }
+
+fn site_router_credential(router: PhysicalAssetIdentity) -> SiteRouterCredential uses net: Network {
+  match resolve_access_token() {
+    AccessTokenUpsertRequired { plan: plan } =>
+      SiteRouterCredentialRefused { cause: concat("NO GCP ACCESS TOKEN: ", access_token_upsert_required_reason(plan: plan)) as NonEmptyStr }
+    AccessTokenEnsureRefused { reason: reason } =>
+      SiteRouterCredentialRefused { cause: concat("NO GCP ACCESS TOKEN: ", reason as String) as NonEmptyStr }
+    AccessTokenReady { token: gcp_token } =>
+      match fetch_secret_ref_credential_with_token(secret_ref: site_router_admin_password_ref(router: router), access_token: gcp_token) {
+        SecretCredentialAccessUpsertRequired { plan: _ } =>
+          SiteRouterCredentialRefused { cause: "THE ROUTER ADMIN PASSWORD COULD NOT BE READ: the access ensure requires an interactive authentication this run cannot perform" as NonEmptyStr }
+        SecretCredentialFetchRefused { reason: reason } =>
+          SiteRouterCredentialRefused { cause: concat("THE ROUTER ADMIN PASSWORD COULD NOT BE READ: ", reason as String) as NonEmptyStr }
+        SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
+          SiteRouterCredentialRefused { cause: "THE ROUTER ADMIN PASSWORD COULD NOT BE READ: the access response did not decode" as NonEmptyStr }
+        SecretCredentialResolvedVersionMismatch { requested: requested, resolved: resolved } =>
+          SiteRouterCredentialRefused { cause: join(["THE ROUTER ADMIN PASSWORD READ ANSWERED ABOUT ANOTHER VERSION: asked for ", requested, ", answered about ", resolved], "") as NonEmptyStr }
+        SecretCredentialReady { credential: password, resolved_version: _ } => SiteRouterCredentialReady { password: password }
+      }
+  }
+}
+
+// ================= ROUTER-01, READ FROM ITS LAN SIDE =================
+//
+// srv3's 10G port 1 (enP3p3s0f1) is cabled to router-01's port 2 (2026-12-12), the port the site map
+// gives to box 1's data, so srv3 stands where a site's box stands; the router's internet port stays
+// on the operator LAN. The factory configuration answers on its LAN side at its setup address and
+// blocks its internet port, so the read needs no change to the router. Plain HTTP: the router has no
+// certificate the interpreter can verify, so the password crosses this one cable in the clear.
+fn router_01_lan_rest_base() -> String {
+  concat("http://", rb5009_factory_setup_address as String)
+}
+
+fn site_router_inspection_line(i: SiteRouterInspection) -> String {
+  match i {
+    GoalObservationRefused { subject: s, goal: _, request: _, cause: c } =>
+      concat(join(["router ", s as String, " could not be observed: "], ""), to_string(c))
+    GoalInspected { subject: s, goal: _, request: _, observed: o, assessment: a } =>
+      match a {
+        GoalSatisfied { evidence: e } => join(["router ", s as String, " CONVERGED (board ", e.board_name, ", RouterOS ", e.version, ")"], "")
+        GoalDiverged { deviations: ds } => join(["router ", s as String, " DIVERGED (board ", o.board_name, ", RouterOS ", o.version, "): ", to_string(ds)], "")
+        GoalIndeterminate { known_deviations: _, unknowns: _ } => "unreachable: no unknown fact exists for this subject"
+        GoalAssessmentRefused { cause: _ } => "unreachable: no refusal exists for this subject"
+      }
+  }
+}
+
+// THE ENTRY: gunbc run --source-root dag --entry dag/gunbc/fleet/site_router.dag --function inspect_router_01.
+// It reads and judges; exit 0 only when the router is converged. A first read of a factory router
+// diverges on its identity, which is the first thing an apply would set.
+fn inspect_router_01() -> ProcessExit uses net: Network {
+  match site_router_credential(router: router_01) {
+    SiteRouterCredentialRefused { cause: c } => exit_failure(reason: c as String)
+    SiteRouterCredentialReady { password: p } => {
+      let inspection = inspect_site_router(
+        router: router_01,
+        read: read_site_router(base: router_01_lan_rest_base(), username: routeros_factory_admin_username as String, password: p),
+      )
+      match inspection {
+        GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } => ExitSuccess
+        GoalObservationRefused { subject: _, goal: _, request: _, cause: _ } =>
+          exit_failure(reason: concat(site_router_inspection_line(i: inspection), site_router_access_hint()))
+        _ => exit_failure(reason: site_router_inspection_line(i: inspection))
+      }
+    }
+  }
+}
+
+// What a router on its factory configuration needs before this read can reach it, from the board's
+// manual: the internet port admits nothing by default.
+fn site_router_access_hint() -> String {
+  join([
+    " (a factory RB5009 blocks all access on its internet port, ", rb5009_factory_internet_port as String,
+    "; enable the REST service and admit the reader there, or reach it from another port at ",
+    rb5009_factory_setup_address as String, ")",
+  ], "")
+}

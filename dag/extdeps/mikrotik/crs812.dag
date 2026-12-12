@@ -16,13 +16,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   },
 }
 
-data routeros_rest_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
-    locator: "help.mikrotik.com/docs/spaces/ROS/pages/47579162/REST+API"
-  },
-}
-
 // CRS812-8DS-2DQ-2DDQ-RM as RouterOS 7.20.8 (long-term) presents it, read back over the REST API on
 // 2026-09-05 (board-name CRS812-8DS-2DQ-2DDQ, architecture arm64). The two 400G QSFP56-DD cages are
 // exposed as EIGHT 50G lane interfaces each; the two 200G QSFP56 cages as four each; the eight SFP56
@@ -106,16 +99,6 @@ fn crs812_fec_mode_wire(f: Crs812FecMode) -> NonEmptyStr {
 // RS-FEC linked immediately. Recorded as the cable class's requirement, not a tuning preference.
 data crs812_passive_dac_requires_forced_mode: Bool = true
 
-// REST resources the convergence touches, so the actuator names the same paths a reader would.
-data crs812_rest_ethernet_path: NonEmptyStr = "/rest/interface/ethernet" as NonEmptyStr
-data crs812_rest_bridge_path: NonEmptyStr = "/rest/interface/bridge" as NonEmptyStr
-data crs812_rest_bridge_port_path: NonEmptyStr = "/rest/interface/bridge/port" as NonEmptyStr
-data crs812_rest_dhcp_client_path: NonEmptyStr = "/rest/ip/dhcp-client" as NonEmptyStr
-data crs812_rest_neighbor_path: NonEmptyStr = "/rest/ip/neighbor" as NonEmptyStr
-data crs812_rest_discovery_settings_path: NonEmptyStr = "/rest/ip/neighbor/discovery-settings" as NonEmptyStr
-data crs812_rest_identity_path: NonEmptyStr = "/rest/system/identity" as NonEmptyStr
-data crs812_rest_monitor_path: NonEmptyStr = "/rest/interface/ethernet/monitor" as NonEmptyStr
-
 // ================= READING THE LANE STATE BACK (the inverse of the wire encodings above) =================
 //
 // The wire ENCODINGS above (crs812_lane_speed_wire, crs812_fec_mode_wire) turn a domain value into
@@ -124,7 +107,8 @@ data crs812_rest_monitor_path: NonEmptyStr = "/rest/interface/ethernet/monitor" 
 // is a decode of a value RouterOS OWNS, not a new fact. It is partial and fail-closed: a wire value
 // this module does not model decodes to an explicit Unmodelled arm carrying the string, never to a
 // silent default, so a switch that reports a speed or FEC the corpus has not seen refuses loudly at
-// the boundary rather than being coerced into the nearest known value.
+// the boundary rather than being coerced into the nearest known value. The boolean encoding is
+// RouterOS's, not this board's: extdeps.mikrotik.routeros routeros_wire_bool.
 
 // The fields the reader CONSUMES, and only those: name (the lane), speed and fec-mode (the two
 // values a lane intent constrains), disabled (admin state), comment (the fabric-leg marker the
@@ -163,18 +147,4 @@ fn crs812_fec_mode_from_wire(w: String) -> Crs812FecModeFromWire {
   else if w == (crs812_fec_mode_wire(f: Fec74) as String) { FecModeParsed { fec: Fec74 } }
   else if w == (crs812_fec_mode_wire(f: Fec91) as String) { FecModeParsed { fec: Fec91 } }
   else { FecModeWireUnmodelled { wire: w } }
-}
-
-// RouterOS renders booleans as the strings "true"/"false" in the REST JSON. A value that is neither
-// is not coerced: the caller that needs a Bool gets a typed refusal, so a wire the switch never
-// sends (or a schema change) is caught rather than read as false.
-type Crs812WireBool
-  = WireBoolTrue
-  | WireBoolFalse
-  | WireBoolUnmodelled { wire: String }
-
-fn crs812_wire_bool(w: String) -> Crs812WireBool {
-  if w == "true" { WireBoolTrue }
-  else if w == "false" { WireBoolFalse }
-  else { WireBoolUnmodelled { wire: w } }
 }

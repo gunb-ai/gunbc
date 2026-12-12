@@ -1,0 +1,124 @@
+module test.claim.fleet.site_router_witness
+
+import std.types { Bool, List, String }
+import std.optional { Optional, Present, Absent }
+import std.algebra { Empty }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.goal_assessment {
+  GoalInspected, GoalObservationRefused,
+  GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused,
+}
+import extdeps.transports.rest { RestTransportRefused }
+import extdeps.mikrotik.routeros { RouterOsEthernetWire }
+import gunbc.fleet.fleet_asset_identity { router_01 }
+import gunbc.fleet.site_router {
+  SiteRouterRead, SiteRouterReadTaken, SiteRouterReadRefused,
+  SiteRouterObserveRefusal, SiteRouterUnread, EthernetFieldUnmodelled,
+  SiteRouterDeviation, IdentityDiffers, RouterOsMajorDiffers, EthernetCountDiffers,
+  site_router_intent, inspect_site_router,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// The supplied reads stand in for routeros.Rest; the inhabitance claim that the live route returns
+// this shape is gunbc.fleet.site_router inspect_router_01, run against router-01 once its read
+// credential exists.
+fn port(name: String) -> RouterOsEthernetWire {
+  RouterOsEthernetWire { name: name, disabled: "false", running: "false" }
+}
+
+fn ports(n: String) -> List<RouterOsEthernetWire> {
+  let nine = [port(name: "ether1"), port(name: "ether2"), port(name: "ether3"), port(name: "ether4"),
+    port(name: "ether5"), port(name: "ether6"), port(name: "ether7"), port(name: "ether8"), port(name: "sfp-sfpplus1")]
+  if n == "eight" { filter(nine, p => p.name != "sfp-sfpplus1") } else { nine }
+}
+
+fn read(identity: String, version: String, ethernet: List<RouterOsEthernetWire>) -> SiteRouterRead {
+  SiteRouterReadTaken { identity: identity, board_name: "probe-board", version: version, ethernet: ethernet }
+}
+
+fn satisfied(r: SiteRouterRead) -> Bool {
+  match inspect_site_router(router: router_01, read: r) {
+    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: e } } =>
+      e.board_name == "probe-board"
+    _ => false
+  }
+}
+
+// The one deviation of a diverged inspection, Absent when it did not diverge or diverged twice.
+fn only_deviation(r: SiteRouterRead) -> Optional<SiteRouterDeviation> {
+  match inspect_site_router(router: router_01, read: r) {
+    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalDiverged { deviations: ds } } =>
+      match ds.tail {
+        Empty => Present { value: ds.head }
+        _ => Absent
+      }
+    _ => Absent
+  }
+}
+
+// CONTROL 1. The goal is derived from the asset and the board: identity router-01, RouterOS 7, and
+// nine ethernet interfaces (seven gigabit, one 2.5G, one SFP+).
+test fn witness_the_goal_derives_from_the_asset_and_the_board() -> Bool {
+  let g = site_router_intent(router: router_01)
+  (g.identity as String) == "router-01" && g.routeros_major_version == 7 && g.ethernet_interfaces == 9
+}
+
+// CONTROL 2. A router answering with that goal is converged, and the receipt carries the board name
+// it reported.
+test fn witness_a_matching_router_converges() -> Bool {
+  satisfied(r: read(identity: "router-01", version: "7.16.2 (stable)", ethernet: ports(n: "nine")))
+}
+
+// RED for control 2, the factory case: the router's own name is the only difference.
+test fn witness_a_factory_identity_diverges_on_identity_alone() -> Bool {
+  match only_deviation(r: read(identity: "MikroTik", version: "7.16.2 (stable)", ethernet: ports(n: "nine"))) {
+    Present { value: IdentityDiffers { desired: d, reported: rep } } => (d as String) == "router-01" && rep == "MikroTik"
+    _ => false
+  }
+}
+
+// RED: RouterOS 6, and a version that only contains a 7, both diverge on the major version.
+test fn witness_another_routeros_major_diverges() -> Bool {
+  let six = match only_deviation(r: read(identity: "router-01", version: "6.49.10 (long-term)", ethernet: ports(n: "nine"))) {
+    Present { value: RouterOsMajorDiffers { desired: d, reported_version: v } } => d == 7 && v == "6.49.10 (long-term)"
+    _ => false
+  }
+  let seventeen = match only_deviation(r: read(identity: "router-01", version: "17.1", ethernet: ports(n: "nine"))) {
+    Present { value: RouterOsMajorDiffers { desired: _, reported_version: _ } } => true
+    _ => false
+  }
+  six && seventeen
+}
+
+// RED: a missing interface diverges on the population.
+test fn witness_a_missing_interface_diverges() -> Bool {
+  match only_deviation(r: read(identity: "router-01", version: "7.16.2 (stable)", ethernet: ports(n: "eight"))) {
+    Present { value: EthernetCountDiffers { desired: d, reported: n } } => d == 9 && n == 8
+    _ => false
+  }
+}
+
+// A wire boolean RouterOS does not send refuses the observation at the interface and field; it is
+// never read as false.
+test fn witness_an_unmodelled_wire_boolean_refuses_the_observation() -> Bool {
+  let odd = [RouterOsEthernetWire { name: "ether3", disabled: "false", running: "maybe" }]
+  match inspect_site_router(router: router_01, read: read(identity: "router-01", version: "7.16.2 (stable)", ethernet: odd)) {
+    GoalObservationRefused { subject: _, goal: _, request: _, cause: EthernetFieldUnmodelled { interface: i, field: f, wire: w } } =>
+      i == "ether3" && (f as String) == "running" && w == "maybe"
+    _ => false
+  }
+}
+
+// A refused read is an observation refusal naming the operation, never an assessment.
+test fn witness_a_refused_read_is_not_assessed() -> Bool {
+  let refused = SiteRouterReadRefused {
+    operation: "routeros.Rest.GetIdentity",
+    refusal: RestTransportRefused { cause: "connection refused" },
+  }
+  match inspect_site_router(router: router_01, read: refused) {
+    GoalObservationRefused { subject: _, goal: _, request: _, cause: SiteRouterUnread { operation: o, refusal: _ } } =>
+      (o as String) == "routeros.Rest.GetIdentity"
+    _ => false
+  }
+}
