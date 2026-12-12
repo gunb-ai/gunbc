@@ -225,7 +225,8 @@ data ranger_declared_eeproms: List<DeclaredEeprom> = [
 data ranger_undriven_eeprom: DeclaredEeprom = DeclaredEeprom { kind: At24c02, address: 103 }
 
 type BusWork
-  = ControllerPcieResetReleased
+  = ControllerPcieResetAsserted { reset: ControllerPcieReset }
+  | ControllerPcieResetReleased { reset: ControllerPcieReset }
   | EepromsDeclared { bus: ControllerI2cBus, devices: List<DeclaredEeprom> }
   | RegisterPairWrites { bus: ControllerI2cBus, target: Nat, pairs: Nat, each_pair: NonEmptyStr, stated_purpose: NonEmptyStr, celsius: Nat, modules: Nat }
 
@@ -239,8 +240,100 @@ data ranger_threshold_writes: BusWork = RegisterPairWrites {
   celsius: 105, modules: 4,
 }
 
-// Whether the board starts without the EEPROM declarations or the threshold writes was not tested there.
+// THE BYTES OF THOSE WRITES (the account's fifth message). Each write is six bytes: the register, a count of
+// 4, then four data bytes; in each pair the data register goes first. The data bytes are the same in all
+// four pairs, 0x69 being 105; the command bytes differ only in their third, 0xe0 to 0xe3. By the script's
+// comments 0xba is the SMBPBI opcode SET_THERMAL_PARAMETER, the third and fourth bytes its two arguments,
+// and 0x80 goes in with it as the completion code.
+type RegisterWrite {
+  register: Nat
+  payload: List<Nat>
+}
+
+type RegisterWritePair {
+  data: RegisterWrite
+  command: RegisterWrite
+}
+
+data ranger_smbpbi_data_register: Nat = 93
+data ranger_smbpbi_command_register: Nat = 92
+
+fn threshold_pair(module_argument: Nat) -> RegisterWritePair {
+  RegisterWritePair {
+    data: RegisterWrite { register: ranger_smbpbi_data_register, payload: [4, 105, 0, 0, 0] },
+    command: RegisterWrite { register: ranger_smbpbi_command_register, payload: [4, 186, module_argument, 1, 128] },
+  }
+}
+
+data ranger_threshold_write_pairs: List<RegisterWritePair> = [
+  threshold_pair(module_argument: 224), threshold_pair(module_argument: 225),
+  threshold_pair(module_argument: 226), threshold_pair(module_argument: 227),
+]
+
+// Neither the EEPROM declarations nor these writes are checked by the script: no test of the result, no
+// retry, no stop; it carries on, sets BMC_READY and exits 0. So the script's progress does not depend on
+// them. Whether the BOARD starts without them was not tested there, and stays unknown.
+data ranger_bus_work_result_checked: Bool = false
 data ranger_bus_work_necessity_tested: Bool = false
+
+// THE CONTROLLER'S PCIE RESET, one SCU register write each way. Asserted before standby power, and only
+// when FPGA_READY reads 0 at that moment; released unconditionally after FPGA_READY has read 1, a tenth of
+// a second later. By the script's comments it is the root complex reset and also drives PERST to the
+// FPGA's endpoint. The registers are the controller's own and are kept as the account spells them.
+type ControllerPcieReset {
+  assert_register: NonEmptyStr
+  release_register: NonEmptyStr
+  bit: Nat
+  asserted_only_when_fpga_ready_reads_low: Bool
+  pause_before_release_tenths: Nat
+}
+
+data ranger_controller_pcie_reset: ControllerPcieReset = ControllerPcieReset {
+  assert_register: "0x1e6e2040", release_register: "0x1e6e2044", bit: 18,
+  asserted_only_when_fpga_ready_reads_low: true, pause_before_release_tenths: 1,
+}
+
+// HOW THE CONTROLLER'S SOFTWARE HANDLES ITS OUTPUTS. The device tree carries no per-line flag, and the
+// running controller's kernel shows all twenty-six active-high with no open-drain, open-source or bias
+// flag: the scripts request the "_L" lines by their electrical level. Most outputs are set and then let go;
+// three are exported and kept; two are exported, driven high and unexported.
+//
+// THIS IS WHAT THE SOFTWARE ASKS FOR, NOT WHAT A BASEBOARD CONTACT SEES. Once a line is let go its electrical
+// state is not established by the request (libgpiod says as much of gpioset's exit mode); the pads' own
+// pull settings were not read; and nothing here gives a line's voltage domain, any translator between the
+// controller and the connector, or what a contact does when released. A line a board answers is not an
+// output at all and has no hold.
+type OutputHold = SetThenLetGo | ExportedAndKept | ExportedDrivenHighThenUnexported | NotDrivenByController
+
+fn output_hold(s: RangerSignal) -> OutputHold {
+  if !is_driven(s: s) { NotDrivenByController } else {
+    match s {
+      LocalRunPwrEn => ExportedAndKept
+      RunPowerEn => ExportedAndKept
+      IomPwrEn => ExportedAndKept
+      BmcErotFpgaSpiMuxSel => ExportedDrivenHighThenUnexported
+      FpgaErotRecoveryL => ExportedDrivenHighThenUnexported
+      _ => SetThenLetGo
+    }
+  }
+}
+
+fn is_let_go(s: RangerSignal) -> Bool {
+  match output_hold(s: s) {
+    SetThenLetGo => true
+    _ => false
+  }
+}
+
+fn is_kept(s: RangerSignal) -> Bool {
+  match output_hold(s: s) {
+    ExportedAndKept => true
+    _ => false
+  }
+}
+
+// The script reads BB_PRSNT_L once at its start; if it reads high it waits forever without reading again.
+data ranger_presence_is_read_once: Bool = true
 
 // ── WHERE THE SEQUENCE AND THE PIN TABLE LIVE ON THE CONTROLLER ─────────────────────────────────────
 
@@ -325,6 +418,7 @@ type Script {
 // no voltage, part number or FRU.
 data script_controller_boot: Script = Script { name: ControllerBoot, actions: [
   OnlyWhenReads { signal: FpgaReady, level: Low },
+  BusStep { work: ControllerPcieResetAsserted { reset: ranger_controller_pcie_reset } },
   SetTogether { signals: [BmcReady, RunPowerEn, LocalRunPwrEn, IomPwrEn, ErotFpgaRstL, FpgaRstL, BmcEpPerstEn, PwrBrakeL, ShdnReqL, ShdnForceL, SysRstInL, GlobalWp], level: Low },
   MustRead { signal: BbPrsntL, level: Low },
 ] }
@@ -338,7 +432,8 @@ data script_standby: Script = Script { name: Standby, actions: [
   KeepsAt { signal: SysRstInL, level: Low },
   SetInOrder { signals: [ErotFpgaRstL, FpgaRstL], level: High, pause_between: false },
   WaitUntil { signal: FpgaReady, level: High, limit: LimitAboutSeconds { seconds: 60 }, on_miss: MissNotStated },
-  BusStep { work: ControllerPcieResetReleased },
+  DelayTenths { tenths_of_second: ranger_controller_pcie_reset.pause_before_release_tenths },
+  BusStep { work: ControllerPcieResetReleased { reset: ranger_controller_pcie_reset } },
   BusStep { work: EepromsDeclared { bus: ranger_board_i2c_bus, devices: ranger_declared_eeproms } },
   BusStep { work: ranger_threshold_writes },
   SetLine { signal: BmcReady, level: High },
