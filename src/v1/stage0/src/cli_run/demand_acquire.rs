@@ -438,10 +438,16 @@ fn close_over_layout(
         // the handed-forward closure must carry the edge -- dropping ancestor
         // names here made the hand-in incomplete for the fx.a.b/AncestorRecord
         // class (side-chat P1-1a, msg_94c1e0bc). Sorted by demanded's own order.
+        let mut ancestors: HashSet<String> = HashSet::new();
+        for (dot, _) in module.match_indices('.') {
+            ancestors.insert(module[..dot].to_string());
+        }
         reference_demands.extend(
             demanded
                 .iter()
-                .filter(|name| !parsed_imports.iter().any(|i| i == *name))
+                .filter(|name| {
+                    !ancestors.contains(*name) && !parsed_imports.iter().any(|i| i == *name)
+                })
                 .cloned()
                 .map(|target| (source.path.clone(), target)),
         );
