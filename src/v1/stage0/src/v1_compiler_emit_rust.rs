@@ -4180,7 +4180,7 @@ pub fn rust_fold_rendered_type_has_spurious_from_pos(
                             type_str.clone(),
                             v1_rt::int_add(lt_pos.clone(), 1),
                         );
-                        if ((((atom.clone().len() as i64) == 1)
+                        if (((v1_rt::string_length(&atom) == 1)
                             && rust_is_uppercase_letter(atom.clone()))
                             && rust_fold_rendered_type_has_spurious_generic_atom(
                                 atom.clone(),
@@ -33189,7 +33189,9 @@ pub fn emit_typed_method_call(
                     scope.type_env.source_indices.clone(),
                     method_def.clone(),
                 );
-                let method_name = if (method_name_raw.clone() == "length".to_string()) {
+                let method_name = if ((method_name_raw.clone() == "length".to_string())
+                    || (method_name_raw.clone() == "count".to_string()))
+                {
                     if is_host_text_typed_expr(
                         receiver.clone(),
                         scope.type_env.source_indices.clone(),
