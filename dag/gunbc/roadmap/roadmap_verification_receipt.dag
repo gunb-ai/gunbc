@@ -70,11 +70,16 @@ import gunbc.roadmap.roadmap_validation_oracle {
   validation_refusal_cause_key,
   validation_refusal_cause_detail,
   validation_refusal_cause_decode,
+  validation_refusal_cause_fields,
   validation_receipt_schema,
   validation_receipt_decode,
   validation_receipt_decode_document,
   ValidationReceiptDecoded,
   ValidationReceiptUndecodable,
+  LegacyAttemptReceiptRecord,
+  legacy_attempt_record_key,
+  legacy_attempt_record_detail,
+  legacy_attempt_refusal_cause,
   validation_oracle_parse_pinned_identity_wire,
 }
 import gunbc.git_diff_change_window { git_diff_window_absent_identity }
@@ -148,13 +153,29 @@ type LegacyExactHeadVerificationReceipt {
   verdict: ValidationVerdict
 }
 
+// THE DOCUMENT AS IT WAS WRITTEN, which is a different question from what it can be read to say.
+// The exact-head arm REQUIRES the executed population; the population-less arm is the earlier
+// exact-head document, whose schema tag predates the field. It is readable -- its subject decodes --
+// and it establishes nothing about what executed, which the belt reads as a subject to re-establish,
+// never as a recorded verdict and never as a run that executed nothing.
 type VerificationReceiptText
-  = VerificationReceiptTextV2 { receipt: VerificationReceipt }
+  = VerificationReceiptTextExactHead { receipt: VerificationReceipt }
+  | VerificationReceiptTextExactHeadWithoutPopulation {
+      legacy: PopulationlessVerificationReceipt,
+    }
   | VerificationReceiptTextV1ExactHead {
       legacy: LegacyExactHeadVerificationReceipt,
     }
-  | VerificationReceiptTextLegacyAttempt { verdict_key: String }
+  | VerificationReceiptTextLegacyAttempt { record: LegacyAttemptReceiptRecord }
   | VerificationReceiptTextUndecodable { reason: String }
+
+// THE POPULATION-LESS EXACT-HEAD DOCUMENT, decoded as far as it can be trusted with: its subject, so
+// the belt can tell whether it answers this question before it replaces it. Its executions member is
+// deliberately NOT decoded -- it is a list, and a list is the thing this node refuses to read as a
+// population.
+type PopulationlessVerificationReceipt {
+  subject: VerificationSubject
+}
 
 type BeltVerificationDecision
   = BeltVerificationRun
@@ -427,7 +448,36 @@ fn verification_receipt_text_classify(receipt: String) -> VerificationReceiptTex
                 VerificationReceiptUndecodable { reason } =>
                   VerificationReceiptTextUndecodable { reason: reason }
                 VerificationReceiptDecoded { receipt: r } =>
-                  VerificationReceiptTextV2 { receipt: r }
+                  VerificationReceiptTextExactHead { receipt: r }
+              }
+            } else if schema == (verification_receipt_schema_v2 as String) {
+              // READABLE, AND POPULATION-LESS. The subject still decodes, so the belt can tell
+              // whether this document answers the question it is about to re-answer; the executions
+              // member is NOT decoded, because a list is not a population. Reading this arm as
+              // VerificationReceiptTextExactHead { executed: ExecutedRan { ran: [] } } -- or as a
+              // nothing-ran -- would be the inference this node exists to forbid.
+              match verification_receipt_object_member(doc: doc, key: "subject") {
+                Absent =>
+                  VerificationReceiptTextUndecodable {
+                    reason: join([
+                      "a ", verification_receipt_schema_v2 as String,
+                      " receipt carries no readable subject, so it cannot be checked against the question it would be replaced over",
+                    ], ""),
+                  }
+                Present { value: subject_doc } =>
+                  match verification_subject_decode(doc: subject_doc) {
+                    Absent =>
+                      VerificationReceiptTextUndecodable {
+                        reason: join([
+                          "a ", verification_receipt_schema_v2 as String,
+                          " receipt has a subject that is not readable, so it cannot be checked against the question it would be replaced over",
+                        ], ""),
+                      }
+                    Present { value: subject } =>
+                      VerificationReceiptTextExactHeadWithoutPopulation {
+                        legacy: PopulationlessVerificationReceipt { subject: subject },
+                      }
+                  }
               }
             } else if schema == (verification_receipt_schema_v1 as String) {
               match verification_receipt_v1_decode(receipt: receipt) {
@@ -447,14 +497,15 @@ fn verification_receipt_text_classify(receipt: String) -> VerificationReceiptTex
               match validation_receipt_decode_document(doc: doc) {
                 ValidationReceiptUndecodable { reason } =>
                   VerificationReceiptTextUndecodable { reason: reason }
-                ValidationReceiptDecoded { verdict_key } =>
-                  VerificationReceiptTextLegacyAttempt { verdict_key: verdict_key }
+                ValidationReceiptDecoded { record } =>
+                  VerificationReceiptTextLegacyAttempt { record: record }
               }
             } else {
               VerificationReceiptTextUndecodable {
                 reason: join([
                   "verification receipt schema is ", schema,
                   " and is neither ", verification_receipt_schema as String,
+                  ", nor ", verification_receipt_schema_v2 as String,
                   ", nor ", verification_receipt_schema_v1 as String,
                   ", nor ", validation_receipt_schema as String,
                 ], ""),
@@ -477,9 +528,33 @@ fn belt_verification_decision(
       match verification_receipt_text_classify(receipt: text) {
         VerificationReceiptTextUndecodable { reason } =>
           BeltVerificationRefuse { reason: reason }
-        VerificationReceiptTextLegacyAttempt { verdict_key: _ } =>
+        VerificationReceiptTextExactHeadWithoutPopulation { legacy } =>
+          // A receipt of the population-less shape answers nothing about what executed. When it
+          // answers THIS question the belt re-establishes the population by running the validation
+          // again and writing the receipt afresh at the same machine-owned address -- the alternative
+          // is a permanent refusal over a document whose only defect is that it predates the field.
+          // When it answers a different question it is refused and left alone, exactly as a v2
+          // receipt with a mismatched subject is.
+          match verification_subject_match(
+            expected: expected,
+            found: legacy.subject,
+          ) {
+            VerificationSubjectDiffers { field, expected: e, found: f } =>
+              BeltVerificationRefuse {
+                reason: join([
+                  "a population-less verification receipt at this path answers a different question and will not be overwritten: ",
+                  field as String, " expected ", e, " found ", f,
+                ], ""),
+              }
+            VerificationSubjectMatches =>
+              BeltVerificationRun
+          }
+        VerificationReceiptTextLegacyAttempt { record } =>
           BeltVerificationRefuse {
-            reason: "a legacy attempt-level receipt at the exact path cannot establish exact-head verification evidence",
+            reason: join([
+              "a legacy attempt-level receipt at the exact path cannot establish exact-head verification evidence",
+              legacy_attempt_refusal_reason_suffix(record: record),
+            ], ""),
           }
         VerificationReceiptTextV1ExactHead { legacy: _ } =>
           BeltVerificationRefuse {
@@ -490,7 +565,7 @@ fn belt_verification_decision(
               expected.change_window_identity.digest as String,
             ], ""),
           }
-        VerificationReceiptTextV2 { receipt } =>
+        VerificationReceiptTextExactHead { receipt } =>
           match verification_subject_match(
             expected: expected,
             found: receipt.subject,
@@ -528,7 +603,7 @@ fn belt_verification_refused_cause(source: ExactVerificationReceiptSource) -> Va
   match source {
     ExactVerificationReceiptPresent { text } =>
       match verification_receipt_text_classify(receipt: text) {
-        VerificationReceiptTextV2 { receipt } =>
+        VerificationReceiptTextExactHead { receipt } =>
           match receipt.verdict {
             ValidationRefused { cause } => Present { value: cause }
             ValidationNotRun => none
@@ -536,7 +611,8 @@ fn belt_verification_refused_cause(source: ExactVerificationReceiptSource) -> Va
             ValidationFailed { command: _, exit_code: _, detail: _ } => none
           }
         VerificationReceiptTextUndecodable { reason: _ } => none
-        VerificationReceiptTextLegacyAttempt { verdict_key: _ } => none
+        VerificationReceiptTextLegacyAttempt { record: _ } => none
+        VerificationReceiptTextExactHeadWithoutPopulation { legacy: _ } => none
         VerificationReceiptTextV1ExactHead { legacy: _ } => none
       }
     ExactVerificationReceiptAbsent => none
@@ -671,10 +747,310 @@ fn verification_computation_member_decode(doc: JsonValue) -> ComputationMemberDe
 // it constructs executions from the declared operation, realized argv and process result and
 // projects the verdict through the same ValidationVerdict authority.
 
+// THE POPULATION THIS HAND-IN ESTABLISHES RAN, AS A FIELD. Three states, because the list this
+// receipt used to carry cannot answer the question: the SAME empty array is left behind by a run that
+// established that nothing executed and by a reader who never got the population, and a sentence in a
+// detail string is not a field either -- so an empty list read as whichever of the two the consumer
+// wanted. Observed on the belt's own verify pass: a refusal that stopped the pass before any run
+// started recorded `executions: []`, and so did a pass whose population was never captured, and the
+// two have opposite remedies (nothing to re-run; go and establish the population).
+//
+// WHAT EACH STATE MEANS, and who may say it:
+//   ran                -- at least one execution ran; each entry names the declared operation, the
+//                         realized command and the process evidence. An EMPTY ran array is not this
+//                         state and does not parse: a run that ran nothing says nothing_ran.
+//   nothing_ran        -- an ESTABLISHED nothing: the producer names what established it (the refusal
+//                         that stopped the pass before any run started; the ending of a compute run
+//                         its provider refused). A reader may read this as "nothing executed".
+//   population_unreadable
+//                       -- the producer could not tell what executed, and says why. A reader may NOT
+//                         read this as nothing-ran. The two are separate arms with separate remedies,
+//                         which is the whole reason the field exists.
+type ExecutedPopulation
+  = ExecutedRan { ran: List<ValidationExecution> }
+  | ExecutedNothingRan { established_by: String }
+  | ExecutedPopulationUnreadable { reason: String }
+
+type ExecutedPopulationDecode
+  = ExecutedPopulationDecoded { population: ExecutedPopulation }
+  | ExecutedPopulationNotReadable { reason: String }
+
+data executed_ran_word: String = "ran"
+data executed_nothing_ran_word: String = "nothing_ran"
+data executed_population_unreadable_word: String = "population_unreadable"
+data executed_population_member: String = "executed"
+data executed_population_state_member: String = "state"
+data executed_ran_member: String = "ran"
+data executed_established_by_member: String = "established_by"
+data executed_reason_member: String = "reason"
+
+fn executed_population_key(population: ExecutedPopulation) -> String {
+  match population {
+    ExecutedRan { ran: _ } => executed_ran_word
+    ExecutedNothingRan { established_by: _ } => executed_nothing_ran_word
+    ExecutedPopulationUnreadable { reason: _ } => executed_population_unreadable_word
+  }
+}
+
+// THE POPULATION AS ITS READER SAYS IT. Rendered, never parsed back: no consumer recovers the
+// population from this text. gunbc.roadmap.roadmap_workflow_progress verification_evidence_segment
+// renders it into the verification segment a person reads.
+fn executed_population_text(population: ExecutedPopulation) -> String {
+  match population {
+    ExecutedRan { ran } =>
+      join([
+        to_string(count(ran)),
+        " execution(s) ran (",
+        join(map(ran, e => e.command.label as String), ", "),
+        ")",
+      ], "")
+    ExecutedNothingRan { established_by } =>
+      join(["nothing executed: ", established_by], "")
+    ExecutedPopulationUnreadable { reason } =>
+      join(["the executed population could not be read: ", reason], "")
+  }
+}
+
+// THE THREE QUESTIONS A CONSUMER ASKS, each answered from the field and none from the length of a
+// list. An established nothing-ran answers the second and a population-unreadable answers neither: it
+// is not a nothing-ran and it is not a population.
+fn executed_population_establishes_ran(population: ExecutedPopulation) -> Bool {
+  executed_population_key(population: population) == executed_ran_word
+}
+
+fn executed_population_establishes_nothing_ran(population: ExecutedPopulation) -> Bool {
+  executed_population_key(population: population) == executed_nothing_ran_word
+}
+
+fn executed_population_was_unreadable(population: ExecutedPopulation) -> Bool {
+  executed_population_key(population: population) == executed_population_unreadable_word
+}
+
+// THE POPULATION AFTER ONE MORE EXECUTION RAN. An empty list is never how a producer says "nothing
+// ran" — the arm that ESTABLISHES that is what it says it with — and a population that could not be
+// read is never how it says "this ran". A population that could not be read yields to what the
+// producer can attest: the executions it has in hand, so a lost reading is never a permanent one.
+fn executed_population_ran_one(
+  population: ExecutedPopulation,
+  execution: ValidationExecution,
+) -> ExecutedPopulation {
+  match population {
+    ExecutedRan { ran } => ExecutedRan { ran: ran |> append(execution) }
+    ExecutedNothingRan { established_by: _ } => ExecutedRan { ran: [execution] }
+    ExecutedPopulationUnreadable { reason: _ } => ExecutedRan { ran: [execution] }
+  }
+}
+
+fn executed_population_ran_all(
+  population: ExecutedPopulation,
+  executions: List<ValidationExecution>,
+) -> ExecutedPopulation {
+  fold(executions, init: population, f: fn(acc, execution) {
+    executed_population_ran_one(population: acc, execution: execution)
+  })
+}
+
+// THE EXECUTIONS, for the reader that needs the evidence itself. A nothing-ran and an unreadable
+// population both yield no executions -- the same empty list an unread run leaves behind -- so a
+// consumer that reaches for this accessor without first asking executed_population_key has thrown the
+// field away. It is kept next to the predicates above for exactly that pairing.
+fn executed_ran_executions(population: ExecutedPopulation) -> List<ValidationExecution> {
+  match population {
+    ExecutedRan { ran } => ran
+    ExecutedNothingRan { established_by: _ } => []
+    ExecutedPopulationUnreadable { reason: _ } => []
+  }
+}
+
+// ONE PASS'S POPULATION, JOINED AS ITS UNITS FINISH. Dominance is by what a reader may conclude, not
+// by arrival order: a unit that could not tell what executed takes the pass's population down with it
+// (the pass cannot claim to know what ran when part of it cannot say); a unit that ran something
+// carries the union; and a unit that established nothing ran is the identity -- it adds nothing to
+// what ran without contradicting it, and the fact that the unit ran nothing stays where it belongs,
+// with the verdict that refused it.
+fn executed_population_join(
+  earlier: ExecutedPopulation,
+  later: ExecutedPopulation,
+) -> ExecutedPopulation {
+  if executed_population_was_unreadable(population: earlier) || executed_population_was_unreadable(population: later) {
+    ExecutedPopulationUnreadable {
+      reason: join([
+        executed_population_text(population: earlier),
+        "; ",
+        executed_population_text(population: later),
+      ], ""),
+    }
+  } else {
+    match earlier {
+      ExecutedRan { ran: front } =>
+        match later {
+          ExecutedRan { ran: back } => ExecutedRan { ran: concat(front, back) }
+          _ => ExecutedRan { ran: front }
+        }
+      ExecutedNothingRan { established_by: front_by } =>
+        match later {
+          ExecutedRan { ran: back } => ExecutedRan { ran: back }
+          ExecutedNothingRan { established_by: back_by } =>
+            ExecutedNothingRan { established_by: join([front_by, "; ", back_by], "") }
+          _ => ExecutedNothingRan { established_by: front_by }
+        }
+      _ => later
+    }
+  }
+}
+
+fn executed_population_json(population: ExecutedPopulation) -> JsonValue {
+  match population {
+    ExecutedRan { ran } =>
+      json_object(members: [
+        json_kv(key: executed_population_state_member, value: json_string(s: executed_ran_word)),
+        json_kv(
+          key: executed_ran_member,
+          value: json_array(elements: map(ran, e => verification_validation_execution_json(execution: e))),
+        ),
+      ])
+    ExecutedNothingRan { established_by } =>
+      json_object(members: [
+        json_kv(key: executed_population_state_member, value: json_string(s: executed_nothing_ran_word)),
+        json_kv(key: executed_established_by_member, value: json_string(s: established_by)),
+      ])
+    ExecutedPopulationUnreadable { reason } =>
+      json_object(members: [
+        json_kv(key: executed_population_state_member, value: json_string(s: executed_population_unreadable_word)),
+        json_kv(key: executed_reason_member, value: json_string(s: reason)),
+      ])
+  }
+}
+
+// AN ARRAY MEMBER, read as its elements and nothing else: the caller decides what an element means,
+// so no shape can be quietly accepted by a helper that was written for another field.
+fn verification_receipt_object_array_member(doc: JsonValue, key: String) -> List<JsonValue>? {
+  match json_object_unique_member(v: doc, key: key) {
+    JsonMemberFound { value: v } =>
+      match v {
+        JsonArray { elements } => Present { value: elements }
+        JsonNull => none
+        JsonBool { value: _ } => none
+        JsonNumber { lexeme: _ } => none
+        JsonString { value: _ } => none
+        JsonObject { members: _ } => none
+      }
+    JsonMemberAbsent => none
+    JsonMemberDuplicated { count: _ } => none
+    JsonMemberNotAnObject => none
+  }
+}
+
+// AN ARRAY OF EXECUTIONS, read whole or not at all. Shared by the population's ran array, so there is
+// one reader of an execution and no second place where a partially readable array becomes a
+// population. An empty array is `none` here as well: this reads what ran, and nothing ran is a
+// different fact with its own arm.
+fn verification_executions_of(elements: List<JsonValue>) -> List<ValidationExecution>? {
+  let readable = filter(
+    elements,
+    e => match verification_validation_execution_decode(doc: e) {
+      Present { value: _ } => true
+      Absent => false
+    },
+  )
+  if count(readable) == count(elements) && count(elements) > 0 {
+    Present {
+      value: fold(readable, init: [], f: (acc, e) => match verification_validation_execution_decode(doc: e) {
+        Present { value: v } => append(acc, items: [v])
+        Absent => acc
+      }),
+    }
+  } else {
+    none
+  }
+}
+
+// THE POPULATION, READ AS A MEMBER OF ITS OWN SHAPE. Strict on purpose: an unknown state word is not
+// read as the closest known one, an established nothing-ran that names no establisher is not an
+// established nothing-ran, and `ran` with an empty array is refused rather than turned into the
+// nothing-ran arm -- that substitution is exactly the inference this field removes.
+fn executed_population_decode(doc: JsonValue) -> ExecutedPopulationDecode {
+  match verification_receipt_string_member(doc: doc, key: executed_population_state_member) {
+    VerificationReceiptMemberUnreadable { reason } =>
+      ExecutedPopulationNotReadable { reason: reason }
+    VerificationReceiptMemberRead { value: state } =>
+      if state == executed_ran_word {
+        match verification_receipt_object_array_member(doc: doc, key: executed_ran_member) {
+          Absent =>
+            ExecutedPopulationNotReadable {
+              reason: "the executed population claims executions ran but carries no readable ran array",
+            }
+          Present { value: elements } =>
+            if count(elements) == 0 {
+              ExecutedPopulationNotReadable {
+                reason: "the executed population claims executions ran with an empty ran array; a run that ran nothing states nothing_ran",
+              }
+            } else {
+              match verification_executions_of(elements: elements) {
+                Absent =>
+                  ExecutedPopulationNotReadable {
+                    reason: "the executed population's ran array is not fully readable",
+                  }
+                Present { value: ran } =>
+                  ExecutedPopulationDecoded { population: ExecutedRan { ran: ran } }
+              }
+            }
+        }
+      } else if state == executed_nothing_ran_word {
+        match verification_receipt_string_member(doc: doc, key: executed_established_by_member) {
+          VerificationReceiptMemberUnreadable { reason } =>
+            ExecutedPopulationNotReadable { reason: reason }
+          VerificationReceiptMemberRead { value: established_by } =>
+            if trim(established_by) == "" {
+              ExecutedPopulationNotReadable {
+                reason: "the executed population claims nothing ran without naming what established it; an unestablished nothing-ran is not a nothing-ran",
+              }
+            } else {
+              ExecutedPopulationDecoded { population: ExecutedNothingRan { established_by: established_by } }
+            }
+        }
+      } else if state == executed_population_unreadable_word {
+        match verification_receipt_string_member(doc: doc, key: executed_reason_member) {
+          VerificationReceiptMemberUnreadable { reason } =>
+            ExecutedPopulationNotReadable { reason: reason }
+          VerificationReceiptMemberRead { value: reason } =>
+            if trim(reason) == "" {
+              ExecutedPopulationNotReadable {
+                reason: "the executed population says it could not be read without saying why",
+              }
+            } else {
+              ExecutedPopulationDecoded { population: ExecutedPopulationUnreadable { reason: reason } }
+            }
+        }
+      } else {
+        ExecutedPopulationNotReadable {
+          reason: join([
+            "the executed population state ", state,
+            " is none of ", executed_ran_word, ", ", executed_nothing_ran_word,
+            " or ", executed_population_unreadable_word,
+          ], ""),
+        }
+      }
+  }
+}
+
+// THE POPULATION MEMBER OF A RECEIPT DOCUMENT, including the case where the member is absent at all:
+// a hand-in that says nothing about what it executed has no population, and the caller decides whether
+// that is a document to refuse (v3) or a readable document of an older shape (v2).
+fn executed_population_member_decode(doc: JsonValue) -> ExecutedPopulationDecode {
+  match verification_receipt_object_member(doc: doc, key: executed_population_member) {
+    Absent =>
+      ExecutedPopulationNotReadable {
+        reason: join(["the verification receipt has no ", executed_population_member, " member; an executed population is a field, not an inference from a list"], ""),
+      }
+    Present { value: executed_doc } => executed_population_decode(doc: executed_doc)
+  }
+}
+
 type VerificationReceipt {
   subject: VerificationSubject
   oracle_identity: ContentHash
-  executions: List<ValidationExecution>
+  executed: ExecutedPopulation
   verdict: ValidationVerdict
 }
 
@@ -778,7 +1154,7 @@ data legacy_validation_receipt_detail: String = "legacy attempt-level validation
 
 type VerificationReceiptSource
   = ExactHeadVerificationReceipt { receipt: VerificationReceipt }
-  | LegacyAttemptValidationReceipt { verdict_key: String }
+  | LegacyAttemptValidationReceipt { record: LegacyAttemptReceiptRecord }
   | VerificationReceiptSourceUnreadable { detail: String }
   | VerificationReceiptSourceUndecodable { reason: String }
 
@@ -789,7 +1165,7 @@ type VerificationEvidence
       expected: String,
       found: String,
     }
-  | VerificationEvidenceLegacyAttemptLevel { verdict_key: String }
+  | VerificationEvidenceLegacyAttemptLevel { record: LegacyAttemptReceiptRecord }
   | VerificationEvidenceUnreadable { reason: String }
   | VerificationEvidenceV1LegacyExactHead {
       legacy: LegacyExactHeadVerificationReceipt,
@@ -800,8 +1176,8 @@ fn verification_evidence_for(
   source: VerificationReceiptSource,
 ) -> VerificationEvidence {
   match source {
-    LegacyAttemptValidationReceipt { verdict_key } =>
-      VerificationEvidenceLegacyAttemptLevel { verdict_key: verdict_key }
+    LegacyAttemptValidationReceipt { record } =>
+      VerificationEvidenceLegacyAttemptLevel { record: record }
     VerificationReceiptSourceUnreadable { detail } =>
       VerificationEvidenceUnreadable { reason: detail }
     VerificationReceiptSourceUndecodable { reason } =>
@@ -823,6 +1199,24 @@ fn verification_evidence_for(
   }
 }
 
+// THE LEGACY REFUSAL, SAID BY THE BELT THAT REFUSES IT. A legacy attempt-level receipt that recorded
+// a refusal now carries its cause as a field (it does not parse without one), so the belt that refuses
+// the document can still hand the operator the one fact they need: which refusal. A non-refusal
+// record adds nothing to the reason -- there is nothing to name.
+fn legacy_attempt_refusal_reason_suffix(record: LegacyAttemptReceiptRecord) -> String {
+  match legacy_attempt_refusal_cause(record: record) {
+    Present { value: cause } =>
+      join([
+        "; the refusal it recorded was ",
+        validation_refusal_cause_key(cause: cause),
+        " (",
+        validation_refusal_cause_detail(cause: cause),
+        ")",
+      ], ""),
+    Absent => join(["; its verdict key was ", legacy_attempt_record_key(record: record)], ""),
+  }
+}
+
 fn verification_evidence_moves_lamp(evidence: VerificationEvidence) -> Bool {
   match evidence {
     VerificationEvidenceForSubject { receipt } =>
@@ -830,7 +1224,7 @@ fn verification_evidence_moves_lamp(evidence: VerificationEvidence) -> Bool {
     VerificationEvidenceForAnotherSubject {
       field: _, expected: _, found: _,
     } => false
-    VerificationEvidenceLegacyAttemptLevel { verdict_key: _ } => false
+    VerificationEvidenceLegacyAttemptLevel { record: _ } => false
     VerificationEvidenceUnreadable { reason: _ } => false
     VerificationEvidenceV1LegacyExactHead { legacy: _ } => false
   }
@@ -853,7 +1247,12 @@ type VerificationReceiptFileSource
   | VerificationReceiptPresent { text: String }
   | VerificationReceiptUnreadable { detail: String }
 
-data verification_receipt_schema: NonEmptyStr = "roadmap-verification-receipt/v2"
+// v3 adds the executed population as a required member. v2 stays a tag a READER recognizes: the
+// document it names is readable and population-less, which a consumer must be able to tell apart from
+// a v3 receipt whose population says nothing ran -- the two look identical to a reader that counts a
+// list, which is the conflation this node closes.
+data verification_receipt_schema: NonEmptyStr = "roadmap-verification-receipt/v3"
+data verification_receipt_schema_v2: NonEmptyStr = "roadmap-verification-receipt/v2"
 data verification_receipt_schema_v1: NonEmptyStr = "roadmap-verification-receipt/v1"
 
 type VerificationReceiptMember
@@ -1067,6 +1466,14 @@ fn verification_verdict_json(verdict: ValidationVerdict) -> JsonValue {
           key: "cause_detail",
           value: json_string(s: validation_refusal_cause_detail(cause: cause)),
         ),
+        // The cause's FIELDS, beside its kind and its rendering. The rendering is what an operator
+        // reads and the fields are what a reader reconstructs the cause from; neither stands in for
+        // the other (see gunbc.roadmap.roadmap_validation_oracle
+        // validation_refusal_cause_fields for why a rendered sentence is not a cause).
+        json_kv(
+          key: "cause_fields",
+          value: validation_refusal_cause_fields(cause: cause),
+        ),
       ])
   }
 }
@@ -1082,11 +1489,8 @@ fn verification_receipt_json(receipt: VerificationReceipt) -> String {
       ),
     ),
     json_kv(
-      key: "executions",
-      value: json_array(elements: map(
-        receipt.executions,
-        e => verification_validation_execution_json(execution: e),
-      )),
+      key: executed_population_member,
+      value: executed_population_json(population: receipt.executed),
     ),
     json_kv(key: "verdict", value: verification_verdict_json(verdict: receipt.verdict)),
   ]))
@@ -1352,21 +1756,35 @@ fn verification_verdict_decode(doc: JsonValue) -> ValidationVerdict? {
             }
         }
       } else if key == "refused" {
+        // A REFUSAL WITHOUT ITS CAUSE DOES NOT PARSE. The word `refused` is not the fact: the fact is
+        // WHICH refusal, because the remedies fork on it (gunbc.roadmap.roadmap_refused_retry retries
+        // an infrastructure refusal to a bound and leaves every other cause with the operator). A
+        // document that says refused and hands over no cause_kind, or hands over a cause_detail that
+        // is empty, says the first half and hides the half every consumer needs, so it is refused at
+        // the parse rather than passed on for a reader to guess at.
         match verification_receipt_string_member(doc: doc, key: "cause_kind") {
           VerificationReceiptMemberUnreadable { reason: _ } => none
           VerificationReceiptMemberRead { value: cause_kind } =>
             match verification_receipt_string_member(doc: doc, key: "cause_detail") {
               VerificationReceiptMemberUnreadable { reason: _ } => none
               VerificationReceiptMemberRead { value: cause_detail } =>
-                match validation_refusal_cause_decode(
-                  cause_kind: cause_kind,
-                  cause_detail: cause_detail,
-                ) {
-                  Absent => none
-                  Present { value: cause } =>
-                    Present {
-                      value: ValidationRefused { cause: cause },
-                    }
+                if trim(cause_detail) == "" {
+                  none
+                } else {
+                  match json_object_unique_member(v: doc, key: "cause_fields") {
+                    JsonMemberFound { value: cause_fields } =>
+                      match validation_refusal_cause_decode(
+                        cause_kind: cause_kind,
+                        cause_fields: cause_fields,
+                      ) {
+                        Absent => none
+                        Present { value: cause } =>
+                          Present {
+                            value: ValidationRefused { cause: cause },
+                          }
+                      }
+                    _ => none
+                  }
                 }
             }
         }
@@ -1432,86 +1850,17 @@ fn verification_receipt_decode_document(doc: JsonValue) -> VerificationReceiptDe
                                   reason: "verification receipt verdict is not readable",
                                 }
                               Present { value: verdict } =>
-                                match json_object_unique_member(v: doc, key: "executions") {
-                                  JsonMemberFound { value: executions_value } =>
-                                    match executions_value {
-                                      JsonArray { elements } => {
-                                        let parsed = map(
-                                          elements,
-                                          e => verification_validation_execution_decode(doc: e),
-                                        )
-                                        let readable = filter(parsed, x => match x {
-                                          Present { value: _ } => true
-                                          Absent => false
-                                        })
-                                        if count(readable) == count(elements) {
-                                          VerificationReceiptDecoded {
-                                            receipt: VerificationReceipt {
-                                              subject: subject,
-                                              oracle_identity: oracle_identity,
-                                              executions: map(
-                                                filter(readable, x => match x {
-                                                  Present { value: _ } => true
-                                                  Absent => false
-                                                }),
-                                                x => match x {
-                                                  Present { value: v } => v
-                                                  Absent =>
-                                                    ValidationExecution {
-                                                      validation: CargoFmtValidation,
-                                                      command: ModeledValidationCommand {
-                                                        label: "decode-placeholder" as NonEmptyStr,
-                                                        program: "/dev/null" as FilePath,
-                                                        args: [],
-                                                      },
-                                                      exit_code: 0,
-                                                      stdout: "",
-                                                      stderr: "",
-                                                      computation: none,
-                                                    }
-                                                },
-                                              ),
-                                              verdict: verdict,
-                                            },
-                                          }
-                                        } else {
-                                          VerificationReceiptUndecodable {
-                                            reason: "verification receipt executions are not all readable",
-                                          }
-                                        }
-                                      }
-                                      JsonNull =>
-                                        VerificationReceiptUndecodable {
-                                          reason: "verification receipt executions is not a JSON array",
-                                        }
-                                      JsonBool { value: _ } =>
-                                        VerificationReceiptUndecodable {
-                                          reason: "verification receipt executions is not a JSON array",
-                                        }
-                                      JsonNumber { lexeme: _ } =>
-                                        VerificationReceiptUndecodable {
-                                          reason: "verification receipt executions is not a JSON array",
-                                        }
-                                      JsonString { value: _ } =>
-                                        VerificationReceiptUndecodable {
-                                          reason: "verification receipt executions is not a JSON array",
-                                        }
-                                      JsonObject { members: _ } =>
-                                        VerificationReceiptUndecodable {
-                                          reason: "verification receipt executions is not a JSON array",
-                                        }
-                                    }
-                                  JsonMemberAbsent =>
-                                    VerificationReceiptUndecodable {
-                                      reason: "verification receipt has no executions member",
-                                    }
-                                  JsonMemberDuplicated { count: _ } =>
-                                    VerificationReceiptUndecodable {
-                                      reason: "verification receipt has no executions member",
-                                    }
-                                  JsonMemberNotAnObject =>
-                                    VerificationReceiptUndecodable {
-                                      reason: "verification receipt has no executions member",
+                                match executed_population_member_decode(doc: doc) {
+                                  ExecutedPopulationNotReadable { reason } =>
+                                    VerificationReceiptUndecodable { reason: reason }
+                                  ExecutedPopulationDecoded { population } =>
+                                    VerificationReceiptDecoded {
+                                      receipt: VerificationReceipt {
+                                        subject: subject,
+                                        oracle_identity: oracle_identity,
+                                        executed: population,
+                                        verdict: verdict,
+                                      },
                                     }
                                 }
                             }
@@ -1536,21 +1885,106 @@ fn verification_receipt_decode(receipt: String) -> VerificationReceiptDecode {
 
 type VerificationReceiptTextDecode
   = VerificationReceiptDecodeExactHead { receipt: VerificationReceipt }
-  | VerificationReceiptDecodeLegacy { verdict_key: String }
+  | VerificationReceiptDecodeLegacy { record: LegacyAttemptReceiptRecord }
   | VerificationReceiptDecodeUndecodable { reason: String }
 
 fn verification_receipt_text_decode(receipt: String) -> VerificationReceiptTextDecode {
   match verification_receipt_text_classify(receipt: receipt) {
-    VerificationReceiptTextV2 { receipt } =>
+    VerificationReceiptTextExactHead { receipt } =>
       VerificationReceiptDecodeExactHead { receipt: receipt }
+    VerificationReceiptTextExactHeadWithoutPopulation { legacy: _ } =>
+      VerificationReceiptDecodeUndecodable {
+        reason: "a population-less exact-head receipt carries no executed population to decode; use verification_receipt_text_classify",
+      }
     VerificationReceiptTextV1ExactHead { legacy: _ } =>
       VerificationReceiptDecodeUndecodable {
         reason: "v1 exact-head receipt cannot be decoded through the legacy text-decode alias; use verification_receipt_text_classify",
       }
-    VerificationReceiptTextLegacyAttempt { verdict_key } =>
-      VerificationReceiptDecodeLegacy { verdict_key: verdict_key }
+    VerificationReceiptTextLegacyAttempt { record } =>
+      VerificationReceiptDecodeLegacy { record: record }
     VerificationReceiptTextUndecodable { reason } =>
       VerificationReceiptDecodeUndecodable { reason: reason }
+  }
+}
+
+// THE HAND-IN'S POPULATION, AS THE HAND-IN READER ASKS FOR IT. Three answers, and the middle two are
+// the pair the empty list used to collapse: a hand-in that ESTABLISHED nothing ran, and a hand-in whose
+// population could not be read. The first says "there was nothing to run" and the second says "go and
+// find out"; a consumer that reads either as the other is the reader this field exists to stop.
+//
+// The reader is over the same source the belt's verify decision reads, so the two cannot disagree about
+// what is at the address: one asks what the verdict does to the lamp, this asks what executed.
+type HandInExecutedPopulation
+  = HandInPopulationRecorded { population: ExecutedPopulation }
+  | HandInPopulationAbsent { reason: String }
+  | HandInPopulationUnreadable { reason: String }
+
+fn belt_hand_in_executed_population(
+  source: ExactVerificationReceiptSource,
+) -> HandInExecutedPopulation {
+  match source {
+    ExactVerificationReceiptAbsent =>
+      HandInPopulationAbsent {
+        reason: "no verification receipt has been handed in at this subject's address",
+      }
+    ExactVerificationReceiptUnreadable { detail } =>
+      HandInPopulationUnreadable {
+        reason: join(["the receipt at this subject's address could not be read: ", detail], ""),
+      }
+    ExactVerificationReceiptPresent { text } =>
+      match verification_receipt_text_classify(receipt: text) {
+        VerificationReceiptTextExactHead { receipt } =>
+          HandInPopulationRecorded { population: receipt.executed }
+        VerificationReceiptTextExactHeadWithoutPopulation { legacy: _ } =>
+          HandInPopulationUnreadable {
+            reason: join([
+              "the receipt at this subject's address is of the ", verification_receipt_schema_v2 as String,
+              " shape, which states no executed population; what it lists is an executions member, and a list is not a population",
+            ], ""),
+          }
+        VerificationReceiptTextV1ExactHead { legacy: _ } =>
+          HandInPopulationUnreadable {
+            reason: "the receipt at this subject's address is a v1 exact-head receipt, which states no executed population",
+          }
+        VerificationReceiptTextLegacyAttempt { record: _ } =>
+          HandInPopulationUnreadable {
+            reason: "the receipt at this subject's address is an attempt-level receipt, which records no executions at all",
+          }
+        VerificationReceiptTextUndecodable { reason } =>
+          HandInPopulationUnreadable { reason: reason }
+      }
+  }
+}
+
+// WHETHER A HAND-IN ESTABLISHES THAT NOTHING RAN, and whether it simply could not tell. Both asked of
+// the typed field; neither inferable from the other, which is why they are two functions.
+fn hand_in_population_establishes_nothing_ran(observation: HandInExecutedPopulation) -> Bool {
+  match observation {
+    HandInPopulationRecorded { population } => executed_population_establishes_nothing_ran(population: population)
+    _ => false
+  }
+}
+
+// THE TWO WAYS A HAND-IN'S POPULATION IS NOT READABLE, both answered here: the hand-in itself is not in
+// shape to answer (the document-level arm), and the hand-in answered and its population says it could
+// not be read (a recorded `population_unreadable`). A reader asking this question must get the same
+// answer from both, or the second one -- the belt's own refused-submission case -- reads as a readable
+// population. The three arms are written out, not folded into a wildcard, because a wildcard is how the
+// second case was almost missed.
+fn hand_in_population_was_unreadable(observation: HandInExecutedPopulation) -> Bool {
+  match observation {
+    HandInPopulationUnreadable { reason: _ } => true
+    HandInPopulationRecorded { population } => executed_population_was_unreadable(population: population)
+    HandInPopulationAbsent { reason: _ } => false
+  }
+}
+
+fn hand_in_executed_population_text(observation: HandInExecutedPopulation) -> String {
+  match observation {
+    HandInPopulationRecorded { population } => executed_population_text(population: population)
+    HandInPopulationAbsent { reason } => join(["nothing has been handed in: ", reason], "")
+    HandInPopulationUnreadable { reason } =>
+      join(["the hand-in states no readable executed population: ", reason], "")
   }
 }
 
@@ -1566,18 +2000,22 @@ fn verification_file_evidence_for(
       match verification_receipt_text_classify(receipt: text) {
         VerificationReceiptTextUndecodable { reason } =>
           VerificationFileUnreadable { reason: reason }
-        VerificationReceiptTextLegacyAttempt { verdict_key } =>
+        VerificationReceiptTextLegacyAttempt { record } =>
           VerificationFileDecoded {
             evidence: verification_evidence_for(
               expected: expected,
-              source: LegacyAttemptValidationReceipt { verdict_key: verdict_key },
+              source: LegacyAttemptValidationReceipt { record: record },
             ),
           }
         VerificationReceiptTextV1ExactHead { legacy } =>
           VerificationFileDecoded {
             evidence: VerificationEvidenceV1LegacyExactHead { legacy: legacy },
           }
-        VerificationReceiptTextV2 { receipt } =>
+        VerificationReceiptTextExactHeadWithoutPopulation { legacy: _ } =>
+          VerificationFileUnreadable {
+            reason: "the verification receipt at this path is of the population-less shape, so it establishes nothing about what executed; the belt re-runs the validation for this subject",
+          }
+        VerificationReceiptTextExactHead { receipt } =>
           VerificationFileDecoded {
             evidence: verification_evidence_for(
               expected: expected,
@@ -1604,19 +2042,29 @@ fn verification_receipt_source_from_file(
       }
     VerificationReceiptPresent { text } =>
       match verification_receipt_text_classify(receipt: text) {
-        VerificationReceiptTextV2 { receipt } =>
+        VerificationReceiptTextExactHead { receipt } =>
           Present {
             value: ExactHeadVerificationReceipt { receipt: receipt },
+          }
+        VerificationReceiptTextExactHeadWithoutPopulation { legacy: _ } =>
+          Present {
+            value: VerificationReceiptSourceUndecodable {
+              reason: join([
+                "a ", verification_receipt_schema_v2 as String,
+                " exact-head receipt states no executed population and cannot satisfy the selected ",
+                verification_receipt_schema as String, " subject",
+              ], ""),
+            },
           }
         VerificationReceiptTextV1ExactHead { legacy: _ } =>
           Present {
             value: VerificationReceiptSourceUndecodable {
-              reason: "v1 exact-head receipt cannot satisfy the selected v2 subject",
+              reason: "v1 exact-head receipt cannot satisfy the selected exact-head subject",
             },
           }
-        VerificationReceiptTextLegacyAttempt { verdict_key } =>
+        VerificationReceiptTextLegacyAttempt { record } =>
           Present {
-            value: LegacyAttemptValidationReceipt { verdict_key: verdict_key },
+            value: LegacyAttemptValidationReceipt { record: record },
           }
         VerificationReceiptTextUndecodable { reason } =>
           Present {

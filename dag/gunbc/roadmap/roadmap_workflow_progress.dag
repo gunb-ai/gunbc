@@ -115,6 +115,12 @@ import gunbc.roadmap.roadmap_verification_receipt {
   verification_file_evidence_for,
   verification_evidence_moves_lamp,
   legacy_validation_receipt_detail,
+  ExecutedPopulation,
+  executed_population_key,
+  executed_population_text,
+  executed_population_establishes_nothing_ran,
+  legacy_attempt_record_key,
+  legacy_attempt_record_detail,
 }
 import gunbc.roadmap.roadmap_publish {
   RoadmapPublicationSubject,
@@ -801,7 +807,7 @@ fn handoff_verification_standing(
                   field as String, " should be ", expected, " and the receipt records ", found,
                 ], ""),
               }
-            VerificationEvidenceLegacyAttemptLevel { verdict_key: _ } => VerificationOutstanding
+            VerificationEvidenceLegacyAttemptLevel { record: _ } => VerificationOutstanding
             VerificationEvidenceUnreadable { reason } =>
               VerificationStandingRefused { reason: reason }
             VerificationEvidenceV1LegacyExactHead { legacy: _ } =>
@@ -1048,9 +1054,14 @@ fn verification_evidence_segment(
             } else {
               WorkflowSegmentRefused
             },
+            // THE POPULATION IS RENDERED FROM THE FIELD, not from a count of a list: what ran, an
+            // established nothing-ran, and an unreadable population are three different sentences a
+            // person reads, and the last two differ in what they do next.
             detail: join([
               validation_verdict_detail(verdict: receipt.verdict),
-              " (",
+              " [",
+              executed_population_text(population: receipt.executed),
+              "] (",
               receipt.subject.branch as String,
               " at ",
               receipt.subject.head_sha as String,
@@ -1066,14 +1077,20 @@ fn verification_evidence_segment(
               field as String, " should be ", expected, " and the receipt records ", found,
             ], ""),
           }
-        VerificationEvidenceLegacyAttemptLevel { verdict_key } =>
+        VerificationEvidenceLegacyAttemptLevel { record } =>
           WorkflowSegment {
             kind: VerificationWorkflowSegment,
             state: WorkflowSegmentPending,
+            // THE CAUSE REACHES THE SEGMENT. A legacy receipt that recorded a refusal carries its
+            // cause as a field -- it does not parse without one -- and the reader that refuses the
+            // document says WHICH refusal, instead of leaving the operator to walk back to the run
+            // that wrote it (census K2: a refusal's cause is several hops from the refusal).
             detail: join([
               legacy_validation_receipt_detail,
               " (verdict key: ",
-              verdict_key,
+              legacy_attempt_record_key(record: record),
+              "; ",
+              legacy_attempt_record_detail(record: record),
               ")",
             ], ""),
           }

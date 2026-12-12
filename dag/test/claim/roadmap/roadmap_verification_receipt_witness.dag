@@ -18,6 +18,9 @@ import gunbc.roadmap.roadmap_validation_oracle {
   ValidationRefused,
   ValidationChangeWindowRefused,
   validation_refusal_cause_key,
+  validation_refusal_cause_detail,
+  ChangeWindowPersistenceRefused,
+  LegacyAttemptPassed,
 }
 import gunbc.roadmap.roadmap_verification_receipt {
   VerificationSubject,
@@ -39,10 +42,15 @@ import gunbc.roadmap.roadmap_verification_receipt {
   VerificationReceiptUndecodable,
   verification_receipt_schema,
   SharedComputationCitation, ComputationAttached, ComputationComputed,
+  legacy_attempt_record_key,
+  ExecutedPopulation,
+  ExecutedRan,
+  ExecutedNothingRan,
+  ExecutedPopulationUnreadable,
+  executed_ran_executions,
 }
 import gunbc.git_diff_change_window {
   git_diff_window_absent_identity,
-  ChangeWindowPersistenceRefused,
 }
 import gunbc.roadmap.roadmap_dashboard_instance { srv2_lab_dashboard_instance }
 
@@ -69,7 +77,7 @@ fn exact_head_receipt(head: CommitSha) -> VerificationReceipt {
   VerificationReceipt {
     subject: subject_at(head: head),
     oracle_identity: content_hash_of_value(value: "pinned-oracle"),
-    executions: [
+    executed: ExecutedRan { ran: [
       ValidationExecution {
         validation: GunbcClaimValidation {
           entry: "dag/test/claim/exact_head_test.dag" as FilePath,
@@ -92,7 +100,7 @@ fn exact_head_receipt(head: CommitSha) -> VerificationReceipt {
         stderr: "",
         computation: none,
       },
-    ],
+    ] },
     verdict: ValidationPassed {
       command: "/opt/gunbc/bin/gunbc test",
       oracle_identity: content_hash_of_value(value: "pinned-oracle"),
@@ -111,8 +119,8 @@ test fn complete_exact_head_receipt_constructs_and_matches() -> Bool {
     source: ExactHeadVerificationReceipt { receipt: receipt },
   ) {
     VerificationEvidenceForSubject { receipt: found } =>
-      count(found.executions) == 1
-        && match found.executions.first() { Present { value: e } => (match e.command.args.first() { Present { value: a } => (a as String) == "run"  _ => false })  _ => false }
+      count(executed_ran_executions(population: found.executed)) == 1
+        && match executed_ran_executions(population: found.executed).first() { Present { value: e } => (match e.command.args.first() { Present { value: a } => (a as String) == "test"  _ => false })  _ => false }
         && verification_evidence_moves_lamp(
           evidence: VerificationEvidenceForSubject { receipt: found },
         )
@@ -140,11 +148,11 @@ test fn passed_receipt_for_old_head_refuses_to_move_new_head_lamp() -> Bool {
 test fn attempt_level_pass_is_typed_legacy_and_never_evidence() -> Bool {
   let evidence = verification_evidence_for(
     expected: subject_at(head: head_a),
-    source: LegacyAttemptValidationReceipt { verdict_key: "passed" },
+    source: LegacyAttemptValidationReceipt { record: LegacyAttemptPassed },
   )
   match evidence {
-    VerificationEvidenceLegacyAttemptLevel { verdict_key } =>
-      verdict_key == "passed"
+    VerificationEvidenceLegacyAttemptLevel { record } =>
+      legacy_attempt_record_key(record: record) == "passed"
         && !verification_evidence_moves_lamp(evidence: evidence)
     _ => false
   }
@@ -173,7 +181,8 @@ test fn exact_head_receipt_round_trips_through_json_codec() -> Bool {
     VerificationReceiptDecoded { receipt: decoded } =>
       match verification_subject_match(expected: receipt.subject, found: decoded.subject) {
         VerificationSubjectMatches =>
-          count(decoded.executions) == count(receipt.executions)
+          count(executed_ran_executions(population: decoded.executed))
+            == count(executed_ran_executions(population: receipt.executed))
             && verification_evidence_moves_lamp(
               evidence: VerificationEvidenceForSubject { receipt: decoded },
             )
@@ -184,18 +193,19 @@ test fn exact_head_receipt_round_trips_through_json_codec() -> Bool {
 }
 
 test fn change_window_refused_verdict_round_trips_through_json_codec() -> Bool {
+  let written = ValidationChangeWindowRefused {
+    cause: ChangeWindowPersistenceRefused {
+      path: "/tmp/attempt/verification/window.json",
+      cause: "merge-base observation failed (exit 128): fatal: Not a valid object name",
+    },
+  }
   let receipt = VerificationReceipt {
     subject: subject_at(head: head_a),
     oracle_identity: content_hash_of_value(value: "pinned-oracle"),
-    executions: [],
-    verdict: ValidationRefused {
-      cause: ValidationChangeWindowRefused {
-        cause: ChangeWindowPersistenceRefused {
-          path: "/tmp/attempt/verification/window.json",
-          cause: "merge-base observation failed (exit 128): fatal: Not a valid object name",
-        },
-      },
+    executed: ExecutedNothingRan {
+      established_by: "the fixture submitted no command: the affected-set diff window was refused before any validation was run",
     },
+    verdict: ValidationRefused { cause: written },
   }
   let wire = verification_receipt_json(receipt: receipt)
   match verification_receipt_decode(receipt: wire) {
@@ -203,14 +213,41 @@ test fn change_window_refused_verdict_round_trips_through_json_codec() -> Bool {
       match decoded.verdict {
         ValidationRefused { cause } =>
           validation_refusal_cause_key(cause: cause) == "change-window-refused"
+            // THE CAUSE COMES BACK WITH ITS OWN FIELDS, not with placeholders: the path and the
+            // git-side reason the receipt was written with are what a reader forks on, and the old
+            // decoder filled them from the rendered sentence (or not at all).
+            && (match cause {
+              ValidationChangeWindowRefused {
+                cause: ChangeWindowPersistenceRefused { path, cause: inner },
+              } =>
+                path == "/tmp/attempt/verification/window.json"
+                  && inner == "merge-base observation failed (exit 128): fatal: Not a valid object name"
+              _ => false
+            })
+            && (validation_refusal_cause_detail(cause: cause)
+              == validation_refusal_cause_detail(cause: written))
         _ => false
       }
     VerificationReceiptUndecodable { reason: _ } => false
   }
 }
 
-test fn verification_receipt_schema_is_v2() -> Bool {
-  (verification_receipt_schema as String) == "roadmap-verification-receipt/v2"
+// THE HAND-IN'S EXECUTED POPULATION IS A FIELD OF THE DOCUMENT. v3 is the first schema that carries
+// it; a v2 document -- which lists an `executions` array and says nothing about whether it is what ran
+// -- is refused at the parse rather than read as a receipt whose population is settled.
+test fn verification_receipt_schema_is_v3_and_a_v2_document_does_not_parse() -> Bool {
+  let receipt = exact_head_receipt(head: head_a)
+  let wire = verification_receipt_json(receipt: receipt)
+  (verification_receipt_schema as String) == "roadmap-verification-receipt/v3"
+    && string_contains(s: wire, pattern: "\"executed\"")
+    && string_contains(s: wire, pattern: "\"state\": \"ran\"")
+    && (match verification_receipt_decode(receipt: wire.replace(
+      from: "\"schema\": \"roadmap-verification-receipt/v3\"",
+      to: "\"schema\": \"roadmap-verification-receipt/v2\"",
+    )) {
+      VerificationReceiptDecoded { receipt: _ } => false
+      VerificationReceiptUndecodable { reason: _ } => true
+    })
 }
 
 fn cited_receipt(head: CommitSha) -> VerificationReceipt {
@@ -218,7 +255,7 @@ fn cited_receipt(head: CommitSha) -> VerificationReceipt {
   VerificationReceipt {
     subject: base.subject,
     oracle_identity: base.oracle_identity,
-    executions: map(base.executions, e => ValidationExecution {
+    executed: ExecutedRan { ran: map(executed_ran_executions(population: base.executed), e => ValidationExecution {
       validation: e.validation, command: e.command, exit_code: e.exit_code, stdout: e.stdout, stderr: e.stderr,
       computation: Present { value: SharedComputationCitation {
         request_key: "0123456789abcdef" as NonEmptyStr,
@@ -226,7 +263,7 @@ fn cited_receipt(head: CommitSha) -> VerificationReceipt {
         subject_tree: "1111111111111111111111111111111111111111" as NonEmptyStr,
         origin: ComputationAttached,
       } },
-    }),
+    }) },
     verdict: base.verdict,
   }
 }
@@ -238,11 +275,11 @@ test fn a_compute_citation_round_trips_and_a_broken_one_makes_the_receipt_unread
   let wire = verification_receipt_json(receipt: cited_receipt(head: head_a))
   let round_trips = match verification_receipt_decode(receipt: wire) {
     VerificationReceiptDecoded { receipt: decoded } =>
-      all(decoded.executions, e => match e.computation {
+      all(executed_ran_executions(population: decoded.executed), e => match e.computation {
         Present { value: c } => (c.request_key as String) == "0123456789abcdef" && (c.subject_tree as String) == "1111111111111111111111111111111111111111"
           && (match c.origin { ComputationAttached => true  ComputationComputed => false })
         Absent => false
-      }) && count(decoded.executions) > 0
+      }) && count(executed_ran_executions(population: decoded.executed)) > 0
     VerificationReceiptUndecodable { reason: _ } => false
   }
   let broken = wire.replace(from: "\"origin\": \"attached\"", to: "\"origin\": \"borrowed\"")
@@ -251,7 +288,7 @@ test fn a_compute_citation_round_trips_and_a_broken_one_makes_the_receipt_unread
     VerificationReceiptUndecodable { reason: _ } => true
   }
   let uncited = match verification_receipt_decode(receipt: verification_receipt_json(receipt: exact_head_receipt(head: head_a))) {
-    VerificationReceiptDecoded { receipt: decoded } => all(decoded.executions, e => match e.computation { Present { value: _ } => false  Absent => true })
+    VerificationReceiptDecoded { receipt: decoded } => all(executed_ran_executions(population: decoded.executed), e => match e.computation { Present { value: _ } => false  Absent => true })
     VerificationReceiptUndecodable { reason: _ } => false
   }
   round_trips && broken != wire && refuses_broken && uncited
