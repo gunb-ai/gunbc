@@ -2,23 +2,34 @@ module test.claim.cassette_partition_witness
 import std.types {Bool,Int}
 import std.measure {Micrometer,micrometer,micrometer_count}
 import product.printed_chassis.cassette_profiles {mt_jade_profile,mt_collins_profile,gh200_p4261_profile,altra_profile}
-import product.printed_chassis.cassette_layout {partition_profile,layout_for,current_layout,LayoutKnown,LayoutNeedsBoardOutline,proposed_panel_print_policy,panel_print_policy,TrayPartitionKnown,TrayPartitionInvalid,TrayPartitionNeedsOutline}
+import product.printed_chassis.cassette_layout {partition_profile,layout_for,current_layout,LayoutKnown,LayoutNeedsBoardOutline,TrayPrintPolicy,a1_mini_tray_process,process_print_policy,envelope_print_policy,TrayPolicyKnown,TrayPolicyRecipeWithoutBrim,TrayPartitionKnown,TrayPartitionInvalid,TrayPartitionNeedsOutline}
+import product.printed_chassis.tray {tray_join_size}
+import extdeps.printing.bambu_lab_a1_mini {a1_mini_build_envelope}
 import product.printed_chassis.bed_partition {AxisPrintAllowance,allocate_axis,AxisAllocated,AxisAllocationInvalid,AxisAllocationNoFit}
+// The policy the Altra's tray is laid out under: the A1 mini row with its recipe's brim. If the row stopped
+// yielding a policy, a zero-bed policy partitions nothing and every claim below refuses.
+fn proposed() -> TrayPrintPolicy {
+ match process_print_policy(process:a1_mini_tray_process,join:tray_join_size) {
+ TrayPolicyKnown {policy:p}=>p
+ TrayPolicyRecipeWithoutBrim {recipe:_}=>envelope_print_policy(envelope:a1_mini_build_envelope,brim_each_side_um:micrometer(count: 90000),edge_clearance_each_side_um:micrometer(count: 0),join:tray_join_size)
+ }
+}
+fn with_brim(b:Int,edge:Int) -> TrayPrintPolicy {envelope_print_policy(envelope:a1_mini_build_envelope,brim_each_side_um:micrometer(count: b),edge_clearance_each_side_um:micrometer(count: edge),join:tray_join_size)}
 test fn collins_uses_three_columns_without_exceeding_declared_print_envelopes() -> Bool {
- match partition_profile(profile:mt_collins_profile,edge_margin:micrometer(count: 14000),policy:proposed_panel_print_policy) {
+ match partition_profile(profile:mt_collins_profile,edge_margin:micrometer(count: 14000),policy:proposed()) {
  TrayPartitionKnown {partition:p}=>p.columns==3 && p.rows==4 && count(p.edges)==17 && all(p.cells,c=>micrometer_count(m: c.print_width_um)<=micrometer_count(m: p.policy.along_width.bed_um) && micrometer_count(m: c.print_depth_um)<=micrometer_count(m: p.policy.along_depth.bed_um)) && match layout_for(profile:mt_collins_profile,edge_margin:micrometer(count: 14000)) {LayoutKnown {layout:l}=>fold(p.cells,init:0,f:(a,c)=>a+(micrometer_count(m: c.x1_um)-micrometer_count(m: c.x0_um))*(micrometer_count(m: c.z1_um)-micrometer_count(m: c.z0_um)))==micrometer_count(m: l.tray_width)*micrometer_count(m: l.tray_depth) LayoutNeedsBoardOutline=>false}
  TrayPartitionInvalid=>false TrayPartitionNeedsOutline=>false
  }
 }
 test fn jade_uses_the_same_allocator_and_larger_brim_recomputes_collins() -> Bool {
- let jade=match partition_profile(profile:mt_jade_profile,edge_margin:micrometer(count: 14000),policy:proposed_panel_print_policy) {TrayPartitionKnown {partition:p}=>p.columns==3 && p.rows==4 TrayPartitionInvalid=>false TrayPartitionNeedsOutline=>false}
- let brim=match partition_profile(profile:mt_collins_profile,edge_margin:micrometer(count: 14000),policy:panel_print_policy(brim_each_side_um:micrometer(count: 6000),edge_clearance_each_side_um:micrometer(count: 500))) {TrayPartitionKnown {partition:p}=>p.columns==4 && p.rows==4 && all(p.cells,c=>micrometer_count(m: c.print_width_um)<=micrometer_count(m: p.policy.along_width.bed_um) && micrometer_count(m: c.print_depth_um)<=micrometer_count(m: p.policy.along_depth.bed_um)) TrayPartitionInvalid=>false TrayPartitionNeedsOutline=>false}
+ let jade=match partition_profile(profile:mt_jade_profile,edge_margin:micrometer(count: 14000),policy:proposed()) {TrayPartitionKnown {partition:p}=>p.columns==3 && p.rows==4 TrayPartitionInvalid=>false TrayPartitionNeedsOutline=>false}
+ let brim=match partition_profile(profile:mt_collins_profile,edge_margin:micrometer(count: 14000),policy:with_brim(b:8000,edge:500)) {TrayPartitionKnown {partition:p}=>p.columns==4 && p.rows==4 && all(p.cells,c=>micrometer_count(m: c.print_width_um)<=micrometer_count(m: p.policy.along_width.bed_um) && micrometer_count(m: c.print_depth_um)<=micrometer_count(m: p.policy.along_depth.bed_um)) TrayPartitionInvalid=>false TrayPartitionNeedsOutline=>false}
  jade && brim
 }
 test fn altra_keeps_equal_four_cells_and_unknown_board_refuses() -> Bool {
- let a=match partition_profile(profile:altra_profile,edge_margin:micrometer(count: 14000),policy:proposed_panel_print_policy) {TrayPartitionKnown {partition:p}=>count(p.cells)==4 && count(p.edges)==4 && all(p.cells,c=>micrometer_count(m: c.x1_um)-micrometer_count(m: c.x0_um)==micrometer_count(m: current_layout().tray_width)/2 && micrometer_count(m: c.z1_um)-micrometer_count(m: c.z0_um)==micrometer_count(m: current_layout().tray_depth)/2) TrayPartitionInvalid=>false TrayPartitionNeedsOutline=>false}
- let u=match partition_profile(profile:gh200_p4261_profile,edge_margin:micrometer(count: 14000),policy:proposed_panel_print_policy) {TrayPartitionKnown {partition:_}=>false TrayPartitionInvalid=>false TrayPartitionNeedsOutline=>true}
- let b=match partition_profile(profile:altra_profile,edge_margin:micrometer(count: 14000),policy:panel_print_policy(brim_each_side_um:micrometer(count: 90000),edge_clearance_each_side_um:micrometer(count: 0))) {TrayPartitionKnown {partition:_}=>false TrayPartitionInvalid=>true TrayPartitionNeedsOutline=>false}
+ let a=match partition_profile(profile:altra_profile,edge_margin:micrometer(count: 14000),policy:proposed()) {TrayPartitionKnown {partition:p}=>count(p.cells)==4 && count(p.edges)==4 && all(p.cells,c=>micrometer_count(m: c.x1_um)-micrometer_count(m: c.x0_um)==micrometer_count(m: current_layout().tray_width)/2 && micrometer_count(m: c.z1_um)-micrometer_count(m: c.z0_um)==micrometer_count(m: current_layout().tray_depth)/2) TrayPartitionInvalid=>false TrayPartitionNeedsOutline=>false}
+ let u=match partition_profile(profile:gh200_p4261_profile,edge_margin:micrometer(count: 14000),policy:proposed()) {TrayPartitionKnown {partition:_}=>false TrayPartitionInvalid=>false TrayPartitionNeedsOutline=>true}
+ let b=match partition_profile(profile:altra_profile,edge_margin:micrometer(count: 14000),policy:with_brim(b:90000,edge:0)) {TrayPartitionKnown {partition:_}=>false TrayPartitionInvalid=>true TrayPartitionNeedsOutline=>false}
  a && u && b
 }
 fn um(n: Int) -> Micrometer { micrometer(count: n) }
