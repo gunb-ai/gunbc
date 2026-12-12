@@ -9,6 +9,10 @@ import gunbc.roadmap.roadmap_attempt_request_binding {
   attempt_request_binding_commit_for_instance, RequestBindingCommitted, RequestBindingCommitRefused,
   dispatch_grain_admission, DispatchGrainAdmitted, DispatchGrainRefused,
 }
+import gunbc.roadmap.roadmap_attempt_request_record {
+  AttemptRequestBindingRead, RequestBindingRead, RequestBindingAbsent, RequestBindingUnreadable,
+  attempt_request_binding_read_for_instance,
+}
 import gunbc.roadmap.roadmap_nesting { roadmap_memberships }
 
 import std.algebra { trim, skip, list_append }
@@ -953,19 +957,73 @@ fn belt_exec_steps(
 // asked by two callers (belt_attempt_state_initialize_for_instance and belt_spawn_stage), never a second one.
 type BeltGrainRefusal { step: String, reason: String }
 
-fn belt_grain_admission_before_staging(node_id: RoadmapNodeId, request: AttemptLaunchRequest) -> BeltGrainRefusal? {
+fn belt_grain_admission_before_staging(
+  instance: HostDashboardInstance,
+  node_id: RoadmapNodeId,
+  attempt_key: String,
+  request: AttemptLaunchRequest,
+) -> BeltGrainRefusal? {
   match request {
-    LaunchAutonomous { grain } => match dispatch_grain_admission(node_id: node_id, grain: grain) {
-      DispatchGrainRefused { step, reason } => Present { value: BeltGrainRefusal { step: step, reason: reason } }
-      DispatchGrainAdmitted { grain: _ } => none
+    // A CONTINUATION IS NOT A FRESH DISPATCH (merge review of 377d61e9f10, P1). The ruling paused FRESH
+    // dispatch of a decomposed item that declares no leaf; the timer RESUMES an attempt it already bound and
+    // carries no leaf to declare, because there is nothing left to declare -- the attempt is bound. The pause
+    // must not stop work that was already admitted, so the guard is asked only of an attempt that carries no
+    // binding of its own yet. The fact is read from the durable record, never from the shape of the request:
+    // a resume, a replay and a crash recovery all carry a binding, a fresh dispatch carries none. An
+    // UNREADABLE record is not an established continuation and is asked the guard like a fresh dispatch --
+    // and a launch whose own record cannot be read is refused by the binding commit anyway.
+    LaunchAutonomous { grain } => {
+      if attempt_binding_established(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+        none
+      } else {
+        match dispatch_grain_admission(node_id: node_id, grain: grain) {
+          DispatchGrainRefused { step: step, reason: reason } => Present { value: BeltGrainRefusal { step: step, reason: reason } }
+          DispatchGrainAdmitted { grain: _ } => none
+        }
+      }
     }
+    // A launch for a claim carries a claim a human assignment already opened and admitted, and the request
+    // holds no grain to judge: inventing Pathless for it would refuse a launch the assignment earned.
     LaunchForClaim { node: _, claim: _ } => none
+  }
+}
+
+// READING THE WORKER EVENT LOG THE HOST ALREADY CREATED. An append-log member is not an in-place record:
+// it is read at its own path, through the same filesystem read every other member of this lane is read
+// with. Readable means ESTABLISHED -- this attempt's stream, where it is, untouched. Unreadable is a
+// refusal, because projecting a file nobody can read as this attempt's stream is the conflation the step
+// exists to prevent. Nothing here deletes, truncates or rewrites the member.
+type AttemptEventsRead
+  = AttemptEventsReadable { content: String }
+  | AttemptEventsUnreadable { detail: String }
+
+fn attempt_events_member_read(path: String) -> AttemptEventsRead {
+  let read = Filesystem.Read(path: path)
+  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    FilesystemReadSucceeded { content } => AttemptEventsReadable { content: content }
+    FilesystemReadRefused { error } => AttemptEventsUnreadable { detail: error }
+  }
+}
+
+// WHETHER THIS ATTEMPT ALREADY OWES ITSELF TO A CLAIM -- the one difference between resuming work and
+// starting it. Established means the record is readable and binds something; absence and unreadability are
+// both "not established", so the guard is asked.
+fn attempt_binding_established(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> Bool {
+  match attempt_request_binding_read_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    RequestBindingRead { binding: _ } => true
+    RequestBindingAbsent => false
+    RequestBindingUnreadable { reason: _ } => false
   }
 }
 
 type AttemptStateInitialization
   = AttemptStateInitialized
   | AttemptStateInitializationFailed { step: String, detail: String }
+
+// THE WORKER EVENT LOG, asked whether it is this attempt's stream: created now, or established and read back.
+type AttemptEventsDecision
+  = AttemptEventsEstablished
+  | AttemptEventsRefused { detail: String }
 
 // A modeled attempt publishes an immutable evidence prefix before provider launch: after worktree
 // and state-directory creation the serve process writes the attempt key, the alignment binding (the
@@ -1003,7 +1061,7 @@ fn belt_attempt_state_initialize_for_instance(
   // roadmap_claimed_grain_admissible, the guard gunbc.roadmap.roadmap_serve's assign route and
   // gunbc.roadmap.roadmap_event_cli ask); this is a second caller of that law, not a second grain law, and
   // LaunchForClaim passes it because its claim's grain was admitted when a human assignment opened the claim.
-  match belt_grain_admission_before_staging(node_id: node.node, request: request) {
+  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request) {
     Present { value: refused } =>
       AttemptStateInitializationFailed { step: refused.step, detail: join(["nothing was staged for this attempt: ", refused.reason], "") }
     Absent =>
@@ -1034,36 +1092,46 @@ fn belt_attempt_state_initialize_for_instance(
                                 FilesystemWriteRefused { path: _, error: e } =>
                                   AttemptStateInitializationFailed { step: "attempt-launch-write", detail: e }
                                 FilesystemWritten { path: _ } =>
-                                  match attempt_append_log_host_create(
+                                  // THE WORKER EVENT LOG IS ESTABLISHED STATE, NOT A STEP TO REDO (merge review of
+                                  // 377d61e9f10, P1). An attempt interrupted after its claim append and before its
+                                  // binding commit comes back through this route with its log already present;
+                                  // refusing there made the crash unrecoverable, because the binding -- the only
+                                  // thing still missing -- is written after the log. So an existing member is
+                                  // ESTABLISHED by reading it, never deleted, never overwritten: the file lives in
+                                  // this attempt's own keyed directory, so what is there is this attempt's stream.
+                                  // A member that exists but cannot be read is a refusal, because projecting an
+                                  // unobservable file as this attempt's stream is the conflation the step exists
+                                  // to prevent.
+                                  let events_decision = match attempt_append_log_host_create(
                                     instance: instance,
                                     node: node.node as String,
                                     attempt_key: attempt_key,
                                     member: AttemptWorkerEvents,
                                   ) {
                                     AttemptAppendLogHostUnready { detail: events_detail } =>
-                                      AttemptStateInitializationFailed {
-                                        step: "attempt-events-initialize",
-                                        detail: events_detail,
-                                      }
+                                      AttemptEventsRefused { detail: events_detail }
                                     AttemptAppendLogCreateRefused { detail: events_detail } =>
-                                      AttemptStateInitializationFailed {
-                                        step: "attempt-events-initialize",
-                                        detail: events_detail,
-                                      }
+                                      AttemptEventsRefused { detail: events_detail }
                                     AttemptAppendLogAlreadyExists { path: existing_path } =>
-                                      AttemptStateInitializationFailed {
-                                        step: "attempt-events-initialize",
-                                        detail: "events member already exists at: " + existing_path + " (stale file from a prior attempt, refusing to project it as this attempt's stream)",
+                                      match attempt_events_member_read(path: existing_path) {
+                                        AttemptEventsReadable { content: _ } => AttemptEventsEstablished
+                                        AttemptEventsUnreadable { detail } => AttemptEventsRefused {
+                                          detail: join(["the worker event log already exists at ", existing_path, " and could not be read to establish it as this attempt's own stream: ", detail], ""),
+                                        }
                                       }
                                     AttemptAppendLogHostLegacyRefused { cause: c } =>
-                                      AttemptStateInitializationFailed {
-                                        step: "attempt-events-initialize",
+                                      AttemptEventsRefused {
                                         detail: match c {
                                           LegacyFramingMismatch { entry: e } => "append-log legacy framing mismatch on entry: " + e
                                           LegacyDuplicateClaim { entries: es } => "append-log legacy duplicate claim on entries: " + join(es, ", ")
                                         },
                                       }
-                                    AttemptAppendLogCreated { path: _, created_mode: _ } =>
+                                    AttemptAppendLogCreated { path: _, created_mode: _ } => AttemptEventsEstablished
+                                  }
+                                  match events_decision {
+                                    AttemptEventsRefused { detail } =>
+                                      AttemptStateInitializationFailed { step: "attempt-events-initialize", detail: detail }
+                                    AttemptEventsEstablished =>
                                       match attempt_state_write(
                                         store: store,
                                         member: AttemptValidationReceipt,
@@ -3908,7 +3976,7 @@ fn belt_spawn_stage(
   // already opened and admitted, so its grain is not this route's to re-judge -- re-asking about a grain the
   // request does not carry would invent a fact. Both branches below (the run that adds a worktree, and the
   // resume) sit behind this check, so neither stages any attempt resource for a launch that cannot be answered.
-  match belt_grain_admission_before_staging(node_id: node.node, request: request) {
+  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request) {
     Present { value: refused } =>
       Present { value: SpawnFailed { node_id: node.node as String, step: refused.step, detail: join(["nothing was staged for this launch: ", refused.reason], ""), provider: provider_wire_label, launch: launch } }
     Absent =>

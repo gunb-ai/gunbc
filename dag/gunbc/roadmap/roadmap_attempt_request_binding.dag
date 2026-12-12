@@ -2,10 +2,10 @@ module gunbc.roadmap.roadmap_attempt_request_binding
 
 import std.types { String, Bool, List, NonEmptyStr }
 import std.optional { Present, Absent }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, ClaimGrain }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, ClaimGrain, Pathless, AtPath, LeafPath }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.roadmap.roadmap_event_log {
-  RoadmapEventId, EventPrincipal, EventPrincipalAuthenticated,
+  RoadmapEventId, EventPrincipal, EventPrincipalAuthenticated, event_principal_label,
   roadmap_claim_return_to, roadmap_history_unordered_reason, roadmap_event_heads,
 }
 import gunbc.principal_projection {
@@ -15,17 +15,72 @@ import gunbc.roadmap.roadmap_spawn_mode { LaunchCause, launch_cause_kind_label }
 import gunbc.roadmap.roadmap_decomposition {
   ClaimedGrainVerdict, Admitted, Refused, roadmap_claimed_grain_admissible, roadmap_claimed_grain_refusal_text,
 }
-import gunbc.roadmap.roadmap_issue_command { IssueCommandSubject, AssignIssue, issue_command_apply }
+import gunbc.roadmap.roadmap_issue_command { IssueCommandSubject, AssignIssue, issue_command_apply, issue_command_event }
 import gunbc.roadmap.roadmap_event_carrier {
   RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_events_read, RoadmapEventsRead, EventsRead, EventsReadRefused,
   CarrierClosed, SnapshotNotOpened, SnapshotClosed, SnapshotCloseFailed,
   roadmap_operation_identity_valid, RoadmapEventAppend, EventAppended, EventAlreadyPresent, EventAppendRefused,
+  roadmap_event_operation_status, RoadmapEventOperationPrior, OperationPriorRan, OperationPriorOtherCommand,
+  OperationPriorNotRan, OperationPriorRefused,
 }
 import gunbc.roadmap.roadmap_attempt_request_record {
   AttemptRequestBinding, RequestClaimBound, RequestAutonomous,
   AttemptRequestBindingRead, RequestBindingRead, RequestBindingAbsent, RequestBindingUnreadable,
   AttemptRequestBindingCommit, RequestBindingCommitted, RequestBindingCommitRefused,
   attempt_request_binding_read_for_instance, attempt_request_binding_create_for_instance,
+}
+
+// WHETHER THIS DISPATCH'S OWN OPERATION ALREADY OPENED A CLAIM -- ASKED, NEVER BY APPENDING. A dispatch that
+// finds an attempt already carrying a binding must know whether that binding is the claim its own launch wrote
+// (a replay, a crash recovery, a timer's resume) or someone else's (a human assignment's claim, another launch).
+// The carrier's operation identity is the only thing that knows, and the append is not a probe: asking it by
+// calling dispatch_claim_open_for_instance would CREATE the second claim a validation was supposed to catch
+// (merge review of 377d61e9f10, P1). So this asks the prior authority, which reads the receipt and its committed
+// event and writes nothing. Ran is the same command already committed; OtherCommand is the key used by another
+// payload, and it hands back what is committed so the caller can see who authored it; NotRan is established
+// absence -- this dispatch's operation never ran, so any binding in the record came from elsewhere; Refused is
+// the authority declining to guess.
+type DispatchClaimPrior
+  = DispatchClaimPriorRan { claim: RoadmapEventId }
+  | DispatchClaimPriorOtherCommand { claim: RoadmapEventId }
+  | DispatchClaimPriorNotRan { operation: String }
+  | DispatchClaimPriorRefused { step: String, reason: String }
+
+fn dispatch_claim_prior_for_instance(
+  instance: HostDashboardInstance,
+  node_id: RoadmapNodeId,
+  attempt_key: String,
+  grain: ClaimGrain,
+  principals: DispatchClaimPrincipals,
+  recorded_at: String,
+) -> DispatchClaimPrior {
+  let operation = dispatch_claim_operation_identity(attempt_key: attempt_key)
+  if !roadmap_operation_identity_valid(operation: operation) {
+    DispatchClaimPriorRefused {
+      step: "dispatch-claim-operation",
+      reason: join(["the operation identity ", operation, " is not the carrier's (1-128 URL-safe characters), so no claim could ever be established for this attempt"], ""),
+    }
+  } else {
+    let candidate = issue_command_event(
+      command: AssignIssue {
+        subject: IssueCommandSubject { node: node_id, author: principals.actor, operation: operation as NonEmptyStr, expected: none },
+        assignee: principals.assignee,
+        return_to: principals.return_to,
+        grain: grain,
+      },
+      recorded_at: recorded_at,
+    )
+    match roadmap_event_operation_status(
+      layout: roadmap_event_carrier_layout_for_instance(instance: instance),
+      event: candidate,
+      operation: operation,
+    ).result {
+      OperationPriorRan { id: claim, committed: _ } => DispatchClaimPriorRan { claim: claim }
+      OperationPriorOtherCommand { id: claim, committed: _ } => DispatchClaimPriorOtherCommand { claim: claim }
+      OperationPriorNotRan => DispatchClaimPriorNotRan { operation: operation }
+      OperationPriorRefused { step, reason } => DispatchClaimPriorRefused { step: join(["dispatch-claim-", step], ""), reason: reason }
+    }
+  }
 }
 
 // THE REQUEST A LAUNCH WAS DECIDED FOR, CARRIED FROM THE DECISION. An attempt exists because a
@@ -155,6 +210,68 @@ fn dispatch_claim_return_to(cause: LaunchCause) -> EventPrincipal {
       subject: launch_cause_kind_label(c: cause) as NonEmptyStr,
     },
   }
+}
+
+// WHAT THE CARRIER LICENSES THE RECORD TO BIND -- one rule, read two ways by whether the dispatch DECLARES
+// a leaf. A dispatch that declares one is FRESH, and only the carrier's own answer that its EXACT command
+// already ran licenses a binding: same node, same author, same payload, which is every field of the claim
+// -- its leaf and its return_to among them (roadmap_event_same_command). Anything else the same operation
+// identity carries is another command and is refused: a replay declaring a different leaf, a replay under
+// another author, and a replay answering a different cause (whose return_to the record must not adopt) are
+// all the carrier's conflict, never the record's say-so. A dispatch that declares NOTHING is a RESUMPTION
+// -- the timer or the operator continuing an attempt it already bound. It brings no payload to contradict,
+// so it is admitted on the one fact a continuation can honour: the record binds the very claim this attempt
+// key's own operation committed. It adopts nothing, and it never appends -- the prior was asked
+// (roadmap_event_operation_status), not written.
+fn request_claim_bound_answer(
+  binding: AttemptRequestBinding,
+  recorded: RoadmapEventId,
+  grain: ClaimGrain,
+  committed_id: RoadmapEventId,
+  same_command: Bool,
+) -> AttemptRequestBindingCommit {
+  let fresh = grain_declares_a_leaf(grain: grain)
+  let same_claim = (committed_id as String) == (recorded as String)
+  let record_note = if same_claim {
+    ""
+  } else {
+    join([" -- and the attempt's record binds ", recorded as String, ", which that receipt does not answer"], "")
+  }
+  if fresh {
+    if same_command && same_claim {
+      RequestBindingCommitted { binding: binding }
+    } else {
+      RequestBindingCommitRefused {
+        step: "dispatch-claim-operation-conflict",
+        detail: join([
+          "the operation identity already belongs to another command: this attempt key's receipt committed ",
+          committed_id as String,
+          " and this dispatch declares a leaf, so the claim it is bound to is the one its own operation opened",
+          record_note,
+        ], ""),
+      }
+    }
+  } else {
+    if same_claim {
+      RequestBindingCommitted { binding: binding }
+    } else {
+      RequestBindingCommitRefused {
+        step: "dispatch-claim-operation-conflict",
+        detail: join([
+          "this continuation consumes no claim: the operation identity already belongs to another command, whose receipt committed ",
+          committed_id as String,
+          " while the attempt's record binds ",
+          recorded as String,
+          " -- a resumption keeps the binding its own operation wrote, and adopts nothing",
+        ], ""),
+      }
+    }
+  }
+}
+
+// A dispatch DECLARES a leaf exactly when its grain carries a path; a resumption carries none.
+fn grain_declares_a_leaf(grain: ClaimGrain) -> Bool {
+  match grain { Pathless => false AtPath { path: _ } => true }
 }
 
 fn dispatch_claim_principals(cause: LaunchCause) -> DispatchClaimPrincipals {
@@ -339,7 +456,7 @@ fn attempt_request_binding_commit_for_instance(
                 detail: "the attempt's record binds no claim: an autonomous binding is kept for what it already authorized and cannot authorize this dispatch, which owes the claim its own launch opens",
               }
             RequestClaimBound { claim: recorded } =>
-              match dispatch_claim_open_for_instance(
+              match dispatch_claim_prior_for_instance(
                 instance: instance,
                 node_id: node_id,
                 attempt_key: attempt_key,
@@ -347,16 +464,38 @@ fn attempt_request_binding_commit_for_instance(
                 principals: dispatch_claim_principals(cause: cause),
                 recorded_at: recorded_at,
               ) {
-                DispatchClaimRefused { step, reason } => RequestBindingCommitRefused { step: step, detail: reason }
-                DispatchClaimHeld { claim: held, opened } =>
-                  if opened || held != recorded {
-                    RequestBindingCommitRefused {
-                      step: "request-binding-authority",
-                      detail: join(["the record binds claim ", recorded as String, " and this dispatch's command opens ", held as String, if opened { " by a fresh append" } else { " as an already-written claim" }, ", so the record does not answer this dispatch; it is refused rather than served a binding it did not earn"], ""),
-                    }
-                  } else {
-                    RequestBindingCommitted { binding: binding }
+                // THE SAME COMMAND ALREADY COMMITTED, and the OTHER COMMAND case, are judged by ONE rule (merge
+                // review of 377d61e9f10, P1): what the record may bind is exactly what the carrier says this
+                // attempt key's own dispatch operation committed. A dispatch that DECLARES a leaf is bound only
+                // to that claim, at that leaf, under its own author -- the carrier's same-command/conflict check
+                // decides, never the record alone. A dispatch that declares NOTHING is the timer or the operator
+                // RESUMING an attempt it already bound: it names no payload to contradict, so it consumes the
+                // claim its record already holds, whichever cause's head opened it. Either way the commit writes
+                // no ledger event: the prior was ASKED, not appended.
+                DispatchClaimPriorRan { claim: committed_id } =>
+                  request_claim_bound_answer(
+                    binding: binding,
+                    recorded: recorded,
+                    grain: grain,
+                    committed_id: committed_id,
+                    same_command: true,
+                  )
+                DispatchClaimPriorOtherCommand { claim: committed_id } =>
+                  request_claim_bound_answer(
+                    binding: binding,
+                    recorded: recorded,
+                    grain: grain,
+                    committed_id: committed_id,
+                    same_command: false,
+                  )
+                // NOTHING RAN UNDER THIS DISPATCH'S OPERATION: whatever the record binds was opened elsewhere --
+                // a human assignment's claim, or another launch's. It is not this dispatch's to take.
+                DispatchClaimPriorNotRan { operation } =>
+                  RequestBindingCommitRefused {
+                    step: "request-binding-authority",
+                    detail: join(["nothing was appended for this dispatch: the operation identity ", operation, " carries no receipt, so the claim the attempt's record binds (", recorded as String, ") was opened by another command, and an autonomous dispatch is bound only to the claim its own launch opens"], ""),
                   }
+                DispatchClaimPriorRefused { step, reason } => RequestBindingCommitRefused { step: step, detail: reason }
               }
           }
         RequestBindingUnreadable { reason } =>
