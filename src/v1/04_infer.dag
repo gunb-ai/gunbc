@@ -4170,7 +4170,9 @@ fn map_key_retention_binder_from_param_name(
       // same operation demands on the operand the binding was built from. Bounded (development
       // limitation, disclosed): chains of at most 3 bindings; longer chains stay undemanded and
       // their write sites take the located refusal, never the ordinary insert.
-      if depth > 3 { return [] }
+      if depth > 3 {
+        []
+      } else {
       match map_get(local_inits, inner.name) {
         Absent => []
         Present { value: init } =>
@@ -4188,6 +4190,7 @@ fn map_key_retention_binder_from_param_name(
                   depth: depth + 1
                 )))
           }
+      }
       }
   }
 }
@@ -4351,7 +4354,7 @@ fn v1_key_retention_demand_for_fn(
                         Absent => acc
                         Present { value: gb } =>
                           if !(callee_demand |> any(d => d == gb)) { acc }
-                          else
+                          else {
                             let direct = map_key_retention_binder_from_param_name(
                               operand: child,
                               value_params: value_params,
@@ -4360,7 +4363,7 @@ fn v1_key_retention_demand_for_fn(
                               local_inits: local_inits,
                               depth: 0
                             )
-                            match direct {
+                            match direct |> first {
                               Present { value: binder } => v1_union_string_names(base: acc, extra: [binder])
                               Absent =>
                                 // CONSERVATIVE FRAME DEMAND: the callee demands keyed evidence
@@ -4384,6 +4387,7 @@ fn v1_key_retention_demand_for_fn(
                                     })
                                 )
                             }
+                          }
                       }
                   })
             }
@@ -25384,6 +25388,7 @@ fn build_value_ref_graph_info(modules: List<TypedModule>, registry: Map<String, 
     fn_key_retention_binders: empty_map(),
     frame_key_retention_binders: [],
     frame_value_params: [],
+    frame_let_inits: empty_map(),
     fn_equality_bounds: base.fn_equality_bounds,
     recursive_type_set: base.recursive_type_set,
     fielded_variants: base.fielded_variants,
@@ -25437,6 +25442,7 @@ fn build_emit_graph_info(modules: List<TypedModule>, registry: Map<String, ItemI
     fn_key_retention_binders: empty_map(),
     frame_key_retention_binders: [],
     frame_value_params: [],
+    frame_let_inits: empty_map(),
     fn_equality_bounds: empty_map(),
     recursive_type_set: all_recursive,
     fielded_variants: variant_shapes.fielded,
