@@ -172,16 +172,39 @@ fn workspace_publish_released_record(store: FabricStorageBinding, plan: Workspac
 // Recovery reads both authorities; it never fabricates a hold-ended receipt. A later generation,
 // foreign release, missing monetary intent or uncertain readiness keeps the owner outstanding.
 fn workspace_recover_release(store: FabricStorageBinding, cells: FabricAllocationStore, reservation: WorkspaceReservation, observed_at: Timestamp) -> WorkspaceStoreWrite {
-  match workspace_release_read(store: workspace_release_store(binding: store), reservation: reservation) {
-    WorkspaceReleaseRefused { reason: detail } => WorkspaceStoreWriteRefused { reason: detail }
-    WorkspaceReleasePrepared { plan: recorded } => match fabric_allocation_observe_hold(store: cells, key: fabric_cell_allocation_key(slot: reservation.slot)) {
-      HoldSlotFree { generation: freed, released_by: reference } => if freed != reservation.generation + 1 || reference != fabric_hold_release_ref(reason: workspace_release_reason) {
-        WorkspaceStoreWriteRefused { reason: "free slot does not match this release incarnation" }
-      } else { match workspace_advance_released_readiness(reservation: reservation, freed_generation: freed) {
-        StorePersisted { record: _ } => workspace_publish_released_record(store: store, plan: recorded, observed_at: observed_at)
-        other => WorkspaceStoreWriteRefused { reason: "release recovery could not establish sanitized readiness" }
-      } }
-      other => WorkspaceStoreWriteRefused { reason: "release recovery has no matching free slot observation" }
+  // RECOVERY MUST ESTABLISH THE RECORDED ACQUISITION IDENTITY before accepting the free-slot observation or
+  // advancing readiness, exactly as the ordinary release does. The acquisition root is read from the persisted
+  // WorkspaceReservationPlan for THIS reservation (WorkspaceAllocation.plan, written at acquisition) -- never from
+  // the operated cell store. An absent, unreadable or foreign acquisition plan must NOT authorize settlement:
+  // without a recorded root that matches the operated store, the free slot cannot be attributed to this
+  // reservation's acquisition, so recovery refuses rather than record a release on an already-free slot that
+  // belongs to a different store. The guard sits BEFORE workspace_release_read, the hold observation and
+  // workspace_advance_released_readiness, so a foreign/absent plan never reaches any readiness write.
+  match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: reservation.request.owner) {
+    WorkspaceStoreUnreadable { reason: detail } => WorkspaceStoreWriteRefused { reason: detail }
+    WorkspaceStoreReadOk { snapshot: snapshot } => match filter(snapshot.allocations, a => a.request.idempotency_key == reservation.request.idempotency_key).first() {
+      Absent => WorkspaceStoreWriteRefused { reason: "release recovery has no durable acquisition record for this reservation" }
+      Present { value: allocation } => match allocation.plan {
+        Absent => WorkspaceStoreWriteRefused { reason: "release recovery acquisition plan is absent; the free slot is not attributable to this reservation" }
+        Present { value: recorded_plan } => if recorded_plan.root != cells.root {
+          WorkspaceStoreWriteRefused { reason: "release recovery operated store is foreign to the recorded acquisition root" }
+        } else {
+          match workspace_release_read(store: workspace_release_store(binding: store), reservation: reservation) {
+            WorkspaceReleaseRefused { reason: detail } => WorkspaceStoreWriteRefused { reason: detail }
+            WorkspaceReleasePrepared { plan: recorded } => match fabric_allocation_observe_hold(store: cells, key: fabric_cell_allocation_key(slot: reservation.slot)) {
+              HoldSlotFree { generation: freed, released_by: reference } => if freed != reservation.generation + 1 || reference != fabric_hold_release_ref(reason: workspace_release_reason) {
+                WorkspaceStoreWriteRefused { reason: "free slot does not match this release incarnation" }
+              } else {
+                match workspace_advance_released_readiness(reservation: reservation, freed_generation: freed) {
+                  StorePersisted { record: _ } => workspace_publish_released_record(store: store, plan: recorded, observed_at: observed_at)
+                  other => WorkspaceStoreWriteRefused { reason: "release recovery could not establish sanitized readiness" }
+                }
+              }
+              other => WorkspaceStoreWriteRefused { reason: "release recovery has no matching free slot observation" }
+            }
+          }
+        }
+      }
     }
   }
 }

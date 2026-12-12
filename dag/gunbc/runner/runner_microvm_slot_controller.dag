@@ -1013,20 +1013,22 @@ fn workspace_slot_apply_if_needed(allocation: WorkspaceAllocation, slot: RunnerS
 }
 
 fn workspace_settle_controller_outcome(reservation: WorkspaceReservation, store: FabricStorageBinding, outcome: ControllerOutcome) -> SlotControllerOutcome {
-  // THE CELLS STORE IS MINTED ONCE HERE, at the one place host_state_tree() is the authority for the
-  // settle path, and threaded into workspace_settle_teardown_result (which feeds it to the admitted
-  // workspace_complete_teardown). Production passes the host tree exactly as before; a wet witness
-  // reaches the same admitted caller with an isolated store. The admission gate on complete_teardown is
-  // unchanged.
-  match fabric_allocation_store(tree: host_state_tree()) {
-    FabricAllocationStoreUnready { detail: _ } => workspace_slot_refused(reason: "teardown completed but the allocation store is unready; reservation remains held")
-    FabricAllocationStoreReady { store: cells } => match outcome {
-      ControllerRanAttempt { launch: _, trigger: _, bring_up: _, teardown: completed } =>
-        workspace_settle_teardown_result(reservation: reservation, store: store, cells: cells, outcome: outcome, teardown: completed)
-      ControllerRecovered { teardown: recovered } =>
-        workspace_settle_teardown_result(reservation: reservation, store: store, cells: cells, outcome: outcome, teardown: recovered)
-      other => SlotControllerRan { outcome: other }
+  // THE ALLOCATION STORE IS MINTED ONLY IN THE TWO SETTLEMENT OUTCOMES that feed the admitted
+  // workspace_complete_teardown (ControllerRanAttempt, ControllerRecovered), inside those branches only.
+  // Every other outcome -- ControllerRefusedAdmission, ControllerRefusedBinding,
+  // ControllerQuarantinedUnattributedResidue, ControllerStartNotRecorded -- returns SlotControllerRan
+  // unchanged, exactly as before the settle change, and NEVER reads the store. host_state_tree() remains the
+  // single authority mint for the settle path; the admission gate on complete_teardown is unchanged.
+  match outcome {
+    ControllerRanAttempt { launch: _, trigger: _, bring_up: _, teardown: completed } => match fabric_allocation_store(tree: host_state_tree()) {
+      FabricAllocationStoreUnready { detail: _ } => workspace_slot_refused(reason: "teardown completed but the allocation store is unready; reservation remains held")
+      FabricAllocationStoreReady { store: cells } => workspace_settle_teardown_result(reservation: reservation, store: store, cells: cells, outcome: outcome, teardown: completed)
     }
+    ControllerRecovered { teardown: recovered } => match fabric_allocation_store(tree: host_state_tree()) {
+      FabricAllocationStoreUnready { detail: _ } => workspace_slot_refused(reason: "teardown completed but the allocation store is unready; reservation remains held")
+      FabricAllocationStoreReady { store: cells } => workspace_settle_teardown_result(reservation: reservation, store: store, cells: cells, outcome: outcome, teardown: recovered)
+    }
+    other => SlotControllerRan { outcome: other }
   }
 }
 

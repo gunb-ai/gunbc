@@ -24,20 +24,20 @@ import std.types { Bool, NonEmptyStr, String }
 import std.process { ProcessExit }
 import std.durable_compare_and_set { CasGeneration, cas_generation }
 import std.durable_exclusive_hold {
-  DurableHoldOwnerRef, DurableHoldReleaseRef, HoldSlotHeld, hold_fence_of, HoldReleasePresentedForAnotherHold,
+  DurableHoldOwnerRef, DurableHoldReleaseRef, HoldSlotHeld, HoldSlotFree, hold_fence_of, HoldReleasePresentedForAnotherHold,
 }
 import gunbc.durable_exclusive_hold_file_store {
   FileHoldReleasePlanned, FileHoldReleaseNotEligible, observe_file_hold, file_hold_ref,
 }
 import gunbc.fabric.fabric_allocation_store {
-  FabricAllocationStore, fabric_allocation_acquire_hold, fabric_allocation_assess_release,
+  FabricAllocationStore, fabric_allocation_acquire_hold, fabric_allocation_assess_release, fabric_allocation_commit_release,
 }
 import gunbc.fabric.fabric_control_plane {
   fabric_hold_owner, fabric_hold_release_ref, fabric_cell_allocation_key, fabric_money_reservation_ref,
 }
 import gunbc.workspace_allocation_release { workspace_release_reason }
 import gunbc.workspace_allocation { workspace_reservation_json }
-import test.claim.fabric.fabric_allocation_witness_store { allocation_witness_run }
+import test.claim.fabric.fabric_allocation_witness_store { allocation_witness_run, allocation_witness_run_two }
 import test.claim.workspace_teardown_settlement_inhabitance_witness { settlement_fixture_reservation, settlement_for }
 import extdeps.shell
 import gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles }
@@ -45,8 +45,9 @@ import gunbc.fabric.fabric_storage_file_store { fabric_storage_slots }
 import test.claim.fabric.fabric_storage_fixture { FabricWetStoreReady, fabric_wet_store, fabric_fixture_instance }
 import test.claim.workspace_acquisition_storage_wet_witness { acquisition_fixture_write }
 import gunbc.workspace_allocation_store {
-  WorkspaceAllocation, WorkspaceWanted, WorkspaceReserved, workspace_owner_key, workspace_allocation_json,
+  WorkspaceAllocation, WorkspaceWanted, WorkspaceReserved, workspace_owner_key, workspace_allocation_json, WorkspaceStoreWriteRefused,
 }
+import gunbc.workspace_allocation_lifecycle { workspace_recover_release }
 import gunbc.workspace_reservation_record { workspace_reservation_plan_from_json }
 import extdeps.languages.json.emit { serialize_json, json_array, json_object, json_kv, json_string }
 import gunbc.runner.runner_microvm_lifecycle_realize { TeardownRun, ControllerRecovered }
@@ -151,6 +152,82 @@ test fn the_workspace_route_refuses_to_free_an_operated_store_its_recorded_root_
                             }
                             let _r = shell.Remove.RecursiveForce(path: wdir.path)
                             not_released && b_held && identity_refused
+                          }
+                        }
+                        other => {
+                          let _r = shell.Remove.RecursiveForce(path: wdir.path)
+                          false
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              _ => false
+            }
+          }
+        }
+      }
+    }
+  })
+}
+
+// RECOVERY cross-store negative (side-chat P1: recovery bypassed acquisition identity). A reservation whose
+// recorded acquisition plan names store A must NOT be reported released by recovery using an already-free slot
+// in a different operated store B. Recovery establishes the acquisition identity from the persisted plan for
+// THIS reservation (never from the operated store), so the free-slot observation in B is refused because B is
+// foreign to the recorded root. The refusal is asserted on the identity reason itself (not a generic refusal),
+// and the guard sits before workspace_release_read, the hold observation and workspace_advance_released_readiness,
+// so no readiness write is reached. Claim-owned temp stores only: A = a.root (the recorded root), B = b.root.
+test fn release_recovery_refuses_an_already_free_slot_in_a_store_the_recorded_acquisition_does_not_name() -> ProcessExit {
+  allocation_witness_run_two(claim: "release_recovery_refuses_an_already_free_slot_in_a_store_the_recorded_acquisition_does_not_name", body: fn(_adir, a, _bdir, b) {
+    match settlement_fixture_reservation() {
+      Absent => false
+      Present { value: reservation } => {
+        let money_reservation = fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer)
+        let cell_key = fabric_cell_allocation_key(slot: reservation.slot)
+        let owner = fabric_hold_owner(reservation: money_reservation)
+        let released_by = fabric_hold_release_ref(reason: workspace_release_reason)
+        match cas_generation(n: reservation.generation) {
+          Absent => false
+          Present { value: gen } => {
+            let _acq = fabric_allocation_acquire_hold(store: b, key: cell_key, owner: owner)
+            let own_fence = hold_fence_of(hold: file_hold_ref(root: b.root, slot_key: cell_key), generation: gen)
+            let freed = match fabric_allocation_assess_release(store: b, key: cell_key, owner: owner, presented: own_fence, released_by: released_by) {
+              FileHoldReleasePlanned { plan: p } => match fabric_allocation_commit_release(store: b, plan: p) { _ => true }
+              _ => false
+            }
+            match observe_file_hold(root: b.root, key: cell_key) {
+              HoldSlotFree { generation: _, released_by: _ } => {
+                match workspace_reservation_plan_from_json(value: json_object(members: [
+                  json_kv(key: "root", value: json_string(s: a.root as String)),
+                  json_kv(key: "reservation", value: workspace_reservation_json(reservation: reservation)),
+                  json_kv(key: "selection_policy", value: json_string(s: "fixture")),
+                ])) {
+                  Absent => false
+                  Present { value: plan } => {
+                    let allocation = WorkspaceAllocation { recorded_at: "2026-12-11T12:00:00Z", retired_at: "", desired: WorkspaceWanted,
+                      request: reservation.request, plan: Present { value: plan }, reservation: Present { value: reservation },
+                      phase: WorkspaceReserved, connection: "", observed_at: "2026-12-11T12:00:00Z", reason: "reserved" }
+                    let wdir = shell.Mktemp.Dir()
+                    if !wdir.success { false } else {
+                      match fabric_wet_store(members: fabric_storage_slots, instance: fabric_fixture_instance(root: wdir.path as String)) {
+                        FabricWetStoreReady { store: ops } => {
+                          let ws = FabricStorageLocalFiles { operations: ops }
+                          let seeded = acquisition_fixture_write(store: ws, key: workspace_owner_key(owner: reservation.request.owner),
+                            value: serialize_json(v: json_array(elements: [workspace_allocation_json(allocation: allocation)])) as NonEmptyStr)
+                          if !seeded {
+                            let _r = shell.Remove.RecursiveForce(path: wdir.path)
+                            false
+                          } else {
+                            let outcome = workspace_recover_release(store: ws, cells: b, reservation: reservation, observed_at: "2026-12-11T12:00:00Z")
+                            let refused_foreign = match outcome {
+                              WorkspaceStoreWriteRefused { reason: r } => r == "release recovery operated store is foreign to the recorded acquisition root"
+                              _ => false
+                            }
+                            let b_still_free = match observe_file_hold(root: b.root, key: cell_key) { HoldSlotFree { generation: _, released_by: _ } => true _ => false }
+                            let _r = shell.Remove.RecursiveForce(path: wdir.path)
+                            freed && refused_foreign && b_still_free
                           }
                         }
                         other => {
