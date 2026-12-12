@@ -851,7 +851,7 @@ fn host_route_entry() -> std.process.ProcessExit {
     predicate: fn(fact) { !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: residency_exclude) }
   )
   let _imp_line = mark(field: "host_importers", value: to_string(value: std.algebra.length(xs: importers)))
-  match v2.lens.module_graph.declared_facts_closing_import_modules(importers: importers, pool_roots: full_roots) {
+  match bounded_fill(importers: importers, pool_roots: full_roots) {
     v2.std.diagnostic.Rejected { diagnostics: d } => {
       let _stage_line = mark(field: "refused_stage", value: "entry_mode_discovery")
       let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
@@ -1043,6 +1043,246 @@ fn bounded_emit_one(
               }
           }
       }
+  }
+}
+
+// THE BOUNDED CLOSURE FILL (step-2, node://namespace-reference-derived-producer-bounded).
+// Executed attribution (P1 2026-12-12: rc=-9 @2465s peak 12.28 GB; P2 2026-12-12: rc=-9 @3590s peak
+// 15.70 GB, both killed INSIDE declared_facts_closing_import_modules before its first peak mark; still-cat
+// s10 died in the same phase at 24.5 GB): the closure walk's membership test is a linear scan over
+// `reached` (bfs_absorb_neighbor: contains(xs: state.reached...)) repeated for every edge -- O(n x E)
+// string comparisons at n=10750. Every comparison and every intermediate state is retained by the
+// run's demand memo, so the walk alone reaches the container ceiling BEFORE any parse happens.
+// The bounded realization keeps ONE walk authority (same step function
+// v2.lens.module_graph.closure_step_for_module_minted through the keyed door module_declaration_facts_at_live,
+// same insertion-order dedup semantics, same refusal lists with the same first-seen dedup) and swaps
+// only the membership test: a Map<String,Bool> seen-set behind the reached list. Result lists are
+// byte-identical to import_closure_bfs_walk's (same order, same contents); the difference is residency:
+// O(n log n) membership work instead of O(n x E). No new by-spelling binder: the keys are the same
+// module-name graph keys the production walk uses.
+fn bounded_fill_seen_insert(
+  seen: Map<String, Bool>,
+  name: String
+) -> Map<String, Bool> {
+  std.algebra.map_insert(m: seen, key: name, value: true)
+}
+
+fn bounded_fill_seen_has(seen: Map<String, Bool>, name: String) -> Bool {
+  match std.algebra.map_lookup_where_rejected_unreachable(m: seen, key: name) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+type BoundedAbsorb {
+  reached: List<String>
+  queue: List<String>
+  seen: Map<String, Bool>
+}
+
+// Same absorb as bfs_absorb_neighbors (new key snoced onto BOTH reached and queue, first-seen wins)
+// with the membership test on a Map seen-set instead of a linear scan of reached.
+fn bounded_absorb_neighbors(
+  reached: List<String>,
+  queue: List<String>,
+  seen: Map<String, Bool>,
+  neighbors: List<String>
+) -> BoundedAbsorb {
+  std.algebra.fold_list(
+    xs: neighbors,
+    empty: BoundedAbsorb { reached: reached, queue: queue, seen: seen },
+    cons: fn(acc, name) {
+      if bounded_fill_seen_has(seen: acc.seen, name: name) {
+        acc
+      } else {
+        BoundedAbsorb {
+          reached: std.algebra.list_snoc_item(xs: acc.reached, item: name),
+          queue: std.algebra.list_snoc_item(xs: acc.queue, item: name),
+          seen: bounded_fill_seen_insert(seen: acc.seen, name: name)
+        }
+      }
+    }
+  )
+}
+
+type BoundedUnion {
+  items: List<String>
+  seen_map: Map<String, Bool>
+}
+
+// Same first-seen dedup as add_unseen/union_unseen, Map-backed.
+fn bounded_union_unseen(
+  items: List<String>,
+  seen_map: Map<String, Bool>,
+  more: List<String>
+) -> BoundedUnion {
+  std.algebra.fold_list(
+    xs: more,
+    empty: BoundedUnion { items: items, seen_map: seen_map },
+    cons: fn(acc, name) {
+      if bounded_fill_seen_has(seen: acc.seen_map, name: name) {
+        acc
+      } else {
+        BoundedUnion {
+          items: std.algebra.list_snoc_item(xs: acc.items, item: name),
+          seen_map: bounded_fill_seen_insert(seen: acc.seen_map, name: name)
+        }
+      }
+    }
+  )
+}
+
+// THE ONE BOUNDED WALKER: same step function (closure_step_for_module_minted through the keyed door),
+// same head-then-skip(1) queue consumption as import_closure_bfs_walk, same insertion orders, same
+// refusal lists; only the membership authority differs.
+fn bounded_drain(
+  reached: List<String>,
+  queue: List<String>,
+  seen: Map<String, Bool>,
+  unresolved: List<String>,
+  unseen_unresolved: Map<String, Bool>,
+  unreadable: List<String>,
+  unseen_unreadable: Map<String, Bool>,
+  importer_names: List<String>,
+  pool_roots: List<String>
+) -> v2.lens.module_graph.ClosureResult {
+  match queue |> first {
+    std.optional.Present { value: key } => {
+      let rest = queue |> skip(1)
+      let step = v2.lens.module_graph.closure_step_for_module_minted(
+        module_name: key,
+        importer_names: importer_names,
+        pool_roots: pool_roots,
+        mint: v2.lens.module_graph.observed_source_mint
+      )
+      let absorbed = bounded_absorb_neighbors(
+        reached: reached,
+        queue: rest,
+        seen: seen,
+        neighbors: step.reached
+      )
+      let ur = bounded_union_unseen(
+        items: unresolved,
+        seen_map: unseen_unresolved,
+        more: step.unresolved
+      )
+      let urd = bounded_union_unseen(
+        items: unreadable,
+        seen_map: unseen_unreadable,
+        more: step.unreadable
+      )
+      bounded_drain(
+        reached: absorbed.reached,
+        queue: absorbed.queue,
+        seen: absorbed.seen,
+        unresolved: ur.items,
+        unseen_unresolved: ur.seen_map,
+        unreadable: urd.items,
+        unseen_unreadable: urd.seen_map,
+        importer_names: importer_names,
+        pool_roots: pool_roots
+      )
+    }
+    std.optional.Absent =>
+      v2.lens.module_graph.ClosureResult {
+        reached: reached,
+        unresolved: unresolved,
+        unreadable: unreadable
+      }
+  }
+}
+
+fn bounded_fill(
+  importers: List<v2.lens.module_graph.ModuleDeclarationFact>,
+  pool_roots: List<String>
+) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDeclarationFact>> {
+  let seeds = v2.lens.module_graph.module_names_of(facts: importers)
+  let seeded = bounded_absorb_neighbors(
+    reached: [],
+    queue: [],
+    seen: std.algebra.empty_map(),
+    neighbors: seeds
+  )
+  let walked = bounded_drain(
+    reached: seeded.reached,
+    queue: seeded.queue,
+    seen: seeded.seen,
+    unresolved: [],
+    unseen_unresolved: std.algebra.empty_map(),
+    unreadable: [],
+    unseen_unreadable: std.algebra.empty_map(),
+    importer_names: seeds,
+    pool_roots: pool_roots
+  )
+  let _walk_peak = mark_peak(stage: "bounded_walk")
+  let _reached_line = mark(field: "bounded_walk_reached", value: to_string(value: std.algebra.length(xs: walked.reached)))
+  if is_empty(xs: walked.unresolved) && is_empty(xs: walked.unreadable) {
+    let facts = v2.lens.module_graph.facts_of_module_names(names: walked.reached, pool_roots: pool_roots)
+    let _facts_peak = mark_peak(stage: "bounded_facts_of")
+    let _facts_line = mark(field: "bounded_facts_count", value: to_string(value: std.algebra.length(xs: facts)))
+    v2.std.diagnostic.outcome_accepted(value: facts)
+  } else {
+    v2.lens.module_graph.closure_refusal(unanswered: walked.unresolved, unreadable: walked.unreadable)
+  }
+}
+
+
+// THE BOUNDED FILL'S EQUIVALENCE CONTROL: the production walk and the bounded walk run over the SAME
+// seed population in one leg; the leg REFUSES unless the reached / unresolved / unreadable lists are
+// byte-identical (joined, order-sensitive). This is the receipt that the bounded realization changed
+// only residency, never the walk's answer.
+fn bounded_fill_equivalence_check() -> std.process.ProcessExit {
+  let _tag = mark(field: "leg", value: "bounded_fill_equivalence_check")
+  let importers = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: manifest_importer_roots),
+    predicate: fn(fact) {
+      !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: residency_exclude)
+        && in_manifest(path: fact.path)
+    }
+  )
+  let seeds = v2.lens.module_graph.module_names_of(facts: importers)
+  let prod = v2.lens.module_graph.import_closure_bfs_walk(
+    state: v2.lens.module_graph.ImportClosureBfsState {
+      reached: seeds,
+      queue: seeds,
+      unresolved: v2.lens.module_graph.no_paths,
+      unreadable: v2.lens.module_graph.no_paths
+    },
+    neighbours: fn(name) {
+      v2.lens.module_graph.closure_step_for_module_minted(
+        module_name: name,
+        importer_names: seeds,
+        pool_roots: governed_dag_roots,
+        mint: v2.lens.module_graph.observed_source_mint
+      )
+    }
+  )
+  let seeded = bounded_absorb_neighbors(
+    reached: [],
+    queue: [],
+    seen: std.algebra.empty_map(),
+    neighbors: seeds
+  )
+  let bounded = bounded_drain(
+    reached: seeded.reached,
+    queue: seeded.queue,
+    seen: seeded.seen,
+    unresolved: [],
+    unseen_unresolved: std.algebra.empty_map(),
+    unreadable: [],
+    unseen_unreadable: std.algebra.empty_map(),
+    importer_names: seeds,
+    pool_roots: governed_dag_roots
+  )
+  let prod_join = concat(concat(concat(concat(concat(concat(join(prod.reached, ","), "|"), join(prod.unresolved, ",")), "|"), join(prod.unreadable, ",")), "#"), to_string(value: std.algebra.length(xs: prod.reached))))
+  let bounded_join = concat(concat(concat(concat(concat(join(bounded.reached, ","), "|"), join(bounded.unresolved, ",")), "|"), join(bounded.unreadable, ",")), "#"), to_string(value: std.algebra.length(xs: bounded.reached)))
+  let _prod_line = mark(field: "fill_equiv_prod_reached", value: to_string(value: std.algebra.length(xs: prod.reached)))
+  let _bounded_line = mark(field: "fill_equiv_bounded_reached", value: to_string(value: std.algebra.length(xs: bounded.reached)))
+  if prod_join == bounded_join {
+    let _peak = mark_peak(stage: "fill_equiv_check")
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rdpr: the bounded fill disagrees with the production walk - the fill equivalence gate refuses")
   }
 }
 
