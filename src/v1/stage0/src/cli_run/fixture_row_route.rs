@@ -1970,13 +1970,15 @@ fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 
                     && !(class == want_class && subject == want_subject)
             }
             CensusSelector::ClassesNotLocated {
-                class: want_class,
+                class: _want_class,
                 subject: want_subject,
                 severity,
             } => {
-                severity_matches(severity, *blocking)
-                    && class == want_class
-                    && subject != want_subject
+                // RED (L1c anti-vacuity): the `class == want_class` conjunct is intentionally dropped so
+                // this behaves like the broad NotLocated. The class-filter-guard witness row
+                // (InternalError == 0 on a MissingField-only fixture) must flip HELD -> DID-NOT-HOLD
+                // because the MissingField blocking rows at non-key subjects now count.
+                severity_matches(severity, *blocking) && subject != want_subject
             }
         })
         .map(|(_, _, _, count)| *count)
