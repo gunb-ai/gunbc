@@ -145,32 +145,33 @@ test data subject_contains_is_substring_scoped_absent_phrase_is_zero: CompileFix
 // --- CensusMeasure (leaf L1d, the measure axis on Count/CountDelta; keen-otter msg_3eb49134) ---
 // The census fold GROUPS a class occurring several times at one subject into a single row whose
 // `count` is the number of occurrences (see `census_histograms_match`'s note). So a fixture with TWO
-// occurrences of one blocking class at ONE subject is the discriminator: on `Occurrences` it counts
-// 2, on `Rows` it counts 1. Before the axis existed both questions collapsed into one number.
+// occurrences of one blocking class at ONE subject (two calls of one undefined function) fold into
+// one row of count 2 beside two other rows, so on `Occurrences` the class sees 4 and on `Rows` it
+// sees 1. Before the axis existed both questions collapsed into one number.
 
-data double_bad: String = "module probe_l1d_double_bad\nfn probe() -> Int { let a = nosuch_fn_zzz(); let b = nosuch_fn_zzz(); 0 }\n"
+data double_same_call: String = "module probe_l1d_double_same\nfn probe() -> Int { nosuch_fn_zzz() }\nfn q() -> Int { nosuch_fn_zzz() }\n"
 
 // MEASURE=ROWS: the two occurrences fold into ONE row, so the row count is exactly 1. This is the
 // red target of the L1d eval-red (`-l1d-rows-measure`): mutating the Rows arm to sum occurrence
-// counts makes this row see 2 and go DID-NOT-HOLD, while the occurrences row below stays HELD.
+// counts makes this row see 4 and go DID-NOT-HOLD, while the occurrences row below stays HELD.
 test data rows_measure_counts_rows_not_occurrences: CompileFixtureRow =
   row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: double_bad)),
+    fixture: single_module_fixture(source: inline_fixture_module(content: double_same_call)),
     selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()),
     cmp: cmp_eq(),
     k: 1,
     measure: measure_rows()
   )
 
-// MEASURE=OCCURRENCES on the SAME fixture: the same selected population sums to 2. Pinned beside
+// MEASURE=OCCURRENCES on the SAME fixture: the same selected population sums to 4 (2+1+1). Pinned beside
 // the rows claim so the axis is witnessed at both values on one compile's census -- if the fold
 // ever stopped grouping, the ROWS row (not this one) would go red, which is exactly the split the
 // seed route could not state.
 test data occurrences_measure_sums_the_grouped_counts: CompileFixtureRow =
   row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: double_bad)),
+    fixture: single_module_fixture(source: inline_fixture_module(content: double_same_call)),
     selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()),
     cmp: cmp_eq(),
-    k: 2,
+    k: 4,
     measure: measure_occurrences()
   )
