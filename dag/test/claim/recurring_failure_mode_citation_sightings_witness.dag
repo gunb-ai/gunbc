@@ -25,7 +25,7 @@ module test.claim.recurring_failure_mode_citation_sightings_witness
 // refusal gunbc#15273 extends toward -- then the citations themselves become referents and this entry gains
 // claims over them. The run records are no longer joined to the freeze ledger: the resolver's live-corpus fns
 // were deleted with the host declaration-fact readers (2026-12-04), so the records are history of that entry.
-import std.algebra { count_equal, fold_list, length }
+import std.algebra { count_equal, fold_list, length, list_append, list_snoc_item }
 import v2.std.text { string_all_chars_in }
 import std.decl_ref { DeclarationRef }
 import gunbc.recurring_failure_mode {
@@ -43,6 +43,17 @@ import gunbc.recurring_failure_mode.declaration_reference_cites_a_declaration_no
   declaration_reference_cites_a_declaration_nothing_resolved_restored_run,
 }
 import gunbc.recurring_failure_mode.roster { recurring_failure_mode_roster }
+import gunbc.witness.witness_deferral_freeze { frozen_path_deferrals }
+import v2.compiler.module_file_read {
+  HomeModuleParsed,
+  HomeModuleRead,
+  HomeModuleUnread,
+  declaration_authored_kind,
+  home_module_read,
+}
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.std.decl_index { FnItem }
+import v2.std.node { symbol_lexeme }
 
 fn identity_is_in_the_derived_roster(identity: String) -> Bool {
   fold_list(
@@ -266,4 +277,136 @@ test fn the_pair_predicate_refuses_a_rebuilt_binary_a_repeated_tree_and_prose() 
     && !pair_holds(before: before, after: prose_tree)
     && one_instrument_one_binary(before: before, after: prose_tree)
     && !run_records_are_well_shaped(before: before, after: prose_tree)
+}
+
+// ===========================================================================================
+// RESTORED LAYER-0 CHECKS (gunbc #17517, squash 3839fd3e9b7 deleted these five because the
+// join USED the freeze ledger -- but that ledger is a PRODUCTION data declaration,
+// gunbc.witness.witness_deferral_freeze frozen_path_deferrals, not a corpus scanner, so the
+// fold and these claims come back verbatim). Per
+// gunbc.design_argument::witness_one_interface the ONE claim that touches the real home takes
+// exactly ONE keyed read (v2.compiler.module_file_read.home_module_read keyed on the entry
+// file's module home -- one front-end preparation for the run,
+// gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run) and it is the
+// inhabitance claim `the_entry_home_read_carries_exactly_the_sighting_functions`; the other
+// claims consume supplied inputs over the SAME pure predicates (lists_agree above,
+// frozen_functions_for below). No host reader returns; no whole-corpus scan returns.
+// ===========================================================================================
+
+data rfm_entry_home: String = "test.claim.long.decl_ref_resolution_witness"
+
+// The freeze ledger's own record for an entry file: the union of the function lists it carries
+// under that exact path. Empty means no freeze carries that path, which is a different fact
+// from "frozen". (Verbatim from 3839fd3e9b7^.)
+fn frozen_functions_for(entry_file: String) -> List<String> {
+  fold_list(
+    xs: frozen_path_deferrals,
+    empty: [],
+    cons: (acc, deferral) =>
+      if deferral.entry == entry_file { list_append(left: acc, right: deferral.functions) } else { acc },
+  )
+}
+
+// THE ONE KEYED READ of this module: the entry home, opened once, inside the inhabitance
+// claim. FnItem names come through the ONE shared kind authority
+// v2.compiler.module_file_read.declaration_authored_kind (#17816); no shape-minted kind.
+fn rfm_home_fn_names(read: HomeModuleRead) -> List<String> {
+  match read {
+    HomeModuleParsed { bindings: bs } =>
+      fold_list(
+        xs: bs,
+        empty: [],
+        cons: (acc, b) =>
+          if declaration_authored_kind(declaration: b.declaration) == FnItem {
+            list_snoc_item(xs: acc, item: symbol_lexeme(sym: b.name))
+          } else {
+            acc
+          },
+      )
+    HomeModuleUnread { home: _, file: _, cause: _ } => []
+  }
+}
+
+fn rfm_read_entry_home() -> HomeModuleRead {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      home_module_read(home: rfm_entry_home, prepared: prepared, lex: dag_prepared_lex())
+    _ => HomeModuleUnread { home: rfm_entry_home, file: Absent, cause: "the prepared grammar was refused" }
+  }
+}
+
+// THE INHABITANCE CLAIM: the real entry home's declared test functions ARE the functions the
+// freeze lists for that path ARE the functions both run sightings carry. An unread home answers
+// the empty list and is NOT credited -- a read that refused cannot agree with a nonempty
+// sighting (absence is not agreement), and the non-emptyness conjunct refuses a vacuous join.
+test fn the_entry_home_read_carries_exactly_the_sighting_functions() -> Bool {
+  let declared = rfm_home_fn_names(read: rfm_read_entry_home())
+  let frozen_run = declaration_reference_cites_a_declaration_nothing_resolved_frozen_run
+  let restored_run = declaration_reference_cites_a_declaration_nothing_resolved_restored_run
+  length(xs: declared) > 0
+    && lists_agree(left: declared, right: frozen_functions_for(entry_file: frozen_run.entry_file))
+    && lists_agree(left: declared, right: frozen_run.functions)
+    && lists_agree(left: declared, right: restored_run.functions)
+}
+
+// THE FROZEN SIDE: the entry is carried by the freeze, and the frozen run sighting claims
+// exactly the functions the freeze lists for that path. (Verbatim from 3839fd3e9b7^.)
+test fn the_frozen_run_sighting_names_an_entry_the_freeze_actually_carries() -> Bool {
+  length(
+    xs: frozen_functions_for(
+      entry_file: declaration_reference_cites_a_declaration_nothing_resolved_frozen_run.entry_file,
+    ),
+  ) > 0
+}
+
+test fn the_frozen_run_sighting_claims_exactly_the_functions_the_freeze_lists() -> Bool {
+  lists_agree(
+    left: declaration_reference_cites_a_declaration_nothing_resolved_frozen_run.functions,
+    right: frozen_functions_for(
+      entry_file: declaration_reference_cites_a_declaration_nothing_resolved_frozen_run.entry_file,
+    ),
+  )
+}
+
+// DISCRIMINATING PAIR against a claim that drifts from the ledger: a function the freeze does
+// not list for that entry refuses the comparison, so the carrier cannot grow a parked function
+// of its own. (Verbatim from 3839fd3e9b7^.)
+test fn a_function_the_freeze_does_not_list_refuses_that_sighting() -> Bool {
+  let invented = [
+    "decl_ref_resolves_node_kind_authority",
+    "decl_ref_resolves_decl_ref_constructor",
+    "decl_ref_refuses_module_absent",
+    "decl_ref_refuses_declaration_absent",
+    "decl_ref_refuses_ambiguous_binding",
+    "decl_ref_refuses_named_field_absent",
+    "decl_ref_refuses_a_name_that_was_never_written",
+  ]
+  lists_agree(
+    left: declaration_reference_cites_a_declaration_nothing_resolved_frozen_run.functions,
+    right: frozen_functions_for(entry_file: "dag/test/claim/long/decl_ref_resolution_witness.dag"),
+  )
+    && !(lists_agree(
+      left: invented,
+      right: frozen_functions_for(entry_file: "dag/test/claim/long/decl_ref_resolution_witness.dag"),
+    ))
+}
+
+// THE RESTORED (AFTER) SIDE of the same instrument fact. (Verbatim from 3839fd3e9b7^.)
+test fn the_restored_run_sighting_claims_exactly_the_functions_the_freeze_lists() -> Bool {
+  lists_agree(
+    left: declaration_reference_cites_a_declaration_nothing_resolved_restored_run.functions,
+    right: frozen_functions_for(
+      entry_file: declaration_reference_cites_a_declaration_nothing_resolved_restored_run.entry_file,
+    ),
+  )
+}
+
+// A run record whose entry no deferral carries refuses the identity join: the empty ledger
+// answer cannot agree with a sighting that claims functions. (Verbatim from 3839fd3e9b7^.)
+test fn a_run_record_for_an_entry_no_deferral_carries_refuses_the_join() -> Bool {
+  frozen_functions_for(entry_file: "dag/test/claim/long/an_entry_no_freeze_names.dag") == []
+    && !(lists_agree(
+      left: declaration_reference_cites_a_declaration_nothing_resolved_restored_run.functions,
+      right: frozen_functions_for(entry_file: "dag/test/claim/long/an_entry_no_freeze_names.dag"),
+    ))
 }
