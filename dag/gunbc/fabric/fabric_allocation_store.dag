@@ -2,13 +2,13 @@ module gunbc.fabric.fabric_allocation_store
 
 import std.types { NonEmptyStr, String }
 import std.durable_compare_and_set { CasSlotObservation, CasGeneration, CasOutcome, CasGenerationPublicationRefused }
-import std.durable_exclusive_hold { DurableHoldOwnerRef, DurableHoldReleaseRef, DurableHoldObservation }
+import std.durable_exclusive_hold { DurableHoldOwnerRef, DurableHoldReleaseRef, DurableHoldObservation, hold_fence_of }
 import std.durable_fence { Fence }
 import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerOnly }
 import gunbc.host_state_root { HostStateTree, host_state_tree_path }
 import gunbc.durable_cas_file_store { file_slot_store, slot_observe, slot_commit, CasGenerationPublication, VerifiedCasAttempt }
 import gunbc.durable_exclusive_hold_file_store {
-  observe_file_hold, file_hold_acquire, file_hold_acquire_prepare, file_hold_acquire_commit, file_hold_release_assess, file_hold_release_commit,
+  observe_file_hold, file_hold_acquire, file_hold_acquire_prepare, file_hold_acquire_commit, file_hold_release_assess, file_hold_release_commit, file_hold_ref,
   FileHoldAcquireOutcome, FileHoldAcquirePreparation, FileHoldAcquirePlan, FileHoldReleaseAssessment, FileHoldReleasePlan, FileHoldReleaseOutcome,
   FileHoldAcquireStoreUnavailable, FileHoldReleaseStoreUnavailable,
 }
@@ -122,7 +122,12 @@ fn fabric_allocation_foreign_plan(plan_root: NonEmptyStr) -> NonEmptyStr {
 // boundary: the caller supplies the fence its authority recorded, and this function never overwrites its resource
 // with the operated store's own.
 fn fabric_allocation_assess_release(store: FabricAllocationStore, key: NonEmptyStr, owner: DurableHoldOwnerRef, presented: Fence, released_by: DurableHoldReleaseRef) -> FileHoldReleaseAssessment {
-  file_hold_release_assess(root: store.root, slot_key: key, owner: owner, presented: presented, released_by: released_by)
+  // RED (probe only -- red-control/lease-fence-cell-reconstruction): restore the operated-store reconstruction that
+  // leaf L5 deletes. The presented acquisition resource is REBUILT from the OPERATED store (store.root, key) rather
+  // than conserved from the acquisition. Must flip BOTH the cell cross-store control and the assess-level workspace
+  // cross-store control to DID-NOT-HOLD. Do not merge.
+  let reconstructed = hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: key), generation: presented.generation)
+  file_hold_release_assess(root: store.root, slot_key: key, owner: owner, presented: reconstructed, released_by: released_by)
 }
 
 fn fabric_allocation_commit_release(store: FabricAllocationStore, plan: FileHoldReleasePlan) -> FileHoldReleaseOutcome {
