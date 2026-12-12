@@ -264,7 +264,7 @@ import v1.compiler.infer {
   call_args_by_name,
   caller_resource_requirements, established_resource_binding,
   key_realization_judgment, KeyRealizationJudgment, KeyRealizationAdmitted, KeyRealizationNotAdmitted, KeyRealizationAmbiguous, KeyRealizationInconsistent,
-  map_key_realization_evidence, MapKeyRealizationEvidence, MapKeyEvidenceAdmitted, MapKeyEvidenceNoOpinion, MapKeyEvidenceStructural, MapKeyEvidenceGenericBinder, MapKeyEvidenceRefused,
+  map_key_realization_evidence, MapKeyRealizationEvidence, MapKeyEvidenceAdmitted, MapKeyEvidenceNoOpinion, MapKeyEvidenceStructural, MapKeyEvidenceGenericBinder, MapKeyEvidenceRefused, MapKeyStructuralBasis, MapKeyStructuralKernel, MapKeyStructuralDeclaredNotAdmitted,
   is_map_key_write_operation_spelling, map_key_retention_binder, map_key_retention_keyed_chain_binder, v1_key_retention_demand_for_fn, map_key_type_node_mentions_binder,
   map_key_retention_binder_from_param_name, map_key_retention_collect_let_inits,
   unify_generics, unify_binding_is_concrete, map_key_evidence_from_key_type,
@@ -6513,14 +6513,13 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
   // with the same arguments, as the def site's own computation -- so the table call sites read
   // and the parameter the def site emits are one and the same list. An empty entry is absence:
   // no parameter on either side, and ordinary insert is never the default answer.
-  let key_retention_module_fn_decls = typed_module.items |> fold(init: empty_map(), f: (acc: Map<String, Node>, item: Node) =>
-    if item.module_item_kind == ModuleItemFunction
-    then map_insert(acc, concat(this_module_name, "::", authored_name_at(source_indices: scope.type_env.source_indices, node: item)), item)
-    else acc)
-  let key_retention_record = typed_module.items |> fold(init: emit_info.fn_key_retention_binders, f: (acc: Map<String, Map<String, String>>, item: Node) =>
-    if item.module_item_kind != ModuleItemFunction
-    then acc
-    else match item.body {
+  let key_retention_module_fn_decls = typed_module.items |> fold(init: empty_map(), f: (acc,item) =>
+    if item.module_item_kind == ModuleItemFunction {
+      map_insert(acc, concat(this_module_name, "::", authored_name_at(source_indices: scope.type_env.source_indices, node: item)), item)
+    } else { acc })
+  let key_retention_record = typed_module.items |> fold(init: emit_info.fn_key_retention_binders, f: (acc,item) =>
+    if item.module_item_kind != ModuleItemFunction { acc }
+    else { match item.body {
       Absent => acc
       Present { value: fn_body } =>
         let gnames = function_type_params(params: item.params) |> map(p => generic_param_name_at(n: p, source_indices: scope.type_env.source_indices))
@@ -6539,10 +6538,10 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
           if (demand |> count) == 0 { acc }
           else {
             map_insert(acc, concat(this_module_name, "::", authored_name_at(source_indices: scope.type_env.source_indices, node: item)),
-              demand |> fold(init: empty_map(), f: (m: Map<String, String>, b: String) => map_insert(m, b, map_key_retention_param_name(binder: b))))
+              demand |> fold(init: empty_map(), f: (m, b) => map_insert(m, b, map_key_retention_param_name(binder: b))))
           }
         }
-    })
+      } })
   let kr_emit_info = with(emit_info, { fn_key_retention_binders: key_retention_record })
   let wire_context_items = concat(typed_module.items, contracts_items_for_module(module_name: this_module_name, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index))
   let wire_context_imports = concat(module_import_items, contracts_imports_for_module(module_name: this_module_name, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index))
@@ -9429,6 +9428,7 @@ fn map_key_retention_disposition_for_type(ty: Node, frame_binders: List<String>,
   // MapIntroductionEntry<K, V>, and the retention question of that write is K's. Follow the
   // frame's binder chain through the key position -- the same walk the demand walker used to
   // DEMAND this parameter, one authority -- and forward the frame's own hidden parameter.
+  let ty_shown = if authored_name_at(source_indices: si, node: ty) != "" { authored_name_at(source_indices: si, node: ty) } else { ty.name }
   let chain_forward = match map_key_retention_keyed_chain_binder(fty: ty, generics: frame_binders, source_indices: si, hops: 2) {
     Present { value: b } => Present { value: map_key_retention_param_name(binder: b) }
     Absent => Absent
@@ -9464,21 +9464,20 @@ fn map_key_retention_disposition_for_type(ty: Node, frame_binders: List<String>,
         // the source map, so the carried-declaration walk alone returns NoOpinion on a
         // name the module resolves fine (measured: KgrProbeKey arriving at the call site
         // of driver #gunbc.crate_partition::assignment_has_scc_split's claim).
-        let ty_shown = if authored_name_at(source_indices: si, node: ty) != "" { authored_name_at(source_indices: si, node: ty) } else { ty.name }
         let evidence =
           if node_is_keyed_collection(n: ty, source_indices: si) { map_key_realization_evidence(map_type_node: ty, source_indices: si) }
           else {
             match key_realization_judgment(owner_module: owner_module, declared_name: ty_shown) {
-              KeyRealizationAdmitted { comparison: c, hash: h, .. } =>
+              KeyRealizationAdmitted { comparison: c, hash: h } =>
                 MapKeyEvidenceAdmitted { comparison: c, hash: h, carrier_identity: type_declaration_identity_key(decl_file: owner_module, declared_name: ty_shown) }
               KeyRealizationNotAdmitted =>
                 match declaration_carried_through_resolution(n: ty, hops: 8) {
                   Present { value: _ } => map_key_evidence_from_key_type(key_child: ty)
                   Absent => MapKeyEvidenceStructural { basis: MapKeyStructuralDeclaredNotAdmitted }
                 }
-              KeyRealizationAmbiguous { carrier: carrier, .. } =>
+              KeyRealizationAmbiguous { carrier: carrier } =>
                 MapKeyEvidenceRefused { at: ty, carrier: carrier, reason: "the carrier matches more than one key realization admission, so the source does not name one relation" }
-              KeyRealizationInconsistent { carrier: carrier, reason: why, .. } =>
+              KeyRealizationInconsistent { carrier: carrier, reason: why } =>
                 MapKeyEvidenceRefused { at: ty, carrier: carrier, reason: why }
             }
           }
@@ -9562,13 +9561,13 @@ fn map_key_retention_call_args(
       // demanded binder and the call grain is the checker's own substituted type
       // (measured: kgr_store_and_probe's plan formal for k reads NodeOccurrence while the
       // parameter reads K), the pair IS the instantiation - no re-inference, one relation.
-      let key_retention_subst_plan = plan |> foldl(
+      let key_retention_subst_plan = plan |> fold(
         init: (empty_map() as Map<String, Node>),
-        f: (acc: Map<String, Node>, app: ResolvedCallFormal) =>
+        f: (acc,app) =>
           let fname = app.formal.parameter_identity
-          key_retention_value_params |> foldl(
+          key_retention_value_params |> fold(
             init: acc,
-            f: (inner: Map<String, Node>, q: Node) =>
+            f: (inner,q) =>
               if param_node_name_at(n: q, source_indices: si) == fname {
                 unify_generics(
                   formal: param_node_type_expr(n: q),
@@ -9582,9 +9581,9 @@ fn map_key_retention_call_args(
               }
           )
       )
-      let key_retention_subst = key_retention_value_params |> foldl(
+      let key_retention_subst = key_retention_value_params |> fold(
         init: key_retention_subst_plan,
-        f: (acc: Map<String, Node>, p: Node) =>
+        f: (acc,p) =>
           let pname = param_node_name_at(n: p, source_indices: si)
           let named_actual = filled_args |> filter(a => match arg_name_at(n: a, source_indices: si) {
             Present { value: nm } => nm == pname || nm == concat("_", pname)
@@ -9594,7 +9593,7 @@ fn map_key_retention_call_args(
             Present { value: a } => Present { value: a }
             Absent => match map_key_retention_nth(xs: key_retention_positional_actuals, idx: map_key_retention_value_param_position(value_params: key_retention_value_params, pname: pname, si: si)) {
               Present { value: a } => Present { value: a }
-              Absent => (Absent as Node?)
+              Absent => Absent
             }
           }
           match actual {
@@ -11522,10 +11521,10 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
   // disposition. A demanded frame never takes the cursor paths: those carry no hidden parameters,
   // and a demanded binder silently keeping today's bridge would be the ordinary-insert fallback this
   // row exists to prevent -- so a frame with demand emits as ordinary recursion instead.
-  let key_retention_fn_decls = module_fns |> fold(init: empty_map(), f: (acc: Map<String, Node>, item: Node) =>
-    if item.module_item_kind == ModuleItemFunction
-    then map_insert(acc, concat(scope.module_name, "::", authored_name_at(source_indices: si, node: item)), item)
-    else acc)
+  let key_retention_fn_decls = module_fns |> fold(init: empty_map(), f: (acc,item) =>
+    if item.module_item_kind == ModuleItemFunction {
+      map_insert(acc, concat(scope.module_name, "::", authored_name_at(source_indices: si, node: item)), item)
+    } else { acc })
   let key_retention_frame_inits = map_key_retention_collect_let_inits(node: body, acc: empty_map())
   let key_retention_binders = v1_key_retention_demand_for_fn(
     body: body,
