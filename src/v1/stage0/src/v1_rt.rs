@@ -1267,16 +1267,6 @@ pub fn rc_list_concat<T: Clone>(a: Rc<Vec<T>>, b: Rc<Vec<T>>) -> Rc<Vec<T>> {
 // OrdSet — one realization with the interpreter's Value::Map/List/Set), so
 // make_mut's clone arm is O(1) structural sharing and each update copies an
 // O(log n) node path — a designed update, never a degradation arm.
-// KEY-RETENTION DISPOSITION (DP-M6 #17729, narrowed ruling B): the hidden parameter a
-// generic frame carries per key-supplying binder, decided at the call site where the
-// instantiation IS resolved. It selects ONLY the retention behaviour of an admitted-key
-// insert; comparison and hash never travel -- the K: Eq + Hash bounds of the binder realize those.
-#[derive(Clone, Copy)]
-pub enum KeyRetention {
-    AdmittedRetention,
-    OrdinaryInsert,
-}
-
 pub fn rc_map_insert<K: std::cmp::Eq + std::hash::Hash + Clone, V: Clone>(
     map: Rc<HashMap<K, V>>,
     key: K,
