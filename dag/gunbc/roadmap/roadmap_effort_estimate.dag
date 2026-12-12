@@ -2398,6 +2398,26 @@ fn merged_prs_within_horizon(
 // THE ROSTER'S STANDING: the population of merged pull requests is established only when the window the roster was
 // read over reaches the measurement date. A window that stops short leaves the count a lower bound, and a lower
 // bound cannot found `WithinEstimate`.
+// THE CENSUS BOUNDARY, ONCE, AT BOTH TYPES IT IS NEEDED AT. The boundary is one fact; the population check and the
+// elapsed dimension must not each carry their own spelling of it. What the census cannot say about its own opening is
+// the SAME gap for both: it makes the count a floor, and it makes a clock that had to borrow its start from that count
+// a floor too -- the earliest row is the earliest row the census HOLDS, so a census that began mid-life starts that
+// clock too LATE and counts too FEW days. A reading whose claims are observed takes neither: its start is proven by a
+// claim and no census boundary can move it.
+fn census_boundary_gap(reading: NodeOverrunReading) -> Optional<String> {
+  match reading.coverage {
+    CoverageEstablished => optional_absent()
+    CensusBoundaryUnknown { cause: cause } => optional_present(value: cause)
+  }
+}
+
+fn census_standing(reading: NodeOverrunReading) -> EvidenceStanding {
+  match census_boundary_gap(reading: reading) {
+    Absent => PopulationEstablished
+    Present { value: cause } => PopulationIncomplete { shortfall: CensusBoundaryUnestablished { cause: cause } }
+  }
+}
+
 // THE POPULATION BOUNDARY, BOTH ENDS AND BOTH KINDS, before any count may be called a total rather than a floor:
 //   END -- the window must REACH the measurement date (`as_of <= window_through`), or pull requests merged between
 //        the window's end and the date being measured at were never observed;
@@ -2419,23 +2439,17 @@ fn merged_population_standing(
     PopulationIncomplete {
       shortfall: WindowEndsBeforeTheMeasurementDate { through: reading.window_through, as_of: as_of }
     }
-  } else if match reading.coverage {
-    CoverageEstablished => false
-    CensusBoundaryUnknown { cause: _ } => true
-  } {
-    PopulationIncomplete {
-      shortfall: CensusBoundaryUnestablished {
-        cause: match reading.coverage { CensusBoundaryUnknown { cause: cause } => cause  CoverageEstablished => "" }
-      }
-    }
   } else {
-    match population_start(reading: reading) {
-      Absent => PopulationEstablished
-      Present { value: on } => if date_le(a: reading.window_from, b: on) {
-        PopulationEstablished
-      } else {
-        PopulationIncomplete {
-          shortfall: WindowStartsAfterTheNodeBegan { window_from: reading.window_from, on: on }
+    match census_standing(reading: reading) {
+      PopulationIncomplete { shortfall: shortfall } => PopulationIncomplete { shortfall: shortfall }
+      PopulationEstablished => match population_start(reading: reading) {
+        Absent => PopulationEstablished
+        Present { value: on } => if date_le(a: reading.window_from, b: on) {
+          PopulationEstablished
+        } else {
+          PopulationIncomplete {
+            shortfall: WindowStartsAfterTheNodeBegan { window_from: reading.window_from, on: on }
+          }
         }
       }
     }
@@ -2443,21 +2457,23 @@ fn merged_population_standing(
 }
 
 // THE CLOCK MAY NOT RUN BACKWARDS: a start after the read date is a malformed reading, reported with both dates
-// rather than counted as a negative elapsed count or quietly clamped to zero.
+// rather than counted as a negative elapsed count or quietly clamped to zero. The STANDING is handed in, because the
+// span is the calendar's business while the population behind the start is the census's: a count the calendar owns
+// still inherits whatever the reading can prove about where its rows begin.
 fn elapsed_reading_at(
   start: Iso8601CivilDate,
   plan: PlannedPricing,
   as_of: Iso8601CivilDate,
+  standing: EvidenceStanding,
 ) -> DimensionReading {
   if days_between(from: start, to: as_of) < 0 {
     DimensionUnmeasured { dimension: ElapsedWorkingDays, cause: ClockStartsAfterTheRead { on: start, read_on: as_of } }
   } else {
-    // A count from a proven start over a span the calendar owns: the whole population of that dimension, established.
     DimensionMeasured {
       dimension: ElapsedWorkingDays,
       planned: plan.working_days,
       measured: working_days_between(start: start, finish: as_of),
-      standing: PopulationEstablished,
+      standing: standing,
     }
   }
 }
@@ -2467,16 +2483,25 @@ fn elapsed_reading_at(
 // unmeasured with its cause -- not zero, not the first pull request's day: the claim nobody read could sit later than
 // that pull request, and the clock policy starts at the claim when there is one, so a count from the pull request
 // would overstate the node's elapsed time. An overrun still stands on the merged-pull-request count alone.
+//
+// THE STANDING FOLLOWS THE START'S EVIDENCE, not the calendar's confidence. An observed claim establishes this
+// dimension on its own -- no census boundary can move a date somebody filed. A start BORROWED from the merged-pull-
+// request census inherits that census's boundary: with the boundary unestablished the count is kept and reported at
+// `PopulationIncomplete{CensusBoundaryUnestablished}`, because a census that began mid-life starts this clock too LATE
+// and counts too FEW days, and a bound whose direction is unproven may prove a crossing and may never settle a
+// `WithinEstimate`. The number does not change; only the licence to call it a total does.
 fn elapsed_reading(plan: PlannedPricing, reading: NodeOverrunReading, as_of: Iso8601CivilDate) -> DimensionReading {
   match reading.claims {
     ClaimHistoryUnavailable { cause: cause } =>
       DimensionUnmeasured { dimension: ElapsedWorkingDays, cause: ClaimHistoryUnreadable { cause: cause } }
     ClaimsObserved { first_claim_on: _ } => match overrun_clock(reading: reading) {
-      ClockFromFirstClaim { on: on } => elapsed_reading_at(start: on, plan: plan, as_of: as_of)
+      ClockFromFirstClaim { on: on } =>
+        elapsed_reading_at(start: on, plan: plan, as_of: as_of, standing: PopulationEstablished)
       _ => DimensionUnmeasured { dimension: ElapsedWorkingDays, cause: NoClockStartRecorded }
     }
     NoClaimsEstablished { established_by: _ } => match overrun_clock(reading: reading) {
-      ClockFromFirstMergedPullRequest { on: on } => elapsed_reading_at(start: on, plan: plan, as_of: as_of)
+      ClockFromFirstMergedPullRequest { on: on } =>
+        elapsed_reading_at(start: on, plan: plan, as_of: as_of, standing: census_standing(reading: reading))
       _ => DimensionUnmeasured { dimension: ElapsedWorkingDays, cause: NoClockStartRecorded }
     }
   }

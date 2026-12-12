@@ -1307,10 +1307,23 @@ test fn a_census_with_no_established_boundary_is_a_lower_bound_never_a_total() -
   overrun_is_evidence_insufficient(verdict: truncated)
     && !overrun_is_within(verdict: truncated)
     && !overrun_is_overrun(verdict: truncated)
-    && overrun_withheld_dimensions(verdict: truncated) == [MergedPullRequestsNamingNode]
-    && count(overrun_population_shortfalls(verdict: truncated)) == 1
+    && overrun_withheld_dimensions(verdict: truncated) == [ElapsedWorkingDays, MergedPullRequestsNamingNode]
+    && count(overrun_population_shortfalls(verdict: truncated)) == 2
     && match overrun_population_shortfalls(verdict: truncated).first() {
       Present { value: CensusBoundaryUnestablished { cause: cause } } =>
+        cause == "the export began 2026-12-01; nothing earlier was searched"
+      _ => false
+    }
+    // THE ELAPSED DIMENSION INHERITS THE BOUNDARY IT BORROWED ITS START FROM -- and keeps its number. The clock had to
+    // take its start from the census's earliest row, and a census that began mid-life starts that clock too LATE and
+    // counts too FEW days: the count is still measured, still reportable, and is no longer a total. Both dimensions
+    // name the same gap, so both withheld dimensions carry the same shortfall.
+    && measured_count_of(verdict: truncated, dimension: ElapsedWorkingDays) == 2
+    && measured_count_of(verdict: truncated, dimension: ElapsedWorkingDays)
+         == measured_count_of(verdict: bounded, dimension: ElapsedWorkingDays)
+    && !standing_is_established_in(verdict: truncated, dimension: ElapsedWorkingDays)
+    && match measured_standing_of(verdict: truncated, dimension: ElapsedWorkingDays) {
+      Present { value: PopulationIncomplete { shortfall: CensusBoundaryUnestablished { cause: cause } } } =>
         cause == "the export began 2026-12-01; nothing earlier was searched"
       _ => false
     }
@@ -1333,6 +1346,35 @@ test fn a_census_with_no_established_boundary_is_a_lower_bound_never_a_total() -
     && count(overrun_population_shortfalls(verdict: bounded)) == 0
     && standing_is_established_in(verdict: bounded, dimension: MergedPullRequestsNamingNode)
     && measured_count_of(verdict: bounded, dimension: MergedPullRequestsNamingNode) == 3
+    // An observed claim would establish this dimension on its own, boundary or no boundary: the pair above holds the
+    // number and moves only the standing, and the claim-driven clock below keeps `PopulationEstablished` while its
+    // census boundary is withdrawn -- the start it borrows is a claim, not a roster.
+    && standing_is_established_in(verdict: bounded, dimension: ElapsedWorkingDays)
+    && standing_is_established_in(verdict: claim_clock_with_unvouched_census(), dimension: ElapsedWorkingDays)
+    && !standing_is_established_in(verdict: claim_clock_with_unvouched_census(), dimension: MergedPullRequestsNamingNode)
+}
+
+// A CLAIMED START WITH AN UNVOUCHED CENSUS. The clock comes from a claim, so the elapsed dimension's population is
+// established by the claim alone even though the census's own boundary is unestablished -- which is exactly why the
+// elapsed standing is read off the START'S evidence and not copied from the population check.
+fn claim_clock_with_unvouched_census() -> EstimateOverrun {
+  estimate_overrun(
+    reading: node_overrun_reading(
+      node: "replan-criterion-and-decision-modeled",
+      window_from: d(y: 2026, m: 11, day: 20),
+      window_through: d(y: 2026, m: 12, day: 10),
+      read_on: d(y: 2026, m: 12, day: 25),
+      basis: "WITNESS FIXTURE, not a measurement: the same roster with a planted first claim on 2026-12-08 and no census boundary",
+      coverage: CensusBoundaryUnknown { cause: "the export began 2026-12-01; nothing earlier was searched" },
+      claims: ClaimsObserved { first_claim_on: d(y: 2026, m: 12, day: 8) },
+      merged_prs: [
+        merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
+        merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17762, merged_on: d(y: 2026, m: 12, day: 9)),
+        merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
+      ],
+    ),
+    as_of: read_date(),
+  )
 }
 
 // A LOWER BOUND STILL PROVES A CROSSING. native-seven's 74 merged pull requests out of a 2-leaf, 2-working-day plan
