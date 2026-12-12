@@ -1290,16 +1290,55 @@ fn bounded_fill_equivalence_check() -> std.process.ProcessExit {
 type Minted {
   ok: Bool
   refusal: v2.std.diagnostic.NonEmptyDiagnostics
-  has_item: Bool
   path: String
-  qn: v2.std.qualified_name.QualifiedName
-  has_tree: Bool
-  tree: v2.compiler.normalized_tree.NormalizedTree
+  qn: Optional<v2.std.qualified_name.QualifiedName>
+  tree: Optional<v2.compiler.normalized_tree.NormalizedTree>
+}
+
+// ONE FACT, ONE FRESH RECORD: the same three doors bounded_emit_one uses, no fold accumulator, no
+// identity arm; every refusal becomes an ok:false record carrying its diagnostics (fail closed).
+// A minted row carries its QualifiedName and NormalizedTree as Optionals, so the pool fold (qn
+// Present) and the forest fold (tree Present) need no fabricated dummies and no skip flags: an
+// unqualified or absent-tree module simply mints Absent, which is production's own skip semantics.
+fn bounded_mint_one(
+  fact: v2.lens.module_graph.ModuleDeclarationFact,
+  pool_roots: List<String>
+) -> Minted {
+  match v2.lens.module_graph.source_refs_from_declared(declared: [fact], pool_roots: pool_roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      Minted { ok: false, refusal: d, path: fact.path, qn: std.optional.Absent, tree: std.optional.Absent }
+    v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } =>
+      match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
+          Minted { ok: false, refusal: d, path: fact.path, qn: std.optional.Absent, tree: std.optional.Absent }
+        v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } =>
+          match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest) {
+            v2.std.diagnostic.Rejected { diagnostics: d } =>
+              Minted { ok: false, refusal: d, path: fact.path, qn: std.optional.Absent, tree: std.optional.Absent }
+            v2.std.diagnostic.Accepted { value: one_items, diagnostics: _ } =>
+              match one_items |> first {
+                std.optional.Present { value: item } =>
+                  match v2.extdeps.languages.dag.qualified_name_from_module_node(root: item.root) {
+                    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+                      Minted { ok: true, refusal: minted_unreachable().refusal, path: fact.path, qn: std.optional.Absent, tree: std.optional.Absent }
+                    v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
+                      Minted {
+                        ok: true,
+                        refusal: minted_unreachable().refusal,
+                        path: item.path,
+                        qn: std.optional.Present { value: module_qn },
+                        tree: item.tree
+                      }
+                  }
+                std.optional.Absent =>
+                  Minted { ok: true, refusal: minted_unreachable().refusal, path: fact.path, qn: std.optional.Absent, tree: std.optional.Absent }
+              }
+          }
+      }
+  }
 }
 
 fn minted_unreachable() -> Minted {
-  let dummy_qn = v2.std.qualified_name.QualifiedName { segments: [] }
-  let dummy_tree: v2.compiler.normalized_tree.NormalizedTree = v2.compiler.normalized_tree.NormalizedTree { dag_surface: [] }
   let dummy_diag = v2.std.diagnostic.diagnostics_fatal(
     d: v2.std.diagnostic.diagnostics_singleton(
       d: v2.std.diagnostic.Diagnostic {
@@ -1309,48 +1348,7 @@ fn minted_unreachable() -> Minted {
       }
     )
   )
-  Minted { ok: false, refusal: dummy_diag, has_item: false, path: ^minted_unreachable, qn: dummy_qn, has_tree: false, tree: dummy_tree }
-}
-
-// ONE FACT, ONE FRESH RECORD: the same three doors bounded_emit_one uses, no fold accumulator, no
-// identity arm; every refusal becomes an ok:false record carrying its diagnostics (fail closed).
-fn bounded_mint_one(
-  fact: v2.lens.module_graph.ModuleDeclarationFact,
-  pool_roots: List<String>
-) -> Minted {
-  let dummy_qn = v2.std.qualified_name.QualifiedName { segments: [] }
-  let dummy_tree: v2.compiler.normalized_tree.NormalizedTree = v2.compiler.normalized_tree.NormalizedTree { dag_surface: [] }
-  match v2.lens.module_graph.source_refs_from_declared(declared: [fact], pool_roots: pool_roots) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      Minted { ok: false, refusal: d, has_item: false, path: fact.path, qn: dummy_qn, has_tree: false, tree: dummy_tree }
-    v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } =>
-      match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
-        v2.std.diagnostic.Rejected { diagnostics: d } =>
-          Minted { ok: false, refusal: d, has_item: false, path: fact.path, qn: dummy_qn, has_tree: false, tree: dummy_tree }
-        v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } =>
-          match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest) {
-            v2.std.diagnostic.Rejected { diagnostics: d } =>
-              Minted { ok: false, refusal: d, has_item: false, path: fact.path, qn: dummy_qn, has_tree: false, tree: dummy_tree }
-            v2.std.diagnostic.Accepted { value: one_items, diagnostics: _ } =>
-              match one_items |> first {
-                std.optional.Present { value: item } =>
-                  match v2.extdeps.languages.dag.qualified_name_from_module_node(root: item.root) {
-                    v2.std.diagnostic.Rejected { diagnostics: _ } =>
-                      Minted { ok: true, refusal: minted_unreachable().refusal, has_item: false, path: fact.path, qn: dummy_qn, has_tree: false, tree: dummy_tree }
-                    v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
-                      match item.tree {
-                        std.optional.Present { value: tree } =>
-                          Minted { ok: true, refusal: minted_unreachable().refusal, has_item: true, path: item.path, qn: module_qn, has_tree: true, tree: tree }
-                        std.optional.Absent =>
-                          Minted { ok: true, refusal: minted_unreachable().refusal, has_item: true, path: item.path, qn: module_qn, has_tree: false, tree: dummy_tree }
-                      }
-                  }
-                std.optional.Absent =>
-                  Minted { ok: true, refusal: minted_unreachable().refusal, has_item: false, path: fact.path, qn: dummy_qn, has_tree: false, tree: dummy_tree }
-              }
-          }
-      }
-  }
+  Minted { ok: false, refusal: dummy_diag, path: ^minted_unreachable, qn: std.optional.Absent, tree: std.optional.Absent }
 }
 
 fn bounded_mint_list(
@@ -1379,13 +1377,13 @@ fn bounded_pool_of(minted: List<Minted>) -> v2.lens.module_graph.ReferenceDerive
     xs: minted,
     empty: v2.lens.module_graph.empty_reference_derived_pool(),
     cons: fn(acc, m) {
-      if m.has_item {
-        v2.lens.module_graph.ReferenceDerivedPool {
-          roster: std.algebra.list_snoc_item(xs: acc.roster, item: m.qn),
-          qn_by_path: std.algebra.map_insert(m: acc.qn_by_path, key: m.path, value: m.qn)
-        }
-      } else {
-        acc
+      match m.qn {
+        std.optional.Present { value: q } =>
+          v2.lens.module_graph.ReferenceDerivedPool {
+            roster: std.algebra.list_snoc_item(xs: acc.roster, item: q),
+            qn_by_path: std.algebra.map_insert(m: acc.qn_by_path, key: m.path, value: q)
+          }
+        std.optional.Absent => acc
       }
     }
   )
@@ -1397,10 +1395,9 @@ fn bounded_forest_of(minted: List<Minted>) -> std.algebra.FreeMonoid<v2.compiler
     xs: minted,
     empty: empty_forest,
     cons: fn(acc, m) {
-      if m.has_tree {
-        std.algebra.list_snoc_item(xs: acc, item: m.tree)
-      } else {
-        acc
+      match m.tree {
+        std.optional.Present { value: t } => std.algebra.list_snoc_item(xs: acc, item: t)
+        std.optional.Absent => acc
       }
     }
   )
