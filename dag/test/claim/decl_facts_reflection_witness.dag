@@ -12,14 +12,17 @@ import v2.compiler.resolve { ResolvedTree }
 import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
 import v2.compiler.inferred_tree { InferredFacts, InferredTree }
 import v2.compiler.refinement_discharge { infer_and_discharge }
+import v2.compiler.self_host.frontier_probe { frontier_probe_admission_from_ingest }
+import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file }
 import v2.compiler.module_acquisition {
+  AcquiredModule,
   AcquisitionNotVerified,
   AcquisitionVerified,
   SourceRootBinding,
   acquire_verified,
   acquisition_ingest
 }
-import v2.cli.repository_layout { repository_storage_layout }
+import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
 import v2.cli.source_root_bindings {
   SourceRootBindings,
   SourceRootsBound,
@@ -876,6 +879,18 @@ data dfi_relay_source: String = "module test.claim.decl_facts_reflection.probe.r
 
 data dfi_subject_source: String = "module test.claim.decl_facts_reflection.probe.subject\n\nimport test.claim.decl_facts_reflection.probe.relay { ConstructionMechanism, SingleAuthority, RealizationDispatch, DeclarationField, DeclarationRef, WholeDeclaration, NamedField, Disposition, Scaffold, Terminal, CarrierA, SharedNullary, TaggedA }\nimport test.claim.decl_facts_reflection.probe.carrier_b { CarrierB, TaggedB }\n\ntype LocalRecord { note: String }\n\ndata planted_scaffold_specimen: Disposition = Scaffold { dissolves_to: SingleAuthority, bind: DeclarationRef { module_path: \"p\", decl_name: \"whole_anchor\", field: WholeDeclaration } }\n\ndata planted_terminal_specimen: Disposition = Terminal { reason: \"fixture terminal arm\" }\n\ndata planted_nullary_disposition_specimen: ConstructionMechanism = SingleAuthority\n\ndata planted_named_field_ref_specimen: DeclarationRef = DeclarationRef { module_path: \"p\", decl_name: \"n\", field: NamedField { field_name: \"dissolves_to\" } }\n\ndata planted_plain_int_specimen: Int = 42\n\ndata local_a_scaffold: CarrierA = TaggedA { tag: \"carrier-a\" }\n\ndata local_a_shared_nullary: CarrierA = SharedNullary\n\ndata local_b_scaffold: CarrierB = TaggedB { tag: \"carrier-b\" }\n\ndata mechanism_data_ref: ConstructionMechanism = RealizationDispatch\n\ndata scaffold_with_data_ref: Disposition = Scaffold { dissolves_to: mechanism_data_ref, bind: DeclarationRef { module_path: \"p\", decl_name: \"whole_anchor\", field: WholeDeclaration } }\n\ndata local_record: LocalRecord = LocalRecord { note: \"n\" }\n\ndata whole_declaration_anchor: String = \"anchor\"\n\nfn uses_param_only(x: Int) -> Int {\n  x\n}\n\nfn uses_local(y: Int) -> Int {\n  let z = y\n  z\n}\n"
 
+// THE PATH A SUBJECT IS READ AT, DERIVED BY THE COMPILER'S OWN STORAGE RULE -- not chosen by this module. The
+// producer derives the same path inside itself (v2.compiler.data_initializer_projection dip_read_key_of) and
+// refuses when it is underivable; here it is only used to pick the entry read out of an ingest, so a subject and
+// its file cannot be paired by hand. A name whose path the layout cannot derive yields "", which never matches a
+// read, so the route refuses rather than guessing.
+fn dfi_path_of(subject: String) -> String {
+  match module_file(layout: repository_storage_layout(), name: subject) {
+    ModuleFileDerived { file: file } => repository_path_of_module_file(file: file)
+    ModuleNameUnderivable { name: _, cause: _ } => ""
+  }
+}
+
 fn dfi_probe_read(text: String, id: Symbol, path: String) -> DagSourceReadWitness {
   DagSourceReadWitness {
     source: Medium { carried: text, fidelity: Lossless },
@@ -886,10 +901,10 @@ fn dfi_probe_read(text: String, id: Symbol, path: String) -> DagSourceReadWitnes
 }
 
 data dfi_probe_ingest: List<DagSourceReadWitness> = [
-  dfi_probe_read(text: dfi_carrier_source, id: ^dfi_probe_carrier_artifact, path: "dag/test/fixture/decl_facts_reflection/probe/carrier.dag"),
-  dfi_probe_read(text: dfi_carrier_b_source, id: ^dfi_probe_carrier_b_artifact, path: "dag/test/fixture/decl_facts_reflection/probe/carrier_b.dag"),
-  dfi_probe_read(text: dfi_relay_source, id: ^dfi_probe_relay_artifact, path: "dag/test/fixture/decl_facts_reflection/probe/relay.dag"),
-  dfi_probe_read(text: dfi_subject_source, id: ^dfi_probe_subject_artifact, path: "dag/test/fixture/decl_facts_reflection/probe/subject.dag"),
+  dfi_probe_read(text: dfi_carrier_source, id: ^dfi_probe_carrier_artifact, path: dfi_path_of(subject: dfi_probe_carrier)),
+  dfi_probe_read(text: dfi_carrier_b_source, id: ^dfi_probe_carrier_b_artifact, path: dfi_path_of(subject: dfi_probe_carrier_b)),
+  dfi_probe_read(text: dfi_relay_source, id: ^dfi_probe_relay_artifact, path: dfi_path_of(subject: dfi_probe_relay)),
+  dfi_probe_read(text: dfi_subject_source, id: ^dfi_probe_subject_artifact, path: dfi_path_of(subject: dfi_probe_subject)),
 ]
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -997,7 +1012,15 @@ fn dfi_build_program(subject_text: String) -> Optional<DfiProgram> {
       ) {
         AcquisitionNotVerified { reason: _, cause: _, carried: _ } => optional_absent()
         AcquisitionVerified { modules: modules, reads: _, absent_probes: _ } =>
-          dfi_program_of(ingest: acquisition_ingest(modules: modules), subject_text: subject_text)
+          match dfi_acquired_path_of(modules: modules, subject: subject_text) {
+            Absent => optional_absent()
+            Present { value: module_path } =>
+              dfi_program_of_at(
+                ingest: acquisition_ingest(modules: modules),
+                subject_text: subject_text,
+                module_path: module_path
+              )
+          }
       }
   }
 }
@@ -1077,15 +1100,49 @@ fn dfi_rows_of(outcome: Optional<ResolvedInitializerProjectionOutcome>) -> List<
   dfi_outcome_rows(outcome: outcome)
 }
 
+// THE ADMISSION IS DERIVED, NOT AUTHORED. The subject's import rows come from the entry read's own parsed module
+// node through the door the self-host frontier probe uses (v2.compiler.self_host.frontier_probe
+// frontier_probe_admission_from_ingest -> v2.lens.reference_deps reference_deps_ingest_source_text +
+// admission_from_module_root). Handing `imports: Empty` to a module that imports -- which this fixture does --
+// is not the compiler's admission: the imported names would never be in scope, and the route would answer for a
+// program the compiler never assembled. Nothing here restates the fixture's import list.
+// The entry read's path, taken from the module the acquirer itself located under that name: the subject and the
+// bytes it was read from are paired by the acquisition, not by this module.
+fn dfi_acquired_path_of(modules: List<AcquiredModule>, subject: String) -> Optional<String> {
+  fold_list(
+    xs: modules,
+    empty: optional_absent(),
+    cons: fn(acc, acquired) {
+      match acc {
+        Present { value: _ } => acc
+        Absent =>
+          if acquired.name == subject {
+            optional_present(value: repository_path_of_module_file(file: acquired.file))
+          } else {
+            optional_absent()
+          }
+      }
+    }
+  )
+}
+
 fn dfi_program_of(ingest: SourceRootIngest, subject_text: String) -> Optional<DfiProgram> {
-  match assemble_program_from_ingest(
-    ingest: ingest,
-    admission: Admission {
-      subject: ResolutionSubject { name: qualified_name_from_dotted_string(dotted: subject_text) },
-      imports: Empty
-    },
-    lm: dag_language_model()
-  ) {
+  dfi_program_of_at(ingest: ingest, subject_text: subject_text, module_path: dfi_path_of(subject: subject_text))
+}
+
+fn dfi_program_of_at(
+  ingest: SourceRootIngest,
+  subject_text: String,
+  module_path: String
+) -> Optional<DfiProgram> {
+  match frontier_probe_admission_from_ingest(ingest: ingest, module_path: module_path) {
+    Rejected { diagnostics: _ } => optional_absent()
+    Accepted { value: admission, diagnostics: _ } =>
+      match assemble_program_from_ingest(
+        ingest: ingest,
+        admission: admission,
+        lm: dag_language_model()
+      ) {
     Rejected { diagnostics: _ } => optional_absent()
     Accepted { value: resolved, diagnostics: _ } =>
       match infer_and_discharge(tree: resolved) {
@@ -1093,6 +1150,7 @@ fn dfi_program_of(ingest: SourceRootIngest, subject_text: String) -> Optional<Df
         Accepted { value: checked, diagnostics: _ } =>
           optional_present(value: DfiProgram { resolved: resolved, checked: checked })
       }
+    }
   }
 }
 
@@ -1747,10 +1805,10 @@ test fn w_producer_mints_each_projection_label_once() -> Bool {
 // THE RELAY MODULE, as a subject of its own: it declares no `data` at all, which is what the
 // "carries no declarations" refusal is for.
 data dfi_relay_ingest: SourceRootIngest = [
-  dfi_probe_read(text: dfi_carrier_source, id: ^dfi_probe_carrier_artifact, path: "dag/test/fixture/decl_facts_reflection/probe/carrier.dag"),
-  dfi_probe_read(text: dfi_carrier_b_source, id: ^dfi_probe_carrier_b_artifact, path: "dag/test/fixture/decl_facts_reflection/probe/carrier_b.dag"),
-  dfi_probe_read(text: dfi_relay_source, id: ^dfi_probe_relay_artifact, path: "dag/test/fixture/decl_facts_reflection/probe/relay.dag"),
-  dfi_probe_read(text: dfi_probe_b_side_source, id: ^dfi_probe_b_side_artifact, path: "dag/test/fixture/decl_facts_reflection/probe/b_side.dag"),
+  dfi_probe_read(text: dfi_carrier_source, id: ^dfi_probe_carrier_artifact, path: dfi_path_of(subject: dfi_probe_carrier)),
+  dfi_probe_read(text: dfi_carrier_b_source, id: ^dfi_probe_carrier_b_artifact, path: dfi_path_of(subject: dfi_probe_carrier_b)),
+  dfi_probe_read(text: dfi_relay_source, id: ^dfi_probe_relay_artifact, path: dfi_path_of(subject: dfi_probe_relay)),
+  dfi_probe_read(text: dfi_probe_b_side_source, id: ^dfi_probe_b_side_artifact, path: dfi_path_of(subject: dfi_probe_b_side)),
 ]
 
 fn dfi_relay_program() -> Optional<DfiProgram> {
