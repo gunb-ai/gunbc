@@ -208,6 +208,59 @@ test fn a_non_srv1_dispatch_never_reaches_the_credential_steps() -> Bool {
     && job_admits_srv1_only(o: fleet_converge_deployment_retraction_job())
 }
 
+fn has_step_id(o: Outcome<Job>, id: String) -> Bool {
+  match outcome_accepted_value(o) {
+    Present { value: j } => fold(j.steps, init: false, f: fn(found, st) { found || step_id_of(st: st) == id })
+    Absent => false
+  }
+}
+
+fn step_with_has_value(o: Outcome<Job>, id: String, value: String) -> Bool {
+  match outcome_accepted_value(o) {
+    Present { value: j } => fold(j.steps, init: false, f: fn(found, st) {
+      if found { true }
+      else if step_id_of(st: st) != id { false }
+      else {
+        match st {
+          UsesStep { name: _, id: _, uses: _, with: w, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+            any(kv_strings(kvs: w), s => s == value)
+          _ => false
+        }
+      }
+    })
+    Absent => false
+  }
+}
+
+// THE RETRACTION JOB IS RECEIPTLESS, THE PLAN-BOUND MODES ARE NOT (side-chat #17857 P1-2): the
+// shared checkout verifier's contract is 'the checkout equals the PLAN RECEIPT's revision' — it
+// reads fleet_converge_plan_receipt_path and refuses when absent — and a retraction dispatch
+// carries no plan receipt, so with that verifier in the job a CLEAN retraction would die at the
+// verifier before ever reaching the fold. The verifier stands exactly where the plan binds it (the
+// plan-bound deploy job still runs it; its refusal against a missing plan receipt is unchanged);
+// only the receiptless retraction job is exempt, and its executing-binary contract is the sibling
+// manual root-mutation jobs' own: ci_release_bins_download + unpack_verify pin the image the fold,
+// receipts and lease run under. A probe that re-adds the verifier to retraction, or drops it from
+// the plan-bound job, flips this one claim.
+test fn receiptless_retraction_skips_the_plan_verifier_plan_modes_keep_it() -> Bool {
+  !has_step_id(o: fleet_converge_deployment_retraction_job(), id: "checkout_verify")
+    && has_step_id(o: fleet_converge_dashboard_deploy_job(), id: "checkout_verify")
+}
+
+// THE UPLOAD POLICY AND THE OUTPUT CONTRACT AGREE (side-chat #17857 P1-3): a SUCCESSFUL retraction
+// writes no receipt document — retraction is an un-act, and its fold exits success with nothing to
+// show but the removal — so its upload must tolerate the empty-success case: AbsenceExpected
+// reaches the action as if-no-files-found: warn. The plan-bound deploy receipt upload keeps the
+// NoFilesError answer (its contract is to always produce a receipt), so honesty about the missing
+// document cannot be laundered job-wide. The retraction step's own non-zero exit still fails the
+// job on refusal (the upload is always()-for-artifacts-only), so tolerating absence here hides
+// nothing. A probe turning the retraction upload into AbsenceRefused flips claim half one; turning
+// the deploy upload optional flips half two.
+test fn retraction_upload_tolerates_empty_success_deploy_upload_does_not() -> Bool {
+  step_with_has_value(o: fleet_converge_deployment_retraction_job(), id: "retraction_receipt_upload", value: "warn")
+    && !step_with_has_value(o: fleet_converge_dashboard_deploy_job(), id: "dashboard_receipt_upload", value: "warn")
+}
+
 fn step_name_of(st: Step) -> String {
   match st {
     RunStep { name: Present { value: n }, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => n
