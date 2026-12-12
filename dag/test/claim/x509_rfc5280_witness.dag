@@ -1,6 +1,5 @@
 module test.claim.x509_rfc5280_witness
 
-import std.logic { Bool }
 import std.types { Int, String, List, NonEmptyStr }
 import std.encoding { base64_decode, Standard }
 import extdeps.crypto.sha2 { sha256, sha256_hex }
@@ -382,6 +381,75 @@ test fn oid_decoding_renders_dotted_and_refuses_a_padded_subidentifier() -> Bool
           }
       _ => false
     }
+    _ => false
+  }
+}
+
+// AN OID ARC IS BOUNDED BEFORE IT IS FOLDED. X.690 §8.19.2 sets no ceiling on a subidentifier's
+// value, so an unbounded fold turns an arc's octets into a number this module cannot carry: Int is
+// exact only to 2^53, so a long enough arc yields an arc that is not the number it names, and the
+// dotted string -- the name every RFC 5280 and IANA comparison in this tree is made against --
+// becomes a name nothing outside the parser can have produced. No registry any consumer names here
+// reaches 2^32: the largest arc in Apple's own certificates is 113635 (their nonce OID,
+// 1.2.840.113635.100.8.2, claimed above). So an arc over 4294967295 refuses at the element as
+// malformed, decided BEFORE the accumulate step's multiply rather than after it.
+// THE BRACKET IS THE CLAIM: 06 06 2A 8F FF FF FF 7F (1.2.4294967295, the largest admitted arc)
+// reads dotted, and 06 06 2A 90 80 80 80 00 (1.2.4294967296, exactly one past it) refuses. A bound
+// off by one reds one arm or the other; a bound checked after the multiply is not what the arms
+// establish, since both arcs then carry the same digits through the fold. A third input,
+// 06 08 2A 81 80 80 80 80 80 80 00 (1.2.4398046511104, 2^42, an arc no registry names), refuses too:
+// the refusal is a bound on the value, not a limit on how many octets the fold will walk.
+test fn an_over_long_oid_arc_refuses_before_the_fold_carries_it() -> Bool {
+  let at_bound = [6, 6, 42, 143, 255, 255, 255, 127]
+  let one_past = [6, 6, 42, 144, 128, 128, 128, 0]
+  let absurd = [6, 8, 42, 129, 128, 128, 128, 128, 128, 128, 0]
+  match der_read_element(octets: at_bound, at: 0) {
+    DerElementRead { element: e } => match der_object_identifier(octets: at_bound, e: e) {
+      DerOidRead { dotted: d } =>
+        d == "1.2.4294967295"
+          && match der_read_element(octets: one_past, at: 0) {
+            DerElementRead { element: pe } => match der_object_identifier(octets: one_past, e: pe) {
+              DerOidRefused { cause: DerObjectIdentifierMalformed { at: 2 } } =>
+                match der_read_element(octets: absurd, at: 0) {
+                  DerElementRead { element: ae } => match der_object_identifier(octets: absurd, e: ae) {
+                    DerOidRefused { cause: DerObjectIdentifierMalformed { at: 2 } } => true
+                    _ => false
+                  }
+                  _ => false
+                }
+              _ => false
+            }
+            _ => false
+          }
+      _ => false
+    }
+    _ => false
+  }
+}
+
+// THE PRIMITIVE/CONSTRUCTED BIT IS ENFORCED IN BOTH DIRECTIONS. A DER element's identifier carries
+// the form as well as the class and tag number (§8.1.2: bit 6 distinguishes constructed from
+// primitive), so the same value has two encodings unless the form is asserted alongside the tag --
+// and the exploit that form-checking exists to stop is the permissive one: a container the reader
+// expects to find constructed supplied as a PRIMITIVE, which is how a Certificate SEQUENCE mutated
+// 0x30 -> 0x10 (the exact reported mutation) used to be read as a SEQUENCE whose children were then
+// read out of the signed bytes. Both directions refuse here, and each names which form it wanted:
+// expected: true is the constructed wall, expected: false the primitive one. A reader that dropped
+// either comparison reds exactly one arm.
+test fn the_constructed_bit_refuses_in_both_directions() -> Bool {
+  let leaf = sample_x5c(i: 0)
+  let primitive_certificate = concat([16], leaf |> skip(1))
+  let constructed_integer = [34, 1, 5]
+  match decode_certificate(octets: primitive_certificate) {
+    X509Refused { cause: X509DerRefused { cause: extdeps.standards.x690_der.DerConstructedUnexpected { at: 0, expected: true } } } =>
+      match der_read_element(octets: constructed_integer, at: 0) {
+        DerElementRead { element: e } =>
+          match extdeps.standards.x690_der.der_element_expect_universal(e: e, tag_number: extdeps.standards.x690_der.der_tag_integer) {
+            Present { value: extdeps.standards.x690_der.DerConstructedUnexpected { at: 0, expected: false } } => true
+            _ => false
+          }
+        _ => false
+      }
     _ => false
   }
 }

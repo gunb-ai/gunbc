@@ -1,6 +1,5 @@
 module test.claim.app_attest_verifier_witness
 
-import std.logic { Bool }
 import std.types { Int, String, List, NonEmptyStr, Timestamp }
 import extdeps.apple.app_attest {
   AttestKeyId, AppIdPrefix, AppAttestDevelopment, AppAttestProduction, app_attest_app_id,
@@ -58,6 +57,7 @@ fn attestation_refusal_name(c: AttestationRefusal) -> String {
     AttestationCredentialIdMismatch { declared: _ } => "credential-id"
     AttestationValidationCategoryAbsent => "category-absent"
     AttestationBundleVersionAbsent => "bundle-version-absent"
+    extdeps.apple.app_attest.AttestationBundleVersionUnexpected { declared: d } => "bundle-version-unexpected:" + d
     AttestationUndecodable { cause: d } => "undecodable:" + d
     _ => "other"
   }
@@ -196,6 +196,58 @@ test fn the_validity_step_reds_when_observed_in_2026() -> Bool {
   }
 }
 
+// THE FOLD'S INPUTS WITH THE EXTENSIONS MAP SUPPLIED. The real sample carries no extensions map at all
+// (its authenticatorData flags octet is 0x40: the ED bit is clear, so read_extensions never reads one),
+// which is why an_absent_extensions_map_refuses_neither_extension_step holds and why the two extension
+// steps can only be discriminated on supplied values. Everything else is the sample's own decode: this
+// copies the fold's inputs field for field and replaces only the extensions, so a claim here differs
+// from the real path in exactly the fact it is naming.
+fn sample_fold_inputs_with(extensions: extdeps.standards.rfc_8949.CborValue?) -> AttestationDecoded? {
+  match sample_fold_inputs() {
+    Absent => none
+    Present { value: d } => Present { value: AttestationDecoded {
+      parts: d.parts, leaf: d.leaf, ca: d.ca,
+      auth: extdeps.standards.webauthn_authenticator_data.AuthenticatorData {
+        rp_id_hash: d.auth.rp_id_hash, flags: d.auth.flags, sign_count: d.auth.sign_count,
+        attested_credential: d.auth.attested_credential, extensions: extensions,
+      },
+      root: d.root,
+    } }
+  }
+}
+
+// {"apple_bundle_version_01": "2"} -- a1 77 <23 octets> 61 32: a map whose declared distributed
+// version disagrees with the expectation's "1". THE STEP REFUSES BY NAME, which is what obligation (2)
+// of ENCODING-0 asks to see: the reading exists in production (read_bundle_version ->
+// bundle_version_refusal at BundleVersionStep) but until now no input had ever driven it -- the only
+// bundle-version arm any claim reached was the not-carried one the real sample answers with.
+test fn the_bundle_version_step_reds_on_a_declared_version_that_disagrees() -> Bool {
+  match extdeps.standards.rfc_8949.cbor_decode_document(octets: [161, 119, 97, 112, 112, 108, 101, 95, 98, 117, 110, 100, 108, 101, 95, 118, 101, 114, 115, 105, 111, 110, 95, 48, 49, 97, 50]) {
+    extdeps.standards.rfc_8949.CborDocumentDecoded { value: v } =>
+      match sample_fold_inputs_with(extensions: Present { value: v }) {
+        Present { value: d } => ordered_name(step: BundleVersionStep, d: d, e: sample_expectation()) == "bundle-version-unexpected:2"
+        Absent => false
+      }
+    extdeps.standards.rfc_8949.CborDocumentRefused { cause: _ } => false
+  }
+}
+
+// {"apple_validation_category_01": 2} -- a1 78 1c <28 octets> 02: a map the authenticator DID carry,
+// with no bundle version in it. THE DISTINCT ARM: the map being present is not the same fact as the key
+// being present, and the two refusals are not the same refusal. Together with the real-path claim (no
+// map at all, no refusal) these three inputs are what the not-carried / absent / unexpected sum in
+// read_bundle_version means; an implementation that answered the same way for all three would red here.
+test fn the_bundle_version_step_reds_when_the_map_carries_no_bundle_version() -> Bool {
+  match extdeps.standards.rfc_8949.cbor_decode_document(octets: [161, 120, 28, 97, 112, 112, 108, 101, 95, 118, 97, 108, 105, 100, 97, 116, 105, 111, 110, 95, 99, 97, 116, 101, 103, 111, 114, 121, 95, 48, 49, 2]) {
+    extdeps.standards.rfc_8949.CborDocumentDecoded { value: v } =>
+      match sample_fold_inputs_with(extensions: Present { value: v }) {
+        Present { value: d } => ordered_name(step: BundleVersionStep, d: d, e: sample_expectation()) == "bundle-version-absent"
+        Absent => false
+      }
+    extdeps.standards.rfc_8949.CborDocumentRefused { cause: _ } => false
+  }
+}
+
 // THE ROSTER IS PINNED: a step dropped from, or reordered in, production's fold reds here even while
 // its own unit claim above stays green. The order is Apple's steps as this module sequences them.
 test fn attestation_step_order_is_the_declared_order() -> Bool {
@@ -203,6 +255,18 @@ test fn attestation_step_order_is_the_declared_order() -> Bool {
     KeyIdLengthStep, NonceStep, KeyIdStep, AppIdStep, CounterStep, EnvironmentStep, CredentialIdStep,
     LeafIssuerStep, IntermediateIssuerStep, LeafValidityStep, IntermediateValidityStep,
     IntermediateCaAuthorityStep, ValidationCategoryStep, BundleVersionStep,
+  ]
+}
+
+// THE ASSERTION HALF'S ROSTER, PINNED THE SAME WAY. The attestation roster above has been pinned since
+// the fold was cut; this is the assertion's, and it is the roster the frontier-order claim below leans
+// on: BundleVersionStep must stay in the structural fold, before the fold's caller reaches the P-256
+// verifier.
+test fn assertion_step_order_is_the_declared_order() -> Bool {
+  extdeps.apple.app_attest.assertion_step_order() == [
+    extdeps.apple.app_attest.AssertionAppIdStep,
+    extdeps.apple.app_attest.AssertionValidationCategoryStep,
+    extdeps.apple.app_attest.AssertionBundleVersionStep,
   ]
 }
 
@@ -272,6 +336,43 @@ test fn the_sample_assertion_passes_the_structural_steps_and_reds_on_another_app
             Absent =>
               match assertion_structural_refusal(parts: p, e: AssertionExpectation { key_id: e.key_id, public_key_point_b64url: e.public_key_point_b64url, client_data: e.client_data, app_id: "6MURL8TA57.de.other" as NonEmptyStr, admitted_validation_categories: e.admitted_validation_categories, expected_bundle_version: e.expected_bundle_version }) {
                 Present { value: AssertionAppIdMismatch { expected_app_id: _ } } => true
+                _ => false
+              }
+          }
+      }
+  }
+}
+
+// THE STRUCTURAL REFUSAL COMES BACK BEFORE THE FRONTIER IS REACHED. The assertion's P-256 signature is
+// the declared unbound frontier (gunbc.auth.approval_device_redemption
+// ecdsa_verification_realization_frontier), and what ENCODING-0 obligation (2) requires is that the
+// bundle version be enforced BEFORE that frontier, not merely somewhere in the route. THE INPUT MAKES
+// THE TWO ORDERS DIFFERENT: the extensions map declares version "2" (a refusal) AND the expectation's
+// client data is the wrong challenge (so the signature step, if it ran first, would answer
+// AssertionSignatureInvalid). Production's fold answers with the bundle version and the value it read.
+// The map also carries an admitted validation category, because that step is earlier in the roster and
+// an absent one would refuse before the step under claim; and the two keys are written in §4.2.1 order
+// (`apple_bundle_version_01` before `apple_validation_category_01`, 'b' below 'v' at the seventh octet),
+// which the decoder now enforces -- a map written the other way round would refuse as CborMapKeyOrderRefused
+// and prove nothing about this step.
+test fn the_assertion_bundle_version_refusal_precedes_the_signature_frontier() -> Bool {
+  match assertion_expectation() {
+    Absent => false
+    Present { value: e } =>
+      match extdeps.standards.rfc_8949.cbor_decode_document(octets: [162, 119, 97, 112, 112, 108, 101, 95, 98, 117, 110, 100, 108, 101, 95, 118, 101, 114, 115, 105, 111, 110, 95, 48, 49, 97, 50, 120, 28, 97, 112, 112, 108, 101, 95, 118, 97, 108, 105, 100, 97, 116, 105, 111, 110, 95, 99, 97, 116, 101, 103, 111, 114, 121, 95, 48, 49, 2]) {
+        extdeps.standards.rfc_8949.CborDocumentRefused { cause: _ } => false
+        extdeps.standards.rfc_8949.CborDocumentDecoded { value: v } =>
+          match assertion_parts(object: sample_assertion_octets) {
+            AssertionPartsRefused { cause: _ } => false
+            AssertionPartsOk { parts: p } =>
+              match extdeps.apple.app_attest.assertion_refusal(
+                parts: extdeps.apple.app_attest.AssertionParts {
+                  signature: p.signature,
+                  auth: extdeps.apple.app_attest.AssertionAuthenticatorData { prefix: p.auth.prefix, extensions: Present { value: v } },
+                  auth_octets: p.auth_octets,
+                },
+                e: AssertionExpectation { key_id: e.key_id, public_key_point_b64url: e.public_key_point_b64url, client_data: "wurzelpfropg" as NonEmptyStr, app_id: e.app_id, admitted_validation_categories: e.admitted_validation_categories, expected_bundle_version: e.expected_bundle_version }) {
+                Present { value: extdeps.apple.app_attest.AssertionBundleVersionUnexpected { declared: d } } => d == "2"
                 _ => false
               }
           }

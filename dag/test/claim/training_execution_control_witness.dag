@@ -1,5 +1,9 @@
 module test.claim.training_execution_control_witness
 
+import std.durable_exclusive_hold { hold_fence_of }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
+import std.durable_compare_and_set { cas_generation_first }
+
 import product.training.attempt_graph {
   TrainingRunAttemptGraph, AttemptGraphAdmission,
   AttemptGraphAdmitted, AttemptGraphRefused,
@@ -407,6 +411,7 @@ fn grant_for(
             resource: "lease-1",
             resource_fingerprint: h(s: "slice-1"),
             generation: 9),
+          acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
           issued_at: "2026-08-28T01:00:00Z",
           maximum_liability: money_amount_micro(count: 1000000),
         },

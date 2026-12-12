@@ -1,0 +1,124 @@
+module v2.test.claim.parse.infix_continuation_guard_recognition
+import v2.std.node { Symbol }
+import v2.std.grammar { GrammarRoot, GrammarProduction, GrammarExpr, Terminal, NotPredicate, RefuseOnMatch, grammar_atom, grammar_empty_sync_tokens, StampClass }
+import v2.std.parse_refusal_reason { NonAssociativeOperatorChain }
+import v2.std.compilers.lexing { Token }
+import std.algebra { length }
+import v2.compiler.parse {
+  PreparedTerminal,
+  ParseExprAccepted,
+  ParseExprRejected,
+  parse_expr,
+  parse_predicate_recognize,
+  parse_prov_initial,
+  parse_table_empty
+}
+
+// Witness for node://v2-predicate-recognition-without-materialization (roadmap leaf under debt-payoff).
+// handback: "No predicate path materializes a node it discards."
+//
+// Every predicate attempt (the infix continuation guard, NotPredicate, RefuseOnMatch) recognizes through
+// the ONE entry parse_predicate_recognize, which runs parse_expr_with_first in recognize mode: the minting
+// leaves are not entered, so an accepted predicate returns the allocator it was handed unchanged (a real
+// synthetic Node is still built; no occurrence is allocated and no provenance fact is appended).
+
+data icg_minus: Symbol = ^dag_token_minus
+data icg_other: Symbol = ^dag_token_lparen
+data icg_file: Symbol = ^icg_file
+data icg_name: Symbol = ^icg_operator
+
+fn icg_root() -> GrammarRoot {
+  GrammarRoot {
+    start: icg_name,
+    productions: [
+      GrammarProduction {
+        name: icg_name,
+        expression: Terminal { token_class: icg_minus, stamp: StampClass },
+        emitted: grammar_atom(identity: icg_name)
+      }
+    ],
+    sync_tokens: grammar_empty_sync_tokens()
+  }
+}
+
+fn icg_minus_token() -> Token {
+  Token { class: icg_minus, lexeme: "-", file: icg_file, start: 0, end: 1 }
+}
+
+fn icg_other_token() -> Token {
+  Token { class: icg_other, lexeme: "(", file: icg_file, start: 0, end: 1 }
+}
+
+// DISCRIMINATOR. A bare terminal is the node's literal "materialize a terminal (minting it), discard it"
+// case, and the guard's only work is recognizing it. On an accepted predicate the shared entry leaves the
+// occurrence allocator and fact ledger untouched, and still yields the recognized operator atom. The red
+// probe makes the shared entry mint again, so this fails there.
+test fn the_infix_continuation_guard_mints_no_occurrence_holds() -> Bool {
+  let prov = parse_prov_initial()
+  match parse_predicate_recognize(
+    element: PreparedTerminal { token_class: icg_minus, stamp: StampClass },
+    tokens: [icg_minus_token()],
+    all_tokens: [icg_minus_token()],
+    root: icg_root(),
+    table: parse_table_empty(),
+    prov: prov
+  ) {
+    ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: _, prov: out_prov, table: _ } =>
+      (length(xs: remaining) == 0)
+        && (out_prov.alloc.next_id == prov.alloc.next_id)
+        && (length(xs: out_prov.facts) == length(xs: prov.facts))
+        && match captured.kind {
+          TypeNode { connective: Atom { identity: identity } } => identity == icg_minus
+          _ => false
+        }
+    ParseExprRejected { diagnostics: _, table: _ } => false
+  }
+}
+
+// FIXTURE (NotPredicate, via the real parse_expr route). A NotPredicate over a minus token REJECTS when
+// the minus would match (a predicate rejects its own match); with an off-FIRST token it ACCEPTS consuming
+// nothing. Its refusal is an ordinary failed alternative (no refusal raised), and it routes its attempt
+// through the shared recognition entry. Preserved at both heads.
+test fn not_predicate_recognizes_through_the_shared_entry_holds() -> Bool {
+  let on_match = match parse_expr(
+    expr: NotPredicate { element: Terminal { token_class: icg_minus, stamp: StampClass } },
+    tokens: [icg_minus_token()],
+    all_tokens: [icg_minus_token()],
+    root: icg_root(),
+    table: parse_table_empty(),
+    prov: parse_prov_initial()
+  ) {
+    ParseExprAccepted { remaining: _, captured: _, diagnostics: _, prov: _, table: _ } => false
+    ParseExprRejected { diagnostics: _, table: _ } => true
+  }
+  let off_match = match parse_expr(
+    expr: NotPredicate { element: Terminal { token_class: icg_minus, stamp: StampClass } },
+    tokens: [icg_other_token()],
+    all_tokens: [icg_other_token()],
+    root: icg_root(),
+    table: parse_table_empty(),
+    prov: parse_prov_initial()
+  ) {
+    ParseExprAccepted { remaining: remaining, captured: _, diagnostics: _, prov: _, table: _ } =>
+      length(xs: remaining) == 1
+    ParseExprRejected { diagnostics: _, table: _ } => false
+  }
+  on_match && off_match
+}
+
+// FIXTURE (RefuseOnMatch, via the real parse_expr route). A RefuseOnMatch over a minus token REFUSES when
+// the minus would match (a match is the refusal), and it routes its attempt through the shared recognition
+// entry. Preserved at both heads.
+test fn refuse_on_match_recognizes_through_the_shared_entry_holds() -> Bool {
+  match parse_expr(
+    expr: RefuseOnMatch { element: Terminal { token_class: icg_minus, stamp: StampClass }, reason: NonAssociativeOperatorChain },
+    tokens: [icg_minus_token()],
+    all_tokens: [icg_minus_token()],
+    root: icg_root(),
+    table: parse_table_empty(),
+    prov: parse_prov_initial()
+  ) {
+    ParseExprAccepted { remaining: _, captured: _, diagnostics: _, prov: _, table: _ } => false
+    ParseExprRejected { diagnostics: _, table: _ } => true
+  }
+}
