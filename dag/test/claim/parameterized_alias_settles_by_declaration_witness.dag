@@ -3,14 +3,9 @@ module test.claim.parameterized_alias_settles_by_declaration_witness
 import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  fixture_source,
-  compile_fixture,
-  fixture_has_class
+  CompileFixtureRow, RunnerFixtureManifest,
+  inline_fixture_module_at, manifest_fixture, row_completed_emission,
+  row_count, selector_classes, severity_either, cmp_at_least
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -59,73 +54,73 @@ data pas_swap_join_source: String = "module pas.join\n\nimport std.algebra { Fin
 
 data pas_swap_wrong_join_source: String = "module pas.join\n\nimport std.algebra { FinitelySupportedFunction }\nimport std.types { ChainSwap }\n\nfn pas_join(m: ChainSwap<String, Int>, n: FinitelySupportedFunction<String, Int>, c: Bool) -> FinitelySupportedFunction<String, Int> {\n  if c { m } else { n }\n}\n"
 
-fn pas_run(join_source: String) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("std/algebra.dag", pas_algebra_source),
-      fixture_source("std/types.dag", pas_types_source),
-      fixture_source("pas/join.dag", join_source)
+// ROUTE: the deleted seed helper `compile_fixture` drove the multi-module fold directly; the port
+// hands the same bytes to the tested runner realization through a hermetic manifest (family B).
+// `pas_completed_clean` (Completed arm, zero diagnostics, emitted files) becomes
+// `row_completed_emission`; `pas_join_refused` filtered rows of class InternalError on EITHER
+// outcome (completed or refused), so it becomes a census count of that class, any severity,
+// at least 1.
+fn pas_run(join_source: String) -> RunnerFixtureManifest {
+  manifest_fixture(
+    modules: [
+      inline_fixture_module_at(path: "std/algebra.dag", content: pas_algebra_source),
+      inline_fixture_module_at(path: "std/types.dag", content: pas_types_source),
+      inline_fixture_module_at(path: "pas/join.dag", content: join_source)
     ],
     entry: "pas/join.dag"
-  })
+  )
 }
 
-fn pas_completed_clean(o: MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      count(rows) == 0 && count(files) > 0,
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } => false,
-    FixtureInstrumentRefused { cause: c } => false
-  }
+fn pas_completed_clean(fixture: RunnerFixtureManifest) -> CompileFixtureRow {
+  row_completed_emission(fixture)
 }
 
-fn pas_join_refused(o: MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      fixture_has_class(rows: rows, wanted: "InternalError"),
-    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      fixture_has_class(rows: rows, wanted: "InternalError"),
-    FixtureInstrumentRefused { cause: c } => false
-  }
+fn pas_join_refused(fixture: RunnerFixtureManifest) -> CompileFixtureRow {
+  row_count(
+    fixture: fixture,
+    selector: selector_classes(classes: ["InternalError"], severity: severity_either()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
 
 // THE POSITIVE CONTROL: Map settles to std.algebra FinitelySupportedFunction, so both arms are one declaration.
-test fn a_parameterized_alias_joins_the_declaration_it_settles_to() -> Bool {
+test fn a_parameterized_alias_joins_the_declaration_it_settles_to() -> CompileFixtureRow {
   pas_completed_clean(pas_run(pas_join_source))
 }
 
 // RED: an alias whose right-hand side is a different declaration still refuses at the join.
-test fn an_alias_of_a_different_declaration_refuses_at_the_join() -> Bool {
+test fn an_alias_of_a_different_declaration_refuses_at_the_join() -> CompileFixtureRow {
   pas_join_refused(pas_run(pas_other_join_source))
 }
 
 // RED: a look-alike record named FinitelySupportedFunction, aliased as Map, is not the std.algebra declaration.
-test fn a_lookalike_record_aliased_as_map_refuses_at_the_join() -> Bool {
+test fn a_lookalike_record_aliased_as_map_refuses_at_the_join() -> CompileFixtureRow {
   pas_join_refused(pas_run(pas_lookalike_join_source))
 }
 
 // RED: substitution keeps the slot's Optional cardinality, so an alias of `OtherCarrier<key?, value>` is not `OtherCarrier<String, Int>`.
-test fn an_alias_with_an_optional_slot_keeps_its_cardinality_at_the_join() -> Bool {
+test fn an_alias_with_an_optional_slot_keeps_its_cardinality_at_the_join() -> CompileFixtureRow {
   pas_join_refused(pas_run(pas_cardinality_join_source))
 }
 
 
 // THE CHAIN: a two-hop parameterized alias chain whose intermediate alias renames its parameters joins its terminal declaration.
-test fn a_parameterized_alias_chain_joins_its_terminal_declaration() -> Bool {
+test fn a_parameterized_alias_chain_joins_its_terminal_declaration() -> CompileFixtureRow {
   pas_completed_clean(pas_run(pas_chain_join_source))
 }
 
 // RED: the same chain shape ending at a different declaration refuses at the join.
-test fn a_parameterized_alias_chain_to_a_different_declaration_refuses_at_the_join() -> Bool {
+test fn a_parameterized_alias_chain_to_a_different_declaration_refuses_at_the_join() -> CompileFixtureRow {
   pas_join_refused(pas_run(pas_chain_else_join_source))
 }
 
 // The chain carries ARGUMENTS by position: a hop that swaps them settles to the swapped target.
-test fn a_chain_hop_that_swaps_its_arguments_carries_them_by_position() -> Bool {
+test fn a_chain_hop_that_swaps_its_arguments_carries_them_by_position() -> CompileFixtureRow {
   pas_completed_clean(pas_run(pas_swap_join_source))
 }
 
 // RED: the same swapping hop applied the other way round is a different instance and refuses.
-test fn a_chain_hop_that_swaps_its_arguments_refuses_the_unswapped_instance() -> Bool {
+test fn a_chain_hop_that_swaps_its_arguments_refuses_the_unswapped_instance() -> CompileFixtureRow {
   pas_join_refused(pas_run(pas_swap_wrong_join_source))
 }
