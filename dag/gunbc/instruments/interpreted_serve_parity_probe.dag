@@ -191,7 +191,12 @@ fn interpreted_serve_probe_announces(line: String) -> Bool {
 //   * both arms answered every request exactly once (no arm died mid-exchange and no answer is
 //     missing -- equal failures are not parity, so this never compares a missing answer to anything);
 //   * request by request, the status is the same and the body is the same bytes.
-// Every failure names itself, located to the request index and path, in the reason.
+// Every failure names itself, located to the request index and path, in the reason -- and a
+// disagreement between the arms quotes both bodies and states where each arm kept its state (`arms`,
+// which the host fills with the facts it has: the staged door and the store beside it). A body is
+// normally what a refusal says about itself, and it is the only thing that tells two arms that
+// disagree about a STATUS apart from two arms that disagree about the ANSWER.
+// `arms` is host-supplied and never compared: it is a verdict's context, not a judgment input.
 fn interpreted_serve_parity_judge(
   entry: String,
   requests: List<String>,
@@ -203,6 +208,7 @@ fn interpreted_serve_parity_judge(
   boot2_receipt: String,
   fresh_lines: List<String>,
   reuse_lines: List<String>,
+  arms: String,
 ) -> ProcessExit {
   let fresh_missing = fresh_lines |> filter(line => !string_contains(s: boot1_receipt, pattern: line))
   let reuse_missing = reuse_lines |> filter(line => !string_contains(s: boot2_receipt, pattern: line))
@@ -263,6 +269,7 @@ fn interpreted_serve_parity_judge(
               boot1_bodies: boot1_bodies,
               boot2_statuses: boot2_statuses,
               boot2_bodies: boot2_bodies,
+              arms: arms,
               at: 0,
             )
           }
@@ -337,6 +344,86 @@ fn body_length_note(b1: String, b2: String) -> String {
   }
 }
 
+// A DISAGREEMENT'S WHOLE EVIDENCE. The verdict line names the two answers, then quotes both bodies and
+// says where each arm kept its state. Why the bodies belong in the verdict: a served surface is not
+// answered out of the program alone -- a roadmap door answers a projection from its instance's receipts
+// dir and from the event carrier's snapshot namespace, neither of which this instrument stages, so BOTH
+// ARMS SHARE IT -- and a refusal on such a route carries its reason in its own body. A verdict that quotes
+// only byte lengths cannot tell "the two products differ" from "the state under the route moved between
+// the arms", and that distinction is the difference between a store defect and a shared-state finding.
+// (The first real-arm run on srv1 needed exactly this: /projection.json answered 409 from the fresh start
+// and 200 from the stored product, and the verdict could not say which of the two it was.)
+// What the verdict therefore carries: the two answers, whether the bodies were the same bytes (the reader's
+// own comparison), each body quoted when it is small enough to diagnose and named by length when it is not,
+// and the arms' state.
+fn disagreement(
+  at: Int,
+  path: String,
+  verdict: String,
+  b1: String,
+  b2: String,
+  arms: String,
+) -> ProcessExit {
+  ExitFailure {
+    code: 1,
+    reason: join(
+      [
+        "interpreted-serve-parity: DID-NOT-HOLD request[",
+        to_string(value: at),
+        "] ",
+        path,
+        " ",
+        verdict,
+        "\n  ",
+        bodies_note(b1: b1, b2: b2),
+        "\n  first body: ",
+        quoted_body(body: b1),
+        "\n  second body: ",
+        quoted_body(body: b2),
+        "\n  ",
+        arms,
+      ],
+      "",
+    ),
+  }
+}
+
+// A BODY QUOTED WHEN QUOTING IT DIAGNOSES, and named by length when it would only flood. A refusal on a
+// served surface is a small document (`refusal` and `detail`, sometimes a worktree path and the reason a
+// snapshot would not close) and arrives whole inside the cap; a rendered page is not a diagnosis and is
+// not pasted into a verdict line. Nothing is cut -- a body too long to quote says so, with its length --
+// and the comparison that decided the disagreement was on the full bytes either way, which is what
+// `bodies_note` states.
+fn quoted_body(body: String) -> String {
+  if body |> length <= 1200 {
+    body
+  } else {
+    join(["<", to_string(value: body |> length), " bytes -- too long to quote here>"], "")
+  }
+}
+
+// WHETHER THE TWO BODIES WERE THE SAME BYTES, stated by the reader, which compared them. This is the fact
+// a status disagreement turns on -- identical bodies under 200 and 409 is the program answering once and a
+// law of the route changing the status, while different bodies is the program answering twice -- and it is
+// stated here rather than left for a reader of the verdict to infer from two quotations, because a body too
+// long to quote appears above as a length.
+fn bodies_note(b1: String, b2: String) -> String {
+  if b1 == b2 {
+    join(["the two bodies are the SAME BYTES (", to_string(value: b1 |> length), " bytes each)"], "")
+  } else {
+    join(
+      [
+        "the two bodies DIFFER (",
+        to_string(value: b1 |> length),
+        " bytes against ",
+        to_string(value: b2 |> length),
+        ")",
+      ],
+      "",
+    )
+  }
+}
+
 // THE STATUS AN ARM ANSWERED AT ONE POSITION, or -1 when it answered nothing there: the comparison
 // is on values, never on optionals, so an absent position reads as a disagreement rather than as a
 // shape the judgment has to reason about.
@@ -366,6 +453,7 @@ fn interpreted_serve_parity_compare(
   boot1_bodies: List<String>,
   boot2_statuses: List<Int>,
   boot2_bodies: List<String>,
+  arms: String,
   at: Int,
 ) -> ProcessExit {
   if at >= requests |> length {
@@ -387,36 +475,42 @@ fn interpreted_serve_parity_compare(
                       Absent => missing_position(at: at)
                       Present { value: b2 } =>
                         if s1 != s2 {
-                          ExitFailure {
-                            code: 1,
-                            reason: concat(
-                              "interpreted-serve-parity: DID-NOT-HOLD request[",
-                              to_string(value: at),
-                              "] ",
-                              path,
-                              " answered status ",
-                              to_string(value: s1),
-                              " from the fresh start and ",
-                              to_string(value: s2),
-                              " from the stored product",
+                          disagreement(
+                            at: at,
+                            path: path,
+                            verdict: join(
+                              [
+                                "answered status ",
+                                to_string(value: s1),
+                                " from the fresh start and ",
+                                to_string(value: s2),
+                                " from the stored product",
+                              ],
+                              "",
                             ),
-                          }
+                            b1: b1,
+                            b2: b2,
+                            arms: arms,
+                          )
                         } else if b1 != b2 {
-                          ExitFailure {
-                            code: 1,
-                            reason: concat(
-                              "interpreted-serve-parity: DID-NOT-HOLD request[",
-                              to_string(value: at),
-                              "] ",
-                              path,
-                              " answered ",
-                              to_string(value: b1 |> length),
-                              " bytes from the fresh start and ",
-                              to_string(value: b2 |> length),
-                              " bytes from the stored product",
-                              body_length_note(b1: b1, b2: b2),
+                          disagreement(
+                            at: at,
+                            path: path,
+                            verdict: join(
+                              [
+                                "answered ",
+                                to_string(value: b1 |> length),
+                                " bytes from the fresh start and ",
+                                to_string(value: b2 |> length),
+                                " bytes from the stored product",
+                                body_length_note(b1: b1, b2: b2),
+                              ],
+                              "",
                             ),
-                          }
+                            b1: b1,
+                            b2: b2,
+                            arms: arms,
+                          )
                         } else {
                           interpreted_serve_parity_compare(
                             requests: requests,
@@ -424,6 +518,7 @@ fn interpreted_serve_parity_compare(
                             boot1_bodies: boot1_bodies,
                             boot2_statuses: boot2_statuses,
                             boot2_bodies: boot2_bodies,
+                            arms: arms,
                             at: at + 1,
                           )
                         }
