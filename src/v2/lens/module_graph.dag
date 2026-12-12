@@ -45,6 +45,7 @@ import v2.compiler.module_file_read {
   ModuleFileRead,
   ModuleFileUnread,
   module_source_read,
+  module_source_read_acquired,
 }
 import v2.compiler.reference_site_collector {
   ReferenceSiteCollection,
@@ -1901,7 +1902,7 @@ fn keyed_import_mark_refused(state: KeyedImportClosureState, name: String, cause
   }
 }
 
-fn keyed_import_absorb(state: KeyedImportClosureState, name: String, exclude_substrings: List<String>) -> KeyedImportClosureState {
+fn keyed_import_absorb(state: KeyedImportClosureState, name: String, exclude_substrings: List<String>, acquisition: List<String>) -> KeyedImportClosureState {
   if contains(xs: state.visited, item: name, eq: string_eq)
     || contains(xs: state.queue, item: name, eq: string_eq)
     || keyed_import_excluded(name: name, exclude_substrings: exclude_substrings) {
@@ -1915,10 +1916,11 @@ fn keyed_import_absorb(state: KeyedImportClosureState, name: String, exclude_sub
         name: name,
         cause: "prepared grammar refused"
       )
-      Accepted { value: prepared } => match module_source_read(
+      Accepted { value: prepared } => match module_source_read_acquired(
       module_name: name,
       prepared: prepared,
-      lex: dag_prepared_lex()
+      lex: dag_prepared_lex(),
+      acquisition: acquisition
     ) {
       ModuleFileRead { path: p, declared_module: _, imports: ims } =>
         KeyedImportClosureState {
@@ -1962,7 +1964,7 @@ fn keyed_import_absorb(state: KeyedImportClosureState, name: String, exclude_sub
   }
 }
 
-fn keyed_import_walk(state: KeyedImportClosureState, exclude_substrings: List<String>) -> KeyedImportFold {
+fn keyed_import_walk(state: KeyedImportClosureState, exclude_substrings: List<String>, acquisition: List<String>) -> KeyedImportFold {
   match state.refusal {
     Present { value: r } => KeyedImportFoldRefused { module: r.module, cause: r.cause }
     Absent => match state.queue |> first {
@@ -1976,9 +1978,10 @@ fn keyed_import_walk(state: KeyedImportClosureState, exclude_substrings: List<St
             refusal: state.refusal
           },
           name: name,
-          exclude_substrings: exclude_substrings
+          exclude_substrings: exclude_substrings,
+          acquisition: acquisition
         )
-        keyed_import_walk(state: stepped, exclude_substrings: exclude_substrings)
+        keyed_import_walk(state: stepped, exclude_substrings: exclude_substrings, acquisition: acquisition)
       Absent => KeyedImportFoldComplete { paths: state.reached }
     }
   }
@@ -2008,6 +2011,18 @@ fn dependency_closure_live_excluding(
     // entry the fold cannot answer for.
     KeyedImportFoldRefused { module: entry_path, cause: "layout law names no module for the entry path" }
   } else {
+    // THE WORLD THE FOLD WALKS IS WHAT THE LOADER ACQUIRED: the handed-in list (realized by the
+    // loader when it compiled this program; the carrier refuses, located, when nothing was handed
+    // in) is threaded to the keyed door (v2.compiler.module_file_read module_source_read_acquired),
+    // so a frontier module the loader holds answers present without a probe and an unheld name
+    // under an acquired directory answers established-absent -- the loader's edge law the fold
+    // already honors. Nothing here reads the tree: the list arrives, or the carrier refuses.
+    // COHERENCE GUARD: a hand-in that does not hold the fold's own entry file belongs to ANOTHER
+    // program (a run that never acquired this world); over it every path would answer as absent
+    // under an acquired directory, silently. Such a list is no context at all -- the door falls
+    // back to the listing probe, exactly the pre-acquisition route.
+    let acquisition = running_program_source_closure()
+    let coherent = contains(xs: acquisition, item: entry_path, eq: string_eq)
     keyed_import_walk(
       state: KeyedImportClosureState {
         reached: no_paths,
@@ -2015,7 +2030,8 @@ fn dependency_closure_live_excluding(
         queue: [entry_name],
         refusal: Absent
       },
-      exclude_substrings: exclude_substrings
+      exclude_substrings: exclude_substrings,
+      acquisition: if coherent { acquisition } else { no_paths }
     )
   }
 }

@@ -1,6 +1,6 @@
 module v2.compiler.module_file_read
 
-import std.algebra { Cons, Empty, fold_list, list_snoc_item }
+import std.algebra { Cons, Empty, contains, fold_list, is_empty, list_snoc_item }
 import std.types { Char, List, String }
 import std.optional { Absent, Optional, Present }
 import std.host_text { chars, text_of_chars }
@@ -14,6 +14,7 @@ import extdeps.filesystem.filesystem_io {
   listed_entry_presence
 }
 import std.unicode.char_class { unicode_char_code_point }
+import v2.std.text { string_eq }
 import v2.std.qualified_name { QualifiedName }
 import v2.extdeps.languages.dag { qualified_name_from_module_node }
 import v2.compiler.normalized_tree { NormalizedTree }
@@ -246,6 +247,30 @@ type ModuleFileReading
 // differing from the name it was asked for. Consumers inherit the check and need no compare of
 // their own; a mismatched reading never follows into an import walk and never marks a seen name.
 fn module_source_read(module_name: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> ModuleFileReading {
+  module_source_read_acquired(
+    module_name: module_name,
+    prepared: prepared,
+    lex: lex,
+    acquisition: no_acquisition_held_paths
+  )
+}
+
+// THE NAME-KEYED ROUTE OVER A HANDED-IN ACQUISITION. The acquisition is the LOADER's own record of
+// the files it acquired for this program (the same list the running-program closure hand-in carries,
+// threaded in by the consumer that owns it -- v2.lens.module_graph keyed_import_absorb -- never read
+// from the tree here). It is THE WORLD the program may meet: a path the acquisition holds answers
+// present without a probe; a path under a directory the acquisition enumerated (the parents of its
+// held paths) but does NOT hold answers ESTABLISHED-ABSENT, the loader's edge law the fold already
+// honors; a path outside every acquired directory falls back to the listing probe, unchanged. An
+// EMPTY acquisition means NO acquisition context -- the probe route, exactly as before: the world
+// is unknown, not empty. The admission still runs once, in module_source_read_text, shared with
+// module_source_read so the seam's red is the production red.
+fn module_source_read_acquired(
+  module_name: String,
+  prepared: PreparedGrammar,
+  lex: PreparedLexRules,
+  acquisition: List<String>
+) -> ModuleFileReading {
   match module_file(layout: repository_storage_layout(), name: module_name) {
     ModuleNameUnderivable { name: _, cause: _ } => ModuleFileUnread {
       path: "",
@@ -256,10 +281,11 @@ fn module_source_read(module_name: String, prepared: PreparedGrammar, lex: Prepa
       // own file through the same presence-and-read machinery as the path route and then hands the
       // bytes to the very same admitted reading the witness exercises; the admission call exists
       // once, in module_source_read_text, so the seam's red is the production red.
-      read_one_source_file(
+      read_one_source_file_acquired(
         path: repository_path_of_module_file(file: f),
         prepared: prepared,
         lex: lex,
+        acquisition: acquisition,
         on_text: fn(text) {
           module_source_read_text(
             module_name: module_name,
@@ -271,6 +297,48 @@ fn module_source_read(module_name: String, prepared: PreparedGrammar, lex: Prepa
         }
       )
   }
+}
+
+data no_acquisition_held_paths: List<String> = []
+
+fn read_one_source_file_acquired(
+  path: String,
+  prepared: PreparedGrammar,
+  lex: PreparedLexRules,
+  acquisition: List<String>,
+  on_text: fn(String) -> ModuleFileReading
+) -> ModuleFileReading {
+  if !is_empty(xs: acquisition) && contains(xs: acquisition, item: path, eq: string_eq) {
+    let read = Filesystem.Read(path: path)
+    if !read.success {
+      ModuleFileUnread { path: path, cause: concat("unreadable ", path) }
+    } else {
+      on_text(read.content)
+    }
+  } else if !is_empty(xs: acquisition)
+    && contains(xs: acquisition_directories(acquisition: acquisition), item: parent_directory_of(path: path), eq: string_eq) {
+    ModuleFileAbsent {
+      path: path,
+      established: true,
+      cause: concat("not acquired under ", concat(parent_directory_of(path: path), ": the acquisition enumerated this directory and holds no such file"))
+    }
+  } else {
+    read_one_source_file(path: path, prepared: prepared, lex: lex, on_text: on_text)
+  }
+}
+
+// The directories the acquisition ENUMERATED: the parent of every path it holds, deduplicated. A
+// probed entry under one of these is settled by the acquisition itself; elsewhere the listing
+// probe answers, as it did before any acquisition existed.
+fn acquisition_directories(acquisition: List<String>) -> List<String> {
+  fold_list(
+    xs: acquisition,
+    empty: no_acquisition_held_paths,
+    cons: fn(acc, p) {
+      let d = parent_directory_of(path: p)
+      if contains(xs: acc, item: d, eq: string_eq) { acc } else { list_snoc_item(xs: acc, item: d) }
+    }
+  )
 }
 
 // THE ONE-FILE ROUTE. `path` names one file; nothing under its directory is read, and no sibling
