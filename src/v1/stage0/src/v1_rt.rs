@@ -1266,6 +1266,7 @@ pub fn rc_map_merge<K: std::cmp::Eq + std::hash::Hash + Clone, V: Clone>(
 // generic frame carries per key-supplying binder, decided at the call site where the
 // instantiation IS resolved. It selects ONLY the retention behaviour of an admitted-key
 // insert; comparison and hash never travel -- the K: Eq + Hash bounds of the binder realize those.
+#[derive(Clone, Copy)]
 pub enum KeyRetention {
     AdmittedRetention,
     OrdinaryInsert,

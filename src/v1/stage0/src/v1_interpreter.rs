@@ -15245,17 +15245,52 @@ fn key_retention_demand_for_call(ctx: &InterpContext, fn_node: &Rc<Node>) -> Rc<
     if let Some(hit) = ctx.key_retention_demand_cache.borrow().get(&key) {
         return hit.clone();
     }
-    let demand = Rc::new(match fn_node.body.clone() {
-        Some(body) => crate::v1_compiler_infer::v1_key_retention_demand_for_fn(
-            body,
-            crate::v1_std_core::item_generic_param_names(fn_node.clone(), ctx.si()),
-            ctx.si(),
-        )
-        .iter()
-        .cloned()
-        .collect(),
-        None => Vec::new(),
-    });
+    let demand = match fn_node.body.clone() {
+        Some(body) => {
+            // THE SAME-MODULE FUNCTION INDEX for the transitive reading (DP-M6 #17729, ruling A
+            // amendment: evidence survives generic-to-generic calls). Built from the module that
+            // owns the callee, exactly the population the emitted def site builds from its module
+            // items -- one relation, both routes.
+            let owner = ctx
+                .indexes
+                .file_module_paths
+                .get(fn_node.span.file.as_str())
+                .cloned();
+            let fn_decls: im::HashMap<String, Rc<Node>> = match owner.as_deref() {
+                Some(owner_path) => {
+                    let mut built: im::HashMap<String, Rc<Node>> = im::HashMap::new();
+                    if let Some(tm) = ctx.typed_module_for_authored_path(owner_path) {
+                        for item in tm.items.iter() {
+                            if (item.module_item_kind.clone()
+                                == crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction)
+                            {
+                                let nm =
+                                    crate::v1_std_core::authored_name_at(ctx.si(), item.clone());
+                                built.insert(format!("{}::{}", owner_path, nm), item.clone());
+                            }
+                        }
+                    }
+                    built
+                }
+                None => im::HashMap::new(),
+            };
+            let __walked = crate::v1_compiler_infer::v1_key_retention_demand_for_fn(
+                body.clone(),
+                crate::v1_std_core::item_generic_param_names(fn_node.clone(), ctx.si()),
+                ctx.si(),
+                fn_node.params.clone(),
+                Rc::new(fn_decls.into_iter().map(|(k, v)| (k, v)).collect()),
+                owner.unwrap_or_default(),
+                0,
+                crate::v1_compiler_infer::map_key_retention_collect_let_inits(
+                    body.clone(),
+                    Rc::new(im::HashMap::new()),
+                ),
+            );
+            Rc::new(__walked.iter().cloned().collect())
+        }
+        None => Rc::new(Vec::new()),
+    };
     ctx.key_retention_demand_keepalive
         .borrow_mut()
         .push(fn_node.clone());

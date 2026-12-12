@@ -4010,6 +4010,135 @@ fn map_key_retention_binder(map_type_node: Node, retention_names: List<String>) 
   }
 }
 
+// THE SYNTACTIC BINDER READING of a keyed carrier's KEY position (DP-M6 #17729). The declared
+// type of a frame parameter is read PRE-INSTANTIATION, where the resolution-bearing
+// `map_key_realization_evidence` sees no declaring identity on a binder reference (absence is
+// evidence ABSENCE, correctly saying nothing there). When nothing else spoke, the frame's own
+// declaration still names its binders: a two-child keyed kernel carrier (the Map spelling or its
+// algebra alias -- the same gate class the emitter's container lowering reads, see
+// node_is_keyed_algebra_spelling's tracked residue) whose key child is spelled as one of the
+// frame's binders supplies that binder's demand. The head gate is what keeps `List<K>`-shaped
+// element positions from being read as keys.
+fn map_key_retention_binder_syntactic(
+  map_type_node: Node,
+  retention_names: List<String>,
+  source_indices: Map<String, NewlineIndex>
+) -> String? {
+  if (retention_names |> count) == 0 { return Absent }
+  if (map_type_node.children |> count) != 2 { return Absent }
+  if !container_spelling_is_algebra(
+    name: qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: map_type_node)),
+    algebra: "FinitelySupportedFunction"
+  ) { return Absent }
+  // The key child's NAME is the carrier declaration's own type variable (`Map<K, V>`'s K), not the
+  // referring frame's binder spelling -- a two-binder frame `fn f<K1, K2>(...)` names its keys K1
+  // and K2 in the source while both children carry the carrier's K. Read the AUTHORED spelling at
+  // the key position, like every other reading of a declaration's source grain.
+  match map_type_node.children |> first {
+    Absent => Absent
+    Present { value: key_child } =>
+      match retention_names |> filter(nm => authored_name_at(source_indices: source_indices, node: key_child) == nm) |> first {
+        Present { value: nm } => Present { value: nm }
+        Absent => Absent
+      }
+  }
+}
+
+// THE CALL'S KEY-OPERATION SPELLING (the one reading the demand walker and the local-binding flow
+// below share): the resolved primitive identity when the call semantics carries one (the authored
+// name can be an alias), else the call's own name; a method call's name is its method.
+fn map_key_retention_call_spelling(node: Node) -> String {
+  match node.expr_data {
+    ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match cs {
+        Present { value: ResolvedDirectCallSemantics { target: RuntimePrimitiveCall { primitive_name: pn, projected_from: _ }, application_plan: _ } } => pn
+        Present { value: PlainCallSemantics { target: RuntimePrimitiveCall { primitive_name: pn, projected_from: _ } } } => pn
+        _ => node.name
+      }
+    ExprMethodCall { method_semantics: _ } => node.name
+    _ => ""
+  }
+}
+
+// THE LET-BINDINGS OF A FRAME (name -> initializer), read from the frame's own body: a keyed
+// operation on a map bound by `let` (the corpus's `let once = map_insert(m, first, 7)` shape) is
+// the SAME key demand as the operation on the parameter the binding was built from. The demand
+// walker collects this from the body it walks; the emitted write-site verdict reads it from the
+// frame's emit-info -- both from this one collector over the same tree.
+fn map_key_retention_collect_let_inits(node: Node, acc: Map<String, Node>) -> Map<String, Node> {
+  let with_self = match node.expr_data {
+    ExprLet =>
+      match node.children |> first {
+        Present { value: v } => map_insert(acc, node.name, v)
+        Absent => acc
+      }
+    _ => acc
+  }
+  node.children |> fold(init: with_self, f: (a, c) => map_key_retention_collect_let_inits(node: c, acc: a))
+}
+
+fn map_key_retention_binder_from_param_name(
+  operand: Node,
+  value_params: List<Node>,
+  generic_param_names: List<String>,
+  source_indices: Map<String, NewlineIndex>,
+  local_inits: Map<String, Node>,
+  depth: Int
+) -> List<String> {
+  if (generic_param_names |> count) == 0 { return [] }
+  // The call tree labels each keyed-operation child with the callee's FORMAL; the actual argument
+  // reference lives one level below. Read the actual, not the label.
+  let inner = if (operand.children |> count) == 1 {
+    match operand.children |> first { Present { value: c } => c, Absent => operand }
+  } else { operand }
+  if (inner.children |> count) != 0 { return [] }
+  let matches = value_params |> filter(p => authored_name_at(source_indices: source_indices, node: p) == inner.name)
+  match matches |> first {
+    Present { value: p } =>
+      match map_key_realization_evidence(map_type_node: param_node_type_expr(n: p), source_indices: source_indices) {
+        MapKeyEvidenceGenericBinder => match map_key_retention_binder(map_type_node: param_node_type_expr(n: p), retention_names: generic_param_names) {
+          Present { value: binder } => [binder]
+          Absent => []
+        }
+        _ =>
+          // SYNTACTIC BINDER ARM: the declared type of a frame parameter is read pre-instantiation,
+          // so the resolution-bearing evidence judgment sees no declaring identity there. A keyed
+          // kernel collection whose KEY position is spelled as one of the frame's binders supplies
+          // that binder's demand; the head gate keeps `List<K>`-shaped children (element positions)
+          // from being read as keys.
+          match map_key_retention_binder_syntactic(map_type_node: param_node_type_expr(n: p), retention_names: generic_param_names, source_indices: source_indices) {
+            Present { value: binder } => [binder]
+            Absent => []
+          }
+      }
+    Absent =>
+      // THE LOCAL-BINDING FLOW: an operand that names a frame-local `let` is judged from the
+      // binding's initializer -- a keyed operation on a map bound by `let` demands exactly what the
+      // same operation demands on the operand the binding was built from. Bounded (development
+      // limitation, disclosed): chains of at most 3 bindings; longer chains stay undemanded and
+      // their write sites take the located refusal, never the ordinary insert.
+      if depth > 3 { return [] }
+      match map_get(local_inits, inner.name) {
+        Absent => []
+        Present { value: init } =>
+          if !is_map_key_operation_spelling(name: map_key_retention_call_spelling(node: init)) { [] }
+          else {
+            init.children |> fold(init: [], f: (acc, child) =>
+              v1_union_string_names(
+                base: acc,
+                extra: map_key_retention_binder_from_param_name(
+                  operand: child,
+                  value_params: value_params,
+                  generic_param_names: generic_param_names,
+                  source_indices: source_indices,
+                  local_inits: local_inits,
+                  depth: depth + 1
+                )))
+          }
+      }
+  }
+}
+
 // THE KEY-RETENTION DEMAND OF A DECLARATION (DP-M6 #17729, narrowed ruling B): the frame's binders
 // that supply a map-key operation's key position somewhere in its body. This is THE RECORDED BINDER
 // EVIDENCE both routes key on -- the emitter's def site parameterizes a generic frame exactly on
@@ -4019,25 +4148,77 @@ fn map_key_retention_binder(map_type_node: Node, retention_names: List<String>) 
 // def/call asymmetry that refused to compile `empty_map<K, V>()`: a declared `Map<K, V>` parameter
 // with no keyed operation anywhere in the body supplies no binder evidence and gets no parameter,
 // on every route, because nothing inside can ask for a disposition.
+// THE FORMAL POSITION THAT SUPPLIES A KEYED POSITION ON ONE OF THE CALLEE'S BINDERS: a keyed
+// carrier `Map<B, _>` (two children, key child first) or a bare key operand whose type IS the
+// binder (one child). The key child's AUTHORED spelling names the callee's binder -- the child
+// node's `name` is the carrier declaration's own type variable, so the source grain is read, as
+// everywhere else a declaration is consulted.
+// The KEY position of a declared parameter type, following the key child through at most
+// two algebra/container layers. A demand can ride a nested carrier: map_from_entries<K,V>
+// (#gunbc.crate_partition::assignment_has_scc_split, std.algebra) folds its
+// `entries: FreeMonoid<MapIntroductionEntry<K, V>>` into map_entry_insert, whose keyed formal
+// demands K -- the binder sits two layers under the parameter's declared type. Only the KEY
+// position (first child) is followed: an algebra's value position is never its key.
+fn map_key_retention_keyed_chain_binder(
+  fty: Node,
+  generics: List<String>,
+  source_indices: Map<String, NewlineIndex>,
+  hops: Int
+) -> String? {
+  if hops < 0 { return Absent }
+  let n = fty.children |> count
+  if n != 1 && n != 2 { return Absent }
+  match fty.children |> first {
+    Absent => Absent
+    Present { value: key_child } =>
+      let authored = authored_name_at(source_indices: source_indices, node: key_child)
+      if authored != "" && (generics |> any(nm => nm == authored)) {
+        Present { value: authored }
+      } else if (key_child.children |> count) >= 1 {
+        map_key_retention_keyed_chain_binder(
+          fty: key_child,
+          generics: generics,
+          source_indices: source_indices,
+          hops: hops - 1
+        )
+      } else {
+        Absent
+      }
+  }
+}
+
+fn map_key_retention_formal_key_binder(
+  formal: Node,
+  callee_generics: List<String>,
+  source_indices: Map<String, NewlineIndex>
+) -> String? {
+  map_key_retention_keyed_chain_binder(
+    fty: param_node_type_expr(n: formal),
+    generics: callee_generics,
+    source_indices: source_indices,
+    hops: 2
+  )
+}
+
 fn v1_key_retention_demand_for_fn(
   body: Node,
   generic_param_names: List<String>,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, NewlineIndex>,
+  value_params: List<Node>,
+  fn_decls: Map<String, Node>,
+  module_name: String,
+  depth: Int,
+  local_inits: Map<String, Node>
 ) -> List<String> {
   if (generic_param_names |> count) == 0 { return [] }
-  let spelling = match body.expr_data {
-    // A call's spelling: the resolved primitive identity when the call semantics carries one (the
-    // authored name can be an alias), else the call's own name; a method call's name is its method.
-    ExprCall { call_semantics: cs, descent_evidence: _ } =>
-      match cs {
-        Present { value: ResolvedDirectCallSemantics { target: RuntimePrimitiveCall { primitive_name: pn, projected_from: _ }, application_plan: _ } } => pn
-        Present { value: PlainCallSemantics { target: RuntimePrimitiveCall { primitive_name: pn, projected_from: _ } } } => pn
-        _ => body.name
-      }
-    ExprMethodCall { method_semantics: _ } => body.name
-    _ => ""
-  }
-  let here = if !is_map_key_operation_spelling(name: spelling) { [] } else {
+  // BOUND for the transitive reading (development limitation, disclosed): the same-module callee
+  // walk recurses through at most 3 frames of generic forwarding. Corpus forwarding chains are
+  // one frame deep; the bound keeps a mutual-recursion pair from diverging where no groundings
+  // exist to stop it. A demanded op behind a longer chain is undemanded there and its write site
+  // takes the located unsupplied refusal -- never the ordinary insert.
+  if depth > 3 { return [] }
+  let spelling = map_key_retention_call_spelling(node: body)
+  let here = if is_map_key_operation_spelling(name: spelling) {
     body.children |> fold(init: [], f: (acc, child) =>
       let found = match child.inferred {
         Present { value: Resolved { node: ty } } =>
@@ -4048,17 +4229,105 @@ fn v1_key_retention_demand_for_fn(
             }
             _ => []
           }
-        _ => []
+        _ => map_key_retention_binder_from_param_name(
+          operand: child,
+          value_params: value_params,
+          generic_param_names: generic_param_names,
+          source_indices: source_indices,
+          local_inits: local_inits,
+          depth: 0
+        )
       }
       v1_union_string_names(base: acc, extra: found))
-  }
+  } else if (depth < 3) {
+    // THE TRANSITIVE ARM (DP-M6 #17729, ruling A amendment: evidence survives generic-to-generic
+    // calls): a call to a SAME-MODULE generic whose formal at this position supplies a keyed
+    // position on one of ITS binders, and that binder is demanded inside the callee (computed by
+    // THIS walker -- one relation), forwards the demand to the binder the actual names here. The
+    // call tree labels each child with the callee's formal; the callee is looked up by spelling
+    // under the emitting module. Cross-module user generics are out of this cut's reach (no
+    // declared identity is consulted here): such a chain stays undemanded and refuses at its
+    // write site rather than answering ordinary.
+    match body.expr_data {
+      ExprCall { call_semantics: _, descent_evidence: _ } =>
+        match map_get(fn_decls, concat(module_name, "::", spelling)) {
+          Absent => []
+          Present { value: callee } =>
+            match callee.body {
+              Absent => []
+              Present { value: callee_body } =>
+                let callee_generics = callee.params |> map(p => generic_param_name_at(n: p, source_indices: source_indices))
+                  |> filter(nm => nm != "")
+                let callee_demand = v1_key_retention_demand_for_fn(
+                  body: callee_body,
+                  generic_param_names: callee_generics,
+                  source_indices: source_indices,
+                  value_params: callee.params,
+                  fn_decls: fn_decls,
+                  module_name: module_name,
+                  depth: depth + 1,
+                  local_inits: map_key_retention_collect_let_inits(node: callee_body, acc: empty_map())
+                )
+                body.children |> fold(init: [], f: (acc, child) =>
+                  match callee.params |> filter(p => authored_name_at(source_indices: source_indices, node: p) == child.name) |> first {
+                    Absent => acc
+                    Present { value: formal } =>
+                      match map_key_retention_formal_key_binder(formal: formal, callee_generics: callee_generics, source_indices: source_indices) {
+                        Absent => acc
+                        Present { value: gb } =>
+                          if !(callee_demand |> any(d => d == gb)) { acc }
+                          else
+                            let direct = map_key_retention_binder_from_param_name(
+                              operand: child,
+                              value_params: value_params,
+                              generic_param_names: generic_param_names,
+                              source_indices: source_indices,
+                              local_inits: local_inits,
+                              depth: 0
+                            )
+                            match direct {
+                              Present { value: binder } => v1_union_string_names(base: acc, extra: [binder])
+                              Absent =>
+                                // CONSERVATIVE FRAME DEMAND: the callee demands keyed evidence
+                                // and the actual here is not a resolvable name (a fold
+                                // accumulator or closure parameter, as in map_from_entries
+                                // #gunbc.crate_partition::assignment_has_scc_split folding
+                                // entries into map_entry_insert). The evidence can only ride the
+                                // frame's own signature: demand every binder that appears at a
+                                // key position in this function's declared parameter types.
+                                v1_union_string_names(
+                                  base: acc,
+                                  extra: value_params |> fold(init: [], f: (a, p) =>
+                                    match map_key_retention_keyed_chain_binder(
+                                      fty: param_node_type_expr(n: p),
+                                      generics: generic_param_names,
+                                      source_indices: source_indices,
+                                      hops: 2
+                                    ) {
+                                      Present { value: b } => v1_union_string_names(base: a, extra: [b])
+                                      Absent => a
+                                    })
+                                )
+                            }
+                      }
+                  })
+            }
+        }
+      _ => []
+    }
+  } else { [] }
   body.children |> fold(init: here, f: (acc, child) =>
     v1_union_string_names(
       base: acc,
       extra: v1_key_retention_demand_for_fn(
         body: child,
         generic_param_names: generic_param_names,
-        source_indices: source_indices
+        source_indices: source_indices,
+        value_params: value_params,
+        fn_decls: fn_decls,
+        module_name: module_name,
+        depth: depth,
+        local_inits: local_inits
       )))
 }
 
@@ -24114,6 +24383,7 @@ fn build_value_ref_graph_info(modules: List<TypedModule>, registry: Map<String, 
     fn_map_key_bounds: base.fn_map_key_bounds,
     fn_key_retention_binders: empty_map(),
     frame_key_retention_binders: [],
+    frame_value_params: [],
     fn_equality_bounds: base.fn_equality_bounds,
     recursive_type_set: base.recursive_type_set,
     fielded_variants: base.fielded_variants,
@@ -24166,6 +24436,7 @@ fn build_emit_graph_info(modules: List<TypedModule>, registry: Map<String, ItemI
     fn_map_key_bounds: empty_map(),
     fn_key_retention_binders: empty_map(),
     frame_key_retention_binders: [],
+    frame_value_params: [],
     fn_equality_bounds: empty_map(),
     recursive_type_set: all_recursive,
     fielded_variants: variant_shapes.fielded,
