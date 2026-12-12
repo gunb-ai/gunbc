@@ -1,6 +1,7 @@
 module test.claim.host_text_crossing_entry_witness
 
 import v2.std.text { string_is_empty }
+import v2.lens.module_graph { running_program_source_closure }
 
 // THE GENERATED CROSSING ON THE ENTRY-RESOLVE SURFACE (claim runs, claim_batch, demand-acquired `gunbc
 // run`). A host-text value meets a v2.std.text.String formal, so the compiler generates a call to the
@@ -19,4 +20,23 @@ test fn an_empty_host_text_crosses_to_an_empty_sequence() -> Bool {
 
 test fn a_nonempty_host_text_crosses_to_a_nonempty_sequence() -> Bool {
   !host_is_empty(s: "a")
+}
+
+// THE GENERATED-PROVIDER CASE OF THE P1-1b CONTROL (side-chat msg_94c1e0bc): the crossing
+// above makes the entry-resolve loop ACQUIRE the conversion plan's route module, and the
+// acquisition adds generated providers as SEEDS whose closures are appended in the next
+// round -- the traversal no longer starts only at the entry. The reported population is
+// the actual per-round admitted population handed forward by the loader (the compiled-in
+// subject row), so the generated provider's source must appear in it. Before the fix this
+// claim went DID-NOT-HOLD: the hand-in was nonempty but incomplete, missing the provider
+// seeds the compilation really acquires. This module's AUTHORED imports hold no coercion
+// route: nothing but provider acquisition puts this path in a program-closure list.
+data generated_provider_path: String = "src/v2/std/coercion.dag"
+
+fn provider_closure_has(closure: List<String>, path: String) -> Bool {
+  any(closure, m => m == path)
+}
+
+test fn the_compiled_in_closure_carries_the_generated_provider() -> Bool {
+  provider_closure_has(closure: running_program_source_closure(), path: generated_provider_path)
 }

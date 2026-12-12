@@ -2,8 +2,11 @@ module test.claim.module_graph.import_closure_live
 
 import std.algebra { FreeMonoid, contains, fold_list, for_all, list_snoc_item, string_contains }
 import v2.lens.module_graph {
+  AbsenceRefuse,
+  AbsenceWalkPast,
   KeyedImportFoldComplete,
   KeyedImportFoldRefused,
+  keyed_import_absence_policy,
   ModuleDeclarationFact,
   ModuleDependencyEdge,
   build_dependency_adjacency,
@@ -198,5 +201,31 @@ test fn the_live_keyed_fold_refuses_an_entry_the_layout_cannot_name() -> Bool {
     KeyedImportFoldRefused { module: m, cause: c } =>
       m == "dag/test/claim/module_graph/not_a_module.txt" && string_contains(s: c, pattern: "names no module")
     KeyedImportFoldComplete { paths: _ } => false
+  }
+}
+
+// THE FOLD'S ABSENCE POLICY AT ITS PRODUCTION DECISION (side-chat P1-2, msg_94c1e0bc): an
+// ESTABLISHED absence is the loader's edge law -- walk past, no edge. An INDETERMINATE presence
+// (established:false, a refused listing) is an unknown subtree: the fold must refuse, never
+// finish Complete over it. These decide the ModuleFileAbsent arm of keyed_import_absorb directly.
+test fn the_fold_absence_policy_walks_past_an_established_absence() -> Bool {
+  keyed_import_absence_policy(
+    path: "dag/test/claim/module_graph/never_declared_anywhere.dag",
+    established: true,
+    cause: "listing answered absent"
+  ) == AbsenceWalkPast
+}
+
+test fn the_fold_absence_policy_refuses_an_indeterminate_presence() -> Bool {
+  match keyed_import_absence_policy(
+    path: "src/v2/lens/module_graph.dag/phantom_under_a_file.dag",
+    established: false,
+    cause: "FilesystemEntryPresenceIndeterminate"
+  ) {
+    AbsenceRefuse { cause: c } =>
+      string_contains(s: c, pattern: "presence indeterminate")
+        && string_contains(s: c, pattern: "phantom_under_a_file.dag")
+        && string_contains(s: c, pattern: "FilesystemEntryPresenceIndeterminate")
+    AbsenceWalkPast => false
   }
 }

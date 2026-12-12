@@ -1861,6 +1861,20 @@ type KeyedImportFold
   = KeyedImportFoldComplete { paths: FreeMonoid<String> }
   | KeyedImportFoldRefused { module: String, cause: String }
 
+// THE FOLD'S ABSENCE POLICY, isolated so the decision is checkable apart from the walk.
+// established:true = a listing ANSWERED absence: no edge, walk past. established:false =
+// presence INDETERMINATE (refused listing): the subtree is unknown, so a Complete fold over
+// it would be a lie -- refuse. Consumed by keyed_import_absorb's ModuleFileAbsent arm.
+type KeyedImportAbsenceStep = AbsenceWalkPast | AbsenceRefuse { cause: String }
+
+fn keyed_import_absence_policy(path: String, established: Bool, cause: String) -> KeyedImportAbsenceStep {
+  if established {
+    AbsenceWalkPast
+  } else {
+    AbsenceRefuse { cause: concat("presence indeterminate for ", path, ": ", cause) }
+  }
+}
+
 fn keyed_import_excluded(name: String, exclude_substrings: List<String>) -> Bool {
   fold_list(
     xs: exclude_substrings,
@@ -1917,10 +1931,17 @@ fn keyed_import_absorb(state: KeyedImportClosureState, name: String, exclude_sub
           ),
           refusal: state.refusal
         }
-      // Absence is the loader's edge law, not a defect: an imported module no layout answers
-      // for is undeclared and contributes no edge, no path -- recorded, walked past, never a
-      // refusal. EVERY OTHER door refusal is fatal to the fold: partial is not an answer.
-      ModuleFileAbsent { path: _, established: _, cause: _ } => keyed_import_mark_visited(state: state, name: name)
+      // Absence ESTABLISHED BY A LISTING is the loader's edge law, not a defect: an imported
+      // module no layout answers for is undeclared and contributes no edge, no path -- recorded,
+      // walked past, never a refusal. But established:false means PRESENCE INDETERMINATE (a
+      // refused listing, FilesystemEntryPresenceIndeterminate): the module might exist, so its
+      // subtree is unknown and the fold must NOT finish Complete over it. EVERY door refusal,
+      // and every indeterminate presence, is fatal to the fold: partial is not an answer.
+      ModuleFileAbsent { path: p, established: e, cause: c } =>
+        match keyed_import_absence_policy(path: p, established: e, cause: c) {
+          AbsenceWalkPast => keyed_import_mark_visited(state: state, name: name)
+          AbsenceRefuse { cause: rc } => keyed_import_mark_refused(state: state, name: name, cause: rc)
+        }
       ModuleFileNoDeclaration { path: _, cause: c } => keyed_import_mark_refused(
         state: state,
         name: name,

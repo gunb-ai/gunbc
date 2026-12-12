@@ -432,20 +432,16 @@ fn close_over_layout(
             })?;
         syntax.insert(source.path.clone(), parsed);
         // The second edge source, from this same parse: demanded names that are
-        // neither this module's ancestors (bare references bind at any proper
-        // ancestor; the ancestor's own module file, when present, is admitted
-        // by that demand and reaches the closure through it, not as an edge)
-        // nor already-recorded imports. Sorted by demanded's own order.
-        let mut ancestors: HashSet<String> = HashSet::new();
-        for (dot, _) in module.match_indices('.') {
-            ancestors.insert(module[..dot].to_string());
-        }
+        // not already-recorded imports, INCLUDING this module's ancestors. An
+        // ancestor declarer is a source the compilation really acquires
+        // (`extend_with_layout_ancestor_declarers` joins it to the program), so
+        // the handed-forward closure must carry the edge -- dropping ancestor
+        // names here made the hand-in incomplete for the fx.a.b/AncestorRecord
+        // class (side-chat P1-1a, msg_94c1e0bc). Sorted by demanded's own order.
         reference_demands.extend(
             demanded
                 .iter()
-                .filter(|name| {
-                    !ancestors.contains(*name) && !parsed_imports.iter().any(|i| i == *name)
-                })
+                .filter(|name| !parsed_imports.iter().any(|i| i == *name))
                 .cloned()
                 .map(|target| (source.path.clone(), target)),
         );
@@ -489,6 +485,15 @@ pub(crate) struct DemandAcquisition {
     layout_edges: RefCell<Vec<(String, String)>>,
     layout_reference_edges: RefCell<Vec<(String, String)>>,
     layout_admitted: RefCell<std::collections::HashMap<String, String>>,
+    /// The admission-ordered PATHS of the most recent acquisition round
+    /// (seeds in seed order, then FIFO worklist). THE RUNNING-PROGRAM CLOSURE
+    /// IS THIS TABLE, handed forward unchanged -- the actual per-round source
+    /// population the compilation acquires, including generated-provider seeds
+    /// and ancestor declarers. Ordering contract: seeds first in seed order
+    /// (entry, then providers in discovery order, the `providers` vector is
+    /// append-only), then each newly admitted module once, in worklist order;
+    /// first-seen-wins, no duplicates.
+    layout_admitted_order: RefCell<Vec<String>>,
 }
 
 type LayoutReadAnswer = Result<Option<Rc<SourceFile>>, String>;
@@ -508,6 +513,7 @@ impl DemandAcquisition {
             layout_edges: RefCell::default(),
             layout_reference_edges: RefCell::default(),
             layout_admitted: RefCell::default(),
+            layout_admitted_order: RefCell::default(),
         })
     }
 
@@ -587,6 +593,11 @@ impl DemandAcquisition {
             .iter()
             .cloned()
             .collect::<std::collections::HashMap<_, _>>();
+        *self.layout_admitted_order.borrow_mut() = closure
+            .admitted
+            .iter()
+            .map(|(_, path)| path.clone())
+            .collect();
         let facts =
             module_graph_facts_from_acquired(&closure.sources, closure.imports, &self.source_roots);
         Ok(Rc::new(new_multi_entry_index_acquired(
@@ -682,62 +693,28 @@ impl DemandAcquisition {
 
     /// THE RUNNING-PROGRAM CLOSURE, AS THE COMPILER SUPPLIES IT
     /// (gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated).
-    /// The transitive reach of the entry's own file over the layout
-    /// acquisition's OWN edge tables -- the normalized `import` capture first
-    /// (in capture order), then the strict reference demands of the same
-    /// parses -- with every edge target resolved through the admission table.
-    /// This is the admitted acquisition itself, not a second derivation: no
-    /// path here exists that `close_over_layout` did not walk, and a module
-    /// the acquisition reached is missing from no receipt. First-seen-wins in
-    /// BFS discovery order; a target the acquisition never admitted
-    /// (an import of a module no layout answered) contributes no path, which
-    /// is exactly the loader's own rule at acquisition time.
-    pub(super) fn admitted_program_closure(&self, entry_path: &str) -> Result<Vec<String>, String> {
-        use std::collections::{HashMap, HashSet};
-        let admitted = self.layout_admitted.borrow();
+    /// This is THE ACTUAL PER-ROUND SOURCE POPULATION of the layout acquisition,
+    /// handed forward unchanged: the admission-ordered paths of the round that
+    /// acquired the index the program compiles against -- entry seed,
+    /// generated-provider seeds and their appended closures, ancestor
+    /// declarers, imports, and strict reference demands, each once. It is not
+    /// a second derivation: no path here exists that `close_over_layout` did
+    /// not walk, and no source the acquisition walked is missing from it
+    /// (side-chat P1-1, msg_94c1e0bc: ancestors and generated providers are
+    /// acquisition facts, not derivations from the entry). Ordering contract:
+    /// see `layout_admitted_order`. An empty table means no acquisition has
+    /// run -- a refusal, never an empty list.
+    pub(super) fn admitted_program_closure(
+        &self,
+        _entry_path: &str,
+    ) -> Result<Vec<String>, String> {
+        let admitted = self.layout_admitted_order.borrow();
         if admitted.is_empty() {
             return Err(
                 "no layout acquisition has run, so no closure can be handed forward".to_string(),
             );
         }
-        let edges = self.layout_edges.borrow();
-        let reference_edges = self.layout_reference_edges.borrow();
-        let mut adjacency: HashMap<&str, Vec<&str>> = HashMap::new();
-        for (from, target) in edges.iter() {
-            adjacency
-                .entry(from.as_str())
-                .or_default()
-                .push(target.as_str());
-        }
-        for (from, target) in reference_edges.iter() {
-            adjacency
-                .entry(from.as_str())
-                .or_default()
-                .push(target.as_str());
-        }
-        let mut reached: HashSet<String> = HashSet::new();
-        let mut closure = Vec::new();
-        let mut queue = VecDeque::from([entry_path.to_string()]);
-        reached.insert(entry_path.to_string());
-        closure.push(entry_path.to_string());
-        while let Some(path) = queue.pop_front() {
-            let Some(targets) = adjacency.get(path.as_str()) else {
-                continue;
-            };
-            for target in targets {
-                // The loader's own edge law: a target the acquisition never
-                // admitted (a layout that answered nothing for it) is not in
-                // the program and contributes no path.
-                let Some(target_path) = admitted.get(*target) else {
-                    continue;
-                };
-                if reached.insert(target_path.clone()) {
-                    closure.push(target_path.clone());
-                    queue.push_back(target_path.clone());
-                }
-            }
-        }
-        Ok(closure)
+        Ok(admitted.clone())
     }
 
     fn settle_with(
