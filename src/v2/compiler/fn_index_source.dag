@@ -770,7 +770,12 @@ fn skeleton_walk_bind(node: Node, locals: List<Symbol>, shadowed: List<Symbol>) 
             let grafted = skeleton_walk_scoped(node: value, locals: locals, shadowed: shadowed, head: false)
             FnSkeleton {
               node: node_synthetic(kind: TypeNode { connective: Conj }, children: [ positional_to(target: continuation.node), positional_to(target: grafted.node) ]),
-              reaches: without_symbol(xs: symbol_list_union(xs: continuation.reaches, ys: grafted.reaches), item: bound)
+              // The binder's own name is stripped from the CONTINUATION's reaches only -- that is the
+              // scope it shadows. The initializer was evaluated in the ENCLOSING scope, so its reaches
+              // pass through whole: in `let p = not(p)  let p = not(p)  p` the inner initializer's `p`
+              // is the OUTER let's use, and stripping it here would drop the outer initializer and
+              // report the parameter dead.
+              reaches: symbol_list_union(xs: without_symbol(xs: continuation.reaches, item: bound), ys: grafted.reaches)
             }
           } else {
             continuation

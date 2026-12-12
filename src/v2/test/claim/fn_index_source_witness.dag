@@ -508,3 +508,15 @@ test fn a_shadowing_let_whose_initializer_reads_the_parameter_keeps_it_wired() -
     Absent => false
   }
 }
+
+// The chained shadow: the inner initializer reads the OUTER let's binding, so the outer initializer --
+// reading the parameter -- must not be dropped. Only the binder's own continuation is stripped of its name.
+test fn a_chained_shadowing_initializer_keeps_the_parameter_wired() -> Bool {
+  let decls: List<FnArrowDecl> = fn_index_source_declared_of_subject()
+  match declared_from(decls: decls, name: "fn_index_source_specimen_keep_p") {
+    Present { value: d } =>
+      has_name(names: param_names(decl: d), wanted: "p")
+        && !has_name(names: dead_wire_names(decl: d), wanted: "p")
+    Absent => false
+  }
+}
