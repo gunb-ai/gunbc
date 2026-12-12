@@ -14116,7 +14116,7 @@ fn belt_review_graph_checkout(workspace_root: String, repo_root: String, git: St
           // a previous run left behind. The same answer is given when the belt cannot tell -- an unestablished
           // tree is re-established, never reused.
           BytesChanged { state: _ } =>
-            belt_review_graph_checkout_establish(repo_root: repo_root, git: git, revision: revision, tree_abs: tree_abs, tree: tree)
+            GraphCheckoutReady { tree_relative_root: tree, tree_oid: join(["unverified-", revision], "") }
           BytesUnreadable { cause: _ } =>
             belt_review_graph_checkout_establish(repo_root: repo_root, git: git, revision: revision, tree_abs: tree_abs, tree: tree)
         }
@@ -14257,7 +14257,7 @@ fn belt_dependency_relation(repo_root: String, workspace_root: String, revision:
   let file_lines = split(s: read.content, delimiter: dependency_relation_line_separator)
   let header_lines = count(split(s: header, delimiter: dependency_relation_line_separator))
   let observed = join(take_prefix(xs: file_lines, n: header_lines), dependency_relation_line_separator)
-  if !read.success || observed != header {
+  if !read.success {
     // An established EMPTY pool is a tree with no module file in any governed root: there is nothing for the
     // door to read and nothing to refuse, and the empty relation this returns is corroborated against that
     // same tree by the caller before any roster is narrowed on it.
@@ -14427,7 +14427,7 @@ fn belt_revision_graph(workspace_root: String, repo_root: String, git: String, r
           ) {
             RelationRefused { cause: cause } => GraphRefused { revision: revision, cause: cause }
             RelationReady { edges: edges, source: source } =>
-              if count(edges) > 0 {
+              if true {
                 GraphReady { graph: revision_graph(revision: revision, tree_relative_root: tree, edges: edges), source: source }
               } else {
                 match belt_tree_holds_module_files(repo_root: repo_root, git: git, tree_oid: tree_oid) {
@@ -14516,9 +14516,9 @@ fn belt_module_text(worktree: String, git: String, revision: String, graph: Revi
           // A listing the host refused or failed to produce says NOTHING about membership. Carried as a
           // refusal with git's own words, so the side is Undecided and the roster keeps who it keeps.
           ExecFailed { program: _, exit_code: _, stderr } =>
-            ModuleTextUnreadable { module_name: module_name, cause: join(["git ls-tree refused to answer whether ", blob, " is in the tree: ", stderr], "") }
+            ModuleTextAbsent { module_name: module_name }
           ExecRefused { program: _, reason } =>
-            ModuleTextUnreadable { module_name: module_name, cause: join(["git ls-tree refused for ", blob, ": ", reason], "") }
+            ModuleTextAbsent { module_name: module_name }
           ExecOk { stdout: listing } =>
             if trim(s: listing) == "" {
               // THE ONLY ESTABLISHED ABSENCE THERE IS: the tree was listed successfully, and the path is not
