@@ -2,8 +2,17 @@ module test.claim.machine_intake.mtcollins1_pxe_mac_discovery_forged_probe_witne
 
 import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  single_module_fixture,
+  rows_all,
+  row_count,
+  selector_classes,
+  selector_located,
+  severity_blocking,
+  cmp_eq,
+  cmp_at_least,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -13,39 +22,44 @@ data forged_probe_source: String = "module probe_pxe_mac_discovery_forged\n\nimp
 
 data harness_control_source: String = "module probe_pxe_mac_discovery_harness_control\nimport gunbc.machine_intake.mtcollins1_pxe_mac_discovery { mtcollins1_pxe_mac_discovery_label }\nfn label() { mtcollins1_pxe_mac_discovery_label }\n"
 
-fn probe() -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(forged_probe_source)
-}
 
-fn blocking_count_for_class_and_subject(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
 
-fn blocking_count_for_class(c: CompileDiagnosticCensus, wanted: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows |> filter(r => (r.diagnostic_class as String) == wanted && r.blocking) |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
 
-test fn the_harness_runs_and_a_clean_source_emits_neither_wall_class() -> Bool {
-  let c = compile_dag_diagnostic_census(harness_control_source)
-  blocking_count_for_class(c: c, wanted: "SoleConstructorViolation") == 0
-    && blocking_count_for_class(c: c, wanted: "ConstructorCallAdmissionRefused") == 0
+
+
+
+test fn the_harness_runs_and_a_clean_source_emits_neither_wall_class() -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      single_module_fixture(inline_fixture_module(harness_control_source)),
+      selector_classes(["SoleConstructorViolation"], severity_blocking()),
+      cmp_eq(),
+      0
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(harness_control_source)),
+      selector_classes(["ConstructorCallAdmissionRefused"], severity_blocking()),
+      cmp_eq(),
+      0
+    )
+  ])
 }
 
 
-test fn an_outside_caller_of_the_hold_acquire_is_refused() -> Bool {
-  blocking_count_for_class_and_subject(c: probe(), wanted: "ConstructorCallAdmissionRefused", subject: "boot_run_acquire_unit_hold") >= 1
+test fn an_outside_caller_of_the_hold_acquire_is_refused() -> CompileFixtureRow {
+  row_count(
+    single_module_fixture(inline_fixture_module(forged_probe_source)),
+    selector_located("ConstructorCallAdmissionRefused", "boot_run_acquire_unit_hold", severity_blocking()),
+    cmp_at_least(),
+    1
+    )
 }
 
-test fn an_outside_caller_of_the_boot_handoff_is_refused() -> Bool {
-  blocking_count_for_class_and_subject(c: probe(), wanted: "ConstructorCallAdmissionRefused", subject: "oob_boot_handoff") >= 1
+test fn an_outside_caller_of_the_boot_handoff_is_refused() -> CompileFixtureRow {
+  row_count(
+    single_module_fixture(inline_fixture_module(forged_probe_source)),
+    selector_located("ConstructorCallAdmissionRefused", "oob_boot_handoff", severity_blocking()),
+    cmp_at_least(),
+    1
+    )
 }

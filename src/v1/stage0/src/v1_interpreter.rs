@@ -13067,21 +13067,6 @@ macro_rules! v1_bridge_family_arms {
     ($cb:ident, $fname:ident, $args:ident, $node:ident, $ctx:ident, $env:ident) => {
         $cb! {
             $fname, $args, $node, $ctx, $env;
-            // ONE FAMILY, TWO ARMS, AND THE MODULE IS v2.std.node_reflection RATHER THAN THE TWO
-            // MODULES THESE ARMS USED TO SIT IN. Both are host type-reflection seams whose body is
-            // a self-call, so emission (membership at MODULE grain) wrote them into the v2
-            // compiler's emitted crate as unrealized-seam refusals only because v2.std.node and
-            // v2.std.node_query carry vocabulary the compile closure needs. One reflection module
-            // drops both out of that closure by identity. `is_v4_bridge_family` matches the item
-            // registry's module name against this literal, so the literal moves the bridge; the
-            // family enum, lookup fn and arm macro are generated from the same
-            // `EvalCallBridgeFamilySite.module` in gunbc.v1.v1_interpreter_primitive_surface, and a
-            // name disagreeing with the roster fails to compile.
-            family STD_NODE_REFLECTION_BRIDGE_FNS "v2.std.node_reflection"
-                lookup_eval_call_bridge_std_node_reflection eval_call_bridge__v2_std_node_reflection_arm {
-                arm "v4_bridge.coproduct_nullary_inhabitants" { "coproduct_nullary_inhabitants" } =>
-                    crate::coproduct_reflection::eval_coproduct_nullary_inhabitants($ctx, $node, &$args),
-            }
             family STD_NODE_BRIDGE_FNS "v2.std.node"
                 lookup_eval_call_bridge_std_node eval_call_bridge__v2_std_node_arm {
                 arm "v4_bridge.symbol_intern_lexeme" { "symbol_intern_lexeme" } =>
@@ -13359,10 +13344,6 @@ macro_rules! v1_map_grounding_dispatch {
 }
 
 const V2_STD_COLLECTION_MODULE: &str = "std.algebra";
-
-pub fn std_node_reflection_bridge_fn_names() -> &'static [&'static str] {
-    STD_NODE_REFLECTION_BRIDGE_FNS
-}
 
 fn is_v2_std_collection_map_grounded_fn(ctx: &InterpContext, fn_node: &Rc<Node>) -> bool {
     if !STD_COLLECTION_MAP_GROUNDED_FNS.contains(&fn_node.name.as_str()) {
@@ -19454,7 +19435,6 @@ fn reference_derived_closure_admission_value(
             T::P2aStructuralCandidateProducer7515 => "P2aStructuralCandidateProducer7515",
             T::P2aReferenceDependencyProjection7515 => "P2aReferenceDependencyProjection7515",
             T::P2aPoolIndependentDependencyProjection7515 => "P2aPoolIndependentDependencyProjection7515",
-            T::NoDagReachableNativeOccurrenceTransportProducer => "NoDagReachableNativeOccurrenceTransportProducer",
         };
         nullary("ReferenceDerivedClosureTrigger", name.to_string())
     };

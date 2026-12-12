@@ -15,7 +15,9 @@ import std.durable_exclusive_hold {
   HoldReleaseSlotAbsent, HoldReleaseAlreadyFree, HoldReleaseHeldByAnotherOwner, HoldReleaseAgainstAnotherGeneration,
   HoldReleaseSlotUndecodable, HoldReleaseObservationUnavailable,
   HoldAcquireOccupied, HoldAcquireSlotUndecodable, HoldAcquireObservationUnavailable,
+  hold_fence_of, DurableHoldRef,
 }
+import std.durable_fence { Fence }
 import gunbc.workspace_slot_mutation {
   workspace_slot_mutation_acquire, workspace_slot_mutation_release,
   WorkspaceSlotMutationAdmitted, WorkspaceSlotMutationRefused,
@@ -28,6 +30,7 @@ import gunbc.durable_exclusive_hold_file_store {
   file_hold_acquire_plan_landing, file_hold_acquire_plan_for_owner,
   FileHoldReleasePlanned, FileHoldReleaseNotEligible, FileHoldReleased, FileHoldReleaseLost,
   FileHoldReleaseStoreUnavailable, FileHoldReleaseKeyNotSlotAddressable,
+  file_hold_ref,
 }
 import product.fabric.identity { FabricIdentity, DemandKey, WorkKey, OfferKey, ExecutionAttemptKey, GrantKey }
 import product.fabric.work { Work }
@@ -183,6 +186,7 @@ fn grant_selected_cell_under_exclusion<Q, S>(
         resource_reference: (slot_key as String) as ReservationRef,
         resource_liability: resource_liability,
         lease: cell_grant_lease(slot_key: slot_key, generation: landing),
+        acquired_fence: hold_fence_of(hold: file_hold_ref(root: plan.root, slot_key: plan.slot_key), generation: landing),
         demand: demand,
         evidence: evidence,
         issued_at: issued_at,
@@ -346,7 +350,7 @@ fn settle_cell_grant(
         } else {
           let owner = cell_grant_owner_at(work: work, attempt: receipt.attempt, offer: offer, slot_key: slot_key, generation: generation)
           let release_ref = cell_grant_release_ref(receipt: receipt, cell: c)
-          match fabric_allocation_assess_release(store: store, key: slot_key, owner: owner, generation: generation, released_by: release_ref) {
+          match fabric_allocation_assess_release(store: store, key: slot_key, owner: owner, presented: receipt.acquired_fence, released_by: release_ref) {
             FileHoldReleasePlanned { plan: p } => match fabric_allocation_commit_release(store: store, plan: p) {
               FileHoldReleased { slot_key: _, generation: g } => CellGrantReceiptAdmitted { slot_key: slot_key, released_at: g, released_by: release_ref }
               FileHoldReleaseLost { slot_key: _ } => CellGrantSettlementLost { slot_key: slot_key }
@@ -362,6 +366,13 @@ fn settle_cell_grant(
                   CellGrantReleasedUnderAnotherReceipt { slot_key: slot_key, generation: g, released_by: by }
                 }
               HoldReleaseHeldByAnotherOwner { generation: g, holder: h } => CellGrantReceiptForeign { slot_key: slot_key, holder: h, generation: g }
+              // LIVE arm. The presented fence is the receipt's RECORDED acquisition fence (its hold reference
+              // root+slot and generation, recorded at grant acquisition), never rebuilt from the operated store.
+              // A settlement authority acquired in one store, presented against another store that happens to hold
+              // the same slot key, owner and generation, is refused here: the assessment's identity comparison
+              // finds the presented resource names a different hold than the cell being released.
+              HoldReleasePresentedForAnotherHold { presented: _, current: _ } =>
+                CellGrantSettlementStoreUnavailable { slot_key: slot_key, detail: "the presented acquisition names a different hold than the cell being released" }
               HoldReleaseAgainstAnotherGeneration { acquired: a, observed: g } => CellGrantReceiptAgainstAnotherGeneration { slot_key: slot_key, receipt_generation: a, observed: g }
               HoldReleaseSlotUndecodable { generation: _, detail: d } => CellGrantSettlementStoreUnavailable { slot_key: slot_key, detail: d }
               HoldReleaseObservationUnavailable { cause: _ } => CellGrantSettlementStoreUnavailable { slot_key: slot_key, detail: "the cell hold could not be observed" }
