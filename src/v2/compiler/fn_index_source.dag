@@ -46,13 +46,14 @@ module v2.compiler.fn_index_source
 import std.algebra { Cons, Empty, length, list_snoc_item }
 import std.optional { Absent, Optional, Present }
 import std.types { List, String }
-import v2.compiler.module_file_read { HomeModuleCensusParsed, HomeModuleCensusUnread, HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_census_text_read, home_module_text_read }
+import v2.compiler.module_file_read { HomeModuleCensusParsed, HomeModuleCensusUnread, HomeModuleParsed, HomeModuleRead, HomeModuleUnread, declaration_authored_kind, home_module_census_text_read, home_module_text_read }
 import v2.compiler.lexical_scope { ModuleRootBinding, module_root_bindings }
 import v2.compiler.normalized_tree { MemberDeclarationsNotRead, MemberDeclarationsRead, NormalizedTree }
 import v2.compiler.parse { PreparedGrammar }
 import v2.compiler.tokenize { PreparedLexRules }
 import v2.std.arrow_signature { ArrowParameterOrderAbsent, ArrowParameterOrderDeclared, ArrowParameterOrderMalformed, arrow_declared_parameter_order }
 import v2.std.declaration_marker { TestMarkedDeclaration, test_marker_channel_marks }
+import v2.std.decl_index { DataItem, FnItem, ItemKind, OtherItem, ServiceItem, TypeItem }
 import v2.std.diagnostic { Correction, Diagnostic, ExternalContractUnknown, Unavailable, textual_whole_file_diagnostic }
 import v2.std.fn_index { FnArrowDecl, FnArrowParam }
 import v2.std.grammar { node_atom_identity_optional }
@@ -261,8 +262,17 @@ fn project_capture(home: String, file: String, tree: NormalizedTree, bindings: L
 }
 
 // THE TEST-MARKED NAMES the capture did not record. The channel is the compiler's own reading of the `test`
-// keyword; a name it marks that is not in the capture is still a function member of this module, projected the
-// same way and carrying `test_marked`. A marked name the root binds no node for is a refusal, not a skip.
+// keyword; a name it marks that is not in the capture is still a declaration of this module, projected the same
+// way and carrying `test_marked`. A marked name the root binds no node for is a refusal, not a skip.
+//
+// THE MARKER CHANNEL MARKS `test fn` AND `test data`, AND A MARK IS NOT A KIND. A `test data` declaration
+// lowers to an Arrow that carries a body -- `data marked: Bool = true` is a nullary Arrow with its initialiser
+// -- so projecting every marked name as a function arrow would mint an `FnArrowDecl` for data. The kind is read
+// from the front end's OWN marker through the keyed read's reader, `declaration_authored_kind` (the
+// `ConstantMemberEdge` reading `v2.std.node_query.arrow_constant_member_codomain` that `infer` types by and
+// `eval` applies by): only `FnItem` is projected; `DataItem` belongs to the data index and `OtherItem` (a type
+// or service the reader's contract excludes) is skipped, exactly as the capture's own data arm skips data. This
+// is provenance consumption, not a second kind authority: nothing here consults a name, an arity or a shape.
 fn project_markers(home: String, file: String, tree: NormalizedTree, bindings: List<ModuleRootBinding>, marked: List<TestMarkedDeclaration>, decls: List<FnArrowDecl>) -> FnIndexDecls {
   match marked {
     Empty => FnIndexDeclsRead { home: home, file: file, decls: decls }
@@ -275,7 +285,8 @@ fn project_markers(home: String, file: String, tree: NormalizedTree, bindings: L
           Absent =>
             FnIndexDeclRefused { refusal: FnIndexProvenanceRefusal { home: home, file: file, name: symbol_lexeme(sym: name), cause: "the test-marker channel names a member the module root binds no lowered node for" } }
           Present { value: node } =>
-            match fn_arrow_decl_of_arrow(
+            match declaration_authored_kind(declaration: node) {
+              FnItem => match fn_arrow_decl_of_arrow(
               home: home,
               file: file,
               name: name,
@@ -288,6 +299,11 @@ fn project_markers(home: String, file: String, tree: NormalizedTree, bindings: L
               FnIndexMemberSkipped { reason: _ } =>
                 project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
               FnIndexMemberRefused { refusal: refusal } => FnIndexDeclRefused { refusal: refusal }
+            }
+              DataItem => project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
+              OtherItem => project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
+              TypeItem => project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
+              ServiceItem => project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
             }
         }
       }
@@ -542,6 +558,15 @@ type FnSkeleton { node: Node, reaches: List<Symbol> }
 fn skeleton_of(body: Node) -> FnSkeleton { skeleton_walk(node: body) }
 
 fn skeleton_walk(node: Node) -> FnSkeleton {
+  skeleton_walk_scoped(node: node, locals: [], head: false)
+}
+
+// THE ONE SKELETON WALK, carrying the lambda-bound names in scope (`locals`) and whether this node sits in
+// CALL-HEAD POSITION (`head`). Both are scope facts of the walk, not properties of the tree, and they are the
+// only two contexts this projection threads: an application's FIRST POSITIONAL CHILD is the callee
+// (`v2.std.compilers.body_lowering application_head_read_transform` reads `children.head`), and a lambda binds
+// names that shadow everything outside it. Everything else is walked generically, in order, unchanged.
+fn skeleton_walk_scoped(node: Node, locals: List<Symbol>, head: Bool) -> FnSkeleton {
   match node_atom_identity_optional(node: node) {
     // A REFERENCE IS ITS IDENTITY LEAF AND NOTHING ELSE. The marshal emitted a bare identity node for every
     // reference it kept, and the dead-wire lens decides liveness with `graph_reach_contains` under
@@ -559,17 +584,35 @@ fn skeleton_walk(node: Node) -> FnSkeleton {
     // and `"beta"` identically -- two literals the skeleton could not tell apart. So the compiler's own node is
     // kept, edges and occurrence ids untouched, and it reaches nothing: a payload is a VALUE, never a binder,
     // and the identity a literal carries is its token class, which no parameter is ever declared under.
+    // A LAMBDA-BOUND NAME IS NOT THE OUTER PARAMETER, IN EITHER POSITION. `head` distinguishes the two, and
+    // both arms keep the compiler's OWN node rather than inventing a form: as a callee the lowered atom stays
+    // readable through `application_head_read` (which needs a childless `Atom` kind), and it stays
+    // occurrence-AUTHORED, so `graph_reach_contains` under `node_same_occurrence` -- which compares occurrence
+    // ids against the synthetic leaves `atom_identity_leaf` builds -- can never match it to an outer parameter
+    // of the same spelling: a lambda's own call does not wire the outer wire it shadows. As anything else (an
+    // argument, a returned value) it is a reference to the local, and the local is not the parameter: the
+    // reference is dropped, exactly the marshal's `live_refs.retain(|n| !params.contains(n))` outcome, so a
+    // same-spelled lambda local cannot keep a dead outer parameter reading live.
     Present { value: identity } =>
       if length(xs: node.children) == 0 {
-        FnSkeleton { node: atom_identity_leaf(identity: identity), reaches: [ identity ] }
+        if contains_symbol(xs: locals, item: identity) {
+          if head {
+            FnSkeleton { node: node, reaches: [] }
+          } else {
+            FnSkeleton { node: node_synthetic(kind: TypeNode { connective: Conj }, children: []), reaches: [] }
+          }
+        } else {
+          FnSkeleton { node: atom_identity_leaf(identity: identity), reaches: [ identity ] }
+        }
       } else {
         FnSkeleton { node: node, reaches: [] }
       }
     Absent =>
       match node.kind {
-        ComputationNode { behavior: Bind } => skeleton_walk_bind(node: node)
-        TypeNode { connective: Arrow } => skeleton_walk_lambda(node: node)
-        _ => skeleton_walk_shape(node: node)
+        ComputationNode { behavior: Bind } => skeleton_walk_bind(node: node, locals: locals)
+        TypeNode { connective: Arrow } => skeleton_walk_lambda(node: node, locals: locals)
+        ComputationNode { behavior: Transform } => skeleton_walk_application(node: node, locals: locals)
+        _ => skeleton_walk_shape(node: node, locals: locals)
       }
   }
 }
@@ -586,29 +629,46 @@ fn skeleton_walk(node: Node) -> FnSkeleton {
 // `node_same_occurrence`), so the removal is BOTH reach-set and node: a childless reference atom under a
 // bound spelling is replaced by an inert childless node, because a name the lens can still see is a name the
 // lens will still call live.
-fn skeleton_walk_lambda(node: Node) -> FnSkeleton {
-  let walked: FnSkeleton = skeleton_walk_shape(node: node)
-  let binders: List<Symbol> = lambda_binder_names(node: node)
-  FnSkeleton { node: prune_lambda_body_edges(edges: walked.node.children, binders: binders, kept: []), reaches: without_binder_names(names: binders, reaches: walked.reaches) }
+fn skeleton_walk_lambda(node: Node, locals: List<Symbol>) -> FnSkeleton {
+  let binders = lambda_binder_names(node: node)
+  skeleton_walk_lambda_children(
+    node: node,
+    edges: node.children,
+    kept: [],
+    reaches: [],
+    outer: locals,
+    scoped: symbol_list_union(xs: locals, ys: binders),
+    binders: binders
+  )
 }
 
-// The lambda's DOMAIN is kept whole -- it is the lambda's own local declaration, the very edges
-// `lambda_binder_names` reads; pruning it would erase the lambda, not its locals. Everything the lambda USES
-// (codomain and body) is pruned: a childless reference under one of the lambda's bound spellings is an inert
-// node, because the outer parameter of that spelling is not what the body referred to.
-fn prune_lambda_body_edges(edges: List<Edge>, binders: List<Symbol>, kept: List<Edge>) -> Node {
+// The domain edge is the lambda's OWN declarations, walked under the OUTER scope (a binder is not yet a local
+// where it is written); every other edge is the body, walked with the binders in scope. Child order is
+// preserved by construction -- a forward accumulator, never a fold that snoc's onto the recursive result -- and
+// the body's reached names are filtered once, at the lambda's own boundary.
+fn skeleton_walk_lambda_children(node: Node, edges: List<Edge>, kept: List<Edge>, reaches: List<Symbol>, outer: List<Symbol>, scoped: List<Symbol>, binders: List<Symbol>) -> FnSkeleton {
   match edges {
-    Empty => node_synthetic(kind: TypeNode { connective: Arrow }, children: kept)
-    Cons { head: e, tail: rest } =>
-      if edge_label_is_positional(e: e) {
-        prune_lambda_body_edges(edges: rest, binders: binders, kept: list_snoc_item(xs: kept, item: e))
-      } else {
-        prune_lambda_body_edges(
-          edges: rest,
-          binders: binders,
-          kept: list_snoc_item(xs: kept, item: edge_rebranded(e: e, target: prune_lambda_local_references(node: edge_target(e: e), binders: binders)))
-        )
+    Empty =>
+      FnSkeleton {
+        node: node_synthetic(kind: node.kind, children: kept),
+        reaches: without_binder_names(names: binders, reaches: reaches)
       }
+    Cons { head: e, tail: rest } =>
+      let walked =
+        if edge_label_is_positional(e: e) {
+          skeleton_walk_scoped(node: edge_target(e: e), locals: outer, head: false)
+        } else {
+          skeleton_walk_scoped(node: edge_target(e: e), locals: scoped, head: false)
+        }
+      skeleton_walk_lambda_children(
+        node: node,
+        edges: rest,
+        kept: list_snoc_item(xs: kept, item: edge_rebranded(e: e, target: walked.node)),
+        reaches: symbol_list_union(xs: reaches, ys: walked.reaches),
+        outer: outer,
+        scoped: scoped,
+        binders: binders
+      )
   }
 }
 
@@ -619,30 +679,46 @@ fn edge_label_is_positional(e: Edge) -> Bool {
   }
 }
 
-fn prune_lambda_local_references(node: Node, binders: List<Symbol>) -> Node {
-  match node_atom_identity_optional(node: node) {
-    Present { value: identity } =>
-      if contains_symbol(xs: binders, item: identity) {
-        node_synthetic(kind: TypeNode { connective: Conj }, children: [])
-      } else {
-        node
-      }
-    Absent =>
-      node_synthetic(kind: node.kind, children: prune_lambda_local_edges(edges: node.children, binders: binders))
-  }
+// THE APPLICATION WALK KEEPS THE CALLEE WHERE IT STANDS. The lowered application is a `Transform` whose FIRST
+// POSITIONAL CHILD is the callee, and `application_head_read` answers `ApplicationHeadFound` only while that
+// child is still where the reader looks. An earlier cut of this projection folded children by recursing on
+// `rest` and snoc'ing the head onto the RESULT -- which reversed every child list inside a lambda, `[callee,
+// arg]` coming back as `[arg, callee]`, the call unreadable even where no binder matched -- and it substituted
+// any bound spelling it met, INCLUDING a callee, so `fn(local) { local(seed) }` lost its head. Order and the
+// callee are compiler-owned properties: this projection may drop references, never re-spell them. The fold is
+// a forward accumulator; the first positional child is walked in head position, every later child as an
+// ordinary reference.
+fn skeleton_walk_application(node: Node, locals: List<Symbol>) -> FnSkeleton {
+  skeleton_walk_application_children(node: node, edges: node.children, kept: [], reaches: [], locals: locals, head_pending: true)
 }
 
-fn prune_lambda_local_edges(edges: List<Edge>, binders: List<Symbol>) -> List<Edge> {
+fn skeleton_walk_application_children(node: Node, edges: List<Edge>, kept: List<Edge>, reaches: List<Symbol>, locals: List<Symbol>, head_pending: Bool) -> FnSkeleton {
   match edges {
-    Empty => []
+    Empty => FnSkeleton { node: node_synthetic(kind: node.kind, children: kept), reaches: reaches }
     Cons { head: e, tail: rest } =>
-      list_snoc_item(
-        xs: prune_lambda_local_edges(edges: rest, binders: binders),
-        item: edge_rebranded(e: e, target: prune_lambda_local_references(node: edge_target(e: e), binders: binders))
-      )
+      if head_pending && edge_label_is_positional(e: e) {
+        let child = skeleton_walk_scoped(node: edge_target(e: e), locals: locals, head: true)
+        skeleton_walk_application_children(
+          node: node,
+          edges: rest,
+          kept: list_snoc_item(xs: kept, item: edge_rebranded(e: e, target: child.node)),
+          reaches: symbol_list_union(xs: reaches, ys: child.reaches),
+          locals: locals,
+          head_pending: false
+        )
+      } else {
+        let child = skeleton_walk_scoped(node: edge_target(e: e), locals: locals, head: false)
+        skeleton_walk_application_children(
+          node: node,
+          edges: rest,
+          kept: list_snoc_item(xs: kept, item: edge_rebranded(e: e, target: child.node)),
+          reaches: symbol_list_union(xs: reaches, ys: child.reaches),
+          locals: locals,
+          head_pending: head_pending
+        )
+      }
   }
 }
-
 fn without_binder_names(names: List<Symbol>, reaches: List<Symbol>) -> List<Symbol> {
   match names {
     Empty => reaches
@@ -668,15 +744,15 @@ fn collect_binder_labels(edges: List<Edge>, acc: List<Symbol>) -> List<Symbol> {
   }
 }
 
-fn skeleton_walk_bind(node: Node) -> FnSkeleton {
+fn skeleton_walk_bind(node: Node, locals: List<Symbol>) -> FnSkeleton {
   match positional_child_target_nodes(node: node) {
     Cons { head: key, tail: Cons { head: value, tail: Cons { head: body, tail: Empty } } } =>
       match node_atom_identity_optional(node: key) {
-        Absent => skeleton_walk_shape(node: node)
+        Absent => skeleton_walk_shape(node: node, locals: locals)
         Present { value: bound } =>
-          let continuation = skeleton_walk(node: body)
+          let continuation = skeleton_walk_scoped(node: body, locals: locals, head: false)
           if is_underscore_prefixed(lexeme: symbol_lexeme(sym: bound)) || contains_symbol(xs: continuation.reaches, item: bound) {
-            let grafted = skeleton_walk(node: value)
+            let grafted = skeleton_walk_scoped(node: value, locals: locals, head: false)
             FnSkeleton {
               node: node_synthetic(kind: TypeNode { connective: Conj }, children: [ positional_to(target: continuation.node), positional_to(target: grafted.node) ]),
               reaches: without_symbol(xs: symbol_list_union(xs: continuation.reaches, ys: grafted.reaches), item: bound)
@@ -685,7 +761,7 @@ fn skeleton_walk_bind(node: Node) -> FnSkeleton {
             continuation
           }
       }
-    _ => skeleton_walk_shape(node: node)
+    _ => skeleton_walk_shape(node: node, locals: locals)
   }
 }
 
@@ -693,8 +769,8 @@ fn positional_to(target: Node) -> Edge {
   Edge { label: Positional, target: target, declaration: NotADeclaration }
 }
 
-fn skeleton_walk_shape(node: Node) -> FnSkeleton {
-  skeleton_children(node: node, edges: node.children, kept: [], reaches: own_reaches(node: node))
+fn skeleton_walk_shape(node: Node, locals: List<Symbol>) -> FnSkeleton {
+  skeleton_children(node: node, edges: node.children, kept: [], reaches: own_reaches(node: node), locals: locals)
 }
 
 // What a node reaches by itself: its own atom identity, read by the compiler's own atom reader
@@ -707,16 +783,17 @@ fn own_reaches(node: Node) -> List<Symbol> {
   }
 }
 
-fn skeleton_children(node: Node, edges: List<Edge>, kept: List<Edge>, reaches: List<Symbol>) -> FnSkeleton {
+fn skeleton_children(node: Node, edges: List<Edge>, kept: List<Edge>, reaches: List<Symbol>, locals: List<Symbol>) -> FnSkeleton {
   match edges {
     Empty => FnSkeleton { node: node_synthetic(kind: node.kind, children: kept), reaches: reaches }
     Cons { head: e, tail: rest } =>
-      let child = skeleton_walk(node: edge_target(e: e))
+      let child = skeleton_walk_scoped(node: edge_target(e: e), locals: locals, head: false)
       skeleton_children(
         node: node,
         edges: rest,
         kept: list_snoc_item(xs: kept, item: edge_rebranded(e: e, target: child.node)),
-        reaches: symbol_list_union(xs: reaches, ys: child.reaches)
+        reaches: symbol_list_union(xs: reaches, ys: child.reaches),
+        locals: locals
       )
   }
 }

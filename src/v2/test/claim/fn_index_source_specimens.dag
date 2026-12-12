@@ -77,3 +77,45 @@ fn fn_index_source_specimen_lambda_shadow(shadowed: Bool) -> Bool {
   let pick = fn(shadowed) { shadowed }
   pick(shadowed: true)
 }
+
+// THE CALL INSIDE A LAMBDA keeps its compiler-owned shape: a lowered `Transform` whose FIRST POSITIONAL child
+// is the callee, readable through `application_head_read` as an `AtomHead`. An earlier cut of the projection
+// folded a lambda's children by recursing on the tail and snoc'ing the head onto the RESULT -- reverse order --
+// so the callee landed last and the call was simultaneously present and unreadable.
+fn fn_index_source_specimen_helper(flag: Bool) -> Bool {
+  flag
+}
+
+fn fn_index_source_specimen_lambda_call(seed: Bool) -> Bool {
+  let run = fn(flag) { fn_index_source_specimen_helper(flag: flag) }
+  run(seed)
+}
+
+// THE LAMBDA'S OWN NAME IN CALL-HEAD POSITION. `helper` here is the lambda's binder -- a function value is
+// passed at the call below -- and it shares its spelling with the OUTER PARAMETER `helper` and with the module
+// fn above. The projection must keep the call's head readable (`application_head_read` still answers
+// `ApplicationHeadFound` with `AtomHead { identity: helper }`) while that same-spelled head credits NOTHING to
+// the outer parameter: the dead-wire lens reports `helper` dead here, and reports it WIRED in the specimen
+// below, where the body reaches the name outside the lambda. One spelling, three bindings, one reading.
+fn fn_index_source_specimen_lambda_local_head(seed: Bool, helper: Bool) -> Bool {
+  let run = fn(helper) { helper(seed) }
+  run(fn(flag) { flag })
+}
+
+fn fn_index_source_specimen_lambda_local_head_outer(seed: Bool, helper: Bool) -> Bool {
+  let run = fn(helper) { helper(seed) }
+  if run(fn(flag) { flag }) { helper } else { seed }
+}
+
+// THE MARKER CHANNEL MARKS DATA AS WELL AS FUNCTIONS. `test data` lowers to an Arrow that carries a body, so
+// the only thing keeping it out of the fn index is the front end's own authored-kind marker, read through the
+// keyed read's reader (`declaration_authored_kind`). `fn_index_source_specimen_marked_data` must never become
+// an `FnArrowDecl`; `fn_index_source_specimen_marked_fn` must, carrying `test_marked`; the ordinary pair is the
+// control that the gate reads KIND, not mark.
+data fn_index_source_specimen_plain_data: Bool = true
+
+test data fn_index_source_specimen_marked_data: Bool = true
+
+test fn fn_index_source_specimen_marked_fn() -> Bool {
+  true
+}

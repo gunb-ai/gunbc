@@ -381,3 +381,93 @@ test fn an_unread_module_is_a_carried_refusal_not_an_empty_index() -> Bool {
     FnIndexDeclRefused { refusal: _ } => true
   }
 }
+
+// ---- THE CALL REPRESENTATION INSIDE A LAMBDA ---------------------------------------------------------------------------------
+
+// A NAMED CALL INSIDE A LAMBDA keeps its callee where the reader looks. The skeleton's application is still a
+// lowered `Transform` whose FIRST POSITIONAL child answers `application_head_read` with the callee's `AtomHead`.
+// An earlier cut folded a lambda's children in reverse -- head last -- and this row is what that reversal
+// cannot survive. The red control that re-spells a call head as a bare Conj goes red here and on the row above
+// alone: the representation, not the answer, is under judgment.
+test fn a_named_call_inside_a_lambda_keeps_a_readable_head() -> Bool {
+  match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: "fn_index_source_specimen_lambda_call") {
+    Present { value: decl } => skeleton_reads_head(node: decl.output, wanted: "fn_index_source_specimen_helper")
+    Absent => false
+  }
+}
+
+// ONE SPELLING, THREE BINDINGS. `helper` is simultaneously a module fn, this lambda's binder, and an outer
+// parameter. The head must stay READABLE (`AtomHead { identity: helper }`, so the skeleton still says WHAT was
+// called) while crediting NOTHING to the outer parameter the lambda shadows: `helper` remains in `params`
+// (eligibility) and is still reported DEAD (liveness), even though the body contains a call spelled `helper`.
+// The conjuncts are not redundant: dropping the head makes the first false, crediting the head to the outer
+// wire makes the second false, and dropping the parameter from `params` makes the third false.
+test fn a_lambda_bound_call_head_is_readable_and_leaves_the_outer_parameter_dead() -> Bool {
+  match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: "fn_index_source_specimen_lambda_local_head") {
+    Present { value: decl } =>
+      skeleton_reads_head(node: decl.output, wanted: "helper")
+        && has_name(names: param_names(decl: decl), wanted: "helper")
+        && has_name(names: dead_wire_names(decl: decl), wanted: "helper")
+    Absent => false
+  }
+}
+
+// THE DISCRIMINATION IS NOT VACUOUS: the same parameter, spelled the same, is WIRED when the body reaches it
+// outside the lambda. A projection that simply erased every `helper` would answer both rows wrongly at once --
+// one by omission of the head, one by omission of the wire.
+test fn the_same_name_reached_outside_the_lambda_still_wires_the_parameter() -> Bool {
+  match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: "fn_index_source_specimen_lambda_local_head_outer") {
+    Present { value: decl } =>
+      has_name(names: dead_wire_names(decl: decl), wanted: "helper") == false
+        && has_name(names: param_names(decl: decl), wanted: "helper")
+    Absent => false
+  }
+}
+
+// ---- THE MARKER CHANNEL MARKS DATA AS WELL AS FUNCTIONS ----------------------------------------------------------------------
+
+// A `test data` declaration lowers to an Arrow carrying a body, so shape alone cannot keep it out of the fn
+// index -- and a witness-local filter on names would be the second kind authority this node forbids. The gate
+// reads the front end's OWN authored-kind marker through the keyed read's reader. This row judges all four
+// specimens at once: ordinary data and marked data are absent from the index, the ordinary fn is present
+// unmarked, and the marked fn is present WITH its mark -- so what separates them is kind, not spelling and not
+// mark. The red control that drops the kind gate goes red on the marked-data half alone.
+test fn only_function_declarations_are_projected_and_marks_survive_their_kind() -> Bool {
+  let decls = fn_index_source_declared_of_subject()
+  match fn_index_source_declared(decls: decls, name: "fn_index_source_specimen_marked_data") {
+    Present { value: _ } => false
+    Absent =>
+      match fn_index_source_declared(decls: decls, name: "fn_index_source_specimen_plain_data") {
+        Present { value: _ } => false
+        Absent =>
+          match fn_index_source_declared(decls: decls, name: "fn_index_source_specimen_marked_fn") {
+            Absent => false
+            Present { value: marked_fn } =>
+              if marked_fn.test_marked {
+                match fn_index_source_declared(decls: decls, name: "fn_index_source_specimen_helper") {
+                  Absent => false
+                  Present { value: plain_fn } => plain_fn.test_marked == false
+                }
+              } else {
+                false
+              }
+          }
+      }
+  }
+}
+
+fn skeleton_reads_head(node: Node, wanted: String) -> Bool {
+  match application_head_read(site: node) {
+    ApplicationHeadFound { head: _, head_identity: AtomHead { identity: id }, operands: _ } =>
+      symbol_lexeme(sym: id) == wanted
+    _ => any_child_reads_head(children: node.children, wanted: wanted)
+  }
+}
+
+fn any_child_reads_head(children: List<Edge>, wanted: String) -> Bool {
+  fold_list(
+    xs: children,
+    empty: false,
+    cons: fn(acc, e) { acc || skeleton_reads_head(node: e.target, wanted: wanted) }
+  )
+}
