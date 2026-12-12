@@ -5,6 +5,7 @@ import std.algebra { trim }
 import std.content_hash {
   ContentHash,
   Fnv1a64Structural,
+  parse_content_hash,
   content_hash_atom,
   content_hash_combine_structural,
   content_hash_tagged_structural,
@@ -78,6 +79,8 @@ import extdeps.languages.json.parse {
   JsonDocumentUnreadable,
   json_document_gap_text,
   json_object_unique_member,
+  JsonArray,
+  JsonObject,
   JsonMemberFound,
   JsonMemberAbsent,
   JsonMemberDuplicated,
@@ -1178,7 +1181,10 @@ fn validation_refusal_cause_fields(cause: ValidationRefusalCause) -> JsonValue {
     ValidationOracleUnpinnedDependency { entry, imports } =>
       json_object(members: [
         json_kv(key: "entry", value: json_string(s: entry)),
-        json_kv(key: "imports", value: json_string(s: join(imports, "\n"))),
+        json_kv(
+          key: "imports",
+          value: json_array(elements: map(imports, i => json_string(s: i) as JsonValue)),
+        ),
       ])
     ValidationOracleMoved { expected, observed } =>
       json_object(members: [
@@ -1226,6 +1232,13 @@ fn validation_refusal_cause_fields(cause: ValidationRefusalCause) -> JsonValue {
 // ONE FIELD OF THE CAUSE. Absent, not-a-string, duplicated or not-an-object are all the same answer
 // to this reader -- the cause's field is not there, and a cause whose field is not there is not a
 // cause (validation_refusal_cause_decode refuses it rather than filling a placeholder).
+fn validation_cause_fields_are_object(fields: JsonValue) -> bool {
+  match fields {
+    JsonObject { members: _ } => true
+    _ => false
+  }
+}
+
 fn validation_refusal_cause_field(
   fields: JsonValue,
   key: String,
@@ -1236,30 +1249,49 @@ fn validation_refusal_cause_field(
   }
 }
 
-fn validation_refusal_cause_imports(fields: JsonValue) -> List<String> {
-  match validation_refusal_cause_field(fields: fields, key: "imports") {
-    Absent => []
-    Present { value: text } => if text == "" { [] } else { split(s: text, delimiter: "\n") }
+// THE IMPORTS FIELD IS THE LIST ON THE WIRE, AS THE LIST IT IS -- a JSON array, one string per
+// element. Absent, not-an-array, or a non-string element is `none`: inventing an empty import list
+// for a cause that never carried one would be the empty host record of the cause world, a value
+// that reads as present while carrying no fact (a refused import list refuses the receipt, it does
+// not become a list nobody asked for).
+fn validation_refusal_cause_imports(fields: JsonValue) -> List<String>? {
+  match json_object_unique_member(v: fields, key: "imports") {
+    JsonMemberFound { value: JsonArray { items } } =>
+      validation_refusal_cause_import_items(items: items)
+    _ => none
   }
 }
 
-fn validation_refusal_cause_hash(text: String) -> ContentHash? {
-  match fnv1a64_structural_hex_digest(hex: text) {
-    Present { value: structural } => Present { value: as_content_hash_structural(structural: structural) }
-    Absent => none
+// Every element must be a string. The count guard is what makes the unreachable arm below harmless:
+// an element that is not a string keeps the filtered list shorter than the input, and a shorter list is
+// `none` -- no reader ever sees the filler, because no filler is ever read.
+fn validation_refusal_cause_import_items(items: List<JsonValue>) -> List<String>? {
+  let texts = map(
+    filter(items, i => match i { JsonString { value: _ } => true  _ => false }),
+    i => match i { JsonString { value: text } => text  _ => "" },
+  )
+  if count(texts) == count(items) {
+    Present { value: texts }
+  } else {
+    none
   }
 }
 
 // THE CAUSE, READ BACK AS THE CLOSED SUM IT IS. Every arm of ValidationRefusalCause the emitter can
 // write is reconstructed here from its own fields; anything else -- an unknown kind word, a kind
-// missing a field it carries, an unparseable hash -- is `none`, which the receipt reader reports as
-// "this refusal does not parse". There is no arm that yields a refusal with placeholder fields: a
-// placeholder is the empty host record of the cause world, a value that reads as present while
-// carrying no fact.
+// missing a field it carries, fields that are not an object at all, an unparseable hash -- is
+// `none`, which the receipt reader reports as "this refusal does not parse". There is no arm that
+// yields a refusal with placeholder fields: a placeholder is the empty host record of the cause
+// world, a value that reads as present while carrying no fact. THE CAUSE FIELDS MUST BE AN OBJECT
+// FOR EVERY ARM, even the fieldless ones -- a cause carrying `null` where its fields belong is not
+// a fieldless cause, it is a cause whose fields were lost.
 fn validation_refusal_cause_decode(
   cause_kind: String,
   cause_fields: JsonValue,
 ) -> ValidationRefusalCause? {
+  if !validation_cause_fields_are_object(fields: cause_fields) {
+    return none
+  }
   if cause_kind == "contract-unspecified" {
     Present { value: ValidationContractUnspecified }
   } else if cause_kind == "contract-closes-nothing" {
@@ -1412,10 +1444,10 @@ fn validation_refusal_cause_decode(
               match validation_refusal_cause_field(fields: cause_fields, key: "observed") {
                 Absent => none
                 Present { value: observed_text } =>
-                  match validation_refusal_cause_hash(text: expected_text) {
+                  match parse_content_hash(wire: expected_text) {
                     Absent => none
                     Present { value: expected } =>
-                      match validation_refusal_cause_hash(text: observed_text) {
+                      match parse_content_hash(wire: observed_text) {
                         Absent => none
                         Present { value: observed } =>
                           if cause_kind == "oracle-moved" {

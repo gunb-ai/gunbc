@@ -790,6 +790,10 @@ fn handoff_verification_standing(
         VerificationFileAbsent => VerificationOutstanding
         VerificationFileUnreadable { reason } =>
           VerificationStandingRefused { reason: reason }
+        // A LEGACY SHAPE SETTLES NOTHING, so the obligation is outstanding exactly as it is when no
+        // receipt exists -- and, as there, the belt's next verify pass re-establishes it. It is NOT a
+        // standing refusal: the file was read, and what it says is that it predates the population.
+        VerificationFileLegacyShape { shape_key: _, reason: _ } => VerificationOutstanding
         VerificationFileDecoded { evidence } =>
           match evidence {
             VerificationEvidenceForSubject { receipt } =>
@@ -1038,6 +1042,20 @@ fn verification_evidence_segment(
         detail: join([
           "a verification receipt exists for this attempt's head and this reader cannot decode it: ",
           reason,
+        ], ""),
+      }
+    // THE LEGACY SHAPE IS RENDERED AS PENDING WITH ITS SHAPE NAMED, not as a refusal and not as an
+    // absence: there is a receipt, it was read, and it predates the executed population, so the
+    // validation still owes a run at this head. A reader who sees only "refused" would stop; a reader
+    // who sees this knows the next verify pass replaces it.
+    VerificationFileLegacyShape { shape_key, reason: _ } =>
+      WorkflowSegment {
+        kind: VerificationWorkflowSegment,
+        state: WorkflowSegmentPending,
+        detail: join([
+          "a verification receipt exists for this attempt's head in a legacy shape (",
+          shape_key,
+          ") that carries no executed population, so it settles nothing: the belt re-establishes it by running the declared validation at this head",
         ], ""),
       }
     VerificationFileDecoded { evidence: decoded } =>

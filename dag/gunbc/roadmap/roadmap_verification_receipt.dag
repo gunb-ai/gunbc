@@ -828,8 +828,10 @@ fn executed_population_was_unreadable(population: ExecutedPopulation) -> Bool {
 
 // THE POPULATION AFTER ONE MORE EXECUTION RAN. An empty list is never how a producer says "nothing
 // ran" — the arm that ESTABLISHES that is what it says it with — and a population that could not be
-// read is never how it says "this ran". A population that could not be read yields to what the
-// producer can attest: the executions it has in hand, so a lost reading is never a permanent one.
+// read is never how it says "this ran". APPENDING DOES NOT CURE A LOST READING: one execution in hand
+// does not make the whole population known, because the part that could not be read is still unreadable.
+// A producer that has read one execution and lost sight of the rest reports an unreadable population
+// containing what it read -- never a ran list that a reader would take as the account of the run.
 fn executed_population_ran_one(
   population: ExecutedPopulation,
   execution: ValidationExecution,
@@ -837,7 +839,7 @@ fn executed_population_ran_one(
   match population {
     ExecutedRan { ran } => ExecutedRan { ran: ran |> append(execution) }
     ExecutedNothingRan { established_by: _ } => ExecutedRan { ran: [execution] }
-    ExecutedPopulationUnreadable { reason: _ } => ExecutedRan { ran: [execution] }
+    ExecutedPopulationUnreadable { reason } => ExecutedPopulationUnreadable { reason: reason }
   }
 }
 
@@ -2012,7 +2014,13 @@ fn verification_file_evidence_for(
             evidence: VerificationEvidenceV1LegacyExactHead { legacy: legacy },
           }
         VerificationReceiptTextExactHeadWithoutPopulation { legacy: _ } =>
-          VerificationFileUnreadable {
+          // A LEGACY SHAPE, NOT AN UNREADABLE FILE. The file was read, the document parsed, and what
+          // it says is that it predates the executed population -- which settles nothing about this
+          // head and is the belt's cue to re-establish the receipt, not a corruption to refuse. Reading
+          // it as unreadable strands it: the verify-one gate refuses, the re-establishment never runs,
+          // and the address keeps a receipt nothing can act on.
+          VerificationFileLegacyShape {
+            shape_key: verification_file_legacy_shape_without_population_word as String,
             reason: "the verification receipt at this path is of the population-less shape, so it establishes nothing about what executed; the belt re-runs the validation for this subject",
           }
         VerificationReceiptTextExactHead { receipt } =>
@@ -2026,10 +2034,18 @@ fn verification_file_evidence_for(
   }
 }
 
+// WHAT A VERIFICATION ADDRESS HOLDS, as four answers. Absent, unreadable, decoded, and LEGACY-SHAPE
+// are different facts: the third says the address settles the subject, the fourth says a receipt is
+// there, was read, and predates the population this node requires -- so the belt re-runs instead of
+// refusing. Collapsing the fourth into the second makes a re-establishable address look corrupt, and a
+// corrupt address is one nobody re-runs.
 type VerificationFileEvidence
   = VerificationFileAbsent
   | VerificationFileUnreadable { reason: String }
+  | VerificationFileLegacyShape { shape_key: String, reason: String }
   | VerificationFileDecoded { evidence: VerificationEvidence }
+
+data verification_file_legacy_shape_without_population_word: String = "exact_head_without_population"
 
 fn verification_receipt_source_from_file(
   source: VerificationReceiptFileSource,
