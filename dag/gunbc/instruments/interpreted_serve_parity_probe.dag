@@ -1,9 +1,11 @@
 module gunbc.instruments.interpreted_serve_parity_probe
 
-import std.types { String, Int, Bool, List }
+import std.types { String, Int, Bool, List, char_eq }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.optional { Optional, Present, Absent, optional_present, optional_absent }
-import std.algebra { string_contains, length, list_at_optional }
+import std.algebra { Cons, Empty, string_contains, length, list_at_optional }
+import std.host_text { replace, starts_with, string_split_on, substring }
+import std.checked_arithmetic { checked_int_to_nat }
 import gunbc.live_deploy.spec { deployment_serve_source_roots }
 
 // THE READER OF THE INTERPRETED-SERVE PARITY INSTRUMENT (gunbc.interpreted_serve_parity_probe_plan):
@@ -376,6 +378,8 @@ fn disagreement(
         verdict,
         "\n  ",
         bodies_note(b1: b1, b2: b2),
+        "\n  ",
+        disagreement_locus(b1: b1, b2: b2),
         "\n  first body: ",
         quoted_body(body: b1),
         "\n  second body: ",
@@ -385,6 +389,146 @@ fn disagreement(
       ],
       "",
     ),
+  }
+}
+
+// THE ONE EXCEPTION THIS READER HAS, and it is narrow by construction: the freshness law of
+// gunbc.roadmap.roadmap_served_observation answering a 409 on an answer that is BYTE-IDENTICAL to the other
+// arm's. The route serves the stored document and then replaces only the STATUS, at
+// served_observation_apply_freshness, for an arm whose served-observation index is older than the newest
+// event in the instance's event carrier (`ObservationStale`) or whose index carries an unparseable
+// `observed_at` (`ObservationUnparseable`) -- the two arms that answer 409, read from the model at this
+// revision (dag/gunbc/roadmap/roadmap_served_observation.dag, the match on `ServedObservationFreshness`);
+// the other freshness arm, `ObservationFreshnessUnread`, answers 503 with a refusal document and is NOT
+// excepted here. Both arms share that state -- it is the instance's own receipts dir and event carrier, not
+// anything this instrument stages (see `arms`) -- so a boot that asked while the index trailed its carrier
+// and a boot that asked after the belt caught up answer the SAME document under two statuses. Requiring
+// equality there would refuse a route for a clock reading outside the program, and the two products would
+// be indistinguishable either way: everything a divergence between them can touch -- the bytes -- is still
+// required to be equal. So: the bodies must be the same bytes, and the statuses must be exactly 200 against
+// 409. Any other pair, 200-against-503 included, falls through to `disagreement`.
+fn freshness_exception(
+  at: Int,
+  path: String,
+  s1: Int,
+  b1: String,
+  s2: Int,
+  b2: String,
+) -> Optional<String> {
+  if b1 != b2 {
+    optional_absent()
+  } else if s1 == s2 {
+    optional_absent()
+  } else if s1 == 200 && s2 == 409 {
+    optional_present(value: freshness_note(at: at, path: path, refused_arm: "the stored product"))
+  } else if s1 == 409 && s2 == 200 {
+    optional_present(value: freshness_note(at: at, path: path, refused_arm: "the fresh start"))
+  } else {
+    optional_absent()
+  }
+}
+
+// THE SENTENCE THE READER OWNS WHEN THE EXCEPTION FIRES. It names only what was observed -- the route, the
+// two statuses, which arm paid the 409, that the bodies were the same bytes -- and states the source-read
+// fact that this route's 409 has exactly two producers. That last clause is a fact READ FROM THE MODEL at
+// this revision, and is worded as such: the response itself does not say which arm fired, nor the instants
+// it compared, and the sentence says so rather than claiming a reason the route never gave.
+fn freshness_note(at: Int, path: String, refused_arm: String) -> String {
+  join(
+    [
+      "request[",
+      to_string(value: at),
+      "] ",
+      path,
+      " answered 409 from ",
+      refused_arm,
+      " against 200 from the other arm with byte-identical bodies -- accepted as the freshness law of the",
+      " route, not as a difference in the answer. A 409 on this route has two producers only,",
+      " ObservationStale and ObservationUnparseable of served_observation_apply_freshness",
+      " (dag/gunbc/roadmap/roadmap_served_observation.dag, read at this revision); which one fired, and the",
+      " instants it compared, are not in the response and are not claimed here.",
+    ],
+    "",
+  )
+}
+
+// WHAT THE INSTRUMENT SAYS ABOUT AN EXCEPTION IT ACCEPTED. A held verdict carries no text -- only a failure
+// does -- so the host asks for this and prints what it returns: one sentence per request the exception
+// covered, and an empty string when the arms simply agreed. It is built from the SAME predicate the judge
+// consults, so a sentence cannot exist for a disagreement the judge did not accept, and an accepted
+// exception cannot pass unreported.
+fn interpreted_serve_parity_report(
+  requests: List<String>,
+  boot1_statuses: List<Int>,
+  boot1_bodies: List<String>,
+  boot2_statuses: List<Int>,
+  boot2_bodies: List<String>,
+) -> String {
+  report_at(
+    requests: requests,
+    boot1_statuses: boot1_statuses,
+    boot1_bodies: boot1_bodies,
+    boot2_statuses: boot2_statuses,
+    boot2_bodies: boot2_bodies,
+    at: 0,
+    so_far: "",
+  )
+}
+
+fn report_at(
+  requests: List<String>,
+  boot1_statuses: List<Int>,
+  boot1_bodies: List<String>,
+  boot2_statuses: List<Int>,
+  boot2_bodies: List<String>,
+  at: Int,
+  so_far: String,
+) -> String {
+  if at >= requests |> length {
+    so_far
+  } else {
+    match list_at_optional(xs: requests, index: at) {
+      // A position the request list does not carry has nothing to report: the judge already refused the
+      // run when an arm answered fewer requests than there were, so this is not a silence over a gap.
+      Absent => so_far
+      Present { value: path } =>
+        match accepted_exception(
+          at: at,
+          path: path,
+          s1: status_at(statuses: boot1_statuses, index: at),
+          b1: body_at(bodies: boot1_bodies, index: at),
+          s2: status_at(statuses: boot2_statuses, index: at),
+          b2: body_at(bodies: boot2_bodies, index: at),
+        ) {
+          Absent => report_at(
+            requests: requests,
+            boot1_statuses: boot1_statuses,
+            boot1_bodies: boot1_bodies,
+            boot2_statuses: boot2_statuses,
+            boot2_bodies: boot2_bodies,
+            at: at + 1,
+            so_far: so_far,
+          )
+          Present { value: note } => report_at(
+            requests: requests,
+            boot1_statuses: boot1_statuses,
+            boot1_bodies: boot1_bodies,
+            boot2_statuses: boot2_statuses,
+            boot2_bodies: boot2_bodies,
+            at: at + 1,
+            so_far: if so_far == "" { note } else { join([so_far, "\n  ", note], "") },
+          )
+        }
+    }
+  }
+}
+
+// THE BODY AN ARM ANSWERED AT ONE POSITION, or the empty string when it answered nothing there: same
+// discipline as `status_at` -- the judgment is on values, and an absent position reads as the absence it is.
+fn body_at(bodies: List<String>, index: Int) -> String {
+  match list_at_optional(xs: bodies, index: index) {
+    Present { value: body } => body
+    Absent => ""
   }
 }
 
@@ -434,6 +578,375 @@ fn status_at(statuses: List<Int>, index: Int) -> Int {
   }
 }
 
+// ---------------------------------------------------------------------------
+// WHERE TWO BODIES PART COMPANY, AND THE ONE MEMBER NORMALISED WHEN COMPARING THEM
+// ---------------------------------------------------------------------------
+
+// THE SCALAR COUNT OF A BODY, as an Int the reader can do arithmetic with. `text |> length` answers
+// std.nat.Nat, which is right for a position and wrong for the subtraction and window arithmetic here;
+// the count of the declared crossing `chars` is the same population std.host_text char_at indexes, so the position and
+// the count are counted the same way.
+fn scalar_count(text: String) -> Int {
+  chars(text: text) |> length
+}
+
+type DiffScan {
+  index: Int
+  found: Bool
+  at: Int
+}
+
+// THE POSITION WHERE THE TWO BODIES PART COMPANY, counted in Unicode scalars -- the positions
+// std.host_text char_at and substring count, which that module's own doc states are CODE-POINT
+// positions, "never bytes, UTF-16 code units or grapheme clusters". For the ascii documents these
+// routes serve the two counts coincide; the reader says "character" because that is what it measured.
+// -1 when the two texts are equal.
+//
+// WHY THE READER PRINTS IT ON EVERY BODY DISAGREEMENT, whatever the length: the second real run on
+// srv1 compared two /instance.json bodies of 2869 bytes against 2869 and could say nothing more than
+// "the same length, different bytes", with both bodies over the quoting cap and therefore unquotable.
+// A page too long to paste is not a page too long to diagnose: the position and a window of each text
+// around it are the difference, in the bytes themselves.
+// The walk is a fold over the first body's scalars, not a recursion over their positions: a served page
+// is thousands of scalars long, and a reader that refuses must not itself be the thing that fails. The
+// second body is read at the same index, and the first index past either body's end is the difference --
+// a shorter body is a different answer, not a prefix of the same one.
+fn first_difference(b1: String, b2: String) -> Int {
+  let left = chars(text: b1)
+  let right = chars(text: b2)
+  let n2 = scalar_count(text: b2)
+  let scan = fold(left, init: DiffScan { index: 0, found: False, at: 0 }, f: (acc, c) =>
+    if acc.found {
+      acc
+    } else if acc.index >= n2 {
+      acc
+    } else {
+      match list_at_optional(xs: right, index: acc.index) {
+        Absent => DiffScan { index: acc.index + 1, found: True, at: acc.index }
+        Present { value: d } =>
+          if char_eq(a: c, b: d) {
+            DiffScan { index: acc.index + 1, found: False, at: 0 }
+          } else {
+            DiffScan { index: acc.index + 1, found: True, at: acc.index }
+          }
+      }
+    }
+  )
+  if scan.found {
+    scan.at
+  } else if scalar_count(text: b1) != n2 {
+    n2
+  } else {
+    -1
+  }
+}
+
+// ABOUT 80 SCALARS AROUND A POSITION. The clamping is substring's own, stated in its declaration (an
+// end past the scalar count clamps to the count, an end at or before the start is the empty window),
+// so no window can run off either end and no arithmetic here has to be total on its own.
+fn body_window(body: String, at: Int) -> String {
+  let from = if at > 40 { at - 40 } else { 0 }
+  match bounded_window(body: body, from: from, to: at + 40) {
+    Present { value: text } => text
+    Absent => "<no window: the position is not a scalar position>"
+  }
+}
+
+fn bounded_window(body: String, from: Int, to: Int) -> Optional<String> {
+  match checked_int_to_nat(n: from) {
+    Absent => optional_absent()
+    Present { value: lo } => match checked_int_to_nat(n: to) {
+      Absent => optional_absent()
+      Present { value: hi } => optional_present(value: substring(text: body, start: lo, end: hi))
+    }
+  }
+}
+
+// WHAT THE READER POINTS AT WHEN IT REFUSES ON A BODY: the position the two texts part company at, and
+// each text's own window around it. An equality here can only mean the caller refused for another
+// reason, and the sentence says so instead of printing a position that does not exist.
+fn disagreement_locus(b1: String, b2: String) -> String {
+  let at = first_difference(b1: b1, b2: b2)
+  if at < 0 {
+    "the two bodies are the same text, so there is no position to point at"
+  } else {
+    join(
+      [
+        "first difference at character ",
+        to_string(value: at),
+        " of ",
+        to_string(value: scalar_count(text: b1)),
+        " against ",
+        to_string(value: scalar_count(text: b2)),
+        ": [",
+        body_window(body: b1, at: at),
+        "] against [",
+        body_window(body: b2, at: at),
+        "]",
+      ],
+      "",
+    )
+  }
+}
+
+// THE ONE MEMBER THIS READER NORMALISES, and it is one member and nothing else. /instance.json carries
+// a per-request clock reading: dashboard_instance_served_json (dag/gunbc/roadmap/roadmap_serve.dag)
+// appends role_singleton_self_report_json (dag/gunbc/live_deploy/role_singleton_convergence.dag), whose
+// observed_at_unix_millis is filled from clock_unix_millis_read at request time. Two requests made
+// minutes apart therefore differ in those digits, and in nothing else, while keeping their length -- so
+// the equality this instrument owes the program would be decided by a clock. The VALUE of that one
+// member is replaced by a fixed placeholder in BOTH bodies before they are compared, and nothing else
+// is: any other difference, including that same report's `reading`, still refuses, and the locus above
+// says where. Both bodies must carry the member with a digit value for the exception to fire at all --
+// a body without it, or with `null` in its place, is not normalised, so a difference can never be
+// swallowed by a normalisation that did not actually happen.
+data observed_at_member: String = "observed_at_unix_millis"
+data observed_at_placeholder: String = "INSTRUMENT_NORMALISED"
+
+type ValueParts {
+  kept: String
+  digits: String
+}
+
+// THE BODY WITH THAT ONE VALUE REPLACED BY THE PLACEHOLDER, or Absent when this body does not carry the
+// member with a digit value. The member name is located by the one sanctioned host-text split
+// (std.host_text string_split_on, the adapter over #std.algebra::split_on); the text after it is cut at
+// the structural character that ends a JSON value (`,` then `}`, the separators json_object_members
+// writes) and then past the `": ` that json_kv writes, and what remains must be all digits.
+fn normalise_observed_at(body: String) -> Optional<String> {
+  match string_split_on(s: body, delimiter: observed_at_member) {
+    Empty => optional_absent()
+    Cons { head: before, tail: rest } =>
+      if rest |> length == 0 {
+        optional_absent()
+      } else {
+        match region_after_name(body: body, before: before) {
+          Absent => optional_absent()
+          Present { value: region } => match normalised_region(region: region) {
+            Absent => optional_absent()
+            Present { value: replacement } => optional_present(
+              value: join([before, observed_at_member, replacement], ""),
+            )
+          }
+        }
+      }
+  }
+}
+
+// THE REGION OF THE BODY THAT FOLLOWS THE MEMBER NAME, cut by position: the name occurs first at the
+// end of the text before it, so the region starts after that text plus the name itself.
+fn region_after_name(body: String, before: String) -> Optional<String> {
+  let from = scalar_count(text: before) + scalar_count(text: observed_at_member)
+  bounded_window(body: body, from: from, to: scalar_count(text: body))
+}
+
+// THE REGION REWRITTEN WITH THE PLACEHOLDER, keeping the separator the emitter wrote and everything
+// that follows the digits.
+fn normalised_region(region: String) -> Optional<String> {
+  match written_value(region: region) {
+    Absent => optional_absent()
+    Present { value: parts } =>
+      let from = scalar_count(text: parts.kept) + scalar_count(text: parts.digits)
+      match bounded_window(body: region, from: from, to: scalar_count(text: region)) {
+        Absent => optional_absent()
+        Present { value: tail } => optional_present(
+          value: join([parts.kept, observed_at_placeholder, tail], ""),
+        )
+      }
+  }
+}
+
+// THE VALUE THE EMITTER WROTE, in two pieces: the separator kept as written (`": ` or `":`) and the
+// digits. Absent unless both are there: no comma and no brace before the digits, and only digits after
+// the separator. `null` -- which is what the emitter writes when the report carries no instant -- is
+// therefore not a value this instrument normalises.
+fn written_value(region: String) -> Optional<ValueParts> {
+  match first_field(text: region, delimiter: ",") {
+    Absent => optional_absent()
+    Present { value: up_to_comma } => match first_field(text: up_to_comma, delimiter: "}") {
+      Absent => optional_absent()
+      Present { value: written } => match strip_written(text: written, prefix: "\": ") {
+        Present { value: digits } => digits_only(kept: "\": ", digits: digits)
+        Absent => match strip_written(text: written, prefix: "\":") {
+          Present { value: digits } => digits_only(kept: "\":", digits: digits)
+          Absent => optional_absent()
+        }
+      }
+    }
+  }
+}
+
+fn digits_only(kept: String, digits: String) -> Optional<ValueParts> {
+  if all_digits(text: digits) {
+    optional_present(value: ValueParts { kept: kept, digits: digits })
+  } else {
+    optional_absent()
+  }
+}
+
+fn first_field(text: String, delimiter: String) -> Optional<String> {
+  match string_split_on(s: text, delimiter: delimiter) {
+    Empty => optional_absent()
+    Cons { head: field, tail: _rest } => optional_present(value: field)
+  }
+}
+
+// A PREFIX REMOVED, when it is there: starts_with decides, substring cuts, and neither is a primitive
+// this reader invents.
+fn strip_written(text: String, prefix: String) -> Optional<String> {
+  if ! starts_with(text: text, prefix: prefix) {
+    optional_absent()
+  } else {
+    bounded_window(body: text, from: scalar_count(text: prefix), to: scalar_count(text: text))
+  }
+}
+
+// THAT A TEXT IS AT LEAST ONE DIGIT AND NOTHING ELSE. Digits are eliminated one at a time with the one
+// sanctioned replacement (std.host_text replace) and what is left must be empty, so the reader adds no
+// numeric coercion and no character-class primitive of its own.
+fn all_digits(text: String) -> Bool {
+  if text == "" {
+    false
+  } else {
+    stripped_of_digits(text: text) == ""
+  }
+}
+
+fn stripped_of_digits(text: String) -> String {
+  replace(
+    s: replace(
+      s: replace(
+        s: replace(
+          s: replace(
+            s: replace(
+              s: replace(
+                s: replace(
+                  s: replace(s: replace(s: text, from: "0", to: ""), from: "1", to: ""),
+                  from: "2",
+                  to: "",
+                ),
+                from: "3",
+                to: "",
+              ),
+              from: "4",
+              to: "",
+            ),
+            from: "5",
+            to: "",
+          ),
+          from: "6",
+          to: "",
+        ),
+        from: "7",
+        to: "",
+      ),
+      from: "8",
+      to: "",
+    ),
+    from: "9",
+    to: "",
+  )
+}
+
+// THAT THE ONLY DIFFERENCE between the two bodies is that one member's value: both carry it with a digit
+// value, and with each value replaced by the same placeholder the two texts are identical. A status
+// disagreement is not this exception's to take -- the freshness exception below owns statuses.
+fn clock_normalisation(
+  at: Int,
+  path: String,
+  s1: Int,
+  b1: String,
+  s2: Int,
+  b2: String,
+) -> Optional<String> {
+  if s1 != s2 {
+    optional_absent()
+  } else {
+    match normalise_observed_at(body: b1) {
+      Absent => optional_absent()
+      Present { value: n1 } => match normalise_observed_at(body: b2) {
+        Absent => optional_absent()
+        Present { value: n2 } =>
+          if b1 == b2 {
+            // No exception is needed where the two arms already answered the same bytes: the reader
+            // that reports an accepted exception must be reporting a difference it accepted, not
+            // naming a member both bodies carry. `held` caught this -- the canned positive, whose
+            // arms are byte-identical, refused for as long as this arm fired on equal bodies.
+            optional_absent()
+          } else if n1 != n2 {
+            optional_absent()
+          } else {
+            optional_present(value: clock_note(at: at, path: path))
+          }
+      }
+    }
+  }
+}
+
+// THE SENTENCE THE READER OWNS WHEN IT NORMALISED: that it did, to which member, why (the clock the
+// door reads per request, named by the symbol), and that nothing else was touched.
+fn clock_note(at: Int, path: String) -> String {
+  join(
+    [
+      "request[",
+      to_string(value: at),
+      "] ",
+      path,
+      ": the two bodies differ only in role_singleton_self_report's ",
+      observed_at_member,
+      ", whose value was replaced by the fixed placeholder ",
+      observed_at_placeholder,
+      " in both before comparing. That member is filled from clock_unix_millis_read once per request",
+      " (dag/gunbc/live_deploy/role_singleton_convergence.dag role_singleton_self_report_json, read at",
+      " this revision), so it is a reading of the host clock and not a fact about the stored program.",
+      " No other member is normalised, and the rest of the two bodies was compared byte for byte.",
+    ],
+    "",
+  )
+}
+
+fn has_clock_normalisation(
+  at: Int,
+  path: String,
+  s1: Int,
+  b1: String,
+  s2: Int,
+  b2: String,
+) -> Bool {
+  match clock_normalisation(at: at, path: path, s1: s1, b1: b1, s2: s2, b2: b2) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+// THE ACCEPTED EXCEPTIONS OF ONE REQUEST, in one place, so the printed report is the same predicate the
+// judge consulted: the freshness law of the route (a status difference over byte-identical bodies), and
+// the per-request clock member (a body difference over equal statuses). A request cannot be accepted by
+// one and refused by the other, and cannot pass unreported.
+fn accepted_exception(
+  at: Int,
+  path: String,
+  s1: Int,
+  b1: String,
+  s2: Int,
+  b2: String,
+) -> Optional<String> {
+  match freshness_exception(at: at, path: path, s1: s1, b1: b1, s2: s2, b2: b2) {
+    Present { value: note } => optional_present(value: note)
+    Absent => clock_normalisation(at: at, path: path, s1: s1, b1: b1, s2: s2, b2: b2)
+  }
+}
+
+// THE JUDGE'S QUESTION, in the shape a branch takes: is this status disagreement the freshness law putting
+// a 409 on an identical answer? One predicate, shared with `interpreted_serve_parity_report`, so the rule
+// lives once and the report cannot drift from the judgment.
+fn has_freshness_exception(at: Int, path: String, s1: Int, b1: String, s2: Int, b2: String) -> Bool {
+  match freshness_exception(at: at, path: path, s1: s1, b1: b1, s2: s2, b2: b2) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
 // THE FIRST MISSING RECEIPT LINE, located: "the arm's receipt lacks <line> -- so <what the arm owed>".
 fn first_missing(lines: List<String>, what: String) -> Optional<String> {
   match lines |> first {
@@ -474,7 +987,14 @@ fn interpreted_serve_parity_compare(
                     match list_at_optional(xs: boot2_bodies, index: at) {
                       Absent => missing_position(at: at)
                       Present { value: b2 } =>
-                        if s1 != s2 {
+                        if s1 != s2 && ! has_freshness_exception(
+                          at: at,
+                          path: path,
+                          s1: s1,
+                          b1: b1,
+                          s2: s2,
+                          b2: b2,
+                        ) {
                           disagreement(
                             at: at,
                             path: path,
@@ -492,7 +1012,14 @@ fn interpreted_serve_parity_compare(
                             b2: b2,
                             arms: arms,
                           )
-                        } else if b1 != b2 {
+                        } else if b1 != b2 && ! has_clock_normalisation(
+                          at: at,
+                          path: path,
+                          s1: s1,
+                          b1: b1,
+                          s2: s2,
+                          b2: b2,
+                        ) {
                           disagreement(
                             at: at,
                             path: path,

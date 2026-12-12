@@ -1632,6 +1632,11 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     const ANN_PREFIX: &str = "interpreted_serve_probe_announcement_prefix";
     const ANN_SUFFIX: &str = "interpreted_serve_probe_announcement_suffix";
     const JUDGE: &str = "interpreted_serve_parity_judge";
+    // THE READER'S OWN ACCOUNT, loaded beside its judgment. The host prints what the reader accepted; a
+    // function the run did not load is not silence, it is a defect in the instrument, so `REPORT` is
+    // resolved here and a failure to answer is printed by `interpreted_serve_accepted_report` rather than
+    // passed off as "accepted nothing".
+    const REPORT: &str = "interpreted_serve_parity_report";
     let roots = cli_run::default_source_roots();
     let (_, ctx) = match cli_run::load_entry_for_functions(
         &roots,
@@ -1650,6 +1655,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
             ANN_PREFIX,
             ANN_SUFFIX,
             JUDGE,
+            REPORT,
         ],
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
@@ -1995,14 +2001,77 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
             format!("the probe reader returned `{type_name}`, not a ProcessExit"),
         ),
     };
+    let report = interpreted_serve_accepted_report(&ctx, &requests, &boot1, &boot2);
+    let report_note = if report.is_empty() {
+        String::new()
+    } else {
+        format!("\n  accepted by the reader: {report}")
+    };
     InvocationOutcome {
         termination,
         message: format!(
-            "{label_name}: entry={entry} reader={READER} arms=2 requests={} boot1=\"{}\" boot2=\"{}\" -- {verdict}",
+            "{label_name}: entry={entry} reader={READER} arms=2 requests={} boot1=\"{}\" boot2=\"{}\" -- {verdict}{report_note}",
             requests.len(),
             boot1.announcement,
             boot2.announcement,
         ),
+    }
+}
+
+/// THE READER'S OWN WORDS ON ANY EXCEPTION IT ACCEPTED. A verdict is a `ProcessExit`, and a held verdict
+/// carries no text -- only a failure does -- so the instrument asks the reader (the same module, the same
+/// predicate) what it accepted and prints the answer verbatim. The host decides nothing here: an empty
+/// string means the reader accepted nothing, and a failure to ask is printed as a failure rather than passed
+/// off as silence, because a missing sentence about an accepted exception is how a route difference would
+/// come to look like ordinary parity.
+fn interpreted_serve_accepted_report(
+    ctx: &crate::v1_interpreter::InterpContext,
+    requests: &[String],
+    boot1: &InterpretedServeBoot,
+    boot2: &InterpretedServeBoot,
+) -> String {
+    const REPORT: &str = "interpreted_serve_parity_report";
+    let value_list =
+        |items: Vec<crate::v1_interpreter::Value>| crate::v1_interpreter::list_value(items);
+    let statuses = |boot: &InterpretedServeBoot| {
+        value_list(
+            boot.statuses
+                .iter()
+                .map(|n| crate::v1_interpreter::Value::Int(*n))
+                .collect(),
+        )
+    };
+    let bodies = |boot: &InterpretedServeBoot| {
+        value_list(
+            boot.bodies
+                .iter()
+                .map(|b| crate::v1_interpreter::str_value(b))
+                .collect(),
+        )
+    };
+    match crate::v1_interpreter::run_in_context_with_args(
+        ctx,
+        REPORT,
+        &[
+            (
+                Some("requests".to_string()),
+                value_list(
+                    requests
+                        .iter()
+                        .map(|r| crate::v1_interpreter::str_value(r))
+                        .collect(),
+                ),
+            ),
+            (Some("boot1_statuses".to_string()), statuses(boot1)),
+            (Some("boot1_bodies".to_string()), bodies(boot1)),
+            (Some("boot2_statuses".to_string()), statuses(boot2)),
+            (Some("boot2_bodies".to_string()), bodies(boot2)),
+        ],
+        true,
+    ) {
+        Ok(crate::v1_interpreter::Value::Str(ref text)) => text.to_string(),
+        Ok(_) => "<the reader's report answered something other than a String>".to_string(),
+        Err(cause) => format!("<the reader's report failed: {cause}>"),
     }
 }
 
@@ -2021,7 +2090,9 @@ fn run_interpreted_serve_parity_witness(
         "dag/test/claim/serving/demand_serve_program_image_parity_wet_witness.dag";
     const CANNED: &str = "canned_arm_lines";
     const EXPECT: &str = "canned_arm_expectation";
+    const NOTE: &str = "canned_arm_note";
     const JUDGE: &str = "interpreted_serve_parity_judge";
+    const REPORT: &str = "interpreted_serve_parity_report";
     let refuse = |cause: String| InvocationOutcome {
         termination: Termination::Refused,
         message: format!("{LABEL_NAME}: refused: {cause}"),
@@ -2040,7 +2111,7 @@ fn run_interpreted_serve_parity_witness(
     let (_, wctx) = match cli_run::load_entry_for_functions(
         &roots,
         WITNESS,
-        &[CANNED, EXPECT],
+        &[CANNED, EXPECT, NOTE],
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
     ) {
@@ -2055,6 +2126,7 @@ fn run_interpreted_serve_parity_witness(
             "interpreted_serve_probe_fresh_receipt_lines",
             "interpreted_serve_probe_reuse_receipt_lines",
             JUDGE,
+            REPORT,
         ],
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
@@ -2084,6 +2156,15 @@ fn run_interpreted_serve_parity_witness(
         Ok(crate::v1_interpreter::Value::Int(n)) => n,
         Ok(other) => return refuse(format!("the stem's expectation is not an Int: {other:?}")),
         Err(cause) => return unreached(format!("{WITNESS} {EXPECT} failed: {cause}")),
+    };
+    let required_note = match ask_witness(NOTE, vec![]) {
+        Ok(crate::v1_interpreter::Value::Str(ref text)) => text.to_string(),
+        Ok(other) => {
+            return refuse(format!(
+                "the stem's required sentence is not a String: {other:?}"
+            ))
+        }
+        Err(cause) => return unreached(format!("{WITNESS} {NOTE} failed: {cause}")),
     };
     let canned_boot = |arm: &str| -> Result<Option<InterpretedServeBoot>, InvocationOutcome> {
         let canned = match ask_witness(CANNED, vec![("arm", crate::v1_interpreter::str_value(arm))])
@@ -2330,18 +2411,57 @@ fn run_interpreted_serve_parity_witness(
         } => reason.clone(),
         _ => String::new(),
     };
+    // The reader's accepted exceptions travel with the canned verdict too: a stem that passes BY ACCEPTING
+    // something must show what it accepted, or a green canned arm would be indistinguishable from one that
+    // silently ignored a status difference.
+    let report = interpreted_serve_accepted_report(&ctx, &requests, &boot1, &boot2);
+    let report_note = if report.is_empty() {
+        String::new()
+    } else {
+        format!("; accepted by the reader: {report}")
+    };
+    // WHAT THE STEM OWES THE READER IN WORDS, not only in a verdict. A stem that passes by ACCEPTING
+    // something is discriminating only if the instrument states what it accepted: without the sentence,
+    // a green arm that judged the difference and a green arm that never saw it are the same output, and
+    // the exception could widen in silence. A stem that expects outright agreement is held only when the
+    // reader says it accepted nothing. The sentence required is a phrase from the one the reader owns for
+    // that exception, so the check is on its content; the reader's words are checked, never written here.
+    const ACCEPTS_NOTHING: &str = "accepted no exception";
+    let missing_sentence = if required_note.is_empty() {
+        if report.contains(ACCEPTS_NOTHING) {
+            None
+        } else {
+            Some(format!(
+                "the stem expects the two arms to agree outright, yet the reader did not say it {ACCEPTS_NOTHING}: {report}"
+            ))
+        }
+    } else if report.contains(required_note.as_str()) {
+        None
+    } else {
+        Some(format!(
+            "the reader never said what it accepted: the stem requires its report to contain `{required_note}` -- {report}"
+        ))
+    };
     if actual == expectation {
-        InvocationOutcome {
-            termination: Termination::ObservationHeld,
-            message: format!(
-                "{LABEL_NAME}: entry={entry} fixture={fixture} -- held: the judgment answered {actual}, which is what the stem expects ({reason})"
-            ),
+        match missing_sentence {
+            None => InvocationOutcome {
+                termination: Termination::ObservationHeld,
+                message: format!(
+                    "{LABEL_NAME}: entry={entry} fixture={fixture} -- held: the judgment answered {actual}, which is what the stem expects, and the reader said what it accepted ({reason}){report_note}"
+                ),
+            },
+            Some(cause) => InvocationOutcome {
+                termination: Termination::ObservationDidNotHold,
+                message: format!(
+                    "{LABEL_NAME}: entry={entry} fixture={fixture} -- DID-NOT-HOLD: {cause}"
+                ),
+            },
         }
     } else {
         InvocationOutcome {
             termination: Termination::ObservationDidNotHold,
             message: format!(
-                "{LABEL_NAME}: entry={entry} fixture={fixture} -- DID-NOT-HOLD: the judgment answered {actual}, the stem {fixture} expects {expectation} ({reason})"
+                "{LABEL_NAME}: entry={entry} fixture={fixture} -- DID-NOT-HOLD: the judgment answered {actual}, the stem {fixture} expects {expectation} ({reason}){report_note}"
             ),
         }
     }
