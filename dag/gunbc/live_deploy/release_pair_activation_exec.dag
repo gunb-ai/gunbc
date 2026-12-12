@@ -33,7 +33,6 @@ import extdeps.exec.command { ArgvCommand, LocalExec }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import extdeps.filesystem.filesystem_io {
   Filesystem,
-  filesystem_read_outcome,
   FilesystemEntryLookup,
   filesystem_link_create_new,
   FilesystemLinked,
@@ -136,7 +135,7 @@ import std.host_text { string_split_on, trim }
 import std.nat { Nat }
 import std.integer { int_to_decimal_string }
 import extdeps.posix.sh_invocation { posix_sh_program_command }
-import extdeps.tools.gnu_coreutils { cat_command, ln_symbolic_command, mv_exact_destination_command }
+import extdeps.tools.gnu_coreutils { cat_command, cat_file_command, ln_symbolic_command, mv_exact_destination_command }
 import extdeps.linux.proc_pid { proc_pid_leaf_path, ProcPidExe }
 import extdeps.linux.proc_stat { proc_stat_path }
 import gunbc.build_cache.build_cache_endpoint_observe { boot_id_read_command }
@@ -201,15 +200,15 @@ fn exec_observe_staging(base_root: String) -> PairStagingLinkObservation {
 }
 
 // THE RECEIPT, AS THE ORIGINAL OBSERVATION. The RAW read (presence via the shared lookup at the receipt path
-// AT THE LOCUS ROOT; content via the shared file-read authority) reaches the strict admission boundary
-// untouched — never a first-matching-line reconstruction — so duplicate contradicting keys reach the parser
-// that exists to refuse them.
+// AT THE LOCUS ROOT; content via the ONE process-capture authority — the same run_shell_command_capture that
+// types the three process outcomes and carries the selector's readlink leg and the member's sha256sum leg)
+// reaches the strict admission boundary untouched — never a first-matching-line reconstruction — so duplicate
+// contradicting keys reach the parser that exists to refuse them.
 fn exec_observe_receipt(base_root: String, expected_head: CommitSha, expected_digest: NonEmptyStr) -> PairReceiptObservation {
   let receipt_path = release_locus_tree_receipt_path(root: base_root, revision: RevisionBoundAtEmission { revision: expected_head })
-  let read = Filesystem.Read(path: receipt_path)
   release_pair_receipt_observation(
     presence: host_entry_lookup_reading(path: receipt_path),
-    read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
+    read: run_shell_command_capture(command: cat_file_command(path: receipt_path), transport: LocalExec),
     expected_head: expected_head,
     expected_digest: expected_digest
   )
@@ -413,7 +412,7 @@ fn exec_continuation_pass(
             cause: concat("the resume table disclaimed the state and the reconciliation minted no publication: ", inner) as NonEmptyStr
           }
       }
-    ResumeContinuationRefused { cause: cause } => PassRefused { cause: cause }
+    ResumeRefused { cause: cause } => PassRefused { cause: cause }
   }
 }
 
@@ -943,8 +942,7 @@ fn exec_launcher_admit(base_root: String) -> PairStartupAdmission {
           LocusAdmitted { head: head, locus: _ } => {
             let receipt_path =
               release_locus_tree_receipt_path(root: base_root, revision: RevisionBoundAtEmission { revision: head })
-            let read = Filesystem.Read(path: receipt_path)
-            filesystem_read_outcome(content: read.content, success: read.success, error: read.error)
+            run_shell_command_capture(command: cat_file_command(path: receipt_path), transport: LocalExec)
           }
           LocusRefused { cause: _ } => ProcessOutputAbsent
         }
