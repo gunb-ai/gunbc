@@ -32,7 +32,7 @@ import product.fabric.isolation { IsolationProfile }
 import product.fabric.supply { SupplierOffer, QuotedPerSecond, ObservedSupply }
 import std.durable_compare_and_set {
   ExpectSlotGeneration, CasCommitted, CasPreconditionFailed, CasStoreRefused,
-  CasObservedReadable, CasObservedUnreadable, CasReadableAbsent, CasReadablePresent, cas_generation_first,
+  CasObservedReadable, CasObservedUnreadable, CasReadableAbsent, CasReadablePresent, cas_generation_first, cas_generation,
   CasUnreadableSlot, CasUnreadableMalformed, CasUnreadableContentMissing, CasUnreadableReadRefused,
   CasUnreadableObservationBoundExceeded,
   CasStoreFailure, CasSlotObservationRefused, CasGenerationPublicationRefused, CasGenerationSpaceExhausted,
@@ -82,9 +82,9 @@ import gunbc.fabric.fabric_control_plane {
   // witness drove the reservation legs -- so the un-imported call sat in the module unnoticed.
   fabric_reservation_payload,
 }
-import std.durable_exclusive_hold { DurableHoldHeld, DurableHoldFree }
+import std.durable_exclusive_hold { DurableHoldHeld, DurableHoldFree, hold_fence_of }
 import gunbc.durable_exclusive_hold_file_store {
-  HoldPayloadDecoded, HoldPayloadUndecodable, decode_hold_slot_payload, hold_slot_payload,
+  HoldPayloadDecoded, HoldPayloadUndecodable, decode_hold_slot_payload, hold_slot_payload, file_hold_ref,
 }
 import gunbc.host_state_root { host_state_tree, isolated_host_state_tree }
 import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, FabricAllocationStoreReading, fabric_allocation_store, fabric_allocation_store_path, fabric_allocation_namespace_path, FabricAllocationStoreReady, FabricAllocationStoreUnready, fabric_allocation_observe_slot, fabric_allocation_commit_slot }
@@ -2359,7 +2359,7 @@ fn cp_probe_release_for_on(store: FabricAllocationStore, reservation: Reservatio
         r: release_reserved_cell_at(
           store: store,
           slot_key: fabric_cell_allocation_key(slot: slot),
-          acquired_generation: fci1_observed_hold_generation(store: store),
+          acquired_fence: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: fabric_cell_allocation_key(slot: slot)), generation: (match cas_generation(n: fci1_observed_hold_generation(store: store)) { Present { value: g } => g  Absent => cas_generation_first() })),
           money_fence: money_fence_of(
             account: a.account,
             reference: reservation,
@@ -2424,7 +2424,7 @@ fn fci1_live_release_outcome_on(store: FabricAllocationStore, slot: RunnerSlotId
       Empty => release_reserved_cell_at(
         store: store,
         slot_key: fabric_cell_allocation_key(slot: slot),
-        acquired_generation: fci1_observed_hold_generation(store: store),
+        acquired_fence: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: fabric_cell_allocation_key(slot: slot)), generation: (match cas_generation(n: fci1_observed_hold_generation(store: store)) { Present { value: g } => g  Absent => cas_generation_first() })),
         money_fence: money_fence_of(
           account: account.account,
           reference: cp_probe_reservation_ref(),

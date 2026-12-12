@@ -755,6 +755,28 @@ test fn w_seat_lease_stale_generation_cannot_commit() -> Bool {
     && (match live { AttemptCommitted { record: _ } => true  AttemptFenceRefused => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
 }
 
+// A seat holder that matches the grant on resource AND generation but carries the MONEY counter_scope
+// ("product.fabric.budget", not the capacity scope). Built from seat_holder's own resource so the ONLY
+// difference from a legitimate capacity holder is the scope -- exactly what the counter_scope guard in the
+// ONE shared fence law (fence_admits_current -> fence_verdict) must catch, independent of the resource guard.
+// This is the seat-side companion to money_fence_from_a_foreign_counter_scope_cannot_commit: together the two
+// claims show BOTH AttemptFence arms are governed by the one std.durable_fence reading, and neither arm can
+// collapse a foreign scope into an "is current" bool. They are the real-route (commit_attempt) witnesses for
+// the leaf's disposition -- a hand path that compared only the generation would ADMIT the foreign scope here,
+// turning this claim DID-NOT-HOLD on the seat arm (and the money companion DID-NOT-HOLD on the money arm).
+fn seat_foreign_scope_holder(generation: CasGeneration, grant: String) -> Fence {
+  Fence { counter_scope: "product.fabric.budget" as FenceScope, resource: grant as FenceResource, generation: generation }
+}
+
+test fn w_seat_lease_foreign_counter_scope_cannot_commit() -> Bool {
+  let waiting = persisted_waiting()
+  let grant = seat_grant_gen2()
+  let live = commit_attempt(snapshot: waiting, fence: SeatLeaseFence { grant: grant, holder: seat_holder(generation: witness_cas_generation(n: 2), grant: "evt-1"), at: 10 }, work: work_a)
+  let foreign_scope = commit_attempt(snapshot: waiting, fence: SeatLeaseFence { grant: grant, holder: seat_foreign_scope_holder(generation: witness_cas_generation(n: 2), grant: "evt-1"), at: 10 }, work: work_a)
+  (match live { AttemptCommitted { record: _ } => true  AttemptFenceRefused => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
+    && (match foreign_scope { AttemptFenceRefused => true  AttemptCommitted { record: _ } => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
+}
+
 // The same (dispatch node, ordinal) key from two process attempts is one id; a different ordinal
 // or dispatch node is a different id.
 fn derived_id_text(key: DispatchTurnKey) -> String {

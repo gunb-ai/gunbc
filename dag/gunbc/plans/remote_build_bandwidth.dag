@@ -11,9 +11,10 @@ fn remote_build_bandwidth_body() -> List<MarkdownBlock> {
       p(text: "**This plan is written as an intention** (`gunbc.design_argument::plans_are_intentions`): what the repository should become, why, and done-when. Its work items are roadmap nodes that name it through `gunbc.roadmap.roadmap_intention_binding`; this text does not list them, hold their status or order them in time."),
       p(text: "**Grounding:** `gunbc.design_ruling::remote_build_ssh_dispatch_is_an_admitted_scaffold`, `gunbc.design_ruling::hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign`, `gunbc.design_argument::selection_precedes_convergence`, `gunbc.design_argument::replacement_migration`, `gunbc.design_argument::consumption`, `gunbc.design_argument::conformance`."),
     ]),
-    h2(text: "1. Intention"),
-    p(text: "**What:** every candidate serving host (srv1, srv3, srv4, ken = operator_host_e2d4b7, butch = operator_host_srv14) serves pinned remote compiles and claim runs end to end. Nobody chooses a host or clears host state by hand. Blockers are found **all at once by a read-only survey**, not one at a time by live converges that stop at their first failure."),
+    h2(text: "1. Intention (re-stated 2026-12-12)"),
+    p(text: "**What (re-stated 2026-12-12, `gunbc.design_ruling::remote_build_bandwidth_replan_2026_12_12`):** a session's remote work -- one-file compiles and claim runs, then seed builds and resource-free `gunbc run` entries -- is served by the restricted compile route (`gunbc.compute.restricted_compile_serve`, the only route since #17550) on every architecture the fleet admits, inside its per-build grant, and a request waits rather than refuses when every host is full. The 2026-11-21 intention, every candidate host serving the old route with its blockers found by one survey, ended with that route; sections 2 to 4 below are its dated evidence, read before #17550, and are not current state."),
     p(text: "**Why:**"),
+    p(text: "**Why, 2026-12-12:** sessions run the seed cargo build, `gunbc run` entries and claim modules inside their own container's memory, where they are killed; a remote request is refused outright when every host is busy; and a remote test that selects nothing does not say why. The operator's order of 2026-12-06 -- finish the route, then compiler reuse, then claims on the route -- stands, re-read as the session-needs spine. The earlier reasons follow."),
     ul(items: [
       li(text: "Operator, 2026-11-21: \"i need to get maximum remote build bandwidth asap, because we're fairly behind\"."),
       li(text: "Operator, 2026-11-26: \"are we in like a discover issues one by one phase? if so, i suggest we back up and plan and regroup, because thats how the mtcollins program effectively died - spiraling trying to fix issues one by one\", and \"somehow we need to fine all of the current blockers instead of serially - our process is too slow\"."),
@@ -21,7 +22,18 @@ fn remote_build_bandwidth_body() -> List<MarkdownBlock> {
       li(text: "The cost displaced: srv1 is the only place test evidence is produced today (load 40-52, about 48 min per `gunbc test`), while four other hosts sit unable to serve."),
     ]),
     p(text: "**Design constraint (operator, 2026-11-26): one front, router semantics.** The remote-build client sees ONE front that answers in the serving router's vocabulary: an answer is served, or capacity-limited with a retry allowance (`std.retry_law`'s `RetryHint`, mapped to HTTP by `gunbc.retry_http_hint`), or a final refusal. The client does not walk hosts. And the semantics must not diverge from the router this repository already has (`gunbc.plans.fabric_serving_router`, `gunbc.serving.router_proxy_config`, `extdeps.proxy.openresty`): the processing on both sides is stateless and simple, so a second vocabulary for the same answer would be a second authority over it (`gunbc.design_argument::single_authority`). What that costs, and where the answer classes differ, is a work item, not a detail -- see the row that points back here."),
+    p(text: "**Premises.** The route's hosts are `gunbc.compute.remote_build_hosts` `remote_build_restricted_compile_intended_hosts`; an x86 host joins under `gunbc.design_ruling::remote_build_x86_restricted_compile_operator_approved_2026_12_11`, each by its own bundle and pool approval. Wet claims and host effects stay off the route (`gunbc.design_ruling::restricted_compile_hermetic_claims_operator_approved_2026_12_07`); each new operation the route runs amends the start rule (`gunbc.design_ruling::restricted_compile_start_rule_operator_approved_2026_12_01`) by its own ruling. The memory grant stays until it is derived from the operation's own work (`gunbc.design_ruling::restricted_compile_memory_grant_stays_2026_12_08`). A session's reach to every restricted host, and the worker guidance for the route, are external dependencies owned by ctrl. A wait on a busy fleet is an interim that is deleted when work-exec-2's durable route or a queue authority lands."),
+    p(text: "**Layers,** as `gunbc.roadmap.roadmap_intention_binding` reads them: layer 0 is what the route must do before anything else can be measured on it; layer 1 is what follows from one layer-0 capability; layer 2 is valid work that waits on layer 1 or on a ruling."),
     p(text: "**Done when** (each is assessed against the tree or a host read unless marked as the operator's judgement):"),
+    ul(items: [
+      li(text: "A session's one-file compile and claim module are each answered by the route with a receipt, and a remote test that selects nothing names each operand and the reason it selected nothing."),
+      li(text: "The route builds a compiler once per compiler identity and serves it to every later request with that identity."),
+      li(text: "Each x86 host the operator admits serves a pinned compile and a pinned claim run beside the aarch64 hosts."),
+      li(text: "A seed build and a resource-free `gunbc run` entry are each answered by the route, under their start-rule amendments."),
+      li(text: "When every host is full, a request waits inside its declared bound rather than refusing."),
+      li(text: "Operator's judgement: sessions no longer pay remote work in their own memory."),
+    ]),
+    p(text: "**Done when, as stated on 2026-11-21** (dated; the old route they describe was deleted by #17550):"),
     ul(items: [
       li(text: "Each of srv1, srv3, srv4, ken and butch has a pinned compile **and** a pinned claim run whose receipt reads back served=true, with no hand cleanup of host state before or after."),
       li(text: "A read-only serving-precondition survey of every candidate host is a modelled route that runs in one dispatch and reports every unmet precondition per host, not the first one."),
@@ -118,7 +130,7 @@ fn remote_build_bandwidth_body() -> List<MarkdownBlock> {
 data remote_build_bandwidth_plan: Plan = Plan {
   projection: PlanIsAuthorityOnly,
   slug: "remote-build-bandwidth",
-  title: "Remote-build bandwidth, regrouped: every candidate serving host serves pinned compiles and claim runs end to end, with all blockers found at once by a read-only survey and fixed in layers",
+  title: "Remote-build bandwidth for sessions: a session's compiles, claim runs, seed builds and resource-free gunbc run entries are served by the restricted compile route on every admitted architecture, and wait rather than refuse when the hosts are full",
   body: remote_build_bandwidth_body(),
-  retirement: PlanRetiresWhen { condition: unbound_dissolution(description: "Section 1 is achieved -- every candidate serving host answers a pinned compile and a pinned claim run read back at served=true with no hand cleanup -- and the items section 1 defers to the work-execution-redesign program have landed there; the plan then retires into that program.") },
+  retirement: PlanRetiresWhen { condition: unbound_dissolution(description: "Section 1's re-stated done-when holds, and the interim wait on a busy fleet is replaced by work-exec-2's durable route or a queue authority; the plan then retires into the work-execution-redesign program.") },
 }

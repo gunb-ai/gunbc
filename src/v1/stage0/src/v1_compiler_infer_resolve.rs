@@ -423,6 +423,25 @@ pub fn with_authored_identity(identity: Rc<Node>, structural: Rc<Node>) -> Rc<No
     })
 }
 
+pub fn is_declared_nominal_opaque(env: Rc<TypeEnv>, name: String) -> bool {
+    match crate::v1_compiler_infer_env::lookup_type_by_name(
+        env,
+        crate::v1_std_core::qualified_last_segment(name),
+    ) {
+        Some(decl) => {
+            let mut __found = false;
+            for p in decl.properties.clone().iter().cloned() {
+                if (p.name.clone() == "nominal_opaque".to_string()) {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        }
+        std::option::Option::None => false,
+    }
+}
+
 pub fn is_transparent_primitive_alias_rhs(
     structural: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -443,11 +462,11 @@ pub fn preserve_nominal_brand_on_resolve(
     env: Rc<TypeEnv>,
 ) -> Rc<Node> {
     {
-        let brand_decl = match crate::v1_compiler_infer_env::lookup_type_for(env, identity.clone())
-        {
-            Some(d) => d.clone(),
-            std::option::Option::None => identity.clone(),
-        };
+        let brand_decl =
+            match crate::v1_compiler_infer_env::lookup_type_for(env.clone(), identity.clone()) {
+                Some(d) => d.clone(),
+                std::option::Option::None => identity.clone(),
+            };
         if ((((brand_name.clone() != "".to_string())
             && (brand_name.clone()
                 != crate::v1_std_core::authored_name_at(
@@ -457,7 +476,8 @@ pub fn preserve_nominal_brand_on_resolve(
             && !crate::v1_compiler_infer_types::is_declared_container_alias_spelling(
                 brand_name.clone(),
             ))
-            && (!is_transparent_primitive_alias_rhs(structural.clone(), source_indices.clone())
+            && ((!is_transparent_primitive_alias_rhs(structural.clone(), source_indices.clone())
+                || is_declared_nominal_opaque(env.clone(), brand_name.clone()))
                 || (crate::std_types::is_kernel_type(crate::v1_std_core::qualified_last_segment(
                     brand_name.clone(),
                 )) && crate::v1_std_core::resolved_reference_is_kernel_name(
@@ -580,15 +600,16 @@ pub fn expand_nominal_alias_rhs_by_name(
                     && !crate::v1_compiler_infer_types::is_declared_container_alias_spelling(
                         brand.clone(),
                     ))
-                    && (!is_transparent_primitive_alias_rhs(
+                    && ((!is_transparent_primitive_alias_rhs(
                         structural.clone(),
                         source_indices.clone(),
-                    ) || (crate::std_types::is_kernel_type(
-                        crate::v1_std_core::qualified_last_segment(brand.clone()),
-                    ) && crate::v1_std_core::resolved_reference_is_kernel_name(
-                        resolved.clone(),
-                        crate::v1_std_core::qualified_last_segment(brand.clone()),
-                    ))))
+                    ) || is_declared_nominal_opaque(env.clone(), brand.clone()))
+                        || (crate::std_types::is_kernel_type(
+                            crate::v1_std_core::qualified_last_segment(brand.clone()),
+                        ) && crate::v1_std_core::resolved_reference_is_kernel_name(
+                            resolved.clone(),
+                            crate::v1_std_core::qualified_last_segment(brand.clone()),
+                        ))))
                 {
                     with_authored_identity(n.clone(), structural.clone())
                 } else {

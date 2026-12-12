@@ -1,0 +1,80 @@
+module test.claim.kernel_spelling_import_export_witness
+
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  row_count,
+  selector_classes,
+  selector_all_rows,
+  severity_blocking,
+  cmp_at_least,
+  cmp_eq,
+  manifest_fixture,
+  inline_fixture_module_at
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// THE SUBJECT IS v1.compiler.resolve get_exported_names: a kernel spelling is exported by std.types,
+// the module that declares kernel_type_set, and by no other module that neither declares nor imports
+// it. The corpus specimen is `import std.logic { Bool }`: std.logic declares no Bool, the clause was
+// admitted by the old every-module padding, bound nothing, and the Rust emitter turned it into
+// `use crate::std_logic::Bool` (E0432) once it read what an import names. The peer below stands in for
+// std.logic so the fixture does not depend on the live std tree.
+data foreign_peer_source: String = "module kfx.logic\ntype KfxClassical = KfxTrue | KfxFalse\n"
+data foreign_claim_source: String = "module kfx.entry\nimport kfx.logic { Bool }\nfn kfx_flag() -> Bool { true }\n"
+data bare_entry_source: String = "module kfx.entry\nimport kfx.logic { KfxClassical }\nfn kfx_flag(c: KfxClassical) -> Bool { true }\n"
+
+data kernel_home_peer_source: String = "module std.types\ndata kfx_types_marker: Bool = true\n"
+data kernel_home_claim_source: String = "module kfx.entry\nimport std.types { Bool }\nfn kfx_flag() -> Bool { true }\n"
+
+fn foreign_claim_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("kfx/logic.dag", foreign_peer_source),
+      inline_fixture_module_at("kfx/entry.dag", foreign_claim_source)
+    ],
+    "kfx/entry.dag"
+  )
+}
+
+fn bare_kernel_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("kfx/logic.dag", foreign_peer_source),
+      inline_fixture_module_at("kfx/entry.dag", bare_entry_source)
+    ],
+    "kfx/entry.dag"
+  )
+}
+
+fn kernel_home_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("kfx/types.dag", kernel_home_peer_source),
+      inline_fixture_module_at("kfx/entry.dag", kernel_home_claim_source)
+    ],
+    "kfx/entry.dag"
+  )
+}
+
+// THE DISCRIMINATING RED. A kernel spelling claimed from a module that neither declares nor imports it
+// refuses at resolve with MissingExport. Before the cut this manifest compiled with zero diagnostics.
+test fn a_kernel_spelling_claimed_from_a_foreign_module_refuses() -> CompileFixtureRow {
+  row_count(foreign_claim_manifest(), selector_classes(["MissingExport"], severity_blocking()), cmp_at_least(), 1)
+}
+
+// THE POSITIVE CONTROL FOR THE RED. The same two modules, the foreign clause replaced by a real member
+// and the kernel name spelled bare, compile clean: a bare kernel name binds without an import, so the
+// refusal above is the clause and not the use of Bool.
+test fn the_same_program_without_the_foreign_clause_compiles_clean() -> CompileFixtureRow {
+  row_count(bare_kernel_manifest(), selector_all_rows(), cmp_eq(), 0)
+}
+
+// THE RETAINED ADMISSION. std.types still exports the kernel spellings, so `import std.types { Bool }`
+// stays clean: the cut narrows the padding to the module that declares kernel_type_set, it does not
+// remove it.
+test fn a_kernel_spelling_claimed_from_std_types_compiles_clean() -> CompileFixtureRow {
+  row_count(kernel_home_manifest(), selector_all_rows(), cmp_eq(), 0)
+}

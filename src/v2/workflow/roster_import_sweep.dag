@@ -3049,12 +3049,23 @@ fn roster_import_sweep_controls_wire() -> CliWireResponse {
 // THE QUALIFY-CONTROL WIRE: prints the ran-listing ("N qualify controls ran: ...") plus any CONTROL-FAIL, the same
 // CliWireResponse channel the sweep oracle uses (the interpreter prints no bare String). `gunbc run --function
 // ...roster_qualify_controls_wire` is the receipt-grade read of the qualified-reference controls.
+// THE EXIT CODE IS THE VERDICT, THE LISTING IS NOT (gunbc.recurring_failure_mode::an_empty_controls_report_reads_as_all_held,
+// its mirror): the ran-listing is display and prints on both routes; exit is ExitSuccess exactly when every declared
+// control contributed HELD, so a green run exits 0 with its evidence and a red one names each failing control.
 fn roster_qualify_controls_wire() -> CliWireResponse {
-  let report = roster_qualify_controls_report()
-  if (report == "") {
-    CliWirePrintable { bytes: "roster-import-sweep qualify controls held\n", exit: ExitSuccess }
-  } else {
-    CliWirePrintable { bytes: report, exit: exit_failure(reason: report) }
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } =>
+      CliWirePrintable { bytes: "CONTROL-FAIL grammar-unprepared\n", exit: exit_failure(reason: "grammar-unprepared") }
+    Accepted { value: prepared, diagnostics: _ } =>
+      let sides = roster_control_sides_read(prepared: prepared, lex: dag_prepared_lex())
+      let verdicts = roster_qualify_control_verdicts(sides: sides, prepared: prepared, lex: dag_prepared_lex())
+      let fails = roster_control_fails(verdicts: verdicts) + roster_qualify_control_count_check(verdicts: verdicts)
+      let listing = int_to_decimal_string(value: length(xs: verdicts)) + " qualify controls ran: " + roster_join(xs: list_map(xs: verdicts, f: fn(v) { v.name }), sep: ", ") + "\n"
+      if (fails == "") {
+        CliWirePrintable { bytes: listing + "roster-import-sweep qualify controls held\n", exit: ExitSuccess }
+      } else {
+        CliWirePrintable { bytes: listing + fails, exit: exit_failure(reason: fails) }
+      }
   }
 }
 

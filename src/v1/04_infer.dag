@@ -14,7 +14,7 @@ import std.content_hash {
 }
 import extdeps.container.oci.digest { oci_other_digest_algorithm, oci_other_digest_encoded }
 import std.syntax { Add, Sub, Mul, Div, Mod, Eq, Ne, Lt, Gt, Le, Ge, And, Or, NullCoalesce, BinOp, LitStr, LitInt, LitBool, LiteralValue }
-import std.decl_ref { DeclarationRef, DeclField, WholeDeclaration, NamedField, TypeParameter, decl_ref, decl_field_ref, declaration_ref_eq, declaration_ref_display_key }
+import std.decl_ref { DeclarationRef, DeclField, WholeDeclaration, NamedField, TypeParameter, decl_ref, decl_field_ref, declaration_ref_eq, declaration_ref_display_key, declaration_ref_is_type_parameter }
 import std.target_representation { VariantParentIdentity, VariantParentIdentified, VariantParentBeforeInference, VariantParentUnrecovered, VariantParentDeclaration, VariantParentKernelType }
 import std.kernel_type_name { kernel_type_name, KernelTypeNameAdmitted, NotAKernelTypeName }
 import std.operator_realization {
@@ -114,7 +114,7 @@ import v1.std.core { leaf_node_with_span, make_pattern_binder_declaration_node, 
   AdmitCallersEntry, admit_callers_entry_uninterpretable_spans, admit_callers_entry_coords,
   default_ident_span, node_name_span, type_reference_provenance
 }
-import v1.compiler.resolve { ModuleGraph, ResolvedModule, ResolvedImport, get_declared_names }
+import v1.compiler.resolve { ModuleGraph, ResolvedModule, ResolvedImport, get_declared_names, get_exported_names }
 import v1.compiler.infer_types {
   TextJudgment, TextJudgedIn, TextNotAsked, TextNotAskedInVariantFieldSummary,
   nominal_type_ref, make_container_type, make_callable_type, KernelTypeBuild,
@@ -143,7 +143,7 @@ import v1.compiler.infer_method {
 }
 import v1.compiler.infer_cycle { detect_type_cycles_kahn }
 import v1.compiler.coercion { provenance_realizes_natively }
-import v1.compiler.infer_env { type_env_with_equality_by_target, generic_actual_position_type, is_unsolved_type_variable, settled_type, settled_type_of_declaration, declaration_named_by_type_name, settled_head_of_declaration, kernel_settled_name, transparent_alias_rhs, alias_rhs_head_of_declaration,  overlay_skips_kernel_name, parameterized_alias_rhs, is_where_refinement_node,
+import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target, generic_actual_position_type, is_unsolved_type_variable, settled_type, settled_type_of_declaration, declaration_named_by_type_name, type_reference_declaration_ref, declaration_ref_of_declaration_node, settled_head_of_declaration, kernel_settled_name, transparent_alias_rhs, alias_rhs_head_of_declaration,  overlay_skips_kernel_name, parameterized_alias_rhs, is_where_refinement_node,
   text_representation_by_identity, text_crossing_by_identity, host_text_into_structural_sequence, text_representations_cross, text_representation_is_text_arm, text_representation_is_unidentified,
   TypeEnv, TypeBinding, TypeEnvCache, empty_type_env_cache, merge_type_env_cache,
   merge_type_env_cache_guarded, GuardedTypeEnvCacheMerge, TypeEnvCacheMergeConflict,
@@ -3434,9 +3434,47 @@ fn match_arm_join_diagnostics(unified_arm_type: Node, arm: ArmInferResult, scope
   }
 }
 
+// A synthesized arm reference arrives at the checker already carrying its parent's conserved
+// identity (gunbc.plans.interpreter_back_doors::nullary-inhabitants-is-compiler-generated): the
+// nullary realization mints each arm with VariantParentDeclaration { declaration }, and the checker
+// types it THROUGH THAT DECLARATION -- declaration_node_of_ref is the resolver's identity-keyed
+// read (name AND module must both agree with the ref), never a caller-scope name lookup. An
+// unstamped variable keeps the ordinary paths below, so authored programs are unaffected.
+fn stamped_variant_arm_admission(texpr: Node, name: String, expected: Node?, scope: InferScope) -> InferResult? {
+  match texpr.expr_data {
+    ExprVar { binding_kind: bk } =>
+      match bk {
+        Present { value: VariantValueBinding { parent_enum: _, parent_identity: VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } } } =>
+          match declaration_node_of_ref(d: d, env: scope.type_env) {
+            Present { value: owner } =>
+              let declared_owner = match expected_variant_owner_instantiation(expected: expected, name: name, scope: scope) {
+                Present { value: exp_enum } =>
+                  if declaration_ref_of_declaration_node(decl: exp_enum, source_indices: scope.type_env.source_indices, env: scope.type_env) == Present { value: d } { exp_enum } else { owner }
+                Absent => owner
+              }
+              Present { value: InferResult {
+                typed: make_named_expr_node(
+                  occurrence_identity: texpr.occurrence_identity,
+                  name: name,
+                  expr_data: ExprVar { binding_kind: Present { value: VariantValueBinding { parent_enum: authored_name_at(source_indices: scope.type_env.source_indices, node: declared_owner), parent_identity: VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } } } },
+                  children: [],
+                  inferred: Present { value: Resolved { node: declared_owner } },
+                  span: texpr.span,
+                  name_span: texpr.span
+                ),
+                emissions: infer_emissions_of_diagnostics(diagnostics: variant_value_reference_diagnostics(scope: scope, name: name, span: texpr.span, owner: Present { value: declared_owner }))
+              } }
+            Absent => none
+          }
+        _ => none
+      }
+    _ => none
+  }
+}
+
 fn infer_expr(texpr: Node, scope: InferScope, expected: Node?) -> InferResult {
   with_expected_where_refinement_diags(
-    result: infer_expr_body(texpr: texpr, scope: scope, expected: expected),
+    result: infer_expr_body(texpr: nullary_redirect_call(texpr: texpr, scope: scope), scope: scope, expected: expected),
     expected: expected,
     scope: scope
   )
@@ -11376,6 +11414,9 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         Present { value: decided } =>
           expected_decided_variant_value(texpr: texpr, name: name, decided: decided, expected: expected, scope: scope)
         Absent =>
+      match stamped_variant_arm_admission(texpr: texpr, name: name, expected: expected, scope: scope) {
+        Present { value: admitted } => admitted
+        Absent =>
       if kernel_spelling_ambiguous_and_unbound(name: name, scope: scope) {
         ambiguous_reference_refusal(name: name, candidates: kernel_variant_owner_candidates(env: scope.type_env, name: name), span: span, scope: scope)
       } else {
@@ -11551,6 +11592,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                   }
               }
           }
+      }
       }
       }
       }
@@ -18508,6 +18550,21 @@ fn realization_audit(realization: Realization, edges: List<RealizationEdge>, mod
 
 
 fn declaration_demanded(demand: DeclarationDemand, item: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+  // A COMPILER-REALIZED NULLARY INHABITANT ROW IS DEMANDED BY THE CALLS THAT MADE IT EXIST. The demand
+  // engine's name set is built from AUTHORED declarations, so a declaration this pass minted inside the
+  // module is in no one's set, and the ordinary cut below answers "not demanded" -- which
+  // infer_items_demanded implements by STRIPPING THE BODY (measured: the nullary row's first production
+  // caller died at run time with `'coproduct_nullary_inhabitants_<T>' has no body`, the typed item
+  // carrying body=no). A realized item is not an un-reached body to be skipped: it is the callee of a
+  // call the checker itself redirected, and the interpreter and every emitter read its body through the
+  // qualified name. The predicate is the row's own name authority, so it reaches exactly this row's
+  // realizations -- the equality row's synthesized items keep the behavior the equality witnesses were
+  // green under (widening it to every synthesized item pulled equality_derived bodies into the effect
+  // join and heal refused `equality_derivedTypeExprTranslateAcc calls std.optional.optional_eq ...
+  // names no registry row`; measured, this head).
+  if item.occurrence_identity == OccurrenceSynthetic && nullary_is_synthesized_fn_name(name: item.name) {
+    true
+  } else {
   match demand {
     AllDeclarations => true
     OnlyDeclarations { names: names, realization: realization } =>
@@ -18516,6 +18573,7 @@ fn declaration_demanded(demand: DeclarationDemand, item: Node, source_indices: M
       } else if realization.active {
         map_has(m: realization.realized, key: authored_name_at(source_indices: source_indices, node: item))
       } else { true }
+  }
   }
 }
 
@@ -19630,12 +19688,17 @@ fn local_binding_for_item(item: Node, module_path: String, source_indices: Map<S
     }
     Present { value: TypeBinding { name: authored_name_at(source_indices: source_indices, node: item), resolved: fn_node, provenance: SubValueUnknown, alias_rhs: none } }
   } else if item.inferred != none && item.params |> count == 0 && item.body == none {
+    // A `=`-alias declaration's own properties (e.g. `nominal_opaque`) are a property OF THE TYPE,
+    // so they must survive onto the binding that represents the type: `lookup_type_by_name` returns
+    // `binding.resolved`, and its readers (type_has_sole_constructor, is_declared_nominal_opaque)
+    // read `.properties`. Dropping them here made a nominal_opaque alias indistinguishable from a
+    // transparent scalar alias. gunbc.plans.derived_types_keep_their_name.
     let alias_node = Node {
       ident: Absent,
       occurrence_identity: item.occurrence_identity, name: item.name, span: item.span, ident_span: item.ident_span, children: [],
       connective: NoConnective, params: [], inferred: item.inferred,
       return_cardinality: item.return_cardinality,
-      uses: [], body: none, transport: none, properties: [],
+      uses: [], body: none, transport: none, properties: item.properties,
       type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: NoExprData
     }
     Present { value: TypeBinding { name: authored_name_at(source_indices: source_indices, node: item), resolved: alias_node, provenance: SubValueUnknown, alias_rhs: none } }
@@ -20162,12 +20225,53 @@ fn build_symbol_index_census_raw_nodes(module_nodes: List<Node>, source_indices:
     file_modules: module_nodes |> fold(init: empty_map(), f: (acc, module_node) =>
       map_insert(acc, module_node.span.file, authored_name_at(source_indices: source_indices, node: module_node))),
     module_named_imports: module_nodes |> fold(init: empty_map(), f: (acc, module_node) =>
-      map_insert(acc, authored_name_at(source_indices: source_indices, node: module_node), file_named_imports_of(module_node: module_node, source_indices: source_indices)))
+      map_insert(acc, authored_name_at(source_indices: source_indices, node: module_node), file_named_imports_of(module_node: module_node, source_indices: source_indices))),
+    module_imports: empty_map()
   }
 }
 
 fn build_symbol_index_census_raw(modules: List<ResolvedModule>, source_indices: Map<String, NewlineIndex>) -> SymbolIndex {
-  build_symbol_index_census_raw_nodes(module_nodes: census_module_nodes(modules: modules), source_indices: source_indices)
+  let raw = build_symbol_index_census_raw_nodes(module_nodes: census_module_nodes(modules: modules), source_indices: source_indices)
+  SymbolIndex {
+    entries: raw.entries,
+    global_bare: raw.global_bare,
+    services: raw.services,
+    transparent_alias_rep: raw.transparent_alias_rep,
+    alias_cycles: raw.alias_cycles,
+    type_head_exposures: raw.type_head_exposures,
+    file_modules: raw.file_modules,
+    module_named_imports: raw.module_named_imports,
+    module_imports: census_module_import_rows(modules: modules, source_indices: source_indices)
+  }
+}
+
+// THE OWNER-IMPORT ROWS, minted ONCE PER MODULE at census build (side-chat round 4 ruling
+// msg_3b3fbebf (1) and (c)). The DATA is each ResolvedModule's resolved_imports -- the very value
+// build_type_env consumes for import_parents (interface_env_for_import) and its visibility folds -- so
+// the census re-derives no selection, aliasing, or renaming rule. A glob (is_all) takes the imported
+// module's export surface through get_exported_names, the resolve pass's OWN export authority
+// (v1.compiler.resolve, the same function behind its MissingExport gate); a listed import carries its
+// specific_names VERBATIM -- the resolve pass already refused MissingExport for any name the target
+// does not export, so verbatim IS the export-gated set, by the same rule. Both spellings (bare and
+// '<src_module>.<name>') are recorded, matching build_type_env's visibility fold. NO transitive
+// closure: only the owner's declared imports get rows (ruling (b)). Unresolved imports
+// (target_module absent) mint no row -- their diagnostic already stands the module down. Per-declaration
+// minting never re-derives any of this: a consumer's read is a map lookup plus one census entry fetch.
+fn census_module_import_rows(modules: List<ResolvedModule>, source_indices: Map<String, NewlineIndex>) -> Map<String, List<CensusImportRow>> {
+  fold(modules, init: empty_map(), f: (acc, rm) =>
+    map_insert(acc, authored_name_at(source_indices: source_indices, node: rm.module),
+      rm.resolved_imports |> flat_map(imp =>
+        match imp.target_module {
+          Present { value: target } =>
+            [CensusImportRow {
+              src_module: imp.module_path,
+              names: fold(
+                if imp.is_all { get_exported_names(module: target, source_indices: source_indices) } else { imp.specific_names },
+                init: empty_map(),
+                f: (x, n) => map_insert(map_insert(x, n, true), concat(imp.module_path, concat(".", n)), true))
+            }]
+          Absent => []
+        })))
 }
 
 // Borrowed-sig hoist (namespace lane): the census stores raw pre-typecheck fn nodes, so a borrowed
@@ -20372,7 +20476,7 @@ fn census_bare_fill_with_resolved_fn_sigs(index: SymbolIndex, source_indices: Ma
       Absent => acc
     }
   )
-  SymbolIndex { entries: index.entries, global_bare: global2, services: services2, transparent_alias_rep: index.transparent_alias_rep, alias_cycles: index.alias_cycles, type_head_exposures: index.type_head_exposures, file_modules: index.file_modules, module_named_imports: index.module_named_imports }
+  SymbolIndex { entries: index.entries, global_bare: global2, services: services2, transparent_alias_rep: index.transparent_alias_rep, alias_cycles: index.alias_cycles, type_head_exposures: index.type_head_exposures, file_modules: index.file_modules, module_named_imports: index.module_named_imports, module_imports: index.module_imports }
 }
 
 fn census_with_resolved_fn_sigs(index: SymbolIndex, source_indices: Map<String, NewlineIndex>) -> SymbolIndex {
@@ -20391,7 +20495,7 @@ fn census_with_resolved_fn_sigs(index: SymbolIndex, source_indices: Map<String, 
     }
   )
   let fill = census_bare_fill_with_resolved_fn_sigs(index: index, source_indices: source_indices)
-  SymbolIndex { entries: entries2, global_bare: fill.global_bare, services: fill.services, transparent_alias_rep: fill.transparent_alias_rep, alias_cycles: fill.alias_cycles, type_head_exposures: fill.type_head_exposures, file_modules: fill.file_modules, module_named_imports: fill.module_named_imports }
+  SymbolIndex { entries: entries2, global_bare: fill.global_bare, services: fill.services, transparent_alias_rep: fill.transparent_alias_rep, alias_cycles: fill.alias_cycles, type_head_exposures: fill.type_head_exposures, file_modules: fill.file_modules, module_named_imports: fill.module_named_imports, module_imports: fill.module_imports }
 }
 
 fn build_symbol_index_census(modules: List<ResolvedModule>, source_indices: Map<String, NewlineIndex>) -> SymbolIndex {
@@ -20499,7 +20603,8 @@ fn symbol_index_with_bare_fill(closure: SymbolIndex, tree: SymbolIndex) -> Symbo
     alias_cycles: map_merge(tree.alias_cycles, closure.alias_cycles),
     type_head_exposures: map_merge(tree.type_head_exposures, closure.type_head_exposures),
     file_modules: map_merge(tree.file_modules, closure.file_modules),
-    module_named_imports: map_merge(tree.module_named_imports, closure.module_named_imports)
+    module_named_imports: map_merge(tree.module_named_imports, closure.module_named_imports),
+    module_imports: map_merge(tree.module_imports, closure.module_imports)
   }
 }
 
@@ -20848,7 +20953,7 @@ fn build_type_env_unresolved(module: ResolvedModule, parent_index: Map<String, T
       let type_node = Node { ident: Absent, occurrence_identity: item.occurrence_identity, name: item.name, span: item.span, ident_span: item.ident_span, children: item.children, connective: item.connective, params: [], inferred: none, return_cardinality: item.return_cardinality, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: NoExprData }
       map_insert(acc, item_ident, TypeBinding { name: authored_name_at(source_indices: source_indices, node: item), resolved: type_node, provenance: SubValueUnknown, alias_rhs: none })
     } else if item.inferred != none && item.params |> count == 0 && item.body == none {
-      let alias_node = Node { ident: Absent, occurrence_identity: item.occurrence_identity, name: item.name, span: item.span, ident_span: item.ident_span, children: [], connective: NoConnective, params: [], inferred: item.inferred, return_cardinality: item.return_cardinality, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: NoExprData }
+      let alias_node = Node { ident: Absent, occurrence_identity: item.occurrence_identity, name: item.name, span: item.span, ident_span: item.ident_span, children: [], connective: NoConnective, params: [], inferred: item.inferred, return_cardinality: item.return_cardinality, uses: [], body: none, transport: none, properties: item.properties, type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: NoExprData }
       map_insert(acc, item_ident, TypeBinding { name: authored_name_at(source_indices: source_indices, node: item), resolved: alias_node, provenance: SubValueUnknown, alias_rhs: none })
     } else if item.transport == none && item.children |> count > 0 {
       let ref_node = nominal_ref_node(name: authored_name_at(source_indices: source_indices, node: item), span: item.span, ident_span: item.ident_span, module_item_kind: item.module_item_kind)
@@ -21361,7 +21466,12 @@ fn bind_local_func_conformance(func_env: ResolvedFuncEnv, env: TypeEnv, module_n
         name: sig.name,
         params: sig.params,
         resolved_formals: DeclarationBoundFormals { formals: sig.params |> filter(p => !param_is_generic_decl(p: p, source_indices: env.source_indices)) |> map(p => {
-          let declared_type = param_node_type_expr(n: p)
+          // THE PRODUCER CARRIES THE IDENTITY (side-chat round 3, ruling msg_83c1b53d (B)): this is a
+          // legitimate resolution boundary -- the declaring module's own env -- so the formal's type node
+          // is stamped HERE by the one writer of Node.declaration (reference_with_declaration mints through
+          // declaration_ref_of_declaration_node in the scope the reference is resolved in). No consumer of
+          // a resolved formal ever needs a name lookup again; a consumer that finds no stamp REFUSES.
+          let declared_type = reference_with_declaration(n: param_node_type_expr(n: p), env: env)
           ResolvedFormal {
             parameter_identity: param_node_name_at(n: p, source_indices: env.source_indices),
             declared_type: declared_type,
@@ -22596,7 +22706,11 @@ fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, e
   // on which importers consume it. This replaces the former direct equality_synthesized_items call.
   let equality_keys = items |> filter(item => (item.connective == Conj || item.connective == Disj) && item.transport == none)
   let equality_rows = equality_keys |> map(item => EqualityRow { key: item })
-  let rows = concat(equality_rows, compiler_realization_rows())
+  // Nullary inhabitants is row 2. Unlike equality it HAS a reflection callee, so its keys are enumerated
+  // from this module's CALL SITES of that callee, each read through its TYPE argument (see
+  // `compiler_nullary_rows`): one key per distinct T, deduplicated per (module, T).
+  let nullary_rows = compiler_nullary_rows(items: items, module_name: module_name, env: env)
+  let rows = concat(concat(equality_rows, nullary_rows), compiler_realization_rows())
   rows |> flat_map(row =>
     match synthesize_realization(row: row, scope: scope) {
       Synthesized { item: synthesized_item, realized_ref: _ } => [synthesized_item]
@@ -22669,8 +22783,815 @@ fn synthesize_realization(row: RealizeRow, scope: RealizeScope) -> RealizeOutcom
           realized_ref: decl_ref(module_path: scope.module_name, decl_name: equality_derived_name(decl_name: authored_name_at(source_indices: scope.env.source_indices, node: item)))
         }
       }
-    TypeArgumentRow { key: _ } => Refused { reason: concat("compiler-realized type-argument row pending author in ", scope.module_name) }
+    // Nullary row: one `coproduct_nullary_inhabitants_<T>` for a concrete T this module calls
+    // `v2.std.node_reflection.coproduct_nullary_inhabitants` at. The key is T's resolved DeclarationRef
+    // (the callee is fixed for this row, so it carries no information -- T is what varies and what the
+    // per-(module, T) dedup needs). The item is homed in the CALLING module, which is what lets a caller
+    // that only INFERS T get an answer; the arms themselves are read from T's resolved declaration, never
+    // from the caller's import scope (see `nullary_inhabitant_arms`).
+    TypeArgumentRow { key: key } =>
+      match nullary_synthesize_item(t_ref: key, scope: scope) {
+        Absent => Refused { reason: concat("coproduct nullary inhabitants not statically answerable for ", key.decl_name, " in ", scope.module_name) }
+        Present { value: synthesized_item } => Synthesized {
+          item: synthesized_item,
+          realized_ref: decl_ref(module_path: scope.module_name, decl_name: nullary_synthesized_fn_name(module_path: key.module_path, t_name: key.decl_name))
+        }
+      }
     ArgumentFreeRow { key: _ } => Refused { reason: concat("compiler-realized argument-free row pending author in ", scope.module_name) }
+  }
+}
+
+// ===================== THE NULLARY ROW (row 2 of the realization pass) =====================
+//
+// WHAT THIS ROW REPLACES. `v2.std.node_reflection.coproduct_nullary_inhabitants<T>` was answered by a
+// host interpreter arm that re-resolved the callee's type argument at RUN time, read the coproduct out
+// of the module's type environment, and built one `Value::Variant` per nullary arm. That is a fact the
+// compiler already holds at the call -- T's resolved declaration, its arms, their arities -- so answering
+// it in the host was a back door: the emitted target could not answer it at all, and the interpreter was
+// the only authority for a declaration-grain fact. This row synthesizes an ordinary function item
+//   fn coproduct_nullary_inhabitants_<T>(type_name: Symbol, discriminant_of: fn(T) -> Symbol)
+//     -> Outcome<List<T>> { Outcome.Accepted { value: [<T's arms, in DECLARATION order>], diagnostics: [] } }
+// and the checker redirects the call to it, so the interpreter and the Rust emitter both run the SAME
+// synthesized declaration (gunbc.instruments.derived_equality_routes_native's shape, second row).
+//
+// WHY THE ITEM IS HOMET IN THE CALLING MODULE, AND WHY THE ARMS ARE NOT READ FROM THE CALLER.
+// Two different questions, answered separately on purpose. WHERE the item lives is a nameability question:
+// a caller that only INFERS T (it names a `fn(T) -> Symbol` and never spells T's module) must still get a
+// declaration it can call, so the item is homed where the call is -- the calling module. WHICH arms the
+// item lists is an identity question: the arms come from T's RESOLVED DECLARATION (`lookup_type_by_name`
+// on the type environment, whose binding is the declaring module's own node), never by scanning the
+// caller's lexical import scope. Spelling and identity are therefore not conflated, and a cross-module T
+// (extdeps.languages.rust.capabilities RustCapability, extdeps.uri UriScheme) gets the arms the DECLARATION
+// declares. If the emitter cannot spell one of those arms from the calling module that is a located
+// refusal at synthesis, not a silent omission -- see the cross-module witnesses.
+//
+// THE REFUSALS ARE COMPILE REFUSALS, LOCATED AT THE CALL. A statically-known bad T -- not a closed
+// coproduct, an arm that carries a payload, a `type_name` literal that disagrees with the typed
+// discriminator, or a T that is a TYPE PARAMETER rather than a resolved declaration -- is refused at the
+// call site's span by `compiler_realized_nullary_refusals`, admitted on the same resolved-callee
+// identity as the redirect through the SAME criterion (`nullary_call_admits`) over the shadow-faithful
+// walk, so a local binding spelled `coproduct_nullary_inhabitants` is neither redirected nor refused.
+// The old handler answered those four with a run-time `Outcome.Rejected`; deferring a
+// statically-decidable mismatch to run time is the same defect as the reflection itself, and a fixture
+// that must not compile cannot be written in the corpus (it would refuse the whole floor), so those four
+// are measured on gunbc.instruments.multi_module_compile_fixture instead.
+//
+// THE COST GATE. The pass walks a module's bodies for call sites only when the module's type environment
+// actually binds the callee -- `lookup_binding_by_name(env, "coproduct_nullary_inhabitants")`. A module
+// that does not import the reflection module pays one map lookup, not an AST walk.
+
+fn nullary_callee_name() -> String { "coproduct_nullary_inhabitants" }
+fn nullary_callee_module() -> String { "v2.std.node_reflection" }
+fn nullary_type_name_param() -> String { "type_name" }
+fn nullary_discriminant_param() -> String { "discriminant_of" }
+fn nullary_outcome_parent() -> String { "Outcome" }
+fn nullary_accepted_arm() -> String { "Accepted" }
+fn nullary_value_field() -> String { "value" }
+fn nullary_diagnostics_field() -> String { "diagnostics" }
+fn nullary_diagnostics_none_arm() -> String { "None" }
+fn nullary_synthesized_fn_prefix() -> String { "coproduct_nullary_inhabitants_" }
+
+// THE NAME CARRIES T'S WHOLE RESOLVED IDENTITY -- home module AND declaration name -- not the leaf
+// alone. The rows are deduplicated by DeclarationRef, so two distinct T's whose leaf names agree
+// (`extdeps.uri.UriScheme` and an unrelated module's own `UriScheme`) are two rows; a leaf-named
+// function would collide, and the arm reader's later name lookup could bind either. The module path
+// is folded into the name (dots to underscores) so the name itself, the emitter's spelling of it and
+// the demand answer all read from the same resolved identity.
+fn nullary_module_slug(module_path: String) -> String {
+  fold(module_path |> split(delimiter: "."), init: "", f: (acc, seg) => if acc == "" { seg } else { concat(acc, concat("_", seg)) })
+}
+
+fn nullary_synthesized_fn_name(module_path: String, t_name: String) -> String {
+  concat(concat(nullary_synthesized_fn_prefix(), nullary_module_slug(module_path: module_path)), concat("__", t_name))
+}
+
+// Is this name one of THIS row's realizations? The predicate is derived from the same single authority
+// as the name itself (nullary_synthesized_fn_name), so the redirect, the emitter and the demand answer
+// cannot disagree about which declarations the row produced.
+fn nullary_is_synthesized_fn_name(name: String) -> Bool {
+  starts_with(s: name, prefix: nullary_synthesized_fn_prefix())
+}
+
+// What the compiler read statically at ONE call site of the callee. `Ok` carries T's declaration name and
+// its nullary arm labels IN DECLARATION ORDER; `Refused` carries the subject and cause the located
+// diagnostic is built from. There is no third arm: a call whose type argument the compiler cannot read
+// (a type parameter, a locally bound discriminator, a missing typed discriminator) is a Refusal, because
+// the only thing left to answer with is a value the compiler never resolved.
+type NullarySite
+  = NullarySiteOk { t_name: String, t_ref: DeclarationRef, arms: List<String> }
+  | NullarySiteTypeParameter { subject: String }
+  | NullarySiteMismatch { subject: String, cause: String }
+  // THE ARGUMENTS ARE NOT STATICALLY READABLE (not the declared named arguments): T cannot be read
+  // without evaluating. This is not "T is a type parameter" -- that case reads its name and is answered
+  // by `NullarySiteTypeParameter` with the T's own name as subject -- it is a call the route cannot see
+  // into at all, refused with that reason rather than mislabeled, and never sent to the residual seam.
+  | NullarySiteUnreadable { subject: String }
+
+// THE ONE READER, USED BY ALL THREE DECISIONS. The driver's key enumeration, the module's refusal
+// diagnostics and the checker's redirect all call this, so a call cannot be redirected to an item the
+// driver declined to synthesize, nor be refused while its item was synthesized.
+fn nullary_site_reading(call: Node, env: TypeEnv, module_name: String) -> NullarySite {
+  let requested = match nullary_call_argument(call: call, arg_name: nullary_type_name_param()) {
+    Absent => ""
+    Present { value: a } => match expr_literal_symbol_optional(expr: a) {
+      Present { value: s } => s
+      Absent => ""
+    }
+  }
+  match nullary_discriminant_param_type(call: call, env: env, module_name: module_name) {
+    Absent => NullarySiteUnreadable { subject: nullary_callee_name() }
+    Present { value: te } => match nullary_param_type_ref(te: te, source_indices: env.source_indices, env: env) {
+      NullaryRefUnreadable => NullarySiteUnreadable { subject: nullary_callee_name() }
+      NullaryRefTypeParameter { name: tp } => NullarySiteTypeParameter { subject: tp }
+      NullaryRefResolved { value: t_ref } =>
+        let t_name = t_ref.decl_name
+        if requested != "" && requested != t_name {
+          NullarySiteMismatch {
+            subject: t_name,
+            cause: concat("requested type ^", requested, " does not match the typed discriminator's type ", t_name)
+          }
+        } else {
+          match nullary_inhabitant_arms(t_ref: t_ref, env: env) {
+            NullaryNotCoproduct => NullarySiteMismatch {
+              subject: t_name,
+              cause: concat(t_name, " is not a visible closed coproduct")
+            }
+            NullaryPayloadArm { arm: bad } => NullarySiteMismatch {
+              subject: t_name,
+              cause: concat("arm ", bad, " of ", t_name, " carries a payload, so ", t_name, " has no nullary inhabitant list")
+            }
+            NullaryArmsOf { arms: arms, t_node: _ } => NullarySiteOk { t_name: t_name, t_ref: t_ref, arms: arms }
+          }
+        }
+    }
+  }
+}
+
+// The arms of T, in DECLARATION ORDER, or the reason T cannot answer. `NullaryNotCoproduct` means T is not
+// a visible closed coproduct; `NullaryArmsOf { arms: [], t_node }` is the (well-typed, vacuous) armless case;
+// `NullaryPayloadArm` names the FIRST payload-carrying arm in declaration order.
+type NullaryArms
+  = NullaryArmsOf { arms: List<String>, t_node: Node }
+  | NullaryNotCoproduct
+  | NullaryPayloadArm { arm: String }
+
+// THE DECLARATION READ, KEYED BY IDENTITY ALONE. The node is taken from the ONE identity-keyed
+// authority `declaration_node_of_ref`: the global index is consulted by t_ref's MODULE AND NAME, so the
+// node it returns IS t_ref's declaration. There is no name-based recovery to fall back to and no
+// caller-scope or global-bare reconstruction of an identity the carrier failed to conserve -- a hit by
+// leaf spelling is structurally impossible here. A miss is `NullaryDeclMissing`, which the arm read
+// reports as the located `is not a visible closed coproduct` refusal at the call: an identity that
+// cannot be conserved is refused, never repaired by spelling.
+// THE WITNESS SEAM for the side-chat round-3 discriminator (identity is conserved, never reconstructed).
+// It drives `nullary_site_reading` -- the ONE reader shared by key enumeration, refusal and redirect --
+// with a crafted call node, adding NO logic: exactly the pass's own decision on the node it is handed.
+// A claim uses it with a discriminant parameter type whose `declaration` is ABSENT while a matching
+// spelling is in the env: the reader must answer `NullarySiteUnreadable` (a typed located refusal), and
+// any implementation that RECONSTRUCTS the identity by name answers something else.
+fn nullary_site_reading_probe(call: Node, env: TypeEnv, module_name: String) -> NullarySite {
+  nullary_site_reading(call: call, env: env, module_name: module_name)
+}
+
+type NullaryTypeRead
+  = NullaryDeclRead { node: Node }
+  | NullaryDeclMissing
+
+fn nullary_type_declaration_node(t_ref: DeclarationRef, env: TypeEnv) -> NullaryTypeRead {
+  match declaration_node_of_ref(d: t_ref, env: env) {
+    Present { value: n } => NullaryDeclRead { node: n }
+    Absent => NullaryDeclMissing
+  }
+}
+
+fn nullary_inhabitant_arms(t_ref: DeclarationRef, env: TypeEnv) -> NullaryArms {
+  match nullary_type_declaration_node(t_ref: t_ref, env: env) {
+    NullaryDeclMissing => NullaryNotCoproduct
+    NullaryDeclRead { node: t_node } =>
+      if t_node.connective != Disj { NullaryNotCoproduct } else {
+        match t_node.children |> filter(v => (v.children |> count) > 0) |> first {
+          Present { value: payload } => NullaryPayloadArm { arm: authored_name_at(source_indices: env.source_indices, node: payload) }
+          Absent => NullaryArmsOf { arms: t_node.children |> map(v => authored_name_at(source_indices: env.source_indices, node: v)), t_node: t_node }
+        }
+      }
+  }
+}
+
+// THE COST GATE, stated once. The body walk runs only for a module whose type environment actually binds
+// the callee -- an imported (or own) declaration is a binding in `env`, so a module that does not import
+// `v2.std.node_reflection` pays one map lookup and no AST walk.
+fn nullary_row_in_scope(env: TypeEnv) -> Bool {
+  lookup_binding_by_name(env: env, name: nullary_callee_name()) != none
+}
+
+// THE ONE ADMISSION CRITERION FOR THIS ROW: the callee's RESOLVED IDENTITY, read through
+// `call_target_for_direct_call` -- the checker's own direct-call resolver, the same authority every
+// other consumer uses to answer "which declaration does this call name". A LOCAL or unrelated binding
+// spelled `coproduct_nullary_inhabitants` resolves to its own declaration (or to a local binding) and
+// is NOT captured; a qualified call `v2.std.node_reflection.coproduct_nullary_inhabitants(...)` reads
+// through its dotted spine and IS captured; a call whose callee is not statically a call at all (a
+// higher-order invocation) resolves to nothing here and is NOT captured -- it can never reach the
+// residual seam, whose body now refuses (see v2.std.node_reflection). Key enumeration, the located
+// refusals and the redirect all admit through this ONE predicate; none of them compares spellings.
+fn nullary_callee_spelling(n: Node, scope: InferScope) -> String? {
+  let si = scope.type_env.source_indices
+  match n.expr_data {
+    ExprCall { call_semantics: _, descent_evidence: _ } => Present { value: expr_call_func_at(texpr: n, source_indices: si) }
+    ExprMethodCall { method_semantics: _ } =>
+      let method_name = expr_method_name_at(texpr: n, source_indices: si)
+      let recv = method_receiver(texpr: n)
+      match field_access_spine(texpr: recv, source_indices: si) {
+        Absent => none
+        Present { value: spine } =>
+          if spine_root_is_shadowed(scope: scope, root: spine.root) {
+            none
+          } else {
+            match service_spine_projection(texpr: recv, scope: scope) {
+              Present { value: _ } => none
+              Absent =>
+                let dotted = concat(spine.dotted, concat(".", method_name))
+                match declared_module_owner(index: scope.type_env.symbol_index, name: dotted) {
+                  Absent => none
+                  Present { value: _ } => Present { value: dotted }
+                }
+            }
+          }
+      }
+    _ => none
+  }
+}
+
+fn nullary_callee_identity(scope: InferScope, n: Node) -> DeclaredCallableIdentity? {
+  match nullary_callee_spelling(n: n, scope: scope) {
+    Absent => none
+    Present { value: spelling } =>
+      // LOCAL BINDINGS SHADOW THE DECLARATION FOR THIS CRITERION. `call_target_for_direct_call`'s
+      // declared-owner branch consults the corpus symbol index BEFORE the lexical locals, so a `let`
+      // or parameter bound to the callee's SPELLING would still resolve to the import there -- which
+      // would capture a shadowed spelling. Lexical truth first: a name bound in the entered scope is
+      // a function VALUE, not this route's declared callee, so it admits nothing -- not enumeration,
+      // not refusal, not redirect. A dotted qualified spelling never hits the local map, so the
+      // qualified call keeps its identity through the declared path below.
+      match map_get(scope.body_locals, spelling) {
+        Present { value: _ } => none
+        Absent =>
+          match call_target_for_direct_call(scope: scope, func_name: spelling) {
+            DeclaredCallableResolved { sig: _, declared: d } => Present { value: d }
+            DeclaredCallableIdentityResolved { declared: d, borrowed_declaration: _ } => Present { value: d }
+            _ => none
+          }
+      }
+  }
+}
+
+fn nullary_call_admits(scope: InferScope, n: Node) -> Bool {
+  match nullary_callee_identity(scope: scope, n: n) {
+    Absent => false
+    Present { value: d } => d.owner_module_path == nullary_callee_module() && d.decl_name == nullary_callee_name()
+  }
+}
+
+// Every call node under `n` that ADMISSION admits -- bare or qualified spellings alike, decided by
+// identity (see `nullary_call_admits`), never by the authored name.
+fn nullary_call_sites(n: Node, scope: InferScope) -> List<Node> {
+  // THE BLOCK DISPATCH COMES FIRST, and the two traversals are exclusive IN EXECUTION -- not merely in
+  // their returned results. `nullary_block_sites` IS the traversal for a block: it reads statements in
+  // order and threads each `let`'s binder into the siblings that follow (`infer_block_stmts` /
+  // `scope_after_stmt_node`). The generic child walk below is for EVERY OTHER node. Deciding AFTER the
+  // recursive child computations -- as this function previously did -- EXECUTED both walks for a block
+  // and discarded one: duplicated work that compounds through nested blocks, and through the unextended
+  // visit, a channel for sites a preceding binder shadows. Nothing below this `if` runs for a block;
+  // `nullary_block_sites` calls back here once per statement, so every child is visited exactly once
+  // under its applicable scope.
+  if n.expr_data == ExprBlock {
+    nullary_block_sites(children: n.children, scope: scope, si: scope.type_env.source_indices)
+  } else {
+    let here = if nullary_call_admits(scope: scope, n: n) { [n] } else { [] }
+    // THE SHADOW-FAITHFUL WALK. The module pre-passes (key enumeration, refusal) have no lexical scope to
+    // borrow, so the walk CARRIES one: every `let` binder and every parameter list entered extends
+    // `body_locals`, and `nullary_callee_identity`'s resolution consults it first -- exactly as the
+    // per-call redirect does when inference hands it the real lexical scope. A call whose callee spelling
+    // is locally bound is therefore invisible to all three consumers of the SAME criterion
+    // (`nullary_call_admits`): not enumerated, not redirected, not refused, and it reaches the ordinary
+    // call path as an ordinary function-value call.
+    let descent = match n.expr_data {
+      ExprLet => shadow_scope(scope: scope, name: let_binding_name_at(texpr: n, source_indices: scope.type_env.source_indices))
+      _ => if (n.params |> count) > 0 { shadow_scope_all(scope: scope, names: n.params |> map(p => p.name)) } else { scope }
+    }
+    // ONE VISIT PER CHILD, UNDER ITS APPLICABLE SCOPE. A `let` reads its VALUE in the incoming scope
+    // (a non-recursive `let` resolves its value in the outer scope -- `let coproduct_nullary_inhabitants
+    // = fn(...) { ... }` whose value mentions the name is a call to the OUTER binding, which IS the
+    // route) and its remaining children -- the body -- under the binder. Every other node descends its
+    // children ONCE under `descent`: an fn-like node's children are its body, read under the parameter
+    // list; a node with no parameters descends under the incoming scope, `descent` being `scope`.
+    let value_children = match n.expr_data {
+      ExprLet => match n.children |> first { Absent => []  Present { value: v } => [v] }
+      _ => []
+    }
+    let rest_children = match n.expr_data {
+      ExprLet => n.children |> skip(1)
+      _ => n.children
+    }
+    concat(
+      concat(
+        concat(here, value_children |> flat_map(c => nullary_call_sites(n: c, scope: scope))),
+        rest_children |> flat_map(c => nullary_call_sites(n: c, scope: descent))
+      ),
+      match n.body { Absent => []  Present { value: b } => nullary_call_sites(n: b, scope: descent) }
+    )
+  }
+}
+
+// THE SEQUENCE TRUTH OF A BLOCK, mirroring `infer_block_stmts`/`scope_after_stmt_node`: statements are
+// read in order, and a value-only `let` statement extends the scope for the siblings that follow it.
+fn nullary_block_sites(children: List<Node>, scope: InferScope, si: Map<String, NewlineIndex>) -> List<Node> {
+  match children |> first {
+    Absent => []
+    Present { value: h } =>
+      let here = nullary_call_sites(n: h, scope: scope)
+      let next = match h.expr_data {
+        ExprLet =>
+          if (h.children |> count) <= 1 {
+            shadow_scope(scope: scope, name: let_binding_name_at(texpr: h, source_indices: si))
+          } else {
+            scope
+          }
+        _ => scope
+      }
+      concat(here, nullary_block_sites(children: children |> skip(1), scope: next, si: si))
+  }
+}
+
+fn shadow_scope(scope: InferScope, name: String) -> InferScope {
+  InferScope {
+    type_env: scope.type_env,
+    func_env: scope.func_env,
+    locals: scope.locals,
+    body_locals: map_insert(map: scope.body_locals, key: name, value: true),
+    match_bound_names: scope.match_bound_names,
+    module_name: scope.module_name,
+    service_registry: scope.service_registry,
+    item_registry: scope.item_registry,
+    lambda_param_provenance: scope.lambda_param_provenance,
+    caller_decl_name: scope.caller_decl_name,
+    in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
+    enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
+  }
+}
+
+fn shadow_scope_all(scope: InferScope, names: List<String>) -> InferScope {
+  fold(names, init: scope, f: (acc, name) => shadow_scope(scope: acc, name: name))
+}
+
+// One argument's VALUE node, by its authored argument name. The corpus calls the reflection callee with
+// named arguments at every site; a positional call has no argument name to read, and the site is then
+// refused as not statically readable rather than guessed at by position.
+fn nullary_call_argument(call: Node, arg_name: String) -> Node? {
+  match call.children |> filter(a => a.name == arg_name) |> first {
+    Absent => none
+    Present { value: a } => match a.children |> first {
+      Absent => none
+      Present { value: v } => Present { value: v }
+    }
+  }
+}
+
+// THE DISCRIMINANT'S PARAMETER TYPE, AS A NODE. T's identity is read FROM THIS CARRIER downstream --
+// its stamped declaration -- and never from a spelling re-resolved later. A callable written inline is
+// an `Arrow` node already; a bare name is resolved through the CHECKER'S OWN callee resolution
+// (`call_target_for_direct_call` over an equality-synthesis scope), so "which declaration does this
+// call name" has one answer in this pass, not two.
+fn nullary_discriminant_param_type(call: Node, env: TypeEnv, module_name: String) -> Node? {
+  match nullary_call_argument(call: call, arg_name: nullary_discriminant_param()) {
+    Absent => none
+    Present { value: f } =>
+      if f.connective == Arrow {
+        match f.params |> first {
+          Absent => none
+          Present { value: p } => Present { value: param_node_type_expr(n: p) }
+        }
+      } else {
+        let fname = authored_name_at(source_indices: env.source_indices, node: f)
+        match call_target_for_direct_call(scope: equality_synthesis_scope(env: env, module_name: module_name), func_name: fname) {
+          DeclaredCallableResolved { sig: s, declared: _ } =>
+            match nullary_resolved_formal_type(sig: s) {
+              Present { value: te } => Present { value: te }
+              Absent =>
+                match s.params |> first {
+                  Absent => none
+                  Present { value: p } => Present { value: param_node_type_expr(n: p) }
+                }
+            }
+          // THE PRODUCER'S CENSUS PATH. The realization pass runs before build_module_context, so no
+          // real func_env exists at this point; the module's own declared fns are reached through the
+          // same census authority the callable-candidate machinery uses -- func_sig_from_global_bare,
+          // whose resolved_formals are minted by census_declaration_bound_formals IN THE OWNING
+          // MODULE'S declaration env, stamped there by the one writer of Node.declaration
+          // (reference_with_declaration). This is not a reader-side name lookup: the name is the
+          // callee spelling the call already carries, and the FORMAL's identity arrives stamped from
+          // the producer's boundary. No candidate, no identity: none, and the site refuses typed.
+          _ =>
+            match func_sig_from_global_bare(type_env: env, name: fname) {
+              FuncSigResolved { sig: s, declared: _ } =>
+                match nullary_resolved_formal_type(sig: s) {
+                  Present { value: te } => Present { value: te }
+                  Absent =>
+                    match s.params |> first {
+                      Absent => none
+                      Present { value: p } => Present { value: param_node_type_expr(n: p) }
+                    }
+                }
+              _ => none
+            }
+        }
+      }
+  }
+}
+
+// THE PRODUCER READ AT THE RESOLUTION BOUNDARY (mgr ruling msg_83c1b53d item 2: 'establish the
+// parameter identity at its legitimate resolution boundary, carry it through'). A declared callee's
+// DECLARATION-BOUND RESOLVED FORMALS are the resolver's own output for that signature -- built by
+// `census_declaration_bound_formals` from the declaration's node in the census, with the resolve
+// pass's stamps (`reference_with_declaration`) already on the type node. Reading the parameter type
+// from THERE, rather than from the authored `sig.params`, is what lets the reader see a CARRIED
+// identity instead of reconstructing one. Absent resolved formals (kernel-grounded empties, locals
+// awaiting module context) the read falls back to the authored parameter type node, which the reader
+// then judges on its two permitted reads alone -- stamp, or the resolver's bound node -- and refuses
+// when neither is present. This adds no lookup: it is the same resolver output ordinary call typing
+// already consumes (`resolved_formals` at the argument-typing path).
+fn nullary_resolved_formal_type(sig: ResolvedFuncSig) -> Node? {
+  let formals = match sig.resolved_formals {
+    DeclarationBoundFormals { formals: formals } => formals
+    _ => []
+  }
+  match formals |> first {
+    Absent => none
+    Present { value: f } => Present { value: f.declared_type }
+  }
+}
+
+// What the carrier says the discriminant's parameter type IS. `Resolved` carries a T naming a
+// declaration; `TypeParameter` carries a name the carrier itself marks as a TYPE PARAMETER -- read
+// through `declaration_ref_is_type_parameter`, never inferred from an absent lookup; `Unreadable` is
+// every state where no carrier answers, which proves nothing about what the name is.
+type NullaryParamRead
+  = NullaryRefResolved { value: DeclarationRef }
+  | NullaryRefTypeParameter { name: String }
+  | NullaryRefUnreadable
+
+// THE CARRIER, OR THE RESOLVER'S OWN BOUND NODE -- THE ONLY TWO READS (mgr ruling msg_83c1b53d (B)).
+// FIRST: the parameter type node's own stamped declaration -- the identity the PRODUCERS write: the
+// resolve pass stamps every reference it resolves (`reference_with_declaration`, 04_resolve) and
+// type-parameter stamps name their binder, and the nullary route's own mint, `nullary_concretize`,
+// stamps the declaration into every type node it mints. SECOND, and ONLY if the carrier is absent:
+// the node the resolver BOUND to (`te.inferred = Resolved { node: r }`), read through
+// `declaration_ref_of_declaration_node` -- the resolver's own bound declaration, minted by its
+// declaring span; 04_env names that read 'the definition of the identity, not a reading of a
+// spelling'. There is NO THIRD READ: no `declaration_reading_of_type_node`, no qualified-name arm, no
+// `type_reference_declaration_ref`/`carried_declaration_ref`/`lookup_type_for`/`lookup_type_by_name`
+// -- every env lookup by name is the caller-re-resolution escape 04_env itself names, and a node that
+// carries neither stamp nor a resolvable bound node is UNREADABLE: a located refusal at the call
+// (`NullarySiteUnreadable`). An absent stamp proves nothing about the name, so
+// `NullaryRefTypeParameter` is only ever the stamp itself (or the bound declaration's own stamp)
+// marking a TYPE PARAMETER (`declaration_ref_is_type_parameter`), never a lookup's absence.
+fn nullary_param_type_ref(te: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> NullaryParamRead {
+  let from_carrier = match te.declaration {
+    Present { value: d } => Present { value: d }
+    Absent =>
+      match te.inferred {
+        Present { value: Resolved { node: r } } => declaration_ref_of_declaration_node(decl: r, source_indices: source_indices, env: env)
+        _ => none
+      }
+  }
+  match from_carrier {
+    Present { value: d } =>
+      if declaration_ref_is_type_parameter(ref: d) { NullaryRefTypeParameter { name: d.decl_name } }
+      else { NullaryRefResolved { value: d } }
+    Absent => NullaryRefUnreadable
+  }
+}
+
+// The row's keys: one per DISTINCT T over this module's call sites, deduplicated by T's resolved
+// DeclarationRef -- not by spelling, and not per call site, so a module that calls the callee four times
+// at the same T synthesizes one item (the pass emits one item per key, so the module's emitted text is
+// independent of how many sites asked).
+fn compiler_nullary_rows(items: List<Node>, module_name: String, env: TypeEnv) -> List<RealizeRow> {
+  if module_name == nullary_callee_module() || !nullary_row_in_scope(env: env) { [] } else {
+    let scope = equality_synthesis_scope(env: env, module_name: module_name)
+    let refs = items
+      |> flat_map(item => nullary_call_sites(n: item, scope: scope))
+      |> flat_map(s => match nullary_site_reading(call: s, env: env, module_name: module_name) {
+          NullarySiteOk { t_name: _, t_ref: t_ref, arms: _ } => [t_ref]
+          NullarySiteTypeParameter { subject: _ } => []
+          NullarySiteMismatch { subject: _, cause: _ } => []
+          NullarySiteUnreadable { subject: _ } => []
+        })
+    nullary_distinct_refs(xs: refs, seen: []) |> map(r => TypeArgumentRow { key: r })
+  }
+}
+
+fn nullary_distinct_refs(xs: List<DeclarationRef>, seen: List<DeclarationRef>) -> List<DeclarationRef> {
+  match xs |> first {
+    Absent => seen
+    Present { value: h } =>
+      let rest = xs |> skip(1)
+      if seen |> any(s => declaration_ref_eq(a: s, b: h)) {
+        nullary_distinct_refs(xs: rest, seen: seen)
+      } else {
+        nullary_distinct_refs(xs: rest, seen: list_push(acc: seen, item: h))
+      }
+  }
+}
+
+// THE LOCATED COMPILE REFUSALS. One call per module from `typecheck_module_demanded`, appended to that
+// module's diagnostics. A statically-known bad T is refused at the CALL's span; the four causes are the
+// four the deleted host handler answered with a run-time `Outcome.Rejected`.
+// THE REFUSALS, LOCATED AT THE CALL. Walks each item's body under the SHADOW-FAITHFUL scope the walk
+// itself builds (see `nullary_call_sites`), admits each site with the ONE shared criterion
+// (`nullary_call_admits`, resolved callee identity), and refuses an admitted site no row can answer --
+// at the call's own span, with the diagnostic naming it. A local binding spelled
+// `coproduct_nullary_inhabitants` is resolved to THAT binding by the same criterion, so it is not
+// admitted here, not redirected by `nullary_redirect_call`, and reaches the ordinary call path: never
+// captured, never refused, never reaching the residual self-call in v2.std.node_reflection.
+fn compiler_realized_nullary_refusals(items: List<Node>, module_name: String, env: TypeEnv) -> List<ErrorNode> {
+  if module_name == nullary_callee_module() || !nullary_row_in_scope(env: env) { [] } else {
+    let scope = equality_synthesis_scope(env: env, module_name: module_name)
+    items |> flat_map(item =>
+      nullary_call_sites(n: item, scope: scope) |> flat_map(s =>
+        match nullary_site_reading(call: s, env: env, module_name: module_name) {
+          NullarySiteTypeParameter { subject: subject } =>
+            [make_error_node(diagnostic: TypeParameterInValuePosition { name: subject, span: s.span }, module_name: module_name)]
+          NullarySiteMismatch { subject: subject, cause: cause } =>
+            [make_error_node(diagnostic: TypeMismatch { expected: subject, got: concat(nullary_callee_name(), ": ", cause), span: s.span }, module_name: module_name)]
+          NullarySiteUnreadable { subject: subject } =>
+            [make_error_node(
+              diagnostic: TypeMismatch {
+                expected: concat("a statically readable T at '", concat(subject, "': named arguments type_name and discriminant_of")),
+                got: concat(subject, " called with arguments the route cannot read statically"),
+                span: s.span
+              },
+              module_name: module_name)]
+          NullarySiteOk { t_name: _, t_ref: _, arms: _ } => []
+        }))
+  }
+}
+
+// THE SYNTHESIZED ITEM. Its signature is COPIED from the callee's own declaration and made concrete --
+// the shape the callers already type-check against today, so the row cannot drift from the declaration it
+// answers. Copying is also why every copied node is re-spanned synthetically: `authored_name_at` reads
+// SOURCE TEXT whenever a span's file is indexed, so a node carried over with the reflection module's span
+// would keep spelling `T` after its name was made concrete.
+fn nullary_synthesize_item(t_ref: DeclarationRef, scope: RealizeScope) -> Node? {
+  let env = scope.env
+  let m = scope.module_name
+  let t_name = t_ref.decl_name
+  match nullary_inhabitant_arms(t_ref: t_ref, env: env) {
+    NullaryNotCoproduct => none
+    NullaryPayloadArm { arm: _ } => none
+    NullaryArmsOf { arms: arms, t_node: t_node } =>
+      match nullary_host_declaration(env: env) {
+        Absent => none
+        Present { value: decl } =>
+          let param_name = nullary_generic_param_name(decl: decl, env: env)
+          let params = decl.params |> filter(p => p.name != param_name) |> map(p => nullary_concretize(n: p, from: param_name, to: t_name, m: m, env: env, t_node: t_node, t_ref: t_ref))
+          let return_type = match nullary_declared_return(decl: decl) {
+            Absent => equality_synthetic_type(module_name: m, name: nullary_outcome_parent())
+            Present { value: rt } => nullary_concretize(n: rt, from: param_name, to: t_name, m: m, env: env, t_node: t_node, t_ref: t_ref)
+          }
+          Present { value: equality_synthetic_fn(
+            module_name: m,
+            name: nullary_synthesized_fn_name(module_path: t_ref.module_path, t_name: t_name),
+            params: params,
+            return_type: return_type,
+            body: nullary_inhabitants_body(arms: arms, module_name: m, t_name: t_name, t_ref: t_ref)) }
+      }
+  }
+}
+
+
+fn nullary_host_declaration(env: TypeEnv) -> Node? {
+  match lookup_binding_by_name(env: env, name: nullary_callee_name()) {
+    Absent => none
+    Present { value: b } => Present { value: b.resolved }
+  }
+}
+
+fn nullary_generic_param_name(decl: Node, env: TypeEnv) -> String {
+  match fn_type_param_names(item: decl, source_indices: env.source_indices) |> first {
+    Absent => "T"
+    Present { value: n } => n
+  }
+}
+
+fn nullary_declared_return(decl: Node) -> Node? {
+  match decl.inferred {
+    Present { value: Resolved { node: rt } } => Present { value: rt }
+    _ => none
+  }
+}
+
+// A structural copy that renames the callee's type parameter to a concrete T and re-spans every node it
+// touches synthetically. THE PRODUCER CARRIES THE IDENTITY: every node this mints carries a stamped
+// `declaration` whenever an identity exists for it -- the renamed leaf takes the row key `t_ref` itself
+// (NEVER a re-lookup of the name concretize just minted), an authored stamp travels with its copy, and
+// an unbound leaf takes its declaring reference in the CALLING env, the same identity the `inferred`
+// Resolved shape records. A stored copy that reaches `nullary_param_type_ref` (the redirected call
+// re-reads through the synthesized fn's signature) is therefore stamped at its legitimate production
+// boundary, and the reader never reconstructs. A non-`Resolved` inference made in the host
+// declaration's scope is still DROPPED -- inference re-resolves in the calling module, which is what
+// keeps a copied `fn(T) -> Symbol` from carrying a resolution made in another module's scope.
+fn nullary_concretize(n: Node, from: String, to: String, m: String, env: TypeEnv, t_node: Node, t_ref: DeclarationRef) -> Node {
+  let nm = if n.name == from { to } else { n.name }
+  let sp = equality_synthetic_span(module_name: m, name: nm)
+  // THE RESOLUTION TRAVELS, CONCRETIZED. Dropping `inferred` here (the first revision) was right about
+  // the CHECKER -- it re-resolves the item in the calling module -- but the EMITTER renders two shapes
+  // off the stored node and nothing else: an arrow parameter's RESULT (render_rust_arrow_type_in_scope
+  // reads n.inferred, falling to void on absence) and an applied generic's rendering path. A stored
+  // copy without its Resolved shapes emitted `impl Fn(RustCapability) -> ()` and left `Vec<T>` unbound:
+  // the concretization was stored where the checker re-read it and lost where the emitter read it.
+  // Concretizing the resolution keeps cross-module identity (names resolve in the CALLING env, and the
+  // type parameter's own resolution follows the rename), and a non-Resolved inference -- a TypeVariable
+  // made in the host declaration's scope -- is still dropped, exactly as before.
+  // THE STAMP THE PRODUCER OWES. The renamed leaf takes the ROW KEY -- the same resolved DeclarationRef
+  // that keys the row, names the synthesized fn and feeds the arm references -- never a lookup of the
+  // spelling concretize just minted (a competing binding could answer it). An authored node's stamp
+  // TRAVELS with the copy; a renamed node's authored stamp (its type-parameter binder reference) is
+  // superseded by t_ref. An unstamped leaf takes the declaring reference of the binding the CALLING
+  // module's environment gives -- the same identity `inferred` records in the branch below, written once
+  // at the production boundary so no consumer must reconstruct. Anything else stays unstamped.
+  let stamp =
+    if n.name == from {
+      Present { value: t_ref }
+    } else {
+      match n.declaration {
+        Present { value: d } => Present { value: d }
+        Absent =>
+          if n.connective == NoConnective && (n.children |> count) == 0 {
+            match lookup_type_by_name(env: env, name: nm) {
+              Present { value: b } => declaration_ref_of_declaration_node(decl: b, source_indices: env.source_indices, env: env)
+              Absent => none
+            }
+          } else { none }
+      }
+    }
+  let inf = match n.inferred {
+    Present { value: Resolved { node: r } } => Present { value: Resolved { node: nullary_concretize(n: r, from: from, to: to, m: m, env: env, t_node: t_node, t_ref: t_ref) } }
+    // THE STAMP THE HAND-WRITTEN AST CARRIES AND A RAW PARSE COPY DOES NOT. A declared type leaf in an
+    // ANALYZED module carries inferred Resolved{its declaring node} -- that is what the Rust emitter's
+    // applied-argument renderer reads (render_rust_applied_type_arg: a leaf with no resolution spells the
+    // APPLIED DECLARATION'S generic parameter name, so the stored List<RustCapability> emitted Vec<T>
+    // with T unbound -- measured). The seam's declared return node predates any such stamp, so the copy
+    // takes it from THIS module's type environment: the same identity inference would have written, and
+    // the same lookup nullary_inhabitant_arms uses -- a name resolves to its declaring node in the
+    // CALLING env, never to the host declaration's scope. A leaf the environment does not bind (a
+    // container head like List) keeps no resolution, exactly as before.
+    _ =>
+      if n.connective == NoConnective && (n.children |> count) == 0 {
+        if nm == to {
+          // THE REPLACEMENT NAME TAKES THE RESOLVED NODE IT IS RENAMED TO -- the declaration the
+          // carrier read produced -- and is NOT re-looked-up by leaf spelling. The identity that
+          // keys the row, names the synthesized fn and feeds the arm references is the SAME node
+          // the discriminant's parameter names; a leaf lookup here could answer a competing
+          // binding for the very name concretize just minted.
+          Present { value: Resolved { node: t_node } }
+        } else {
+          match lookup_type_by_name(env: env, name: nm) {
+            Present { value: t } => Present { value: Resolved { node: t } }
+            Absent => none
+          }
+        }
+      } else { none }
+  }
+  Node {
+    occurrence_identity: OccurrenceSynthetic,
+    name: nm, span: sp, ident: Absent, ident_span: Present { value: sp },
+    children: n.children |> map(c => nullary_concretize(n: c, from: from, to: to, m: m, env: env, t_node: t_node, t_ref: t_ref)),
+    connective: n.connective,
+    params: n.params |> map(p => nullary_concretize(n: p, from: from, to: to, m: m, env: env, t_node: t_node, t_ref: t_ref)),
+    inferred: inf, return_cardinality: n.return_cardinality,
+    uses: [], body: none, transport: none, properties: [],
+    type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false,
+    match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked,
+    declaration: stamp, expr_data: NoExprData
+  }
+}
+
+// THE BODY, written the way an author writes it:
+//   Outcome.Accepted { value: [<arm>, <arm>, ...], diagnostics: None }
+// `Outcome.Accepted`'s `diagnostics` is `v2.std.diagnostic.Diagnostics = None | Some {...}`, so the empty
+// diagnostics is the `Diagnostics.None` unit arm -- the same spelling `src/v2/std/
+// bounded_lattice_complement.dag` and its siblings use by hand. It is NOT an empty list: the deleted host
+// handler stuffed a list value into that field and nothing noticed only because every consumer matched it
+// with `_`.
+//
+// Every arm here -- `Accepted`, `None`, and each of T's arms -- is the BARE-NAME node the parser produces
+// for a unit variant (`Absent`, `Empty`: the corpus's one spelling for a nullary arm), with
+// `binding_kind: none` so the CHECKER stamps the variant binding from the field's or element's declared
+// type, exactly as it does for hand-written source. The interpreter and every emitter then consume them
+// through the path any hand-written nullary arm takes; what this pass decides is WHICH arms and in what
+// order, read from T's resolved declaration above.
+// A Symbol literal node -- the shape the parser builds for `^Name`. The generated body carries the
+// arm discriminator's TYPE as a literal so the agreement check compares against a constant, while the
+// caller's request enters through the function's own `type_name` parameter, evaluated wherever it
+// comes from.
+fn nullary_synth_symbol_literal(m: String, value: String) -> Node {
+  make_named_expr_node(
+    occurrence_identity: OccurrenceSynthetic, name: "", expr_data: ExprLiteral { value: LitSymbol { value: value } },
+    children: [], inferred: none, span: equality_synthetic_span(module_name: m, name: value),
+    name_span: equality_synthetic_span(module_name: m, name: value))
+}
+
+// THE GENERATED BODY: THE LIST, THROUGH THE AGREEMENT CHECK. The deleted host handler compared the
+// EVALUATED requested type_name against the discriminator's declaration identity, so a computed
+// (nonliteral) request could only ever be answered at run time. The compile-time literal disagreement
+// stays a LOCATED COMPILE REFUSAL (an early diagnostic, `NullarySiteMismatch`), but it is not the only
+// check: the generated function passes its own evaluated `type_name`, the arm discriminator's type as
+// a literal, and the list itself to `v2.std.node_reflection.coproduct_inhabitants_checked`, which
+// answers `Accepted` when they agree and `Rejected` naming the mismatch when they do not. The call is
+// built as a module-qualified call through the same helper the equality row uses, so every emitter
+// reads the callee's name.
+fn nullary_inhabitants_body(arms: List<String>, module_name: String, t_name: String, t_ref: DeclarationRef) -> Node {
+  let sp = equality_synthetic_span(module_name: module_name, name: "coproduct_inhabitants_checked")
+  let values = make_expr_node(
+    occurrence_identity: OccurrenceSynthetic, expr_data: ExprListLit,
+    children: arms |> map(a => nullary_arm_node(arm_name: a, module_name: module_name, t_name: t_name, t_ref: t_ref)),
+    inferred: none, span: sp)
+  equality_synth_qcall(
+    m: module_name,
+    module_path: nullary_callee_module(),
+    fn_name: "coproduct_inhabitants_checked",
+    args: [
+      equality_synth_var(m: module_name, name: nullary_type_name_param()),
+      nullary_synth_symbol_literal(m: module_name, value: t_name),
+      nullary_synth_symbol_literal(m: module_name, value: module_name),
+      values
+    ])
+}// A bare-name reference to a unit variant: the node the parser builds for `Absent`, `Empty`, `None`.
+fn nullary_bare_variant_node(arm_name: String, module_name: String) -> Node {
+  let sp = equality_synthetic_span(module_name: module_name, name: arm_name)
+  make_named_expr_node(
+    occurrence_identity: OccurrenceSynthetic, name: arm_name, expr_data: ExprVar { binding_kind: none },
+    children: [], inferred: none, span: sp, name_span: sp)
+}
+
+// THE ARM REFERENCE CARRIES ITS DECLARATION IDENTITY: the same VariantValueBinding the checker itself
+// stamps when an expected coproduct elects a bare variant spelling -- parent_identity keyed on T's
+// resolved DeclarationRef, the identity the row is keyed and named by. An unbound bare name let a
+// competing value binding in the calling module stand in for the arm; the carrier does not consult
+// spellings (variant_reference_inferred_node honours a stamped binding).
+fn nullary_arm_node(arm_name: String, module_name: String, t_name: String, t_ref: DeclarationRef) -> Node {
+  let sp = equality_synthetic_span(module_name: module_name, name: arm_name)
+  make_named_expr_node(
+    occurrence_identity: OccurrenceSynthetic, name: arm_name,
+    expr_data: ExprVar {
+      binding_kind: Present { value: VariantValueBinding {
+        parent_enum: t_name,
+        parent_identity: VariantParentIdentified { key: VariantParentDeclaration { declaration: t_ref } }
+      } }
+    },
+    children: [], inferred: none, span: sp, name_span: sp)
+}
+
+// THE REDIRECT. An ordinary positional call to the synthesized item in the CALLING module, keyed by
+// `SourceDeclarationCall{owner_module_path, decl_name}` -- the same identity the emitter's
+// `emit_typed_call_expr` and the interpreter's `recorded_read` resolve through, exactly as the
+// derived-equality redirect does. THE CALLEE'S NAME SPAN IS SYNTHETIC for the same reason PR 1's fix made
+// it so: the non-Rust emitters render the callee from the name `expr_call_func_at` reads through
+// `authored_name_at`, which reads source text whenever the span's file is indexed. The expression's own
+// `span` is kept for diagnostics. A site the reader refuses is left EXACTLY as authored: the located
+// refusal above fails the compile, and leaving the call in place means the ordinary path can still report
+// anything else it finds.
+fn nullary_redirect_call(texpr: Node, scope: InferScope) -> Node {
+  if scope.module_name == nullary_callee_module() {
+    texpr
+  } else {
+    if !nullary_row_in_scope(env: scope.type_env) {
+      texpr
+    } else {
+      if !nullary_call_admits(scope: scope, n: texpr) {
+        texpr
+      } else {
+        match nullary_site_reading(call: texpr, env: scope.type_env, module_name: scope.module_name) {
+          NullarySiteOk { t_name: t_name, t_ref: t_ref, arms: _ } =>
+            let synthesized_name = nullary_synthesized_fn_name(module_path: t_ref.module_path, t_name: t_name)
+            let call_children = match texpr.expr_data {
+              ExprCall { call_semantics: _, descent_evidence: _ } => texpr.children
+              ExprMethodCall { method_semantics: _ } => method_arg_nodes(texpr: texpr)
+              _ => []
+            }
+            make_named_expr_node(
+              occurrence_identity: texpr.occurrence_identity,
+              name: synthesized_name,
+              expr_data: ExprCall { call_semantics: Present { value: PlainCallSemantics { target: SourceDeclarationCall { owner_module_path: scope.module_name, decl_name: synthesized_name } } }, descent_evidence: none },
+              children: call_children,
+              inferred: none,
+              span: texpr.span,
+              name_span: equality_synthetic_span(module_name: scope.module_name, name: synthesized_name))
+          NullarySiteTypeParameter { subject: _ } => texpr
+          NullarySiteMismatch { subject: _, cause: _ } => texpr
+          NullarySiteUnreadable { subject: _ } => texpr
+        }
+      }
+    }
   }
 }
 
@@ -22928,8 +23849,40 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
 
   let resolved_module_name = authored_name_at(source_indices: source_indices, node: resolved.module)
   let synthesized_items = compiler_realized_synthesized_items(items: realized_items, module_name: resolved_module_name, env: env)
+  // THE REALIZED DECLARATIONS ARE INDEXED BEFORE ANYTHING IS ALLOWED TO READ THEM. A redirected call is an
+  // ORDINARY call keyed by SourceDeclarationCall{owner, decl}, and the constructor-reference admission wall
+  // reads a call target's declaration METADATA (admit_callers) out of the symbol index -- by that qualified
+  // name, from no other authority (constructor_declaration_for_admission: a located declaration the index
+  // cannot produce refuses rather than falling back to a provenance-losing node). The driver appends the
+  // synthesized items to the module's items, but the module's env still carries the closure's index, built
+  // from the AUTHORED nodes, so a redirected call named a declaration the wall could not find and the
+  // module's own claims died unobserved -- measured on the nullary row's first production caller, where
+  // every claim of test.claim.refusal_reason_ownership_join_witness came back `constructor reference
+  // admission cannot establish the declaration identity of 'coproduct_nullary_inhabitants_..._Reason'`.
+  // Equality (row 1) never met this because its redirect is built INSIDE the binop arm's own inference and
+  // is never re-processed by the call machinery; the nullary redirect is a real call through the real
+  // checker, which is the point of the row, so the wall must be able to see what the pass realized.
+  // Indexing the realized items is the one honest answer: same name, same node, same wall, now readable.
+  // A synthesized fn carries no admit_callers, so it admits as any ordinary module fn does; nothing about
+  // the wall's policy changes, only its view of this module's product.
+  let realized_index = fold(synthesized_items, init: env.symbol_index, f: (index, item) =>
+    // Index the REALIZED NODE ITSELF, body included. symbol_index_insert_item strips the body
+    // (local_binding_for_item builds a signature-only node), and the interpreter reads a called
+    // declaration's body from the same qualified name: indexing a stripped copy made every realized
+    // call die at run time with `'<synthesized>' has no body` (measured: test.claim.nullary_probe_tmp).
+    // The node this pass synthesized is the honest content of that name.
+    symbol_index_insert_decl(
+      index: index,
+      module_path: resolved_module_name,
+      binding: TypeBinding { name: item.name, resolved: item, provenance: SubValueUnknown, alias_rhs: none }
+    )
+  )
+  let realized_env = type_env_over_symbol_index(env: env, symbol_index: realized_index)
+  let nullary_refusal_diags = compiler_realized_nullary_refusals(items: realized_items, module_name: resolved_module_name, env: env)
+  // The nullary row's LOCATED REFUSALS, raised here at the call's span. They share the driver's reader and
+  // the same cost gate, so they cost a module that does not import the reflection callee one map lookup.
   let contributions = map(concat(realized_items, synthesized_items), item =>
-    analyze_item(item: item, env: env, module_name: resolved_module_name)
+    analyze_item(item: item, env: realized_env, module_name: resolved_module_name)
   )
   let ctx = build_module_context(
     contributions: contributions,
@@ -22953,8 +23906,18 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
       acc
     }
   )
+  // THE REALIZED DECLARATIONS ARE INDEXED BEFORE BODIES READ THEM. infer_items_demanded runs the call
+  // machinery over every body, and the constructor-reference admission wall reads a resolved callee's
+  // declaration out of scope.type_env.symbol_index and nothing else (constructor_declaration_for_admission).
+  // The driver appended the realized items to the module's product, but the body pass still carried the
+  // closure-built index, so a redirected call named a declaration the wall could not find: the whole
+  // calling module came back `constructor reference admission cannot establish the declaration identity of
+  // 'coproduct_nullary_inhabitants_<T>' ... no declaration is indexed at '<module>.coproduct_nullary_inhabitants_<T>'`
+  // (measured: test.claim.nullary_probe_tmp, every claim of refusal_reason_ownership_join_witness, the fleet
+  // roster's all-nullary nested sum). The realized index carries the same names, the same nodes, the same
+  // wall policy; only this module's view of its own realized product widens.
   let infer_scope = InferScope {
-    type_env: env,
+    type_env: realized_env,
     func_env: ctx.func_env,
     locals: data_locals,
     body_locals: empty_map(),
@@ -23037,7 +24000,7 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
     diagnostics: frontier_occurrence_budget_checked(
       module_name: resolved_module_name,
       module_span: resolved.module.span,
-      diagnostics: concat(env_diags, ctx.diagnostics, infer_emissions.diagnostics, grounded.diagnostics, audit_diags, kernel_mint_shape_diagnostics(env: env, module_name: resolved_module_name, module_span: resolved.module.span), seed_diags)),
+      diagnostics: concat(env_diags, ctx.diagnostics, infer_emissions.diagnostics, grounded.diagnostics, audit_diags, nullary_refusal_diags, kernel_mint_shape_diagnostics(env: env, module_name: resolved_module_name, module_span: resolved.module.span), seed_diags)),
     provider_demands: infer_emissions.provider_demands,
     binding_forks: env_result.binding_forks
   }
