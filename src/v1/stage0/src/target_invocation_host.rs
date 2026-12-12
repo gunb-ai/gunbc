@@ -2311,6 +2311,35 @@ fn interpreted_serve_accepted_report(
 
 /// THE CANNED-BYTE WITNESS FOR THE PARITY INSTRUMENT. The instrument's judgment is one reader
 /// function; a working instrument cannot show that its answer discriminates, so this host feeds THAT
+/// HOW A READER FUNCTION ANSWERS THE CANNED ARM, in words: a text as written, a list joined by ` | `, a
+/// `Present` by the value it carries and an `Absent` as "(absent)". The canned arm prints what the reader
+/// computed rather than merely proving it ran, so the canned message carries the same coverage rows, subject
+/// templates and case row the real arm prints -- and a reader function that cannot be evaluated is caught by
+/// a canned label, not only by the real route that used to be the only one to enter it.
+fn render_interpreted_serve_surface_value(
+    ctx: &crate::v1_interpreter::InterpContext,
+    value: &crate::v1_interpreter::Value,
+) -> String {
+    // GUARDED AT EVERY LEVEL: this walks a Value's own nesting, and an unguarded walker over value depth is
+    // the standing recurring failure mode (gunbc.recurring_failure_mode
+    // recursion_over_value_depth_uncounted_by_the_call_limit) -- the build gate refuses one that does not run
+    // under the depth guard, so the walk is entered through it exactly as the interpreter's own walkers are.
+    crate::v1_interpreter::value_depth_guarded(|| match value {
+        crate::v1_interpreter::Value::Str(text) => text.to_string(),
+        crate::v1_interpreter::Value::Int(n) => n.to_string(),
+        crate::v1_interpreter::Value::List(items) => items
+            .iter()
+            .map(|item| render_interpreted_serve_surface_value(ctx, item))
+            .collect::<Vec<_>>()
+            .join(" | "),
+        crate::v1_interpreter::Value::Variant { .. } => match present_value(ctx, value) {
+            Some(inner) => render_interpreted_serve_surface_value(ctx, inner),
+            None => "(absent)".to_string(),
+        },
+        other => format!("{other:?}"),
+    })
+}
+
 /// function canned bytes of the two boots -- the same shapes the real boots carry -- and reports held
 /// exactly when the judgment answers what the stem expects (`canned_arm_expectation`: 0 held, 1
 /// did-not-hold, 2 subject-unreached). No door, no socket, no store: only bytes and the model's rule.
@@ -2376,6 +2405,21 @@ fn run_interpreted_serve_parity_witness(
             "interpreted_serve_probe_reuse_receipt_lines",
             JUDGE,
             REPORT,
+            // THE SURFACE THE REAL ARM ENTERS, loaded here too. Resolve type-checks the closures the
+            // requested functions reach, so a canned label used to compile five reader functions while the
+            // roadmap arm compiles thirteen -- and srv1 found the difference: every canned label HELD at
+            // 3258ff52f9f while the roadmap arm died with "method 'case_subject_templates' not found",
+            // because that derivation is reached only through the subject templates. A reader branch that
+            // only the real route compiles is a hole in the canned coverage, so the canned arm compiles and
+            // calls the whole surface now, and a branch that does not compile refuses the canned labels too.
+            SUBJECT_TEMPLATES,
+            SUBJECT_SOURCE,
+            SUBJECT_OF,
+            SUBJECT_REFUSAL,
+            DISPOSITION_ROWS,
+            COVERAGE,
+            ARM_ATTRIBUTION,
+            CASE_ROW,
         ],
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
@@ -2582,7 +2626,9 @@ fn run_interpreted_serve_parity_witness(
     // no store -- the reader judged bytes the host supplied -- and the string says so, so a verdict
     // that quotes its arms' state can never be mistaken for the real arm's account of a staged door.
     let arms = String::from(
-        "canned arms: no door was started and no store was staged; the reader judged bytes the host supplied",
+        "canned arms: no door was started and no store was staged; the reader judged bytes the host \
+         supplied, and the bound-subject cases are exercised only by the real arm, which reads a subject \
+         from a document a live arm fetched",
     );
     let judgment = crate::v1_interpreter::run_in_context_with_args(
         &ctx,
@@ -2710,6 +2756,128 @@ fn run_interpreted_serve_parity_witness(
     // the exception could widen in silence. A stem that expects outright agreement is held only when the
     // reader says it accepted nothing. The sentence required is a phrase from the one the reader owns for
     // that exception, so the check is on its content; the reader's words are checked, never written here.
+    // THE SURFACE CALLED, not only loaded. Every function the real arm asks the reader for is asked here as
+    // well, with the canned arm's own inputs, and its answer travels in the message -- so a canned green
+    // shows the coverage machinery ran over the same mounted table the real arm walks, and a reader function
+    // that fails to evaluate fails the canned labels as well. The bound subjects are the one thing a canned
+    // arm cannot do: a subject is read from a document a live arm fetched, and the arms' own sentence below
+    // says that no door was started and no store was staged.
+    let ask_surface = |function: &str,
+                       args: Vec<(&str, crate::v1_interpreter::Value)>|
+     -> Result<String, InvocationOutcome> {
+        let spelled: Vec<(Option<String>, crate::v1_interpreter::Value)> = args
+            .into_iter()
+            .map(|(name, value)| (Some(name.to_string()), value))
+            .collect();
+        match crate::v1_interpreter::run_in_context_with_args(&ctx, function, &spelled, true) {
+            Ok(value) => Ok(render_interpreted_serve_surface_value(&ctx, &value)),
+            Err(cause) => Err(unreached(format!(
+                "{READER} {function} failed on the canned arm: {cause}"
+            ))),
+        }
+    };
+    // THE SUBJECT TEMPLATES FIRST, because the binder, the source and the refusal line are all asked ABOUT
+    // one of them: the same derivation the real arm binds its subjects from, so a canned arm that could not
+    // compute them cannot reach the verdict either.
+    let templates = match ask_surface(
+        SUBJECT_TEMPLATES,
+        vec![("entry", crate::v1_interpreter::str_value(entry))],
+    ) {
+        Ok(text) => text,
+        Err(outcome) => return outcome,
+    };
+    let template = templates
+        .split(" | ")
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let mut surface: Vec<String> = vec![
+        format!("{SUBJECT_TEMPLATES} = {templates}"),
+        match ask_surface(
+            SUBJECT_SOURCE,
+            vec![("template", crate::v1_interpreter::str_value(&template))],
+        ) {
+            Ok(text) => format!("{SUBJECT_SOURCE}({template}) = {text}"),
+            Err(outcome) => return outcome,
+        },
+        // THE BINDER OVER A CANNED BODY, which carries no subject: the honest answer is Absent and the
+        // refusal line is what the report says then. An invented subject would be the failure the side chat
+        // named -- two 404s on a made-up id standing in for evidence.
+        match ask_surface(
+            SUBJECT_OF,
+            vec![
+                ("template", crate::v1_interpreter::str_value(&template)),
+                (
+                    "body",
+                    crate::v1_interpreter::str_value(
+                        boot1.bodies.first().map(|b| b.as_str()).unwrap_or(""),
+                    ),
+                ),
+            ],
+        ) {
+            Ok(text) => format!("{SUBJECT_OF}({template}) = {text}"),
+            Err(outcome) => return outcome,
+        },
+        match ask_surface(
+            SUBJECT_REFUSAL,
+            vec![("template", crate::v1_interpreter::str_value(&template))],
+        ) {
+            Ok(text) => format!("{SUBJECT_REFUSAL}({template}) = {text}"),
+            Err(outcome) => return outcome,
+        },
+        match ask_surface(
+            DISPOSITION_ROWS,
+            vec![("entry", crate::v1_interpreter::str_value(entry))],
+        ) {
+            Ok(text) => format!("{DISPOSITION_ROWS} = {text}"),
+            Err(outcome) => return outcome,
+        },
+        match ask_surface(
+            COVERAGE,
+            vec![("entry", crate::v1_interpreter::str_value(entry))],
+        ) {
+            Ok(text) => format!("{COVERAGE} = {text}"),
+            Err(outcome) => return outcome,
+        },
+        match ask_surface(
+            ARM_ATTRIBUTION,
+            vec![
+                ("arm", crate::v1_interpreter::str_value("the fresh start")),
+                (
+                    "door",
+                    crate::v1_interpreter::str_value("(no door: a canned arm)"),
+                ),
+                (
+                    "store",
+                    crate::v1_interpreter::str_value("(no store: a canned arm)"),
+                ),
+            ],
+        ) {
+            Ok(text) => format!("{ARM_ATTRIBUTION} = {text}"),
+            Err(outcome) => return outcome,
+        },
+        match ask_surface(
+            CASE_ROW,
+            vec![
+                (
+                    "request",
+                    crate::v1_interpreter::str_value(
+                        requests.first().map(|r| r.as_str()).unwrap_or(""),
+                    ),
+                ),
+                ("status1", crate::v1_interpreter::Value::Int(200)),
+                ("status2", crate::v1_interpreter::Value::Int(200)),
+            ],
+        ) {
+            Ok(text) => format!("{CASE_ROW} = {text}"),
+            Err(outcome) => return outcome,
+        },
+    ];
+    let surface_note = format!(
+        "; the canned arm resolved and called the reader surface the real arm enters: {}",
+        surface.join(" ;; ")
+    );
     const ACCEPTS_NOTHING: &str = "accepted no exception";
     // The phrase is a fragment of the sentence the reader owns for that case (the probe's
     // `interpreted_serve_parity_report`); it is checked for, never written here.
@@ -2733,7 +2901,7 @@ fn run_interpreted_serve_parity_witness(
             None => InvocationOutcome {
                 termination: Termination::ObservationHeld,
                 message: format!(
-                    "{LABEL_NAME}: entry={entry} fixture={fixture} -- held: the judgment answered {actual}, which is what the stem expects, and the reader said what it accepted ({reason}){report_note}"
+                    "{LABEL_NAME}: entry={entry} fixture={fixture} -- held: the judgment answered {actual}, which is what the stem expects, and the reader said what it accepted ({reason}){report_note}{surface_note}"
                 ),
             },
             Some(cause) => InvocationOutcome {
@@ -2747,7 +2915,7 @@ fn run_interpreted_serve_parity_witness(
         InvocationOutcome {
             termination: Termination::ObservationDidNotHold,
             message: format!(
-                "{LABEL_NAME}: entry={entry} fixture={fixture} -- DID-NOT-HOLD: the judgment answered {actual}, the stem {fixture} expects {expectation} ({reason}){report_note}"
+                "{LABEL_NAME}: entry={entry} fixture={fixture} -- DID-NOT-HOLD: the judgment answered {actual}, the stem {fixture} expects {expectation} ({reason}){report_note}{surface_note}"
             ),
         }
     }
