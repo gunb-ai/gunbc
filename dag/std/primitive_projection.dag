@@ -238,13 +238,9 @@ fn primitive_projection_roster() -> List<PrimitiveProjection> {
     primitive_projection_row(primitive: primitive_text_of_chars, module_path: "std.host_text", decl_name: "text_of_chars", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_char_at_optional, module_path: "std.host_text", decl_name: "char_at", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_substring, module_path: "std.host_text", decl_name: "substring", fidelity: HostRealizedSeam),
-    // LATENT, NOT DEAD: sha256_hex_of_text is a HostRealizedSeam row whose bare name is reached
-    // only as a builtin today (no `fn sha256_hex_of_text` declaration anywhere), so its calls
-    // resolve through the builtin path and bridge. If a declaration with that spelling were ever
-    // ADDED, it would become a declared module owner and a bare call to it would hit the same
-    // owner=="" path that std.content_hash::atom_identity_hash hit -- the class src/v1/04_sigs.dag
-    // owner_module_leaf_callable_candidates now repairs (a bare call must self-match its own
-    // module). Recorded so the seam is not silently re-broken by a future declaration-for-a-spelling.
+    // std.content_hash::sha256_hex_of_text is the one declaration of this seam (a self-call body);
+    // emitted code realizes it through its rust_host_bridge_shapes row and v1_rt body, the
+    // interpreter through its free_call arm, which answers through the same body.
     primitive_projection_row(primitive: primitive_sha256_hex_of_text, module_path: "std.content_hash", decl_name: "sha256_hex_of_text", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_atom_identity_hash, module_path: "std.content_hash", decl_name: "atom_identity_hash", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_machine_word_native_operate, module_path: "std.machine_word", decl_name: "machine_word_native_operate", fidelity: HostRealizedSeam),

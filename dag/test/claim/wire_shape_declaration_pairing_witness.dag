@@ -1,0 +1,154 @@
+module test.claim.wire_shape_declaration_pairing_witness
+
+import std.algebra { Empty, fold_list }
+import std.types { String, List, Bool }
+import v2.std.node { Node, symbol_lexeme }
+import v2.std.node_query { declared_field_list }
+import v2.compiler.lexical_scope { module_root_declaration_bindings }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import gunbc.auth.wire_strict_reader { WireShape, WireRecord, WireSum, WireField, WireFreeString }
+import test.claim.wire_admission_differential_witness { enrolment_shape, signing_input_shape, key_shape, challenge_shape }
+
+// THE DECLARATION-TO-SHAPE PAIRING for every record shape the encoder witness consumes. Restored from
+// the copy layer 0 (#17517, 3839fd3e9b7) deleted for using the corpus scanner `decl_facts(pool_roots:)`.
+// The observation now comes through the KEYED READ (v2.compiler.module_file_read.home_module_read), which
+// refuses a file whose header names another module: the one inhabitance claim reads each home ONCE — the
+// two homes the four pairs name — and every comparison runs through the same pure predicates (`pairing_holds`,
+// `paired_obs`) that the two negative claims use on supplied observations. No pool read, no cache, no
+// module-scope observation row: keyed reads cost a front-end preparation each
+// (keyed-module-reads-prepare-the-front-end-once-per-run), so a home is read once per run here.
+//
+// ReadAuthentication is paired by wire_schema_derivation_witness. The two SUM shapes (push_shape,
+// evidence_shape) are not paired here: a sum arm's payload is a variant of the declaration, which
+// declared_field_list does not read (typed frontier row on WireShape in wire_strict_reader,
+// trigger feature:value-reflection).
+type ShapePair {
+  qualified: String
+  shape: WireShape
+}
+
+// The observation shape the read's output is reduced to: a declaration's qualified name and its declared
+// field names, in declaration order. The inhabitance claim builds these from acquired nodes; the negative
+// claims supply the same shape, authored from these very declarations — which is faithful because the live
+// claim below independently establishes that each acquired field list equals its shape's member names, so a
+// supplied list that drifted from the declaration would show up as a red live claim, not a silent green.
+type FieldObservation {
+  qualified: String
+  fields: List<String>
+}
+
+fn pairs() -> List<ShapePair> {
+  [
+    ShapePair { qualified: "extdeps.crypto.signature.VerifyingKey", shape: key_shape() },
+    ShapePair { qualified: "gunbc.auth.approval_device_wire.RedemptionChallenge", shape: challenge_shape() },
+    ShapePair { qualified: "gunbc.auth.approval_device_wire.DeviceRedemptionSigningInput", shape: signing_input_shape() },
+    ShapePair { qualified: "gunbc.auth.approval_device_wire.GoogleEnrolmentRequest", shape: enrolment_shape() },
+  ]
+}
+
+// The homes the pairs name. One keyed read per home, both taken inside the single inhabitance claim.
+fn paired_homes() -> List<String> {
+  ["extdeps.crypto.signature", "gunbc.auth.approval_device_wire"]
+}
+
+fn shape_member_names(shape: WireShape) -> List<String> {
+  match shape {
+    WireRecord { fields: fs } => map(fs, f => f.name)
+    WireSum { arms: _, admitted: _, cause: _ } => Empty
+  }
+}
+
+fn node_field_names(n: Node) -> List<String> {
+  fold(declared_field_list(payload: n), init: Empty, f: fn(acc, fld) { concat(acc, [symbol_lexeme(sym: fld.name)]) })
+}
+
+// THE SHARED PREDICATE: a declaration's field list pairs with a shape exactly when the declared names, in
+// declaration order, are the shape's member names.
+fn pairing_holds(declared: List<String>, shape: WireShape) -> Bool {
+  declared == shape_member_names(shape: shape)
+}
+
+// THE SHARED PREDICATE: a pair is witnessed by exactly one observation under its qualified name, and that
+// observation pairs with the pair's shape. Exactly one refuses an absent declaration and refuses an
+// ambiguous one, as the original's `count(hits) == 1` did.
+fn paired_obs(p: ShapePair, observations: List<FieldObservation>) -> Bool {
+  let hits = filter(observations, o => o.qualified == p.qualified)
+  count(hits) == 1 && all(hits, o => pairing_holds(declared: o.fields, shape: p.shape))
+}
+
+// One home's observations, taken through the keyed read. A refused grammar or an unread home contributes
+// nothing, so a missing home shows up as a refused pairing, never as a silent green.
+fn home_observations(home: String) -> List<FieldObservation> {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => Empty
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleUnread { home: _, file: _, cause: _ } => Empty
+        HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } =>
+          let named = module_root_declaration_bindings(root: root)
+          fold_list(
+            xs: named,
+            empty: Empty,
+            cons: fn(acc, b) {
+              concat(acc, [FieldObservation {
+                qualified: concat(h, ".", symbol_lexeme(sym: b.name)),
+                fields: node_field_names(n: b.declaration),
+              }])
+            }
+          )
+      }
+  }
+}
+
+// THE INHABITANCE CLAIM: the real homes, read through the keyed read, pair every supplied record shape to
+// the declaration it names. This is the only keyed read in the module; each of the two homes is read once.
+test fn every_supplied_record_shape_is_paired_to_its_declaration() -> Bool {
+  let observations = fold_list(
+    xs: paired_homes(),
+    empty: Empty,
+    cons: fn(acc, h) { concat(acc, home_observations(home: h)) }
+  )
+  all(pairs(), p => paired_obs(p: p, observations: observations))
+    && wrong_declaration_not_paired(observations: observations)
+    && reordered_shape_not_paired(observations: observations)
+}
+
+// SUPPLIED observations for the two negative claims: the same shape the read produces, authored from the
+// declaration both negatives consult. See FieldObservation above for why supplying it is faithful.
+fn supplied_observations() -> List<FieldObservation> {
+  [FieldObservation { qualified: "gunbc.auth.approval_device_wire.RedemptionChallenge", fields: ["expires_at", "nonce_hex"] }]
+}
+
+// THE SHARED NEGATIVE PREDICATES. Each takes the observations to compare against, so the inhabitance
+// claim runs them on ACQUIRED observations and the two negative claims run the same functions on supplied
+// ones. Supplying inputs separates cost from claim identity; it must not detach an original live
+// obligation from the acquired population, which is why both halves run here and not only on supplied rows.
+fn wrong_declaration_not_paired(observations: List<FieldObservation>) -> Bool {
+  !paired_obs(
+    p: ShapePair { qualified: "gunbc.auth.approval_device_wire.RedemptionChallenge", shape: key_shape() },
+    observations: observations
+  )
+}
+
+fn reordered_challenge_shape() -> WireShape {
+  WireRecord { fields: [WireField { name: "nonce_hex", rule: WireFreeString }, WireField { name: "expires_at", rule: WireFreeString }] }
+}
+
+fn reordered_shape_not_paired(observations: List<FieldObservation>) -> Bool {
+  !paired_obs(
+    p: ShapePair { qualified: "gunbc.auth.approval_device_wire.RedemptionChallenge", shape: reordered_challenge_shape() },
+    observations: observations
+  )
+}
+
+// RED: a shape paired to the wrong declaration (the key's shape against the challenge's declaration) is not paired.
+test fn a_shape_against_another_declaration_is_not_paired() -> Bool {
+  wrong_declaration_not_paired(observations: supplied_observations())
+}
+
+// RED: the same shape with two members swapped is not the declared order.
+test fn a_reordered_shape_is_not_paired() -> Bool {
+  reordered_shape_not_paired(observations: supplied_observations())
+}

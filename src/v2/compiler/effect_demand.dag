@@ -1129,12 +1129,13 @@ data effect_demand_seam_roster: List<SeamStanding> = [
     projection: ProjectedPrimitive { primitive: primitive_identity_slug(name: "symbol_intern_lexeme") },
     emitted_rust_identity: "v2_std_node.rs::symbol_intern_lexeme",
     evidence: SeamEvidenceDerivedNotExercised { reason: ^declaration_not_emitted_in_the_measured_closure }
-  },
-  SeamStanding {
-    declaration: "coproduct_nullary_inhabitants",
-    seam_module: "v2.std.node_query",
-    projection: SeamUnrostered,
-    emitted_rust_identity: "v2_std_node_query.rs::coproduct_nullary_inhabitants",
-    evidence: SeamRefusalObservedInClosure { closure_entry: "v2.compiler.compile" }
   }
+  // coproduct_nullary_inhabitants is NOT a seam standing any more, so its row is deleted rather than
+  // reworded. It used to be answered by an interpreter arm whose run-time refusal this list recorded
+  // (with a seam_module and emitted_rust_identity that named v2.std.node_query, a module that never
+  // declared the name). gunbc.plans.interpreter_back_doors node nullary-inhabitants-is-compiler-generated
+  // realized it in the checker: every call of a concrete T is redirected to an item the compiler
+  // synthesizes from T's resolved declaration, in the calling module, and the emitter emits that item.
+  // What remains under that name is the declaration's own body call, which no consumer reaches and the
+  // realization pass deliberately never touches.
 ]

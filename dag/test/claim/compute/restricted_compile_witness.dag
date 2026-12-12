@@ -109,7 +109,11 @@ import std.checked_arithmetic { checked_int_to_nat }
 // control. What these cannot show -- the units' behaviour under a real systemd, the socket, the sandbox,
 // the transfer and the store on a real host -- is the plan's test-machine and host work, not this file's.
 
-data w_bundle: RestrictedCompileBundle = RestrictedCompileBundle { version: "fixture-1" }
+// The digest is the SHA-256 of the text "fixture-1 Cargo.lock\n"; nothing here reads it.
+data w_bundle: RestrictedCompileBundle = RestrictedCompileBundle {
+  version: "fixture-1",
+  lockfile_sha256: Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" },
+}
 
 fn w_units(limits: RestrictedCompileLimits) -> List<RestrictedCompileUnitText> {
   w_units_for(limits: limits, slots: 1)

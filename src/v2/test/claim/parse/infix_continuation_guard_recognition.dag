@@ -1,0 +1,76 @@
+module v2.test.claim.parse.infix_continuation_guard_recognition
+import v2.std.node { Symbol }
+import v2.std.grammar { GrammarRoot, GrammarProduction, Terminal, grammar_atom, grammar_empty_sync_tokens, StampClass }
+import v2.std.compilers.lexing { Token }
+import std.algebra { length }
+import v2.compiler.parse {
+  PreparedTerminal,
+  ParseExprAccepted,
+  ParseExprRejected,
+  parse_prov_initial,
+  parse_table_empty,
+  parse_expr_continuation_guard_recognize
+}
+
+// Witness for node://v2-predicate-recognition-without-materialization (roadmap leaf under debt-payoff),
+// first_slice "The infix continuation guard recognizes without minting".
+//
+// The infix continuation guard is a pure predicate: it answers whether a token continues an infix
+// expression, and its answer is discarded along with whatever it captured. Before this node the guard
+// recognized by running the materializing terminal path (parse_expr_terminal -> parse_stamp_terminal),
+// minting an occurrence into the ParseProvenanceState that was then dropped -- a displaced mint. The
+// recognizer (parse_expr_continuation_guard_recognize) runs the same recursion with recognition=true,
+// which recognizes the token without minting; the materializing form threaded recognition=false.
+//
+// Discriminator: a bare terminal guard, the node's literal "materialize a terminal (minting it),
+// discard it" case. The guard's only work is recognizing the operator token, which is exactly the mint
+// site. On an ACCEPTED guard the recognition path must leave the occurrence allocator and fact ledger
+// untouched; the materializing form advances them. The captured node is still the recognized operator
+// (structural identity), so the guard recognized -- it did not skip.
+
+data icg_minus: Symbol = ^dag_token_minus
+data icg_file: Symbol = ^icg_file
+data icg_name: Symbol = ^icg_operator
+
+fn icg_root() -> GrammarRoot {
+  GrammarRoot {
+    start: icg_name,
+    productions: [
+      GrammarProduction {
+        name: icg_name,
+        expression: Terminal { token_class: icg_minus, stamp: StampClass },
+        emitted: grammar_atom(identity: icg_name)
+      }
+    ],
+    sync_tokens: grammar_empty_sync_tokens()
+  }
+}
+
+fn icg_minus_token() -> Token {
+  Token { class: icg_minus, lexeme: "-", file: icg_file, start: 0, end: 1 }
+}
+
+// The guard recognizes the operator (accepts) and mints no occurrence: the allocator head and the fact
+// ledger are unchanged, and the recognized node is the operator atom. Red-control (materialize=true)
+// mints, advancing the allocator, so this fails there.
+test fn the_infix_continuation_guard_mints_no_occurrence_holds() -> Bool {
+  let prov = parse_prov_initial()
+  match parse_expr_continuation_guard_recognize(
+    guard: PreparedTerminal { token_class: icg_minus, stamp: StampClass },
+    tokens: [icg_minus_token()],
+    all_tokens: [icg_minus_token()],
+    root: icg_root(),
+    table: parse_table_empty(),
+    prov: prov
+  ) {
+    ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: _, prov: out_prov, table: _ } =>
+      (length(xs: remaining) == 0)
+        && (out_prov.alloc.next_id == prov.alloc.next_id)
+        && (length(xs: out_prov.facts) == length(xs: prov.facts))
+        && match captured.kind {
+          TypeNode { connective: Atom { identity: identity } } => identity == icg_minus
+          _ => false
+        }
+    ParseExprRejected { diagnostics: _, table: _ } => false
+  }
+}

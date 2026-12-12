@@ -1,6 +1,7 @@
 module gunbc.instruments.github_app_acquire
 
 import std.types { NonEmptyStr, String, Secret, List }
+import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery }
 import std.algebra { trim }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.shell
@@ -46,11 +47,10 @@ import gunbc.github_app_acquisition {
   AppNotYetAddressable,
   observe_census_app_live,
   classify_census_app,
-  CensusAppExchangeOutcome,
+  CensusAppExchangeAnswer,
   ExchangeIssued,
   ExchangeCodeNotLive,
   ExchangeRefused,
-  ExchangeOutcomeUnknown,
   ExchangeReplyIncomplete,
   classify_census_app_exchange,
   CensusAppReadback,
@@ -331,7 +331,7 @@ fn census_app_observe_classified(record: GitHubAppAcquisitionRecord) -> ProcessE
 
 // THE EXCHANGE, PERFORMED. github.AppManifests.ConvertManifestCode carries no credential: the code
 // authenticates it, which is why this half of the flow runs in-process at all.
-fn exchange_census_app_code(code: GitHubAppManifestCode) -> CensusAppExchangeOutcome {
+fn exchange_census_app_code(code: GitHubAppManifestCode) -> Delivery<CensusAppExchangeAnswer, NonEmptyStr> {
   let result = github.AppManifests.ConvertManifestCode(code: code as String)
   classify_census_app_exchange(outcome: match result {
     RestAnswered { answer } => RestAnswered { answer: answer.result }
@@ -636,16 +636,20 @@ fn census_app_acquire_with_code(
           ], ""))
         CustodyPathsClear { paths: _ } =>
           match exchange_census_app_code(code: plan.code) {
-            ExchangeCodeNotLive { body: b } =>
+            Answered { answer: ExchangeCodeNotLive { body: b }, running: _ } =>
               exit_failure(reason: join([
                 "the manifest code is not live: GitHub answered 404 for it. A code is spendable once and expires one hour after the click, so re-run census_app_registration_instruction_receipt and submit the form again. Body: ", b,
               ], ""))
-            ExchangeRefused { reason: r } => exit_failure(reason: r as String)
-            ExchangeOutcomeUnknown { detail: d } => exit_failure(reason: d as String)
-            ExchangeReplyIncomplete { issuance: _ } =>
+            Answered { answer: ExchangeRefused { reason: r }, running: _ } => exit_failure(reason: r as String)
+            Answered { answer: ExchangeReplyIncomplete { issuance: _ }, running: _ } =>
               exit_failure(reason: "the conversion answered 201 with a reply missing the slug or client id, so the App it created cannot be addressed")
-            ExchangeIssued { issuance: issuance } =>
+            Answered { answer: ExchangeIssued { issuance: issuance }, running: _ } =>
               persist_then_read_back(custody_name: plan.custody_name, issuance: issuance)
+            Uncertain { cause: d } => exit_failure(reason: d as String)
+            ProvenNotSent { cause: c } =>
+              exit_failure(reason: join([
+                "the exchange request never left this process, so NOTHING WAS EXCHANGED and the code is still live: re-run. Cause: ", c as String,
+              ], ""))
           }
       }
   }

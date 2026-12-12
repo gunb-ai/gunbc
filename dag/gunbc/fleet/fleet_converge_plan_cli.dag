@@ -232,10 +232,6 @@ import gunbc.fleet.fleet_converge_plan {
   fleet_converge_plan_content_hash_path
 }
 import extdeps.git
-import gunbc.live_deploy.local_deploy { live_deploy_local_apply }
-import gunbc.live_deploy.spec { deployment_plan_host_identity }
-import gunbc.live_deploy.desired { prod_role_desired_deployment, ProdRoleDeploymentSelected, ProdRoleDeploymentRefused, ProdRoleDeploymentRosterRefused, ProdRoleDeploymentHolderRowMismatch, desired_roster_refusal_detail, prod_role_deployment_mismatch_detail, selected_deployment_spec, instance_id_text }
-import gunbc.live_deploy.pre_swap_admission { observe_checkout_branch }
 import gunbc.roadmap.roadmap_dashboard_instance { prod_role_realization_refusal_detail }
 import gunbc.output_policy { ExpectSuccess }
 import gunbc.repository { gunbc_repository }
@@ -1444,16 +1440,20 @@ data fleet_converge_operator_mode_plan: String = "plan"
 data fleet_converge_operator_mode_apply: String = "apply"
 data fleet_converge_operator_mode_deploy: String = "deploy"
 
-// THE DEPLOY CANDIDATE IS HEAD OF THE CHECKOUT BEING EXECUTED. Operator 2026-10-09: fleet-converge
-// must support an arbitrary branch. An empty --candidate-branch therefore admits the observed
-// branch. A named requirement still has to equal the checkout. An empty observed branch never admits.
-// Operator 2026-10-13 (gunbc.design_ruling production_is_main_only_lab_admits_integration) NARROWED
-// that for the target: each desired row carries the branch it admits. The empty-flag helper still
-// exists for naming the checkout; it does not widen the row. Apply enforces target_branch_admission
-// on the selected deployment; this CLI does not re-answer that fact with a production literal.
-fn fleet_converge_deploy_branch_admits(observed: String, required: String) -> Bool {
-  trim(s: observed) != "" && (trim(s: required) == "" || trim(s: observed) == trim(s: required))
+// THE OPERATOR-LOCAL DEPLOY MODE IS RETIRED (operator decision 2026-12-10, escalation msg_1d9d597d;
+// prod gap 1 F1): the CI dashboard_deploy transaction
+// (gunbc.live_deploy.apply live_deploy_apply_prod_role_transaction_wet) is the ONE deploy path. The mode
+// word still parses — it REFUSES with the typed cause and mutates nothing. The route's own admission
+// boundary (gunbc.live_deploy.local_deploy live_deploy_local_apply) carries the same named refusal, so
+// neither end is callable unfenced. NAMED FOR WITNESSING: the claim mutates THIS row's reason and the
+// typed cause disappears; a probe that deleted the arm's call would flip the dispatch's deploy answer to
+// the unknown-mode refusal, which is the same discrimination at the dispatch level.
+fn fleet_converge_deploy_retired() -> ProcessExit {
+  exit_failure(
+    reason: "gunbc converge: OperatorLocalDeployDissolved — --mode deploy is retired (operator decision 2026-12-10, escalation msg_1d9d597d); the CI dashboard_deploy transaction is the one deploy path; nothing was planned, applied or mutated",
+  )
 }
+
 
 fn fleet_converge_operator_cli_entry(
   host: String,
@@ -1518,28 +1518,7 @@ fn fleet_converge_operator_cli_dispatch(
       } else if mode == fleet_converge_operator_mode_plan {
         fleet_converge_local_plan_wet(scope: scope)
       } else if mode == fleet_converge_operator_mode_deploy {
-        match prod_role_desired_deployment() {
-          ProdRoleDeploymentRefused { cause: cause } =>
-            exit_failure(reason: join(["gunbc converge: DeployHolderRefused — ", prod_role_realization_refusal_detail(cause: cause)], ""))
-          ProdRoleDeploymentRosterRefused { refusal: refusal } =>
-            exit_failure(reason: join(["gunbc converge: DeployHolderRefused — ", desired_roster_refusal_detail(refusal: refusal)], ""))
-          ProdRoleDeploymentHolderRowMismatch { holder: holder, rostered: rostered } =>
-            exit_failure(reason: join(["gunbc converge: DeployHolderRefused — ", prod_role_deployment_mismatch_detail(holder: holder, rostered: rostered)], ""))
-          // The prod-role holder is ProdRisk, so the local route refuses it by the one witness decision
-          // (gunbc.live_deploy.local_deploy live_deploy_local_route_gate) and names the approved route.
-          ProdRoleDeploymentSelected { deployment: deployment } =>
-            let deploy_host = deployment_plan_host_identity(spec: selected_deployment_spec(row: deployment))
-            if trim(s: host) != deploy_host {
-              exit_failure(reason: join(["gunbc converge: DeployHostMismatch — the dashboard deployment is homed on ", deploy_host, " and this process runs on ", trim(s: host), "; run the deploy there"], ""))
-            } else {
-              let branch = trim(s: observe_checkout_branch())
-              if !fleet_converge_deploy_branch_admits(observed: branch, required: candidate_branch) {
-                exit_failure(reason: join(["gunbc converge: DeployBranchRefused — the checkout is on '", branch, "' and --candidate-branch requires '", trim(s: candidate_branch), "'; the candidate is HEAD of this checkout, so switch branches or name this one explicitly"], ""))
-              } else {
-                live_deploy_local_apply(instance_id: instance_id_text(id: deployment.instance.instance_id))
-              }
-            }
-        }
+        fleet_converge_deploy_retired()
       } else if mode == fleet_converge_operator_mode_apply {
         if trim(s: plan_run_id) == "" || trim(s: plan_hash) == "" {
           exit_failure(reason: "gunbc converge: --mode apply requires --plan-run-id and --plan-hash from the plan receipt")

@@ -71,7 +71,6 @@ import gunbc.live_deploy.pre_swap_admission {
 }
 import gunbc.ci.ci_deploy_access {
   ci_deploy_srv1_access,
-  ci_deploy_srv1_operator_access,
   DeployAccess,
   DeployAccessActor,
   deploy_access_preflight_pass_message,
@@ -178,6 +177,21 @@ import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 import extdeps.exec.command { LocalExec }
 import extdeps.tools.mkdir { mkdir_parents_command }
 import gunbc.command_runner { run_shell_commands }
+import extdeps.shell
+import gunbc.live_deploy.belt_cadence { belt_tick_run_bound }
+import gunbc.live_deploy.deployment_execution_lease {
+  DeploymentExecutionEntryVerdict,
+  ProceedUnlocked,
+  ChildAdmitted,
+  OuterRan,
+  OuterHeldByOther,
+  OuterFailed,
+  EntryRefused,
+  deployment_execution_lease_entry_gate,
+  deployment_execution_lease_child_role_env,
+  deployment_execution_lease_self_digest_env,
+}
+import std.integer { int_to_decimal_string }
 import gunbc.clock_read { clock_now_probed_at_or_unknown }
 import extdeps.languages.json.emit { serialize_json }
 import gunbc.actions_run_binding {
@@ -202,6 +216,8 @@ import gunbc.live_deploy.apply_receipt {
   live_deploy_apply_receipt_json, live_deploy_apply_receipt_dir_for, live_deploy_apply_receipt_artifact_path_for,
   LiveDeployTransactionRefusalReceipt, live_deploy_transaction_refusal_schema,
   live_deploy_transaction_refusal_json, live_deploy_transaction_refusal_path_for,
+  LiveDeployTransactionOuterFailed, RetainChildReceipts, PublishNothingZeroReceipts, PublishNothingUnreadable,
+  live_deploy_transaction_outer_failed_observation,
 }
 import gunbc.roadmap.roadmap_site_surface_types { HealthzBodyRead, HealthzAnsweredUnhealthy, HealthzProbeRefused }
 import gunbc.running_release_identity {
@@ -1390,19 +1406,140 @@ data live_deploy_srv1_root_mutation_job_approval: RouteApproval = RouteHoldsAppr
   approval: "the job-filed approval (gunbc.design_ruling srv1_root_mutation_approval_is_filed_by_the_job)",
 }
 
+// THE APPLY ENTRIES RUN BEHIND THE SHARED DEPLOYMENT-EXECUTION WRAP (apply adoption, side-chat ruling
+// A). Every surviving route that mints LiveDeployApply passes ONE gate
+// (deployment_execution_lease_entry_gate in gunbc.live_deploy.deployment_execution_lease): the gate owns
+// mode selection (the lease applies exactly when the deployment's OWN pair_delivery row is PairDelivered
+// { base_root }; NotPairDelivered proceeds unlocked — the tested Q2 arm, byte-for-byte as before), the ONE
+// path derivation, outer vs fenced-child routing, descriptor-based held admission, bounded acquisition
+// with the honest three-state classification, and re-invocation of the ORIGINAL admitted ENTRY (`gunbc
+// run` of the same function with its source roots and arguments; env(1) adds only the two named bindings
+// and passes the caller's environment and cwd through). These entries are zero-parameter, so the fenced
+// child re-derives its OWN warrants from the entry top — no sealed argument crosses the fork. The pair-
+// delivery entry keeps its already-admitted wrap; displacing its serve-binary identity onto this
+// mechanism is a noted follow-up, not this PR.
+
 fn live_deploy_apply_prod_role_wet() -> ProcessExit {
-  live_deploy_prod_role_wet_with_access(access: ci_deploy_srv1_access, approval: live_deploy_srv1_root_mutation_job_approval)
+  live_deploy_prod_role_wrapped_wet(
+    access: ci_deploy_srv1_access,
+    approval: live_deploy_srv1_root_mutation_job_approval,
+    entry_function: "live_deploy_apply_prod_role_wet",
+  )
 }
 
+// THE OPERATOR'S PLAIN ENTRY: RETIRED WITH A NAMED REFUSAL (manager P1-4; operator decision
+// msg_1d9d597d — the same operator-run route class the operator already ruled Refuse on). CENSUS: zero
+// production callers — `grep -rn live_deploy_apply_prod_role_operator_wet dag .github src` hits only this
+// definition, the CLI surface mirror, and witnesses; fleet-workflow rows are not by themselves a census
+// of REACHABILITY (any named function is reachable through `gunbc run --function`), which is why the
+// retirement lives AT THE ENTRY ITSELF and not in caller removal. The retirement is not a convenience:
+// its access (gunbc.ci.ci_deploy_access ci_deploy_srv1_operator_access) files its effects over SshShell
+// to srv1 while the deployment-execution lease is a LocalExec lock on the INVOKING host — fencing this
+// entry would take the lock on the wrong host and prove nothing about srv1's mutable state, and no
+// remote lease transport exists (none is being invented here: the operator's local-apply route class is
+// dissolved, and the srv1 belt timer plus the receipted CI transaction are the writers of this
+// deployment).
 fn live_deploy_apply_prod_role_operator_wet() -> ProcessExit {
-  live_deploy_prod_role_wet_with_access(access: ci_deploy_srv1_operator_access, approval: RouteHoldsNoApproval { route: "live_deploy_apply_prod_role_operator_wet" })
+  exit_failure(
+    reason: "OperatorLocalDeployDissolved: the operator-run srv1 apply route is retired (operator decision msg_1d9d597d) — its access files root effects over SshShell to srv1 while the deployment-execution lease is a LocalExec lock on the invoking host, so it could not be fenced where it mutates; the receipted CI transaction (live_deploy_apply_prod_role_transaction_wet) is the deploy path",
+  )
 }
 
-fn live_deploy_prod_role_wet_with_access(access: DeployAccess, approval: RouteApproval) -> ProcessExit {
+// ONE SHARED BODY for the plain entries: selection, gate, then the UNCHANGED fold. The fold arms after an
+// admitted (or unlocked, NotPairDelivered) gate are the pre-existing production continuation itself.
+fn live_deploy_prod_role_wrapped_wet(
+  access: DeployAccess,
+  approval: RouteApproval,
+  entry_function: NonEmptyStr,
+) -> ProcessExit {
   match live_deploy_prod_role_apply_selection(access: access) {
     DesiredApplyRefused { reason } => exit_failure(reason: reason)
-    DesiredApplySelected { deployment } => live_deploy_wet_with_access(deployment: deployment, access: access, approval: approval)
+    DesiredApplySelected { deployment } => live_deploy_prod_role_gate_verdict_exit(
+      deployment: deployment,
+      access: access,
+      approval: approval,
+      verdict: live_deploy_deployment_execution_gate(deployment: deployment, entry_function: entry_function),
+    )
   }
+}
+
+// THE WET VERDICT FOLD, production-consumed by the shared entry body and named for witnessing: the claim
+// mutates THIS row's arms (contention -> success, failed -> "started", refusal -> silence) and the located
+// answers flip. The admitted arms run the pre-existing fold unchanged — their coverage is the fold's own.
+fn live_deploy_prod_role_gate_verdict_exit(
+  deployment: DesiredDeployment,
+  access: DeployAccess,
+  approval: RouteApproval,
+  verdict: DeploymentExecutionEntryVerdict,
+) -> ProcessExit {
+  match verdict {
+    ProceedUnlocked {} => live_deploy_wet_with_access(deployment: deployment, access: access, approval: approval)
+    ChildAdmitted { inode_identity: _ } => live_deploy_wet_with_access(deployment: deployment, access: access, approval: approval)
+    OuterRan {} => ExitSuccess
+    OuterHeldByOther {} =>
+      exit_failure(reason: "live_deploy prod-role apply: another writer of this deployment held the execution lease past the bounded wait — the fenced continuation provably never started and nothing was mutated (the next run re-arms)")
+    OuterFailed { exit_code: code, stderr: err } =>
+      exit_failure(
+        reason: join(
+          [
+            "live_deploy prod-role apply: the fenced continuation did not complete (exit ",
+            int_to_decimal_string(value: code),
+            "): ",
+            err,
+            " — whether it started is not established (flock can fail before launching)",
+          ],
+          "",
+        ),
+      )
+    EntryRefused { cause: cause } =>
+      exit_failure(reason: concat("live_deploy prod-role apply: the deployment-execution gate refused — no lease, no effects: ", cause))
+  }
+}
+
+// THE BASE ROOT'S ADMITTED OWNER PRINCIPALS (manager condition 1, side-chat ruling D). The lock inode's
+// lifetime is protected by its DIRECTORY, so the guard admits only owners who ARE the deployment's
+// principals: root; ghrunner, the CI job user the custody records name as the deploy principal (see
+// gunbc.rung_drop.the_deploy_principal_holds_the_operator_group_by_hand — the hand-held group custody
+// documents this exact account); and the deployment's OWN service user, taken from the admitted spec row
+// (gunbc.live_deploy.spec gunbc_service_user via DeploymentSpec.service) — never a fourth literal. The
+// witnesses observe the base root's kernel report as a precondition and refuse group/world-writable
+// ground; nothing here creates a directory or changes a mode (no new privileged effect).
+data live_deploy_base_root_owner_root: NonEmptyStr = "root"
+data live_deploy_base_root_owner_ci_job_user: NonEmptyStr = "ghrunner"
+
+// THE ENTRY-GATE CALL for the apply entries. The MODE is the deployment's own pair_delivery row — the
+// same spec field the pair-delivery unit is emitted from — so at the flip the first PairDelivered apply
+// and the delivery timer derive the IDENTICAL lock path from the single derivation function. The identity
+// members come from the admitted HostDashboardInstance record. The fenced continuation is the entry's
+// ACTUAL invocation — captured once by the gate from the kernel's record of this very process and
+// re-executed through /proc/<pid>/exe, with only the two named env bindings added; the entry supplies
+// only its identity (this file's path and the entry function name), which the gate checks AGAINST the
+// capture rather than trusting as a spelling. These entries take no function arguments, so what travels
+// is exactly the run line the CI step invoked. The bounded wait is the shared belt tick budget — the
+// same named term the pair-delivery wrap uses, no new budget.
+data live_deploy_apply_entry_file: NonEmptyStr = "dag/gunbc/live_deploy/apply.dag"
+
+fn live_deploy_deployment_execution_gate(
+  deployment: DesiredDeployment,
+  entry_function: NonEmptyStr,
+) -> DeploymentExecutionEntryVerdict {
+  let spec = selected_deployment_spec(row: deployment)
+  deployment_execution_lease_entry_gate(
+    marker: shell.Env.Get(name: deployment_execution_lease_child_role_env as String).value,
+    mode: deployment.pair_delivery,
+    host_identity: deployment.instance.host_identity,
+    deployment_name: deployment.instance.deployment.name,
+    instance_id: deployment.instance.instance_id,
+    wait: belt_tick_run_bound,
+    expected_entry_file: live_deploy_apply_entry_file,
+    expected_entry_function: entry_function,
+    allowed_base_root_owners: [
+      live_deploy_base_root_owner_root,
+      live_deploy_base_root_owner_ci_job_user,
+      spec.service.service_user,
+    ],
+    self_digest: shell.Env.Get(name: deployment_execution_lease_self_digest_env as String).value,
+  )
 }
 
 fn live_deploy_retract_prod_role_wet() -> ProcessExit {
@@ -1752,9 +1889,106 @@ fn live_deploy_transaction_wet_with_access(deployment: DesiredDeployment, access
   )
 }
 
+// THE RECEIPTED ENTRY, FENCED THROUGH THE SAME SHARED GATE. The EXACTLY-ONE-RECEIPT contract survives the
+// wrap: when the lease is held by another writer, the conflict code establishes that the fenced
+// continuation PROVABLY NEVER STARTED, and it is the OUTER — the process the CI step invoked, the one
+// bound to the transaction — that owes the refusal receipt. The child never sees contention (it only runs
+// when the lock was acquired), so no second receipt route opens.
 fn live_deploy_apply_prod_role_transaction_wet() -> ProcessExit {
   match live_deploy_prod_role_apply_selection(access: ci_deploy_srv1_access) {
     DesiredApplyRefused { reason } => exit_failure(reason: reason)
-    DesiredApplySelected { deployment } => live_deploy_transaction_wet_with_access(deployment: deployment, access: ci_deploy_srv1_access)
+    DesiredApplySelected { deployment } => live_deploy_transaction_gate_verdict_exit(
+      deployment: deployment,
+      verdict: live_deploy_deployment_execution_gate(deployment: deployment, entry_function: "live_deploy_apply_prod_role_transaction_wet"),
+    )
+  }
+}
+
+// THE TRANSACTION VERDICT FOLD, production-consumed by the receipted entry and named for witnessing (the
+// claim mutates THIS row's arms). ONE RECEIPT-PUBLICATION AUTHORITY WITH AN EXPLICIT HAND-OFF (manager
+// P1-2): the OUTER publishes its refusal receipt only where the continuation PROVABLY NEVER STARTED —
+// contention (flock refused acquisition before any launch) and a gate refusal raised before any wrap
+// ran, the arms that carry that proof. An UNCERTAIN failure (OuterFailed) keeps whatever the child
+// published and fabricates nothing: the child may have written a NotConverged apply receipt or its own
+// more specific refusal, and a second writer over an unknown child state would both invent a pre-mutation
+// decision and break the exactly-one-receipt contract. The zero-document and unreadable cases keep the
+// existing honest hand-off (the job's assertion reports the directory AS OBSERVED); this fold does not
+// re-decide them and adds no document — a_refused_deploy_fold_writes_an_apply_shaped_receipt stays the
+// separate pre-fold refusal route.
+fn live_deploy_transaction_gate_verdict_exit(
+  deployment: DesiredDeployment,
+  verdict: DeploymentExecutionEntryVerdict,
+) -> ProcessExit {
+  match verdict {
+    ProceedUnlocked {} => live_deploy_transaction_wet_with_access(deployment: deployment, access: ci_deploy_srv1_access)
+    ChildAdmitted { inode_identity: _ } => live_deploy_transaction_wet_with_access(deployment: deployment, access: ci_deploy_srv1_access)
+    OuterRan {} => ExitSuccess
+    OuterHeldByOther {} =>
+      live_deploy_transaction_refused(
+        deployment: deployment,
+        arm: "DeploymentExecutionLeaseHeld",
+        detail: "another writer of this deployment held the execution lease past the bounded wait; the fenced continuation provably never started and nothing was mutated",
+        exit: exit_failure(reason: "live_deploy transaction: the deployment-execution lease was held by another writer past the bounded wait — refusal receipt written, nothing mutated"),
+      )
+    OuterFailed { exit_code: code, stderr: err } => live_deploy_transaction_outer_failed_exit(
+      deployment: deployment,
+      code: code,
+      err: err,
+    )
+    EntryRefused { cause: cause } =>
+      live_deploy_transaction_refused(
+        deployment: deployment,
+        arm: "DeploymentExecutionLeaseRefused",
+        detail: cause,
+        exit: exit_failure(reason: concat("live_deploy transaction: the deployment-execution gate refused — no lease, no effects: ", cause)),
+      )
+  }
+}
+
+// THE UNCERTAIN-FAILURE ARM, named for witnessing. ONE read of the receipt directory (the SAME
+// derivation the deploy job's assertion is pointed at, listed through the one listing authority,
+// classified through the SHARED receipt classifier), three honest answers, ZERO outer publications:
+//   child documents present  -> they stand unmodified; the fold exits naming the count it observed;
+//   zero documents           -> the fold exits naming its own uncertainty; the job's own assertion
+//                               reports the empty directory as AssertZeroReceipts (the absent document
+//                               carries no outcome — the fold fabricating one would);
+//   unreadable               -> the fold exits naming the listing failure; publishing could shadow a
+//                               valid child document that the failed listing failed to see.
+// This arm deliberately calls NO receipt writer. The refusal-receipt writer
+// (live_deploy_transaction_refused) stays the single outer publication route, reachable only from the
+// two arms that carry the never-started proof.
+fn live_deploy_transaction_outer_failed_exit(
+  deployment: DesiredDeployment,
+  code: Int,
+  err: String,
+) -> ProcessExit {
+  let spec = selected_deployment_spec(row: deployment)
+  let dir = live_deploy_apply_receipt_dir_for(instance_id: spec.instance_id as String)
+  let prefix = join(
+    [
+      "live_deploy transaction: the fenced continuation did not complete (exit ",
+      int_to_decimal_string(value: code),
+      "): ",
+      err,
+      " — whether it started is not established (flock can fail before launching)",
+    ],
+    "",
+  )
+  match live_deploy_transaction_outer_failed_observation(dir: dir) {
+    RetainChildReceipts { count: n } =>
+      exit_failure(
+        reason: join(
+          [prefix, "; the receipt directory holds ", int_to_decimal_string(value: n), " decodable document(s) the child published; they stand UNMODIFIED and the outer publishes nothing over them — one deploy run decides once, and the child's own record is the verdict this fold reports"],
+          "",
+        ),
+      )
+    PublishNothingZeroReceipts {} =>
+      exit_failure(
+        reason: join([prefix, "; the receipt directory holds no document and the outer fabricates none: an outer-written refusal would attribute a pre-mutation decision the outer cannot prove, and the transaction's receipt assertion reports the directory as observed"], ""),
+      )
+    PublishNothingUnreadable { detail: detail } =>
+      exit_failure(
+        reason: join([prefix, "; the receipt directory could not be classified (", detail, ") and the outer publishes nothing it cannot justify: fabricating a refusal here could shadow a valid child receipt the listing failed to see"], ""),
+      )
   }
 }
