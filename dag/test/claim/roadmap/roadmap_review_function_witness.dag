@@ -20,7 +20,7 @@ import gunbc.roadmap.roadmap_review_function {
   review_reuse_identity, review_reuse_is_permitted, subject_computation_of, review_subject_window_is_established,
   RevisionReach, ReachEstablished, ReachUnestablished, RevisionReachPair, established_reach_of_names, reaches_over_window,
   reaches_agree_with_closure, criteria_to_review, full_reach_subject,
-  RevisionGraph, revision_graph, revision_reach, revision_reach_of, ModuleTextRead, ModuleTextAvailable, ModuleTextAbsent,
+  RevisionGraph, revision_graph, revision_reach, revision_reach_of, ModuleTextRead, ModuleTextAvailable, ModuleTextAbsent, ModuleTextUnreadable,
   closure_walk_read_budget, reads_per_module, graph_reads_per_side, window_affords_its_reads, window_read_demand,
   dependency_relation_digest, dependency_relation_declared_inputs, dependency_relation_encode, dependency_relation_decode,
   RelationDecoded, RelationMalformed,
@@ -662,6 +662,39 @@ fn chain_changed_paths() -> List<String> {
 // A chain longer than the bound can pay for: 2 reads per module, 1 for the graph.
 fn chain_beyond_the_bound() -> Int {
   (closure_walk_read_budget / reads_per_module) + 40
+}
+
+// CONTROL (every read is charged, and the bound is checked BEFORE the effect) -- THE READER IS NEVER ASKED
+// FOR A READ THE BOUND CANNOT PAY FOR. `a_walk_that_cannot_afford_its_own_graph_reads_nothing_and_says_so`
+// reads the arithmetic off the refusal; this one puts a WITNESS in the reader instead: the single module the
+// bound forbids answers any request with a refusal that names itself. A walk that opened the module and only
+// then decided it could not afford it -- or that charged the entry filter or the preflight outside the budget
+// so that the frontier looked affordable -- reports that name in its cause, and this claim goes red. What it
+// must see instead: the refusal, the unaffordable module named as unread, and a read count that is exactly
+// what a walk that opened nothing beyond its own graph and entry pays.
+test fn the_reader_is_never_asked_for_a_read_the_bound_cannot_pay_for() -> Bool {
+  let length = 3
+  let marker = "THE READER WAS ASKED FOR AN UNAFFORDABLE MODULE"
+  let walk = revision_reach(
+    g: chain_graph(length: length),
+    changed_paths: chain_changed_paths(),
+    budget: graph_reads_per_side + reads_per_module,
+    read_text: fn(module_name) {
+      if module_name == chain_name(i: 1) {
+        ModuleTextUnreadable { module_name: module_name, cause: marker }
+      } else {
+        chain_text(length: length, module_name: module_name)
+      }
+    },
+  )
+  match revision_reach_of(g: chain_graph(length: length), walk: walk) {
+    ReachEstablished { revision: _, modules: _, reads: _ } => false
+    ReachUnestablished { revision: _, cause: cause, reads: reads } =>
+      reads == graph_reads_per_side + reads_per_module
+        && !string_contains(s: cause, pattern: marker)
+        && string_contains(s: cause, pattern: "unread")
+        && string_contains(s: cause, pattern: chain_name(i: 1))
+  }
 }
 
 test fn the_walk_refuses_before_it_opens_a_frontier_the_bound_cannot_pay_for() -> Bool {

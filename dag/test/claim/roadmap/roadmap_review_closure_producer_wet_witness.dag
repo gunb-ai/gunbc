@@ -27,13 +27,14 @@ import gunbc.roadmap.roadmap_belt_actuate {
   BeltGraphCheckout, GraphCheckoutReady, GraphCheckoutRefused,
   dependency_relation_materialization_path, dependency_relation_declared_source,
   belt_window_changed_paths, ChangedPathsRead, ChangedPathsUnreadable,
+  belt_graph_bytes, GraphBytes, BytesAt, BytesChanged, BytesUnreadable,
 }
 import gunbc.roadmap.roadmap_review_criteria {
   ChangeDependencyClosure, ReachedModules, Undecided, dependency_closure_is_decided, review_criterion_keys_for_closure,
   review_criteria, review_criterion_by_key, dependency_closure_from_reads, ClosureRead, ChangedFileRead, ReachedModuleRead,
 }
 import gunbc.roadmap.roadmap_review_function {
-  ReviewSubject, RevisionGraph, ModuleTextRead, ModuleTextAvailable, ModuleTextAbsent, ModuleTextUnreadable, revision_graph,
+  ReviewSubject, RevisionGraph, review_graph_tree_relative, ModuleTextRead, ModuleTextAvailable, ModuleTextAbsent, ModuleTextUnreadable, revision_graph,
   BeltWindowEvidence, dependency_relation_materialized_source, review_pool_root_directories,
   RevisionReach, ReachEstablished, ReachUnestablished,
 }
@@ -511,6 +512,79 @@ fn relation_sample_agrees(
   count(ea) == count(eb)
     && count(ea) == 200
     && all(ea, e => any(eb, f => f.path == e.path && f.target_module == e.target_module && f.target_declared == e.target_declared))
+}
+
+// The three readings a reused graph tree can give, spelled out so a claim cannot read a failed observation
+// as a clean tree: `BytesAt` is git's own answer beside a status that said nothing differs, `BytesChanged` is
+// a working tree that is not the revision, `BytesUnreadable` is the belt admitting it cannot tell. Only the
+// first licenses reuse, and a refused checkout is reported, never worked around.
+fn checkout_is_ready(checkout: BeltGraphCheckout) -> Bool {
+  match checkout {
+    GraphCheckoutReady { tree_relative_root: _, tree_oid: oid } => trim(s: oid) != ""
+    GraphCheckoutRefused { revision: _, cause: _ } => false
+  }
+}
+
+fn bytes_are_changed(observed: GraphBytes) -> Bool {
+  match observed {
+    BytesAt { tree_oid: _ } => false
+    BytesChanged { state: _ } => true
+    BytesUnreadable { cause: _ } => false
+  }
+}
+
+fn bytes_are_established(observed: GraphBytes) -> Bool {
+  match observed {
+    BytesAt { tree_oid: oid } => trim(s: oid) != ""
+    BytesChanged { state: _ } => false
+    BytesUnreadable { cause: _ } => false
+  }
+}
+
+fn edge_paths(graph: RevisionGraph) -> List<String> { map(graph.edges, e => e.path) }
+
+fn any_path_names(graph: RevisionGraph, fragment: String) -> Bool {
+  any(edge_paths(graph: graph), p => string_contains(s: p, pattern: fragment))
+}
+
+// CONTROL (a reused checkout is believed only on the evidence of its BYTES) -- A CACHED GRAPH TREE AT THE
+// RIGHT HEAD AND THE WRONG FILES IS NOT THIS REVISION. The census reads WORKING files while the text reader
+// reads the object store, so a tree whose HEAD still names the revision but whose files were edited behind the
+// belt's back yields a relation that is not this revision's -- and the text reader cannot catch it, because the
+// edge the edit added lives in bytes the belt never re-reads. Checking `rev-parse HEAD` and nothing else was
+// the hole. Here the tree is asked for once, dirtied with a module the revision does not contain (it imports
+// the leasing home, so an edit that survived would show up as an edge the census reports), asked for again,
+// and then the graph is built for real. The injected module must be GONE from the tree, the tree must be clean
+// against its HEAD, and the graph must still carry the edge the revision really carries: the answer is not
+// "nothing was read", it is "those bytes were torn down and this revision's bytes were put back".
+test fn a_cached_graph_tree_whose_bytes_changed_is_torn_down_and_not_believed() -> Bool {
+  let dir = fresh_repo(tag: "cached_bytes")
+  let seeded = dir != "" && plant_std(dir: dir)
+    && write_in(dir: dir, path: "dag/gunbc/witness_dirty/change.dag", content: "module gunbc.witness_dirty.change\nimport std.types { String }\n")
+  let rev = if seeded { commit_all(dir: dir, message: "a revision whose bytes will be edited behind the belt's back") } else { "" }
+  let tree_abs = join([real_candidate_repository, "/", review_graph_tree_relative(revision: rev)], "")
+  let first = belt_review_graph_checkout(workspace_root: real_candidate_repository, repo_root: dir, git: "git", revision: rev)
+  let dirtied = write_file(
+    path: join([tree_abs, "/dag/gunbc/witness_dirty/injected.dag"], ""),
+    content: "module gunbc.witness_dirty.injected\nimport std.temporal_effect { HeldLease }\n",
+  )
+  let observed = belt_graph_bytes(git: "git", tree_abs: tree_abs)
+  let again = belt_review_graph_checkout(workspace_root: real_candidate_repository, repo_root: dir, git: "git", revision: rev)
+  let after = belt_graph_bytes(git: "git", tree_abs: tree_abs)
+  let graph = belt_revision_graph(workspace_root: real_candidate_repository, repo_root: dir, git: "git", revision: rev)
+  rev != ""
+    && checkout_is_ready(checkout: first)
+    && dirtied
+    // the observer really can see the edit: a belt that could not tell would be re-establishing by accident
+    && bytes_are_changed(observed: observed)
+    && checkout_is_ready(checkout: again)
+    && bytes_are_established(observed: after)
+    && (match graph {
+         GraphReady { graph: g } =>
+           !any_path_names(graph: g, fragment: "witness_dirty/injected.dag")
+             && any_path_names(graph: g, fragment: "witness_dirty/change.dag")
+         GraphRefused { revision: _, cause: _ } => false
+       })
 }
 
 test fn the_relation_is_resolved_by_the_producer_once_and_read_from_its_materialization_thereafter() -> Bool {
