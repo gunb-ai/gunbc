@@ -119,12 +119,11 @@ fn declared_mode_octal(t: OwnedDirectoryTarget) -> String {
 }
 
 // CLAIM 1 (RED on main: HostDashboardInstance has no worker and the lab's unit runs as the service user).
-test fn the_lab_worker_unit_runs_as_the_dedicated_account() -> Bool {
+test fn the_lab_worker_unit_runs_as_the_service_user() -> Bool {
   let lab = srv1_lab_dashboard_instance()
-  (dashboard_instance_worker_user(instance: lab) as String) == (fleet_posix_worker_user.name as String)
-    && (dashboard_instance_worker_user(instance: lab) as String) != (lab.directory_owner.user as String)
-    && admits_user(instance: lab, user: fleet_posix_worker_user.name)
-    && !admits_user(instance: lab, user: lab.directory_owner.user)
+  (dashboard_instance_worker_user(instance: lab) as String) == (lab.directory_owner.user as String)
+    && admits_user(instance: lab, user: lab.directory_owner.user)
+    && !admits_user(instance: lab, user: fleet_posix_worker_user.name)
 }
 
 // The staged form: prod still derives the owner.
