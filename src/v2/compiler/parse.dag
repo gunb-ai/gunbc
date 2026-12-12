@@ -4555,10 +4555,9 @@ fn parse_expr_refuse_on_match(
   all_tokens: List<Token>,
   root: GrammarRoot,
   table: ParseTable,
-  prov: ParseProvenanceState,
-  recognize: Bool
+  prov: ParseProvenanceState
 ) -> ParseExprResult {
-  match parse_expr_with_first(expr: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov, recognize: recognize) {
+  match parse_predicate_recognize(element: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov) {
     ParseExprRejected { diagnostics: diags, table: table1 } => ParseExprRejected { diagnostics: diags, table: table1 }
     ParseExprAccepted { remaining: _, captured: _, diagnostics: _, prov: _, table: table1 } =>
       ParseExprRejected {
@@ -4584,11 +4583,10 @@ fn parse_expr_not_predicate(
   all_tokens: List<Token>,
   root: GrammarRoot,
   table: ParseTable,
-  prov: ParseProvenanceState,
-  recognize: Bool
+  prov: ParseProvenanceState
 ) -> ParseExprResult {
   if parse_first_admits_next(first: first, tokens: tokens) {
-    parse_expr_not_predicate_attempt(element: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov, recognize: recognize)
+    parse_expr_not_predicate_attempt(element: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov)
   } else {
     ParseExprAccepted { remaining: tokens, captured: grammar_empty_node(), diagnostics: [], prov: prov, table: table }
   }
@@ -4611,10 +4609,9 @@ fn parse_expr_not_predicate_attempt(
   all_tokens: List<Token>,
   root: GrammarRoot,
   table: ParseTable,
-  prov: ParseProvenanceState,
-  recognize: Bool
+  prov: ParseProvenanceState
 ) -> ParseExprResult {
-  match parse_expr_with_first(expr: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov, recognize: recognize) {
+  match parse_predicate_recognize(element: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov) {
     ParseExprAccepted { remaining: _, captured: _, diagnostics: _, prov: _, table: table1 } =>
       ParseExprRejected { diagnostics: [], table: parse_table_with_furthest(table: table1, furthest: table.furthest) }
     ParseExprRejected { diagnostics: _, table: table1 } =>
@@ -4821,7 +4818,7 @@ fn parse_expr_dispatch(
         all_tokens: all_tokens,
         root: root,
         table: table,
-        prov: prov, recognize: recognize
+        prov: prov
       )
     PreparedAfterLineBreak { element: element } =>
       parse_expr_after_line_break(
@@ -4840,7 +4837,7 @@ fn parse_expr_dispatch(
         all_tokens: all_tokens,
         root: root,
         table: table,
-        prov: prov, recognize: recognize
+        prov: prov
       )
     PreparedInfixTable { operand: operand, continuation_guard: guard, operators: operators, first: _ } =>
       parse_expr_infix_climb(
@@ -4896,23 +4893,25 @@ fn parse_expr_infix_climb(
   }
 }
 
-// THE INFIX CONTINUATION GUARD IS A ZERO-WIDTH PREDICATE. It is run at every continuation point to
-// decide (and, where it stands for a layout refusal such as the dag newline-minus guard, to raise)
-// whether a continuation is admissible; parse_expr_infix_continue consumes none of what it matches and
-// discards its capture and provenance, then re-materializes the operator it does use. Recognizing it
-// must therefore build no occurrence: the recognition route is `parse_expr_with_first` run in recognize
-// mode, whose minting leaves are not entered, so an accepted guard returns the allocator it was handed
+// THE ONE RECOGNITION ENTRY FOR EVERY PREDICATE ATTEMPT. A predicate path answers only whether a
+// sub-parse would match -- the infix continuation guard at each continuation point (and, where it
+// stands for a layout refusal such as the dag newline-minus guard, to raise), a NotPredicate at its
+// FIRST test, a RefuseOnMatch when its element would match -- and none of them keeps the node its
+// attempt captures: the guard and RefuseOnMatch discard their capture and provenance, and NotPredicate
+// returns only the table. A predicate attempt therefore must recognize without minting, and EVERY
+// predicate routes its attempt through THIS entry: it runs `parse_expr_with_first` in recognize mode,
+// whose minting leaves are not entered, so an accepted attempt returns the allocator it was handed
 // unchanged. It is a distinct operation from materialization, not a rollback of it: the speculative
 // rollback of a FAILED alternative (the operand climb) is unchanged and still restores prov.
-fn parse_expr_continuation_guard_recognize(
-  guard: PreparedGrammarExpr,
+fn parse_predicate_recognize(
+  element: PreparedGrammarExpr,
   tokens: List<Token>,
   all_tokens: List<Token>,
   root: GrammarRoot,
   table: ParseTable,
   prov: ParseProvenanceState
 ) -> ParseExprResult {
-  parse_expr_with_first(expr: guard, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov, recognize: true)
+  parse_expr_with_first(expr: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov, recognize: true)
 }
 
 // `chained_power` is the binding power of a NON-ASSOCIATIVE operator just applied at this level: a
@@ -4930,7 +4929,7 @@ fn parse_expr_infix_continue(
   prov: ParseProvenanceState,
   recognize: Bool
 ) -> ParseExprResult {
-  match parse_expr_continuation_guard_recognize(guard: table_expr.continuation_guard, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov) {
+  match parse_predicate_recognize(element: table_expr.continuation_guard, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov) {
     ParseExprRejected { diagnostics: _, table: guarded } =>
       ParseExprAccepted { remaining: tokens, captured: lhs, diagnostics: diagnostics, prov: prov, table: guarded }
     ParseExprAccepted { remaining: _, captured: _, diagnostics: _, prov: _, table: guarded } =>

@@ -25,7 +25,8 @@ import gunbc.fleet.fleet_host_key_enrollment {
   lan_endpoint_host_key_row,
   known_host_row_field, first_contact_lan_keys, srv14_first_contact_key,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv14 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_6ce85c }
+import gunbc.fleet.fleet_known_hosts_anchor { anchored_ssh_target, ssh_target_wire, SshTargetResolved, SshTargetRefused }
 import gunbc.host.host_reach_identity_probe {
   classify_reach_probe_wire_with_expectation,
   ProbeHostKeyUnenrolled,
@@ -214,4 +215,15 @@ test fn every_lan_endpoint_key_derives_its_row() -> Bool {
       Present { value: _ } => false
       Absent => true
     }
+}
+
+// DAN'S ANCHOR, on the production route. Before its row, anchored_ssh_target(host-6ce85c) refused with
+// TargetAnchorRowAbsent -- the RED this row discharges, observed by deleting the row. With the row it resolves
+// to the administrator principal at dan's tailnet name, which is the target every fleet read of dan dials.
+test fn dan_resolves_through_its_anchor_row_at_its_tailnet_name() -> Bool {
+  match anchored_ssh_target(host: operator_host_6ce85c, principal: "ubuntu" as NonEmptyStr) {
+    SshTargetResolved { target: t } =>
+      (ssh_target_wire(target: t) as String) == "dan.tailecbe08.ts.net" && (t.principal as String) == "ubuntu"
+    SshTargetRefused { endpoint: _, refusal: _ } => false
+  }
 }

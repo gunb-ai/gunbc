@@ -37,7 +37,7 @@ fn call(kind: String, target: String) -> WireToolUseBlock {
 
 // CONTROL: a role with no routed deployment is refused by type; there is no arm that runs the work here.
 test fn an_unrouted_role_is_refused_and_never_runs_the_work_itself() -> Bool {
-  match harness_execute_tool_use(environment: env_with(validation: ValidationNotOffered), block: call(kind: "test", target: "//dag/test/claim/x/...")).outcome {
+  match harness_execute_tool_use(environment: env_with(validation: ValidationNotOffered), block: call(kind: "test", target: "//test/claim/x/...")).outcome {
     ToolRefused { disposition: ToolEffectRefused { detail: _ } } => true
     ToolRefused { disposition: _ } => false
     ToolCompleted { text: _, exit_code: _, standing: _ } => false
@@ -49,7 +49,7 @@ test fn an_unrouted_role_is_refused_and_never_runs_the_work_itself() -> Bool {
 // RED-then-GREEN on the route: an unresolvable deployment is a typed nonzero result from the compute
 // entry (no dashboard instance, so no grant could be asked for), not a fallback run in this process.
 test fn a_routed_call_with_no_resolvable_deployment_fails_with_a_typed_result_and_no_fallback() -> Bool {
-  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedTo { repo_root: "/nonexistent/repo" }), block: call(kind: "test", target: "//dag/test/claim/x/...")).outcome {
+  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedTo { repo_root: "/nonexistent/repo" }), block: call(kind: "test", target: "//test/claim/x/...")).outcome {
     ToolCompleted { text, exit_code, standing: _ } => exit_code != 0 && text.contains("no dashboard instance is rooted at /nonexistent/repo")
     ToolJob { id: _, text: _ } => false
     ToolReport { text: _, standing: _ } => false
@@ -93,6 +93,6 @@ test fn the_contract_offers_validate_worktree_only_when_routed() -> Bool {
 test fn the_worker_prompt_names_the_tool_and_no_longer_a_gunbc_run_command() -> Bool {
   let prose = harness_worker_system_prompt_at(worktree: "/w")
   prose.contains("validate_worktree")
-    && prose.contains(harness_validate_worktree_call(kind: "test", target: "//dag/test/claim/<package>/..."))
+    && prose.contains(harness_validate_worktree_call(kind: "test", target: "//test/claim/<package>/..."))
     && !prose.contains("gunbc run")
 }
