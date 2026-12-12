@@ -27,6 +27,7 @@ module test.fixture.compiled_shell_leg_deadline_fixture
 import std.types { Bool, Int, List, String, Unit }
 import std.measure { Second, second }
 import std.optional { Optional, Absent, Present }
+import std.render_repeat_string_bootstrap { repeat_string }
 
 service compiled.shell.leg.deadline.fixture {
   operation ExecOverrunProbe {
@@ -107,6 +108,38 @@ service compiled.shell.leg.deadline.fixture {
       nonzero => String "compiled shell leg blocked-stdin probe failed"
     }
   }
+
+  // P1 (review msg_2a3066d3): stdin completion must be INSIDE the supervised condition, not joined
+  // unbounded after the loop. `sh -c 'exec 3<&0; sleep 3 <&3 >/dev/null 2>&1 &'` dups the leg's stdin to
+  // fd 3 and backgrounds a `sleep` that keeps the stdin pipe's read end open (fd 0 via <&3, and fd 3) and
+  // drains nothing; the leader `sh` exits at ~0ms and the stdout/stderr pipes EOF at ~0ms (sleep redirects
+  // to /dev/null). Pre-fix the wait loop broke on status && out_done && err_done (all true at ~3ms), then
+  // did an UNBOUNDED __dl_stdin_thread.join() on the non-overrun path: the 1 MiB stdin writer stayed
+  // blocked behind the backgrounded holder, so the leg returned at ~3s with overran=false and surfaced the
+  // writer's EPIPE. With the writer's own done-flag part of the supervised break condition, the ceiling
+  // stays in force until the writer settles: the 1s ceiling trips, killpg reaches the backgrounded sleep,
+  // the stdin pipe closes, and the leg answers overran=true at the ceiling (the writer's expected EPIPE is
+  // dropped on overrun, not propagated). NO mock_response: it really spawns `sh`.
+  operation ExecHeldStdin {
+    requires opaque
+    input { stdin_payload: String, wall_deadline: Optional<Second> }
+    output {
+      exit_code: Int from "exit_code"
+      success: Bool from "exit_success"
+      stdout: String from "stdout"
+      stderr: String from "stderr"
+      overran: Bool from "overran"
+    }
+    transport shell {
+      argv: ["/bin/sh", "-c", "exec 3<&0; sleep 3 <&3 >/dev/null 2>&1 &"]
+      stdin: stdin_payload
+      wall_deadline: wall_deadline
+    }
+    exit {
+      0 => Unit
+      nonzero => String "compiled shell leg held-stdin probe failed"
+    }
+  }
 }
 
 // WET, AND IT HAS TO BE: whether the compiled lowering keeps its promise is a fact about the child
@@ -166,5 +199,25 @@ test fn backgrounded_pipe_holder_is_killed_at_the_ceiling() -> Bool {
 test fn blocked_stdin_overrun_reports_overran_not_epipe() -> Bool {
   let r = compiled.shell.leg.deadline.fixture.ExecBlockedStdin(
     stdin_payload: "x", wall_deadline: Present { value: second(count: 1) })
+  r.overran && r.exit_code == -1 && !r.success
+}
+
+// DISCRIMINATING RED (P1, review msg_2a3066d3): the stdin writer's completion must be INSIDE the
+// supervised condition. `sh -c 'exec 3<&0; sleep 3 <&3 >/dev/null 2>&1 &'` exits the leader at ~0ms and
+// EOFs the stdout/stderr pipes at ~0ms, while a backgrounded `sleep` keeps the stdin pipe's READ end open
+// and drains nothing; a > 64 KiB payload (over the pipe buffer) keeps the writer blocked after the leader
+// is reaped. Pre-fix the compiled lowering broke out on status && out_done && err_done then joined the
+// writer unbounded -- it returned at ~3s with overran=false and surfaced the writer's EPIPE. With the
+// writer's own done-flag in the supervised break condition, the ceiling stays in force until the writer
+// settles: the group kill reaches the backgrounded sleep, the stdin pipe closes, and the leg answers
+// overran=true at the ceiling. This mirrors the interpreter, which settles the stdin writer on the same
+// bounded contract as the drain worker (v1_interpreter.rs settle_shell_stdin_writer) and already returns a
+// typed overrun for a stdin leg whose holder outlives the leader (its own wet test
+// dispatch_shell_stdin_leg_with_escaped_pipe_holder_still_returns_the_typed_overrun). The COMPILED path --
+// the thing under test -- is witnessed by execution on the built emitted crate, not by the interpreter
+// (which already enforces the ceiling here and so would not discriminate the fix).
+test fn held_stdin_holder_is_killed_at_the_ceiling() -> Bool {
+  let r = compiled.shell.leg.deadline.fixture.ExecHeldStdin(
+    stdin_payload: repeat_string("x", 100000), wall_deadline: Present { value: second(count: 1) })
   r.overran && r.exit_code == -1 && !r.success
 }

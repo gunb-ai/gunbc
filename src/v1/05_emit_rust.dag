@@ -20072,8 +20072,10 @@ fn emit_shell_call(op_name: String, transport: Node, registry: Map<String, ItemI
   // deadline that MIRRORS the interpreter's wait_child_honoring_wall_deadline semantics in the emitted
   // program. The child is armed into its own process group when a ceiling is declared and drained on two
   // reader threads that publish a done-flag; a SINGLE timer from the declared wall_deadline stays in force
-  // until the child is reaped AND both pipes drain -- not merely until the direct leader exits -- so a
-  // same-group descendant still holding a pipe is reached when the ceiling trips. When the timer fires the
+  // until the child is reaped, both pipes drain, AND (when the leg writes stdin) the stdin writer's own
+  // done-flag is set -- not merely until the direct leader exits -- so a same-group descendant still holding
+  // a pipe (stdout, stderr, OR a dup'd stdin kept open by a backgrounded grandchild) is reached when the
+  // ceiling trips; the stdin writer can never outlive the ceiling on an unbounded join after the loop. When the timer fires the
   // whole group is SIGKILLed (libc::killpg -- the target crate carries libc, and the kill also reaps the
   // same-group descendants) and only then does `overran` become true. A refused kill is a typed error,
   // never a silent value. Post-kill settlement is BOUNDED: the drained bytes are taken only from a reader
@@ -20104,7 +20106,7 @@ fn emit_shell_call(op_name: String, transport: Node, registry: Map<String, ItemI
         ExprVar { binding_kind: _ } => emit_ident(name: expr_var_name_at(texpr: stdin_expr, source_indices: source_indices), target: Rust)
         _ => emit_simple_expr(expr: stdin_expr, target: Rust, source_indices: source_indices)
       }
-      concat("let __dl_stdin = __child.stdin.take();\nlet __dl_stdin_thread = std::thread::spawn(move || -> std::io::Result<()> {\n    use std::io::Write;\n    if let Some(mut s) = __dl_stdin { s.write_all(", stdin_var, ".as_bytes())?; }\n    Ok(())\n});\n")
+      concat("let __dl_stdin = __child.stdin.take();\nlet __dl_stdin_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));\nlet __dl_stdin_done_c = __dl_stdin_done.clone();\nlet __dl_stdin_thread = std::thread::spawn(move || -> std::io::Result<()> {\n    use std::io::Write;\n    let __dl_wr = (|| -> std::io::Result<()> {\n        if let Some(mut s) = __dl_stdin { s.write_all(", stdin_var, ".as_bytes())?; }\n        Ok(())\n    })();\n    __dl_stdin_done_c.store(true, std::sync::atomic::Ordering::Release);\n    __dl_wr\n});\n")
     } else { "" }
     let stdin_join = if has_stdin { "if __overran { drop(__dl_stdin_thread); } else { __dl_stdin_thread.join().map_err(|_| std::io::Error::new(std::io::ErrorKind::Other, \"stdin write thread panicked\"))??; }\n" } else { "" }
     let setup = concat(
@@ -20131,7 +20133,7 @@ fn emit_shell_call(op_name: String, transport: Node, registry: Map<String, ItemI
       "let mut __status_opt: Option<std::process::ExitStatus> = None;\n",
       "loop {\n",
       "    if __status_opt.is_none() { if let Some(st) = __child.try_wait()? { __status_opt = Some(st); } }\n",
-      "    if __status_opt.is_some() && __dl_out_done.load(std::sync::atomic::Ordering::Acquire) && __dl_err_done.load(std::sync::atomic::Ordering::Acquire) { break; }\n",
+      concat("    if __status_opt.is_some() && __dl_out_done.load(std::sync::atomic::Ordering::Acquire) && __dl_err_done.load(std::sync::atomic::Ordering::Acquire)", if has_stdin { " && __dl_stdin_done.load(std::sync::atomic::Ordering::Acquire)" } else { "" }, " { break; }\n"),
       "    if let Some(at) = __deadline_at {\n",
       "        if std::time::Instant::now() >= at {\n",
       "            let __pid = __child.id() as i32;\n",
