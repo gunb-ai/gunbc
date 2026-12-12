@@ -2,12 +2,17 @@ module test.claim.pattern_constructor_belongs_to_scrutinee_witness
 
 import std.types { Bool, List }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  compile_dag_diagnostic_census,
-  census_count_at_key,
-  censuses_differ_by_exactly_the_target_key,
+import gunbc.instruments.multi_module_compile_fixture {
+  row_count,
+  row_census_pair,
+  single_module_fixture,
+  inline_fixture_module,
+  rows_all,
+  selector_located,
+  severity_blocking,
+  cmp_eq,
+  census_relation_differ_by_exactly_key,
+  CompileFixtureRow,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -24,42 +29,51 @@ data canonical_optional_at_optional_source: String = "module pcs_canonical_optio
 
 data ordinary_coproduct_source: String = "module pcs_ordinary_coproduct\n\nfn probe(n: std.integer.Signedness) -> std.types.Bool {\n  match n {\n    std.integer.Signedness.Signed => true\n    std.integer.Signedness.Unsigned => false\n  }\n}\n"
 
-fn census_differs_by_one_refusal(red: String, green: String, subject: String) -> Bool {
-  match compile_dag_diagnostic_census(red) {
-    CensusObserved { rows: red_rows } =>
-      match compile_dag_diagnostic_census(green) {
-        CensusObserved { rows: green_rows } =>
-          censuses_differ_by_exactly_the_target_key(red: red_rows, green: green_rows, target_class: "VariantNotFound", target_subject: subject)
-        CensusNotRunnable { cause: _ } => false
-      }
-    CensusNotRunnable { cause: _ } => false
-  }
+// Census-free row-route replacements for the seed census helpers (L1 floor port).
+// `census_differs_by_one_refusal` mirrored the seed `censuses_differ_by_exactly_the_target_key`
+// (red's blocking histogram == green's plus exactly one row at (VariantNotFound, subject)); the
+// runner's designed mirror is `row_census_pair` with the `DifferByExactlyKey` relation (red is the
+// fixture, green is source_b). `variant_not_found_is_clean` mirrored `variant_not_found_blocking_count`
+// == 0 == `census_count_at_key(VariantNotFound, subject, blocking: true)` == 0, so a blocking-severity
+// `selector_located` at eq 0 (the seed counted the BLOCKING instance only -- severity stays blocking,
+// so an unrunnable census is the typed non-run, never a HELD 0 == 0).
+fn census_differs_by_one_refusal(red: String, green: String, subject: String) -> CompileFixtureRow {
+  row_census_pair(
+    fixture: single_module_fixture(source: inline_fixture_module(content: red)),
+    source_b: green,
+    relation: census_relation_differ_by_exactly_key(diagnostic_class: "VariantNotFound", subject_name: subject)
+  )
 }
 
-fn variant_not_found_blocking_count(source: String, subject: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_count_at_key(rows: rows, diagnostic_class: "VariantNotFound", subject_name: subject, blocking: true)
-    CensusNotRunnable { cause: _ } => -1
-  }
+fn variant_not_found_is_clean(source: String, subject: String) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
+    selector: selector_located(diagnostic_class: "VariantNotFound", subject_name: subject, severity: severity_blocking()),
+    cmp: cmp_eq(),
+    k: 0
+  )
 }
 
-test fn a_constructor_of_another_coproduct_refuses_at_the_scrutinee() -> Bool {
+test fn a_constructor_of_another_coproduct_refuses_at_the_scrutinee() -> CompileFixtureRow {
   census_differs_by_one_refusal(red: red_foreign_coproduct_source, green: green_own_coproduct_source, subject: "std.live_tree.LiveTreeDisposition.ReadsLiveTree")
 }
 
-test fn a_payload_constructor_refuses_at_an_optional_scrutinee() -> Bool {
+test fn a_payload_constructor_refuses_at_an_optional_scrutinee() -> CompileFixtureRow {
   census_differs_by_one_refusal(red: red_payload_constructor_at_optional_source, green: green_optional_constructor_at_optional_source, subject: "std.integer.Signedness.Signed")
 }
 
-test fn canonical_optional_constructors_are_admitted_at_an_optional_scrutinee() -> Bool {
-  variant_not_found_blocking_count(source: canonical_optional_at_optional_source, subject: "std.optional.Optional.Present") == 0
-    && variant_not_found_blocking_count(source: canonical_optional_at_optional_source, subject: "std.optional.Optional.Absent") == 0
+test fn canonical_optional_constructors_are_admitted_at_an_optional_scrutinee() -> CompileFixtureRow {
+  rows_all([
+    variant_not_found_is_clean(source: canonical_optional_at_optional_source, subject: "std.optional.Optional.Present"),
+    variant_not_found_is_clean(source: canonical_optional_at_optional_source, subject: "std.optional.Optional.Absent")
+  ])
 }
 
-test fn an_ordinary_coproduct_match_is_admitted() -> Bool {
-  variant_not_found_blocking_count(source: ordinary_coproduct_source, subject: "std.integer.Signedness.Signed") == 0
-    && variant_not_found_blocking_count(source: ordinary_coproduct_source, subject: "std.integer.Signedness.Unsigned") == 0
+test fn an_ordinary_coproduct_match_is_admitted() -> CompileFixtureRow {
+  rows_all([
+    variant_not_found_is_clean(source: ordinary_coproduct_source, subject: "std.integer.Signedness.Signed"),
+    variant_not_found_is_clean(source: ordinary_coproduct_source, subject: "std.integer.Signedness.Unsigned")
+  ])
 }
 
 fn first_is_absent(xs: List<std.integer.Signedness>) -> Bool {
