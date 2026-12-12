@@ -11,23 +11,28 @@ import gunbc.fleet.fleet_converge_plan {
   ScopeUndecodable,
   fleet_converge_scope_of_wire,
   fleet_converge_scope_wire,
-  fleet_converge_plan_body_path,
-  fleet_converge_plan_content_hash_path,
-  fleet_converge_plan_apply_shell_path,
-  fleet_converge_plan_subject_host_path,
-  fleet_converge_plan_subject_scope_path,
-  fleet_converge_plan_member_set_fp_path,
-  fleet_converge_plan_baseline_hex_path,
-  fleet_converge_plan_prior_generation_path,
-  fleet_converge_plan_generation_path,
   fleet_converge_parse_nonneg_generation_text,
   fleet_converge_plan_bundle_digest_hex
+}
+// THE SIDECAR IDENTITY IS THE FILE NAME FROM THE ONE LOCATION AUTHORITY: these values name WHICH
+// persisted member a refusal is about; the dir they live under belongs to the caller that reads the
+// files, and this pure comparison has no dir to spell and needs none.
+import gunbc.fleet.fleet_plan_artifact_location {
+  fleet_converge_plan_body_file_name,
+  fleet_converge_plan_content_hash_file_name,
+  fleet_converge_plan_apply_shell_file_name,
+  fleet_converge_plan_subject_host_file_name,
+  fleet_converge_plan_subject_scope_file_name,
+  fleet_converge_plan_member_set_fp_file_name,
+  fleet_converge_plan_baseline_hex_file_name,
+  fleet_converge_plan_prior_generation_file_name,
+  fleet_converge_plan_generation_file_name,
 }
 
 // EVERY VALUE APPLY TRUSTS, JUDGED IN ONE PLACE AGAINST ONE RUN-BOUND ANCHOR.
 //
 // THE HOLE THIS CLOSES, stated as the attack rather than as a property. The plan writes seven files
-// into /tmp/fleet-converge-plan. plan_content.hex covers exactly two of them -- plan.txt and
+// into the per-run artifact dir. plan_content.hex covers exactly two of them -- plan.txt and
 // apply.sh -- and subject_scope.txt, subject_host.txt, subject_member_set.txt,
 // observed_baseline.hex and the two generation files were covered by nothing. Apply then read the
 // SCOPE out of subject_scope.txt and used it for BOTH halves of its own admission: it was the
@@ -81,23 +86,23 @@ type FleetConvergePersistedMemberClassification
   | UnclassifiedPersistedMember { path: String }
 
 fn fleet_converge_persisted_member_authority(path: String) -> FleetConvergePersistedMemberClassification {
-  if path == fleet_converge_plan_subject_host_path {
+  if path == fleet_converge_plan_subject_host_file_name {
     PersistedMemberClassified { path: path, authority: ReceiptBoundMember { receipt_field: "observed_host" } }
-  } else if path == fleet_converge_plan_subject_scope_path {
+  } else if path == fleet_converge_plan_subject_scope_file_name {
     PersistedMemberClassified { path: path, authority: ReceiptBoundMember { receipt_field: "scope_wire" } }
-  } else if path == fleet_converge_plan_member_set_fp_path {
+  } else if path == fleet_converge_plan_member_set_fp_file_name {
     PersistedMemberClassified { path: path, authority: ReceiptBoundMember { receipt_field: "member_set_fingerprint_hex" } }
-  } else if path == fleet_converge_plan_baseline_hex_path {
+  } else if path == fleet_converge_plan_baseline_hex_file_name {
     PersistedMemberClassified { path: path, authority: ReceiptBoundMember { receipt_field: "observed_baseline_hex" } }
-  } else if path == fleet_converge_plan_prior_generation_path {
+  } else if path == fleet_converge_plan_prior_generation_file_name {
     PersistedMemberClassified { path: path, authority: ReceiptBoundMember { receipt_field: "prior_generation" } }
-  } else if path == fleet_converge_plan_generation_path {
+  } else if path == fleet_converge_plan_generation_file_name {
     PersistedMemberClassified { path: path, authority: ReceiptBoundMember { receipt_field: "planned_generation" } }
-  } else if path == fleet_converge_plan_content_hash_path {
+  } else if path == fleet_converge_plan_content_hash_file_name {
     PersistedMemberClassified { path: path, authority: ReceiptBoundMember { receipt_field: "plan_artifact_hash" } }
-  } else if path == fleet_converge_plan_body_path {
+  } else if path == fleet_converge_plan_body_file_name {
     PersistedMemberClassified { path: path, authority: DerivedFromBoundAuthority { recomputed_into: "plan_artifact_hash" } }
-  } else if path == fleet_converge_plan_apply_shell_path {
+  } else if path == fleet_converge_plan_apply_shell_file_name {
     PersistedMemberClassified { path: path, authority: DerivedFromBoundAuthority { recomputed_into: "plan_artifact_hash" } }
   } else {
     UnclassifiedPersistedMember { path: path }
@@ -107,16 +112,16 @@ fn fleet_converge_persisted_member_authority(path: String) -> FleetConvergePersi
 // THE PERSISTED POPULATION, AS A ROSTER. The classification above answers per path; this states
 // WHICH paths the plan writes, so the two together are a closed map rather than a lookup nobody
 // enumerates. The witness joins them at identity grain.
-data fleet_converge_persisted_member_paths: List<String> = [
-  fleet_converge_plan_subject_host_path,
-  fleet_converge_plan_subject_scope_path,
-  fleet_converge_plan_member_set_fp_path,
-  fleet_converge_plan_baseline_hex_path,
-  fleet_converge_plan_prior_generation_path,
-  fleet_converge_plan_generation_path,
-  fleet_converge_plan_content_hash_path,
-  fleet_converge_plan_body_path,
-  fleet_converge_plan_apply_shell_path,
+data fleet_converge_persisted_member_sidecar_file_names: List<String> = [
+  fleet_converge_plan_subject_host_file_name,
+  fleet_converge_plan_subject_scope_file_name,
+  fleet_converge_plan_member_set_fp_file_name,
+  fleet_converge_plan_baseline_hex_file_name,
+  fleet_converge_plan_prior_generation_file_name,
+  fleet_converge_plan_generation_file_name,
+  fleet_converge_plan_content_hash_file_name,
+  fleet_converge_plan_body_file_name,
+  fleet_converge_plan_apply_shell_file_name,
 ]
 
 // CATEGORY THREE IS EMPTY TODAY, AND THAT IS AN OBSERVATION RATHER THAN AN OMISSION. Every file the
@@ -178,25 +183,25 @@ fn fleet_converge_apply_payload_admits(
         }
       } else if trim(s: payload.subject_host_text) != receipt.observed_host {
         PayloadSidecarDiverged {
-          field: fleet_converge_plan_subject_host_path,
+          field: fleet_converge_plan_subject_host_file_name,
           receipt_value: receipt.observed_host,
           on_disk_value: trim(s: payload.subject_host_text),
         }
       } else if trim(s: payload.subject_scope_text) != receipt.scope_wire {
         PayloadSidecarDiverged {
-          field: fleet_converge_plan_subject_scope_path,
+          field: fleet_converge_plan_subject_scope_file_name,
           receipt_value: receipt.scope_wire,
           on_disk_value: trim(s: payload.subject_scope_text),
         }
       } else if trim(s: payload.subject_member_set_text) != receipt.member_set_fingerprint_hex {
         PayloadSidecarDiverged {
-          field: fleet_converge_plan_member_set_fp_path,
+          field: fleet_converge_plan_member_set_fp_file_name,
           receipt_value: receipt.member_set_fingerprint_hex,
           on_disk_value: trim(s: payload.subject_member_set_text),
         }
       } else if trim(s: payload.observed_baseline_hex_text) != receipt.observed_baseline_hex {
         PayloadSidecarDiverged {
-          field: fleet_converge_plan_baseline_hex_path,
+          field: fleet_converge_plan_baseline_hex_file_name,
           receipt_value: receipt.observed_baseline_hex,
           on_disk_value: trim(s: payload.observed_baseline_hex_text),
         }
@@ -213,25 +218,25 @@ fn payload_generation_admits(
 ) -> FleetConvergeApplyPayloadAdmission {
   match fleet_converge_parse_nonneg_generation_text(content: payload.prior_generation_text) {
     Absent => PayloadGenerationTextCorrupt {
-      field: fleet_converge_plan_prior_generation_path,
+      field: fleet_converge_plan_prior_generation_file_name,
       on_disk_value: trim(s: payload.prior_generation_text),
     }
     Present { value: prior } =>
       match fleet_converge_parse_nonneg_generation_text(content: payload.planned_generation_text) {
         Absent => PayloadGenerationTextCorrupt {
-          field: fleet_converge_plan_generation_path,
+          field: fleet_converge_plan_generation_file_name,
           on_disk_value: trim(s: payload.planned_generation_text),
         }
         Present { value: planned } =>
           if prior != receipt.prior_generation {
             PayloadSidecarDiverged {
-              field: fleet_converge_plan_prior_generation_path,
+              field: fleet_converge_plan_prior_generation_file_name,
               receipt_value: to_string(receipt.prior_generation),
               on_disk_value: to_string(prior),
             }
           } else if planned != receipt.planned_generation {
             PayloadSidecarDiverged {
-              field: fleet_converge_plan_generation_path,
+              field: fleet_converge_plan_generation_file_name,
               receipt_value: to_string(receipt.planned_generation),
               on_disk_value: to_string(planned),
             }
@@ -266,7 +271,7 @@ fn payload_digest_admits(
     plan_body: payload.plan_body,
     apply_shell: payload.apply_shell,
   ) {
-    Absent => PayloadDigestUncomputable { path: fleet_converge_plan_body_path }
+    Absent => PayloadDigestUncomputable { path: fleet_converge_plan_body_file_name }
     Present { value: computed } =>
       if (computed as String) != receipt.plan_artifact_hash {
         PayloadBundleDigestMismatch {

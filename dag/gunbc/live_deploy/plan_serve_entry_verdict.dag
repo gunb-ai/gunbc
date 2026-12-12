@@ -59,7 +59,13 @@ import gunbc.live_deploy.apply {
   DesiredApplyRefused,
 }
 import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access, DeployAccess }
-import gunbc.fleet.fleet_plan_artifact_location { fleet_converge_plan_artifact_dir }
+import gunbc.fleet.fleet_plan_artifact_location {
+  FleetConvergePlanArtifactDirResolution,
+  Resolved,
+  EnvAbsent,
+  EnvEmpty,
+  resolve_fleet_converge_plan_artifact_dir,
+}
 import gunbc.live_deploy.pre_swap_admission {
   ServeEntryCompileVerdict,
   ServeEntryCompileAdmitted,
@@ -365,11 +371,18 @@ fn plan_serve_entry_compile_refusal_text(record: ServeEntryVerdictRecord) -> Str
 // belongs -- the deploy chain then never starts, and the run-pointer admission names the refused
 // plan run. The destination is admitted BEFORE any witness runs (pull/16891#issuecomment-7103879443).
 fn record_plan_serve_entry_compile_verdict() -> ProcessExit {
-  record_plan_serve_entry_verdict_into(
-    verdict_dir: fleet_converge_plan_artifact_dir,
-    covered: plan_covered_roster_rows(access: ci_deploy_srv1_access),
-    summary: fn(block) { plan_serve_entry_summary_to_step(block: block) },
-  )
+  match resolve_fleet_converge_plan_artifact_dir() {
+    EnvAbsent { env_name } =>
+      exit_failure(reason: join(["live_deploy: record_plan_serve_entry_compile_verdict — ", env_name, " is not set; the artifact directory must come from the per-run environment (fail_closed)"], ""))
+    EnvEmpty { env_name } =>
+      exit_failure(reason: join(["live_deploy: record_plan_serve_entry_compile_verdict — ", env_name, " is empty; the artifact directory must come from the per-run environment (fail_closed)"], ""))
+    Resolved { dir: artifact_dir } =>
+      record_plan_serve_entry_verdict_into(
+        verdict_dir: artifact_dir,
+        covered: plan_covered_roster_rows(access: ci_deploy_srv1_access),
+        summary: fn(block) { plan_serve_entry_summary_to_step(block: block) },
+      )
+  }
 }
 
 // THE ONE PRODUCER, OVER A SUPPLIED DIRECTORY, ROW SET AND REPORT SINK. The CI plan job passes the plan

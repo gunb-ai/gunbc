@@ -205,6 +205,12 @@ import gunbc.runner.runner_slot_retirement {
 }
 import gunbc.host.host_operation_exec { HostOperationObserved }
 
+// A FIXED WITNESS ARTIFACT DIR: the locked-apply witnesses pass an already-resolved location, so
+// they exercise the script's CONTENT binding (the apply shell path the script must invoke), which
+// is what the claims are about. Location resolution itself is claimed in
+// test.claim.live_deploy.serve_entry_verdict_witness over two distinct per-run dirs.
+data witness_artifact_dir: String = "/run/gunbc-fleet-plan-witness"
+
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data witness_host_srv1: NonEmptyStr = "srv1" as NonEmptyStr
@@ -554,7 +560,7 @@ test fn member_set_drift_refusal_is_located_at_the_row() -> Bool {
 }
 
 test fn plan_content_hash_path_is_apply_interlock_sidecar() -> Bool {
-  fleet_converge_plan_content_hash_path == "/tmp/fleet-converge-plan/plan_content.hex"
+  fleet_converge_plan_content_hash_path(dir: "/any/dir") == "/any/dir/plan_content.hex"
 }
 
 test fn plan_cli_surfaces_content_hash_for_apply_dispatch() -> Bool {
@@ -666,7 +672,7 @@ test fn locked_apply_script_serializes_generation_under_flock() -> Bool {
     subject_host: "srv1" as NonEmptyStr,
     prior_generation: 4,
     planned_generation: 5,
-    apply_shell_path: fleet_converge_plan_apply_shell_path,
+    apply_shell_path: fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
     plan_hash: "0123456789abcdef",
     invoker: InvokerIsLeaseOwner,
   )
@@ -674,12 +680,12 @@ test fn locked_apply_script_serializes_generation_under_flock() -> Bool {
     subject_host: "srv1" as NonEmptyStr,
     prior_generation: 4,
     planned_generation: 5,
-    apply_shell_path: fleet_converge_plan_apply_shell_path,
+    apply_shell_path: fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
     plan_hash: "0123456789abcdef",
   )
   string_contains(s: script, pattern: "flock")
     && string_contains(s: script, pattern: "LeaseGenerationStale")
-    && string_contains(s: script, pattern: fleet_converge_plan_apply_shell_path)
+    && string_contains(s: script, pattern: fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir))
     && inner != fleet_converge_locked_apply_emit_refused_poison
     && script != fleet_converge_locked_apply_emit_refused_poison
 }
@@ -694,14 +700,14 @@ test fn locked_apply_inner_program_is_quoted_not_spliced() -> Bool {
     subject_host: "srv1" as NonEmptyStr,
     prior_generation: 4,
     planned_generation: 5,
-    apply_shell_path: fleet_converge_plan_apply_shell_path,
+    apply_shell_path: fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
     plan_hash: "0123456789abcdef",
   )
   let script = fleet_converge_locked_apply_script(
     subject_host: "srv1" as NonEmptyStr,
     prior_generation: 4,
     planned_generation: 5,
-    apply_shell_path: fleet_converge_plan_apply_shell_path,
+    apply_shell_path: fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
     plan_hash: "0123456789abcdef",
     invoker: InvokerIsLeaseOwner,
   )
@@ -718,7 +724,7 @@ test fn locked_apply_guard_does_not_coerce_an_unreadable_store_to_zero() -> Bool
     subject_host: "srv1" as NonEmptyStr,
     prior_generation: 4,
     planned_generation: 5,
-    apply_shell_path: fleet_converge_plan_apply_shell_path,
+    apply_shell_path: fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
     plan_hash: "0123456789abcdef",
   )
   !string_contains(s: inner, pattern: "|| echo 0")
@@ -735,7 +741,7 @@ test fn locked_apply_guard_compares_the_modelled_prior_generation() -> Bool {
     subject_host: "srv1" as NonEmptyStr,
     prior_generation: 4,
     planned_generation: 5,
-    apply_shell_path: fleet_converge_plan_apply_shell_path,
+    apply_shell_path: fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
     plan_hash: "0123456789abcdef",
   )
   string_contains(s: inner, pattern: to_string(4))
@@ -900,7 +906,7 @@ test fn locked_apply_stale_diagnostic_keeps_observed_value_in_one_word() -> Bool
     subject_host: "srv1" as NonEmptyStr,
     prior_generation: 4,
     planned_generation: 5,
-    apply_shell_path: fleet_converge_plan_apply_shell_path,
+    apply_shell_path: fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
     plan_hash: "0123456789abcdef",
   )
   !string_contains(s: inner, pattern: "observed= ")
@@ -1054,7 +1060,7 @@ test fn lease_guard_sudoes_only_granted_binaries() -> Bool {
     subject_host: "srv1" as NonEmptyStr,
     prior_generation: 4,
     planned_generation: 5,
-    apply_shell_path: fleet_converge_plan_apply_shell_path,
+    apply_shell_path: fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
     plan_hash: "0123456789abcdef",
     invoker: InvokerIsLeaseOwner,
   )
@@ -2499,7 +2505,7 @@ test fn generation_store_is_keyed_by_subject_host() -> Bool {
          subject_host: "srv5" as NonEmptyStr,
          prior_generation: 1,
          planned_generation: 2,
-         apply_shell_path: fleet_converge_plan_apply_shell_path,
+         apply_shell_path: fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
          plan_hash: "0123456789abcdef",
        ), pattern: b)
 }
@@ -2514,7 +2520,7 @@ test fn locked_apply_runs_the_guard_as_the_lease_owner_for_any_invoker() -> Bool
     subject_host: "srv2" as NonEmptyStr,
     prior_generation: 0,
     planned_generation: 1,
-    apply_shell_path: fleet_converge_plan_apply_shell_path,
+    apply_shell_path: fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
     plan_hash: "0123456789abcdef",
     invoker: fleet_converge_apply_invoker(effective_user: owner),
   )
@@ -2522,7 +2528,7 @@ test fn locked_apply_runs_the_guard_as_the_lease_owner_for_any_invoker() -> Bool
     subject_host: "srv2" as NonEmptyStr,
     prior_generation: 0,
     planned_generation: 1,
-    apply_shell_path: fleet_converge_plan_apply_shell_path,
+    apply_shell_path: fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
     plan_hash: "0123456789abcdef",
     invoker: fleet_converge_apply_invoker(effective_user: "briansrls" as NonEmptyStr),
   )

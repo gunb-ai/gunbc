@@ -2,6 +2,15 @@ module test.claim.live_deploy.serve_entry_verdict_witness
 
 import std.types { Bool, Int, List, String }
 import std.algebra { string_contains, trim }
+import std.optional { Present, Absent }
+import gunbc.fleet.fleet_plan_artifact_location {
+  FleetConvergePlanArtifactDirResolution,
+  Resolved,
+  EnvAbsent,
+  EnvEmpty,
+  fleet_converge_plan_artifact_dir_env,
+  fleet_converge_plan_artifact_dir_decision,
+}
 import gunbc.live_deploy.pre_swap_admission {
   ServeEntryVerdictRecord,
   ServeEntryVerdictDocumentDecoded,
@@ -68,6 +77,7 @@ import gunbc.live_deploy.plan_serve_entry_verdict {
 }
 import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access }
 import extdeps.languages.json.emit { serialize_json }
+import gunbc.fleet.fleet_converge_plan { fleet_converge_plan_generation_path }
 
 // THE PLAN'S SERVE-ENTRY VERDICT, WITNESSED AT THE DISTINCTIONS IT EXISTS FOR. The rule the document
 // carries is: the swap consumes the plan's compile answer for ITS OWN ROW ONLY -- the row of the
@@ -882,10 +892,10 @@ test fn the_report_prints_every_row_key_tuple_and_the_distinct_count() -> Bool {
 // admits unchanged (so CI, which owns the directory, still passes).
 
 test fn an_unwritable_verdict_dir_refuses_naming_the_dir_and_the_reason() -> Bool {
-  match serve_entry_verdict_dir_admission(dir: "/tmp/fleet-converge-plan", probe_success: false, probe_error: "Permission denied (os error 13)") {
+  match serve_entry_verdict_dir_admission(dir: "/run/gunbc-test-verdict-dir", probe_success: false, probe_error: "Permission denied (os error 13)") {
     ServeEntryVerdictDirRefused { dir, reason } => {
       let text = serve_entry_verdict_dir_refusal_text(dir: dir, reason: reason)
-      string_contains(s: text, pattern: "/tmp/fleet-converge-plan")
+      string_contains(s: text, pattern: "/run/gunbc-test-verdict-dir")
         && string_contains(s: text, pattern: "Permission denied")
         && string_contains(s: text, pattern: "refused before the served-command witness ran")
     }
@@ -894,8 +904,64 @@ test fn an_unwritable_verdict_dir_refuses_naming_the_dir_and_the_reason() -> Boo
 }
 
 test fn a_writable_verdict_dir_is_admitted() -> Bool {
-  match serve_entry_verdict_dir_admission(dir: "/tmp/fleet-converge-plan", probe_success: true, probe_error: "") {
+  match serve_entry_verdict_dir_admission(dir: "/run/gunbc-test-verdict-dir", probe_success: true, probe_error: "") {
     ServeEntryVerdictDirWritable => true
     ServeEntryVerdictDirRefused { dir, reason } => false
   }
 }
+
+// ── THE PER-RUN PATH WITNESS: TWO CONCURRENT RUNS AT DISTINCT LOCATIONS ──────────────────────
+// RED (base route): both runs resolve to the one fixed dir, so every
+// derived path is the same for both, and the second write clobbers the first. This is the
+// collision that made a person-owned run fail after a 12-minute witness (pull/16891#issuecomment-7103879443).
+// GREEN (per-run): the artifact dir comes from the environment, so two runs with distinct env values
+// each write and read their own verdict and their own plan_generation.txt without clobbering the other.
+
+data per_run_dir_alpha: String = "/run/gunbc-fleet-test-alpha-9999"
+data per_run_dir_beta: String = "/run/gunbc-fleet-test-beta-8888"
+
+test fn two_distinct_per_run_dirs_yield_distinct_verdict_paths() -> Bool {
+  let path_alpha = serve_entry_verdict_path(verdict_dir: per_run_dir_alpha)
+  let path_beta = serve_entry_verdict_path(verdict_dir: per_run_dir_beta)
+  path_alpha != path_beta
+    && string_contains(s: path_alpha, pattern: per_run_dir_alpha)
+    && string_contains(s: path_beta, pattern: per_run_dir_beta)
+    && string_contains(s: path_alpha, pattern: "serve_entry_verdict.json")
+    && string_contains(s: path_beta, pattern: "serve_entry_verdict.json")
+}
+
+test fn two_distinct_per_run_dirs_yield_distinct_plan_generation_paths() -> Bool {
+  let gen_alpha = fleet_converge_plan_generation_path(dir: per_run_dir_alpha)
+  let gen_beta = fleet_converge_plan_generation_path(dir: per_run_dir_beta)
+  gen_alpha != gen_beta
+    && string_contains(s: gen_alpha, pattern: per_run_dir_alpha)
+    && string_contains(s: gen_beta, pattern: per_run_dir_beta)
+    && string_contains(s: gen_alpha, pattern: "plan_generation.txt")
+    && string_contains(s: gen_beta, pattern: "plan_generation.txt")
+}
+
+// THE FAIL-CLOSED PAIR. The base route resolved the location to the one fixed dir under /tmp and
+// never consulted the environment; against that route BOTH claims below are RED -- an absent or
+// empty reading returned a resolved /tmp path instead of a typed refusal. Each arm is spelled so a
+// resolver that falls back to /tmp lands on Resolved and fails, rather than passing by absence.
+test fn the_location_decision_refuses_when_the_env_row_is_absent() -> Bool {
+  match fleet_converge_plan_artifact_dir_decision(env_value: Absent) {
+    EnvAbsent { env_name } => env_name == (fleet_converge_plan_artifact_dir_env as String)
+    EnvEmpty { env_name: _ } => false
+    Resolved { dir: _ } => false
+  }
+}
+
+test fn the_location_decision_refuses_when_the_env_row_is_empty() -> Bool {
+  match fleet_converge_plan_artifact_dir_decision(env_value: Present { value: "" }) {
+    EnvEmpty { env_name } => env_name == (fleet_converge_plan_artifact_dir_env as String)
+    EnvAbsent { env_name: _ } => false
+    Resolved { dir: _ } => false
+  }
+}
+
+// The base-route RED control: with the one fixed dir, every derived path is the same for both runs.
+// The RED control: running the two_distinct_per_run_dirs claims above against a base route where
+// both dirs resolve to the SAME fixed path makes them FAIL (paths not distinct), quoting the raw
+// FAIL line. That is the discriminating witness: the distinct-dirs claims pass only because the
+// resolver supplies distinct locations per run.

@@ -48,6 +48,12 @@ import gunbc.fleet.fleet_converge_receipt {
   fleet_converge_plan_receipt_path,
   fleet_converge_plan_run_id_env_name,
 }
+import gunbc.fleet.fleet_plan_artifact_location {
+  resolve_fleet_converge_plan_artifact_dir,
+  Resolved,
+  EnvAbsent,
+  EnvEmpty,
+}
 
 // THE REVISION AN APPLY OR DASHBOARD DEPLOY EXECUTES AT IS THE REVISION THE PLAN RAN AT. Plan and
 // apply are separate dispatches that main may outlive, so apply is dispatched from main (sign-in
@@ -146,7 +152,11 @@ fn admit_checkout_at(expected: String) -> CheckoutHeadAdmission {
 }
 
 fn resolve_plan_revision_admission() -> PlanRevisionAdmission {
-  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path) {
+  match resolve_fleet_converge_plan_artifact_dir() {
+    EnvAbsent { env_name } => PlanRunUnreadable { cause: join(["ArtifactDirEnvAbsent: ", env_name], "") }
+    EnvEmpty { env_name } => PlanRunUnreadable { cause: join(["ArtifactDirEnvEmpty: ", env_name], "") }
+    Resolved { dir } =>
+  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path(dir: dir)) {
     FleetConvergePlanReceiptUnreadable { reason: r } => PlanRunUnreadable { cause: r }
     FleetConvergePlanReceiptDecoded { receipt: receipt } => {
       let run_id = actions_variable_trimmed(name: fleet_converge_plan_run_id_env_name as NonEmptyStr)
@@ -162,6 +172,7 @@ fn resolve_plan_revision_admission() -> PlanRevisionAdmission {
         )
       }
     }
+  }
   }
 }
 
@@ -212,12 +223,17 @@ fn observe_actions_run_binding_at_checkout() -> ActionsRunBindingObservation {
 // is the tree the plan receipt names. The receipt was tied to GitHub by the plan-revision job that
 // chose this checkout; this step is the independent readback of what the checkout actually is.
 fn verify_checkout_at_plan_revision() -> ProcessExit {
-  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path) {
+  match resolve_fleet_converge_plan_artifact_dir() {
+    EnvAbsent { env_name } => exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvAbsent — ", env_name], ""))
+    EnvEmpty { env_name } => exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvEmpty — ", env_name], ""))
+    Resolved { dir } =>
+  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path(dir: dir)) {
     FleetConvergePlanReceiptUnreadable { reason: r } => exit_failure(reason: join(["fleet_converge_plan_revision: ", plan_revision_admission_text(a: PlanRunUnreadable { cause: r })], ""))
     FleetConvergePlanReceiptDecoded { receipt: receipt } => match admit_checkout_at(expected: receipt.run.run_revision) {
       CheckoutHeadAdmitted { revision: _ } => ExitSuccess
       refused => exit_failure(reason: join(["fleet_converge_plan_revision: ", checkout_head_admission_text(a: refused)], ""))
     }
+  }
   }
 }
 
@@ -343,7 +359,11 @@ fn descending_main_verdict_text(v: DescendingMainVerdict) -> String {
 }
 
 fn verify_descending_main_at_plan_revision() -> ProcessExit {
-  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path) {
+  match resolve_fleet_converge_plan_artifact_dir() {
+    EnvAbsent { env_name } => exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvAbsent — ", env_name], ""))
+    EnvEmpty { env_name } => exit_failure(reason: join(["fleet_converge_plan_revision: ArtifactDirEnvEmpty — ", env_name], ""))
+    Resolved { dir } =>
+  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path(dir: dir)) {
     FleetConvergePlanReceiptUnreadable { reason: r } =>
       exit_failure(reason: join(["fleet_converge_plan_revision: ", plan_revision_admission_text(a: PlanRunUnreadable { cause: r })], ""))
     FleetConvergePlanReceiptDecoded { receipt: receipt } => {
@@ -374,6 +394,7 @@ fn verify_descending_main_at_plan_revision() -> ProcessExit {
           exit_failure(reason: join(["fleet_converge_plan_revision: ", checkout_head_admission_text(a: not_the_plan_tree)], ""))
       }
     }
+  }
   }
 }
 
