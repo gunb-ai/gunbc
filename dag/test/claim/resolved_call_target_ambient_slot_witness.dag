@@ -3,15 +3,9 @@ module test.claim.resolved_call_target_ambient_slot_witness
 import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  fixture_source,
-  compile_fixture,
-  fixture_blocking_rows,
-  fixture_has_class,
+  CompileFixtureRow, RunnerFixtureManifest, RunnerFixtureModule,
+  inline_fixture_module_at, manifest_fixture, row_count, row_completed_emission,
+  row_module_count, selector_classes, severity_either, cmp_at_least, cmp_eq,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -57,51 +51,43 @@ data rc_ambiguous_caller_source: String =
 data rc_qualified_caller_source: String =
   "module probe.rc_caller\n\nimport probe.rc_home\nimport probe.rc_rival\n\nfn pick() -> Int { probe.rc_home.resolved_target_homonym() }\n"
 
-fn homonym_pair_and(caller: String) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("probe/rc_home.dag", rc_home_source),
-      fixture_source("probe/rc_rival.dag", rc_rival_source),
-      fixture_source("probe/rc_caller.dag", caller),
+fn homonym_pair_and(caller: String) -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("probe/rc_home.dag", rc_home_source),
+      inline_fixture_module_at("probe/rc_rival.dag", rc_rival_source),
+      inline_fixture_module_at("probe/rc_caller.dag", caller),
     ],
-    entry: "probe/rc_caller.dag",
-  })
+    "probe/rc_caller.dag"
+  )
 }
 
 // THE REFUSAL, AND NOT MERELY A REFUSAL: the class is `AmbiguousReference`, the compiler's own
 // judgment that two candidates answer the bare head. Any other blocking class means the fixture
 // broke, and an instrument refusal means no subject was formed — neither is allowed to read as this
 // claim's green, which is why the reads go through the coproduct instead of an accessor.
-test fn an_ambiguous_bare_head_refuses_at_the_compile_seam() -> Bool {
-  match homonym_pair_and(rc_ambiguous_caller_source) {
-    FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      fixture_has_class(rows: rows, wanted: "AmbiguousReference")
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } =>
-      false
-    FixtureInstrumentRefused { cause: _ } => false
-  }
+test fn an_ambiguous_bare_head_refuses_at_the_compile_seam() -> CompileFixtureRow {
+  row_count(
+    fixture: homonym_pair_and(rc_ambiguous_caller_source),
+    selector: selector_classes(["AmbiguousReference"], severity_either()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
 
 // THE CONTROL. Qualified, the same caller compiles clean. Without this arm the claim above is
 // satisfied by ANY refusal, including one the fixture itself caused.
-test fn the_qualified_head_from_the_same_closure_compiles_clean() -> Bool {
-  match homonym_pair_and(rc_qualified_caller_source) {
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      (fixture_blocking_rows(rows: rows) |> count) == 0
-    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
-    FixtureInstrumentRefused { cause: _ } => false
-  }
+test fn the_qualified_head_from_the_same_closure_compiles_clean() -> CompileFixtureRow {
+  row_completed_emission(homonym_pair_and(rc_qualified_caller_source))
 }
 
 // THE SUBJECT REALLY WAS THE CALLER. `module_count` is read from the RESOLVED graph rather than
 // from the length of the supplied list, so this is a join between two producers: it fails if the
 // entry's import closure was resolved down to fewer modules than the manifest carries — in which
 // case the refusal above would be about an unwired import rather than about an ambiguous head.
-test fn all_three_fixture_modules_reach_the_resolved_graph() -> Bool {
-  match homonym_pair_and(rc_qualified_caller_source) {
-    FixtureCompileCompleted { module_count: n, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } =>
-      n == 3
-    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
-    FixtureInstrumentRefused { cause: _ } => false
-  }
+// THE SUBJECT REALLY WAS THE CALLER. On the runner route this is the instrument's own
+// row_module_count: the module count is read from the RESOLVED graph, so the join between the
+// manifest and the entry's resolved import closure is preserved exactly.
+test fn all_three_fixture_modules_reach_the_resolved_graph() -> CompileFixtureRow {
+  row_module_count(homonym_pair_and(rc_qualified_caller_source), cmp_eq(), 3)
 }
