@@ -58,29 +58,17 @@ test fn explicit_initializer_is_an_acceptance_fixture() -> CompileFixtureRow {
   )
 }
 
-// THE NO-OBSERVATION CONTRACT -- HISTORICAL, NOW SUPERSEDED BY THE RUNNER ROUTE. On the seed
-// route (gunbc.compile_census_probe, retired by L1) this cell answered through a census the builtin
-// could NOT arm, and the OLD Int probe made that look EXACTLY like a finding: a census that never
-// ran answered -1, the comparison `>= 1` failed, and the harness printed FAIL --
-// indistinguishable from a real zero. The contract pinned the difference by exit code (2) and
-// by the census's OWN carried cause ("render selection refused"). That distinction existed only
-// because the seed route could not observe; the runner route ARMS the census fold by
-// construction, so the armed reading below is what the contract always said would arrive:
-// "when the route is armed ... the run must be re-read, not the claim re-tuned." The identity is
-// kept as the tripwire it names: if this row stops holding, the cell is re-read.
-test fn alias_field_refusal_is_a_no_observation_with_its_own_cause() -> CompileFixtureRow {
-  // PORT NOTE (L2-pre, seed census_probe retirement): this claim's green was the SEED route's
-  // no-observation state (the census could not be armed; the verdict carried "render selection
-  // refused"). The runner route arms the census fold by construction (MeasureArmedSingleSource),
-  // so the seed route's inability to observe is inexpressible here and OBSOLETE. The claim's own
-  // text prescribes exactly this: "when the route is armed ... the run must be re-read, not the
-  // claim re-tuned." The ported row states the ARMED reading of the same cell -- the refusal
-  // diagnostic OBSERVED at its key -- the state the claim predicted would arrive. If it stops
-  // holding, the cell is re-read.
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: alias_field_source)),
-    selector: selector_located(diagnostic_class: "MethodNotFound", subject_name: "Coproduct(FreeMonoid)", severity: severity_blocking()),
-    cmp: cmp_at_least(),
-    k: 1
-  )
-}
+// RETIRED AT PORT TIME (L2-pre, seed census_probe retirement; keen-otter-775 review of #17916,
+// 2026-12-12). The seed-route cell alias_field_refusal_is_a_no_observation_with_its_own_cause
+// asserted a NO-OBSERVATION WITH ITS OWN CAUSE: the seed census (gunbc.compile_census_probe,
+// deleted by L1) could not arm this route, so the contract held exactly when the verdict was
+// CensusUnobserved carrying "render selection refused". The runner route arms the census fold by
+// construction; that seed-route state is inexpressible here, and no runner row reports a
+// not-runnable CAUSE, so the original predicate cannot be kept. The claim's own comment prescribed
+// the disposition: "When the route is armed ... this claim goes RED naming itself ... the run must
+// be re-read, not the claim re-tuned." It is therefore RETIRED rather than renamed onto a
+// different predicate. COVERAGE DISPOSITION: the observed-refusal predicate at the same key
+// (MethodNotFound at Coproduct(FreeMonoid), blocking, >= 1) is carried by the sibling claim
+// alias_field_is_a_refusal_fixture above. The remaining gap is bounded: no claim now quotes the
+// seed builtin's "render selection refused" cause text, which named a property of the DELETED seed
+// fold and has no runner-side analogue.
