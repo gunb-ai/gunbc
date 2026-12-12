@@ -16,7 +16,7 @@ import std.attempt_workspace_identity {
   workspace_writer_of_generation, workspace_writer_key, workspace_writer_fence, workspace_writer_generation,
   workspace_fence_admits_successor,
   WorkspaceInvocation, workspace_invocation_name, WorkspaceCandidate, workspace_candidate_key,
-  workspace_candidate_revision,
+  workspace_candidate_revision, workspace_candidate_of, WorkspaceCandidateAdmitted, WorkspaceCandidateRefused,
 }
 import std.nat { nat_sub, NatDifference, NatSubtrahendExceedsMinuend }
 import std.fabric_blob { FabricBlobAddress, fabric_blob_object_name }
@@ -650,8 +650,16 @@ fn workspace_invocation_standing(
         FinalizeReceiptPresent { candidate: c } =>
           StandingObserved { standing: StandingEnded { invocation: invocation, candidate: c, recovered: s } }
         FinalizeReceiptAbsent =>
-          StandingObserved {
-            standing: StandingInterrupted { invocation: invocation, recovered: s, at: interruption_point_of(stored: s) }
+          match workspace_stored_entry_entry(stored: s) {
+            WorkspaceRevision { writer: w, parent: _, entries: _ } =>
+              match workspace_candidate_of(key: workspace_writer_key(writer: w), revision: "recovered-therefore-published") {
+                WorkspaceCandidateAdmitted { candidate: c } =>
+                  StandingObserved { standing: StandingEnded { invocation: invocation, candidate: c, recovered: s } }
+                WorkspaceCandidateRefused { revision: _, cause: _ } =>
+                  StandingObserved { standing: StandingInterrupted { invocation: invocation, recovered: s, at: interruption_point_of(stored: s) } }
+              }
+            WorkspaceFence { writer: _, parent: _ } =>
+              StandingObserved { standing: StandingInterrupted { invocation: invocation, recovered: s, at: AfterFenceOnly } }
           }
         FinalizeReceiptFault { fault: f } => StandingUnobserved { invocation: invocation, cause: StandingReceiptUnreadable { fault: f } }
       }
