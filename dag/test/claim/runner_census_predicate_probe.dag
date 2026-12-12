@@ -1,0 +1,56 @@
+module test.claim.runner_census_predicate_probe
+
+// WITNESS for the two additive runner census predicates added in leaf L1b (#17799):
+// CensusPredicate::SelectorCountsEq and CensusPredicate::PrimaryBlockingClass. These prove the
+// routes work on a real fixture; the discriminating and order-sensitivity REDS for them are the
+// red-control commits on this branch (probes a and c), and the unrunnable->typed-CensusNotRunnable
+// control is the Rust test `a_not_runnable_observation_is_never_read_as_an_empty_census`
+// (fixture content cannot reach NotRunnable on the inline single-module route -- the whole-graph
+// compile always yields diagnostics -- so that guarantee is discharged at the same level the
+// existing Count control lives).
+
+import std.types { String, Int, Bool, List }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, NonEmptyStr,
+  cmp_eq,
+  inline_fixture_module, single_module_fixture,
+  row_selector_counts_eq, row_primary_blocking_class,
+  selector_all_blocking, selector_classes, severity_blocking
+}
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// A fixture whose blocking census is two InternalError rows (an undefined function call).
+data bad_source: String = "module probe_l1b_bad\nfn probe() -> Int { nosuch_fn_zzz() }\n"
+
+// A fixture carrying BOTH classes: the undefined-function (InternalError) declared BEFORE the
+// empty product (MissingField). Its first blocking row is InternalError; MissingField follows.
+data ie_then_mf: String = "module probe_l1b_ie_mf\nfn probe() -> Int { nosuch_fn_zzz() }\ntype Pair { a: Int, b: Int }\nfn g() -> Pair { Pair { } }\n"
+
+// PrimaryBlockingClass: the first blocking row IS the expected class (here InternalError).
+test data primary_blocking_is_internal_error: CompileFixtureRow =
+  row_primary_blocking_class(
+    fixture: single_module_fixture(source: inline_fixture_module(content: bad_source)),
+    expected_class: "InternalError" as NonEmptyStr
+  )
+
+// SelectorCountsEq: count(all blocking) == count(InternalError blocking). Both blocking rows here
+// are InternalError, so the two selectors agree at 2 == 2.
+test data all_blocking_equals_internal_error_count: CompileFixtureRow =
+  row_selector_counts_eq(
+    fixture: single_module_fixture(source: inline_fixture_module(content: bad_source)),
+    selector_a: selector_all_blocking(),
+    cmp: cmp_eq(),
+    selector_b: selector_classes(classes: ["InternalError"], severity: severity_blocking())
+  )
+
+// PRIMARY is FIRST, not "any": with an InternalError row leading and a MissingField row after it,
+// PrimaryBlockingClass(InternalError) still holds -- the later, different class is irrelevant
+// (mirrors observation_is_blocking_refusal, which ignores classes after the primary). The
+// order-swapped red control (probe c) makes this row go DID-NOT-HOLD by putting MissingField first.
+test data primary_blocking_first_when_other_class_follows: CompileFixtureRow =
+  row_primary_blocking_class(
+    fixture: single_module_fixture(source: inline_fixture_module(content: ie_then_mf)),
+    expected_class: "InternalError" as NonEmptyStr
+  )
