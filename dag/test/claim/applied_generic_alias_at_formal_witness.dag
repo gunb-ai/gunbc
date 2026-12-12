@@ -1,17 +1,20 @@
 module test.claim.applied_generic_alias_at_formal_witness
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  compile_dag_diagnostic_census,
-  census_blocking_rows,
-  census_rows_of_class,
-}
-import gunbc.compile_census_probe {
-  census_verdict_all,
-  census_premise,
-  census_ran,
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  single_module_fixture,
+  selector_classes,
+  selector_all_blocking,
+  selector_all_rows,
+  severity_either,
+  cmp_eq,
+  cmp_at_least,
+  rows_all,
+  row_count,
+  row_census_pair,
+  census_relation_count_delta,
+  delta_cmp_eq,
 }
 import gunbc.guarantee_probe_corpus {
   applied_generic_alias_at_formal_class,
@@ -26,7 +29,6 @@ import gunbc.guarantee_probe_corpus {
 }
 import std.types { String, Bool, Int, List }
 import std.process { ProcessExit }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.guarantee_measurement { GuaranteeProbeId }
 import std.optional { Absent, Present }
 
@@ -57,40 +59,6 @@ import std.optional { Absent, Present }
 // imports against the live checkout, so this module reads the tree; the fixture sources below import
 // nothing and declare everything they need, which is what makes the verdict attributable to the
 // alias edge and to nothing else.
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn row_holds(probe: GuaranteeProbeId, source: String) -> Bool {
-  match active_probe_row(probe: probe) {
-    Present { value: row } => probe_row_expectation_holds(census: census_of(source: source), row: row)
-    Absent => false
-  }
-}
-
-// A census that never ran reports -1, so a harness failure can never be read as a zero count.
-fn blocking_count(source: String) -> Int {
-  match census_of(source: source) {
-    CensusObserved { rows: rows } => count(census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
-
-fn unmodeled_count(source: String) -> Int {
-  match census_of(source: source) {
-    CensusObserved { rows: rows } => count(census_rows_of_class(rows: rows, wanted: "DeclaredTypeInhabitanceUnmodeled"))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
-
-fn total_count(source: String) -> Int {
-  match census_of(source: source) {
-    CensusObserved { rows: rows } => count(rows)
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
 
 // THE SAME SUBJECT, SPOKEN TWO WAYS. These two sources differ in ONE token: the spelling of the
 // formal `q`. Everything else -- declarations, the generic callee, the call form, the actual -- is
@@ -117,21 +85,17 @@ data wrong_instantiation_source: String = "module probe_aga_wrong_instantiation\
 // judging -- one side aliased is unmodeled, both sides aliased reaches the type-mismatch arm.
 data both_sides_aliased_source: String = "module probe_aga_both_aliased\ntype Inner<T> {\n  v: T\n}\ntype IntInner = Inner<Int>\ntype BoolInner = Inner<Bool>\nfn take(x: IntInner) -> Int { 0 }\nfn p(b: BoolInner) -> Int { take(x: b) }\n"
 
-test fn aliased_formal_is_counted_and_not_refused() -> ProcessExit {
-  census_verdict_all([
-    census_ran(census: census_of(source: alias_at_matching_formal_source)),
-    census_premise(name: "the probe row's expectation holds", holds: row_holds(probe: applied_alias_at_matching_formal_probe, source: alias_at_matching_formal_source)),
-    census_premise(name: "exactly one unmodeled-inhabitance advisory is counted", holds: unmodeled_count(source: alias_at_matching_formal_source) == 1),
-    census_premise(name: "nothing blocking is refused", holds: blocking_count(source: alias_at_matching_formal_source) == 0),
+test fn aliased_formal_is_counted_and_not_refused() -> CompileFixtureRow {
+  rows_all([
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: cmp_eq(), k: 1),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0),
   ])
 }
 
-test fn directly_spelled_formal_is_counted_and_not_refused() -> ProcessExit {
-  census_verdict_all([
-    census_ran(census: census_of(source: form_spelled_directly_source)),
-    census_premise(name: "the probe row's expectation holds", holds: row_holds(probe: applied_form_spelled_directly_probe, source: form_spelled_directly_source)),
-    census_premise(name: "exactly one unmodeled-inhabitance advisory is counted", holds: unmodeled_count(source: form_spelled_directly_source) == 1),
-    census_premise(name: "nothing blocking is refused", holds: blocking_count(source: form_spelled_directly_source) == 0),
+test fn directly_spelled_formal_is_counted_and_not_refused() -> CompileFixtureRow {
+  rows_all([
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: form_spelled_directly_source)), selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: cmp_eq(), k: 1),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: form_spelled_directly_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0),
   ])
 }
 
@@ -141,42 +105,30 @@ test fn directly_spelled_formal_is_counted_and_not_refused() -> ProcessExit {
 // agreement is also pinned away from zero, because two arms agreeing at no diagnostics is a
 // different claim (the relation judging the pair, or the harness never reaching it) and would have to
 // be enrolled as such, not inherited from this one.
-test fn the_two_spellings_of_one_formal_agree() -> ProcessExit {
-  census_verdict_all([
-    census_ran(census: census_of(source: alias_at_matching_formal_source)),
-    census_ran(census: census_of(source: form_spelled_directly_source)),
-    census_premise(name: "both arms refuse nothing", holds: blocking_count(source: alias_at_matching_formal_source) == blocking_count(source: form_spelled_directly_source)),
-    census_premise(name: "both arms count the same unmodeled advisory", holds: unmodeled_count(source: alias_at_matching_formal_source) == unmodeled_count(source: form_spelled_directly_source)),
-    census_premise(name: "the agreement is not an agreement at zero", holds: unmodeled_count(source: alias_at_matching_formal_source) >= 1),
+test fn the_two_spellings_of_one_formal_agree() -> CompileFixtureRow {
+  rows_all([
+    row_census_pair(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), source_b: form_spelled_directly_source, relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_eq(), k: 0)),
+    row_census_pair(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), source_b: form_spelled_directly_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: delta_cmp_eq(), k: 0)),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: cmp_at_least(), k: 1),
   ])
 }
 
-test fn unparameterized_alias_stays_transparent_at_its_target_formal() -> ProcessExit {
-  census_verdict_all([
-    census_ran(census: census_of(source: unparameterized_alias_source)),
-    census_premise(name: "the probe row's expectation holds", holds: row_holds(probe: unparameterized_alias_at_target_formal_probe, source: unparameterized_alias_source)),
-    census_premise(name: "the control compiles with no diagnostic at all", holds: total_count(source: unparameterized_alias_source) == 0),
-  ])
+test fn unparameterized_alias_stays_transparent_at_its_target_formal() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(inline_fixture_module(content: unparameterized_alias_source)), selector: selector_all_rows(), cmp: cmp_eq(), k: 0)
 }
 
 // THE HOLE IS ENROLLED SO ITS REPAIR IS LOUD. If the relation grows the arm that refuses this pair,
 // this witness reds and the row flips to ExpectBlockingRefusal -- the dissolution-on-climb the
 // guarantee ladder requires, held by a row rather than by a paragraph.
-test fn wrong_instantiation_through_an_alias_is_admitted_and_counted() -> ProcessExit {
-  census_verdict_all([
-    census_ran(census: census_of(source: wrong_instantiation_source)),
-    census_premise(name: "the probe row's expectation holds", holds: row_holds(probe: applied_alias_admits_wrong_instantiation_probe, source: wrong_instantiation_source)),
-    census_premise(name: "the invalid state is refused by nothing today", holds: blocking_count(source: wrong_instantiation_source) == 0),
-    census_premise(name: "and is counted rather than silent", holds: unmodeled_count(source: wrong_instantiation_source) == 1),
+test fn wrong_instantiation_through_an_alias_is_admitted_and_counted() -> CompileFixtureRow {
+  rows_all([
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: wrong_instantiation_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: wrong_instantiation_source)), selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: cmp_eq(), k: 1),
   ])
 }
 
-test fn both_sides_aliased_refuses_one_type_mismatch() -> ProcessExit {
-  census_verdict_all([
-    census_ran(census: census_of(source: both_sides_aliased_source)),
-    census_premise(name: "the probe row's expectation holds", holds: row_holds(probe: aliased_both_sides_different_instantiation_probe, source: both_sides_aliased_source)),
-    census_premise(name: "exactly one blocking TypeMismatch", holds: blocking_count(source: both_sides_aliased_source) == 1),
-  ])
+test fn both_sides_aliased_refuses_one_type_mismatch() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(inline_fixture_module(content: both_sides_aliased_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1)
 }
 
 // THE ROSTER'S OWN SHAPE. Five probes under one class, each with an active row. Without this, an
@@ -201,8 +153,9 @@ test fn the_class_carries_exactly_five_active_rows() -> ProcessExit {
     applied_alias_admits_wrong_instantiation_probe,
     aliased_both_sides_different_instantiation_probe,
   ]
-  census_verdict_all([
-    census_premise(name: "five rows carry the class", holds: count(rows) == 5),
-    census_premise(name: "each named probe resolves active under this class", holds: all(named, probe => probe_active_under_this_class(probe: probe))),
-  ])
+  if count(rows) == 5 && all(named, probe => probe_active_under_this_class(probe: probe)) {
+    ExitSuccess
+  } else {
+    ExitFailure { code: 1, reason: "roster shape drifted: five active rows under this class, each named probe resolving active" }
+  }
 }
