@@ -22,7 +22,7 @@ import extdeps.ssh.session {
   ssh_session_exec_wire_refusal_text,
 }
 import std.measure { Second, second, second_count }
-import std.retry_law { RetryHint, RetryHintNone, RetryHintDelay, RetryHintUnresolved }
+import std.retry_law { RetryHint, RetryHintNone, RetryHintDelay, RetryHintUnresolved, retry_min_second, retry_max_second }
 import std.nat { Nat, nat_to_decimal_string }
 import std.integer { int_to_decimal_string }
 import std.checked_arithmetic { checked_int_to_nat }
@@ -623,6 +623,9 @@ type RemoteBuildDriven {
   // (side-chat review F2 on the slice): a window that spent with the effect still open must not move on, even
   // if the last host answer was a capacity refusal. Absent when no window ran (the walk's own answer governs).
   standing: RemoteBuildDelivery?
+  // How many times the client waited on a full roster's retry allowance and walked again, and what ended the
+  // waiting (remote_build_capacity_wait). CapacityWaitNotOffered with no waits when no host answered capacity-full.
+  capacity: RemoteBuildCapacityWaits
 }
 
 
@@ -644,7 +647,7 @@ fn remote_build_drive(context: FleetSshExecutionContext, worktree: String, reque
     Present { value: next } =>
       match remote_build_walk_refusal(now: started, caller: caller_deadline, candidates: count(candidates)) {
         Absent => remote_build_drive_from(context: context, worktree: worktree, request: request, pin: pin, caller_deadline: caller_deadline, started: started)
-        Present { value: detail } => RemoteBuildDriven { step: RemoteBuildTryHost { candidate: next }, deliveries: [], reattach: ReattachNotSentWithinCallerBound { detail: detail }, standing: none }
+        Present { value: detail } => RemoteBuildDriven { step: RemoteBuildTryHost { candidate: next }, deliveries: [], reattach: ReattachNotSentWithinCallerBound { detail: detail }, standing: none, capacity: remote_build_no_capacity_wait() }
       }
   }
 }
@@ -654,20 +657,27 @@ fn remote_build_drive_from(context: FleetSshExecutionContext, worktree: String, 
     Absent => none
     Present { value: at } => Present { value: remote_build_wait_deadline(started: at, caller: caller_deadline) }
   }
-  let walked = remote_build_walk(context: context, worktree: worktree, request: request, pin: pin, deadline: deadline)
+  // THE WALK WAITS ON A FULL ROSTER (remote_build_walk_waiting): a walk that ended with every candidate proven not
+  // sent, at least one of them because its pool was full, sleeps on the hosts' retry allowance and walks again inside
+  // this same deadline. The re-attach window below keeps measuring from `started`, which is now earlier than the first
+  // accept by the time spent waiting: that only ends a later window sooner, toward outcome-unknown, never toward a
+  // second production.
+  let waited = remote_build_walk_waiting(context: context, worktree: worktree, request: request, pin: pin, deadline: deadline, waits: 0, waited: second(count: 0), remaining: remote_build_reattach_rounds())
+  let walked = waited.walked
+  let capacity = waited.capacity
   match walked.step {
     RemoteBuildAnswered { host, answer } => {
       let attach = RemoteBuildAttachKey { tree: request.snapshot.tree, host: host }
       if !remote_build_reattach_opens(a: answer) {
-        RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachNotOpened, standing: none }
+        RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachNotOpened, standing: none, capacity: capacity }
       } else {
         match remote_build_pinned_candidates(pin: pin) |> filter(c => c.host == host) |> first {
           // The host the walk settled on is always one of its candidates; a walk that settled elsewhere has no
           // candidate to re-send to, and says so rather than guessing one.
-          Absent => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachRefused { resends: 0, capacity_full: 0, attach: attach, detail: "the walk settled on a host that is not among its candidates, so there is nothing to re-send to" }, standing: none }
+          Absent => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachRefused { resends: 0, capacity_full: 0, attach: attach, detail: "the walk settled on a host that is not among its candidates, so there is nothing to re-send to" }, standing: none, capacity: capacity }
           Present { value: candidate } =>
             match deadline {
-              Absent => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachRefused { resends: 0, capacity_full: 0, attach: attach, detail: "the client clock could not be read before the walk, so the request has no deadline to wait inside" }, standing: none }
+              Absent => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachRefused { resends: 0, capacity_full: 0, attach: attach, detail: "the client clock could not be read before the walk, so the request has no deadline to wait inside" }, standing: none, capacity: capacity }
               Present { value: d } => {
                 let waited = remote_build_reattach_loop(
                   context: context, worktree: worktree, request: request, candidate: candidate,
@@ -681,13 +691,14 @@ fn remote_build_drive_from(context: FleetSshExecutionContext, worktree: String, 
                   deliveries: concat(walked.deliveries, waited.deliveries),
                   reattach: waited.receipt,
                   standing: Present { value: waited.standing },
+                  capacity: capacity,
                 }
               }
             }
         }
       }
     }
-    _ => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachNotOpened, standing: none }
+    _ => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachNotOpened, standing: none, capacity: capacity }
   }
 }
 
@@ -725,6 +736,157 @@ fn remote_build_walk(context: FleetSshExecutionContext, worktree: String, reques
     }
   })
   RemoteBuildWalked { step: remote_build_next_step(candidates: candidates, attempts: state.attempts), deliveries: state.deliveries }
+}
+
+// ── THE CAPACITY WAIT: A FULL ROSTER IS WAITED ON, NOT REFUSED (INTERIM) ─────────────────────────────────
+//
+// gunbc.design_ruling remote_build_client_waits_on_the_retry_hint_operator_approved_2026_12_12. A walk tries each
+// candidate once; when every one of them is proven not sent and at least one said its pool was full
+// (HostCapacityFull, the room-not-work class whose answer is "capacity limited, retry allowed"), the request has
+// not been refused by anyone -- it arrived while the hosts were busy. Before this, that ended the request as
+// no-host-available, and the caller had to try again by hand. Now the client sleeps on the hosts' retry allowance
+// and walks the same candidates again, inside the request's one deadline; any other ending of a walk ends the
+// request exactly as before.
+//
+// THE WAIT IS THE LARGER OF TWO LOWER BOUNDS. The hosts' allowance is a lower bound on the caller's backoff, never a
+// permission (std.retry_law); the soonest any full host allows is the one that can admit first, so the client takes
+// the least readable allowance. The client's own lower bound is its re-send pace (remote_build_reattach_interval,
+// what one more attempt costs a host before it can answer), so a host that names a short allowance -- every door names
+// remote_build_capacity_retry_floor today -- can never make the client walk faster than that pace. A host that names
+// no allowance (RetryHintNone) leaves the pace as the client's own backoff. An allowance the client cannot read
+// (RetryHintUnresolved) is not treated as none: if no full host gave a readable one, the wait ends, typed.
+//
+// THE WAIT NEVER CROSSES THE DEADLINE. A walk is placed only when the wait plus one attempt at each candidate still
+// fits before it -- the same per-walk rule that admits the first walk under a bounded caller
+// (remote_build_walk_refusal) -- so a caller's --wait-bound ends a full roster with CapacityWaitBoundSpent, a typed
+// refusal on the receipt, never with a kill mid-wait. Without a caller bound, the deadline is the re-attach window's.
+//
+// WHAT THIS INTERIM DOES NOT DO, stated because it is the reason it is interim: no order between waiting clients (a
+// later client can be admitted first), no durable request (a client that dies while waiting leaves nothing behind),
+// and no host-side queue. DISSOLUTION: work-exec-2's durable route admits queued remote-build requests; this loop is
+// deleted in that change.
+type RemoteBuildCapacityWaitEnding
+  // No host answered capacity-full, or the walk settled: the walk's own answer is the request's answer.
+  = CapacityWaitNotOffered
+  // The wait plus one more walk would cross the request's deadline (the caller's bound or the re-attach window).
+  | CapacityWaitBoundSpent { wait: Second, detail: String }
+  // Every full host's retry allowance was unreadable, so no lower bound on the wait is established.
+  | CapacityWaitHintUnreadable { detail: String }
+  // The client clock could not be read, so a wait could not be placed inside the deadline.
+  | CapacityWaitUnclocked
+  // The sleep itself failed, so no interval elapsed and no further walk is made.
+  | CapacityWaitPaceFailed { wait: Second }
+  // The loop's visible bound (remote_build_reattach_rounds) was reached; the deadline check normally ends it first.
+  | CapacityWaitRoundsSpent
+
+type RemoteBuildCapacityWait
+  = CapacityWaitThenRewalk { wait: Second }
+  | CapacityWaitEnds { ending: RemoteBuildCapacityWaitEnding }
+
+type RemoteBuildCapacityWaits {
+  waits: Nat
+  waited: Second
+  ending: RemoteBuildCapacityWaitEnding
+}
+
+fn remote_build_no_capacity_wait() -> RemoteBuildCapacityWaits {
+  RemoteBuildCapacityWaits { waits: 0, waited: second(count: 0), ending: CapacityWaitNotOffered }
+}
+
+type RemoteBuildCapacityHints {
+  full: Nat
+  readable: List<Second>
+  unreadable: List<String>
+}
+
+// The full hosts' allowances, read: a named delay as itself, no allowance as the client's own pace, an unreadable
+// one kept apart with its cause.
+fn remote_build_capacity_hints(attempts: List<RemoteBuildAttempt>) -> RemoteBuildCapacityHints {
+  fold(attempts, init: RemoteBuildCapacityHints { full: 0, readable: [], unreadable: [] }, f: fn(acc, a) {
+    match a.answer {
+      HostCapacityFull { detail: _, retry } =>
+        match retry {
+          RetryHintDelay { delay } => RemoteBuildCapacityHints { full: acc.full + 1, readable: concat(acc.readable, [delay]), unreadable: acc.unreadable }
+          RetryHintNone => RemoteBuildCapacityHints { full: acc.full + 1, readable: concat(acc.readable, [remote_build_reattach_interval()]), unreadable: acc.unreadable }
+          RetryHintUnresolved { cause } => RemoteBuildCapacityHints { full: acc.full + 1, readable: acc.readable, unreadable: concat(acc.unreadable, [join([a.host as String, ": ", cause as String], "")]) }
+        }
+      _ => acc
+    }
+  })
+}
+
+// THE DECISION, PURE: what a walk's ending, the clock and the deadline admit. `candidates` is how many hosts the next
+// walk will try, each one attempt's budget (remote_build_step_budget).
+fn remote_build_capacity_wait(step: RemoteBuildStep, now: EpochSecs?, deadline: EpochSecs?, candidates: Int) -> RemoteBuildCapacityWait {
+  match step {
+    RemoteBuildNoHostAvailable { attempts } => {
+      let hints = remote_build_capacity_hints(attempts: attempts)
+      if hints.full == 0 {
+        CapacityWaitEnds { ending: CapacityWaitNotOffered }
+      } else {
+        match hints.readable |> first {
+          Absent => CapacityWaitEnds { ending: CapacityWaitHintUnreadable { detail: join(["every capacity-full host's retry allowance was unreadable: ", join(hints.unreadable, "; ")], "") } }
+          Present { value: head } => {
+            let soonest = fold(hints.readable, init: head, f: fn(m, d) { retry_min_second(a: m, b: d) })
+            let wait = retry_max_second(a: soonest, b: remote_build_reattach_interval())
+            match now {
+              Absent => CapacityWaitEnds { ending: CapacityWaitUnclocked }
+              Present { value: at } =>
+                match deadline {
+                  Absent => CapacityWaitEnds { ending: CapacityWaitUnclocked }
+                  Present { value: d } => {
+                    let walk = candidates * (second_count(s: remote_build_step_budget()) as Int)
+                    if at + (second_count(s: wait) as Int) + walk <= d {
+                      CapacityWaitThenRewalk { wait: wait }
+                    } else {
+                      CapacityWaitEnds { ending: CapacityWaitBoundSpent { wait: wait, detail: join(["the roster was full; a ", nat_to_decimal_string(value: second_count(s: wait)), " s wait and a ", int_to_decimal_string(value: walk), " s walk need more than the ", int_to_decimal_string(value: d - at), " s left before the deadline, so no further walk is made"], "") } }
+                    }
+                  }
+                }
+            }
+          }
+        }
+      }
+    }
+    RemoteBuildAnswered { host: _, answer: _ } => CapacityWaitEnds { ending: CapacityWaitNotOffered }
+    RemoteBuildTryHost { candidate: _ } => CapacityWaitEnds { ending: CapacityWaitNotOffered }
+  }
+}
+
+type RemoteBuildWaitedWalk {
+  walked: RemoteBuildWalked
+  capacity: RemoteBuildCapacityWaits
+}
+
+fn remote_build_waited_walk(walked: RemoteBuildWalked, waits: Nat, waited: Second, ending: RemoteBuildCapacityWaitEnding) -> RemoteBuildWaitedWalk {
+  RemoteBuildWaitedWalk { walked: walked, capacity: RemoteBuildCapacityWaits { waits: waits, waited: waited, ending: ending } }
+}
+
+// THE LOOP: walk; ask the decision; sleep and walk again only when it admits a wait. The deliveries of every walk
+// are kept, because each staged payload is a cleanup the receipt reports. `remaining` is the visible bound -- every
+// round sleeps at least one pace, so no more rounds than the window holds paces can fit.
+fn remote_build_walk_waiting(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, pin: RemoteBuildHostPin?, deadline: RemoteBuildWaitDeadline?, waits: Nat, waited: Second, remaining: Nat) -> RemoteBuildWaitedWalk {
+  let walked = remote_build_walk(context: context, worktree: worktree, request: request, pin: pin, deadline: deadline)
+  let candidates = count(remote_build_pinned_candidates(pin: pin))
+  let at = match deadline { Absent => none  Present { value: d } => Present { value: d.at } }
+  match remote_build_capacity_wait(step: walked.step, now: remote_build_client_clock_secs(), deadline: at, candidates: candidates) {
+    CapacityWaitEnds { ending } => remote_build_waited_walk(walked: walked, waits: waits, waited: waited, ending: ending)
+    CapacityWaitThenRewalk { wait } =>
+      if remaining == 0 {
+        remote_build_waited_walk(walked: walked, waits: waits, waited: waited, ending: CapacityWaitRoundsSpent)
+      } else if !sleep_delay_seconds_second_carrier_projection(duration: wait) {
+        remote_build_waited_walk(walked: walked, waits: waits, waited: waited, ending: CapacityWaitPaceFailed { wait: wait })
+      } else {
+        // A sleep can run long, so the next walk is placed again against the deadline before anything is sent.
+        match remote_build_walk_refusal(now: remote_build_client_clock_secs(), caller: at, candidates: candidates) {
+          Present { value: detail } => remote_build_waited_walk(walked: walked, waits: waits + 1, waited: second(count: second_count(s: waited) + second_count(s: wait)), ending: CapacityWaitBoundSpent { wait: wait, detail: detail })
+          Absent => {
+            let next = remote_build_walk_waiting(context: context, worktree: worktree, request: request, pin: pin, deadline: deadline, waits: waits + 1, waited: second(count: second_count(s: waited) + second_count(s: wait)), remaining: remaining - 1)
+            RemoteBuildWaitedWalk { walked: RemoteBuildWalked { step: next.walked.step, deliveries: concat(walked.deliveries, next.walked.deliveries) }, capacity: next.capacity }
+          }
+        }
+      }
+  }
 }
 
 // ── THE PRE-SEAT BUDGET ──────────────────────────────────────────────────────────────────────────────
@@ -976,6 +1138,8 @@ type RemoteBuildRequestResult {
   // standing (open, not resendable), not the last host answer (which may be a capacity refusal). Absent when no
   // window ran, in which case `step` governs.
   standing: RemoteBuildDelivery?
+  // The capacity waits, threaded from RemoteBuildDriven.
+  capacity: RemoteBuildCapacityWaits
 }
 
 // THE RUN'S RECEIPT KEEPS BOTH COMMITS: `commit` is the worktree snapshot S, the provenance of the source,
@@ -1128,7 +1292,7 @@ fn remote_build_run_with(worktree: String, context: FleetSshExecutionContext, sn
 // calls it and the witness calls the same, so the standing is threaded in exactly one place and cannot be silently
 // dropped at :1129 while the witness builds its own (side-chat review F2 round 3, point 1).
 fn remote_build_request_result_of_driven(operation: RemoteBuildOperation, driven: RemoteBuildDriven) -> RemoteBuildRequestResult {
-  RemoteBuildRequestResult { operation: operation, step: driven.step, deliveries: driven.deliveries, reattach: driven.reattach, standing: driven.standing }
+  RemoteBuildRequestResult { operation: operation, step: driven.step, deliveries: driven.deliveries, reattach: driven.reattach, standing: driven.standing, capacity: driven.capacity }
 }
 
 fn remote_build_request_results(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none) -> List<RemoteBuildRequestResult> {
@@ -1328,7 +1492,46 @@ fn remote_build_request_result_members(x: RemoteBuildRequestResult) -> List<Json
     json_kv(key: "deliveries", value: json_array(elements: map(x.deliveries, remote_build_delivery_json))),
     json_kv(key: "reattach", value: remote_build_reattach_json(r: x.reattach)),
   ]
-  concat(concat(head, mid), tail)
+  concat(concat(concat(head, mid), tail), remote_build_capacity_wait_members(c: x.capacity))
+}
+
+// THE CAPACITY WAIT ON THE RECEIPT, present only when a host answered capacity-full: a request no host answered
+// full renders exactly as before this change.
+fn remote_build_capacity_wait_members(c: RemoteBuildCapacityWaits) -> List<JsonKeyValue> {
+  match c.ending {
+    CapacityWaitNotOffered =>
+      if c.waits == 0 { [] } else { [json_kv(key: "capacity_wait", value: remote_build_capacity_wait_json(c: c))] }
+    _ => [json_kv(key: "capacity_wait", value: remote_build_capacity_wait_json(c: c))]
+  }
+}
+
+fn remote_build_capacity_wait_ending_word(e: RemoteBuildCapacityWaitEnding) -> String {
+  match e {
+    CapacityWaitNotOffered => "walk-answered"
+    CapacityWaitBoundSpent { wait: _, detail: _ } => "bound-spent"
+    CapacityWaitHintUnreadable { detail: _ } => "hint-unreadable"
+    CapacityWaitUnclocked => "unclocked"
+    CapacityWaitPaceFailed { wait: _ } => "pace-failed"
+    CapacityWaitRoundsSpent => "rounds-spent"
+  }
+}
+
+fn remote_build_capacity_wait_ending_detail(e: RemoteBuildCapacityWaitEnding) -> String {
+  match e {
+    CapacityWaitBoundSpent { wait: _, detail } => detail
+    CapacityWaitHintUnreadable { detail } => detail
+    CapacityWaitPaceFailed { wait } => join(["the ", nat_to_decimal_string(value: second_count(s: wait)), " s wait failed, so no interval elapsed"], "")
+    _ => ""
+  }
+}
+
+fn remote_build_capacity_wait_json(c: RemoteBuildCapacityWaits) -> JsonValue {
+  json_object(members: [
+    json_kv(key: "waits", value: json_string(s: nat_to_decimal_string(value: c.waits))),
+    json_kv(key: "waited_seconds", value: json_string(s: nat_to_decimal_string(value: second_count(s: c.waited)))),
+    json_kv(key: "ended", value: json_string(s: remote_build_capacity_wait_ending_word(e: c.ending))),
+    json_kv(key: "detail", value: json_string(s: remote_build_capacity_wait_ending_detail(e: c.ending))),
+  ])
 }
 
 fn remote_build_result_json(x: RemoteBuildRequestResult) -> JsonValue {

@@ -2,7 +2,7 @@ module test.claim.compute.remote_build_client_witness
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
 import std.optional { Present, Absent }
-import std.retry_law { RetryHintNone, retry_hint_from_delta }
+import std.retry_law { RetryHint, RetryHintNone, retry_hint_from_delta, retry_hint_unresolved }
 import extdeps.languages.json.emit { serialize_json }
 import std.process { ExitSuccess, ExitFailure }
 import product.host_identity { HostIdentity }
@@ -26,7 +26,7 @@ import gunbc.fleet.fleet_known_hosts_anchor { FleetSshExecutionContext }
 import gunbc.compute.compute_seat_term { compute_reservation_term_seconds }
 
 import extdeps.ssh.known_hosts { known_hosts_host_field }
-import std.measure { second, second_count, measure_le }
+import std.measure { Second, second, second_count, measure_le }
 import std.algebra { string_contains }
 import gunbc.compute.remote_build {
   RemoteBuildSourceRef, remote_build_source_ref_name, RemoteCompileEntry, RemoteRunClaims, RemoteClaimModule,
@@ -48,6 +48,9 @@ import gunbc.compute.remote_build {
   remote_build_execution_requirements_isolated,
 }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
+import gunbc.compute.remote_build_wire { remote_build_serve_answer, remote_build_capacity_body, remote_build_capacity_retry_floor, ServeHostFull, remote_build_serve_exit_code }
+import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
+import gunbc.compute.remote_build { RemoteBuildHostAnswer, HostCannotServe, remote_build_answer_from_exit }
 import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, remote_build_raw_payload_words, remote_build_raw_payload_capability, remote_build_probe_accepts_raw_payload, RestrictedCompileShape, RestrictedShapeRefused }
 import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_srv14 }
 import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel }
@@ -58,7 +61,10 @@ import gunbc.compute.remote_build_client {
   remote_build_pre_seat_budget,
   remote_build_reattach_loop, RemoteBuildReattachWaited,
   remote_build_result_answer, remote_build_result_served, remote_build_standing_word, remote_build_run_json, remote_test_request_readings,
-  RemoteBuildDriven, remote_build_request_result_of_driven,
+  RemoteBuildDriven, remote_build_request_result_of_driven, remote_build_no_capacity_wait,
+  remote_build_capacity_wait, RemoteBuildCapacityWait, CapacityWaitThenRewalk, CapacityWaitEnds,
+  CapacityWaitNotOffered, CapacityWaitBoundSpent, CapacityWaitHintUnreadable, CapacityWaitUnclocked,
+  RemoteBuildCapacityWaits,
   remote_build_answer_word, remote_build_answer_text, ReattachNotOpened,
   ReattachSettledBy, ReattachWindowSpent, remote_build_reattach_json,
   RemoteBuildAttachKey, WaitBoundBySeatTerm, WaitBoundByCaller, remote_build_wait_deadline, remote_build_next_resend_admitted,
@@ -167,7 +173,7 @@ fn w_run(results: List<RemoteBuildRequestResult>) -> RemoteBuildRun {
 // witness exercises the same threading production does. A request result for an OPEN window whose last WALK evidence
 // was a capacity refusal: the step holds the capacity evidence, the standing holds the accumulated open Uncertain.
 fn w_result(step: RemoteBuildStep, standing: RemoteBuildDelivery?) -> RemoteBuildRequestResult {
-  remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: step, deliveries: [], reattach: ReattachNotOpened, standing: standing })
+  remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: step, deliveries: [], reattach: ReattachNotOpened, standing: standing, capacity: remote_build_no_capacity_wait() })
 }
 
 fn w_open_capacity_result(host: HostIdentity, standing: RemoteBuildDelivery) -> RemoteBuildRequestResult {
@@ -922,4 +928,125 @@ test fn a_route_refusal_moves_the_walk_on_and_a_request_refusal_settles_it() -> 
          RemoteBuildAnswered { host, answer: HostRefusedRequest { detail: _ } } => host == operator_host_srv14
          _ => false
        }
+}
+
+// ── THE CAPACITY WAIT (gunbc.design_ruling remote_build_client_waits_on_the_retry_hint_operator_approved_2026_12_12) ──
+
+// THE ANSWER A FULL HOST ACTUALLY GIVES, through the real route: the host's own mint of a capacity-limited answer
+// (remote_build_serve_answer over remote_build_capacity_body, the shape both the door's pool-full refusal and the
+// request path's wait-bound refusal send), read by the client's own reader (remote_build_answer_from_exit) for the
+// exit code that ending carries. Every claim below that supplies a step built from this is reading what a host emits.
+fn w_full_host_answer(retry_after: Second) -> RemoteBuildHostAnswer {
+  match remote_build_serve_answer(ending: ServeHostFull, text: remote_build_capacity_body(retry_after: retry_after, detail: "remote-build: the seat pool is full")) {
+    CliWirePrintable { bytes, exit: _ } => remote_build_answer_from_exit(exit_code: remote_build_serve_exit_code(e: ServeHostFull), stdout: bytes, stderr: "")
+    CliWireUnprintable { cause } => HostCannotServe { detail: cause as String }
+  }
+}
+
+fn w_full_roster(answer: RemoteBuildHostAnswer) -> RemoteBuildStep {
+  RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: answer }] }
+}
+
+fn w_wait_of(w: RemoteBuildCapacityWait) -> Int {
+  match w {
+    CapacityWaitThenRewalk { wait } => second_count(s: wait) as Int
+    CapacityWaitEnds { ending: _ } => 0 - 1
+  }
+}
+
+// A FULL ROSTER IS WAITED ON AND WALKED AGAIN, WHERE IT USED TO END THE REQUEST. The step is the walk's own
+// (remote_build_next_step over the pinned roster, with the answer a full host really sends), and the decision admits
+// a wait. ROUTE, NOT ONLY ANSWER: with the floor the doors name today the wait is the client's pace (the host's 30 s
+// is below it); with an allowance above the pace the wait IS that allowance -- so the host's hint was read, and a
+// reader that ignored it would wait the pace both times and go red on the second arm. RED CONTROL: on main a walk
+// that ended no-host-available was the request's final answer; delete the loop's call in remote_build_drive_from and
+// the decision is never asked, so a full roster refuses again.
+test fn a_full_roster_now_waits_on_the_hosts_allowance_and_walks_again() -> Bool {
+  let candidates = remote_build_pinned_candidates(pin: Present { value: PinRostered { host: operator_host_srv14 } })
+  let pace = second_count(s: remote_build_reattach_interval()) as Int
+  let room = 100000
+  let at_floor = remote_build_next_step(candidates: candidates, attempts: candidates |> map(c => RemoteBuildAttempt { host: c.host, answer: w_full_host_answer(retry_after: remote_build_capacity_retry_floor) }))
+  let above = remote_build_next_step(candidates: candidates, attempts: candidates |> map(c => RemoteBuildAttempt { host: c.host, answer: w_full_host_answer(retry_after: second(count: 900)) }))
+  count(candidates) == 1
+    && w_wait_of(w: remote_build_capacity_wait(step: at_floor, now: Present { value: 1000 }, deadline: Present { value: 1000 + room }, candidates: 1)) == pace
+    && w_wait_of(w: remote_build_capacity_wait(step: above, now: Present { value: 1000 }, deadline: Present { value: 1000 + room }, candidates: 1)) == 900
+}
+
+// A WAIT THAT WOULD CROSS THE BOUND IS REFUSED, TYPED, AND THE BOUNDARY IS EXACT. A wait is admitted only when the
+// wait plus one attempt at each candidate still fits before the deadline (a caller's --wait-bound, or the re-attach
+// window): at exactly that room it waits; one second less and it ends CapacityWaitBoundSpent, naming the wait; a
+// second candidate needs a second attempt's budget. RED CONTROL: admit a wait on the wait alone, or on one attempt
+// regardless of the candidate count, and the second or fourth arm goes red -- that walk would run past the caller's
+// bound and be killed with no receipt.
+test fn red_a_wait_that_would_cross_the_wait_bound_ends_bound_spent() -> Bool {
+  let full = w_full_roster(answer: HostCapacityFull { detail: "full", retry: RetryHintNone })
+  let pace = second_count(s: remote_build_reattach_interval()) as Int
+  let attempt = second_count(s: remote_build_step_budget()) as Int
+  let exact = 1000 + pace + attempt
+  w_wait_of(w: remote_build_capacity_wait(step: full, now: Present { value: 1000 }, deadline: Present { value: exact }, candidates: 1)) == pace
+    && match remote_build_capacity_wait(step: full, now: Present { value: 1000 }, deadline: Present { value: exact - 1 }, candidates: 1) {
+         CapacityWaitEnds { ending: CapacityWaitBoundSpent { wait, detail } } => second_count(s: wait) as Int == pace && string_contains(detail, "no further walk")
+         _ => false
+       }
+    && w_wait_of(w: remote_build_capacity_wait(step: full, now: Present { value: 1000 }, deadline: Present { value: exact + attempt }, candidates: 2)) == pace
+    && match remote_build_capacity_wait(step: full, now: Present { value: 1000 }, deadline: Present { value: exact }, candidates: 2) {
+         CapacityWaitEnds { ending: CapacityWaitBoundSpent { wait: _, detail: _ } } => true
+         _ => false
+       }
+}
+
+fn w_wait_for_hint(retry: RetryHint) -> Int {
+  w_wait_of(w: remote_build_capacity_wait(step: w_full_roster(answer: HostCapacityFull { detail: "full", retry: retry }), now: Present { value: 1000 }, deadline: Present { value: 1000 + 100000 }, candidates: 1))
+}
+
+// NO WAIT IS EVER SHORTER THAN THE CLIENT'S RE-SEND PACE. A host's allowance is a lower bound on the backoff, and so is
+// the pace (what one more attempt costs a host before it can answer); the wait is the larger. A zero allowance, the
+// doors' 30 s floor and no allowance at all each wait the pace; an allowance one second above it waits that. With two
+// full hosts the soonest readable allowance governs. RED CONTROL: wait on the host's allowance alone and the first two
+// arms go red (a client re-walking every 30 s, each walk a door resolve on every host); take the largest allowance
+// instead of the soonest and the last arm goes red.
+test fn red_no_capacity_wait_is_shorter_than_the_resend_pace() -> Bool {
+  let pace = second_count(s: remote_build_reattach_interval())
+  let room = Present { value: 1000 + 100000 }
+  let at = Present { value: 1000 }
+  let two = RemoteBuildNoHostAvailable { attempts: [
+    RemoteBuildAttempt { host: operator_host_srv14, answer: HostCapacityFull { detail: "full", retry: retry_hint_from_delta(delay: second(count: pace + 400)) } },
+    RemoteBuildAttempt { host: operator_host_srv4, answer: HostCapacityFull { detail: "full", retry: retry_hint_from_delta(delay: second(count: pace + 100)) } },
+  ] }
+  w_wait_for_hint(retry: retry_hint_from_delta(delay: second(count: 0))) == pace as Int
+    && w_wait_for_hint(retry: retry_hint_from_delta(delay: remote_build_capacity_retry_floor)) == pace as Int
+    && w_wait_for_hint(retry: RetryHintNone) == pace as Int
+    && w_wait_for_hint(retry: retry_hint_from_delta(delay: second(count: pace + 1))) == (pace + 1) as Int
+    && w_wait_of(w: remote_build_capacity_wait(step: two, now: at, deadline: room, candidates: 2)) == (pace + 100) as Int
+}
+
+// ONLY A CAPACITY ANSWER OFFERS A WAIT, AND AN UNREADABLE ALLOWANCE OR CLOCK ENDS IT TYPED. A roster no host answered
+// full (here: route refusals only) and a walk that settled are the request's answer, exactly as before; a full host
+// whose allowance cannot be read is not treated as having named none; and with no clock no wait is placed. RED
+// CONTROL: offer the wait on any no-host-available walk and the first arm goes red (a host that cannot serve the words
+// would be re-walked until the deadline); read an unresolved allowance as none and the third goes red.
+test fn only_a_capacity_answer_offers_a_wait_and_unreadable_facts_end_it_typed() -> Bool {
+  let at = Present { value: 1000 }
+  let room = Present { value: 1000 + 100000 }
+  let not_served = RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: HostRouteDoesNotServe { detail: "words" } }] }
+  let unreadable = w_full_roster(answer: HostCapacityFull { detail: "full", retry: retry_hint_unresolved(cause: "retry_after was not a count" as NonEmptyStr) })
+  let full = w_full_roster(answer: HostCapacityFull { detail: "full", retry: RetryHintNone })
+  match remote_build_capacity_wait(step: not_served, now: at, deadline: room, candidates: 1) { CapacityWaitEnds { ending: CapacityWaitNotOffered } => true  _ => false }
+    && match remote_build_capacity_wait(step: RemoteBuildAnswered { host: operator_host_srv14, answer: HostServed { receipt: "{}" } }, now: at, deadline: room, candidates: 1) { CapacityWaitEnds { ending: CapacityWaitNotOffered } => true  _ => false }
+    && match remote_build_capacity_wait(step: unreadable, now: at, deadline: room, candidates: 1) { CapacityWaitEnds { ending: CapacityWaitHintUnreadable { detail } } => string_contains(detail, "not a count")  _ => false }
+    && match remote_build_capacity_wait(step: full, now: none, deadline: room, candidates: 1) { CapacityWaitEnds { ending: CapacityWaitUnclocked } => true  _ => false }
+}
+
+// THE RECEIPT CARRIES THE WAIT ONLY WHEN A HOST ANSWERED FULL. A request with no capacity answer renders exactly as
+// before this change (no capacity_wait key); a full roster whose wait crossed the bound names its ending and waits.
+// RED CONTROL: render the member unconditionally and the first arm goes red (every receipt changes shape); drop it and
+// the second goes red (a bound-spent request reads as a bare no-host-available).
+test fn the_receipt_names_the_capacity_wait_only_when_a_host_answered_full() -> Bool {
+  let full = w_full_roster(answer: HostCapacityFull { detail: "full", retry: RetryHintNone })
+  let quiet = remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: full, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() })
+  let spent = remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: full, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: RemoteBuildCapacityWaits { waits: 2, waited: second(count: 1064), ending: CapacityWaitBoundSpent { wait: second(count: 532), detail: "no further walk" } } })
+  let a = serialize_json(v: remote_build_run_json(r: w_run(results: [quiet])))
+  let b = serialize_json(v: remote_build_run_json(r: w_run(results: [spent])))
+  !a.contains("capacity_wait")
+    && b.contains("\"capacity_wait\"") && b.contains("\"ended\": \"bound-spent\"") && b.contains("\"waits\": \"2\"") && b.contains("\"waited_seconds\": \"1064\"")
 }
