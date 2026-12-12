@@ -92,7 +92,7 @@ import extdeps.github.expressions {
 }
 import std.unicode.scalar { ascii_lowercase }
 import gunbc.fleet.fleet_converge_scope { FleetConvergeScope, FullHost, LaunchEnvironment, FabricAllocationStoreOnly, WorkspaceSlotCommissioningOnly, WorkspaceAllocationOnly, LiveDeploy }
-import gunbc.fleet.fleet_plan_artifact_location { fleet_converge_plan_artifact_dir }
+import gunbc.fleet.fleet_plan_artifact_location { fleet_converge_plan_artifact_dir_env }
 
 import gunbc.namecheap.observation_artifact { namecheap_observation_receipt_path }
 
@@ -1687,7 +1687,7 @@ fn fleet_converge_plan_revision_download_step() -> Step {
     with: Present {
       value: [
         kv(key: "name", value: yaml_string(s: gunbc_fleet_converge_plan_artifact_name)),
-        kv(key: "path", value: yaml_string(s: fleet_converge_plan_artifact_dir)),
+        kv(key: "path", value: yaml_string(s: fleet_converge_plan_artifact_dir_env_expression)),
         kv(key: "github-token", value: yaml_string(s: "${{ secrets.GITHUB_TOKEN }}")),
         kv(key: "run-id", value: yaml_string(s: "${{ github.event.inputs.plan_workflow_run_id }}")),
       ]
@@ -1768,7 +1768,7 @@ fn fleet_converge_plan_revision_job() -> Outcome<Job> {
     environment: none,
     steps: steps,
     needs: fleet_converge_job_needs(id: fleet_converge_plan_revision_job_id),
-    env: none,
+    env: Present { value: [kv(key: fleet_converge_plan_artifact_dir_env as String, value: yaml_string(s: fleet_converge_plan_artifact_dir_per_run_value))] },
     outputs: Present {
       value: [kv(key: fleet_converge_plan_revision_output_name, value: yaml_string(s: "${{ steps.plan_revision.outputs.revision }}"))]
     },
@@ -1817,6 +1817,14 @@ data fleet_converge_allocation_store_plan_step_if: String = fleet_converge_mode_
 data fleet_converge_workspace_commissioning_plan_step_if: String = fleet_converge_mode_step_if(mode: WorkspaceCommissioningPlan)
 
 data fleet_converge_any_plan_step_if: String = fleet_converge_any_mode_step_if(modes: [FullHostPlan, LaunchEnvironmentPlan, AllocationStorePlan, WorkspaceCommissioningPlan, WorkspaceAllocationPlan])
+
+// THE PER-RUN PLAN ARTIFACT DIRECTORY. The generated workflow sets GUNBC_FLEET_CONVERGE_PLAN_ARTIFACT_DIR
+// from the run id so two concurrent runs never collide on one directory (the collision that made a
+// person-owned run fail after a 12-minute witness, pull/16891#issuecomment-7103879443). The Dag code
+// reads it through gunbc.fleet.fleet_plan_artifact_location::resolve_fleet_converge_plan_artifact_dir;
+// the upload/download steps read it through the env expression.
+data fleet_converge_plan_artifact_dir_env_expression: String = "${{ env.GUNBC_FLEET_CONVERGE_PLAN_ARTIFACT_DIR }}"
+data fleet_converge_plan_artifact_dir_per_run_value: String = "/tmp/gunbc-fleet-converge-${{ github.run_id }}"
 
 // THE VERDICT STEP'S OWN GATE (gunbc.design_argument::consumption, gunbc.design_argument::earliest_unjustified_boundary step 4). The serve-entry verdict is consumed by exactly
 // one reader -- the dashboard swap's pre-swap admission -- which can only be reached from a
@@ -2150,7 +2158,7 @@ fn fleet_converge_plan_upload_step() -> Step {
     with: Present {
       value: workflow_artifact_upload_with(
         name: gunbc_fleet_converge_plan_artifact_name,
-        path: fleet_converge_plan_artifact_dir,
+        path: fleet_converge_plan_artifact_dir_env_expression,
         retention_days: Present { value: 30 },
         compression_level: Present { value: 0 },
         absence: AbsenceRefused,
@@ -2171,7 +2179,7 @@ fn fleet_converge_plan_download_step() -> Step {
     with: Present {
       value: [
         kv(key: "name", value: yaml_string(s: gunbc_fleet_converge_plan_artifact_name)),
-        kv(key: "path", value: yaml_string(s: fleet_converge_plan_artifact_dir)),
+        kv(key: "path", value: yaml_string(s: fleet_converge_plan_artifact_dir_env_expression)),
         kv(key: "github-token", value: yaml_string(s: "${{ secrets.GITHUB_TOKEN }}")),
         kv(key: "run-id", value: yaml_string(s: "${{ github.event.inputs.plan_workflow_run_id }}")),
       ]
@@ -5872,7 +5880,10 @@ fn fleet_converge_srv1_root_mutation_approval_steps(selects: List<String>) -> Li
 // what each mode does lives in gunbc.fleet.srv1_root_mutation_approval_run
 // srv1_root_mutation_mode_authorities, and a mode with no row there files nothing.
 fn fleet_converge_srv1_root_mutation_job_env() -> List<YamlKeyValue> {
-  [kv(key: srv1_root_mutation_mode_env, value: yaml_string(s: "${{ github.event.inputs.mode }}"))]
+  [
+    kv(key: srv1_root_mutation_mode_env, value: yaml_string(s: "${{ github.event.inputs.mode }}")),
+    kv(key: fleet_converge_plan_artifact_dir_env as String, value: yaml_string(s: fleet_converge_plan_artifact_dir_per_run_value)),
+  ]
 }
 
 fn fleet_converge_dashboard_deploy_job() -> Outcome<Job> {
@@ -5891,7 +5902,7 @@ fn fleet_converge_dashboard_deploy_job() -> Outcome<Job> {
           id: "dashboard_plan_receipt_download",
           name: "Download the plan artifact (carries the plan receipt) from the plan run",
           artifact: gunbc_fleet_converge_plan_artifact_name,
-          path: fleet_converge_plan_artifact_dir,
+          path: fleet_converge_plan_artifact_dir_env_expression,
           run_id_expression: "${{ github.event.inputs.plan_workflow_run_id }}",
         )),
           fleet_converge_admit_apply_run_pointer_step(if_condition: fleet_converge_dispatch_event_if),
@@ -7254,7 +7265,7 @@ fn fleet_converge_job_with_steps(steps: List<Outcome<Step>>) -> Outcome<Job> {
     environment: none,
     steps: zesty_steps,
     needs: fleet_converge_job_needs(id: fleet_converge_shared_job_id),
-    env: none,
+    env: Present { value: [kv(key: fleet_converge_plan_artifact_dir_env as String, value: yaml_string(s: fleet_converge_plan_artifact_dir_per_run_value))] },
     outputs: none,
     if_condition: Present { value: fleet_converge_after_grant_wait_if(after_build: true, mode_if: fleet_converge_shared_job_if) },
     timeout_minutes: Present { value: zesty_timeout },
@@ -7332,7 +7343,7 @@ fn fleet_converge_rlm_launch_deployment_receipt_job() -> Outcome<Job> {
           id: "rlm_plan_download",
           name: "Download fleet converge plan artifact (plan run)",
           artifact: gunbc_fleet_converge_plan_artifact_name,
-          path: fleet_converge_plan_artifact_dir,
+          path: fleet_converge_plan_artifact_dir_env_expression,
           run_id_expression: "${{ github.event.inputs.plan_workflow_run_id }}",
         )),
           outcome_accepted(value: fleet_converge_receipt_download_step(
@@ -7368,7 +7379,7 @@ fn fleet_converge_rlm_launch_deployment_receipt_job() -> Outcome<Job> {
     environment: none,
     steps: zesty_steps,
     needs: fleet_converge_job_needs(id: fleet_converge_mode_job_id(mode: RlmLaunchDeploymentReceipt)),
-    env: none,
+    env: Present { value: [kv(key: fleet_converge_plan_artifact_dir_env as String, value: yaml_string(s: fleet_converge_plan_artifact_dir_per_run_value))] },
     outputs: none,
     if_condition: Present { value: fleet_converge_rlm_receipt_step_if },
     timeout_minutes: Present { value: minute_count(gunbc_ci_rlm_launch_deployment_receipt_job_backstop_timeout()) },
