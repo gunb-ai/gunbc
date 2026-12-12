@@ -569,7 +569,9 @@ fn pool_and_fold(
       reason: "rdpr: tree-release guard - importer facts are present but the located population is empty; refusing an empty projection rather than measuring nothing"
     )
   } else {
+  let _pre_rbp_peak = mark_peak(stage: "pre_roots_by_path")
   let roots_by_path = v2.lens.module_graph.reference_derived_roots_by_path(items: minimal_items)
+  let _rbp_peak = mark_peak(stage: "post_roots_by_path")
   let fold = std.algebra.fold_list(
     xs: filter(
       xs: facts,
@@ -872,6 +874,16 @@ fn host_route_entry() -> std.process.ProcessExit {
             v2.std.diagnostic.Rejected { diagnostics: _ } =>
               std.process.exit_failure(reason: "rdpr: the fold context refused")
             v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
+              let _ctx_roots_line = mark(field: "ctx_roots_held", value: to_string(value: std.algebra.length(xs: ctx.roots.roots)))
+              let _ctx_ns_line = mark(field: "ctx_namespaces_built", value: to_string(value: ctx.namespaces_built))
+              let _ctx_closure_line = mark(
+                field: "ctx_closure_present",
+                value: match ctx.closure_declarations {
+                  std.optional.Present { value: _ } => "yes"
+                  std.optional.Absent => "no"
+                }
+              )
+              let _ctx_peak = mark_peak(stage: "after_context_built")
               let idx = ctx.symbol_index
               let _mode_line = mark(
                 field: "index_entry_mode",
