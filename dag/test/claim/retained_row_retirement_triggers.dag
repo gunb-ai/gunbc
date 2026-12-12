@@ -115,6 +115,15 @@ fn module_declared_live(facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
 
 // THE FILE THE MODULE NAME DERIVES, taken from the lens row rather than guessed from the module name —
 // a claim that reconstructed the path itself would be checking its own guess and not the lens.
+// `filesystem_read` is spelled BARE because it is a builtin, not a declaration: its result type's one
+// home is the builtin kernel record in `v1.compiler.infer_method` (gunbc.design_argument::single_authority),
+// and the .dag seam `v2.std.live_read.filesystem_read` drags `src/v2/std/live_read.dag:18:6: unresolved type
+// 'FilesystemReadResult'` into a claim closure — measured, not argued: the first execution of this witness
+// refused all eight rows with exactly that diagnostic. gunbc.integration_concern
+// ::bare_free_call_builtin_name_refuses_at_native_resolve records the same builtin-bare-name condition
+// (with `count` and `concat`) as the spelling the native resolver binds; fully qualifying a BUILTIN would
+// be qualifying a non-declaration, which is not what gunbc.design_ruling::declaration_references_are_fully_qualified
+// asks for.
 fn declared_path_of(facts: List<v2.lens.module_graph.ModuleDeclarationFact>, module_path: String) -> String {
   std.algebra.fold_list(
     xs: facts |> filter(f => f.module == module_path) |> map(f => f.path),
@@ -132,7 +141,7 @@ fn declares_the_name(file_text: String, decl_name: String) -> Bool {
 // back, with a description in place of a trigger.
 test fn every_retained_row_carries_a_bound_dissolution() -> std.process.ProcessExit {
   gunbc.compile_census_probe.census_verdict_all(
-    list_append(
+    std.algebra.list_append(
       left: [gunbc.compile_census_probe.census_premise(name: "the retained kernel is not empty", holds: (retained_rows() |> count) > 0)],
       right: retained_rows() |> map(row => gunbc.compile_census_probe.census_premise(
         name: row.source_file + " carries a bound dissolution",
@@ -169,8 +178,8 @@ test fn every_retained_trigger_fires_when_its_subject_is_gone() -> std.process.P
 // separately so the falsifier cannot be satisfied by a roster that merely grew.
 data planted_unbound_row: test.retirement.model.RetainedLegacyRustTestModule = test.retirement.model.RetainedLegacyRustTestModule {
   source_file: "planted_unbound_dissolution.rs",
-  purpose: "PLANTED, NOT RETAINED: a row whose dissolution is a description rather than a trigger — the arm every row of dag/test/retirement/model.dag carried before this witness existed. It exists so that every_retained_row_carries_a_bound_dissolution cannot be satisfied by a judgment that never says false." as NonEmptyStr,
-  dissolution: std.dissolution.unbound_dissolution(description: "planted unbound arm: never read by dissolution_status" as NonEmptyStr),
+  purpose: "PLANTED, NOT RETAINED: a row whose dissolution is a description rather than a trigger — the arm every row of dag/test/retirement/model.dag carried before this witness existed. It exists so that every_retained_row_carries_a_bound_dissolution cannot be satisfied by a judgment that never says false." as std.types.NonEmptyStr,
+  dissolution: std.dissolution.unbound_dissolution(description: "planted unbound arm: never read by dissolution_status" as std.types.NonEmptyStr),
 }
 
 test fn the_bound_judgment_discriminates_a_planted_unbound_row() -> std.process.ProcessExit {
@@ -180,7 +189,7 @@ test fn the_bound_judgment_discriminates_a_planted_unbound_row() -> std.process.
       holds: retained_rows() |> all(row => std.dissolution.dissolution_is_bound(condition: row.dissolution))),
     gunbc.compile_census_probe.census_premise(
       name: "adding a planted unbound row makes the same judgment false",
-      holds: !(list_append(left: retained_rows(), right: [planted_unbound_row])
+      holds: !(std.algebra.list_append(left: retained_rows(), right: [planted_unbound_row])
         |> all(row => std.dissolution.dissolution_is_bound(condition: row.dissolution)))),
     gunbc.compile_census_probe.census_premise(
       name: "the planted row reads unbound through the fold, not through a spelling",
@@ -230,7 +239,7 @@ test fn no_two_retained_rows_share_a_source_file() -> std.process.ProcessExit {
 test fn every_trigger_ref_cites_a_declaration_the_live_seed_tree_carries() -> std.process.ProcessExit {
   let facts = seed_pool()
   gunbc.compile_census_probe.census_verdict_all(
-    list_append(
+    std.algebra.list_append(
       left: [gunbc.compile_census_probe.census_premise(
         name: "the live seed read returned a corpus, not a projection of the cited refs",
         holds: (facts |> count) > (cited_population() |> map(ref => ref.module_path as String) |> filter(m => (facts |> any(f => f.module == m)) == false) |> count))],
@@ -242,7 +251,7 @@ test fn every_trigger_ref_cites_a_declaration_the_live_seed_tree_carries() -> st
             let decl_name = ref.decl_name as String
             if module_declared_live(facts: facts, module_path: module_path) {
               let path = declared_path_of(facts: facts, module_path: module_path)
-              declares_the_name(file_text: v2.std.live_read.filesystem_read(path: path).content, decl_name: decl_name)
+              declares_the_name(file_text: filesystem_read(path: path).content, decl_name: decl_name)
             } else {
               false
             }
