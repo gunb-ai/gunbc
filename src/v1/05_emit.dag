@@ -778,7 +778,7 @@ fn keyed_container_has_target_inhabitant(container_name: String, target: RenderT
 }
 
 fn emit_node_type(n: Node, target: RenderTarget, source_indices: Map<String, NewlineIndex>) -> String {
-  render_node_type(n: n, target: target, shared_types: empty_set(), source_indices: source_indices)
+  render_node_type(n: n, target: target, shared_types: v1.compiler.infer_emit_info.empty_shared_types(), source_indices: source_indices)
 }
 
 fn named_type_vars_in_inferred(inferred: InferredNode?) -> List<String> {
@@ -799,7 +799,7 @@ fn named_type_vars_in_node(n: Node) -> List<String> {
 fn render_named_type_base(n: Node, target: RenderTarget, source_indices: Map<String, NewlineIndex>) -> String {
   let tn = authored_name_at(source_indices: source_indices, node: n)
   let base = coerce_primitive_type(decision: type_reference_realization(n: n, dag_name: tn, target: target), dag_name: tn)
-  let explicit_params = n.params |> map(p => render_node_type(n: param_node_type_expr(n: p), target: target, shared_types: empty_set(), source_indices: source_indices))
+  let explicit_params = n.params |> map(p => render_node_type(n: param_node_type_expr(n: p), target: target, shared_types: v1.compiler.infer_emit_info.empty_shared_types(), source_indices: source_indices))
   let inferred_params = if explicit_params |> count == 0 { named_type_vars_in_node(n: n) } else { [] }
   let param_names = concat(explicit_params, inferred_params)
   if param_names |> count == 0 {
@@ -810,7 +810,7 @@ fn render_named_type_base(n: Node, target: RenderTarget, source_indices: Map<Str
   }
 }
 
-fn render_node_type(n: Node, target: RenderTarget, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>) -> String {
+fn render_node_type(n: Node, target: RenderTarget, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>) -> String {
   let tn = authored_name_at(source_indices: source_indices, node: n)
   let n_is_error = if n.inferred != none { is_compiler_error(inferred: n.inferred.value) } else { false }
   let n_is_type_var = if n.inferred != none { is_type_variable(inferred: n.inferred.value) } else { false }
@@ -863,7 +863,13 @@ fn render_node_type(n: Node, target: RenderTarget, shared_types: Set<String>, so
 
   let is_conj = n.connective == Conj
   let is_disj = n.connective == Disj
-  let shared = set_contains(shared_types, qualified_last_segment(name: tn))
+  // THE SHARED/Rc DECISION AT THE v1 RENDER SITE, ASKED OF THE ONE PREDICATE (manager ruling
+  // msg_5cc409a9 point 1: the predicate lives in v1.compiler.infer_emit_info, upstream of this
+  // module -- reached by full path, no import change, no downward edge). The leaf-keyed
+  // set_contains(this leaf) this line replaces is the by-spelling key the series removes; the
+  // routed predicate answers on the resolved declaration and refuses the wrap for machine scalars
+  // and aliases (condition-1: the PositiveInt alias field renders its target's representation).
+  let shared = v1.compiler.infer_emit_info.reference_is_shared_type(n: n, leaf: qualified_last_segment(name: tn), shared_types: shared_types, source_indices: source_indices, env: v1.compiler.infer_env.empty_type_env(), family: "render_node_type")
 
   if is_disj {
     let base = if n.ident_span != none {
