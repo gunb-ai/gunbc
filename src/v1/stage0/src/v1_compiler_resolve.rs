@@ -680,6 +680,10 @@ pub fn resolve_import(
     }
 }
 
+pub fn module_exports_kernel_spellings(module_name: String) -> bool {
+    (module_name.clone() == "std.types".to_string())
+}
+
 pub fn get_exported_names(
     module: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -720,9 +724,17 @@ pub fn get_exported_names(
             }
             __result
         });
+        let kernel_names = if module_exports_kernel_spellings(crate::v1_std_core::authored_name_at(
+            source_indices.clone(),
+            module.clone(),
+        )) {
+            Rc::new(v1_rt::map_keys(&kernel_type_set()))
+        } else {
+            Rc::new(vec![])
+        };
         v1_rt::concat(
             v1_rt::concat(declared_names.clone(), imported_names.clone()),
-            Rc::new(v1_rt::map_keys(&kernel_type_set())),
+            kernel_names.clone(),
         )
     }
 }
