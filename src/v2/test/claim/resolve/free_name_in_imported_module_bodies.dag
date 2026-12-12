@@ -1,0 +1,46 @@
+module v2.test.claim.resolve.free_name_in_imported_module_bodies
+
+// SUBJECT for the ad-hoc migrate-to-admitted-import work under the ruling
+// native_resolve_refusal_is_correct_and_sites_migrate_2026_12_11 (a sibling class of the
+// native-resolve roster-head node native-resolve-binds-a-kernel-primitive-called-over-closure-parameters,
+// but NOT that class: these are neither a collection-roster primitive-call head (concat/count) nor a
+// roster template identity -- they are an ordinary TYPE import (List from std.types) and an ordinary
+// DECLARED-VARIANT import (Equal, an Ordering variant from std.algebra)). The refusal is correct; the
+// site migrates to the admitted import. No resolver edit, no ambient lookup, no new bare-name exception.
+//
+// WHY A PURPOSE-BUILT SUBJECT AND NOT A NEAREST EXISTING CLAIM (executed finding, base origin/main):
+// the nearest instrument-free claims do not end at these byte sites -- self_host/closure_emission stops
+// on a DIFFERENT names_without_imports head (discriminant @ v2:std/model_core.dag 4096..4108) before
+// reaching json/emit, and generated/cross_representation_equality:all is an empty selection
+// (universe_underived). The native check-layout verb is a WHOLE-POPULATION walk over a source root, not
+// a per-module prepare. So this subject's closure is the entry: it reaches the two sites and no frontier.
+//
+// FRONTIER-CLEAN (static import-closure BFS at base): extdeps.languages.json.emit imports a 39-module
+// closure and std.decl_ref a 10-module closure; NEITHER reaches std.model_core / std.primitive_identity
+// / std.primitive_projection. So native prepare of THIS subject's closure ends at the two admitted-import
+// sites -- bare List @ dag/extdeps/languages/json/emit.dag bytes 4671..4675 (json_escape_scalar return
+// annotation; admitted by std.types { List }) and bare match-pattern constructor Equal @
+// dag/std/decl_ref.dag bytes 6739..6744 (declaration_ref_compare; admitted by std.algebra { Equal }) --
+// and NOT at a names_without_imports frontier head.
+//
+// THE CARRIED CALLEES force native prepare to resolve json/emit's and decl_ref's BODIES (where the bare
+// names live), not merely their signatures. Neither fn is invoked from a test -- the observation is
+// RESOLVE at prepare, never eval (prior art: this module's sibling
+// v2.test.claim.resolve.roster_primitive_over_closure_params, and v2.test.claim.native_census.ambient_deletion_pair).
+
+import std.types { Bool, String }
+import extdeps.languages.json.emit { JsonValue, serialize_json }
+import std.decl_ref { DeclarationRef, declaration_ref_eq }
+
+// Carried: pulling serialize_json resolves json/emit's body down to json_escape_scalar, whose return
+// annotation `-> List<Char>` is the bare List (admitted only when json/emit imports std.types { List }).
+fn carry_json_emit(v: JsonValue) -> String { serialize_json(v: v) }
+
+// Carried: pulling declaration_ref_eq resolves decl_ref's body down to declaration_ref_compare, whose
+// match arm `{ Equal => true _ => false }` is the bare Ordering variant (admitted only when decl_ref
+// imports std.algebra { Equal }).
+fn carry_decl_ref_eq(a: DeclarationRef, b: DeclarationRef) -> Bool { declaration_ref_eq(a: a, b: b) }
+
+// THE WITNESS: this label is reached with a verdict only if BOTH carried callees resolved at prepare,
+// i.e. both bare names (List, Equal) were bound by their admitted imports. The test body states no call.
+test fn free_names_in_imported_module_bodies_bind_under_import() -> Bool { true }
