@@ -1300,39 +1300,52 @@ type Minted {
 // A minted row carries its QualifiedName and NormalizedTree as Optionals, so the pool fold (qn
 // Present) and the forest fold (tree Present) need no fabricated dummies and no skip flags: an
 // unqualified or absent-tree module simply mints Absent, which is production's own skip semantics.
+fn bounded_mint_row(
+  fact_path: String,
+  item: v2.lens.module_graph.LocatedModuleRoot
+) -> Minted {
+  match v2.extdeps.languages.dag.qualified_name_from_module_node(root: item.root) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      Minted { ok: true, refusal: minted_unreachable().refusal, path: item.path, qn: std.optional.Absent, tree: item.tree }
+    v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
+      Minted {
+        ok: true,
+        refusal: minted_unreachable().refusal,
+        path: item.path,
+        qn: std.optional.Present { value: module_qn },
+        tree: item.tree
+      }
+  }
+}
+
+// ONE FACT, ALL ITS ITEMS: the same three doors bounded_emit_one uses, but the located list is
+// fanned out to ONE MINTED ROW PER ITEM (production's pool and forest fold over ITEMS, not facts;
+// a fact whose locate yields several roots must mint them all or the pool misses an entry and the
+// fold reports an unreadable root the production twin resolves). No fold accumulator, no identity
+// arm; every refusal becomes one ok:false record carrying its diagnostics (fail closed).
 fn bounded_mint_one(
   fact: v2.lens.module_graph.ModuleDeclarationFact,
   pool_roots: List<String>
-) -> Minted {
+) -> List<Minted> {
   match v2.lens.module_graph.source_refs_from_declared(declared: [fact], pool_roots: pool_roots) {
     v2.std.diagnostic.Rejected { diagnostics: d } =>
-      Minted { ok: false, refusal: d, path: fact.path, qn: std.optional.Absent, tree: std.optional.Absent }
+      [Minted { ok: false, refusal: d, path: fact.path, qn: std.optional.Absent, tree: std.optional.Absent }]
     v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } =>
       match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
         v2.std.diagnostic.Rejected { diagnostics: d } =>
-          Minted { ok: false, refusal: d, path: fact.path, qn: std.optional.Absent, tree: std.optional.Absent }
+          [Minted { ok: false, refusal: d, path: fact.path, qn: std.optional.Absent, tree: std.optional.Absent }]
         v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } =>
           match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest) {
             v2.std.diagnostic.Rejected { diagnostics: d } =>
-              Minted { ok: false, refusal: d, path: fact.path, qn: std.optional.Absent, tree: std.optional.Absent }
+              [Minted { ok: false, refusal: d, path: fact.path, qn: std.optional.Absent, tree: std.optional.Absent }]
             v2.std.diagnostic.Accepted { value: one_items, diagnostics: _ } =>
-              match one_items |> first {
-                std.optional.Present { value: item } =>
-                  match v2.extdeps.languages.dag.qualified_name_from_module_node(root: item.root) {
-                    v2.std.diagnostic.Rejected { diagnostics: _ } =>
-                      Minted { ok: true, refusal: minted_unreachable().refusal, path: fact.path, qn: std.optional.Absent, tree: std.optional.Absent }
-                    v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
-                      Minted {
-                        ok: true,
-                        refusal: minted_unreachable().refusal,
-                        path: item.path,
-                        qn: std.optional.Present { value: module_qn },
-                        tree: item.tree
-                      }
-                  }
-                std.optional.Absent =>
-                  Minted { ok: true, refusal: minted_unreachable().refusal, path: fact.path, qn: std.optional.Absent, tree: std.optional.Absent }
-              }
+              std.algebra.fold_list(
+                xs: one_items,
+                empty: [],
+                cons: fn(acc, item) {
+                  std.algebra.list_snoc_item(xs: acc, item: bounded_mint_row(fact_path: fact.path, item: item))
+                }
+              )
           }
       }
   }
@@ -1359,7 +1372,11 @@ fn bounded_mint_list(
     xs: facts,
     empty: [],
     cons: fn(acc, fact) {
-      std.algebra.list_snoc_item(xs: acc, item: bounded_mint_one(fact: fact, pool_roots: pool_roots))
+      std.algebra.fold_list(
+        xs: bounded_mint_one(fact: fact, pool_roots: pool_roots),
+        empty: acc,
+        cons: fn(inner, m) { std.algebra.list_snoc_item(xs: inner, item: m) }
+      )
     }
   )
 }
