@@ -1851,6 +1851,18 @@ pub fn atom_identity_hash(s: String) -> Hash {
     bytes_identity_hash(s.as_bytes())
 }
 
+/// std.content_hash sha256_hex_of_text: the declaration's three steps -- the text's UTF-8 octets
+/// (a Rust `String` is UTF-8, so `as_bytes` is the encoding), their FIPS 180-4 SHA-256 digest by
+/// RustCrypto sha2, rendered as 64 lowercase hex digits. The interpreter's free_call arm answers
+/// through this body, and extdeps.crypto.sha2's pure fold is its differential oracle.
+pub fn sha256_hex_of_text(text: String) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|octet| format!("{:02x}", octet))
+        .collect()
+}
+
 pub fn hash_combine(a: Hash, b: Hash) -> Hash {
     expect_hash_digest(&a, "a");
     expect_hash_digest(&b, "b");
