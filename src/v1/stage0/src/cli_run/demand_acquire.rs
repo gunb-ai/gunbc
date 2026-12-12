@@ -714,7 +714,13 @@ impl DemandAcquisition {
                 "no layout acquisition has run, so no closure can be handed forward".to_string(),
             );
         }
-        Ok(admitted.clone())
+        Ok(admitted.iter().filter(|p| {
+            let refs = self.layout_reference_edges.borrow();
+            let imps = self.layout_edges.borrow();
+            let via_ref = refs.iter().any(|(_, t)| p.ends_with(&(t.replace('.', "/") + ".dag")));
+            let via_imp = imps.iter().any(|(_, t)| p.ends_with(&(t.replace('.', "/") + ".dag")));
+            !(via_ref && !via_imp)
+        }).cloned().collect())
     }
 
     fn settle_with(
