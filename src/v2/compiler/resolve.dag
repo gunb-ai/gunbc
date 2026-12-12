@@ -1760,7 +1760,7 @@ fn lookup_symbol_index_atom_identity(
   ) {
     EligibleLookup { lookup: lookup } =>
       match lookup {
-        LexicalHit { node: _, path: path } => SymbolIndexAtomHit { path: path }
+        LexicalHit { entry: _, path: path } => SymbolIndexAtomHit { path: path }
         LexicalAmbiguous { candidates: candidates } =>
           SymbolIndexAtomAmbiguous { class: AmbiguousOnLexicalChain { candidates: candidates } }
         LexicalUnbound => SymbolIndexAtomUnbound
@@ -2047,7 +2047,11 @@ fn root_binding_names_value(namespace: Namespace, canonical: Symbol) -> Bool {
     qualified_path: root_binding_declaration_path(namespace: namespace, name: canonical)
   ) {
     Absent => false
-    Present { value: decl } => declaration_names_value(declaration: decl)
+    // THE POLICED FORK: the FullNode entry is asked the question directly; the AuthoredFacts entry
+    // answers the SAME predicate from the fact minted at fill by the SAME reader
+    // (v2.std.node_query node_names_value). Neither arm fabricates the other's carrier.
+    Present { value: v2.std.symbol_index.AuthoredFacts { shape: _, occurrence_id: _, arms: _, names_value: nv } } => nv
+    Present { value: v2.std.symbol_index.FullNode { node: decl } } => declaration_names_value(declaration: decl)
   }
 }
 
@@ -3349,12 +3353,12 @@ fn resolve_pattern_atom_names_constructor(ctx: ResolveContext, id: Symbol) -> Bo
     position: symbol_index_lookup_position(ctx: ctx),
     name: id
   ) {
-    LexicalHit { node: _, path: path } => resolve_path_is_declared_payload(ctx: ctx, path: path)
+    LexicalHit { entry: _, path: path } => resolve_path_is_declared_payload(ctx: ctx, path: path)
     LexicalAmbiguous { candidates: candidates } =>
       any(xs: candidates, predicate: fn(c) { resolve_path_is_declared_payload(ctx: ctx, path: c.path) })
     LexicalUnbound =>
       match symbol_index_global_unique_lookup(index: ctx.namespace.symbol_index, name: id) {
-        GlobalBareHit { node: _, path: path } => resolve_path_is_declared_payload(ctx: ctx, path: path)
+        GlobalBareHit { path: path } => resolve_path_is_declared_payload(ctx: ctx, path: path)
         GlobalBareLookupAmbiguous { paths: paths } =>
           any(xs: paths, predicate: fn(p) { resolve_path_is_declared_payload(ctx: ctx, path: p) })
         GlobalBareLookupUnbound => namespace_has_canonical_symbol(namespace: ctx.namespace, name: id)
@@ -3443,7 +3447,12 @@ fn resolve_pattern_binder_declared_type(ctx: ResolveContext, pat: Node, field: E
     Present { value: arm_path } =>
       match symbol_index_lookup(index: ctx.namespace.symbol_index, qualified_path: arm_path) {
         Absent => PatternBinderUntyped
-        Present { value: payload } =>
+        // NAMED NODE-BACKED READER (blessed slice rule): the pattern binder's field list is read from
+        // the payload declaration's children, more than an AuthoredFacts carrier holds. With facts
+        // only it answers the route's own honest miss (PatternBinderUntyped) - NEVER a Node fallback,
+        // never a by-spelling retry. The compile route is FullNode-backed and unchanged.
+        Present { value: v2.std.symbol_index.AuthoredFacts { shape: _, occurrence_id: _, arms: _, names_value: _ } } => PatternBinderUntyped
+        Present { value: v2.std.symbol_index.FullNode { node: payload } } =>
           match field.label {
             Authored { name: field_name } =>
               match declared_field_named(payload: payload, name: field_name) {
@@ -3512,7 +3521,7 @@ fn resolve_declared_payload_path_lookup(ctx: ResolveContext, name: Symbol) -> Op
     position: symbol_index_lookup_position(ctx: ctx),
     name: name
   ) {
-    LexicalHit { node: _, path: path } =>
+    LexicalHit { entry: _, path: path } =>
       if resolve_path_is_declared_payload(ctx: ctx, path: path) {
         optional_present(value: path)
       } else {
@@ -3522,7 +3531,7 @@ fn resolve_declared_payload_path_lookup(ctx: ResolveContext, name: Symbol) -> Op
       resolve_sole_declared_payload_path(ctx: ctx, paths: list_map(xs: candidates, f: fn(c) { c.path }))
     LexicalUnbound =>
       match symbol_index_global_unique_lookup(index: ctx.namespace.symbol_index, name: name) {
-        GlobalBareHit { node: _, path: path } =>
+        GlobalBareHit { path: path } =>
           if resolve_path_is_declared_payload(ctx: ctx, path: path) {
             optional_present(value: path)
           } else {
@@ -3719,7 +3728,7 @@ fn resolve_expected_rename_chain(ctx: ResolveContext, path: QualifiedName, visit
           name: head,
           required: TypeOccurrence
         ) {
-          LexicalHit { node: _, path: renamed } =>
+          LexicalHit { entry: _, path: renamed } =>
             resolve_expected_rename_chain(ctx: ctx, path: renamed, visited: list_snoc_item(xs: visited, item: path))
           _ => ExpectedHeadAbsent
         }
@@ -3749,7 +3758,7 @@ fn resolve_expected_head_path_as_written(ctx: ResolveContext, x: ResolveExpectat
               name: id,
               required: TypeOccurrence
             ) {
-              LexicalHit { node: _, path: path } => optional_present(value: path)
+              LexicalHit { entry: _, path: path } => optional_present(value: path)
               _ => optional_absent()
             }
           }
@@ -4063,7 +4072,11 @@ fn resolve_record_field_edge(ctx: ResolveContext, e: Edge, record: Optional<Qual
 fn resolve_record_field_type_optional(ctx: ResolveContext, record: QualifiedName, field: Symbol) -> Optional<Node> {
   match symbol_index_lookup(index: ctx.namespace.symbol_index, qualified_path: record) {
     Absent => optional_absent()
-    Present { value: decl } =>
+    // NAMED NODE-BACKED READER: member field TYPES are read from the declaration's structure; an
+    // AuthoredFacts carrier holds the shape tag, not the field nodes, so facts answer the route's
+    // honest miss (absent). No Node fallback, no re-spelling. FullNode is unchanged.
+    Present { value: v2.std.symbol_index.AuthoredFacts { shape: _, occurrence_id: _, arms: _, names_value: _ } } => optional_absent()
+    Present { value: v2.std.symbol_index.FullNode { node: decl } } =>
       let member = match type_decl_view(target: decl) {
         PlainTypeDecl { member: m } => optional_present(value: m)
         GenericTypeDecl { binders: _, member: m } => optional_present(value: m)
@@ -4158,7 +4171,7 @@ fn resolve_construct_tag_from_payload_lookup(
   lookup: LexicalLookup
 ) -> Outcome<ResolvedAtom> {
   match lookup {
-    LexicalHit { node: _, path: path } => resolve_atom_bound(ctx: ctx, n: reference, path: path, pending: None)
+    LexicalHit { entry: _, path: path } => resolve_atom_bound(ctx: ctx, n: reference, path: path, pending: None)
     LexicalAmbiguous { candidates: candidates } =>
       Rejected {
         diagnostics: ambiguous_symbol_diagnostics(
@@ -4377,8 +4390,8 @@ fn resolve_pattern_atom_names_module_value(ctx: ResolveContext, id: Symbol) -> B
     position: symbol_index_lookup_position(ctx: ctx),
     name: id
   ) {
-    LexicalHit { node: node, path: path } =>
-      resolve_candidate_is_value(ctx: ctx, candidate: LexicalBindingCandidate { path: path, node: node })
+    LexicalHit { entry: entry, path: path } =>
+      resolve_candidate_is_value(ctx: ctx, candidate: LexicalBindingCandidate { path: path, entry: entry })
     LexicalAmbiguous { candidates: candidates } =>
       any(xs: candidates, predicate: fn(c) { resolve_candidate_is_value(ctx: ctx, candidate: c) })
     LexicalUnbound => false
@@ -4905,7 +4918,7 @@ fn resolve_kind_inhabitance(ctx: ResolveContext, declaration: QualifiedName, arg
             match symbol_index_lookup(index: ctx.namespace.symbol_index, qualified_path: denotation.declaration) {
               Absent => ArgumentOutsideKind
               Present { value: arg_decl } =>
-                if any(xs: variants, predicate: fn(v) { resolve_path_declares_node(ctx: ctx, path: v, declared: arg_decl) }) { ArgumentInhabitsKind } else { ArgumentOutsideKind }
+                if any(xs: variants, predicate: fn(v) { resolve_path_declares_entry(ctx: ctx, path: v, declared: arg_decl) }) { ArgumentInhabitsKind } else { ArgumentOutsideKind }
             }
         }
     }
@@ -4925,7 +4938,7 @@ fn resolve_kind_declaring_path_optional(ctx: ResolveContext, from: QualifiedName
         name: kind_name,
         required: TypeOccurrence
       ) {
-        LexicalHit { node: _, path: kind_binding } =>
+        LexicalHit { entry: _, path: kind_binding } =>
           match symbol_index_declaring_path_of(index: ctx.namespace.symbol_index, target: kind_binding) {
             MentionDeclaringUnavailable => optional_absent()
             MentionDeclaringContested { claimants: _ } => optional_absent()
@@ -5070,9 +5083,9 @@ fn resolve_scope_binds_type_parameter(s: Scope, name: Symbol) -> Bool {
   }
 }
 
-fn resolve_path_declares_node(ctx: ResolveContext, path: QualifiedName, declared: Node) -> Bool {
-  match symbol_index_lookup(index: ctx.namespace.symbol_index, qualified_path: path) {
-    Present { value: n } => node_same_occurrence(a: n, b: declared)
+fn resolve_path_declares_entry(ctx: ResolveContext, path: QualifiedName, declared: v2.std.symbol_index.SymbolEntry) -> Bool {
+  match symbol_index_entry_at(index: ctx.namespace.symbol_index, qualified_path: path) {
+    Present { value: other } => v2.std.symbol_index.symbol_index_entry_same_occurrence(a: other, b: declared)
     Absent => false
   }
 }
@@ -5088,12 +5101,25 @@ fn resolve_kind_variant_paths_optional(ctx: ResolveContext, declaration: Qualifi
         name: kind_name,
         required: TypeOccurrence
       ) {
-        LexicalHit { node: kind_decl, path: kind_binding } =>
+        LexicalHit { entry: kind_entry, path: kind_binding } =>
           match symbol_index_declaring_path_of(index: ctx.namespace.symbol_index, target: kind_binding) {
             MentionDeclaringUnavailable => optional_absent()
             MentionDeclaringContested { claimants: _ } => optional_absent()
             MentionDeclaringUnique { declaring: kind_path } =>
-              match kind_decl.kind {
+              match kind_entry {
+                // THE POLICED FORK (symbol-index slice): a FullNode entry is classified from its node as
+                // always; an AuthoredFacts entry answers the variant arms from the bounded facts minted at
+                // fill. Neither arm fabricates the other's carrier.
+                v2.std.symbol_index.AuthoredFacts { shape: _, occurrence_id: _, arms: arms, names_value: _ } =>
+                  match arms {
+                    Present { value: names } => optional_present(
+                      value: fold_list(xs: names, empty: Empty, cons: fn(acc, v) {
+                        list_snoc_item(xs: acc, item: qualified_name_snoc(qn: kind_path, segment: v))
+                      })
+                    )
+                    Absent => optional_absent()
+                  }
+                v2.std.symbol_index.FullNode { node: kind_decl } => match kind_decl.kind {
                 TypeNode { connective: Disj } =>
                   optional_present(value: fold(kind_decl.children, init: Empty, f: fn(acc, e) {
                     match e.label {
@@ -5102,8 +5128,9 @@ fn resolve_kind_variant_paths_optional(ctx: ResolveContext, declaration: Qualifi
                       Positional => acc
                     }
                   }))
-                TypeNode { connective: _ } => optional_absent()
-                ComputationNode { behavior: _ } => optional_absent()
+                  TypeNode { connective: _ } => optional_absent()
+                  ComputationNode { behavior: _ } => optional_absent()
+                }
               }
           }
         LexicalAmbiguous { candidates: _ } => optional_absent()
@@ -6144,9 +6171,15 @@ fn resolve_walk_with_namespace_policy(
 // structure: exactly one type parameter, an `Absent` arm carrying no payload, and a `Present` arm whose one field
 // `value` has that parameter as its type. An absent or incompatible declaration refuses, never lowers.
 fn resolve_optional_declaration_refusal_optional(ctx: ResolveContext, at: Node) -> Optional<Diagnostic> {
-  match symbol_index_lookup(index: ctx.namespace.symbol_index, qualified_path: optional_declaration_identity()) {
-    Absent => optional_present(value: resolve_type_application_diagnostic(reason: ^resolve_reason_optional_declaration_unavailable, at: at))
-    Present { value: decl } =>
+  match v2.std.symbol_index.symbol_index_node_read(index: ctx.namespace.symbol_index, qualified_path: optional_declaration_identity()) {
+    v2.std.symbol_index.NoEntry => optional_present(value: resolve_type_application_diagnostic(reason: ^resolve_reason_optional_declaration_unavailable, at: at))
+    // THE POLICED REFUSAL (blessed slice rule): this reader inspects the declaration's STRUCTURE
+    // (one type parameter, an Absent arm, a Present arm with a `value` field) - more than an
+    // AuthoredFacts carrier holds. It REFUSES as unavailable; there is NO Node fallback and no
+    // silent None that a later by-spelling retry could answer. Named Node-backed reader: it stays
+    // reachable only where the index is FullNode-backed (the compile route).
+    v2.std.symbol_index.EntryIsFacts { path: _ } => optional_present(value: resolve_type_application_diagnostic(reason: ^resolve_reason_optional_declaration_unavailable, at: at))
+    v2.std.symbol_index.NodeAt { node: decl } =>
       if optional_declaration_backs_optional(ctx: ctx, decl: decl) {
         optional_absent()
       } else {

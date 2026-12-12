@@ -1,0 +1,55 @@
+module gunbc.integration_concern.residency_recognizer_cannot_read_optional_or_variant_carriers
+
+// The residency qualification reads each carrier field's TYPE through the readability derivation in
+// v2.lens.reference_derived_residency_reading: first_unrecognised_atom walks the field's type
+// expression and asks atom_is_recognised against three fixed tables (recognised_collection_constructors,
+// recognised_syntax_atoms, recognised_bounded_leaf_atoms). Two shapes the bounded reference-derived
+// producer actually carry are in no table: OPTIONAL field types (LocatedModuleRoot answered
+// readability=unrecognized:Optional) and VARIANT carriers (SymbolIndex.entries, whose value type since
+// the symbol-index slice of namespace-reference-derived-producer-bounded is the variant SymbolEntry =
+// AuthoredFacts | FullNode, answered readability=unrecognized:SymbolEntry). The derivation refuses
+// CONSERVATIVELY - an unreadable carrier stays uncertified and the composed verdict is refused - so no
+// green rests on the gap; but the qualification also cannot CERTIFY the very bound the slice mints, so
+// the entries claim rides on its own instrument row (entry_mode_check: index_entry_mode=AuthoredFactsMode,
+// entries_full_node=0), not on the qualification. Seen while landing the symbol-index slice (#17716,
+// node namespace-reference-derived-producer-bounded); the recognizer gap predates the slice - Optional
+// was already unreadable at 591c - the variant entry type widened which carriers hit it.
+
+
+data residency_recognizer_cannot_read_optional_or_variant_carriers: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "residency_recognizer_cannot_read_optional_or_variant_carriers",
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "v2.lens.reference_derived_residency_reading", decl_name: "atom_is_recognised"),
+    requirement: "The readability derivation must READ the carrier shapes a bounded pool actually holds - Optional field types and variant carriers such as SymbolEntry - before it certifies or refuses their bound, so the qualification verdict on SymbolIndex.entries is a reading and not a blind spot. REQUIRED RED WHILE OPEN: an UNREADABLE carrier stays UNCERTIFIED - the qualification must refuse, never guess. The executed sighting row (leg qualification_invocation, tag s3_qualification) prints readability=unrecognized:Optional and readability=unrecognized:SymbolEntry with qualification_verdict=refused beside the carrier_shape green on ReferenceDerivedPool. TRIGGER: when the recognizer learns these shapes the SymbolIndex and LocatedModuleRoot rows turn to verdicts and the entry-mode claim can be certified THROUGH the qualification instead of only by entry_mode_check.",
+    standing: gunbc.integration_concern.RequirementUnestablished { decided_by: "a semantic-owner ruling on v2.lens.reference_derived_residency_reading (which atoms enter recognised_collection_constructors / recognised_bounded_leaf_atoms for Optionals, and how a variant carrier's members are read); recorded as pressure from namespace-reference-derived-producer-bounded (#17716), not ruled a defect here" },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v2.lens.reference_derived_residency_reading", decl_name: "atom_is_recognised"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "v2.lens.reference_derived_residency_reading", decl_name: "first_unrecognised_atom"),
+      std.decl_ref.decl_ref(module_path: "v2.lens.reference_derived_residency_reading", decl_name: "carrier_reading_from_type_decl"),
+      std.decl_ref.decl_ref(module_path: "v2.std.symbol_index", decl_name: "SymbolEntry"),
+      std.decl_ref.decl_ref(module_path: "v2.lens.module_graph", decl_name: "LocatedModuleRoot"),
+    ]
+  },
+  question: "Should the readability grammar learn Optionals and variant carriers, and with what member reading for a variant (per-arm field walks, or an arm-blind bound over all arms)? Until it does, the SymbolIndex qualification row reports the recognizer's own limit, not a fact about entries: the slice's bound (every reference-route entry is AuthoredFacts, entries_full_node=0) is real and executed, but it is certified only by entry_mode_check, while the qualification - the authority the node's residency acceptance leans on - stays blind to exactly the carrier the slice bounded.",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "66b62228bed317ebff644bde59e4c4f13a25122b",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.lens.reference_derived_residency_reading", decl_name: "atom_is_recognised") },
+        tail: [
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.lens.reference_derived_residency_reading", decl_name: "first_unrecognised_atom") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.std.symbol_index", decl_name: "SymbolEntry") },
+          gunbc.integration_concern.CitesArtifact {
+            label: "executed leg qualification_invocation (tag s3_qualification) at tree 66b62228bed317ebff644bde59e4c4f13a25122b, binary sha256 c5280b3106e295a86de2c84e0b8870875503cd4ccf346eb270463ee931cf4d60, rc=0, host c27b8a4679c6: [rdpr] qual_carrier lines print readability=unrecognized:Optional (LocatedModuleRoot) and readability=unrecognized:SymbolEntry (SymbolIndex) with qualification_verdict=refused beside qual_carrier=ReferenceDerivedPool recognized; retained output docs/measurements/namespace_reference_derived_producer_bounded/s3_qualification.err",
+            sha256: std.content_hash.Sha256Digest { hex: "2476d18ef7afbc769214d4fac3bf3dd0a907fdf9b2adef83e82af04464691230" as std.content_hash.Sha256DigestHex }
+          },
+        ]
+      },
+      account: "Measured by the symbol-index slice of namespace-reference-derived-producer-bounded (#17716): the composed qualification row over the rewritten producer refuses with the two unrecognized atoms named above; the refusal is conservative and located, and the node's acceptance is narrowed to what carrier_shape and entry_mode_check establish. Widen the recognizer in its own change with its own red (an unreadable carrier must stay uncertified while open; a known-shape carrier must reach a verdict when closed) - do not widen it inside the producer PR."
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Open
+}

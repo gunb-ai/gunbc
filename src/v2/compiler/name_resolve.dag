@@ -258,6 +258,9 @@ type ResolutionContext {
   namespaces_built: Int
   closure_declarations: Optional<ClosureIndex>
   type_declaration_modifiers: TypeDeclarationModifierChannel
+  // The entry carrier the context's fills mint with (symbol-index slice, gunbc#17716). The compile
+  // route's contexts are FullNodeMode; the reference-derived route builds AuthoredFactsMode contexts.
+  entry_mode: v2.std.symbol_index.SymbolEntryMode
 }
 
 // THE CLOSURE'S RESOLVED DECLARATIONS AND THE MODULE-OUTCOME ROSTER. Both are the one demand's
@@ -292,7 +295,8 @@ fn resolution_context(
     index: index,
     active_roots: active_roots,
     policy: policy,
-    blocked_members: Empty
+    blocked_members: Empty,
+    entry_mode: v2.std.symbol_index.FullNodeMode
   )
 }
 
@@ -307,7 +311,8 @@ fn resolution_context_with_blocked_members(
   index: SourceRootIndex,
   active_roots: FreeMonoid<SourceRootRef>,
   policy: NameResolutionPolicy,
-  blocked_members: FreeMonoid<BlockedMember>
+  blocked_members: FreeMonoid<BlockedMember>,
+  entry_mode: v2.std.symbol_index.SymbolEntryMode
 ) -> Outcome<ResolutionContext> {
   match validate_module_roots(roots: roots) {
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
@@ -317,7 +322,10 @@ fn resolution_context_with_blocked_members(
           lm: lm,
           roots: validated_module_roots_with_blocked_members(roots: validated_roots, blocked_members: blocked_members),
           symbol_index: symbol_index_fill_module_roots(
-            index: empty_symbol_index(),
+            index: match entry_mode {
+              v2.std.symbol_index.AuthoredFactsMode => v2.std.symbol_index.empty_symbol_index_authored_facts()
+              v2.std.symbol_index.FullNodeMode => empty_symbol_index()
+            },
             roots: normalized_tree_roots_to_binding_sources(roots: validated_roots.roots)
           ),
           index: index,
@@ -348,7 +356,8 @@ fn resolution_context_of_validated(
     namespaces: empty_map(),
     namespaces_built: 0,
     closure_declarations: optional_absent(),
-    type_declaration_modifiers: type_declaration_modifier_channel_of_trees(trees: roots.roots)
+    type_declaration_modifiers: type_declaration_modifier_channel_of_trees(trees: roots.roots),
+    entry_mode: symbol_index.entry_mode
   }
 }
 
@@ -1126,7 +1135,8 @@ fn resolution_context_namespace(
           ),
           namespaces_built: shared.namespaces_built + 1,
           closure_declarations: shared.closure_declarations,
-          type_declaration_modifiers: shared.type_declaration_modifiers
+          type_declaration_modifiers: shared.type_declaration_modifiers,
+          entry_mode: shared.entry_mode
         }
       }
   }
@@ -1324,7 +1334,8 @@ fn resolve_in_context(context: Outcome<ResolutionContext>, admission: Admission)
         namespaces: shared.namespaces,
         namespaces_built: shared.namespaces_built,
         closure_declarations: closure.context.closure_declarations,
-        type_declaration_modifiers: closure.context.type_declaration_modifiers
+        type_declaration_modifiers: closure.context.type_declaration_modifiers,
+        entry_mode: shared.entry_mode
       }
       let walked = resolve_walk_in_context(
         context: Accepted { value: walk_context, diagnostics: d },
@@ -1814,7 +1825,7 @@ fn closure_declarations_demand(shared: ResolutionContext) -> ClosureDeclarations
         }
       )
       let blocked = closure_phase2_blocked(index: phase1.context.symbol_index, rows: phase1.rows, unavailable: phase1.unavailable)
-      let index = fold_list(xs: phase1.trees, empty: empty_symbol_index(), cons: fn(acc, nt) {
+      let index = fold_list(xs: phase1.trees, empty: v2.std.symbol_index.symbol_index_empty_like(index: phase1.context.symbol_index), cons: fn(acc, nt) {
         match qualified_name_from_module_node(root: nt.root) {
           Rejected { diagnostics: _ } => acc
           Accepted { value: module_qn, diagnostics: _ } =>
@@ -1846,7 +1857,8 @@ fn closure_declarations_demand(shared: ResolutionContext) -> ClosureDeclarations
           namespaces: phase1.context.namespaces,
           namespaces_built: phase1.context.namespaces_built,
           closure_declarations: optional_present(value: ClosureIndex { declarations: index, module_outcomes: observed, outcome_index: outcome_index }),
-          type_declaration_modifiers: phase1.context.type_declaration_modifiers
+          type_declaration_modifiers: phase1.context.type_declaration_modifiers,
+          entry_mode: phase1.context.entry_mode
         }
       }
   }

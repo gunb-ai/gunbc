@@ -132,7 +132,7 @@ test fn symbol_index_lexical_lookup_unique_variant_holds() -> Bool {
     position: type_position,
     name: ^No
   ) {
-    LexicalHit { node: _, path: _ } => true
+    LexicalHit { entry: _, path: _ } => true
     LexicalAmbiguous { candidates: _ } => false
     LexicalUnbound => false
   }
@@ -146,7 +146,7 @@ test fn symbol_index_lexical_lookup_variant_alias_shadow_refuses_holds() -> Bool
     name: ^No
   ) {
     LexicalAmbiguous { candidates: cands } => length(xs: cands) == 2
-    LexicalHit { node: _, path: _ } => false
+    LexicalHit { entry: _, path: _ } => false
     LexicalUnbound => false
   }
 }
@@ -157,7 +157,7 @@ test fn symbol_index_lexical_lookup_ambiguous_variant_absent_holds() -> Bool {
     position: si_module_qn,
     name: ^Yes
   ) {
-    LexicalHit { node: _, path: _ } => false
+    LexicalHit { entry: _, path: _ } => false
     LexicalAmbiguous { candidates: _ } => false
     LexicalUnbound => true
   }
@@ -171,13 +171,13 @@ test fn symbol_index_position_disambiguates_same_bare_name_holds() -> Bool {
     position: classical_position,
     name: ^Yes
   ) {
-    LexicalHit { node: _, path: _ } =>
+    LexicalHit { entry: _, path: _ } =>
       match symbol_index_lexical_lookup(
         index: si_index,
         position: mood_position,
         name: ^Yes
       ) {
-        LexicalHit { node: _, path: _ } => true
+        LexicalHit { entry: _, path: _ } => true
         LexicalAmbiguous { candidates: _ } => false
         LexicalUnbound => false
       }
@@ -192,7 +192,7 @@ test fn symbol_index_flat_index_false_accept_discriminator_holds() -> Bool {
     position: si_module_qn,
     name: ^Yes
   ) {
-    LexicalHit { node: _, path: _ } => false
+    LexicalHit { entry: _, path: _ } => false
     LexicalAmbiguous { candidates: _ } => false
     LexicalUnbound =>
       match symbol_index_lookup(
@@ -228,13 +228,13 @@ test fn symbol_index_unique_variant_alias_at_module_holds() -> Bool {
     position: si_unique_module_qn,
     name: ^Yes
   ) {
-    LexicalHit { node: _, path: _ } =>
+    LexicalHit { entry: _, path: _ } =>
       match symbol_index_lexical_lookup(
         index: si_unique_index,
         position: si_unique_module_qn,
         name: ^No
       ) {
-        LexicalHit { node: _, path: _ } => true
+        LexicalHit { entry: _, path: _ } => true
         LexicalAmbiguous { candidates: _ } => false
         LexicalUnbound => false
       }
@@ -261,11 +261,11 @@ test fn symbol_index_module_variant_alias_requires_a_unique_count_holds() -> Boo
         position: si_unique_module_qn,
         name: ^Yes
       ) {
-        LexicalHit { node: _, path: _ } => true
+        LexicalHit { entry: _, path: _ } => true
         LexicalAmbiguous { candidates: _ } => false
         LexicalUnbound => false
       }
-    LexicalHit { node: _, path: _ } => false
+    LexicalHit { entry: _, path: _ } => false
     LexicalAmbiguous { candidates: _ } => false
   }
 }
@@ -277,13 +277,13 @@ test fn symbol_index_variant_visibility_equivalence_holds() -> Bool {
     position: si_unique_module_qn,
     name: ^Yes
   ) {
-    LexicalHit { node: _, path: _ } =>
+    LexicalHit { entry: _, path: _ } =>
       match symbol_index_lexical_lookup(
         index: si_index,
         position: si_module_qn,
         name: ^Yes
       ) {
-        LexicalHit { node: _, path: _ } => false
+        LexicalHit { entry: _, path: _ } => false
         LexicalAmbiguous { candidates: _ } => false
         LexicalUnbound => true
       }
@@ -330,7 +330,7 @@ test fn symbol_index_lexical_lookup_chain_shadow_refuses_holds() -> Bool {
     name: ^ShadowDup
   ) {
     LexicalAmbiguous { candidates: cands } => length(xs: cands) == 2
-    LexicalHit { node: _, path: _ } => false
+    LexicalHit { entry: _, path: _ } => false
     LexicalUnbound => false
   }
 }
@@ -341,7 +341,7 @@ test fn symbol_index_lexical_lookup_chain_unique_hit_holds() -> Bool {
     position: si_shadow_module_qn,
     name: ^ShadowDup
   ) {
-    LexicalHit { node: hit, path: _ } => node_same_occurrence(a: hit, b: si_shadow_outer_node)
+    LexicalHit { entry: hit, path: _ } => node_same_occurrence(a: hit, b: si_shadow_outer_node)
     LexicalAmbiguous { candidates: _ } => false
     LexicalUnbound => false
   }
@@ -379,7 +379,7 @@ test fn symbol_index_global_unique_lookup_resolves_globally_unique_holds() -> Bo
     index: si_multi_root_index,
     name: ^OrphanPilotOnly
   ) {
-    GlobalBareHit { node: _, path: _ } => true
+    GlobalBareHit { path: _ } => true
     _ => false
   }
 }
@@ -439,7 +439,10 @@ test fn symbol_index_track_global_bare_idempotent_on_same_node_holds() -> Bool {
   let once = symbol_index_insert(index: empty_symbol_index(), qualified_path: path, resolved: bound)
   let twice = symbol_index_insert(index: once, qualified_path: path, resolved: bound)
   match symbol_index_global_unique_lookup(index: twice, name: ^OrphanPilotOnly) {
-    GlobalBareHit { node: hit, path: _ } => node_same_occurrence(a: hit, b: bound)
+    GlobalBareHit { path: hit_path } => match symbol_index_entry_at(index: twice, qualified_path: hit_path) {
+      Some { value: FullNode { node: hit } } => node_same_occurrence(a: hit, b: bound)
+      _ => false
+    }
     _ => false
   }
 }
@@ -536,7 +539,7 @@ test fn symbol_index_alias_binding_lexical_lookup_holds() -> Bool {
     position: si_alias_module_qn,
     name: ^AliasBinding
   ) {
-    LexicalHit { node: hit, path: _ } => node_same_occurrence(a: hit, b: si_alias_target_node)
+    LexicalHit { entry: hit, path: _ } => node_same_occurrence(a: hit, b: si_alias_target_node)
     LexicalAmbiguous { candidates: _ } => false
     LexicalUnbound => false
   }
@@ -570,7 +573,7 @@ test fn symbol_index_alias_unresolved_target_red_control_holds() -> Bool {
     name: ^OrphanAlias
   ) {
     LexicalUnbound => true
-    LexicalHit { node: _, path: _ } => false
+    LexicalHit { entry: _, path: _ } => false
     LexicalAmbiguous { candidates: _ } => false
   }
 }

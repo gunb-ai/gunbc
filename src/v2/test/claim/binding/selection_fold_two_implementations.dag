@@ -118,7 +118,7 @@ fn binding_fixture_lexical_candidates(names: List<Symbol>) -> List<LexicalBindin
         qn: qualified_name_from_dotted_string(dotted: "v2.test.binding_fixture"),
         segment: n
       ),
-      node: binding_fixture_node(name: n)
+      entry: FullNode { node: binding_fixture_node(name: n) }
     }
   })
 }
@@ -139,7 +139,7 @@ fn binding_lexical_class(names: List<Symbol>) -> BindingSelectionClass {
     candidates: binding_fixture_lexical_candidates(names: names)
   ) {
     LexicalUnbound => SelectionUnbound
-    LexicalHit { node: _, path: _ } => SelectionBound
+    LexicalHit { entry: _, path: _ } => SelectionBound
     LexicalAmbiguous { candidates: _ } => SelectionAmbiguous
   }
 }
@@ -299,7 +299,7 @@ test fn the_real_chain_walk_emits_the_population_the_fixtures_supply_holds() -> 
     && binding_selection_class_equal(
       left: match symbol_index_lexical_selection(candidates: real_population) {
         LexicalUnbound => SelectionUnbound
-        LexicalHit { node: _, path: _ } => SelectionBound
+        LexicalHit { entry: _, path: _ } => SelectionBound
         LexicalAmbiguous { candidates: _ } => SelectionAmbiguous
       },
       right: SelectionAmbiguous

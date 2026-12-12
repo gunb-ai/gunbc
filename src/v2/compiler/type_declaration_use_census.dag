@@ -364,11 +364,16 @@ fn as_operand_read(typing: AsTyping, operand: Node) -> AsOperandRead {
 // The declared type of the parameter named `param` on the Arrow a callee path declares, read through
 // the ingest-wide symbol index; Absent when the callee is not a declaration this index holds or does
 // not declare that parameter.
+// THE NAMED Node-backed reader family #4 (blessing msg_a2ddc649, PR body): reading a parameter's
+// TYPE TEXT is beyond the AuthoredFacts inventory, so this census-side lookup goes through
+// `symbol_index_node_at` -- the one Node door. On the AuthoredFacts-mode index the entry answers
+// the honest miss (NoBase), exactly the answer this route gave for a callee the index did not hold;
+// the reference route never calls it (its only caller is this module's census fold).
 fn as_callee_param_type(index: SymbolIndex, callee: Node, param: Symbol) -> TypeRefText {
   match declaration_reference_path_optional(node: callee) {
     Absent => NoBase
     Present { value: qn } =>
-      match symbol_index_lookup(index: index, qualified_path: qn) {
+      match v2.std.symbol_index.symbol_index_node_at(index: index, qualified_path: qn) {
         Absent => NoBase
         Present { value: decl } =>
           match list_head(xs: decl.children) {

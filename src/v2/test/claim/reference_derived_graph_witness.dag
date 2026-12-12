@@ -42,7 +42,7 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // are reached by FULL PATH, never a new import line (operator rule: a name binds by its full path).
 //
 // POOL vs IMPORTERS: production separates the located POPULATION from the folded IMPORTERS
-// (load_reference_derived_pool over pool_roots, emit_reference_edges_for_importer over importer_roots).
+// (the composed producer over pool_roots, emit_reference_edges_for_importer over importer_roots).
 // This witness mirrors that exactly: the pool is built over provider + the three consumers + dag/std/types.dag
 // (so a consumer's `Int` and `provider.provided_value` RESOLVE), but only the four fixture modules are
 // folded as importers -- std/types is population only, never folded, so its own unresolved std.optional
@@ -108,7 +108,7 @@ fn rd_located_roots() -> v2.std.diagnostic.Outcome<List<LocatedModuleRoot>> {
 }
 
 fn rd_pool(pop: List<LocatedModuleRoot>) -> v2.lens.module_graph.ReferenceDerivedPool {
-  reference_derived_pool_from_located_roots(items: pop)
+  v2.lens.module_graph.reference_derived_projection_from_located_roots(items: pop)
 }
 
 // PRODUCTION edge fold: pool over the population, importers = the four fixtures only.
@@ -117,13 +117,20 @@ fn rd_fold() -> v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedE
     o: rd_located_roots(),
     f: fn(pop) {
       let pool = rd_pool(pop: pop)
+      let context = v2.lens.module_graph.reference_derived_context_for_items(items: pop)
+      let roots = v2.lens.module_graph.reference_derived_roots_by_path(items: pop)
       fold_list(
         xs: rd_facts(paths: rd_importer_paths),
         empty: v2.std.diagnostic.outcome_accepted(value: v2.lens.module_graph.empty_reference_derived_edge_fold),
         cons: fn(acc, fact) {
           v2.lens.module_graph.append_outcome_edge_folds(
             acc: acc,
-            more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, pool: pool)
+            more: v2.lens.module_graph.emit_reference_edges_for_importer(
+              fact: fact,
+              roots: roots,
+              pool: pool,
+              context: context
+            )
           )
         }
       )
@@ -231,7 +238,7 @@ test fn mutant_import_list_makes_import_only_property_red() -> Bool {
 }
 
 // FUNCTIONAL CONTROL for context reuse (not a counter): two importers that share one provider each get
-// the correct edge projection when folded against the ONE pool context (reference_derived_pool_from_located_roots
+// the correct edge projection when folded against the ONE pool context (reference_derived_projection_from_located_roots
 // builds the pool -- and its shared ResolutionContext -- once over the whole support population). This fn
 // asserts only that BOTH projections are correct; it does not count closure constructions. The "closure
 // produced once per pool, not once per importer" property rests on the inspected call path, not on this
@@ -300,4 +307,54 @@ test fn unreadable_root_is_counted_not_a_silent_leaf() -> Bool {
   !reference_derived_edge_fold_is_total(fold: fold)
     && length(xs: fold.unreadable_roots) == 1
     && length(xs: fold.edges) == 0
+}
+
+// THE VERDICT RUNNER for the run verb (`--function rd_tests_verdict`): the seven witnesses above are
+// Bool tests, and the run verb refuses to map a Bool to an exit code (printing the value and exiting
+// 0 would report success for an unknown outcome - the host is right). This wrapper prints each verdict
+// under the instrument prefix and exits 0 only when ALL seven hold, so one invocation is one
+// executable row: the residency rewrite is judged by the same tests that guarded the producer before
+// it, on the rewritten tree, by a cross-tree binary - the same-binary control the equivalence needs.
+// (The `test` verb on a tree-matched binary is the second route.)
+type RdTestVerdict {
+  name: String
+  verdict: Bool
+}
+
+fn rd_tests_verdict() -> std.process.ProcessExit {
+  let results = [
+    RdTestVerdict { name: "reference_only_module_has_edge_and_unused_import_does_not", verdict: reference_only_module_has_edge_and_unused_import_does_not() },
+    RdTestVerdict { name: "both_gives_exactly_one_reference_derived_edge", verdict: both_gives_exactly_one_reference_derived_edge() },
+    RdTestVerdict { name: "mutant_import_list_makes_import_only_property_red", verdict: mutant_import_list_makes_import_only_property_red() },
+    RdTestVerdict { name: "two_importers_share_one_provider_over_the_shared_closure", verdict: two_importers_share_one_provider_over_the_shared_closure() },
+    RdTestVerdict { name: "readable_fixture_fold_is_total", verdict: readable_fixture_fold_is_total() },
+    RdTestVerdict { name: "a_headerless_module_root_is_counted_unreadable_not_zero_edges", verdict: a_headerless_module_root_is_counted_unreadable_not_zero_edges() },
+    RdTestVerdict { name: "unreadable_root_is_counted_not_a_silent_leaf", verdict: unreadable_root_is_counted_not_a_silent_leaf() }
+  ]
+  let _lines = std.algebra.fold_list(
+    xs: results,
+    empty: [],
+    cons: fn(acc, r) {
+      gunbc.instruments.reference_derived_projection_support.mark_under(
+        prefix: "rdw",
+        field: "test",
+        value: r.name + "=" + to_string(value: r.verdict)
+      )
+    }
+  )
+  if std.algebra.fold_list(
+    xs: results,
+    empty: true,
+    cons: fn(acc, r) {
+      if acc {
+        r.verdict
+      } else {
+        false
+      }
+    }
+  ) {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rdw: at least one reference-derived graph witness is false")
+  }
 }
