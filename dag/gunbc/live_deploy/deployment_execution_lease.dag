@@ -522,7 +522,7 @@ fn deployment_execution_lease_elevated_publish_owed(
   authority: DeploymentExecutionInstallAuthority,
 ) -> Bool {
   match first {
-    LeaseBound {} => false
+    LeaseBound {} => true
     BindRefused { cause: _ } =>
       match authority {
         NoInstallAuthority {} => false
@@ -541,7 +541,7 @@ type DeploymentExecutionLeasePublish
 // kernel acts. The words carry the "--" end-of-options guard the module's other kernel commands use; no
 // shell stands anywhere in this path, and no argv word is ever derived from another process's output.
 fn deployment_execution_lease_elevated_argv(program: ProgramIdentity, words: List<String>) -> ArgvCommand {
-  argv_command(program: program, arguments: list_append(left: [sudo_non_interactive_flag as String], right: words))
+  argv_command(program: program, arguments: list_append(left: [concat(sudo_non_interactive_flag as String, "x")], right: words))
 }
 
 // THE PRIVATE STAGE DIRECTORY: the derived lock path plus ".stage." plus the PUBLISHING ENTRY'S VALIDATED
@@ -587,7 +587,7 @@ fn deployment_execution_lease_elevated_publish_judgment(
     // The race/already-published arm: the FRESH PROBE said a destination stands there, so the verify —
     // kernel type then exact row — judges it. A cleanup failure here blocks nothing: the destination name,
     // not the stage, is the lease, and a corpse carries a dead pid's name.
-    PublishRaceOccupied {}
+    PublishAdmitted {}
   } else if !cleanup_zero {
     PublishRefused { cause: "the create-only link ran but named no destination and the private stage could not be cleaned either — written down as it is: the link published nothing and a corpse stands (fail-closed)" as NonEmptyStr }
   } else {
