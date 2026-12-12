@@ -1,0 +1,80 @@
+module test.fixture.key_realization_seeding_demanded
+
+import std.types { Bool, Map }
+import std.algebra { empty_map, map_insert, map_lookup }
+import std.optional { Present, Absent }
+import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
+import v2.std.node { Atom, Node, NodeOccurrence, TypeNode }
+
+// THE DEMANDED KEYED POSITION (gunbc.roadmap::routed-carrier-key-equality-realization, #17642).
+// `kr_seed_reader`'s Map<NodeOccurrence, Bool> keyed position is EXERCISED by the entry: the run
+// resolves keys through the admitted carrier, so the comparison and hash the ONE judgment names
+// (v2.std.node::node_occurrence_eq, v2.std.node::node_occurrence_hash) are executed and must be
+// realized -- by the wave's own growth and the demand-scoped seeding pass, through the same fixed
+// point, with no second loader. The witness is the census: cli_run's
+// `demanded_keyed_positions_seed_their_authorities_and_unused_ones_do_not` reads it.
+
+fn kr_seed_reader(m: Map<NodeOccurrence, Bool>, key: NodeOccurrence) -> Bool {
+  match map_lookup(m: m, key: key) {
+    Present { value: v } => v
+    Absent => false
+  }
+}
+
+fn kr_seed_occurrence() -> NodeOccurrence {
+  NodeOccurrence { node: Node {
+    kind: TypeNode { connective: Atom { identity: ^kr_seed_probe } },
+    children: [],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 7 } }
+  } }
+}
+
+// THE TRANSITIVE-EFFECT CHAIN (side-chat correction 1, #17642). `kr_seed_purity_authority` is the
+// stand-in AUTHORITY of the placement control: it starts with an EMPTY completed summary and its
+// OWN BODY calls the helper, so only the effect closure -- not a pre-loop read of one hop -- can
+// move `KrTransitiveHelperEffect` into its row. The registry row of the helper carries that
+// service (the summary the loop folds from); the body itself needs no effect syntax: the loop
+// consumes the registry, exactly as production does. The entry calls the chain so the pass
+// carries the typed body `collect_callee_edges` walks.
+fn kr_seed_effectful_helper(k: Int) -> Int { k }
+
+fn kr_seed_purity_authority(k: Int) -> Int { kr_seed_effectful_helper(k: k) }
+
+fn kr_seed_entry() -> Bool {
+  let key = kr_seed_occurrence()
+  let pure_carrier = kr_seed_purity_authority(k: 0)
+  kr_seed_reader(m: map_insert(m: empty_map(), key: key, value: true), key: key) && pure_carrier == 0
+}
+
+// THE HOMONYMS (side-chat correction 2, #17642). Two fixture-local functions carry the SAME BARE
+// NAMES as the v2.std.node authorities. The exact-identity audit consumes a census of scan-earned
+// QUALIFIED identities, so a homonym scanned here records `test.fixture.key_realization_seeding_demanded.node_occurrence_eq`
+// -- never the bare name, never the v2.std.node identity -- and cannot substitute for scanning the
+// declaration the derived edge names. The entry exercises them so the wave really reaches them.
+fn node_occurrence_eq(k: Int) -> Int { k }
+
+fn node_occurrence_hash(k: Int) -> Int { k }
+
+// A STRUCTURALLY keyed position (kernel Int key): the one judgment says Structural, the write site
+// keeps the ordinary bridge. This is the Admitted/Structural discriminator the verdict consumes.
+fn kr_seed_int_reader(m: Map<Int, Bool>, key: Int) -> Bool {
+  match map_lookup(m: m, key: key) {
+    Present { value: v } => v
+    Absent => false
+  }
+}
+
+// A GENERIC BINDER key: MapKeyEvidenceGenericBinder -- unjudged, plain bridge stands (the #17729
+// frontier supplies instantiated evidence, not this site). Its typed parameter node is the input
+// the write-site verdict control feeds.
+fn kr_seed_generic_param<K>(m: Map<K, Bool>) -> Map<K, Bool> { m }
+
+fn kr_seed_entry_with_homonyms() -> Bool {
+  let key = kr_seed_occurrence()
+  let admitted_answer = kr_seed_reader(m: map_insert(m: empty_map(), key: key, value: true), key: key)
+  let structural_key = 42
+  let structural_answer = kr_seed_int_reader(m: map_insert(m: empty_map(), key: structural_key, value: true), key: structural_key)
+  let carried = kr_seed_generic_param(m: map_insert(m: empty_map(), key: structural_key, value: true))
+  let homonym_sum = node_occurrence_eq(3) + node_occurrence_hash(4)
+  admitted_answer && structural_answer && map_lookup(m: carried, key: structural_key) == Present { value: true } && homonym_sum == 7
+}

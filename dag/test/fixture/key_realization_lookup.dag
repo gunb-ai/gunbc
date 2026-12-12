@@ -1,0 +1,138 @@
+module test.fixture.key_realization_lookup
+
+import std.types { Int, Bool, Map }
+import std.algebra { empty_map, map_insert, map_contains_key }
+import std.occurrence_identity { OccurrenceId, OccurrenceMinted, OccurrenceSynthetic }
+import v2.std.node {
+  Atom, DeclaresAt, Edge, EdgeDeclaration, Node, NodeOccurrence, NotADeclaration, Positional, Symbol, TypeNode
+}
+
+// THE KEY-REALIZATION LOOKUP CONTROLS for an admitted map-key carrier (v1.compiler.infer
+// key_realization_admissions: NodeOccurrence). When a type is a collection key its Rust Eq/Hash are the
+// ones the emitted product must supply; for an admitted carrier those are the DELEGATING impls (Eq calls
+// the equality route's comparison -- node_occurrence_eq, hence node_same_occurrence -- and Hash calls the
+// admitted node_occurrence_hash). The emitted map lowering keys a Rust HashMap<K, V> requiring K: Eq +
+// Hash, so these inserts/lookups are the executed evidence that the declared relation -- not an incidental
+// field-by-field equality -- is what keys the collection. Same fixture runs through the interpreter
+// (test.claim.key_realization_lookup, the CLAIM route) and the seed-emitted Rust
+// (gunbc.instruments.key_realization_lookup_native, label //gunbc/instruments:key-realization-lookup); the
+// two agreeing is the acceptance that interpretation and emission realize one key realization.
+//
+// WHY THE INDEX IS A RECORD FIELD. The emitted map-key discovery registers a key type by its appearance in
+// a declared record field or a function signature (v1_map_key_seed_type_exprs), which is exactly how every
+// other map-key type in the repository reaches the requirement. A local `let` annotation is not a scanned
+// position, so a control that only built maps in local bindings would never make its key a map key and the
+// delegating impls would never be emitted. KrkOccurrenceIndex is therefore the real demand: an index that
+// associates integers with node occurrences, keyed by the declared occurrence relation.
+//
+// WHY EACH ANSWER IS WHAT IT IS (mirrors v2.std.node node_same_occurrence / node_occurrence_hash):
+//  - same authored occurrence -> present;
+//  - structurally equal but distinct occurrence -> ABSENT even though content_hash (which ignores
+//    occurrence_id) COLLIDES them: the coarser hash shares a bucket and the exact relation settles it, so a
+//    derived field-equality would WRONGLY report present here -- this is the discriminating control;
+//  - same occurrence but a rewritten Edge.declaration -> still present (the relation drops declaration);
+//  - synthetic occurrences share one id, so the occurrence question DEGRADES to structure (deliberate).
+
+type KrkOccurrenceIndex {
+  entries: Map<NodeOccurrence, Int>
+}
+
+fn krk_empty_index() -> KrkOccurrenceIndex {
+  KrkOccurrenceIndex { entries: empty_map() }
+}
+
+fn krk_insert(index: KrkOccurrenceIndex, key: NodeOccurrence, value: Int) -> KrkOccurrenceIndex {
+  KrkOccurrenceIndex { entries: map_insert(m: index.entries, key: key, value: value) }
+}
+
+fn krk_contains(index: KrkOccurrenceIndex, key: NodeOccurrence) -> Bool {
+  map_contains_key(m: index.entries, key: key)
+}
+
+fn krk_leaf(name: Symbol, at: Int) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: name } },
+    children: [],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+  }
+}
+
+fn krk_synthetic_leaf(name: Symbol) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: name } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// A node with ONE child edge whose declaration is settable while label/target/occurrence stay fixed.
+fn krk_leaf_with_declared_edge(name: Symbol, at: Int, decl: EdgeDeclaration) -> Node {
+  let child = Node {
+    kind: TypeNode { connective: Atom { identity: ^krk_child } },
+    children: [],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 100 } }
+  }
+  Node {
+    kind: TypeNode { connective: Atom { identity: name } },
+    children: [Edge { label: Positional, target: child, declaration: decl }],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+  }
+}
+
+// 1. SAME OCCURRENCE resolves to one entry.
+fn krk_same_occurrence_present() -> Bool {
+  let stored = NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }
+  krk_contains(
+    index: krk_insert(index: krk_empty_index(), key: stored, value: 7),
+    key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }
+  )
+}
+
+// 2. DISTINCT occurrence is a distinct key even though its hash COLLIDES with the stored one (content_hash
+//    ignores occurrence_id). Absent here is the discriminating answer: an incidental field equality would
+//    say present.
+fn krk_distinct_occurrence_absent() -> Bool {
+  let stored = NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }
+  !krk_contains(
+    index: krk_insert(index: krk_empty_index(), key: stored, value: 7),
+    key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 2) }
+  )
+}
+
+// 3. A REWRITTEN Edge.declaration does not split the occurrence: still present (relation drops declaration).
+fn krk_declaration_ignored_present() -> Bool {
+  let stored = NodeOccurrence { node: krk_leaf_with_declared_edge(name: ^krk_a, at: 1, decl: NotADeclaration) }
+  let probe = NodeOccurrence {
+    node: krk_leaf_with_declared_edge(
+      name: ^krk_a,
+      at: 1,
+      decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 99 } } }
+    )
+  }
+  krk_contains(index: krk_insert(index: krk_empty_index(), key: stored, value: 7), key: probe)
+}
+
+// 4. SYNTHETIC occurrences: same structure -> present; different structure -> absent.
+fn krk_synthetic_same_structure_present() -> Bool {
+  let stored = NodeOccurrence { node: krk_synthetic_leaf(name: ^krk_a) }
+  krk_contains(
+    index: krk_insert(index: krk_empty_index(), key: stored, value: 7),
+    key: NodeOccurrence { node: krk_synthetic_leaf(name: ^krk_a) }
+  )
+}
+
+fn krk_synthetic_different_structure_absent() -> Bool {
+  let stored = NodeOccurrence { node: krk_synthetic_leaf(name: ^krk_a) }
+  !krk_contains(
+    index: krk_insert(index: krk_empty_index(), key: stored, value: 7),
+    key: NodeOccurrence { node: krk_synthetic_leaf(name: ^krk_b) }
+  )
+}
+
+// 5. TWO DISTINCT keys coexist: the coarser shared hash does not merge them (exact equality settles).
+fn krk_two_distinct_keys_coexist() -> Bool {
+  let with_a = krk_insert(index: krk_empty_index(), key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }, value: 7)
+  let with_b = krk_insert(index: with_a, key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 2) }, value: 9)
+  krk_contains(index: with_b, key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) })
+    && krk_contains(index: with_b, key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 2) })
+}

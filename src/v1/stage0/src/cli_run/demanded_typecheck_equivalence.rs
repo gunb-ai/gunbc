@@ -2353,3 +2353,593 @@ fn a_declared_but_unloaded_frame_reference_is_no_verdict() {
         }
     });
 }
+
+// ──────────────────────────────────────────────────────────────────────────────────────────────
+// DEMAND-SCOPED KEY-AUTHORITY SEEDING (node routed-carrier-key-equality-realization, gunbc#17642).
+// The admitted comparison and hash a keyed position runs under are realized when -- and only when --
+// the run DEMANDS that position. The two fixtures are the same keyed declaration on the same carrier
+// (test.fixture.key_realization_seeding_demanded exercises its reader through the entry;
+// test.fixture.key_realization_seeding_unused names its reader nowhere). Demand-scoped seeding rides
+// the ONE wave and the ONE fixed point -- growth carries the edge names through
+// `realization_row_names`, the seeding pass is derived from the same `realization_key_authority_edges`
+// at the wave grain -- so this witness measures the closure the audit enforces, not a second loader.
+// Before the demand gate the seeding arm scanned EVERY item of every loaded module, so the unused
+// fixture realized both authorities for a declaration no route can execute; the exact-identity audit
+// (v1.compiler.infer realization_reader_realized) consumes `grown`, which only an actual scan writes.
+// ──────────────────────────────────────────────────────────────────────────────────────────────
+
+fn key_authority_census(entry: &str, seed: &str) -> Rc<infer::Realization> {
+    let roots = ["dag".to_string(), "src/v2".to_string()];
+    let (_sources, _intern, si, modules, _graph) = graph_from_scoped(entry, &roots);
+    let census = infer::build_symbol_index_census(modules.clone(), si.clone());
+    let seeds: Rc<im::Vector<String>> = Rc::new(
+        vec![seed.to_string()]
+            .into_iter()
+            .collect::<im::Vector<String>>(),
+    );
+    infer::realization_of(modules.clone(), seeds.clone(), census, si.clone())
+}
+
+/// The demanded keyed position loads its admitted authorities THROUGH THE EXISTING FIXED POINT:
+/// round 0 the reader is demanded (the entry spells it) and the keyed position's authorities are
+/// not in the census -- their identity is the typed items' fact, the audit's, not the wave's. The
+/// production pass then runs: the audit's key-realization edge refuses, the gap seeds its wave
+/// grain, the same wave scans the authority items, and the settle completes -- no residue of the
+/// authority names survives in the pass's diagnostics, and no refusal mentions the key relation.
+/// If the demand-scoped seeding failed to restore the capability the fixpoint would exhaust its
+/// rounds and leave the located gap here: that is this witness' red.
+#[test]
+fn a_demanded_keyed_position_loads_its_admitted_authorities() {
+    let roots = ["dag".to_string(), "src/v2".to_string()];
+    let (_sources, intern, si, _modules, graph) = graph_from_scoped(
+        "dag/test/fixture/key_realization_seeding_demanded.dag",
+        &roots,
+    );
+    let realization = key_authority_census(
+        "dag/test/fixture/key_realization_seeding_demanded.dag",
+        "kr_seed_entry_with_homonyms",
+    );
+    assert!(
+        realization.realized.contains_key("kr_seed_reader"),
+        "the keyed reader is demanded -- the entry spells it: {:?}",
+        realization.realized.keys().collect::<Vec<_>>()
+    );
+    // POSITIVE exact-authority realization (side-chat correction 2, #17642): the derived-edge audit
+    // consumes a census of ONLY scan-earned qualified identities, so settle is possible only if the
+    // wave actually scanned the two v2.std.node authorities and recorded THEIR qualified identities.
+    for name in ["node_occurrence_eq", "node_occurrence_hash"] {
+        assert!(
+            realization
+                .grown
+                .contains_key(&format!("v2.std.node.{name}")),
+            "the scan earned the EXACT authority identity {name}: {:?}",
+            realization.grown.keys().collect::<Vec<_>>()
+        );
+        // A bare-name census key would let any same-named declaration answer for the exact
+        // identity; `grown` admits scan-earned qualified identities only.
+        assert!(
+            !realization.grown.contains_key(name),
+            "no bare-name population may enter the scan-earned census: {name}"
+        );
+    }
+    // The HOMONYMS -- same bare names as the authorities, scanned through the entry -- record only
+    // their OWN qualified identity. Reaching a same-named declaration never substitutes for
+    // scanning the declaration the derived edge names.
+    for name in ["node_occurrence_eq", "node_occurrence_hash"] {
+        assert!(
+            realization.grown.contains_key(&format!(
+                "test.fixture.key_realization_seeding_demanded.{name}"
+            )),
+            "the homonym {name} is scanned under its own module-earned identity"
+        );
+    }
+    let scope = Rc::new(infer::DeclarationScope::ReachableFrom {
+        requested: Rc::new(im::Vector::from(vec![
+            "kr_seed_entry_with_homonyms".to_string()
+        ])),
+    });
+    let pass = infer::typecheck_with_provider_roots(
+        graph.clone(),
+        si.clone(),
+        intern.clone(),
+        scope,
+        Rc::new(im::Vector::new()),
+        true,
+    );
+    for d in pass.graph.diagnostics.iter() {
+        // The refusal family the settle owes: a boundary gap, an unresolved qualified reference or
+        // an authority refusal NAMING either authority. The rung-drop census row for
+        // `derived_equality_residual_field_equality` is an advisory about where derived equality
+        // still answers a keyed position -- it is this node's own ledger line, not a refusal, and
+        // the pass keeps it enrolled.
+        let names_authority = matches!(
+            &*d.diagnostic,
+            crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationGap { name, .. }
+                if name.contains("node_occurrence")
+        ) || matches!(
+            &*d.diagnostic,
+            crate::v1_std_core::CompilerDiagnostic::UnresolvedQualifiedReference { path, .. }
+                if path.contains("node_occurrence")
+        );
+        let m = crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone());
+        assert!(
+            !names_authority
+                && !m.starts_with("key realization authority ungrounded:")
+                && !m.starts_with("key realization authority is not effect free:"),
+            "the fixed point settled: no refusal of the demanded key authorities survives in the pass: {m}"
+        );
+    }
+}
+
+/// An unused keyed declaration seeds NOTHING: the same carrier's authorities stay out of the census
+/// -- not under the wave names, and not under the qualified identities -- and the production pass
+/// reports no gap for them either (the audit asks only about DEMANDED keyed positions, the very
+/// predicate inference pruned with). They are still DECLARED (the census that makes crossing out a
+/// refusal, not an absence), so the closure's silence is a fact about demand, not about visibility.
+#[test]
+fn an_unused_keyed_declaration_seeds_no_key_authorities() {
+    let roots = ["dag".to_string(), "src/v2".to_string()];
+    let (_sources, intern, si, _modules, graph) = graph_from_scoped(
+        "dag/test/fixture/key_realization_seeding_unused.dag",
+        &roots,
+    );
+    let scope = Rc::new(infer::DeclarationScope::ReachableFrom {
+        requested: Rc::new(im::Vector::from(vec!["kr_unused_entry".to_string()])),
+    });
+    let pass = infer::typecheck_with_provider_roots(
+        graph.clone(),
+        si.clone(),
+        intern.clone(),
+        scope,
+        Rc::new(im::Vector::new()),
+        true,
+    );
+    for d in pass.graph.diagnostics.iter() {
+        let names_authority = matches!(
+            &*d.diagnostic,
+            crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationGap { name, .. }
+                if name.contains("node_occurrence")
+        ) || matches!(
+            &*d.diagnostic,
+            crate::v1_std_core::CompilerDiagnostic::UnresolvedQualifiedReference { path, .. }
+                if path.contains("node_occurrence")
+        );
+        let m = crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone());
+        assert!(
+            !names_authority
+                && !m.starts_with("key realization authority ungrounded:")
+                && !m.starts_with("key realization authority is not effect free:"),
+            "an unreachable keyed declaration asks the audit for nothing: {m}"
+        );
+    }
+    let realization = key_authority_census(
+        "dag/test/fixture/key_realization_seeding_unused.dag",
+        "kr_unused_entry",
+    );
+    for name in ["node_occurrence_eq", "node_occurrence_hash"] {
+        assert!(
+            !realization.realized.contains_key(name),
+            "an unreachable keyed declaration must not realize the authority {name}: {:?}",
+            realization.realized.keys().collect::<Vec<_>>()
+        );
+        assert!(
+            !realization
+                .grown
+                .contains_key(&format!("v2.std.node.{name}")),
+            "no scan of the authority item may be recorded for an unreachable keyed declaration"
+        );
+        assert!(
+            realization
+                .declared
+                .contains_key(&format!("v2.std.node.{name}")),
+            "the unseeded authority is still DECLARED -- that is what keeps a real gap a refusal"
+        );
+    }
+}
+
+// ──────────────────────────────────────────────────────────────────────────────────────────────
+// ADMITTED-AUTHORITY PURITY IS JUDGED AT THE COMPLETED-SUMMARY BOUNDARY (gunbc#17642, side-chat
+// ruling msg_0aabb584). `admitted_key_authority_findings` establishes the authority's EXISTENCE
+// (absence -> located `AdmittedKeyAuthorityUngrounded`) and carries no purity opinion;
+// `admitted_key_authority_purity_findings` refuses when the COMPLETED summary of the authority
+// names any service. A direct effect and an effect two hops down the callee graph are the same
+// observation at this boundary -- `expand_transitive_services_loop` has folded the callee graph
+// into `service_names` by the time the boundary is crossed -- so the discriminators below are the
+// ruling's: a direct-effect authority refuses, a transitive-effect authority refuses (its closed
+// summary is non-empty exactly like the direct one), and a pure, complete one admits. Registry
+// ABSENCE is refused pre-loop and must NOT gain a purity finding: absence is not impurity.
+// ──────────────────────────────────────────────────────────────────────────────────────────────
+
+fn purity_authority_identity() -> Rc<crate::v1_std_core::DeclaredCallableIdentity> {
+    Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
+        owner_module_path: "v2.std.node".to_string(),
+        decl_name: "node_occurrence_eq".to_string(),
+    })
+}
+
+fn purity_derived_edges(
+) -> Rc<im::HashMap<String, Rc<im::Vector<Rc<crate::v1_compiler_infer_service::CalleeEdge>>>>> {
+    let edge = Rc::new(
+        crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee {
+            identity: purity_authority_identity(),
+            call_site: Rc::new(crate::std_types::SourceSpan {
+                file: "dag/test/fixture/purity.dag".to_string(),
+                start: 0,
+                end: 1,
+            }),
+        },
+    );
+    crate::v1_rt::rc_map_insert(
+        crate::v1_rt::rc_empty_map::<
+            String,
+            Rc<im::Vector<Rc<crate::v1_compiler_infer_service::CalleeEdge>>>,
+        >(),
+        "test.fixture.purity_reader".to_string(),
+        Rc::new(im::Vector::from(vec![edge])),
+    )
+}
+
+fn purity_item_info(service_names: Vec<String>) -> Rc<crate::v1_compiler_infer_items::ItemInfo> {
+    Rc::new(crate::v1_compiler_infer_items::ItemInfo {
+        name: "node_occurrence_eq".to_string(),
+        module_name: "v2.std.node".to_string(),
+        kind: crate::v1_compiler_infer_items::ItemKind::FnItem,
+        service_names: Rc::new(service_names.into_iter().collect::<im::Vector<String>>()),
+        resource_requirements: Rc::new(im::Vector::new()),
+        params: Rc::new(im::Vector::new()),
+        is_self_recursive: false,
+        has_non_tail_self_call: false,
+    })
+}
+
+fn purity_registry(
+    service_names: Vec<String>,
+) -> Rc<im::HashMap<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>> {
+    crate::v1_rt::rc_map_insert(
+        crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>(),
+        crate::v1_std_core::callable_identity(purity_authority_identity()),
+        purity_item_info(service_names),
+    )
+}
+
+/// An effectful completed summary -- whether the effect is declared directly or folded in from a
+/// helper by the loop -- refuses the admission at the keyed position; existence alone passes.
+#[test]
+fn an_effectful_admitted_authority_refuses_at_the_completed_summary_boundary() {
+    for effect in [
+        ["FileWrite".to_string()]
+            .into_iter()
+            .collect::<Vec<String>>(),
+        ["TransitiveHelperEffect".to_string()]
+            .into_iter()
+            .collect::<Vec<String>>(),
+    ] {
+        let findings = crate::v1_compiler_infer_service::admitted_key_authority_purity_findings(
+            purity_derived_edges(),
+            purity_registry(effect),
+        );
+        assert!(
+            findings.len() == 1
+                && matches!(
+                    findings[0].as_ref(),
+                    crate::v1_compiler_infer_service::EffectIncompleteness::AdmittedKeyAuthorityNotEffectFree { .. }
+                ),
+            "an authority whose COMPLETED summary names an effect (direct or transitive) refuses"
+        );
+        let existence = crate::v1_compiler_infer_service::admitted_key_authority_findings(
+            purity_derived_edges(),
+            purity_registry(vec![]),
+        );
+        assert!(
+            existence.is_empty(),
+            "existence carries no purity opinion: the pre-loop pass stays silent on a present authority"
+        );
+    }
+}
+
+/// A complete, effect-free summary admits: neither boundary function produces a finding.
+#[test]
+fn a_pure_effect_free_admitted_authority_admits() {
+    let registry = purity_registry(vec![]);
+    assert!(
+        crate::v1_compiler_infer_service::admitted_key_authority_purity_findings(
+            purity_derived_edges(),
+            registry.clone(),
+        )
+        .is_empty(),
+        "an empty COMPLETE summary is purity: nothing refuses"
+    );
+    assert!(
+        crate::v1_compiler_infer_service::admitted_key_authority_findings(
+            purity_derived_edges(),
+            registry
+        )
+        .is_empty(),
+        "the authority is grounded: no ungrounded finding"
+    );
+}
+
+/// Registry absence is the pre-loop refusal, located -- and it never masquerades as impurity.
+#[test]
+fn a_missing_admitted_authority_is_ungrounded_not_impure() {
+    let empty_registry =
+        crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>();
+    let findings = crate::v1_compiler_infer_service::admitted_key_authority_findings(
+        purity_derived_edges(),
+        empty_registry.clone(),
+    );
+    assert!(
+        findings.len() == 1
+            && matches!(
+                findings[0].as_ref(),
+                crate::v1_compiler_infer_service::EffectIncompleteness::AdmittedKeyAuthorityUngrounded { .. }
+            ),
+        "the missing authority refuses as ungrounded, at the keyed position"
+    );
+    assert!(
+        crate::v1_compiler_infer_service::admitted_key_authority_purity_findings(
+            purity_derived_edges(),
+            empty_registry,
+        )
+        .is_empty(),
+        "absence is not impurity: the boundary pass produces no purity finding for a row that does not exist"
+    );
+}
+
+// ──────────────────────────────────────────────────────────────────────────────────────────────
+// THE TRANSITIVE-EFFECT CONTROL RUNS THE CLOSURE ITSELF (side-chat correction 1, gunbc#17642).
+// The helper-level test above supplies COMPLETED summaries directly, so moving the purity call
+// back before `expand_transitive_services_loop` would stay green under it -- it does not
+// discriminate placement. This control runs `expand_transitive_services` itself: the admitted
+// authority starts with an EMPTY (effect-free) summary; a derived edge makes it call a helper
+// whose row names an effect; the loop must fold that effect into the authority's COMPLETED summary
+// and the boundary must then refuse with AdmittedKeyAuthorityNotEffectFree. Pre-loop, the same
+// authority is pure: `admitted_key_authority_findings` is silent and `admitted_key_authority_
+// purity_findings` over the PRE-loop registry would report nothing -- exactly the state a purity
+// call placed before the loop would wave through. That asymmetry IS the placement witness.
+// ──────────────────────────────────────────────────────────────────────────────────────────────
+#[test]
+fn a_transitively_effectful_admitted_authority_refuses_only_after_the_closure_runs() {
+    let roots = ["dag".to_string(), "src/v2".to_string()];
+    let (_sources, intern, si, _modules, graph) = graph_from_scoped(
+        "dag/test/fixture/key_realization_seeding_demanded.dag",
+        &roots,
+    );
+    let scope = Rc::new(infer::DeclarationScope::ReachableFrom {
+        requested: Rc::new(im::Vector::from(vec!["kr_seed_entry".to_string()])),
+    });
+    let pass = infer::typecheck_with_provider_roots(
+        graph.clone(),
+        si.clone(),
+        intern.clone(),
+        scope,
+        Rc::new(im::Vector::new()),
+        true,
+    );
+    // The AUTHORITY is a fixture item, not the std admission: the helpers under test judge the
+    // COMPLETED ROW of every resolved callee target -- they do not consult the admission table --
+    // and production `derived_key_realization_callee_edges` carries ONLY keyed-position edges
+    // (reader -> authorities). The fold that moves an effect into a callee's completed row comes
+    // from that callee's OWN BODY (collect_callee_edges over the typed module item), so the
+    // stand-in authority's declaration must call the effectful helper. It is reached from the
+    // entry so the pass carries its typed body.
+    let authority = Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
+        owner_module_path: "test.fixture.key_realization_seeding_demanded".to_string(),
+        decl_name: "kr_seed_purity_authority".to_string(),
+    });
+    let reader = Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
+        owner_module_path: "test.fixture.key_realization_seeding_demanded".to_string(),
+        decl_name: "kr_seed_reader".to_string(),
+    });
+    let helper = Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
+        owner_module_path: "test.fixture.key_realization_seeding_demanded".to_string(),
+        decl_name: "kr_seed_effectful_helper".to_string(),
+    });
+    let span = Rc::new(crate::std_types::SourceSpan {
+        file: "dag/test/fixture/key_realization_seeding_demanded.dag".to_string(),
+        start: 0,
+        end: 1,
+    });
+    let edge = |identity: Rc<crate::v1_std_core::DeclaredCallableIdentity>| {
+        Rc::new(
+            crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee {
+                identity,
+                call_site: span.clone(),
+            },
+        )
+    };
+    // Production shape, exactly: ONE keyed position, its edges to the authorities it was judged
+    // to execute. No hand-fed edge to the helper -- the closure finds that edge in the
+    // authority's own body, the way `expand_transitive_services_once` does in production.
+    let derived = crate::v1_rt::rc_map_insert(
+        crate::v1_rt::rc_empty_map::<
+            String,
+            Rc<im::Vector<Rc<crate::v1_compiler_infer_service::CalleeEdge>>>,
+        >(),
+        crate::v1_std_core::callable_identity(reader.clone()),
+        Rc::new(im::Vector::from(vec![edge(authority.clone())])),
+    );
+    let item = |identity: &Rc<crate::v1_std_core::DeclaredCallableIdentity>,
+                services: Vec<String>|
+     -> Rc<crate::v1_compiler_infer_items::ItemInfo> {
+        Rc::new(crate::v1_compiler_infer_items::ItemInfo {
+            name: identity.decl_name.clone(),
+            module_name: identity.owner_module_path.clone(),
+            kind: crate::v1_compiler_infer_items::ItemKind::FnItem,
+            service_names: Rc::new(services.into_iter().collect::<im::Vector<String>>()),
+            resource_requirements: Rc::new(im::Vector::new()),
+            params: Rc::new(im::Vector::new()),
+            is_self_recursive: false,
+            has_non_tail_self_call: false,
+        })
+    };
+    // PRE-LOOP: the authority's summary is EMPTY. Existence is grounded; purity sees nothing.
+    let pre_registry = crate::v1_rt::rc_map_insert(
+        crate::v1_rt::rc_map_insert(
+            crate::v1_rt::rc_map_insert(
+                crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>(
+                ),
+                crate::v1_std_core::callable_identity(authority.clone()),
+                item(&authority, vec![]),
+            ),
+            crate::v1_std_core::callable_identity(reader.clone()),
+            item(&reader, vec![]),
+        ),
+        crate::v1_std_core::callable_identity(helper.clone()),
+        item(&helper, vec!["KrTransitiveHelperEffect".to_string()]),
+    );
+    assert!(
+        crate::v1_compiler_infer_service::admitted_key_authority_findings(
+            derived.clone(),
+            pre_registry.clone(),
+        )
+        .is_empty(),
+        "the authority is grounded pre-loop"
+    );
+    assert!(
+        crate::v1_compiler_infer_service::admitted_key_authority_purity_findings(
+            derived.clone(),
+            pre_registry.clone(),
+        )
+        .is_empty(),
+        "pre-loop the authority looks pure: a purity call placed BEFORE the closure would wave it through"
+    );
+    // RUN THE CLOSURE ITSELF over the typed fixture modules (v2.std.node supplies the authority
+    // item WITH A BODY, so the loop processes its derived edge and folds the helper's effect in).
+    let analysis = crate::v1_compiler_infer_service::expand_transitive_services(
+        pass.graph.modules.clone(),
+        pre_registry.clone(),
+        derived.clone(),
+    );
+    let closed = match analysis.as_ref() {
+        crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsIncomplete {
+            partial,
+            causes,
+        } => {
+            assert!(
+                causes.iter().any(|c| matches!(
+                    c.as_ref(),
+                    crate::v1_compiler_infer_service::EffectIncompleteness::AdmittedKeyAuthorityNotEffectFree { authority, service, .. }
+                        if authority.decl_name == "kr_seed_purity_authority"
+                            && service == "KrTransitiveHelperEffect"
+                )),
+                "the closed summary refuses the transitively effectful authority: {:?}",
+                causes.iter().map(|c| format!("{:?}", c)).collect::<Vec<_>>()
+            );
+            partial
+        }
+        crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsComplete { .. } => {
+            panic!("the closure folded nothing: an initially effect-free authority calling an effectful helper must refuse after closure")
+        }
+    };
+    let closed_authority = closed
+        .get(&crate::v1_std_core::callable_identity(authority.clone()))
+        .expect("the authority row survives closure");
+    assert!(
+        closed_authority
+            .service_names
+            .iter()
+            .any(|s| s == "KrTransitiveHelperEffect"),
+        "the helper's effect is folded into the AUTHORITY's completed summary: {:?}",
+        closed_authority.service_names
+    );
+}
+
+// ──────────────────────────────────────────────────────────────────────────────────────────────
+// THE WRITE-SITE VERDICT JOINS THE ONE JUDGMENT AT THE POSITION THE WRITE OP LOWERS (side-chat
+// correction 3, gunbc#17642). `admitted_map_write_bridge_verdict` is the disposition the emitter
+// consumes: Admitted -> retention bridge; Structural (kernel) -> ordinary bridge stands; a generic
+// binder key -> unjudged (the #17729 frontier supplies instantiated evidence); a Refused judgment
+// -> a LOCATED EMISSION REFUSAL, never the plain bridge. The Refused arm cannot be exercised from
+// honest production data -- `key_realization_admissions` and `equality_route_declarations` are
+// consistent tables, so no reachable carrier judges Refused -- and its discriminating red rides the
+// acceptance probe (a production-only second admission row must turn the write site into a located
+// `compile_error!` naming the carrier and cause, not a silent `rc_map_insert`).
+// ──────────────────────────────────────────────────────────────────────────────────────────────
+fn typed_fixture_param_type(
+    fn_name: &str,
+    param_name: &str,
+) -> Option<Rc<crate::v1_std_core::Node>> {
+    let roots = ["dag".to_string(), "src/v2".to_string()];
+    let (_sources, intern, si, _modules, graph) = graph_from_scoped(
+        "dag/test/fixture/key_realization_seeding_demanded.dag",
+        &roots,
+    );
+    let scope = Rc::new(infer::DeclarationScope::ReachableFrom {
+        requested: Rc::new(im::Vector::from(vec![
+            "kr_seed_entry_with_homonyms".to_string()
+        ])),
+    });
+    let pass = infer::typecheck_with_provider_roots(
+        graph.clone(),
+        si.clone(),
+        intern.clone(),
+        scope,
+        Rc::new(im::Vector::new()),
+        true,
+    );
+    for m in pass.graph.modules.iter() {
+        for item in m.items.iter() {
+            if item.name == fn_name {
+                for p in item.params.iter() {
+                    if p.name == param_name {
+                        if p.inferred.is_some() {
+                            return Some(p.clone());
+                        }
+                        if p.type_annotation.is_some() {
+                            return Some(p.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
+    let admitted_param = typed_fixture_param_type("kr_seed_reader", "m")
+        .expect("typed kr_seed_reader has its map parameter");
+    assert_eq!(
+        crate::v1_compiler_emit_rust::admitted_map_write_bridge_verdict(
+            "rc_map_insert".to_string(),
+            Some(admitted_param.clone()),
+            crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
+        ),
+        Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::AdoptAdmittedBridge),
+        "a declared Map<NodeOccurrence, _> parameter position rides the representative-preserving authority"
+    );
+    // The gate: a selected bridge that is not the plain map insert is never redirected.
+    assert_eq!(
+        crate::v1_compiler_emit_rust::admitted_map_write_bridge_verdict(
+            "rc_list_push".to_string(),
+            Some(admitted_param.clone()),
+            crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
+        ),
+        Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::KeepSelectedBridge),
+        "the override redirects only the plain map-write bridge the rows already selected"
+    );
+    let structural_param = typed_fixture_param_type("kr_seed_int_reader", "m")
+        .expect("typed kr_seed_int_reader has its map parameter");
+    assert_eq!(
+        crate::v1_compiler_emit_rust::admitted_map_write_bridge_verdict(
+            "rc_map_insert".to_string(),
+            Some(structural_param.clone()),
+            crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
+        ),
+        Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::KeepSelectedBridge),
+        "a kernel-keyed map keeps the bridge its rows chose"
+    );
+    let binder_param = typed_fixture_param_type("kr_seed_generic_param", "m")
+        .expect("typed kr_seed_generic_param has its map parameter");
+    assert_eq!(
+        crate::v1_compiler_emit_rust::admitted_map_write_bridge_verdict(
+            "rc_map_insert".to_string(),
+            Some(binder_param.clone()),
+            crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
+        ),
+        Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::KeepSelectedBridge),
+        "a generic binder key is UNJUDGED -- never assumed admitted"
+    );
+}
