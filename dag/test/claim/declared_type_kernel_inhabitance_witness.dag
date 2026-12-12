@@ -1,11 +1,14 @@
 module test.claim.declared_type_kernel_inhabitance_witness
 
+import gunbc.compile_diagnostic_census {
+  CensusObserved,
+  CensusNotRunnable,
+  census_blocking_rows,
+  census_rows_of_class,
+  census_total_count,
+}
+
 import gunbc.instruments.multi_module_compile_fixture {
-  row_count,
-  selector_classes,
-  severity_blocking,
-  cmp_at_least,
-  cmp_eq,
   CompileFixtureRow,
   inline_fixture_module,
   row_refused,
@@ -287,6 +290,14 @@ test data kernel_at_applied_alias_named_field_must_refuse: CompileFixtureRow =
 // whole compile's rows including imported closures, which is why these fixtures import only
 // std.types/std.algebra/std.nat -- whose rows are known-clean -- and why a GREEN asserts zero of the
 // two SPECIFIC classes rather than zero rows of any class.
+fn inhabitance_or_mismatch_blocking_count(source: String) -> Int {
+  match compile_dag_diagnostic_census(source) {
+    CensusObserved { rows: rows } =>
+      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "DeclaredTypeNotInhabited")))
+        + census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "TypeMismatch")))
+    CensusNotRunnable { cause: _ } => -1
+  }
+}
 
 // THE SHAPE, AT THE POSITION THE SHIPPED SEED BINARY WAS MEASURED ON (gentle-carp-16, probe for
 // gunbc#14152): 'takes(x: q)' with 'q: Bool' compiled with ZERO blocking diagnostics; 'takes(x: true)'
@@ -295,16 +306,16 @@ fn sv5_arg_bool_var_source() -> String {
   "module sv5.arg_bool_var\n\nimport std.types { Int, Bool }\n\nfn takes(x: Int) -> Int {\n  x\n}\n\nfn probe(q: Bool) -> Int {\n  takes(x: q)\n}\n"
 }
 
-test fn a_bool_variable_at_an_int_direct_call_argument_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_arg_bool_var_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1)
+test fn a_bool_variable_at_an_int_direct_call_argument_must_refuse() -> Bool {
+  inhabitance_or_mismatch_blocking_count(source: sv5_arg_bool_var_source()) >= 1
 }
 
 fn sv5_arg_bool_literal_source() -> String {
   "module sv5.arg_bool_literal\n\nimport std.types { Int, Bool }\n\nfn takes(x: Int) -> Int {\n  x\n}\n\nfn probe() -> Int {\n  takes(x: true)\n}\n"
 }
 
-test fn a_bool_literal_at_an_int_direct_call_argument_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_arg_bool_literal_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1)
+test fn a_bool_literal_at_an_int_direct_call_argument_must_refuse() -> Bool {
+  inhabitance_or_mismatch_blocking_count(source: sv5_arg_bool_literal_source()) >= 1
 }
 
 // THE SAME DECLARED TYPE, AT THE OTHER CONSULTED POSITIONS: the variable and the literal now receive
@@ -314,24 +325,24 @@ fn sv5_return_bool_var_source() -> String {
   "module sv5.return_bool_var\n\nimport std.types { Int, Bool }\n\nfn takes(x: Int) -> Int {\n  x\n}\n\nfn probe(q: Bool) -> Int {\n  q\n}\n"
 }
 
-test fn a_bool_variable_at_an_int_declared_return_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_return_bool_var_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1)
+test fn a_bool_variable_at_an_int_declared_return_must_refuse() -> Bool {
+  inhabitance_or_mismatch_blocking_count(source: sv5_return_bool_var_source()) >= 1
 }
 
 fn sv5_field_bool_var_source() -> String {
   "module sv5.field_bool_var\n\nimport std.types { Int, Bool }\n\ntype Box { n: Int }\n\nfn probe(q: Bool) -> Box {\n  Box { n: q }\n}\n"
 }
 
-test fn a_bool_variable_at_an_int_record_field_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_field_bool_var_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1)
+test fn a_bool_variable_at_an_int_record_field_must_refuse() -> Bool {
+  inhabitance_or_mismatch_blocking_count(source: sv5_field_bool_var_source()) >= 1
 }
 
 fn sv5_let_bool_var_source() -> String {
   "module sv5.let_bool_var\n\nimport std.types { Int, Bool }\n\nfn probe(q: Bool) -> Int {\n  let z: Int = q\n  z\n}\n"
 }
 
-test fn a_bool_variable_at_an_int_let_annotation_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_let_bool_var_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1)
+test fn a_bool_variable_at_an_int_let_annotation_must_refuse() -> Bool {
+  inhabitance_or_mismatch_blocking_count(source: sv5_let_bool_var_source()) >= 1
 }
 
 // THE SHAPE BEYOND THE KERNEL FORMAL: a Bool at a differently-parameterised declared head, and a
@@ -342,16 +353,16 @@ fn sv5_bool_at_free_monoid_int_source() -> String {
   "module sv5.bool_at_fm_int\n\nimport std.types { Int, Bool }\nimport std.algebra { FreeMonoid }\n\nfn takes(x: FreeMonoid<Int>) -> Int {\n  1\n}\n\nfn probe(q: Bool) -> Int {\n  takes(x: q)\n}\n"
 }
 
-test fn a_bool_variable_at_a_free_monoid_of_int_formal_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_bool_at_free_monoid_int_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1)
+test fn a_bool_variable_at_a_free_monoid_of_int_formal_must_refuse() -> Bool {
+  inhabitance_or_mismatch_blocking_count(source: sv5_bool_at_free_monoid_int_source()) >= 1
 }
 
 fn sv5_free_monoid_bool_at_free_monoid_int_source() -> String {
   "module sv5.fm_bool_at_fm_int\n\nimport std.types { Int, Bool }\nimport std.algebra { FreeMonoid }\n\nfn takes(x: FreeMonoid<Int>) -> Int {\n  1\n}\n\nfn probe(q: FreeMonoid<Bool>) -> Int {\n  takes(x: q)\n}\n"
 }
 
-test fn free_monoid_of_bool_at_a_free_monoid_of_int_formal_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_free_monoid_bool_at_free_monoid_int_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1)
+test fn free_monoid_of_bool_at_a_free_monoid_of_int_formal_must_refuse() -> Bool {
+  inhabitance_or_mismatch_blocking_count(source: sv5_free_monoid_bool_at_free_monoid_int_source()) >= 1
 }
 
 // THE HARM, Pinned: the accepted path was not a lint gap but an INTERPRETATION breach -- with
@@ -362,8 +373,8 @@ fn sv5_harm_through_int_source() -> String {
   "module sv5.harm_through_int\n\nimport std.types { Int, Bool }\n\nfn takes(x: Int) -> Int {\n  x\n}\n\nfn probe(q: Bool) -> Int {\n  takes(x: q)\n}\n\nfn entry() -> Int {\n  probe(q: true)\n}\n"
 }
 
-test fn the_bool_through_int_harm_chain_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_harm_through_int_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1)
+test fn the_bool_through_int_harm_chain_must_refuse() -> Bool {
+  inhabitance_or_mismatch_blocking_count(source: sv5_harm_through_int_source()) >= 1
 }
 
 // A BOOL AT A FLOAT FORMAL: refused. There is NO declared Bool->Float route -- the cast rows carry
@@ -373,8 +384,8 @@ fn sv5_bool_at_float_source() -> String {
   "module sv5.bool_at_float\n\nimport std.types { Int, Bool, Float }\n\nfn takes(x: Float) -> Float {\n  x\n}\n\nfn probe(q: Bool) -> Float {\n  takes(x: q)\n}\n"
 }
 
-test fn a_bool_variable_at_a_float_formal_must_refuse() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_bool_at_float_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_at_least(), 1)
+test fn a_bool_variable_at_a_float_formal_must_refuse() -> Bool {
+  inhabitance_or_mismatch_blocking_count(source: sv5_bool_at_float_source()) >= 1
 }
 
 // GREENS -- every acceptance the relation still grants, each by a CITED ROUTE, each measured unchanged
@@ -386,16 +397,16 @@ fn sv5_green_float_var_at_int_source() -> String {
   "module sv5.green_float_var\n\nimport std.types { Int, Float }\n\nfn takes(x: Int) -> Int {\n  x\n}\n\nfn probe(f: Float) -> Int {\n  takes(x: f)\n}\n"
 }
 
-test fn a_float_variable_at_an_int_formal_stays_admitted_by_the_declared_cast_route() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_green_float_var_at_int_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_eq(), 0)
+test fn a_float_variable_at_an_int_formal_stays_admitted_by_the_declared_cast_route() -> Bool {
+  inhabitance_or_mismatch_blocking_count(source: sv5_green_float_var_at_int_source()) == 0
 }
 
 fn sv5_green_int_at_float_source() -> String {
   "module sv5.green_int_at_float\n\nimport std.types { Int, Float }\n\nfn takes(x: Float) -> Float {\n  x\n}\n\nfn probe(n: Int) -> Float {\n  takes(x: n)\n}\n"
 }
 
-test fn an_int_variable_at_a_float_formal_stays_admitted_by_the_declared_cast_route() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_green_int_at_float_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_eq(), 0)
+test fn an_int_variable_at_a_float_formal_stays_admitted_by_the_declared_cast_route() -> Bool {
+  inhabitance_or_mismatch_blocking_count(source: sv5_green_int_at_float_source()) == 0
 }
 
 // The grounded identity row Int -> Nat (dag/std/coercion.dag, operator ruling 3): an Int variable at
@@ -404,8 +415,8 @@ fn sv5_green_int_at_nat_source() -> String {
   "module sv5.green_int_at_nat\n\nimport std.types { Int }\nimport std.nat { Nat }\n\nfn takes(x: Nat) -> Nat {\n  x\n}\n\nfn probe(n: Int) -> Nat {\n  takes(x: n)\n}\n"
 }
 
-test fn an_int_variable_at_a_nat_formal_stays_admitted_by_the_grounded_identity_row() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_green_int_at_nat_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_eq(), 0)
+test fn an_int_variable_at_a_nat_formal_stays_admitted_by_the_grounded_identity_row() -> Bool {
+  inhabitance_or_mismatch_blocking_count(source: sv5_green_int_at_nat_source()) == 0
 }
 
 // The declared text unfold, String -> FreeMonoid (grounded identity row, operator ruling 3): a String
@@ -415,8 +426,8 @@ fn sv5_green_string_at_free_monoid_char_source() -> String {
   "module sv5.green_string_at_fm_char\n\nimport std.types { Int, String, Char }\nimport std.algebra { FreeMonoid }\n\nfn takes(x: FreeMonoid<Char>) -> Int {\n  1\n}\n\nfn probe(s: String) -> Int {\n  takes(x: s)\n}\n"
 }
 
-test fn a_string_at_a_free_monoid_of_char_formal_stays_admitted_by_the_declared_text_unfold() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_green_string_at_free_monoid_char_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_eq(), 0)
+test fn a_string_at_a_free_monoid_of_char_formal_stays_admitted_by_the_declared_text_unfold() -> Bool {
+  inhabitance_or_mismatch_blocking_count(source: sv5_green_string_at_free_monoid_char_source()) == 0
 }
 
 // Name equality through an alias: `type IntAlias = Int` at an Int formal is the formal's own name.
@@ -424,8 +435,8 @@ fn sv5_green_alias_of_int_source() -> String {
   "module sv5.green_alias_of_int\n\nimport std.types { Int }\n\ntype IntAlias = Int\n\nfn takes(x: Int) -> Int {\n  x\n}\n\nfn probe(v: IntAlias) -> Int {\n  takes(x: v)\n}\n"
 }
 
-test fn an_alias_of_int_at_an_int_formal_stays_admitted_by_name_equality() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_green_alias_of_int_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_eq(), 0)
+test fn an_alias_of_int_at_an_int_formal_stays_admitted_by_name_equality() -> Bool {
+  inhabitance_or_mismatch_blocking_count(source: sv5_green_alias_of_int_source()) == 0
 }
 
 // Same-head application: a FreeMonoid<Int> at a FreeMonoid<Int> formal, one argument away from the
@@ -434,8 +445,8 @@ fn sv5_green_free_monoid_int_source() -> String {
   "module sv5.green_fm_int\n\nimport std.types { Int }\nimport std.algebra { FreeMonoid }\n\nfn takes(x: FreeMonoid<Int>) -> Int {\n  1\n}\n\nfn probe(q: FreeMonoid<Int>) -> Int {\n  takes(x: q)\n}\n"
 }
 
-test fn a_free_monoid_of_int_at_its_own_formal_stays_admitted() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_green_free_monoid_int_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_eq(), 0)
+test fn a_free_monoid_of_int_at_its_own_formal_stays_admitted() -> Bool {
+  inhabitance_or_mismatch_blocking_count(source: sv5_green_free_monoid_int_source()) == 0
 }
 
 // A Bool at a Bool formal, one name away from the first RED: the refusal is about the PAIR, not the value.
@@ -443,6 +454,6 @@ fn sv5_green_bool_at_bool_source() -> String {
   "module sv5.green_bool_at_bool\n\nimport std.types { Int, Bool }\n\nfn takes(x: Bool) -> Bool {\n  x\n}\n\nfn probe(q: Bool) -> Bool {\n  takes(x: q)\n}\n"
 }
 
-test fn a_bool_variable_at_a_bool_formal_stays_admitted() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(sv5_green_bool_at_bool_source())), selector_classes(["DeclaredTypeNotInhabited", "TypeMismatch"], severity_blocking()), cmp_eq(), 0)
+test fn a_bool_variable_at_a_bool_formal_stays_admitted() -> Bool {
+  inhabitance_or_mismatch_blocking_count(source: sv5_green_bool_at_bool_source()) == 0
 }

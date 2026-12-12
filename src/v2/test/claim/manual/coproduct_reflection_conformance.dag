@@ -1,7 +1,6 @@
 module v2.test.claim.manual.coproduct_reflection_conformance
 
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.types { Bool, List }
 
 import extdeps.languages.rust.capabilities {
   RustCapability
@@ -15,6 +14,9 @@ import v2.compiler.tokenize { PreparedLexRules }
 import v2.std.node_reflection {
   coproduct_arm_keys_at,
   coproduct_nullary_inhabitants
+}
+import v2.test.fixture.coproduct_reflection_generic_wrapper {
+  nullary_reflection_through_generic_wrapper
 }
 
 // READS THE LIVE TREE -- the arm-key reads cite each declaration and read its module's own file.
@@ -42,14 +44,27 @@ fn conformance_arm_keys_or_empty(ref: DeclarationRef, prepared: PreparedGrammar,
   }
 }
 
+data reflect_connective_type: Symbol = ^Connective
 data reflect_behavior_type: Symbol = ^Behavior
 data reflect_imported_derive_trait_type: Symbol = ^RustCapability
+
+type NullaryReflectionRequestedA
+  = NullaryReflectionRequestedAFirst
+  | NullaryReflectionRequestedASecond
+
+type NullaryReflectionContextB
+  = NullaryReflectionContextBFirst
+  | NullaryReflectionContextBSecond
 
 fn symbol_eq(a: Symbol, b: Symbol) -> Bool {
   a == b
 }
 
 fn behavior_discriminant(value: Behavior) -> Symbol {
+  discriminant(v: value)
+}
+
+fn connective_discriminant(value: Connective) -> Symbol {
   discriminant(v: value)
 }
 
@@ -74,19 +89,11 @@ fn imported_derive_trait_discriminants(
   )
 }
 
-// THE SAME T, ON THE ROUTE THAT EXISTS. The row this change lands answers a call whose T is a RESOLVED
-// declaration; the generic wrapper that used to carry this case forwards an unresolved type parameter and
-// is now a located compile refusal, observed in
-// dag/test/claim.nullary_row_realization_witness.witness_nullary_row_refuses_a_type_parameter_type_argument.
-// What stays here is the affirmative half, on the direct call: RustCapability is declared in
-// extdeps.languages.rust.capabilities and this module imports it, so the list the synthesized item hands
-// back must be the ARMS THE DECLARATION DECLARES -- read from T's resolved declaration, never from what
-// this module happens to have in scope.
-test fn witness_nullary_reflection_enumerates_an_imported_named_coproduct() -> Bool {
+test fn witness_nullary_reflection_accepts_imported_named_coproduct_through_generic_wrapper() -> Bool {
   match dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } => {
       let lex = dag_prepared_lex()
-      match coproduct_nullary_inhabitants(
+      match nullary_reflection_through_generic_wrapper(
         type_name: reflect_imported_derive_trait_type,
         discriminant_of: imported_derive_trait_discriminant
       ) {
@@ -101,6 +108,30 @@ test fn witness_nullary_reflection_enumerates_an_imported_named_coproduct() -> B
     }
     Rejected { diagnostics: _ } => false
   }
+}
+
+fn nullary_reflection_context_b_discriminant(
+  value: NullaryReflectionContextB
+) -> Symbol {
+  discriminant(v: value)
+}
+
+fn nullary_reflection_context_b_outcome_is_rejected(
+  result: Outcome<List<NullaryReflectionContextB>>
+) -> Bool {
+  match result {
+    Accepted { value: _, diagnostics: _ } => false
+    Rejected { diagnostics: _ } => true
+  }
+}
+
+test fn witness_nullary_reflection_rejects_requested_a_with_context_b() -> Bool {
+  nullary_reflection_context_b_outcome_is_rejected(
+    result: coproduct_nullary_inhabitants(
+      type_name: ^NullaryReflectionRequestedA,
+      discriminant_of: nullary_reflection_context_b_discriminant
+    )
+  )
 }
 
 test fn witness_connective_behavior_arm_sets_are_distinct() -> Bool {
@@ -160,6 +191,16 @@ test fn witness_behavior_nullary_inhabitant_set_matches_arm_keys() -> Bool {
       }
     }
     Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn witness_connective_nullary_inhabitants_fail_closed() -> Bool {
+  match coproduct_nullary_inhabitants(
+    type_name: reflect_connective_type,
+    discriminant_of: connective_discriminant
+  ) {
+    Accepted { value: _, diagnostics: _ } => false
+    Rejected { diagnostics: _ } => true
   }
 }
 

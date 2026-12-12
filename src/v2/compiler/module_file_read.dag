@@ -17,9 +17,7 @@ import std.unicode.char_class { unicode_char_code_point }
 import v2.std.qualified_name { QualifiedName }
 import v2.extdeps.languages.dag { qualified_name_from_module_node }
 import v2.compiler.normalized_tree { NormalizedTree }
-import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value, module_root_bindings }
-import v2.std.node_query { arrow_constant_member_codomain }
-import v2.std.decl_index { DataItem, FnItem, ItemKind, OtherItem }
+import v2.compiler.lexical_scope { ModuleRootBinding, module_root_bindings }
 import v2.compiler.normalize { normalize_with, NormalizeWithIsolatedAllocator }
 import v2.compiler.parse { parse_artifact_span_index, PreparedGrammar, parse_module_prepared }
 import v2.compiler.tokenize { PreparedLexRules, tokenize_prepared }
@@ -144,35 +142,6 @@ fn home_module_bindings_named(read: HomeModuleRead, name: String) -> List<Module
     HomeModuleUnread { home: _, file: _, cause: _ } => []
     HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: bs } =>
       fold_list(xs: bs, empty: [], cons: fn(acc, b) { if symbol_lexeme(sym: b.name) == name { list_snoc_item(xs: acc, item: b) } else { acc } })
-  }
-}
-
-// THE AUTHORED KIND A KEYED READ CARRIES ON A DECLARATION: `data` or `fn`, decided by the provenance
-// the front end already wrote and never by a shape this reader could invent. WHY THIS IS THE SITE
-// (gunbc.design_argument::earliest_unjustified_boundary): the authored kind enters the tree at
-// v2.compiler.body_lowering_fold body_lower_constant_member_arrow, which marks the nullary Arrow that a
-// lowered `data` declaration IS with v2.std.node ConstantMemberEdge and leaves a nullary `fn`'s Arrow
-// unmarked. This read conserves that node into ModuleRootBinding.declaration UNCHANGED -- established by
-// execution, not by inspection: over dag/test/fixture/scaffold_disposition_census/pool/specimens.dag the
-// `data` row's binding answers Present through the marker's one shared reader while BOTH fns' bindings
-// answer Absent, the nullary one included, which is the pair no shape could separate. So no boundary
-// between the lowering and this read drops the fact, and no new boundary may mint one; what the keyed read
-// lacked was a named consumer ASKING. This fn asks, and it asks only authorities that already answer for
-// these facts elsewhere: v2.std.node_query.arrow_constant_member_codomain, THE one reader of the marker --
-// the same one v2.compiler.infer types a reference by and v2.compiler.eval applies a constant by, so this
-// reader cannot disagree with either -- and v2.compiler.lexical_scope.declaration_names_value, THE
-// predicate for "this declaration names a value", the one every root-binding consumer already projects on.
-// Nothing here consults a name, an arity, a parameter list or a body: `data` is the marked Arrow, `fn` is
-// the unmarked Arrow that names a value. Reading an existing marker through its shared reader is
-// provenance consumption, not inference.
-// THE HONEST LIMIT: a declaration that is not an Arrow at all -- a `type`, a `service`, a namespace -- is
-// answered OtherItem, the arm v2.std.decl_index decl_facts_is_fn_like refuses. This reader conserves the
-// fn-vs-data distinction the host route carried and NOTHING more; type and service kinds are outside its
-// contract, so a consumer that needs one goes to that boundary instead of misreading an FnItem here.
-fn declaration_authored_kind(declaration: Node) -> ItemKind {
-  match arrow_constant_member_codomain(arrow: declaration) {
-    Present { value: _ } => DataItem
-    Absent => if declaration_names_value(declaration: declaration) { FnItem } else { OtherItem }
   }
 }
 

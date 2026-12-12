@@ -59,6 +59,7 @@ import gunbc.live_deploy.release_locus {
 }
 import gunbc.live_deploy.operations { systemctl_restart_command }
 import extdeps.filesystem.filesystem_io { FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused }
+import gunbc.command_runner { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import gunbc.fleet.fleet_workflow_steps { ci_release_bins_artifact_name }
 
 // THE OBSERVED OUTCOME OF THE FETCH STAGE. Produced ONLY by running the fetch argv; downstream stages consume this
@@ -153,6 +154,52 @@ fn release_pair_converged_noop(serving: ReleaseRevisionBinding, head: NonEmptySt
 // short-circuit above emits it and the wet entry surfaces it in the keep-serving log.
 data release_pair_already_at_head_reason: NonEmptyStr = "the pair is already serving the current origin/main head — nothing to deliver this tick (benign no-op, review 96219)"
 
+// THE RESUME STATE for an already-attempted placement of THIS revision (review 96241 finding 1). The link and the
+// source receipt are create-only effects, so a tick that created the link and then died on the receipt or the restart
+// would otherwise hit FilesystemLinkCreateFailed on EVERY later tick and stay red forever — a non-idempotent effect
+// under retry. The source receipt the delivery WOULD write is the completion authority (it is written last, after the
+// link lands): byte-identical content means the pair is already placed at the per-revision locus (resume at the
+// restart leg, skipping the create legs); absent means nothing is placed yet (run the create legs, tolerating an
+// already-occupied link left by a half-done tick); DIFFERENT content means a foreign or stale placement sits at the
+// per-revision locus — refuse rather than silently overwrite it (fail_closed).
+type ReleasePairResume
+  = AlreadyPlaced
+  | NotYetPlaced
+  | MismatchRefusal { reason: NonEmptyStr }
+
+data release_pair_receipt_mismatch_reason: NonEmptyStr = "the per-revision release locus already holds a source receipt whose content differs from the one this delivery would write — a foreign or stale placement; refusing rather than overwriting (fail-closed)"
+
+// DECIDE the resume arm from the receipt read and the body we would write. The read comes from filesystem_read_outcome
+// over Filesystem.Read at the receipt path; a read refusal (absent / unreadable) is NOT a mismatch — it is "nothing
+// placed yet," which is the ordinary fresh-tick path, not the red one. Only a present receipt with different bytes is
+// the red refusal. Exit policy lives in the actuator (AlreadyPlaced and NotYetPlaced both proceed; MismatchRefusal is
+// red) — this function names the state, never the exit.
+fn release_pair_resume_decision(receipt_read: FilesystemReadOutcome, expected_body: String) -> ReleasePairResume {
+  match receipt_read {
+    FilesystemReadSucceeded { content: content } => match content == expected_body {
+      true => AlreadyPlaced
+      false => MismatchRefusal { reason: release_pair_receipt_mismatch_reason }
+    }
+    FilesystemReadRefused { error: _ } => NotYetPlaced
+  }
+}
+
+// IS AN OCCUPIED LINK BENIGN (review 96241 finding 1, manager guard B)? LinkCreateNew on a path that already exists
+// yields FilesystemLinkTargetOccupied. That is benign ONLY when the existing link already points at THIS revision's
+// fetched member — i.e. a prior tick created it and then died before the receipt — so the fresh tick may resume to
+// write the receipt. Read the link back with the admitted readlink_command (extdeps.tools.gnu_coreutils): it prints
+// the target and refuses on a non-symlink, so a refusal or any DIFFERENT target is NOT this revision's placement and
+// must refuse, never be silently adopted (a silent widen). Pure over the readlink ProcessOutcome so it is witnessed.
+fn release_pair_occupied_link_benign(link_read: ProcessOutcome, expected_source: String) -> Bool {
+  match link_read {
+    ProcessOutputPresent { text: t } => match trim(s: t) == expected_source {
+      true => true
+      false => false
+    }
+    ProcessOutputAbsent => false
+    ProcessRefused { exit_code: _, stderr: _ } => false
+  }
+}
 
 // THE PACK THE UNIT FETCHES INTO IS A DIRECTORY IT OWNS, never a checked-out deploy source — the lab's serve tree
 // must not be polluted by the incoming pack, so the fetch writes here and the placement steps read from it.

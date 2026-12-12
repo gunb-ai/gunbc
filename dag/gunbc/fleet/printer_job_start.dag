@@ -5,9 +5,6 @@ import gunbc.fleet.fleet_printer_access {PrinterCredentialSession,session_printe
 import extdeps.tools.gnu_coreutils {timeout_command}
 import std.measure {second}
 import std.types { NonEmptyStr, String, Bool, Secret, FilePath, List }
-import std.delivery {
-  Delivery, may_resend_non_idempotent, is_open, settled_by_answer, uncertain,
-}
 import extdeps.shell
 import extdeps.exec.command { ArgvCommand, CommandTransport, LocalExec, env_prefixed_command }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
@@ -279,34 +276,17 @@ type PrintStart
   | PrintStartPublishedCleanupRefused { receipt: PrintStartReceipt, cause: NonEmptyStr }
   | PrintStartRefusedResidueRemains { printer: PhysicalAssetIdentity, cause: NonEmptyStr }
 
-// NO ARM AUTHORIZES A SECOND PUBLISH. The per-arm delivery decision now rides on the one std.delivery carrier
-// (node execution-uncertainty-one-carrier): print_start_delivery classifies each arm onto the carrier's three
-// delivery states, and start_may_be_replayed is the single carrier rule may_resend_non_idempotent read off it
-// -- the duplicated per-arm "=> false" match is deleted (gunbc.design_argument::root_generalization). Totality
-// is preserved where it belongs: print_start_delivery is a total match over the coproduct, so adding a PrintStart
-// arm without deciding its delivery does not compile, exactly as before.
-//
-// NOTHING HERE IS PROVEN-NOT-SENT. Per the note above the exit code is deliberately not consulted: a non-zero
-// mosquitto_pub exit does not establish that nothing published, and treating a refusal as proven-not-sent is the
-// commit-ambiguity collapse this module refuses to make. So every non-Published arm classifies Uncertain -- an
-// open effect settled only by reading the report topic back (that readback is this module's obligation; it is
-// not implemented here, so this consumer is CARRIED, not reconciled). The published arms are Answered, and the
-// residue/cleanup obligation stays on the domain's own arms beside the carrier, not folded into it.
-type PrintStartDelivery = Delivery<PrintStart, NonEmptyStr>
-
-fn print_start_delivery(o: PrintStart) -> PrintStartDelivery {
-  match o {
-    PrintStartPublished { receipt: _ } => settled_by_answer(answer: o)
-    PrintStartPublishedCleanupRefused { receipt: _, cause: _ } => settled_by_answer(answer: o)
-    PrintStartOutcomeUnknown { printer: _, cause: cause } => uncertain(cause: cause)
-    PrintStartOutcomeUnknownResidueRemains { printer: _, cause: cause } => uncertain(cause: cause)
-    PrintStartRefused { printer: _, cause: cause } => uncertain(cause: cause)
-    PrintStartRefusedResidueRemains { printer: _, cause: cause } => uncertain(cause: cause)
-  }
-}
-
+// NO ARM AUTHORIZES A SECOND PUBLISH, and this is written as a total function over the coproduct so
+// that adding an arm without deciding its replay semantics does not compile.
 fn start_may_be_replayed(o: PrintStart) -> Bool {
-  may_resend_non_idempotent(d: print_start_delivery(o: o))
+  match o {
+    PrintStartPublished { receipt: _ } => false
+    PrintStartOutcomeUnknown { printer: _, cause: _ } => false
+    PrintStartOutcomeUnknownResidueRemains { printer: _, cause: _ } => false
+    PrintStartRefused { printer: _, cause: _ } => false
+    PrintStartPublishedCleanupRefused { receipt: _, cause: _ } => false
+    PrintStartRefusedResidueRemains { printer: _, cause: _ } => false
+  }
 }
 
 // THE SEQUENCE ID IDENTIFIES THE ATTEMPT, NOT THE PAYLOAD, AND IT IS NO LONGER A PARAMETER.

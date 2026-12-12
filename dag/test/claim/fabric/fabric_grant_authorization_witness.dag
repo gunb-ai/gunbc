@@ -1,6 +1,5 @@
 module test.claim.fabric.fabric_grant_authorization_witness
 
-import std.durable_compare_and_set { CasGeneration, cas_generation_successor, CasSuccessorGeneration, CasSuccessorExhausted }
 import std.types { NonEmptyStr, Bool, List, Int }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 // THE FABRIC GRANT FIXTURES ARE IMPORTED, NOT REBUILT. test.claim.fabric.fabric_grant_issuance_witness
@@ -19,7 +18,7 @@ import product.fabric.grant_issue {
   GrantAuthorizesDifferentWork, GrantAnswersDifferentDemand, GrantIssuedAgainstDifferentOffer,
   grant_authorizes_reservation,
 }
-import product.fabric.budget { MoneyAccount, MoneyReservationRequest, money_fence_of }
+import product.fabric.budget { MoneyAccount, MoneyReservationRequest }
 import std.measure { Count, One }
 import std.algebra { Cons, Empty }
 
@@ -49,11 +48,7 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // LEASE generation, fenced green, and read as a positive control while proving only that two
 // unrelated counters happened to coincide. Review 62587 found it. The fixtures are left at 9 and
 // the discrimination is carried by a claim that presents a DIFFERENT generation, below.
-data issued_money_generation: CasGeneration = money_request.generation
-
-fn next_generation(g: CasGeneration) -> CasGeneration {
-  match cas_generation_successor(g: g) { CasSuccessorGeneration { generation: h } => h  CasSuccessorExhausted { head: h } => h }
-}
+data issued_money_generation: Int = money_request.generation
 
 type IssuedAuthorization {
   grant: ExecutionGrant<NonEmptyStr>
@@ -97,7 +92,7 @@ test fn a_grant_that_does_not_fence_authorizes_nothing() -> Bool {
       match grant_authorizes_reservation(
         grant: auth.grant,
         account: exhausted_account,
-        money_fence: money_fence_of(account: exhausted_account.account, reference: auth.grant.money_reservation, generation: issued_money_generation),
+        money_generation: issued_money_generation,
         work: auth.grant.context.work,
         demand: auth.grant.context.demand,
         offer: auth.grant.object.offer,
@@ -124,7 +119,7 @@ test fn a_grant_fenced_at_another_money_generation_authorizes_nothing() -> Bool 
       match grant_authorizes_reservation(
         grant: auth.grant,
         account: auth.account,
-        money_fence: money_fence_of(account: auth.account.account, reference: auth.grant.money_reservation, generation: next_generation(g: issued_money_generation)),
+        money_generation: issued_money_generation + 1,
         work: auth.grant.context.work,
         demand: auth.grant.context.demand,
         offer: auth.grant.object.offer,
@@ -149,7 +144,7 @@ test fn a_grant_for_another_work_authorizes_nothing() -> Bool {
       match grant_authorizes_reservation(
         grant: auth.grant,
         account: auth.account,
-        money_fence: money_fence_of(account: auth.account.account, reference: auth.grant.money_reservation, generation: issued_money_generation),
+        money_generation: issued_money_generation,
         work: other_work.id,
         demand: auth.grant.context.demand,
         offer: auth.grant.object.offer,
@@ -174,7 +169,7 @@ test fn a_grant_for_another_demand_authorizes_nothing() -> Bool {
       match grant_authorizes_reservation(
         grant: auth.grant,
         account: auth.account,
-        money_fence: money_fence_of(account: auth.account.account, reference: auth.grant.money_reservation, generation: issued_money_generation),
+        money_generation: issued_money_generation,
         work: auth.grant.context.work,
         demand: FabricIdentity { principal: "gunbc", key: "demand-2" },
         offer: auth.grant.object.offer,
@@ -195,7 +190,7 @@ test fn a_grant_for_another_offer_authorizes_nothing() -> Bool {
       match grant_authorizes_reservation(
         grant: auth.grant,
         account: auth.account,
-        money_fence: money_fence_of(account: auth.account.account, reference: auth.grant.money_reservation, generation: issued_money_generation),
+        money_generation: issued_money_generation,
         work: auth.grant.context.work,
         demand: auth.grant.context.demand,
         offer: FabricIdentity { principal: "gunbc", key: "offer-2" },
@@ -219,7 +214,7 @@ test fn the_issued_grant_authorizes_its_own_reservation() -> Bool {
       match grant_authorizes_reservation(
         grant: auth.grant,
         account: auth.account,
-        money_fence: money_fence_of(account: auth.account.account, reference: auth.grant.money_reservation, generation: issued_money_generation),
+        money_generation: issued_money_generation,
         work: auth.grant.context.work,
         demand: auth.grant.context.demand,
         offer: auth.grant.object.offer,

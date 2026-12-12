@@ -50,7 +50,6 @@ module gunbc.host.network_install_ci
 import std.logic { Bool }
 import std.types { EpochMs, Int, List, Milliseconds, NonEmptyStr, PathSegment, String }
 import std.optional { Optional, Present, Absent }
-import std.durable_fence { Fence }
 import std.algebra { length }
 import std.list { first_where }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
@@ -93,7 +92,7 @@ import gunbc.host.managed_host {
   BmcControlStanding, ManagedHost, ManagedHostFound, ManagedHostFoundUnderDeclaredDrop, managed_host_binding_for, managed_hosts,
 }
 import gunbc.host.network_install {
-  DiskContentsReport, NetworkInstallBindingEvidence, NetworkInstallCompletion, NetworkInstallHoldReading, NetworkInstallReleaseAuthority,
+  DiskContentsReport, NetworkInstallBindingEvidence, NetworkInstallCompletion, NetworkInstallHoldReading,
   NetworkInstallHoldRequest, NetworkInstallInstallQuery, NetworkInstallJournalQuery, NetworkInstallRunPorts,
   NetworkInstallRunOutcome, NetworkInstallOsObservation, InstalledOsObserved, InstalledOsNotObserved,
   InstalledOsUnreadable, network_install_run_and_release, network_install_run_completed,
@@ -873,7 +872,7 @@ fn network_install_ci_ports(plan: NetworkInstallCiPlan) -> NetworkInstallRunPort
     withdraw_binding: unit => network_install_ci_withdraw(store: store, plan: plan, host: unit),
     observe_install: query => network_install_ci_observe(plan: plan, query: query),
     commit_completion: completion => network_install_ci_commit_completion(store: store, completion: completion),
-    release_hold: (unit, owner, authority) => network_install_ci_release_hold(store: store, host: unit, owner: owner, authority: authority),
+    release_hold: (unit, owner) => network_install_ci_release_hold(store: store, host: unit, owner: owner),
   }
 }
 
@@ -895,8 +894,8 @@ fn network_install_ci_acquire_hold(store: NetworkInstallStore, request: NetworkI
   network_install_store_hold_acquire(store: store, request: request, slot: network_install_ci_slot(host: request.host))
 }
 
-fn network_install_ci_release_hold(store: NetworkInstallStore, host: HostIdentity, owner: NonEmptyStr, authority: NetworkInstallReleaseAuthority) -> Bool {
-  network_install_store_hold_release(store: store, slot: network_install_ci_slot(host: host), owner: owner, authority: authority)
+fn network_install_ci_release_hold(store: NetworkInstallStore, host: HostIdentity, owner: NonEmptyStr) -> Bool {
+  network_install_store_hold_release(store: store, slot: network_install_ci_slot(host: host), owner: owner)
 }
 
 fn network_install_ci_commit_completion(store: NetworkInstallStore, completion: NetworkInstallCompletion) -> Bool {

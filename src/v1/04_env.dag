@@ -234,24 +234,6 @@ type SymbolIndex {
   type_head_exposures: Map<String, TypeHeadExposure>
   file_modules: Map<String, String>
   module_named_imports: Map<String, Map<String, String>>
-  // THE OWNER-IMPORT ROWS (side-chat round 4 ruling msg_3b3fbebf option (1)): per importing module,
-  // its DECLARED imports with the visible-name set, minted once per module by the census builder from
-  // ResolvedModule.resolved_imports through the same export authority the resolve pass uses
-  // (get_exported_names for a glob; specific_names as authored for a listed import -- the listed set is
-  // already export-checked by the resolve pass, which refuses MissingExport otherwise). The census
-  // declaration env could previously resolve only same-module spellings, so a declaration whose formal
-  // names an IMPORTED type could not be given its identity by its producer. Readers never consult
-  // these rows; they are the producer's owner-scope view. Owner scope only: no transitive imports, no
-  // caller scope, no global-bare fallback.
-  module_imports: Map<String, List<CensusImportRow>>
-}
-
-// One declared import as the census records it: the imported module and the names IT makes visible to
-// the importing module. names is a set map (name -> true), covering BOTH the bare and the qualified
-// ('<src_module>.<name>') spellings, exactly as build_type_env records visibility.
-type CensusImportRow {
-  src_module: String
-  names: Map<String, Bool>
 }
 
 type Scope {
@@ -259,7 +241,7 @@ type Scope {
 }
 
 fn empty_symbol_index() -> SymbolIndex {
-  SymbolIndex { entries: empty_map(), global_bare: empty_map(), services: empty_map(), transparent_alias_rep: empty_map(), alias_cycles: empty_map(), type_head_exposures: empty_map(), file_modules: empty_map(), module_named_imports: empty_map(), module_imports: empty_map() }
+  SymbolIndex { entries: empty_map(), global_bare: empty_map(), services: empty_map(), transparent_alias_rep: empty_map(), alias_cycles: empty_map(), type_head_exposures: empty_map(), file_modules: empty_map(), module_named_imports: empty_map() }
 }
 
 fn empty_type_env() -> TypeEnv {
@@ -437,8 +419,7 @@ fn symbol_index_insert(index: SymbolIndex, qualified_name: String, resolved: Nod
     alias_cycles: index.alias_cycles,
     type_head_exposures: index.type_head_exposures,
     file_modules: index.file_modules,
-    module_named_imports: index.module_named_imports,
-    module_imports: index.module_imports
+    module_named_imports: index.module_named_imports
   }
 }
 
@@ -451,8 +432,7 @@ fn symbol_index_insert_decl(index: SymbolIndex, module_path: String, binding: Ty
     alias_cycles: index.alias_cycles,
     type_head_exposures: index.type_head_exposures,
     file_modules: index.file_modules,
-    module_named_imports: index.module_named_imports,
-    module_imports: index.module_imports
+    module_named_imports: index.module_named_imports
   }
 }
 
@@ -465,8 +445,7 @@ fn symbol_index_insert_service(index: SymbolIndex, name: String, module_path: St
     alias_cycles: index.alias_cycles,
     type_head_exposures: index.type_head_exposures,
     file_modules: index.file_modules,
-    module_named_imports: index.module_named_imports,
-    module_imports: index.module_imports
+    module_named_imports: index.module_named_imports
   }
 }
 
@@ -1676,59 +1655,6 @@ fn census_declaration_type_env(census: SymbolIndex, module_path: String, tp_name
     equality_by_target: empty_map()
   }
   env_with_type_variable_bindings(env: base, tp_names: tp_names)
-}
-
-// ONE HIT of the owner-import read: a visible spelling resolved to its declaring census node.
-type CensusImportHit {
-  src_module: String
-  node: Node
-}
-
-type OwnerImportRead
-  = OwnerImportFound { node: Node, declaring_module: String }
-  | OwnerImportAbsent
-  | OwnerImportAmbiguous
-
-// THE OWNER-SCOPE IDENTITY READ (side-chat round 4 ruling msg_3b3fbebf (1)): resolve the owner's OWN
-// spelling in the owner's OWN declared scope, imports included -- the census rows minted by the census
-// builder from ResolvedModule.resolved_imports through the resolve pass's export authority. This is
-// the PRODUCER's view: the reader (nullary_param_type_ref) never calls it. Owner scope only (no
-// transitive imports, no caller scope, no global-bare fallback): the rows exist only for the owner's
-// declared imports. Ambiguity is decided BEFORE any node is handed out: two DIFFERENT declaring modules
-// both visible under the spelling is OwnerImportAmbiguous, never first-match; absent visibility or an
-// absent census entry is OwnerImportAbsent. Both keep the formal unstamped, and the site then refuses
-// typed and located (ruling (b)).
-fn census_owner_import_decl(census: SymbolIndex, owner_module_path: String, name: String) -> OwnerImportRead {
-  let rows = match map_get(census.module_imports, owner_module_path) {
-    Absent => []
-    Present { value: rows } => rows
-  }
-  let is_qualified = qualified_all_but_last(name: name) != ""
-  let hits = rows
-    |> filter(r =>
-      match map_get(r.names, name) {
-        Present { value: _ } => true
-        Absent => false
-      })
-    |> flat_map(r =>
-      match symbol_index_lookup(index: census, qualified_name: if is_qualified { name } else { concat(r.src_module, concat(".", name)) }) {
-        Present { value: n } => [CensusImportHit { src_module: r.src_module, node: n }]
-        Absent => []
-      })
-  let distinct_modules = fold(hits, init: [], f: (acc, h) =>
-    if acc |> any(m => m == h.src_module) { acc } else { list_push(acc: acc, item: h.src_module) })
-  if (distinct_modules |> count) == 0 {
-    OwnerImportAbsent
-  } else {
-    if (distinct_modules |> count) > 1 {
-      OwnerImportAmbiguous
-    } else {
-      match hits |> first {
-        Absent => OwnerImportAbsent
-        Present { value: h } => OwnerImportFound { node: h.node, declaring_module: h.src_module }
-      }
-    }
-  }
 }
 
 // THE EXACT PATH, AT ANY CONSUMER (relocated from v1.compiler.emit_rust, XL-0N). A type reference

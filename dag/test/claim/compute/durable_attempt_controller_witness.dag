@@ -413,9 +413,9 @@ test fn owner_recovery_refuses_live_and_unknown_and_preserves_committed_launch()
     let a = acquire_hold(d: d, owner: "A")
     match lease(d: d) { Absent => false Present { value: held } => {
       let launched = committed(prepared: controller_attempt_prepare(delegation: d, action: AttemptOwnerAdvance { lease: held, next: AttemptLaunching }))
-      let live = controller_attempt_prepare(delegation: d, action: AttemptClaimRecover { report: DurableHoldHolderReport { hold: held.epoch.lease_key as DurableHoldRef, holder: "A" as DurableHoldOwnerRef, generation: held.epoch.generation, liveness: HolderObservedLive { evidence: "controller still running" as NonEmptyStr } } })
-      let unknown = controller_attempt_prepare(delegation: d, action: AttemptClaimRecover { report: DurableHoldHolderReport { hold: held.epoch.lease_key as DurableHoldRef, holder: "A" as DurableHoldOwnerRef, generation: held.epoch.generation, liveness: HolderLivenessUnobservable { cause: "controller unreachable" as NonEmptyStr } } })
-      let dead = committed(prepared: controller_attempt_prepare(delegation: d, action: AttemptClaimRecover { report: DurableHoldHolderReport { hold: held.epoch.lease_key as DurableHoldRef, holder: "A" as DurableHoldOwnerRef, generation: held.epoch.generation, liveness: HolderObservedDead { evidence: "independent controller exit observation" as NonEmptyStr } } }))
+      let live = controller_attempt_prepare(delegation: d, action: AttemptClaimRecover { report: DurableHoldHolderReport { holder: "A" as DurableHoldOwnerRef, generation: held.epoch.generation, liveness: HolderObservedLive { evidence: "controller still running" as NonEmptyStr } } })
+      let unknown = controller_attempt_prepare(delegation: d, action: AttemptClaimRecover { report: DurableHoldHolderReport { holder: "A" as DurableHoldOwnerRef, generation: held.epoch.generation, liveness: HolderLivenessUnobservable { cause: "controller unreachable" as NonEmptyStr } } })
+      let dead = committed(prepared: controller_attempt_prepare(delegation: d, action: AttemptClaimRecover { report: DurableHoldHolderReport { holder: "A" as DurableHoldOwnerRef, generation: held.epoch.generation, liveness: HolderObservedDead { evidence: "independent controller exit observation" as NonEmptyStr } } }))
       let b = acquire_hold(d: d, owner: "B")
       match lease(d: d) { Absent => false Present { value: current } => {
         let duplicate = committed(prepared: controller_attempt_prepare(delegation: d, action: AttemptOwnerAdvance { lease: current, next: AttemptLaunching }))

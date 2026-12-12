@@ -221,14 +221,8 @@ test data w_qualified_call_emits_only_the_declaration_last_segment: CompileFixtu
 // primitive and the bridge inventory carries no `length` row, so emission took the identity arm of
 // rust_runtime_bridge_name and wrote `v1_rt::length` -- a symbol the seed does not define -- at
 // 73 sites. The declaration has a real fold body, so it is what a call must reach.
-// CORRECTED ON call-emission-claims-hold-again-after-the-host-seam-projection-change (debt leaf): `length` lives in `std.algebra` since ab9bcd5778d ("Retire v2.std.algebra: list
-// ops to std.algebra, node folds to v2.std.node", #13860, 2026-10-13), which updated this fixture's import
-// line but not the expected emitted path (git show ab9bcd5778d --
-// dag/test/claim/self_host_emitted_call_target_realization_witness.dag). The predicate is unchanged: the call
-// reaches the DECLARATION through the import the fixture declares, never the name-keyed bridge
-// `v1_rt::length(`.
 test data w_unbridged_modeled_primitive_emits_its_declaration: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.length_projection_probe\nimport std.types { Int }\nimport std.occurrence_identity { OccurrenceId }\nimport std.algebra { FreeMonoid, length }\nfn probe(xs: FreeMonoid<Int>) -> Int { length(xs: xs) }\n")), "src/test_claim_length_projection_probe.rs", ["crate::std_algebra::length("], ["v1_rt::length("])
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.length_projection_probe\nimport std.types { Int }\nimport std.occurrence_identity { OccurrenceId }\nimport std.algebra { FreeMonoid, length }\nfn probe(xs: FreeMonoid<Int>) -> Int { length(xs: xs) }\n")), "src/test_claim_length_projection_probe.rs", ["crate::v2_std_algebra::length("], ["v1_rt::length("])
 
 // THE BOUNDARY CONTROL FOR THE LENGTH REPAIR, AND THE ONE THAT PROVES THE GATE IS REGISTRY
 // MEMBERSHIP RATHER THAN "ROSTER ROW MEANS DECLARATION". empty_map has a roster row AND a
@@ -285,20 +279,8 @@ test data w_symbol_lexeme_reaches_its_host_realization_not_its_self_call: Compil
 //
 // The discriminating pair is the declaration itself: pre-wall the emitted module carries
 // `pub fn declared_seam_without_realization`, post-wall it carries the refusal instead.
-// CORRECTED ON call-emission-claims-hold-again-after-the-host-seam-projection-change (debt leaf): the row's own comment says the discriminating pair is THE DECLARATION, and
-// the model says the same: dag/extdeps/languages/rust/emit.dag `rust_host_seam_definition_refusal` renders
-// the refusal INTO THE DECLARATION and keeps the declaration emitted, which the sibling row below pins.
-// So the include now names the refusal at this declaration -- `panic!("unrealized host seam
-// `'declared_seam_without_realization'` -- which the two generic strings it had did not, and the exclusion is
-// anchored to the declaration's body: the verbatim self-call the wall replaced, so removing the wall goes
-// RED. What the old exclusion caught instead was `probe`'s CALL of the seam, and that is not this row's
-// class: rejecting a missing-realization seam at the call site is done-when (d) of
-// gunbc.plans.host_seams_realize_by_identity, recorded UNMET on that route by the call arm of
-// src/v1/05_emit_rust.dag (`NEITHER IS GENERATION REJECTION`), and its owner node -- not this one -- closes
-// it. The wall itself is the model's, from ecdeb492fd2 (#9665), which authored this row already asserting
-// the call-site half; nothing on the emission route made this row green.
 test data w_unrealized_self_call_seam_refuses_instead_of_emitting_recursion: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.unrealized_seam_probe\nimport std.types { String }\nfn declared_seam_without_realization(x: String) -> String { declared_seam_without_realization(x: x) }\nfn probe(x: String) -> String { declared_seam_without_realization(x: x) }\n")), "src/test_claim_unrealized_seam_probe.rs", ["panic!(\"unrealized host seam 'declared_seam_without_realization'"], ["pub fn declared_seam_without_realization(x: String) -> String {\n    declared_seam_without_realization("])
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.unrealized_seam_probe\nimport std.types { String }\nfn declared_seam_without_realization(x: String) -> String { declared_seam_without_realization(x: x) }\nfn probe(x: String) -> String { declared_seam_without_realization(x: x) }\n")), "src/test_claim_unrealized_seam_probe.rs", ["unrealized host seam", "panic!"], ["declared_seam_without_realization(x)"])
 
 // THE REFUSAL KEEPS THE SIGNATURE AND THE CRATE KEEPS COMPILING. This is the row that separates the
 // two refusal FORMS, and it is the whole point of the correction: compile_error! fails the entire
@@ -511,16 +493,8 @@ test data w_generic_map_key_parameter_carries_the_host_key_bounds: CompileFixtur
 // the realized arm's positive control, which its note recorded as not authorable until now, and it
 // still discriminates: before the repair this exact source emitted the refusal this row excludes.
 // The refusal it used to pin keeps a source-authorable input, and the next row enrolls it.
-// CORRECTED ON call-emission-claims-hold-again-after-the-host-seam-projection-change (debt leaf): a service parameter declared in another module is spelled by its
-// full path since b37e5364dcb ("Four v1 names safety fixes, combined with regenerated mirrors",
-// #17388, 2026-12-04), which introduced `rust_service_param_type_spelling` in
-// src/v1/stage0/src/v1_compiler_emit_rust.rs; before it the type was `sanitize_service_name(name)` alone
-// (git log -S 'rust_service_param_type_spelling' names that commit as the only one). The row's predicate is
-// unchanged: the service's bare NAME still has to reach a BOUND parameter -- it is bound, as the parameter
-// still says `filesystem: &` -- and the op is still realized through it as
-// `filesystem.read(path.clone()).await?`.
 test data w_a_service_op_through_its_bare_name_is_realized_against_a_bound_service_parameter: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.service_op_probe\nimport std.types { String }\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn probe(path: String) -> String { let read = Filesystem.Read(path: path)\n read.content }\n")), "src/test_claim_service_op_probe.rs", ["pub async fn probe(", "filesystem: &crate::extdeps_filesystem_filesystem_io::Filesystem", "filesystem.read(path.clone()).await?"], ["unrealized host seam"])
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.service_op_probe\nimport std.types { String }\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn probe(path: String) -> String { let read = Filesystem.Read(path: path)\n read.content }\n")), "src/test_claim_service_op_probe.rs", ["pub async fn probe(", "filesystem: &Filesystem", "filesystem.read(path.clone()).await?"], ["unrealized host seam"])
 
 // THE REFUSAL ARM'S DISCRIMINATING RED, still authorable and so still enrolled (gunbc.design_argument::guarantee_ladder). The stamp
 // follows the service's NAME: a bare `Filesystem` is its registered root local and is stamped, but
@@ -540,19 +514,8 @@ test data w_a_service_op_through_an_aliased_service_value_refuses_instead_of_awa
 
 // A parameter declared `Optional<T>` is optional: the applied spelling carries no cardinality flag,
 // so the fail-closed unwrap fired on an argument the callee exists to inspect.
-// CORRECTED ON call-emission-claims-hold-again-after-the-host-seam-projection-change (debt leaf): the
-// argument is moved into the call, not cloned, since ab7c1a85524 ("ownership: move a binding whose only
-// use is a by-value call argument (map 6.27x -> 1.23x host)", #15041, 2026-10-25):
-// `moved_at_its_only_argument` in src/v1/ownership.dag puts a binding whose one consumer is a
-// PassedByValue argument in `emit_info.movable`, and the var-ref arm of
-// src/v1/05_emit_rust.dag then emits the bare ident instead of applying
-// `sharing.clone_value` (git log -S 'moved_at_its_only_argument' -- src/v1/ names that commit as the only
-// one). The predicate is unchanged and stays discriminating in both directions: the optional argument must
-// reach the parameter the callee exists to inspect, so the row now names the bare application
-// `inspect(x)` and refuses the clone form `inspect(x.clone(` alongside the fail-closed unwrap it was
-// written against.
 test data w_optional_carrier_parameter_takes_the_optional_argument_without_an_unwrap: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.optional_param_probe\nimport std.types { Int }\nimport std.optional { Optional }\nfn inspect(opt: Optional<Int>) -> Optional<Int> { opt }\nfn caller(x: Optional<Int>) -> Optional<Int> { inspect(opt: x) }\n")), "src/test_claim_optional_param_probe.rs", ["inspect(x)"], [".expect(\"fail-closed: an optional value flowed into non-optional parameter", "inspect(x.clone("])
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.optional_param_probe\nimport std.types { Int }\nimport std.optional { Optional }\nfn inspect(opt: Optional<Int>) -> Optional<Int> { opt }\nfn caller(x: Optional<Int>) -> Optional<Int> { inspect(opt: x) }\n")), "src/test_claim_optional_param_probe.rs", ["inspect(x.clone())"], [".expect(\"fail-closed: an optional value flowed into non-optional parameter"])
 
 // A FUNCTION VALUE IS NOT AN OPTIONAL ARGUMENT. A typed lambda node carries its BODY's type, so a
 // lambda returning `String?` passed to `fn(String) -> T` read as an optional flowing into a
@@ -603,12 +566,8 @@ test data w_absent_pattern_survives_a_module_declaring_a_none_variant: CompileFi
 // Two arms of one record that disagree only on a plain binding (`target: t` beside `target: _`)
 // must still lower to one outer arm with a nested match on the Rc field: the guard form
 // (`if matches!(label.as_ref(), ..)` on every arm) is invisible to rustc's exhaustiveness check.
-// CORRECTED ON call-emission-claims-hold-again-after-the-host-seam-projection-change (debt leaf): `label` is an Rc-carried record field, and #15648 (6498ee298ee, 2026-11-09,
-// src/v1/stage0/src/v1_compiler_emit_rust.rs, `rc_field_binder_name`) renamed that binder to `__rc_label`.
-// The predicate is unchanged: the arm still matches the field's own carrier (`.as_ref()`) and never an
-// `if matches!` guard that would take the arm's place.
 test data w_record_arms_differing_only_in_plain_bindings_group_into_a_nested_match: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.grouped_record_arms_probe\nimport std.types { Int, String, List }\ntype LblX = NamedX { name: String, items: List<Int> } | PositionalX\ntype EdgeX { label: LblX, target: Int }\nfn probe(e: EdgeX) -> Int { match e { EdgeX { label: NamedX { name: _, items: _ }, target: t } => t  EdgeX { label: PositionalX, target: _ } => 0 } }\n")), "src/test_claim_grouped_record_arms_probe.rs", ["match __rc_label.as_ref() {"], ["if matches!(__rc_label.as_ref()"])
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.grouped_record_arms_probe\nimport std.types { Int, String, List }\ntype LblX = NamedX { name: String, items: List<Int> } | PositionalX\ntype EdgeX { label: LblX, target: Int }\nfn probe(e: EdgeX) -> Int { match e { EdgeX { label: NamedX { name: _, items: _ }, target: t } => t  EdgeX { label: PositionalX, target: _ } => 0 } }\n")), "src/test_claim_grouped_record_arms_probe.rs", ["match label.as_ref() {"], ["if matches!(label.as_ref()"])
 
 // A `Violates` literal at a record field inhabits the FIELD's declared `Witness<C>`, not the
 // enclosing fn's return: the type argument must come from the field (`Witness::<i64>`), never
@@ -625,15 +584,8 @@ test data w_native_alias_type_argument_at_a_generic_field_renders_the_machine_sc
 
 // sort_by over a list whose element type is a type variable must still compare by the authored
 // key function; the element-type-unknown arm used to drop the key and compare elements directly.
-// CORRECTED ON call-emission-claims-hold-again-after-the-host-seam-projection-change (debt leaf): the sort_by lowering decorates once since 725adcc9225 ("Wave2 I: emitted
-// sort_by keys computed once (P1.1a)", #14493, 2026-10-22), which shipped its own red control at
-// src/v1/tests/src/sort_by_decorate_once_test.rs asserting this shape (`let __k = (`, the key applied once)
-// and left this .dag row naming the pre-change comparator (git log -S 'let __ka = (' --
-// src/v1/stage0/src/v1_compiler_emit_rust.rs names 725adcc9225 as the only commit that removed it). The
-// predicate is unchanged: the declared key function must still be APPLIED, and `a.partial_cmp(b)` -- the
-// spelling this row refuses, sorting on the element instead of the key -- is still absent.
 test data w_sort_by_over_a_generic_list_keeps_the_key_function: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.generic_sort_probe\nimport std.types { Int, List }\nfn srt<T>(items: List<T>, key: fn(T) -> Int) -> List<T> { sort_by(items, fn(x) { key(x) }) }\n")), "src/test_claim_generic_sort_probe.rs", ["let __k = (", "key(x.clone())"], ["a.partial_cmp(b)"])
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.generic_sort_probe\nimport std.types { Int, List }\nfn srt<T>(items: List<T>, key: fn(T) -> Int) -> List<T> { sort_by(items, fn(x) { key(x) }) }\n")), "src/test_claim_generic_sort_probe.rs", ["let __ka = ("], ["a.partial_cmp(b)"])
 
 // An arrow type as a type ARGUMENT (a Map's value type at a record field) renders as the callable
 // carrier, never as the arrow's resolved return type.
@@ -642,13 +594,8 @@ test data w_arrow_type_argument_at_a_record_field_renders_the_callable_carrier: 
 
 // The sort comparator over a fn-scope generic element names that generic (`|a: &T, b: &T|`,
 // `|x: T|`): a `_` annotation on an immediately-applied key closure is uninferable (E0282).
-// CORRECTED ON call-emission-claims-hold-again-after-the-host-seam-projection-change (debt leaf): the closures that bind an element of the generic list still NAME the generic
-// -- `map(|__e: T|` on the copy and the applied `(|x: T| key(x.clone()))` that decorates -- so the row
-// names the generic where the lowering still spells it. The sort_by comparator no longer takes two `&T` parameters
-// at all, because 725adcc9225 (#14493, 2026-10-22) sorts on the stored key; the elision this row refuses,
-// `|x: _|`, is still absent.
 test data w_sort_by_over_a_generic_list_names_the_generic_in_its_closures: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.generic_sort_typed_probe\nimport std.types { Int, List }\nfn srt<T>(items: List<T>, key: fn(T) -> Int) -> List<T> { sort_by(items, fn(x) { key(x) }) }\n")), "src/test_claim_generic_sort_typed_probe.rs", ["map(|__e: T|", "(|x: T| key(x.clone()))"], ["|x: _|"])
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.generic_sort_typed_probe\nimport std.types { Int, List }\nfn srt<T>(items: List<T>, key: fn(T) -> Int) -> List<T> { sort_by(items, fn(x) { key(x) }) }\n")), "src/test_claim_generic_sort_typed_probe.rs", ["|a: &T, b: &T|"], ["|x: _|"])
 
 // A native-realized alias at a VARIANT record field renders the machine scalar bare: the shared
 // wrap must not fire on `predecessor: Nat` (it rendered `Rc<Nat>` while the constructor passed i64).
@@ -664,25 +611,14 @@ test data w_native_alias_at_a_variant_record_field_renders_the_machine_scalar_ba
 // prelude refuses it -- a fabricated panic, section 5). Refutation now lives entirely in the guard,
 // recursively (`.. { ref prev, .. } if matches!(prev.as_ref(), ..)`), and the prelude destructures
 // under that guarantee, level by level.
-// CORRECTED ON call-emission-claims-hold-again-after-the-host-seam-projection-change (debt leaf): same rename as the row above: #15648 (6498ee298ee, 2026-11-09)
-// binds shared fields under `__rc_<field>` (src/v1/stage0/src/v1_compiler_emit_rust.rs,
-// `rc_field_binder_name`). The predicate is unchanged -- the nested guard still carries `PNat::PZero` and
-// no let-else prelude re-refutes it -- and the exclusion carries the rename so it still names the shape
-// it refuses.
 test data w_nested_shared_field_refutation_lives_in_the_guard: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.nested_shared_refutation_probe\nimport std.types { Int }\nimport std.occurrence_identity { OccurrenceId }\ntype PNat = PZero | PSucc { prev: PNat }\ntype PCost = PConst { value: PNat } | POther\nfn probe(c: PCost) -> Int {\n  match c {\n    PConst { value: PSucc { prev: PZero } } => 1\n    _ => 0\n  }\n}\n")), "src/test_claim_nested_shared_refutation_probe.rs", ["if matches!(__rc_prev.as_ref(), PNat::PZero)"], ["prev: PNat::PZero, .. } = __rc_value.as_ref()"])
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.nested_shared_refutation_probe\nimport std.types { Int }\nimport std.occurrence_identity { OccurrenceId }\ntype PNat = PZero | PSucc { prev: PNat }\ntype PCost = PConst { value: PNat } | POther\nfn probe(c: PCost) -> Int {\n  match c {\n    PConst { value: PSucc { prev: PZero } } => 1\n    _ => 0\n  }\n}\n")), "src/test_claim_nested_shared_refutation_probe.rs", ["if matches!(prev.as_ref(), PNat::PZero)"], ["prev: PNat::PZero, .. } = value.as_ref()"])
 
 // THE BOUNDARY CONTROL: a DEPTH-ONE refutation (inner pattern binds, refutes nothing below the
 // first shared level) keeps the shape-only guard and the single-level prelude byte-for-byte -- a
 // repair that recursed unconditionally would rewrite the whole corpus's preludes to prove two sites.
-// CORRECTED ON call-emission-claims-hold-again-after-the-host-seam-projection-change (debt leaf): the shared-field pattern binder is `__rc_<field>` since 6498ee298ee
-// ("fix(emit): rc-ref pattern binds under field name, capturing same-named outer binding", #15648,
-// 2026-11-09), which added `rc_field_binder_name` in src/v1/stage0/src/v1_compiler_emit_rust.rs (git log -S
-// 'rc_field_binder_name' names it as the only one); this row still named the bare field binder. The
-// predicate is the one this row states -- the guard is the refutation and the prelude stays unconditional --
-// and the exclusion carries the same rename so it still names the shape it was written against.
 test data w_depth_one_shared_field_refutation_stays_shape_guarded: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.depth_one_shared_refutation_probe\nimport std.types { Int }\nimport std.occurrence_identity { OccurrenceId }\ntype PNat = PZero | PSucc { prev: PNat }\ntype PCost = PConst { value: PNat } | POther\nfn probe(c: PCost) -> Int {\n  match c {\n    PConst { value: PSucc { prev: p } } => 1\n    _ => 0\n  }\n}\n")), "src/test_claim_depth_one_shared_refutation_probe.rs", ["matches!(__rc_value.as_ref(), PNat::PSucc { prev: _, .. })"], ["if matches!(__rc_prev.as_ref()"])
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.depth_one_shared_refutation_probe\nimport std.types { Int }\nimport std.occurrence_identity { OccurrenceId }\ntype PNat = PZero | PSucc { prev: PNat }\ntype PCost = PConst { value: PNat } | POther\nfn probe(c: PCost) -> Int {\n  match c {\n    PConst { value: PSucc { prev: p } } => 1\n    _ => 0\n  }\n}\n")), "src/test_claim_depth_one_shared_refutation_probe.rs", ["matches!(value.as_ref(), PNat::PSucc { .. })"], ["if matches!(prev.as_ref()"])
 
 // REALIZATION IDENTITY FOR list_append'S CONCAT ROUTING. The probe CALLS production
 // list_append (the length-sibling pattern: the probe file must reach the declaration, not

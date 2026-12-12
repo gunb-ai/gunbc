@@ -27,16 +27,13 @@ import gunbc.cloudflare.r2_staged_transfer {
   WriteCredentialCustody, WriteCredentialShredded, WriteCredentialResidueRemains,
   R2StagingCustody, R2StagingNotCreated, R2StagingRemoved, R2StagingResidue,
 }
-import std.delivery { Delivery, Answered, ProvenNotSent, Uncertain }
 import gunbc.cloudflare.r2_origin_object {
   OriginPut,
-  OriginPutStep,
-  OriginPutPreconditionRefused,
-  OriginPutAnswer,
+  OriginPutOutcome,
   OriginObjectStored,
   OriginObjectAlreadyPresent,
-  OriginPutStoreRefused,
-  OriginPutUnanswered,
+  OriginPutRefused,
+  OriginPutOutcomeUnknown,
   put_origin_object,
   OriginFetch,
   fetch_origin_object,
@@ -86,18 +83,17 @@ import gunbc.fabric.fabric_m0_commit {
 // rendered as StoreDidNotAnswer with the contradiction as its cause -- the arm whose meaning is
 // exactly "no store verdict was obtained about this slot" -- and the completion authority turns
 // it into reconciliation rather than a decision.
-fn transport_of_origin_put(slot: NonEmptyStr, manifest_digest: Sha256Digest, put: Delivery<OriginPutAnswer, OriginPutUnanswered>, fetch: OriginFetchOutcome) -> CommitTransportOutcome {
+fn transport_of_origin_put(slot: NonEmptyStr, manifest_digest: Sha256Digest, put: OriginPutOutcome, fetch: OriginFetchOutcome) -> CommitTransportOutcome {
   match put {
-    Answered { answer: OriginObjectStored { key: _ }, running: _ } =>
+    OriginObjectStored { key: _ } =>
       StoreAnswered {
         slot: slot,
         outcome: CasCommitted { committed: first_version(digest: manifest_digest) },
       }
-    Answered { answer: OriginPutStoreRefused { key: _, cause: c }, running: _ } =>
+    OriginPutRefused { key: _, cause: c } =>
       StoreAnswered { slot: slot, outcome: CasStoreRefused { cause: CasGenerationPublicationRefused { detail: c } } }
-    ProvenNotSent { cause: u } => StoreDidNotAnswer { slot: slot, cause: u.cause }
-    Uncertain { cause: u } => StoreDidNotAnswer { slot: slot, cause: u.cause }
-    Answered { answer: OriginObjectAlreadyPresent { key: _ }, running: _ } =>
+    OriginPutOutcomeUnknown { key: _, cause: c } => StoreDidNotAnswer { slot: slot, cause: c }
+    OriginObjectAlreadyPresent { key: _ } =>
       match fetch {
         OriginObjectStaged { key: _, reading: r } =>
           StoreAnswered {
@@ -155,10 +151,7 @@ fn commit_manifest_to_origin(
   let fetch = fetch_origin_object(key: slot, token_source: token_source)
   OriginCommitObservation {
     slot: slot,
-    transport: match put.verdict {
-      OriginPutStep { delivery: delivery } => transport_of_origin_put(slot: slot, manifest_digest: manifest_digest, put: delivery, fetch: fetch.outcome)
-      OriginPutPreconditionRefused { key: _, cause: cause } => StoreDidNotAnswer { slot: slot, cause: cause }
-    },
+    transport: transport_of_origin_put(slot: slot, manifest_digest: manifest_digest, put: put.verdict, fetch: fetch.outcome),
     observed: manifest_read_of_origin_fetch(fetch: fetch.outcome),
     credential: put.credential,
     staging: fetch.staging,
@@ -173,17 +166,16 @@ fn commit_manifest_to_origin(
 // the read -- and rendering it ReadbackAbsent would fail a job whose output is committed. Only a
 // PUT the store REFUSED makes the 404 a decided absence; a 404 after the store said stored or
 // present is a contradiction nobody has resolved, and stays unknown with the contradiction named.
-fn object_readback_of_origin_put(put: Delivery<OriginPutAnswer, OriginPutUnanswered>, fetch: OriginFetchOutcome) -> OriginReadback {
+fn object_readback_of_origin_put(put: OriginPutOutcome, fetch: OriginFetchOutcome) -> OriginReadback {
   match fetch {
     OriginObjectAbsent { key: k } =>
       match put {
-        Answered { answer: OriginPutStoreRefused { key: _, cause: _ }, running: _ } => ReadbackAbsent
-        ProvenNotSent { cause: _ } => ReadbackAbsent
-        Uncertain { cause: u } =>
-          ReadbackUnknown { cause: "the PUT at " + k + " reached no verdict (" + u.cause + ") and the fetch found nothing; the object may land after the read" }
-        Answered { answer: OriginObjectStored { key: _ }, running: _ } =>
+        OriginPutRefused { key: _, cause: _ } => ReadbackAbsent
+        OriginPutOutcomeUnknown { key: _, cause: c } =>
+          ReadbackUnknown { cause: "the PUT at " + k + " reached no verdict (" + c + ") and the fetch found nothing; the object may land after the read" }
+        OriginObjectStored { key: _ } =>
           ReadbackUnknown { cause: "origin said stored at " + k + " and the fetch found nothing there" }
-        Answered { answer: OriginObjectAlreadyPresent { key: _ }, running: _ } =>
+        OriginObjectAlreadyPresent { key: _ } =>
           ReadbackUnknown { cause: "origin said present at " + k + " and the fetch found nothing there" }
       }
     other => origin_readback_of_fetch(fetch: fetch)
@@ -294,10 +286,7 @@ fn commit_object_to_origin(permit: DataEffectPermit<BuildOutput, FilePath>, key:
       let put = put_origin_object(local_path: permit.value, key: key, token_source: token_source)
       let fetch = fetch_origin_object(key: key, token_source: token_source)
       OriginObjectWritten { commit: OriginObjectCommit {
-        readback: match put.verdict {
-          OriginPutStep { delivery: delivery } => object_readback_of_origin_put(put: delivery, fetch: fetch.outcome)
-          OriginPutPreconditionRefused { key: _, cause: _ } => ReadbackAbsent
-        },
+        readback: object_readback_of_origin_put(put: put.verdict, fetch: fetch.outcome),
         credential: put.credential,
         staging: fetch.staging,
       } }

@@ -70,17 +70,10 @@ test fn method_rows_are_authored_in_roster_rather_than_transcribed() -> Bool {
     && rows |> all(r => r.enumeration == AuthoredInRoster)
 }
 
-// THE v4_bridge ROWS ARE THE CALLER-FACING INTERPRETER OVERRIDES. The filter reads the dispatch
-// symbol those rows actually carry (`try_resolved_declaration_realization`); it formerly named
-// `eval_call` and an arm spelling (`coproduct_nullary_inhabitants`) that this plan DELETED -- the
-// nullary inhabitant set is compiler-realized now, so the row's absence is asserted here too, and
-// this claim's RED is the deletion's red control.
 test fn v4_bridge_rows_are_authored_in_roster_rather_than_transcribed() -> Bool {
-  let rows = v1_interpreter_authored_roster_arms()
-    |> filter(r => r.form == FreeCall && r.dispatch_symbol == "try_resolved_declaration_realization")
-  rows |> any(r => r.authored_spelling == "machine_word_native_operate")
+  let rows = v1_interpreter_authored_roster_arms() |> filter(r => r.dispatch_symbol == "eval_call" && r.form == FreeCall)
+  rows |> any(r => r.authored_spelling == "coproduct_nullary_inhabitants")
     && rows |> all(r => r.enumeration == AuthoredInRoster)
-    && !(rows |> any(r => r.authored_spelling == "coproduct_nullary_inhabitants"))
 }
 
 test fn alias_spellings_share_one_arm_identity() -> Bool {

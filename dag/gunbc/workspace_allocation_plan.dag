@@ -12,7 +12,7 @@ import gunbc.workspace_slot_mutation {
 import std.types { NonEmptyStr, String, Int }
 import std.measure { money_amount_micro }
 import std.content_hash { content_hash_of_value, serialize_content_hash }
-import std.durable_compare_and_set { ExpectSlotAbsent, ExpectSlotGeneration, cas_generation_count, cas_generation_successor, cas_generation_first, CasSuccessorGeneration, CasSuccessorExhausted }
+import std.durable_compare_and_set { ExpectSlotAbsent, ExpectSlotGeneration, cas_generation_count, cas_generation_successor, CasSuccessorGeneration, CasSuccessorExhausted }
 import std.durable_exclusive_hold { DurableHoldObservation, DurableHoldOwnerRef, HoldSlotHeld, HoldSlotAbsent, HoldSlotFree, HoldSlotUndecodable, HoldObservationUnavailable, HoldAcquireOccupied, HoldAcquireSlotUndecodable, HoldAcquireObservationUnavailable }
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_array, serialize_json }
 import product.fabric.demand { Demand }
@@ -87,7 +87,7 @@ fn workspace_reservation_prepare(
             Absent => WorkspaceReservationPreparationRefused { reason: "selected slot unavailable" }
             Present { value: member } => {
               let reference = fabric_money_reservation_ref(demand: demand.id, offer: offer.id)
-              match reserve_money(a: account, request: MoneyReservationRequest { reference: reference, generation: cas_generation_first(), maximum_liability: money_amount_micro(count: 0), currency: offer_quote_currency(q: offer.quote) }) {
+              match reserve_money(a: account, request: MoneyReservationRequest { reference: reference, generation: 0, maximum_liability: money_amount_micro(count: 0), currency: offer_quote_currency(q: offer.quote) }) {
                 AccountAdvanced { account: advanced } => match fabric_allocation_prepare_acquire(store: cells, key: fabric_cell_allocation_key(slot: member.slot), owner: fabric_hold_owner(reservation: reference)) {
                   FileHoldAcquirePlanned { plan: hold } => {
                     let next = match hold.expected {
@@ -101,7 +101,7 @@ fn workspace_reservation_prepare(
                       Absent => WorkspaceReservationPreparationRefused { reason: "slot generation exhausted" }
                       Present { value: generation } => WorkspaceReservationPrepared { plan: workspace_reservation_plan_seal(root: cells.root, selection_policy: concat("resource-budget-v1:", serialize_content_hash(hash: content_hash_of_value(value: serialize_json(v: resource_budget_policy_json(policy: selected_policy))))) as NonEmptyStr, reservation: WorkspaceReservation {
                         request: request, slot: member.slot, generation: generation, grant: grant, work: demand.work,
-                        demand: demand.id, offer: offer.id, money_account: advanced, money_generation: cas_generation_first(),
+                        demand: demand.id, offer: offer.id, money_account: advanced, money_generation: 0,
                       }) }
                     }
                   }

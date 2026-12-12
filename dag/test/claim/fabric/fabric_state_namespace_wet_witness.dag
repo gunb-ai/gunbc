@@ -1,0 +1,18 @@
+module test.claim.fabric.fabric_state_namespace_wet_witness
+
+import std.types { Bool }
+import std.process { ProcessExit }
+import gunbc.fabric.fabric_storage_state_serve { fabric_storage_state_serve_over }
+import test.claim.fabric.fabric_storage_fixture { fabric_fixture_run }
+
+// Real temp-directory stores, minted through the production mints over a test-owned instance
+// (test.claim.fabric.fabric_storage_fixture fabric_fixture_run, which fails the claim when either mint refuses),
+// executed by the local-repo wet lane.
+
+// No unauthenticated route reaches the state store: every raw operation is refused before the store is read.
+test fn witness_state_raw_routes_require_service_authentication() -> ProcessExit {
+  fabric_fixture_run(claim: "witness_state_raw_routes_require_service_authentication", body: fn(f) {
+    all(["head", "closure", "put", "append"], operation =>
+      fabric_storage_state_serve_over(store: f.state_store, method: "POST", path: concat("/fabric-storage/state/", operation), body: "untrusted").status == 403)
+  })
+}

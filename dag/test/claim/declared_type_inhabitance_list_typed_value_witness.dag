@@ -1,17 +1,13 @@
 module test.claim.declared_type_inhabitance_list_typed_value_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  row_count,
-  single_module_fixture,
-  inline_fixture_module,
-  selector_classes,
-  selector_all_blocking,
-  severity_blocking,
-  cmp_at_least,
-  cmp_eq,
+import gunbc.compile_diagnostic_census {
+  CompileDiagnosticCensus,
+  CensusObserved,
+  CensusNotRunnable,
+  census_blocking_rows,
+  census_rows_of_class,
+  census_total_count
 }
-
 import std.types { String, Bool, Int }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
@@ -41,16 +37,29 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // systemd_run_property_assignment before the write. The GREEN arm is that conversion, not the
 // raw list.
 
+fn blocking_of_class(source: String, wanted: String) -> Int {
+  match compile_dag_diagnostic_census(source) {
+    CensusObserved { rows: rows } =>
+      census_total_count(rows: census_rows_of_class(rows: census_blocking_rows(rows: rows), wanted: wanted))
+    CensusNotRunnable { cause: _ } => 0 - 1
+  }
+}
 
+fn blocking_total(source: String) -> Int {
+  match compile_dag_diagnostic_census(source) {
+    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
+    CensusNotRunnable { cause: _ } => 0 - 1
+  }
+}
 
 data list_product_at_list_string_source: String = "module probe_list_typed_value_mismatch\nimport std.types { String, List, Int }\ntype RunProp { name: String, value: String }\nfn write(unit_properties: List<String>) -> Int { 1 }\nfn props() -> List<RunProp> { [RunProp { name: \"MemoryMax\", value: \"1\" }] }\nfn probe() -> Int { write(unit_properties: props()) }\n"
 
 data list_product_converted_to_string_source: String = "module probe_list_typed_value_converted\nimport std.types { String, List, Int }\ntype RunProp { name: String, value: String }\nfn write(unit_properties: List<String>) -> Int { 1 }\nfn assignment(p: RunProp) -> String { concat(p.name, concat(\"=\", p.value)) }\nfn props() -> List<RunProp> { [RunProp { name: \"MemoryMax\", value: \"1\" }] }\nfn probe() -> Int { write(unit_properties: map(props(), p => assignment(p))) }\n"
 
-test fn a_list_of_product_at_a_list_of_string_argument_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(list_product_at_list_string_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_blocking()), cmp_at_least(), 1)
+test fn a_list_of_product_at_a_list_of_string_argument_is_refused() -> Bool {
+  blocking_of_class(source: list_product_at_list_string_source, wanted: "DeclaredTypeNotInhabited") >= 1
 }
 
-test fn mapping_each_product_to_a_string_at_a_list_of_string_argument_is_accepted() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(list_product_converted_to_string_source)), selector_all_blocking(), cmp_eq(), 0)
+test fn mapping_each_product_to_a_string_at_a_list_of_string_argument_is_accepted() -> Bool {
+  blocking_total(source: list_product_converted_to_string_source) == 0
 }

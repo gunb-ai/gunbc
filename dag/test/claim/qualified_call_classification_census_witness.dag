@@ -1,12 +1,15 @@
 module test.claim.qualified_call_classification_census_witness
 
-import std.types { String }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest,
-  inline_fixture_module_at, manifest_fixture,
-  row_count, row_completed_emission, rows_all,
-  selector_all_rows, selector_all_blocking, cmp_eq, cmp_at_least,
+  MultiModuleCompileFixture,
+  MultiModuleCompileFixtureOutcome,
+  FixtureInstrumentRefused,
+  FixtureCompileRefused,
+  FixtureCompileCompleted,
+  fixture_source,
+  compile_fixture,
+  fixture_blocking_rows,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -25,19 +28,6 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // scope fold, `svc_registry`), so a module-qualified service spelling names no service and must refuse
 // rather than be reclassified as a module call or a receiver method.
 //
-// ON THE RUNNER ROUTE (layer 2, family B). The seed instrument path (compile_fixture over
-// compile_dag_multi_module_fixture) and the hand fold (fixture_blocking_rows) are replaced by runner
-// rows on the SAME hermetic host fold (manifest_fixture, every module rendered, the caller's OWNED entry
-// path) -- not single_module_fixture. The oracle read the diagnostic census (zero of ANY severity for
-// the accepts) and the emitted-file COUNT for the accepts and the blocking census for the refusal --
-// never the CONTENT of an emitted file nor resolved_rust_functions -- so the port keeps exactly those
-// facts. The accept control is ONE identity per arm via rows_all([row_completed_emission(fixture),
-// row_count(fixture, AllRows, Eq, 0)]): completed + zero BLOCKING + emitted_files > 0 + module_count > 0
-// from the single host outcome, plus zero diagnostics of ANY severity via the AllRows census arm. The
-// refusal is a positive AllBlocking census: a completed compile carries zero blocking rows, so a
-// positive blocking count is the compiler's refusal -- and a broken manifest is the typed
-// CensusNotRunnable (never a held refusal), which is why FixtureInstrumentRefused cannot stand for it.
-//
 // dissolve-on: none. Per gunbc.design_argument::guarantee_ladder (dissolution on climb) the discriminating evidence stays enrolled.
 
 fn qc_provider_b() -> String {
@@ -52,53 +42,68 @@ fn qc_service() -> String {
   "module svc.probe\nservice Probe {\n  operation Version {\n    input {}\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"git\", \"--version\"] }\n  }\n}\n"
 }
 
-fn qc_run(consumer: String) -> RunnerFixtureManifest {
-  manifest_fixture(modules: [
-    inline_fixture_module_at(path: "a/b.dag", content: qc_provider_b()),
-    inline_fixture_module_at(path: "a/c.dag", content: qc_provider_c()),
-    inline_fixture_module_at(path: "svc/probe.dag", content: qc_service()),
-    inline_fixture_module_at(path: "consumer.dag", content: consumer)],
-    entry: "consumer.dag")
+fn qc_run(consumer: String) -> MultiModuleCompileFixtureOutcome {
+  compile_fixture(MultiModuleCompileFixture {
+    sources: [
+      fixture_source("a/b.dag", qc_provider_b()),
+      fixture_source("a/c.dag", qc_provider_c()),
+      fixture_source("svc/probe.dag", qc_service()),
+      fixture_source("consumer.dag", consumer),
+    ],
+    entry: "consumer.dag",
+  })
 }
 
-// ONE accept identity: completed + emission (from the host outcome) AND zero diagnostics of ANY severity
-// (AllRows census). Both checks carry the identical manifest, so the runner interns the operand once.
-fn qc_accepts(consumer: String) -> CompileFixtureRow {
-  rows_all(rows: [
-    row_completed_emission(fixture: qc_run(consumer)),
-    row_count(fixture: qc_run(consumer), selector: selector_all_rows(), cmp: cmp_eq(), k: 0),
-  ])
+fn qc_accepts(consumer: String) -> Bool {
+  match qc_run(consumer) {
+    FixtureCompileCompleted { module_count: _, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
+      count(rows) == 0 && count(files) > 0
+    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
+    FixtureInstrumentRefused { cause: _ } => false
+  }
 }
 
-test data module_path_call_in_call_position_accepts: CompileFixtureRow =
+test fn module_path_call_in_call_position_accepts() -> Bool {
   qc_accepts("module consumer\n\nimport a.b { f }\n\nfn run() -> Int {\n  a.b.f(xs: [1, 0, 2]) |> count\n}\n")
+}
 
-test data module_path_call_in_pipe_position_accepts: CompileFixtureRow =
+test fn module_path_call_in_pipe_position_accepts() -> Bool {
   qc_accepts("module consumer\n\nimport a.b { f }\n\nfn run() -> Int {\n  [1, 0, 2] |> a.b.f() |> count\n}\n")
+}
 
-test data module_path_call_without_importing_the_leaf_accepts: CompileFixtureRow =
+test fn module_path_call_without_importing_the_leaf_accepts() -> Bool {
   qc_accepts("module consumer\n\nimport a.b\n\nfn run() -> Int {\n  a.b.f(xs: [1]) |> count\n}\n")
+}
 
-test data same_leaf_in_two_modules_each_reaches_its_own_accepts: CompileFixtureRow =
+test fn same_leaf_in_two_modules_each_reaches_its_own_accepts() -> Bool {
   qc_accepts("module consumer\n\nimport a.b\nimport a.c\n\nfn run() -> Int {\n  let l = a.b.f(xs: [1])\n  a.c.f(xs: l)\n}\n")
+}
 
-test data same_named_local_fn_does_not_capture_the_qualified_call_accepts: CompileFixtureRow =
+test fn same_named_local_fn_does_not_capture_the_qualified_call_accepts() -> Bool {
   qc_accepts("module consumer\n\nimport a.b\n\nfn f(xs: List<Int>) -> Int {\n  0\n}\n\nfn run() -> Int {\n  let l = a.b.f(xs: [1])\n  f(xs: l)\n}\n")
+}
 
-test data kernel_method_on_a_local_stays_a_method_accepts: CompileFixtureRow =
+test fn kernel_method_on_a_local_stays_a_method_accepts() -> Bool {
   qc_accepts("module consumer\n\nimport a.b\n\nfn run(xs: List<Int>) -> Int {\n  xs |> count\n}\n")
+}
 
-test data local_root_shadowing_a_module_root_is_a_receiver_accepts: CompileFixtureRow =
+test fn local_root_shadowing_a_module_root_is_a_receiver_accepts() -> Bool {
   qc_accepts("module consumer\n\nimport a.b\n\ntype Inner {\n  items: List<Int>\n}\n\ntype Holder {\n  b: Inner\n}\n\nfn run(a: Holder) -> Int {\n  a.b.items |> count\n}\n")
+}
 
-test data service_operation_through_an_imported_service_name_accepts: CompileFixtureRow =
+test fn service_operation_through_an_imported_service_name_accepts() -> Bool {
   qc_accepts("module consumer\n\nimport svc.probe { Probe }\n\nfn run() -> String {\n  let r = Probe.Version()\n  \"\"\n}\n")
+}
 
-// The refusal is the COMPILER's judgment -- a positive AllBlocking census -- not the harness's. Its
-// paired positive control is service_operation_through_an_imported_service_name_accepts, the same
+// The refusal must be the COMPILER's judgment (FixtureCompileRefused with a blocking row), not the
+// harness's: FixtureInstrumentRefused is a broken manifest and cannot stand for it. Its paired
+// positive control is service_operation_through_an_imported_service_name_accepts, the same
 // manifest with only the module qualification removed.
-test data module_qualified_service_spelling_is_refused_not_reclassified: CompileFixtureRow =
-  row_count(
-    fixture: qc_run("module consumer\n\nimport svc.probe { Probe }\n\nfn run() -> String {\n  let r = svc.probe.Probe.Version()\n  \"\"\n}\n"),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(), k: 1)
+test fn module_qualified_service_spelling_is_refused_not_reclassified() -> Bool {
+  match qc_run("module consumer\n\nimport svc.probe { Probe }\n\nfn run() -> String {\n  let r = svc.probe.Probe.Version()\n  \"\"\n}\n") {
+    FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
+      count(fixture_blocking_rows(rows)) > 0
+    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
+    FixtureInstrumentRefused { cause: _ } => false
+  }
+}

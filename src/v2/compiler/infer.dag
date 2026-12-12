@@ -28,7 +28,7 @@ import v2.compiler.lexical_scope { bind_binder, bind_value }
 import v2.compiler.resolve { LexicalBinding, LexicalDeclared, LexicalOwedFormal, LexicalUntyped, LexicalValued, ResolvedTree, resolved_tree_lexical_binding, resolved_tree_unavailable_provider }
 import v2.compiler.body_lowering_fold { TypeDeclModifier, TypeDeclModifierModuleUncovered, TypeDeclModifierRowAbsent, TypeDeclModifierRowPresent, type_decl_modifiers_include_sole_constructor, type_declaration_modifier_row_at }
 import v2.std.grammar { node_atom_identity_optional }
-import v2.compiler.inferred_tree { authored_occurrence_id, RefinementObligation, ConstructTypeAbsentCause, DerivedGrounding, GroundingNotDerived, NotDerivedSite, BinderTypeNodeUnfacted, BinderTypeUnjudged, DeclarationWrapperEvidenceEdgesAbsent, ProductEvidenceEdgesAbsent, LexicalReferenceValued, LexicalReferenceUntyped, LiteralTypeUnknown, RosterMemberTypeAbsent, ProjectionReceiverUnderived, ReferenceRejectedGrounding, DeclarationReferenceWithoutPath, ReferenceLookupMiss, VariantArmValueNotDerived, CallableEvidenceAbsent, MatchFrontier, ComparisonNotDerived, LiteralPayloadMember, ConstructFieldsUnbound, ConstructFormalsAuthored, ConstructTypeAbsent, FunctionValueSignatureUndetermined, InferredFacts, InferredFactsEntry, InferredTree, ObligatedInferredTree, NodeGrounding }
+import v2.compiler.inferred_tree { authored_occurrence_id, RefinementObligation, DerivedGrounding, GroundingNotDerived, NotDerivedSite, BinderTypeNodeUnfacted, BinderTypeUnjudged, DeclarationWrapperEvidenceEdgesAbsent, ProductEvidenceEdgesAbsent, LexicalReferenceValued, LexicalReferenceUntyped, LiteralTypeUnknown, RosterMemberTypeAbsent, ProjectionReceiverUnderived, ReferenceRejectedGrounding, DeclarationReferenceWithoutPath, ReferenceLookupMiss, VariantArmValueNotDerived, CallableEvidenceAbsent, MatchFrontier, ComparisonNotDerived, LiteralPayloadMember, ConstructFieldsUnbound, ConstructFormalsAuthored, ConstructTypeAbsent, FunctionValueSignatureUndetermined, InferredFacts, InferredFactsEntry, InferredTree, ObligatedInferredTree, NodeGrounding }
 import v2.std.algebra_structure_signature { FieldDeclared, FieldNotDeclared, GeneratorDeclared, GeneratorMalformed, GeneratorNotDeclared, InhabitanceFieldRead, InhabitanceFieldReadMalformed, InhabitanceMalformed, algebra_field_operation_type, algebra_inhabitance_field_declaration, algebra_inhabitance_field_reading, free_monoid_structure_generator_declaration, ordering_predicate_signature_node }
 import v2.std.model_core { AlgebraInhabitanceDecl }
 import std.literal_elaboration { DirectLiteral, HomomorphismDuplicated, KernelGroundingAbsent, KernelGroundingAmbiguous, KernelGroundingFound, KernelIntLiteral, KernelStringLiteral, LiteralElaborationRefusal, LiteralElaborationRefused, ViaHomomorphism, elaborate_literal_at, kernel_grounding_admits, kernel_grounding_for }
@@ -535,20 +535,14 @@ fn inferred_facts_from_grounding(
   inferred_facts_construction(grounding: grounding, descent: descent)
 }
 
-// ONE FACT CONSTRUCTION FOR EVERY NOT-DERIVED ANSWER. The grounding arm, the descent, the denotation, the
-// instance list, the refinement carrier and the diagnostic are built HERE and nowhere else: a second copy of an
-// InferredFacts literal for the same disposition is how the two doors drifted apart in other parts of this
-// compiler, and the two entrypoints below differ only in what they PASS, never in what they build
-// (gunbc.design_argument::fail_closed -- a duplicated constructor that must stay in sync silently does not).
-fn inferred_facts_not_derived_fact(
+fn inferred_facts_not_derived(
   node: Node,
   site: NotDerivedSite,
   descent: Witness<v2.std.cardinality.TerminationProof>,
-  cause: Optional<ConstructTypeAbsentCause>
 ) -> Outcome<InferredFacts> {
   Accepted {
     value: InferredFacts {
-      grounding: GroundingNotDerived { node: node, site: site, cause: cause },
+      grounding: GroundingNotDerived { node: node, site: site },
       descent: descent,
       denotation: optional_absent(),
       type_instances: [],
@@ -560,33 +554,6 @@ fn inferred_facts_not_derived_fact(
       )
     }
   }
-}
-
-// THE ORDINARY NOT-DERIVED DOOR: any class, no settlement cause.
-fn inferred_facts_not_derived(
-  node: Node,
-  site: NotDerivedSite,
-  descent: Witness<v2.std.cardinality.TerminationProof>
-) -> Outcome<InferredFacts> {
-  inferred_facts_not_derived_fact(node: node, site: site, descent: descent, cause: optional_absent())
-}
-
-// THE CONSTRUCT-SETTLEMENT DOOR. It establishes `ConstructTypeAbsent` ITSELF rather than accepting a site: a
-// `ConstructTypeAbsentCause` explains that class and no other, so this entrypoint cannot be used to hang a cause on
-// a class it does not explain (the frontier keeps its own defensive gate, `native_infer_construct_cause_for`, so the
-// instrument does not depend on this being the only door). Only `infer_record_construct_type`'s Absent answer
-// arrives here.
-fn inferred_facts_not_derived_with_construct_cause(
-  node: Node,
-  descent: Witness<v2.std.cardinality.TerminationProof>,
-  cause: ConstructTypeAbsentCause
-) -> Outcome<InferredFacts> {
-  inferred_facts_not_derived_fact(
-    node: node,
-    site: ConstructTypeAbsent,
-    descent: descent,
-    cause: optional_present(value: cause)
-  )
 }
 
 fn concat_inferred_facts_entries(
@@ -10109,66 +10076,48 @@ fn infer_record_construct_pattern(type_path: QualifiedName, type_params: List<Sy
   }
 }
 
-// THE SETTLEMENT ANSWER: today's decision, plus WHICH EXIT. `ConstructTypeDerived` is exactly the old
-// `optional_present`, and `ConstructTypeNotSettled` exactly the old `optional_absent` -- the decision is preserved
-// arm-for-arm, so no caller's grounding changes. What is new is that the Absent answer says why: the two exits were
-// always distinguishable inside this function (`!decided` above, and a declared parameter with no recorded instance
-// in the fold), and collapsing them into one `ConstructTypeAbsent` site is why a construct type could vanish with no
-// way to say which of the two happened. The cause is data here, never a second judgment: this function remains the
-// only place that decides, and `v2.compiler.source_root_eval` reads the cause rather than recomputing it.
-type ConstructTypeSettlement
-  = ConstructTypeDerived { type_node: Node }
-  | ConstructTypeNotSettled { cause: ConstructTypeAbsentCause }
-
-// THE FOLD'S STATE. Edges accumulated so far, or the ONE binder that stopped it. `ConstructStopped` is terminal: the
-// fold short-circuits on it exactly as the old accumulator short-circuited on `Absent`, so the binder named is the
-// first one this walk could not instantiate -- the parameters after it were never reached and are not claimed.
-type InferConstructFoldState
-  = ConstructEdges { edges: List<Edge> }
-  | ConstructStopped { binder: Symbol }
-
 fn infer_record_construct_type(
   type_path: QualifiedName,
   type_params: List<Symbol>,
   instances: List<TypeVariableInstance>,
   decided: Bool
-) -> ConstructTypeSettlement {
+) -> Optional<Node> {
   if !decided {
-    ConstructTypeNotSettled { cause: ObligationsUndecided }
+    optional_absent()
   } else {
     let reference = v2.std.qualified_name.canonical_introduction_reference(t: type_path)
     if length(xs: type_params) == 0 {
-      ConstructTypeDerived { type_node: reference }
+      optional_present(value: reference)
     } else {
       match fold(
         type_params,
-        init: ConstructEdges { edges: [Edge { label: Positional, target: reference, declaration: NotADeclaration }] },
+        init: optional_present(value: [Edge { label: Positional, target: reference, declaration: NotADeclaration }]),
         f: fn(acc, binder) {
           match acc {
-            ConstructStopped { binder: stopped } => ConstructStopped { binder: stopped }
-            ConstructEdges { edges: edges } =>
+            Absent => acc
+            Present { value: edges } =>
               match type_variable_instance_lookup(instances: instances, binder: binder) {
-                Absent => ConstructStopped { binder: binder }
+                Absent => optional_absent()
                 Present { value: instance } =>
-                  ConstructEdges {
-                    edges: list_snoc_item(
+                  optional_present(
+                    value: list_snoc_item(
                       xs: edges,
                       item: Edge { label: Positional, target: canonicalize_node_strip_provenance(n: instance), declaration: NotADeclaration }
                     )
-                  }
+                  )
               }
           }
         }
       ) {
-        ConstructStopped { binder: binder } => ConstructTypeNotSettled { cause: InstanceMissing { binder: binder } }
-        ConstructEdges { edges: edges } =>
-          ConstructTypeDerived {
-            type_node: Node {
+        Absent => optional_absent()
+        Present { value: edges } =>
+          optional_present(
+            value: Node {
               kind: TypeNode { connective: Instantiation },
               children: edges,
               occurrence_id: OccurrenceSynthetic
             }
-          }
+          )
       }
     }
   }
@@ -10392,21 +10341,14 @@ fn infer_construct_facts_on_entries(
                                 instances: instances,
                                 decided: infer_diagnostics_none(d: jd)
                               ) {
-                                ConstructTypeDerived { type_node: record_type } =>
+                                Present { value: record_type } =>
                                   inferred_facts_from_derived_type(
                                     node: node,
                                     derived_type: record_type,
                                     descent: Holds { value: descent_proof }
                                   )
-                                // Today's disposition exactly: the same counted site, the same descent, the same
-                                // diagnostic. The cause rides the fact so the route can say which exit closed this
-                                // construction without any consumer re-deciding it.
-                                ConstructTypeNotSettled { cause: cause } =>
-                                  inferred_facts_not_derived_with_construct_cause(
-                                    node: node,
-                                    descent: Holds { value: descent_proof },
-                                    cause: cause
-                                  )
+                                Absent =>
+                                  inferred_facts_not_derived(site: ConstructTypeAbsent, node: node, descent: Holds { value: descent_proof })
                               }
                             ),
                             entries: instantiated_entries,
@@ -10945,7 +10887,7 @@ fn infer_arrow_body_child_frame(parent: Node, frame: InferFrame, edge: Edge) -> 
               instances: frame.instances,
               binder_types: frame.binder_types,
               entering: InferFrameEnteredPlain,
-              declared_position_expected: infer_arrow_body_expected(parent: parent, frame: frame),
+              declared_position_expected: list_at_optional(xs: positional_child_target_nodes(node: parent), index: 1),
               rigid_binders: frame.rigid_binders
             }
           } else {
@@ -10961,34 +10903,6 @@ fn infer_arrow_body_child_frame(parent: Node, frame: InferFrame, edge: Edge) -> 
         infer_frame_inherited(frame: frame)
       }
     ComputationNode { behavior: _ } => infer_frame_inherited(frame: frame)
-  }
-}
-
-// THE BODY'S EXPECTED NODE: the arrow's OWN codomain, always, when it is authored -- a declared signature's codomain,
-// or a function literal that wrote one, outranks anything delivered. When the codomain is one of the arrow's MINTED
-// function-value variables (an unwritten return: `fn(t) { .. }`), the arrow itself asserts nothing about the result,
-// and the frame it was entered under may carry the callee's declared codomain (infer_callback_expected_codomain, set
-// by infer_callback_formal_frame). That is the value's own authored contract read from the position it was passed in,
-// not a guess: where nothing delivered it, the answer is still Absent and the frontier keeps counting.
-// SAY WHAT THIS TEST SELECTS ON. `infer_callback_type_is_fresh` asks only whether the codomain's atom is one of the
-// arrow's OWN declared type-parameter names (`type_param_names`), so it cannot tell a minted function-value variable
-// from a rigid binder of the same arrow. A GENERIC DECLARATION whose codomain is one of its own binders
-// (`fn fold<..>(..) -> B`) therefore takes this branch as well, and its body reads the delivered expectation -- Absent
-// unless something delivered one -- where it used to read its authored codomain `Present(B)`. That is
-// guidance-dropping, not a rewriting: the declaration's arrow node is untouched, the body still derives its own result,
-// acceptance is preserved, and a construction the position does not name still lands on the frontier. The reviewer
-// measured that shift on #17719; the sentence this replaces ("a declaration arrow never carries a minted variable, so
-// declarations are untouched") was true of the effect and false of the code path.
-fn infer_arrow_body_expected(parent: Node, frame: InferFrame) -> Optional<Node> {
-  let own = list_at_optional(xs: positional_child_target_nodes(node: parent), index: 1)
-  match own {
-    Absent => frame.declared_position_expected
-    Present { value: codomain } =>
-      if infer_callback_type_is_fresh(t: codomain, callback: parent) {
-        frame.declared_position_expected
-      } else {
-        own
-      }
   }
 }
 
@@ -11184,7 +11098,7 @@ fn infer_atom_is_rigid_binder_in_scope(id: Symbol, rigid_binders: List<Symbol>) 
 fn infer_gather_child_context_unscoped(parent: Node, frame: InferFrame, acc: InferGatherFoldAcc, slot: ChildSlot, resolved: ResolvedTree) -> InferFrame {
   let edge = slot.edge
   if infer_application_actual_is_callback(application: parent, edge: edge) {
-    infer_callback_argument_frame(application: parent, frame: infer_frame_inherited(frame: frame), acc: acc, callback: edge.target, resolved: resolved, expected: frame.declared_position_expected)
+    infer_callback_argument_frame(application: parent, frame: infer_frame_inherited(frame: frame), acc: acc, callback: edge.target, resolved: resolved)
   } else if infer_construct_field_is_callback(construct: parent, edge: edge) {
     infer_construct_callback_frame(construct: parent, frame: infer_frame_inherited(frame: frame), acc: acc, callback: edge.target, resolved: resolved)
   } else {
@@ -11304,17 +11218,7 @@ type InferCallbackExpectation {
   type_params: List<Symbol>
 }
 
-// THE EXPECTATION'S INSTANCES COME FROM BOTH INDEPENDENT SOURCES AT THE APPLICATION, in the one environment the
-// callback's formal is instantiated by: the position's declared type, seeded by `infer_expected_return_seed` (RULE A,
-// the same call the argument judgment makes, with the same site -- it is not recomputed here), and the settled actuals
-// read by `infer_settled_actual_instances`. Neither source is a second unifier and neither reads the callback's own
-// underived result. `expected` is the enclosing position's declared type as the PARENT frame carried it: the frame the
-// callback is entered under has it cleared (`infer_frame_inherited`), which is why it has to arrive as an argument.
-// A disagreement between the two sources is not settled here -- the matcher only learns (first-wins,
-// infer_match_generic_formal's binder arm) and the row's declared-position judgment owns every refusal, located at the
-// application: measured 2026-12-10, a callback body or a settled actual that contradicts the seeded instance refuses
-// `application_argument_does_not_inhabit` at the application node, for both conflict sources.
-fn infer_callback_expectation(application: Node, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, expected: Optional<Node>) -> Optional<InferCallbackExpectation> {
+fn infer_callback_expectation(application: Node, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex) -> Optional<InferCallbackExpectation> {
   match infer_application_formals(node: application, entries: entries) {
     FormalsUnresolved => optional_absent()
     FormalsOrderRefused { reason: _ } => optional_absent()
@@ -11322,16 +11226,14 @@ fn infer_callback_expectation(application: Node, callback: Node, entries: Map<No
       match infer_application_formal_args(node: application, formals: formals, entries: entries) {
         Rejected { diagnostics: _ } => optional_absent()
         Accepted { value: pairs, diagnostics: _ } =>
-          let type_params = infer_application_type_params(node: application, entries: entries)
           infer_callback_expectation_at(
             pairs: pairs,
-            type_params: type_params,
+            type_params: infer_application_type_params(node: application, entries: entries),
             callback: callback,
             entries: entries,
             declarations: declarations,
             bindings: bindings,
-            close: fn(instances) { infer_instances_with_bound_generators(application: application, entries: entries, declarations: declarations, bindings: bindings, instances: instances) },
-            seed: infer_expected_return_seed(site: JudgedAtApplication { application: application }, entries: entries, declarations: declarations, bindings: bindings, type_params: type_params, expected: expected)
+            close: fn(instances) { infer_instances_with_bound_generators(application: application, entries: entries, declarations: declarations, bindings: bindings, instances: instances) }
           )
       }
   }
@@ -11341,7 +11243,7 @@ fn infer_callback_expectation(application: Node, callback: Node, entries: Map<No
 // arguments or a record construction's fields are one pairing (InhabitanceFormalArg), so a callback in either is framed
 // and judged by this one reading.
 fn infer_callback_expectation_over(pairs: List<InhabitanceFormalArg>, type_params: List<Symbol>, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex) -> Optional<InferCallbackExpectation> {
-  infer_callback_expectation_at(pairs: pairs, type_params: type_params, callback: callback, entries: entries, declarations: declarations, bindings: bindings, close: fn(instances) { instances }, seed: infer_no_type_variable_instances())
+  infer_callback_expectation_at(pairs: pairs, type_params: type_params, callback: callback, entries: entries, declarations: declarations, bindings: bindings, close: fn(instances) { instances })
 }
 
 // A GENERATOR IS FIXED BY ITS INHABITANT. A type parameter bounded by a structure (`M: FreeMonoid<E>`, the collection
@@ -11402,11 +11304,11 @@ fn infer_instances_with_binder_generator(binder: Edge, declarations: SymbolIndex
   }
 }
 
-fn infer_callback_expectation_at(pairs: List<InhabitanceFormalArg>, type_params: List<Symbol>, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, close: fn(List<TypeVariableInstance>) -> List<TypeVariableInstance>, seed: List<TypeVariableInstance>) -> Optional<InferCallbackExpectation> {
+fn infer_callback_expectation_at(pairs: List<InhabitanceFormalArg>, type_params: List<Symbol>, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, close: fn(List<TypeVariableInstance>) -> List<TypeVariableInstance>) -> Optional<InferCallbackExpectation> {
   match infer_callback_formal_arg(pairs: pairs, callback: callback) {
     Absent => optional_absent()
     Present { value: pair } =>
-      let instances = close(infer_settled_actual_instances(pairs: pairs, entries: entries, type_params: type_params, declarations: declarations, bindings: bindings, seed: seed))
+      let instances = close(infer_settled_actual_instances(pairs: pairs, entries: entries, type_params: type_params, declarations: declarations, bindings: bindings))
       optional_present(value: InferCallbackExpectation {
         expected: infer_type_alias_normalized_at(t: infer_type_instantiated(t: pair.formal.declared, instances: instances), bodies: declarations, bindings: bindings),
         type_params: type_params
@@ -11414,8 +11316,8 @@ fn infer_callback_expectation_at(pairs: List<InhabitanceFormalArg>, type_params:
   }
 }
 
-fn infer_callback_argument_frame(application: Node, frame: InferFrame, acc: InferGatherFoldAcc, callback: Node, resolved: ResolvedTree, expected: Optional<Node>) -> InferFrame {
-  match infer_callback_expectation(application: application, callback: callback, entries: acc.entries, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index, expected: expected) {
+fn infer_callback_argument_frame(application: Node, frame: InferFrame, acc: InferGatherFoldAcc, callback: Node, resolved: ResolvedTree) -> InferFrame {
+  match infer_callback_expectation(application: application, callback: callback, entries: acc.entries, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index) {
     Absent => frame
     Present { value: e } => infer_callback_formal_frame(frame: frame, expected: e.expected, callback: callback, type_params: e.type_params)
   }
@@ -11436,8 +11338,8 @@ fn infer_callback_formal_arg(pairs: List<InhabitanceFormalArg>, callback: Node) 
 // matcher's Arrow arm (infer_match_generic_arrow), not through a second reading of its body. An actual not yet
 // settled, whose type is not derived, or that does not match its formal's shape, contributes nothing here -- the row
 // judging it afterwards reports that, typed and located.
-fn infer_settled_actual_instances(pairs: List<InhabitanceFormalArg>, entries: Map<Node, List<InferredFacts>>, type_params: List<Symbol>, declarations: SymbolIndex, bindings: SymbolIndex, seed: List<TypeVariableInstance>) -> List<TypeVariableInstance> {
-  fold(pairs, init: seed, f: fn(instances, pair) {
+fn infer_settled_actual_instances(pairs: List<InhabitanceFormalArg>, entries: Map<Node, List<InferredFacts>>, type_params: List<Symbol>, declarations: SymbolIndex, bindings: SymbolIndex) -> List<TypeVariableInstance> {
+  fold(pairs, init: infer_no_type_variable_instances(), f: fn(instances, pair) {
       match lookup_inferred_facts_in_entries(entries: entries, key: pair.arg) {
         Absent => instances
         Present { value: facts } =>
@@ -11486,7 +11388,7 @@ fn infer_callback_formal_frame(frame: InferFrame, expected: Node, callback: Node
         }).instances,
         binder_types: frame.binder_types,
         entering: InferFrameEnteredPlain,
-        declared_position_expected: infer_callback_expected_codomain(expected: expected, type_params: type_params),
+        declared_position_expected: Absent,
         rigid_binders: frame.rigid_binders
       }
   }
@@ -11519,26 +11421,6 @@ fn infer_callback_expected_input(expected: Node, position: Int, type_params: Lis
         optional_absent()
       } else {
         optional_present(value: wanted.formal.type_node)
-      }
-  }
-}
-
-// THE CALLEE'S DECLARED CODOMAIN, as an expected node for the callback's BODY. The codomain is authored at the
-// CALLEE (`f: fn(Int) -> Outcome<Int>` says what the callback returns) and nothing else says it when the literal
-// leaves the return unwritten -- function-value lowering mints a fresh variable for it, and until this reader the
-// body was typed against that bare variable, so a construction in the body could not get an instance and the value's
-// own signature failed because an unwritten return is taken from the body's derived type. Same discipline as
-// `infer_callback_expected_input` for inputs, same reader for the position as `infer_callback_return_type`: a codomain
-// still naming an uninstantiated type parameter of the callee delivers NOTHING -- binding a body to a name that means
-// nothing in its scope would be a fabricated instance, and the construction keeps its own cause instead.
-fn infer_callback_expected_codomain(expected: Node, type_params: List<Symbol>) -> Optional<Node> {
-  match list_at_optional(xs: positional_child_target_nodes(node: expected), index: 1) {
-    Absent => optional_absent()
-    Present { value: codomain } =>
-      if inhabitance_node_mentions_type_variable(n: codomain, type_variables: type_params) {
-        optional_absent()
-      } else {
-        optional_present(value: codomain)
       }
   }
 }
@@ -11771,7 +11653,7 @@ fn infer_entries_with_callback_arity_refutations(application: Node, pairs: List<
       infer_entries_at_callback_signature(
         acc: acc,
         callback: pair.arg,
-        signature: match infer_callback_expectation(application: application, callback: pair.arg, entries: entries, declarations: declarations, bindings: bindings, expected: Absent) {
+        signature: match infer_callback_expectation(application: application, callback: pair.arg, entries: entries, declarations: declarations, bindings: bindings) {
           Absent => optional_absent()
           Present { value: e } => infer_callback_arity_refutation(expectation: e, callback: pair.arg, entries: entries)
         }

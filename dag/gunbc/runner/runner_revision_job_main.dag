@@ -22,7 +22,7 @@ import gunbc.fabric.fabric_witness_run {
 }
 import gunbc.fabric.fabric_cell_grant {
   CellGrantDecided, CellGrantNotSelected, CellGranted, CellGrant, CellGrantSettlement, CellGrantReceiptAdmitted, CellGrantReceiptAlreadyAdmitted,
-  CellGrantReceiptForeign, CellGrantReceiptAgainstAnotherGeneration, CellGrantReceiptLeaseNotThisCell,
+  CellGrantReceiptForeign, CellGrantReceiptAgainstAnotherGeneration, CellGrantReceiptLeaseNotThisCell, CellGrantReceiptGenerationInvalid,
   CellGrantSanitationUnproven, CellGrantSanitationForAnotherCell, CellGrantReleasedUnderAnotherReceipt, CellGrantNeverCommitted,
   CellGrantSettlementLost, CellGrantSettlementStoreUnavailable,
 }
@@ -354,6 +354,7 @@ fn revision_job_settlement_text(s: CellGrantSettlement) -> String {
     CellGrantReceiptForeign { slot_key: k, holder: _, generation: _ } => concat("settlement refused, receipt foreign to ", k as String)
     CellGrantReceiptAgainstAnotherGeneration { slot_key: k, receipt_generation: _, observed: _ } => concat("settlement refused, receipt against another generation of ", k as String)
     CellGrantReceiptLeaseNotThisCell { slot_key: k } => concat("settlement refused, lease is not this cell: ", k as String)
+    CellGrantReceiptGenerationInvalid { slot_key: k, generation: g } => join(["settlement refused, invalid generation ", to_string(g), " for ", k as String], "")
     CellGrantSanitationUnproven { cell: c, unproven: u } => join(["cell quarantined, sanitation unproven for ", c as String, " (", to_string(count(u)), " facts)"], "")
     CellGrantSanitationForAnotherCell { slot_key: k, sanitized: _ } => concat("settlement refused, sanitation for another cell: ", k as String)
     CellGrantReleasedUnderAnotherReceipt { slot_key: k, generation: _, released_by: _ } => concat("settlement refused, released under another receipt: ", k as String)

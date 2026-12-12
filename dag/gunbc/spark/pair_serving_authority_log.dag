@@ -11,8 +11,7 @@ import std.temporal_effect {
   HeldLease, HeldLeaseObservedState, LeaseEpoch, held_lease, held_lease_with_observed,
   LeaseRunningExpected, LeaseRunningPastExpiry, LeaseInaccessible,
 }
-import product.capacity.lease { LeaseGrant, lease_grant_expired_at, capacity_fence_scope }
-import std.durable_fence { Fence, FenceResource }
+import product.capacity.lease { LeaseGrant, LeaseFence, GrantIdentity, lease_grant_expired_at }
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject, json_kv, json_string, json_int, json_array, json_object, serialize_json }
 import extdeps.languages.json.parse { json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject }
 import product.capacity.event_chain {
@@ -706,7 +705,7 @@ fn grant_members(g: LeaseGrant?) -> List<JsonKeyValue> {
     Absent => [] as List<JsonKeyValue>
     Present { value: gr } => [
       kv(prefix: "grant_", key: "reference", value: gr.reference as String),
-      kv(prefix: "grant_", key: "fence_grant", value: gr.fence.resource as String),
+      kv(prefix: "grant_", key: "fence_grant", value: gr.fence.grant as String),
       json_kv(key: "grant_fence_generation", value: json_int(n: cas_generation_count(g: gr.fence.generation))),
       json_kv(key: "grant_granted_at", value: json_int(n: gr.granted_at)),
       json_kv(key: "grant_maximum_duration_seconds", value: json_int(n: gr.maximum_duration_seconds)),
@@ -929,7 +928,7 @@ fn grant_decode(doc: JsonValue) -> GrantDecode {
                           match cas_generation(n: gen as Int) {
                             Absent => GrantIncoherent
                             Present { value: cg } =>
-                              GrantDecoded { grant: LeaseGrant { reference: r, fence: Fence { counter_scope: capacity_fence_scope(), resource: (fg as String) as FenceResource, generation: cg }, granted_at: at, maximum_duration_seconds: dur, expires_at: exp } }
+                              GrantDecoded { grant: LeaseGrant { reference: r, fence: LeaseFence { grant: (fg as String) as GrantIdentity, generation: cg }, granted_at: at, maximum_duration_seconds: dur, expires_at: exp } }
                           }
                       }
                   }
@@ -1268,7 +1267,7 @@ fn transitions_by(records: List<AuthorityTransitionRecord>, transaction: NonEmpt
 // is not provenance: a grant whose reference names another transaction, whose fence names
 // another admitting event, or whose generation is not the lease epoch's would still read as a
 // live term and admit a launch. So a transition that carries a grant into a leased state must
-// agree on all three joins -- grant.reference = event transaction = lease key; grant.fence.resource =
+// agree on all three joins -- grant.reference = event transaction = lease key; grant.fence.grant =
 // the event's parent, which is the admitting write the pending state landed by; grant.fence.generation
 // = the lease epoch's generation -- or the fold refuses at that event.
 type GrantGenealogy
@@ -1300,8 +1299,8 @@ fn grant_genealogy(gr: LeaseGrant, next: PairServingGroupAuthority, transaction:
         match admitted_by {
           Absent => GrantGenealogyDisagrees { join: "a grant was carried on a transition from a state no transition admitted" }
           Present { value: pid } =>
-            if (gr.fence.resource as String) != (pid as String) {
-              GrantGenealogyDisagrees { join: join(["grant fence ", gr.fence.resource as String, " is not the admitting event ", pid as String], "") }
+            if (gr.fence.grant as String) != (pid as String) {
+              GrantGenealogyDisagrees { join: join(["grant fence ", gr.fence.grant as String, " is not the admitting event ", pid as String], "") }
             } else {
               GrantGenealogyAgrees
             }

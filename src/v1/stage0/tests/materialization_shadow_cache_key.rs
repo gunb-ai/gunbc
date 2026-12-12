@@ -87,13 +87,9 @@ fn field(hash: &mut Sha256, bytes: &[u8]) {
 // ---------------------------------------------------------------------------
 
 fn compiler_image() -> Fingerprint {
-    // The compiler term comes from the seed's single compiler-identity authority
-    // (`closure_identity::transform_content_digest`), never a second read in the test. That
-    // authority derives the identity from the compiler's read set and toolchain inputs, so this
-    // fixture's keys move with what causes the compiler and not with the image's bytes or the
-    // checkout's commit. (The shadow OBSERVER in `cli_run::materialization_shadow` keeps its own
-    // whole-image SHA-256 on purpose: its negative control must distinguish two byte-distinct
-    // images of identical code, which is the opposite question from reuse across builds.)
+    // The image identity comes from the seed's single compiler-identity authority
+    // (`closure_identity::transform_content_digest`), not a second `/proc/self/exe` read in
+    // the test — that path would go stale once a cargo build re-links the binary.
     let mut hash = Sha256::new();
     hash.update(v1_compiler::closure_identity::transform_content_digest().as_bytes());
     hash.finalize().into()

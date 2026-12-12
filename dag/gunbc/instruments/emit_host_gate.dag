@@ -29,13 +29,13 @@ import gunbc.instruments.emit_host_transport {
 // on its first named arm — "the claim path carries typed refusal reasons to the executor surface
 // (ExitFailure.reason printed for gate-class claim rows)" — and the reason field is the single
 // carrier. Narration was failure-arm-only (the floor log stays quiet on green, matching the
-// typecheck-attribution threshold precedent); the reason exists only on the failure path, so the
-// property held. The residual wrapper-side gap closed with it, one frame up: as of 2026-12-11
-// (roadmap node gate-refusal-reason-survives-wrapper) the floor wrapper emit_host_gate_passes answers
-// this gate's ProcessExit instead of flattening it with std.process.exit_ok, so nothing between the
-// gate body and the claim surface discards the reason any more — and no executing lane has claimed
-// the wrapper since the emit_host_transport.dag census note recorded the gate consumerless
-// (2026-07-26; re-verified by roster grep 2026-09-13).
+// typecheck-attribution threshold precedent); the reason preserves that property, since it exists
+// only on the failure path. The residual wrapper-side gap is NOT this module's: the Bool witness
+// emit_host_gate_passes still collapses the reason at exit_ok, governed by std.process's own
+// comment and the floor_effect_gate_witness mute frontier (its declared receipt path is the
+// <witness>_failure_receipt companion) — and no executing lane has claimed the wrapper since the
+// emit_host_transport.dag census note recorded the gate consumerless (2026-07-26; re-verified by
+// roster grep 2026-09-13).
 
 fn smoke_verdict(name: String, ok: Bool) -> String {
   concat(name, if ok { "=pass" } else { "=FAIL" })

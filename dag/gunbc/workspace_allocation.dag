@@ -11,8 +11,7 @@ import gunbc.principal_projection { PrincipalRef, principal_ref_label, principal
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
 import product.host_identity { HostIdentity }
 import product.fabric.identity { FabricIdentity, WorkKey, ExecutionAttemptKey, DemandKey, OfferKey, fabric_identity_eq }
-import product.fabric.budget { MoneyAccount, money_epoch_to_wire, money_epoch_from_wire }
-import std.durable_compare_and_set { CasGeneration }
+import product.fabric.budget { MoneyAccount }
 import gunbc.workspace_money_codec { workspace_money_json, workspace_money_from_json }
 import product.fabric.memory_grant { MemoryGrant }
 import gunbc.fabric.fabric_memory_grant_policy { MicroVmMemoryGrantAuthority, MicroVmMemoryGrantPolicy, MicroVmMemoryGrantIssue, MemoryGrantIssued, GrantRefusedUnrepresentable, GrantRefusedUnstatedAxisWithoutPermit, GrantRefusedByLaw, microvm_memory_grant }
@@ -70,7 +69,7 @@ type WorkspaceReservation {
   demand: FabricIdentity<NonEmptyStr, DemandKey>
   offer: FabricIdentity<NonEmptyStr, OfferKey>
   money_account: MoneyAccount
-  money_generation: CasGeneration
+  money_generation: Int
 }
 
 fn workspace_policy_ref() -> DeclarationRef {
@@ -192,7 +191,7 @@ fn workspace_request_from_json(value: JsonValue) -> WorkspaceRequest? {
 fn workspace_reservation_json(reservation: WorkspaceReservation) -> JsonValue {
   json_object(members: [
     json_kv(key: "money_account", value: workspace_money_json(account: reservation.money_account)),
-    json_kv(key: "money_generation", value: json_int(n: money_epoch_to_wire(g: reservation.money_generation))),
+    json_kv(key: "money_generation", value: json_int(n: reservation.money_generation)),
     json_kv(key: "demand_principal", value: json_string(s: reservation.demand.principal as String)),
     json_kv(key: "demand_key", value: json_string(s: reservation.demand.key as String)),
     json_kv(key: "offer_principal", value: json_string(s: reservation.offer.principal as String)),
@@ -223,12 +222,12 @@ fn workspace_reservation_from_json(value: JsonValue) -> WorkspaceReservation? {
  match workspace_json_string(value: value, key: "attempt_principal") { Absent => none Present { value: ap } => {
  match workspace_json_string(value: value, key: "attempt_key") { Absent => none Present { value: ak } => {
  match workspace_json_member(value: value, key: "money_account") { Absent => none Present { value: account_json } => match workspace_money_from_json(value: account_json) { Absent => none Present { value: decoded_money_account } => {
- match workspace_json_int(value: value, key: "money_generation") { Absent => none Present { value: mg_int } => match money_epoch_from_wire(n: mg_int) { Absent => none Present { value: mg } => {
+ match workspace_json_int(value: value, key: "money_generation") { Absent => none Present { value: mg } => {
  match workspace_json_string(value: value, key: "demand_principal") { Absent => none Present { value: dp } => {
  match workspace_json_string(value: value, key: "demand_key") { Absent => none Present { value: dk } => {
  match workspace_json_string(value: value, key: "offer_principal") { Absent => none Present { value: op } => {
  match workspace_json_string(value: value, key: "offer_key") { Absent => none Present { value: ok } => {
- if dp == "" || dk == "" || op == "" || ok == "" || wire_host == "" || wire_slot < 0 || wire_generation < 1 || wp == "" || wk == "" || ap == "" || ak == "" { none } else {
+ if dp == "" || dk == "" || op == "" || ok == "" || mg < 0 || wire_host == "" || wire_slot < 0 || wire_generation < 1 || wp == "" || wk == "" || ap == "" || ak == "" { none } else {
   let work = FabricIdentity { principal: wp as NonEmptyStr, key: wk as WorkKey }
   if !fabric_identity_eq(left: work, right: workspace_work(request: decoded_request).id) { none } else {
   match checked_int_to_nat(n: wire_slot) { Absent => none Present { value: checked_slot_index } => {
@@ -250,7 +249,7 @@ fn workspace_reservation_from_json(value: JsonValue) -> WorkspaceReservation? {
  } }
  } }
  } }
- }} } }
+ } } }
  } }
  } }
  } }

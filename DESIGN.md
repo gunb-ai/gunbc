@@ -357,7 +357,7 @@ The result is scoped, never `Optimal`: `SelectedWithin` binds a `SelectionReceip
 - A candidate violating a hard constraint is excluded *before* Pareto, never ranked.
 - An incomplete subject — required (objective-term × decision-variable) cells are an identity join, and terms drop only with order preservation — refuses: absence is not irrelevance, and `SelectedWithin` may not mint over an incomplete closure.
 
-Ranking work on a funded multi-axis field **is** this law applied to authorship. `std.decision` is consumed (`product.fleet_operating_point` `fleet_operating_point_selection`), so the decision domain of *Conformance* names it; that domain checks inhabitance only, and the hard laws above stay with this claim's reviewer. The convergence cycle after selection has its own conformance domain: observation, assessment, the decision over what was observed and readback each have a consumed home, while admission and actuation with uncertain completion stay a declared frontier whose named consumer is the deploy route; a receipt cannot substitute for readback, and an actuation return cannot mint convergence. The Google example's third stage is that cycle in miniature.
+Ranking work on a funded multi-axis field **is** this law applied to authorship. `std.decision` is consumed (`product.fleet_operating_point` `fleet_operating_point_selection`), so the decision domain of *Conformance* names it; that domain checks inhabitance only, and the hard laws above stay with this claim's reviewer. The effectful cycle after selection — admission, actuation with uncertain completion, independent observation — has no consumed home yet (first consumer: the fleet admission spine); a receipt cannot substitute for readback, and an actuation return cannot mint convergence. The Google example's third stage is that cycle in miniature.
 
 *Cite as* `gunbc.design_argument::selection_precedes_convergence`.
 
@@ -491,7 +491,7 @@ The full doctrine (operative loop, consumer-relative root, root-first cut search
 
 ### How to work
 
-**Model by searching the concept graph before inventing vocabulary, spend no one's future time for present convenience, denominate the benefit as displaced cost, and choose and judge work by reasoning about what it derives and for whom, not by measuring it. The responsibility is shared by authors, reviewers and managers: once there is concrete evidence a premise is wrong, follow it far enough to correct it within your authority or put it in the hands of someone who can; preserving a sound design after understanding it is good work, and a number may confirm or refuse a design, never choose the fix. That responsibility is carried beside the claims it rests on, not restated by them: the plan whose premise the evidence disproves (`gunbc.design_argument::plans_are_intentions`), the boundary a repair must reach (`gunbc.design_argument::earliest_unjustified_boundary`), and the shared model a fix must generalize to (`gunbc.design_argument::continuous_generalization`).**
+**Model by searching the concept graph before inventing vocabulary, spend no one's future time for present convenience, denominate the benefit as displaced cost, and choose and judge work by reasoning about what it derives and for whom, not by measuring it.**
 
 - **Model:** search the concept graph before inventing vocabulary; reuse through a declared relationship and introduce a new meaning only when its independent contract justifies it. An additional name must state whether it is a transparent reference, a restriction, a distinct identity or an independent fork, rather than leave that decision to its spelling. A finished stage is one fold (any residue is a named irreducible kernel or un-migrated modeling); model just-in-time and let the mark on the carrier be the authority, not a parallel ledger.
 - **Intellectual sustainability:** do not spend future author, reviewer, operator or maintainer time for present convenience. Work expected to be thrown away is *presumed redundant*. The reviewer's test, whatever the author labelled: **will this artifact survive the terminal architecture substantially unchanged, and be consumed by it?** If not, presume scaffold and stop the merge; a missing dissolution condition makes that more severe, and adding one after review only makes the proposal eligible for a decision.
@@ -499,7 +499,6 @@ The full doctrine (operative loop, consumer-relative root, root-first cut search
 - **Rank on a funded multi-axis field** (*Selection precedes convergence*). A 5ms step gets no pass for not being the 80s one; it might be a 5ns step. Hence **bare minimum cost**: a proven cost-shape defect — a copied accumulator, a quadratic fold — is *always fixed*, regardless of realized n, because n is small here is not time-stable.
 - **Denominate the benefit:** the deliverable is a *displaced cost* someone pays to remove; the lens or substrate is the mechanism. Priced in elegance, the work is unbounded — the purity trap, economic twin of the never-trap.
 - **Reason, do not measure** (ruling `gunbc.design_ruling::work_is_reasoned_from_first_principles_not_measured_2026_12_06`). Work is chosen, scoped and accepted by first-principles reasoning: what a computation derives, which consumer reads each part, what it re-derives that an earlier stage established, and where its derivation stops being justified. The evidence that work is done is structural (the computation, route or step no longer exists) plus executed controls showing every behaviour that must be preserved still holds. A timing, count, baseline or before-and-after reading is neither required nor accepted as the reason for a change; the repository is built for reasoning, and measurement-driven work clashes with it. Executed red and green controls are correctness evidence, not measurement, and stay required. A numeric limit that is itself the subject of a ruling, such as a CI time or memory budget, stands.
-- **Own a disproved premise:** the duty stated above falls on authors, reviewers and managers alike, and a premise the change itself shows wrong is a finding to carry, not an obstacle to route around. Its transactional tells: a brief forced through against the evidence the change itself contains; a repair chosen by one number on one axis; a fix at the named site when the contract failure is upstream, which is the chain re-derivation duty of `gunbc.design_argument::earliest_unjustified_boundary` rather than a restatement of it. Once the evidence disproves it, the premise is a revision of the plan that asserted it (`gunbc.design_argument::plans_are_intentions`) and a mismatch to carry to the shared model its consumers hold (`gunbc.design_argument::continuous_generalization`) -- not a number to tune.
 - **Proportionate evidence; a bad process is worse than no process** (ruling `gunbc.design_ruling::bad_process_is_worse_than_no_process`). Make the invalid state unwritable where possible. Repository-wide census and audit machinery is not a prerequisite for ordinary development: the census work, census-conditioned review requirements and narrower audit instruments without a concrete retained consumer are retired, removal owes no replacement instrument, and lens support becoming available does not revive them. Start with bounded `git grep`, source inspection and focused tests of the changed behavior; a search or observation names the exact command, revision, population inspected and what remains unknown, and a negative match is not a semantic absence proof. State material limitations without turning every unknown into a new gate: a missing global inventory is not, by itself, grounds to block a change, and a blocking review names a concrete correctness risk or an explicit requirement of the operation being changed. Where a change genuinely needs stronger evidence, seek the smallest evidence that resolves that question rather than reopening a corpus-wide measurement program. **Preserve semantics, not ceremony:** compiler correctness, runtime refusal behavior and necessary execution tests remain requirements, retiring a census does not declare its old coverage achieved, and a lens with no executing consumer is evidence, not enforcement. Runtime, memory and disruption count against the cost a check displaces.
 - **Root-cause to the language layer** and fix related systems together; a local subsystem patch is the forked-logic trap (*Chain re-derivation*). *e.g.* one catamorphism `fold_node` serves every v2 stage, and #4699 dissolved `06_translate` from 4,912 to 3,973 lines by using it.
 
@@ -822,32 +821,6 @@ The roster *Conformance* reviews against, from `gunbc.design_argument` `conforma
 - **Repository-owned command bindings** — build and converge derive their entry from the operation declaration, and the CliWireProgramProducer arm of TargetProducer renders a test target from its declaration
   - `gunbc.cli_dispatch_surface::CliBootstrapDagOperationBinding`
   - `gunbc.target_binding::TargetProducer`
-
-### Convergence
-
-**Owns.** Driving a subject toward a state chosen before convergence: the observation of the exact subject, the assessment against the chosen state, the decision over what was observed, the actuation, and the readback afterwards (gunbc.design_ruling::deployment_follows_the_convergence_pattern_2026_12_09, operator 2026-12-09). Deployment is the first binding: the srv1 lab and prod (instances-deploy-only-through-the-release-pair-route) and the remote-build hosts converge through one route, and fleet-convergence-census-closure lists the effect families still outside it.
-
-**Boundaries.**
-
-- Choosing the desired state belongs to decision / selection; this domain starts from a chosen state.
-- Faithfully realizing an admitted artifact -- fetch, verify, place -- belongs to materialization / realization; leases, holds and grants used while acting belong to leasing / locking / grants.
-- Admission and actuation with uncertain completion are a declared frontier: the apply side of HostEffectDomainProjection has no projection-routed consumer yet (gunbc.host_convergence_protocol host_effect_decide_apply_frontier). instances-deploy-only-through-the-release-pair-route is its named consumer. Until it lands, a reviewer asks that actuation be followed by an independent readback and does not ask for the projection-routed apply.
-- What a convergence does when readback disagrees is a declared frontier: capturing the prior state before acting, a commit point after readback, and the failure disposition -- leave the subject refused, restore the prior state, or fix forward -- chosen by policy, with no rollback the default (gunbc.design_ruling::deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10). Rollback is modeled separately by five subjects today, and its shared home is roadmap node convergence-failure-disposition-is-policy.
-
-**Existing authorities**
-
-- **Observe and assess** — an independent observation of the subject, judged against a goal the observer cannot see
-  - `std.goal_assessment::inspect_goal`
-  - `std.goal_assessment::GoalAssessment`
-- **Decide over what was observed** — Noop, Apply or Refuse from the requirement and the observed state
-  - `gunbc.ensure::ensure_decide`
-  - `std.upsert_decision::UpsertDecision`
-- **Readback** — an effect counts as converged only through its independent readback
-  - `std.realization_reconcile::ReconciledEffect`
-  - `std.realization_reconcile::ConvergedEffect`
-- **Host protocol and ordering** — the cycle projected onto one host effect domain, and the order of steps across members
-  - `gunbc.host_convergence_protocol::HostEffectDomainProjection`
-  - `gunbc.fleet.convergence_fold::ConvergenceStep`
 
 ## Reference: product names
 

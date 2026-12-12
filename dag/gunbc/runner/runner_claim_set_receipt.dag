@@ -18,7 +18,7 @@ import gunbc.host.host_effect { LocalShell }
 import gunbc.systemctl_show_read { SystemdPropertyCapture, SystemdPropertyCaptured, SystemdPropertyBlank, SystemdPropertyCaptureRefused, systemctl_show_property_read }
 import std.decimal { decimal_digits_only }
 import product.fabric.identity { FabricIdentity, WorkKey, OfferKey, ExecutionAttemptKey, ReceiptKey }
-import product.fabric.execution { Receipt, ExecutionReceipt, LeaseIdentity, lease_resource, lease_generation_count }
+import product.fabric.execution { Receipt, ExecutionReceipt, LeaseIdentity }
 import product.fabric.sanitation { CellReadiness }
 import gunbc.fabric.fabric_witness_run { VerifiedGitCommitTree }
 import gunbc.fabric.fabric_cell_grant { CellGrantSettlement, settle_cell_grant }
@@ -113,7 +113,7 @@ fn read_results_drive(path: String, staged_bytes: ByteSize) -> ClaimSetResultsDe
 fn claim_set_receipt_key(attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>, lease: LeaseIdentity, outputs: ContentHash) -> ReceiptKey {
   (serialize_content_hash(hash: content_hash_of_value(value: join([
     "gunbc.claim-set-receipt:", attempt.principal as String, "/", attempt.key as String,
-    "@", lease_resource(lease: lease) as String, ".", to_string(lease_generation_count(lease: lease)), ":", serialize_content_hash(hash: outputs) as String,
+    "@", lease.lease_key as String, ".", to_string(lease.generation), ":", serialize_content_hash(hash: outputs) as String,
   ], "") as NonEmptyStr)) as String) as ReceiptKey
 }
 

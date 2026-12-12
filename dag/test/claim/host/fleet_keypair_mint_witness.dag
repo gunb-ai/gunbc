@@ -3,7 +3,6 @@ module test.claim.host.fleet_keypair_mint_witness
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, List, NonEmptyStr, Secret, String }
 import std.optional { Optional, Present, Absent }
-import std.delivery { Answered, Uncertain, ProvenNotSent, Running, Finished, settled_by_answer, uncertain, proven_not_sent, may_resend_non_idempotent }
 import v2.std.diagnostic { outcome_accepted_value }
 import gunbc.host_command_binding { HostCommandDone, HostCommandFailed, HostCommandUnconfirmed, HostCommandNotDispatched }
 import gunbc.host.fleet_keypair_mint {
@@ -11,19 +10,15 @@ import gunbc.host.fleet_keypair_mint {
   fleet_keypair_mint_subject_rows, fleet_keypair_mint_subject_for,
   MintDirOnTmpfs, MintDirRefusedAt, fleet_keypair_mint_dir_verdict,
   GenerationYielded, GenerationRefusedWith, fleet_keypair_generation_verdict,
-  FleetAddPrecondition, FleetAddContainer, FleetAddVersion,
-  MintVerdictMinted, MintVerdictAlreadyPinned, MintVerdictStoreRefused, MintVerdictPreconditionRefused,
-  MintVerdictMintStep, MintVerdictContainerStep, FleetKeypairMintUncertain,
-  fleet_keypair_mint_verdict, fleet_keypair_mint_verdict_holds, fleet_add_delivery_of,
-  fleet_container_redacted, fleet_version_delivery_redacted,
+  FleetAddRefusedWith, FleetAddMayHaveLanded, FleetAddContainerUnestablishable,
+  MintVerdictMinted, MintVerdictAlreadyPinned, MintVerdictRefused, MintVerdictOutcomeUnknown,
+  fleet_keypair_mint_verdict, fleet_keypair_mint_verdict_holds,
   redact_fleet_keypair_private, fleet_keypair_public_line_admitted, fleet_keypair_fingerprint_admitted,
   fleet_keypair_receipt_line, fleet_keypair_mint_receipt_text, fleet_keypair_mint_argv,
   FleetKeypairPairData,
   fleet_keypair_mint_key_file, fleet_keypair_mint_public_file, fleet_keypair_privkey_resource,
   fleet_keypair_unknown_outcome_guidance, fleet_keypair_pin_commit_rule,
 }
-import gunbc.secret_provision_actuator { SecretContainerCreateRejected }
-import extdeps.transports.rest { RestExchangeStatusRefused, RestExchangeCommitAmbiguous, RestExchangeUnreached, RestExchangeUndecodable }
 import gunbc.design_ruling { the_mint_of_a_fleet_ssh_keypair_is_account_creation }
 import extdeps.github.actions { Step, RunStep, UsesStep, workflow_dispatch_max_inputs }
 import extdeps.filesystem.filesystem_io
@@ -194,7 +189,7 @@ test fn a_pinned_key_is_never_minted_again_and_the_effects_are_never_reached() -
   match fleet_keypair_mint_verdict(
     pinned: Present { value: public_line },
     generate: fn() { GenerationRefusedWith { cause: "generation must not be reached" } },
-    add: fn(pair) { FleetAddPrecondition { cause: "add must not be reached" } },
+    add: fn(half) { FleetAddMayHaveLanded { detail: "add must not be reached" } },
   ) {
     MintVerdictAlreadyPinned { public_line: l } => l == public_line
     _ => false
@@ -204,31 +199,30 @@ test fn a_pinned_key_is_never_minted_again_and_the_effects_are_never_reached() -
     && match fleet_keypair_mint_verdict(
       pinned: none,
       generate: fn() { GenerationRefusedWith { cause: "ssh-keygen refused" } },
-      add: fn(pair) { FleetAddPrecondition { cause: "add must not be reached" } },
+      add: fn(half) { FleetAddVersionNamed { version_name: "versions/999" } },
     ) {
-      MintVerdictPreconditionRefused { cause: c } => string_contains(s: c, pattern: "ssh-keygen refused")
+      MintVerdictRefused { cause: c } => string_contains(s: c, pattern: "ssh-keygen refused")
       _ => false
     }
-    // A REFUSED ADD IS REPORTED WITH THE DETAIL REDACTED, as an ANSWERED store refusal on the carrier -- the
-    // store DECIDED, so this is a receipt and not a re-send question.
+    // A REFUSED ADD IS REPORTED WITH THE DETAIL REDACTED.
     && match fleet_keypair_mint_verdict(
       pinned: none,
       generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-      add: fn(pair) { FleetAddVersion { delivery: settled_by_answer(MintVerdictStoreRefused { cause: concat("payload rejected: ", planted_private) }) } },
+      add: fn(half) { FleetAddRefusedWith { detail: concat("payload rejected: ", planted_private) } },
     ) {
-      MintVerdictMintStep { delivery: Answered { answer: MintVerdictStoreRefused { cause: c } } } => !string_contains(s: c, pattern: "BEGIN OPENSSH")
+      MintVerdictRefused { cause: c } => !string_contains(s: c, pattern: "BEGIN OPENSSH")
       _ => false
     }
-    // A MAY-HAVE-LANDED ADD IS UNCERTAIN, NOT A FAILURE: the difference between those arms is the
+    // A MAY-HAVE-LANDED ADD IS OUTCOME-UNKNOWN, NOT A FAILURE: the difference between those arms is the
     // difference between "retry" and "go look, a credential may exist", and collapsing them loses the only
     // information an operator has.
     && match fleet_keypair_mint_verdict(
       pinned: none,
       generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-      add: fn(pair) { FleetAddVersion { delivery: uncertain(FleetKeypairMintUncertain { cause: "the add may have landed: the connection reset after the request left", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) } },
+      add: fn(half) { FleetAddMayHaveLanded { detail: "connection reset after the request left" } },
     ) {
-      MintVerdictMintStep { delivery: Uncertain { cause: n } } =>
-        string_contains(s: n.cause, pattern: "may have landed") && (n.public_line as String) == public_line && (n.fingerprint as String) == fingerprint_line
+      MintVerdictOutcomeUnknown { cause: c, public_line: l, fingerprint: f } =>
+        string_contains(s: c, pattern: "may have landed") && (l as String) == public_line && (f as String) == fingerprint_line
       _ => false
     }
 }
@@ -236,151 +230,12 @@ test fn a_pinned_key_is_never_minted_again_and_the_effects_are_never_reached() -
 // AN UNKNOWN OUTCOME DOES NOT HOLD (RED). This is the arm a mint is tempted to soften -- reporting success
 // because the add might have worked -- and it is how a fleet acquires a live credential nobody can account
 // for. The rule is stated once, in the core, so a second mint cannot adopt a softer one and still call itself
-// the same policy. A precondition refusal does not hold either; a minted version and an already-pinned key do.
+// the same policy.
 test fn an_unknown_add_outcome_never_holds_and_a_pinned_key_always_does() -> Bool {
-  fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: uncertain(FleetKeypairMintUncertain { cause: "may have landed", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) }) == false
-    && fleet_keypair_mint_verdict_holds(v: MintVerdictPreconditionRefused { cause: "no" }) == false
-    && fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictStoreRefused { cause: "the store refused" }) }) == false
-    && fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictMinted { version_name: "versions/1", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) }) == true
+  fleet_keypair_mint_verdict_holds(v: MintVerdictOutcomeUnknown { cause: "may have landed", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) == false
+    && fleet_keypair_mint_verdict_holds(v: MintVerdictRefused { cause: "no" }) == false
+    && fleet_keypair_mint_verdict_holds(v: MintVerdictMinted { version_name: "versions/1", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) == true
     && fleet_keypair_mint_verdict_holds(v: MintVerdictAlreadyPinned { public_line: public_line }) == true
-}
-
-// A REFUSED ACCESS TOKEN CONTACTS NO STORE: it is a LOCAL precondition, not an answered store refusal and not
-// a delivery. The fold must report it as MintVerdictPreconditionRefused and hold nothing -- the old defect filed
-// it as an answered store refusal even though no request ever reached Secret Manager. (execution-uncertainty-one-carrier)
-test fn a_refused_access_token_is_a_precondition_and_carries_no_delivery() -> Bool {
-  match fleet_keypair_mint_verdict(
-    pinned: none,
-    generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-    add: fn(pair) { FleetAddPrecondition { cause: "no Secret Manager access token: ensure refused" } },
-  ) {
-    MintVerdictPreconditionRefused { cause: c } =>
-      string_contains(s: c, pattern: "store was never contacted")
-        && fleet_keypair_mint_verdict_holds(v: MintVerdictPreconditionRefused { cause: c }) == false
-    _ => false
-  }
-}
-
-// PROVEN NON-DISPATCH IS DISTINCT FROM UNCERTAINTY (RED for the old collapse). RestExchangeUnreached used to be
-// filed as may-have-landed; it is the transport proving nothing left, so it is the carrier's not-sent -- the ONLY
-// state that licenses a re-send -- while a true ambiguity (may-have-landed) stays closed to re-send. (execution-uncertainty-one-carrier)
-test fn a_proven_non_dispatch_is_not_an_uncertainty_and_is_the_only_re_send_licence() -> Bool {
-  let not_sent = fleet_keypair_mint_verdict(
-    pinned: none,
-    generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-    add: fn(pair) { FleetAddVersion { delivery: proven_not_sent(FleetKeypairMintUncertain { cause: "the add never reached the fleet and may be re-run: the connection reset before the request left", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) } },
-  )
-  let may_have = fleet_keypair_mint_verdict(
-    pinned: none,
-    generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-    add: fn(pair) { FleetAddVersion { delivery: uncertain(FleetKeypairMintUncertain { cause: "the add may have landed: the response was lost after the request left", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) } },
-  )
-  match not_sent {
-    MintVerdictMintStep { delivery: d } =>
-      match d {
-        ProvenNotSent { cause: _ } => may_resend_non_idempotent(d: d) == true && fleet_keypair_mint_verdict_holds(v: not_sent) == false
-        _ => false
-      }
-    _ => false
-  }
-    && match may_have {
-      MintVerdictMintStep { delivery: dm } =>
-        match dm {
-          Uncertain { cause: _ } => may_resend_non_idempotent(d: dm) == false
-          _ => false
-        }
-      _ => false
-    }
-}
-
-// THE PRODUCTION CLASSIFIER KEEPS THEM APART, not just the carrier: driven through fleet_add_delivery_of on
-// the real REST refusal arms, a never-reached transport is a proven non-dispatch (the re-send licence), a
-// dispatched-but-unconfirmed commit and an undecodable response are uncertainties (no re-send), and a status
-// refusal is the store ANSWERING. A plant that collapses any of these onto another must flip this.
-test fn the_transport_classifier_keeps_non_dispatch_apart_from_uncertainty() -> Bool {
-  let pair = FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }
-  let unreached = fleet_add_delivery_of(exchange: RestExchangeUnreached { cause: "the connection reset before the request left" }, pair: pair)
-  let ambiguous = fleet_add_delivery_of(exchange: RestExchangeCommitAmbiguous { detail: "the connection dropped after the request reached the store" }, pair: pair)
-  let undecodable = fleet_add_delivery_of(exchange: RestExchangeUndecodable { status: 200, cause: "the version response could not be decoded" }, pair: pair)
-  let refused = fleet_add_delivery_of(exchange: RestExchangeStatusRefused { status: 403, body: concat("PERMISSION_DENIED ", planted_private) }, pair: pair)
-  match unreached {
-    ProvenNotSent { cause: _ } => may_resend_non_idempotent(d: unreached) == true
-    _ => false
-  }
-    && match ambiguous {
-      Uncertain { cause: _ } => may_resend_non_idempotent(d: ambiguous) == false
-      _ => false
-    }
-    && match undecodable {
-      Uncertain { cause: _ } => may_resend_non_idempotent(d: undecodable) == false
-      _ => false
-    }
-    && match refused {
-      Answered { answer: MintVerdictStoreRefused { cause: c } } =>
-        !string_contains(s: c as String, pattern: planted_private)
-      _ => false
-    }
-}
-
-// THE REDACTION PASS PRESERVES THE ANSWERED STANDING. Redaction scrubs cause TEXT only; it has no authority
-// to settle. An answered operation the producer left RUNNING must stay RUNNING through redaction (only a
-// readback may promote it to Finished), and one already FINISHED must stay FINISHED -- while the private half
-// is removed from every cause. Covers both redactors (version add and container create).
-test fn the_redaction_pass_preserves_the_answered_running_standing() -> Bool {
-  let v_running = fleet_version_delivery_redacted(
-    delivery: Answered { answer: MintVerdictStoreRefused { cause: concat("the store refused the version: ", planted_private) }, running: Running },
-    private_half: planted_private)
-  let v_finished = fleet_version_delivery_redacted(
-    delivery: Answered { answer: MintVerdictStoreRefused { cause: concat("the store refused the version: ", planted_private) }, running: Finished },
-    private_half: planted_private)
-  let c_running = fleet_container_redacted(
-    container: Answered { answer: SecretContainerCreateRejected { cause: concat("the service refused: ", planted_private) as NonEmptyStr }, running: Running },
-    private_half: planted_private)
-  let c_finished = fleet_container_redacted(
-    container: Answered { answer: SecretContainerCreateRejected { cause: concat("the service refused: ", planted_private) as NonEmptyStr }, running: Finished },
-    private_half: planted_private)
-  match v_running {
-    Answered { answer: MintVerdictStoreRefused { cause: cv }, running: Running } => !string_contains(s: cv, pattern: planted_private)
-    _ => false
-  }
-    && match v_finished {
-      Answered { answer: MintVerdictStoreRefused { cause: cv }, running: Finished } => !string_contains(s: cv, pattern: planted_private)
-      _ => false
-    }
-    && match c_running {
-      Answered { answer: SecretContainerCreateRejected { cause: cc }, running: Running } => !string_contains(s: cc as String, pattern: planted_private)
-      _ => false
-    }
-    && match c_finished {
-      Answered { answer: SecretContainerCreateRejected { cause: cc }, running: Finished } => !string_contains(s: cc as String, pattern: planted_private)
-      _ => false
-    }
-}
-
-// AN UNCERTAIN CONTAINER CREATE IS AN ATTEMPTED EFFECT THAT SURVIVES as its own open delivery step -- NOT a
-// local precondition, which was the defect: flattening it to precondition-refused lost the standing and let the
-// run look cleanly refused when a create may have landed. Only a readback discharges it; it holds nothing and
-// licenses no re-send. (execution-uncertainty-one-carrier)
-test fn an_uncertain_container_create_survives_as_an_open_delivery_not_a_precondition() -> Bool {
-  let v = fleet_keypair_mint_verdict(
-    pinned: none,
-    generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-    add: fn(pair) { FleetAddContainer { container: uncertain("the container create got no response" as NonEmptyStr) } },
-  )
-  // The establish carrier survives VERBATIM: still Uncertain (an open delivery, not a precondition), no re-send
-  // licence, holds nothing, and the operator guidance -- "attempted effect" -- reaches the receipt beside the
-  // standing rather than being folded into the carrier.
-  match v {
-    MintVerdictContainerStep { container: d, public_line: _, fingerprint: _ } =>
-      match d {
-        Uncertain { cause: _ } =>
-          may_resend_non_idempotent(d: d) == false
-            && fleet_keypair_mint_verdict_holds(v: v) == false
-            && string_contains(s: fleet_keypair_mint_receipt_text(subject: mtcollins1_host_keypair_mint_subject, v: v), pattern: "attempted effect")
-        _ => false
-      }
-    _ => false
-  }
 }
 
 // THE ARGV CARRIES NO KEY MATERIAL, FOR EITHER KEY (RED). Not "the mint promises not to" -- the four command
@@ -470,17 +325,17 @@ test fn a_receipt_names_version_public_key_and_fingerprint_and_never_the_private
 test fn the_host_key_receipt_names_the_fingerprint_because_the_anchor_is_verified_on_every_connect() -> Bool {
   // THE CORE RENDERS, THE ROW NAMES THE WORD (review 88082): the receipt is built from the verdict's arms and
   // the subject row's receipt_prefix, so "which word opens which key's receipt" is row data, not module code.
-  let rendered = fleet_keypair_mint_receipt_text(subject: mtcollins1_host_keypair_mint_subject, v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictMinted { version_name: "versions/3" as NonEmptyStr, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_token as NonEmptyStr }) })
+  let rendered = fleet_keypair_mint_receipt_text(subject: mtcollins1_host_keypair_mint_subject, v: MintVerdictMinted { version_name: "versions/3" as NonEmptyStr, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_token as NonEmptyStr })
   starts_with(s: rendered, prefix: "host_key=minted")
     && string_contains(s: rendered, pattern: "fingerprint=SHA256:")
     && string_contains(s: rendered, pattern: "public_key=ssh-ed25519")
     && string_contains(s: rendered, pattern: "version_name=versions/3")
     && !string_contains(s: rendered, pattern: "BEGIN OPENSSH")
-    && fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictMinted { version_name: "versions/3" as NonEmptyStr, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) }) == true
-    && fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: uncertain(FleetKeypairMintUncertain { cause: "the add may have landed", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) }) == false
+    && fleet_keypair_mint_verdict_holds(v: MintVerdictMinted { version_name: "versions/3" as NonEmptyStr, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) == true
+    && fleet_keypair_mint_verdict_holds(v: MintVerdictOutcomeUnknown { cause: "the add may have landed", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) == false
     // THE OTHER ROW OPENS WITH THE OTHER WORD -- one renderer, two rows, no second module.
     && starts_with(
-      s: fleet_keypair_mint_receipt_text(subject: boot_medium_reader_keypair_mint_subject, v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictMinted { version_name: "versions/1" as NonEmptyStr, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_token as NonEmptyStr }) }),
+      s: fleet_keypair_mint_receipt_text(subject: boot_medium_reader_keypair_mint_subject, v: MintVerdictMinted { version_name: "versions/1" as NonEmptyStr, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_token as NonEmptyStr }),
       prefix: "reader_key=minted"
     )
     // THE RECEIPT LANDS WHERE THE UPLOAD STEP LOOKS FOR IT.
@@ -505,7 +360,7 @@ test fn an_empty_anchor_is_not_a_pin_so_the_mint_can_still_run() -> Bool {
     && match fleet_keypair_mint_verdict(
       pinned: Present { value: public_line },
       generate: fn() { GenerationRefusedWith { cause: "generation must not be reached" } },
-      add: fn(pair) { FleetAddPrecondition { cause: "add must not be reached" } },
+      add: fn(half) { FleetAddRefusedWith { detail: "add must not be reached" } },
     ) {
       MintVerdictAlreadyPinned { public_line: l } => l == public_line
       _ => false
@@ -523,11 +378,11 @@ test fn the_host_mint_s_refusal_diagnostics_come_back_redacted_through_the_core_
   let v = fleet_keypair_mint_verdict(
     pinned: none,
     generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line, fingerprint: fingerprint_line } } },
-    add: fn(pair) { FleetAddVersion { delivery: settled_by_answer(MintVerdictStoreRefused { cause: concat("AddVersion rejected payload: ", planted_private) }) } },
+    add: fn(half) { FleetAddRefusedWith { detail: concat("AddVersion rejected payload: ", planted_private) } },
   )
   let rendered = fleet_keypair_mint_receipt_text(subject: mtcollins1_host_keypair_mint_subject, v: v)
   match v {
-    MintVerdictMintStep { delivery: Answered { answer: MintVerdictStoreRefused { cause: c } } } => !string_contains(s: c, pattern: "BEGIN OPENSSH") && !string_contains(s: c, pattern: planted_private)
+    MintVerdictRefused { cause: c } => !string_contains(s: c, pattern: "BEGIN OPENSSH") && !string_contains(s: c, pattern: planted_private)
     _ => false
   }
     && !string_contains(s: rendered, pattern: planted_private)

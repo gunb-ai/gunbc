@@ -4,8 +4,7 @@ import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
 import std.optional { Present, Absent }
 import std.algebra { Cons, Empty }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.delivery { Answered, ProvenNotSent, Uncertain }
-import std.fabric_blob { FabricBlobAddress, FabricBlobFetched, FabricBlobAbsent, FabricBlobGetUnavailable, FabricBlobStored, FabricBlobOccupied, FabricBlobRejected, FabricBlobRead, FabricBlobReadRefused, read_staged_fabric_blob, fabric_blob_reading_path, fabric_blob_fault_text, fabric_blob_not_sent_words, FabricBlobPutStep, FabricBlobPutPreconditionRefused, fabric_blob_precondition_words }
+import std.fabric_blob { FabricBlobAddress, FabricBlobFetched, FabricBlobAbsent, FabricBlobGetUnavailable, FabricBlobStored, FabricBlobOccupied, FabricBlobPutRefused, FabricBlobPutOutcomeUnknown, FabricBlobPutRefusedTooLarge, FabricBlobRead, FabricBlobReadRefused, read_staged_fabric_blob, fabric_blob_reading_path, fabric_blob_fault_text }
 import extdeps.filesystem.filesystem_io { Filesystem, filesystem_listing_observation, filesystem_listing_entry_names, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused }
 import extdeps.shell
 import extdeps.shell.exec { ProcessRan, ProcessNotSpawned }
@@ -180,14 +179,11 @@ fn native_product_save_one(key: String, store: String, token_source: AccessToken
                     NativeProductSharedPutNotAdmitted { cause: c } => Present { value: join([key, ": not admitted: ", c as String], "") }
                     NativeProductSharedPutAnswered { result: r } =>
                       match r.verdict {
-                        FabricBlobPutPreconditionRefused { precondition: p } => Present { value: join([key, ": ", fabric_blob_precondition_words(p: p)], "") }
-                        FabricBlobPutStep { delivery: delivery } => match delivery {
-                          Answered { answer: FabricBlobStored { address: _ }, running: _ } => none
-                          Answered { answer: FabricBlobOccupied { address: _ }, running: _ } => none
-                          Answered { answer: FabricBlobRejected { address: _, fault: f }, running: _ } => Present { value: join([key, ": ", fabric_blob_fault_text(fault: f)], "") }
-                          ProvenNotSent { cause: u } => Present { value: join([key, ": ", fabric_blob_not_sent_words(u: u)], "") }
-                          Uncertain { cause: u } => Present { value: join([key, ": ", fabric_blob_not_sent_words(u: u)], "") }
-                        }
+                        FabricBlobStored { address: _ } => none
+                        FabricBlobOccupied { address: _ } => none
+                        FabricBlobPutRefused { address: _, fault: f } => Present { value: join([key, ": ", fabric_blob_fault_text(fault: f)], "") }
+                        FabricBlobPutOutcomeUnknown { address: _, cause: c } => Present { value: join([key, ": outcome unknown: ", c as String], "") }
+                        FabricBlobPutRefusedTooLarge { address: _, size: _, bound: _ } => Present { value: concat(key, ": over the object bound") }
                       }
                   }
               }

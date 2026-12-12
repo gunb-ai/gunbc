@@ -7,7 +7,6 @@ import std.measure { ByteSize, byte_size, byte_size_count, measure_fit_count_flo
 import std.nat { Nat }
 import std.decimal { decimal_digits_only }
 import std.checked_arithmetic { checked_int_to_nat }
-import std.content_hash { Sha256Digest }
 import extdeps.access.posix { FileMode, PermissionBits }
 import extdeps.exec.command { argv_words }
 import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command, cargo_build_jobs_flag }
@@ -91,17 +90,8 @@ fn restricted_compile_empty_root() -> String { concat(restricted_compile_install
 
 // THE APPROVED BUNDLE, BY VERSION: a root-owned folder holding the vendored crates, the pinned Rust, the
 // Cargo config and the manifest that lists a SHA-256 for every file (gunbc.compute.restricted_compile_bundle).
-// The version is `v1-` and the first twelve hex digits of the main revision whose Cargo.lock the bundle vendors.
-//
-// THE LOCKFILE DIGEST IS THE BUNDLE'S ONE DEPENDENCY FACT. The host admits a submitted tree only when its
-// Cargo.lock is the bundle's byte for byte (gunbc.compute.restricted_compile_serve restricted_compile_keyed), so
-// a revision of this repository whose Cargo.lock has another SHA-256 is refused on every remote-build host. The
-// repository's own Cargo.lock is held to this digest by
-// test.claim.compute.restricted_compile_bundle_lockfile_witness, so a dependency change cannot land while the
-// approved bundle still vendors the old lock.
 type RestrictedCompileBundle {
   version: NonEmptyStr
-  lockfile_sha256: Sha256Digest
 }
 
 fn restricted_compile_bundle_root(bundle: RestrictedCompileBundle) -> String {
@@ -303,10 +293,7 @@ fn restricted_compile_command_seconds_admitted(command_seconds: Int) -> Bool {
 // so the serving entry reads its standing without loading the setup's host work
 // (gunbc.compute.restricted_compile_setup). The final limits live below the capacity ledger, which prices a
 // host's seats by them (gunbc.compute.restricted_compile_capacity restricted_compile_approved_limits).
-data restricted_compile_approved_bundle: RestrictedCompileBundle? = Present { value: RestrictedCompileBundle {
-  version: "v1-416a20162f34",
-  lockfile_sha256: Sha256Digest { hex: "d467657dbcfc419e0d240e8f072ea439dcd24982cb9732564beaf18b552a5105" },
-} }
+data restricted_compile_approved_bundle: RestrictedCompileBundle? = Present { value: RestrictedCompileBundle { version: "v1-8e666aeb6e9b" } }
 
 type RestrictedCompileStanding
   = RestrictedCompileApproved { bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits }

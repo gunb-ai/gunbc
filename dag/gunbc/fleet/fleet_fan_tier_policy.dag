@@ -40,8 +40,6 @@ import extdeps.cpu.ampere { altra_max_m12830_catalog, altra_q8030_catalog }
 import extdeps.cpu.amd { epyc_7702p_catalog }
 import product.host_identity { HostIdentity, host_identity_eq }
 import product.acoustic_ceiling {
-  ListeningOffset,
-  ListeningOffsetAssumed,
   AcrossRoomQuiet,
   acoustic_tier_ceiling,
   datasheet_budget_for_listening_ceiling,
@@ -63,7 +61,7 @@ import product.cooler_heat_rejection {
 }
 import product.node_power_envelope { CpuPowerDerived, CpuPowerScaledToClock, CpuPowerReading }
 import product.fan_policy_standing { FanDutyCeilingVerdict, FanPolicyStanding, fan_policy_against_duty_ceiling }
-import gunbc.fleet.fleet_acoustic_intent { operator_site_tier_scale }
+import gunbc.fleet.fleet_acoustic_intent { operator_site_listening_offset, operator_site_tier_scale }
 import gunbc.fleet.fleet_fan_level_evidence { supermicro_h11ssl_unit1_fanb_level_evidence }
 import gunbc.fleet.fleet_cpu_heat_rejection {
   CandidateLawGap,
@@ -131,8 +129,7 @@ import gunbc.fleet.fleet_host_identity {
 // at that duty (operator 2026-12-06: "bound heat with clock or power caps, not with ramp to 100 % when hot").
 //
 // The chain, each link owned elsewhere and consumed here:
-//   the site's tier-2 edge                        gunbc.fleet.fleet_acoustic_intent
-//   and the offset this policy was frozen at       fan_tier_policy_frozen_listening_offset (below; not the site's)
+//   the site's tier-2 edge and listening offset   gunbc.fleet.fleet_acoustic_intent
 //   -> the 1 m budget for the whole machine       product.acoustic_ceiling datasheet_budget_for_listening_ceiling
 //   -> one group's share of it                    the allocation rule below
 //   -> each fan's level at a duty                 product.fan_noise_prior (vendor table, lab series or size band)
@@ -809,37 +806,13 @@ type HostFanTierPolicy {
   clock_cap: CpuClockCap
 }
 
-// THE LISTENING OFFSET THIS FROZEN POLICY WAS BUILT AGAINST: 0 dB, the value gunbc.fleet.fleet_acoustic_intent
-// operator_site_listening_offset carried when the module was frozen on 2026-12-07 (top of this module), and the one
-// every duty the five ALTRAD8UD boards run was derived at. It is this module's OWN PINNED INPUT, not a second
-// authority for the site's offset: the site's offset is that row, which cut 1 reads, and nothing else may read this
-// one (the freeze admits no new consumer).
-//
-// IT DIVERGES FROM THE SITE'S OFFSET, WITH A STATED REASON (gunbc.design_argument::conformance). The site's offset was
-// calibrated to 20 dB on 2026-12-09, and the operator chose to keep this policy at its input (both in
-// gunbc.design_ruling::site_listening_offset_calibrated_from_the_operators_tier_report_2026_12_09).
-// This policy budgets each fan group alone against the tier-2 edge and never sums the room. Fed the calibrated
-// offset, every group's budget rises from 28.9 to 48.9 dB(A) at 1 m, the duties climb (srv2 CPU 47 -> 100 and chassis
-// 71 -> 100, the W1 CPU fans on srv3, srv4 and butch 22 -> 52, butch's chassis 79 -> 100) and the clock caps with them
-// (1.5 -> 2.4 GHz, butch 1.6 -> 2.5) -- and those duties sum to 54.4 dB(A) at 1 m, 34.4 at the listener: above tier 2,
-// which breaks the hard room cap (gunbc.design_ruling::disruption_is_hard_capped_at_the_tier_bands_2026_12_08). At 0 dB
-// it reaches no new duty.
-//
-// TRIGGER, stated as the CAPABILITY: a selection that admits each host's duties against the SUMMED room level at the
-// site's offset -- cut 1 of gunbc.plans.host_thermal_operating_point. The change that lands it deletes this pin with
-// the rest of this module's authority.
-data fan_tier_policy_frozen_listening_offset: ListeningOffset = ListeningOffset {
-  attenuation: AWeightedLevelDifference { tenths_dba: 0 },
-  basis: ListeningOffsetAssumed { statement: "the frozen fan tier policy's own input: the 0 dB the site's offset carried at the 2026-12-07 freeze, pinned 2026-12-09 when the site's offset was calibrated to 20 dB, because this policy never sums the room" },
-}
-
-// THE 1 m BUDGET ONE GROUP MAY SPEND: the site's tier-2 edge, moved to 1 m by the frozen policy's pinned listening
-// offset, less the group's equal share, less the shape's calibration correction.
+// THE 1 m BUDGET ONE GROUP MAY SPEND: the site's tier-2 edge, moved to 1 m by the listening offset, less the
+// group's equal share, less the shape's calibration correction.
 fn group_budget_for(calibration: ShapeAcousticCalibration) -> AWeightedSoundPressureLevel? {
   match acoustic_tier_ceiling(scale: operator_site_tier_scale, tier: AcrossRoomQuiet) {
     Absent => Absent
     Present { value: ceiling } => {
-      let whole = dba_tenths(level: datasheet_budget_for_listening_ceiling(ceiling: ceiling, offset: fan_tier_policy_frozen_listening_offset))
+      let whole = dba_tenths(level: datasheet_budget_for_listening_ceiling(ceiling: ceiling, offset: operator_site_listening_offset))
       let correction = match calibration {
         ShapeUncalibrated => 0
         ShapeCalibrated { correction: c, instrument: _, observed_on: _ } => dba_difference_tenths(d: c)

@@ -4,9 +4,9 @@ import std.occurrence_identity { OccurrenceSynthetic }
 import std.algebra { fold_list, list_flat_map, empty_map, map_insert, map_lookup, collection_concat_shape }
 
 import std.types { Map, List }
-import v2.std.node { node_same_occurrence, node_equal_ignoring_provenance, content_hash, Atom, Hash, Node, Symbol, TypeNode, arrow_signature_order_edge }
+import v2.std.node { node_same_occurrence, node_equal_ignoring_provenance, Atom, Node, Symbol, TypeNode, arrow_signature_order_edge }
 import v2.std.node_query { NamedChildAmbiguous, NamedChildFound, NamedChildMissing, named_child_lookup }
-import std.optional { Optional, Absent, Present, optional_absent, optional_present }
+import std.optional { Optional, optional_absent, optional_present }
 
 // THE KIND OF A TYPE-LEVEL NODE, AT ONE LEVEL (Type_0 only, no universe tower). A node that DENOTES
 // a type -- the Int inhabitant, a fn Arrow between inhabitants -- has a type too, and that type is
@@ -82,24 +82,8 @@ fn kind_denoted_by_node(n: Node) -> Optional<Kind> {
 // v2.std.node_query named_child_lookup, which already requires a Conj; an ambiguous subject field
 // is not a record (the language authorities declare one subject edge per record).
 
-// THE ROSTER KEY: the smallest honest structural key -- a content_hash bucket index whose collisions
-// are settled EXACTLY by v2.std.node node_equal_ignoring_provenance. The bare v2.std.node Node carries
-// no unrestricted host Eq/Hash (its equality_route_declarations row keeps admitted_at_root false), so
-// the roster must not ride a Rust-derived field PartialEq on Node: it indexes by the content hash (a
-// provenance-free structural fingerprint minted only by content_hash) and decides membership by the
-// declared structural predicate. This is a realization, not a second equality authority -- node_equal_ignoring_provenance
-// is the same relation the roster has always meant (structural, provenance-free). Roster structural
-// membership itself remains the acknowledged interim defect named by
-// gunbc.recurring_failure_mode roster_membership_by_structural_equality (endpoint: membership by
-// resolved declaration identity, the namespace migration's end-state); do not overbuild it, and do not
-// invent a general map algebra -- this is the built-in Map keyed by the Hash scalar with a settlement list.
-type RosterKindEntry {
-  node: Node
-  kind: Kind
-}
-
 type RosterKindIndex {
-  buckets: Map<Hash, List<RosterKindEntry>>
+  kinds: Map<Node, Kind>
 }
 
 // A ROSTER'S MEMBERS ARE ITS VALUES, NOT ITS LABEL METADATA. An Arrow member built through
@@ -134,32 +118,7 @@ fn kind_record_fact_nodes(record: Node, subject_field: Symbol) -> List<Node> {
   }
 }
 
-// The bucket for a node's content hash holds the entries whose structural equality the hash may have
-// conflated. A put drops every entry that settles to `n` (via node_equal_ignoring_provenance) and
-// appends the new one, so re-entering one node overwrites its kind -- which is how the TypeFactKind
-// pass below takes precedence over the TypeDenotationKind pass, as the old Map<Node, _> did by key.
-fn roster_bucket_put(bucket: List<RosterKindEntry>, n: Node, kind: Kind) -> List<RosterKindEntry> {
-  concat(
-    filter(xs: bucket, predicate: fn(e) { !node_equal_ignoring_provenance(a: e.node, b: n) }),
-    [RosterKindEntry { node: n, kind: kind }]
-  )
-}
-
-// The first (and, by roster_bucket_put, only) entry that settles to `n` by exact structural equality.
-fn roster_bucket_find(bucket: List<RosterKindEntry>, n: Node) -> Optional<Kind> {
-  fold_list(
-    xs: bucket,
-    empty: Absent,
-    cons: fn(acc, e) {
-      match acc {
-        Present { value: _ } => acc
-        Absent => if node_equal_ignoring_provenance(a: n, b: e.node) { Present { value: e.kind } } else { Absent }
-      }
-    }
-  )
-}
-
-fn roster_kind_enter(kinds: Map<Hash, List<RosterKindEntry>>, nodes: List<Node>, kind: Kind) -> Map<Hash, List<RosterKindEntry>> {
+fn roster_kind_enter(kinds: Map<Node, Kind>, nodes: List<Node>, kind: Kind) -> Map<Node, Kind> {
   fold_list(
     xs: nodes,
     empty: kinds,
@@ -167,20 +126,15 @@ fn roster_kind_enter(kinds: Map<Hash, List<RosterKindEntry>>, nodes: List<Node>,
   )
 }
 
-fn roster_kind_enter_one(kinds: Map<Hash, List<RosterKindEntry>>, n: Node, kind: Kind) -> Map<Hash, List<RosterKindEntry>> {
-  let h = content_hash(n: n)
-  let bucket = match map_lookup(m: kinds, key: h) {
-    Present { value: xs } => xs
-    Absent => []
-  }
-  map_insert(m: kinds, key: h, value: roster_bucket_put(bucket: bucket, n: n, kind: kind))
+fn roster_kind_enter_one(kinds: Map<Node, Kind>, n: Node, kind: Kind) -> Map<Node, Kind> {
+  map_insert(m: kinds, key: n, value: kind)
 }
 
 fn roster_kind_index(roster: Node, subject_field: Symbol) -> RosterKindIndex {
   let members = roster_member_nodes(root: roster)
   let denotations = roster_kind_enter(kinds: empty_map(), nodes: members, kind: TypeDenotationKind)
   RosterKindIndex {
-    buckets: roster_kind_enter(
+    kinds: roster_kind_enter(
       kinds: denotations,
       nodes: list_flat_map(
         xs: members,
@@ -192,8 +146,5 @@ fn roster_kind_index(roster: Node, subject_field: Symbol) -> RosterKindIndex {
 }
 
 fn roster_kind_index_lookup(index: RosterKindIndex, n: Node) -> Optional<Kind> {
-  match map_lookup(m: index.buckets, key: content_hash(n: n)) {
-    Absent => Absent
-    Present { value: bucket } => roster_bucket_find(bucket: bucket, n: n)
-  }
+  map_lookup(m: index.kinds, key: n)
 }

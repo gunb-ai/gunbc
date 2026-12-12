@@ -19,16 +19,16 @@ import gunbc.auth.gcp_iam_converge {
   gcp_iam_converge_grant_set_secrets, iam_converge_service_account, iam_observe_service_account,
   ConvergeSecretPolicyRole, ConvergeCreateRole, iam_converge_role_id, gcp_iam_observe_dedicated_federation,
 }
-import gunbc.auth.gcp_iam_bootstrap_journal { JournalBareSecretCreate, JournalMark, JournalElection, JournalClosure, JournalRefusal, JournalDisposal, JournalNotSent, journal_object_name }
-import gunbc.secret_provision_actuator { SecretContainerCreateRejected, SecretContainerCreated }
-import std.delivery { settled_by_answer, proven_not_sent, uncertain }
+import gunbc.auth.gcp_iam_bootstrap_journal { JournalBareSecretCreate, JournalMark, JournalElection, JournalClosure, JournalRefusal, JournalDisposal, journal_object_name }
 import gunbc.auth.gcp_iam_bootstrap {
   iam_bootstrap_quota_wait_plan, QuotaPlanRetryNow, QuotaPlanSleep, QuotaPlanRefused,
-  custody_container_step, custody_journal_of, custody_records_of, custody_create_projection,
+  custody_container_step, custody_after_create, custody_journal_of, custody_records_of,
   CustodyOperationRecords, CustodyJournalRead, CustodyJournalUnreadable,
-  CustodyCreateJournal, CustodyContainerStep, CustodyCreateProjection,
+  CustodyCreateJournal, CustodyContainerStep, CustodyAfterCreate,
   CustodyObservedPresent, CustodyObservedAbsent, CustodyObservationRefused,
+  CustodyCreated, CustodyCreateRefused, CustodyCreateOutcomeUnknown,
   CustodyContainerLeave, CustodyContainerSettle, CustodyContainerCreateBare, CustodyContainerRefuse,
+  CustodyReadBack, CustodyCreateRefusedDefinitely, CustodyCreateStops,
   iam_bootstrap_service_enabled, iam_bootstrap_probe_cell, iam_bootstrap_pool_seedable, iam_bootstrap_pool_initialized, iam_bootstrap_pool_initial_cells, iam_bootstrap_pool_policy_reading, iam_bootstrap_stage_admitted, BootstrapServices, BootstrapIdentities, BootstrapRoles, BootstrapDeny,
   BootstrapCapabilities, BootstrapProbeAuthority, BootstrapProbeCleanup, BootstrapPrivilegeReadback, BootstrapWorkflowTrust, BootstrapAuthorityCleanup,
 }
@@ -280,8 +280,8 @@ fn refuses(st: CustodyContainerStep) -> Bool {
   match st { CustodyContainerRefuse { reason: _ } => true  CustodyContainerCreateBare => false  CustodyContainerLeave => false  CustodyContainerSettle { operations: _ } => false  CustodyContainerRunCeremonyFirst { ceremony: _ } => true }
 }
 
-fn stops_unresolved(p: CustodyCreateProjection) -> Bool {
-  match p { LeaveTheElectionUnresolved { reason: _ } => true  MarkTheElection { mark: _, outcome_if_written: _ } => false }
+fn stops_unresolved(a: CustodyAfterCreate) -> Bool {
+  match a { CustodyCreateStops { reason: _ } => true  CustodyReadBack => false  CustodyCreateRefusedDefinitely { reason: _ } => false }
 }
 
 fn absent_step(names: List<String>) -> CustodyContainerStep {
@@ -295,10 +295,10 @@ fn absent_step(names: List<String>) -> CustodyContainerStep {
 // run-2 step that ignores the journal, and an unknown outcome treated as a definite refusal.
 test fn an_ambiguous_create_blocks_every_later_automatic_create() -> Bool {
   let run1_step = absent_step(names: [])
-  let run1_after = custody_create_projection(secret: custody_x, delivery: uncertain(cause: "timeout" as NonEmptyStr), availability: CustodyObservedPresent)
+  let run1_after = custody_after_create(secret: custody_x, c: CustodyCreateOutcomeUnknown { cause: "timeout" })
   let run2_step = absent_step(names: [mark(op: "op1", m: JournalElection)])
   let run2_new_digest = absent_step(names: [mark(op: "op1", m: JournalElection)])
-  creates(st: run1_step) && stops_unresolved(p: run1_after) && count(custody_records_of(secret: custody_x, names: [mark(op: "op1", m: JournalElection)])) == 1
+  creates(st: run1_step) && stops_unresolved(a: run1_after) && count(custody_records_of(secret: custody_x, names: [mark(op: "op1", m: JournalElection)])) == 1
     && refuses(st: run2_step) && !creates(st: run2_step) && refuses(st: run2_new_digest)
 }
 
@@ -332,6 +332,8 @@ test fn a_terminal_mark_settles_only_its_own_election() -> Bool {
 test fn resolved_journals_admit_a_new_create_and_unreadable_ones_refuse() -> Bool {
   let other = journal_object_name(subject: JournalBareSecretCreate, resource_key: iam_bootstrap_resource_key(resource: BootstrapSecret { secret: "cloudflare-r2-workspace-read-token-old" as NonEmptyStr }), consent: "op9", mark: JournalElection) as String
   creates(st: absent_step(names: []))
+    && (match custody_after_create(secret: custody_x, c: CustodyCreateRefused { cause: "409" }) { CustodyCreateRefusedDefinitely { reason: _ } => true  CustodyReadBack => false  CustodyCreateStops { reason: _ } => false })
+    && (match custody_after_create(secret: custody_x, c: CustodyCreated) { CustodyReadBack => true  CustodyCreateRefusedDefinitely { reason: _ } => false  CustodyCreateStops { reason: _ } => false })
     && creates(st: absent_step(names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalRefusal)]))
     && count(custody_records_of(secret: custody_x, names: [other])) == 0
     && (match custody_container_step(secret: custody_x, o: CustodyObservedPresent, journal: journal_with(names: [])) { CustodyContainerLeave => true  CustodyContainerSettle { operations: _ } => false  CustodyContainerCreateBare => false  CustodyContainerRefuse { reason: _ } => false  CustodyContainerRunCeremonyFirst { ceremony: _ } => false })
@@ -443,37 +445,4 @@ test fn the_quota_wait_plan_sleeps_the_derived_wait_and_refuses_each_missing_fac
     && (match iam_bootstrap_quota_wait_plan(refusal: RestStatusRefused { status: 429, body: "slow down" }, clock: ClockUnixMillisObserved { millis: 1010000 }, to_epoch_secs: quota_fake_epoch) { QuotaPlanRefused { text } => string_contains(s: text, pattern: "without a derivable wait")  _ => false })
     && (match iam_bootstrap_quota_wait_plan(refusal: RestStatusRefused { status: 429, body: quota_429_daily_body }, clock: ClockUnixMillisObserved { millis: 1010000 }, to_epoch_secs: quota_fake_epoch) { QuotaPlanRefused { text } => string_contains(s: text, pattern: "actuation allowance")  _ => false })
     && (match iam_bootstrap_quota_wait_plan(refusal: RestTransportRefused { cause: "x" }, clock: ClockUnixMillisObserved { millis: 1010000 }, to_epoch_secs: quota_fake_epoch) { QuotaPlanRefused { text } => string_contains(s: text, pattern: "no body")  _ => false })
-}
-
-// THE JOURNAL IS THE DURABLE PROJECTION OF THE CARRIER, not a second spelling of it: one function
-// maps each delivery state to its mark. Controls:
-// (a) ProvenNotSent -> JournalNotSent is journaled and RESOLVED/non-blocking, so a later op creates;
-// (b) Uncertain -> no mark, so its election stays unresolved and a later op is refused until readback;
-// (c) Answered{Rejected} -> JournalRefusal is journaled and resolved, so a NEW op creates (this
-//     attempt is never re-issued -- the carrier's rule -- but the election is not a durable block).
-test fn the_create_projection_is_the_journals_view_of_the_carrier() -> Bool {
-  let refused = settled_by_answer(answer: SecretContainerCreateRejected { cause: "409" as NonEmptyStr })
-  let not_sent = proven_not_sent(cause: "connect refused" as NonEmptyStr)
-  let unknown = uncertain(cause: "timeout" as NonEmptyStr)
-  (match custody_create_projection(secret: custody_x, delivery: refused, availability: CustodyObservedPresent) { MarkTheElection { mark: JournalRefusal, outcome_if_written: _ } => true  _ => false })
-    && (match custody_create_projection(secret: custody_x, delivery: not_sent, availability: CustodyObservedPresent) { MarkTheElection { mark: JournalNotSent, outcome_if_written: _ } => true  _ => false })
-    && stops_unresolved(p: custody_create_projection(secret: custody_x, delivery: unknown, availability: CustodyObservedPresent))
-    && (match custody_create_projection(secret: custody_x, delivery: settled_by_answer(answer: SecretContainerCreated { container: "projects/p/secrets/s" as NonEmptyStr }), availability: CustodyObservedPresent) { MarkTheElection { mark: JournalClosure, outcome_if_written: _ } => true  _ => false })
-    && stops_unresolved(p: custody_create_projection(secret: custody_x, delivery: settled_by_answer(answer: SecretContainerCreated { container: "projects/p/secrets/s" as NonEmptyStr }), availability: CustodyObservedAbsent))
-    && stops_unresolved(p: custody_create_projection(secret: custody_x, delivery: settled_by_answer(answer: SecretContainerCreated { container: "projects/p/secrets/s" as NonEmptyStr }), availability: CustodyObservationRefused { cause: "readback 500" }))
-    && creates(st: absent_step(names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalNotSent)]))
-    && creates(st: absent_step(names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalRefusal)]))
-    && refuses(st: absent_step(names: [mark(op: "op1", m: JournalElection)]))
-    && count(custody_records_of(secret: custody_x, names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalNotSent)])) == 1
-}
-
-// PRE-CHANGE-JOURNAL CONTROL: a journal written before NotSent existed carries only Election /
-// Closure / Refusal / Disposal, and must read EXACTLY as before -- a resolved mark releases a later
-// create, a lone election stays unresolved. No new mark changes how an old journal reads.
-test fn a_journal_written_before_not_sent_reads_exactly_as_before() -> Bool {
-  creates(st: absent_step(names: []))
-    && creates(st: absent_step(names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalClosure)]))
-    && creates(st: absent_step(names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalRefusal)]))
-    && creates(st: absent_step(names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalDisposal)]))
-    && refuses(st: absent_step(names: [mark(op: "op1", m: JournalElection)]))
 }

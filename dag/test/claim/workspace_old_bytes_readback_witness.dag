@@ -13,10 +13,7 @@ import std.types { Bool, String, NonEmptyStr }
 import std.optional { Absent, Present }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem, FilesystemCreated, FilesystemCreateTargetOccupied, FilesystemCreateRefused, FilesystemCreateKindUnrecognized }
-import std.durable_compare_and_set { cas_generation_first, cas_generation_count }
-import std.host_text { replace }
-import extdeps.languages.json.parse { parse_json_document }
-import extdeps.languages.json.emit { JsonValue, serialize_json }
+import std.durable_compare_and_set { cas_generation_first }
 import std.measure { money_amount_micro }
 import extdeps.currency.currency { Usd }
 import product.fabric.budget { reserve_money, MoneyReservationRequest, AccountAdvanced }
@@ -28,7 +25,7 @@ import gunbc.durable_cas_file_store { cas_file_slot_path }
 import std.fabric_storage { fabric_object_ref_of_wire }
 import gunbc.workspace_allocation { WorkspaceReservation }
 import gunbc.workspace_reservation_record { WorkspaceReservationPlan, workspace_reservation_plan_from_json }
-import gunbc.workspace_allocation { workspace_reservation_json, workspace_reservation_from_json }
+import gunbc.workspace_allocation { workspace_reservation_json }
 import extdeps.languages.json.emit { json_object, json_kv, json_string }
 import gunbc.workspace_acquisition_invocation { workspace_acquisition_store, workspace_acquisition_protocol_key, workspace_actor_protocol_observed }
 import gunbc.workspace_allocation_milestones { workspace_milestone_store, workspace_first_ready_key, workspace_first_ready_at }
@@ -194,37 +191,4 @@ test fn the_pre_seal_gateway_evidence_is_unavailable_past_its_freshness_window()
         WorkspaceGatewayReady { known_host: _ } => false
         WorkspaceGatewayUnavailable { reason: _ } => true
       })
-}
-
-
-// THE PERSISTED MONEY EPOCH ROUND-TRIPS AND A NEGATIVE IS REFUSED. A fixture reservation holding
-// the initial generation serializes its money epoch to the 0-based wire (0), decodes back to the
-// initial generation unchanged, and a stored NEGATIVE money_generation refuses to decode -- the
-// single boundary codec (money_epoch_to_wire / money_epoch_from_wire) is the only authority.
-test fn a_stored_negative_money_generation_is_refused_by_the_decoder() -> Bool {
-  match held_fixture_reservation() {
-    Absent => false
-    Present { value: reservation } =>
-      match cas_generation_successor_probe(reservation) { true => {
-        let good = serialize_json(v: workspace_reservation_json(reservation: reservation))
-        match parse_json_document(s: good) {
-          JsonDocumentParsed { value: good_body } =>
-            match workspace_reservation_from_json(value: good_body) {
-              Present { value: rt } =>
-                cas_generation_count(g: rt.money_generation) == cas_generation_count(g: reservation.money_generation)
-                  && match parse_json_document(s: replace(s: good, from: "\"money_generation\": 0", to: "\"money_generation\": -1")) {
-                    JsonDocumentParsed { value: bad_body } =>
-                      match workspace_reservation_from_json(value: bad_body) { Absent => true  Present { value: _ } => false }
-                    JsonDocumentUnreadable { gap: _ } => false
-                  }
-              Absent => false
-            }
-          JsonDocumentUnreadable { gap: _ } => false
-        }
-      }  false => false }
-    }
-}
-
-fn cas_generation_successor_probe(reservation: WorkspaceReservation) -> Bool {
-  cas_generation_count(g: reservation.money_generation) == 1
 }

@@ -1,10 +1,9 @@
 module test.claim.fold_carrier_copies_disagree_witness
 
 import std.types { Bool, Int, String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, rows_all, row_count, selector_classes, severity_either, cmp_eq, cmp_at_least,
-  selector_all_blocking, single_module_fixture, inline_fixture_module,
-}
+import gunbc.compile_census_probe { any_class_census, census_verdict, census_verdict_all }
+import std.process { ProcessExit }
+
 // THE EXECUTING EVIDENCE that v1 infer carries TWO DISAGREEING COPIES of the fold-carrier rule and
 // that the disagreement is a real, reproducible false refusal, not a hypothetical. The fold-carrier
 // rule refines a fold's accumulator from its STEP FUNCTION'S RETURN when the accumulator is an
@@ -51,25 +50,28 @@ data method_form_annotated_source: String = "module test.claim.fold_copies_metho
 // unapplied generic and the second fold reads the element as the container). With the rule unified
 // into one authority that carries the generic test, both counts are 0. It goes red if the shared
 // authority stops refining.
-test data method_form_generic_carrier_is_refined_from_the_step_return: CompileFixtureRow =
-  rows_all(rows: [
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: method_form_source)), selector: selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: severity_either()), cmp: cmp_eq(), k: 0),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: method_form_source)), selector: selector_classes(classes: ["InternalError"], severity: severity_either()), cmp: cmp_eq(), k: 0),
+test fn method_form_generic_carrier_is_refined_from_the_step_return() -> ProcessExit {
+  census_verdict_all(verdicts: [
+    census_verdict(census: any_class_census(source: method_form_source, wanted_class: "AlgebraApplicationEvidenceUnavailable"), holds: fn(n) { n == 0 }),
+    census_verdict(census: any_class_census(source: method_form_source, wanted_class: "InternalError"), holds: fn(n) { n == 0 }),
   ])
+}
 
 // DISCRIMINATING CONTROL, the same source in call form. It was clean at main (its copy carries the
 // generic test) and must stay clean. Read beside the red cell it IS the disagreement: identical
 // source, only the fold's form differs, and at main only the method form is refused.
-test data call_form_twin_stays_clean: CompileFixtureRow =
-  rows_all(rows: [
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: call_form_source)), selector: selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: severity_either()), cmp: cmp_eq(), k: 0),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: call_form_source)), selector: selector_classes(classes: ["InternalError"], severity: severity_either()), cmp: cmp_eq(), k: 0),
+test fn call_form_twin_stays_clean() -> ProcessExit {
+  census_verdict_all(verdicts: [
+    census_verdict(census: any_class_census(source: call_form_source, wanted_class: "AlgebraApplicationEvidenceUnavailable"), holds: fn(n) { n == 0 }),
+    census_verdict(census: any_class_census(source: call_form_source, wanted_class: "InternalError"), holds: fn(n) { n == 0 }),
   ])
+}
 
 // ACCEPTED POSITIVE CONTROL, the method-form carrier annotated: clean at main and at the fix head,
 // pinning that the method fold can be typed and the red is a dropped carried argument.
-test data annotated_method_form_twin_stays_clean: CompileFixtureRow =
-  rows_all(rows: [
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: method_form_annotated_source)), selector: selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: severity_either()), cmp: cmp_eq(), k: 0),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: method_form_annotated_source)), selector: selector_classes(classes: ["InternalError"], severity: severity_either()), cmp: cmp_eq(), k: 0),
+test fn annotated_method_form_twin_stays_clean() -> ProcessExit {
+  census_verdict_all(verdicts: [
+    census_verdict(census: any_class_census(source: method_form_annotated_source, wanted_class: "AlgebraApplicationEvidenceUnavailable"), holds: fn(n) { n == 0 }),
+    census_verdict(census: any_class_census(source: method_form_annotated_source, wanted_class: "InternalError"), holds: fn(n) { n == 0 }),
   ])
+}

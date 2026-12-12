@@ -7,7 +7,6 @@ import v2.std.integer { Int }
 import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.node {
   Arrow,
-  DeclaresAt,
   ArrowResourceRequirementsEdge,
   ArrowSignatureOrderEdge,
   Atom,
@@ -15,7 +14,6 @@ import v2.std.node {
   Bind,
   ComputationNode,
   Conj,
-  NotADeclaration,
   Edge,
   FirstPositionalAbsent,
   FirstPositionalFound,
@@ -492,55 +490,6 @@ fn module_node_root_bindings(root: Node, acc: List<ModuleRootBinding>) -> List<M
       })
     TypeNode { connective: _ } => acc
     ComputationNode { behavior: _ } => acc
-  }
-}
-
-// WHETHER AN EDGE AT A MODULE ROOT DECLARES THE NAME IT CARRIES, as opposed to merely labelling a node
-// with a name. An edge's label can be AUTHORED while the edge DECLARES nothing: a surface parse stamps
-// AUTHORED-labelled edges that no source token declared (v2.extdeps.languages.dag dag_surface_edge builds
-// every grammar edge with v2.std.node NotADeclaration), and only the lowering that realizes a declaration
-// mints a declaring edge (v2.std.node edge_declared). The label's spelling answers neither question; the
-// edge's own `declaration` field is the one provenance that separates a name the module authors from a
-// name the grammar wrote, so this reads that field and nothing else.
-fn try_edge_declares_binding(e: Edge) -> Optional<DeclaredBinding> {
-  match try_edge_declared_binding(e: e) {
-    Present { value: b } =>
-      match e.declaration {
-        DeclaresAt { occurrence: _ } => optional_present(value: b)
-        NotADeclaration => optional_absent()
-      }
-    Absent => optional_absent()
-  }
-}
-
-// THE MODULE'S OWN DECLARATIONS, as distinct from every name its root binds. module_root_bindings above
-// keeps BOTH readings, and must: resolution builds its root frame from every binding, including the ones
-// no declaration introduced. A witness that asks what a module DECLARES asks this one -- the population is
-// then the declarations the file authors, which is the only population a bounded claim over a named home
-// can charge a missing or present name to.
-fn module_node_declaration_bindings(root: Node, acc: List<ModuleRootBinding>) -> List<ModuleRootBinding> {
-  match root.kind {
-    TypeNode { connective: Conj } =>
-      fold(root.children, init: acc, f: fn(a, e) {
-        if module_binding_edge_is_namespace_body(e: e) {
-          a
-        } else {
-          match try_edge_declares_binding(e: e) {
-            Present { value: b } => list_snoc_item(xs: a, item: ModuleRootBinding { name: b.name, declaration: e.target })
-            Absent => a
-          }
-        }
-      })
-    TypeNode { connective: _ } => acc
-    ComputationNode { behavior: _ } => acc
-  }
-}
-
-fn module_root_declaration_bindings(root: Node) -> List<ModuleRootBinding> {
-  let at_root = module_node_declaration_bindings(root: root, acc: [])
-  match namespace_graft_module_body_optional(root: root) {
-    Present { value: body } => module_node_declaration_bindings(root: body, acc: at_root)
-    Absent => at_root
   }
 }
 

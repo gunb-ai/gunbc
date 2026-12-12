@@ -3,7 +3,7 @@ module test.claim.host.host_boot_attempt_admission_wet_witness
 import extdeps.shell
 import std.types { Bool, NonEmptyStr, String, FilePath }
 import std.optional { Present }
-import std.durable_exclusive_hold { DurableHoldOwnerRef, DurableHoldReleaseRef, Fence }
+import std.durable_exclusive_hold { DurableHoldOwnerRef, DurableHoldReleaseRef }
 import gunbc.durable_exclusive_hold_file_store {
   FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost, FileHoldAcquireStoreUnavailable, FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable,
   FileHoldReleasePlanned, FileHoldReleaseNotEligible, FileHoldReleased, FileHoldReleaseLost, FileHoldReleaseStoreUnavailable, FileHoldReleaseKeyNotSlotAddressable,
@@ -87,8 +87,8 @@ fn refused_as_consumed(cause: AttemptReceiptRefusal) -> Bool {
 fn hold_taken_and_released(root: NonEmptyStr) -> Bool {
   let owner = "boot-run:wet-witness" as DurableHoldOwnerRef
   match file_hold_acquire(root: root, slot_key: operator_host_mtcollins1 as NonEmptyStr, requested_owner: owner) {
-    FileHoldAcquired { slot_key: k, owner: o, generation: g, acquisition_fence: fence } =>
-      match file_hold_release_assess(root: root, slot_key: k, owner: o, presented: fence, released_by: "boot-run:wet-witness" as DurableHoldReleaseRef) {
+    FileHoldAcquired { slot_key: k, owner: o, generation: g } =>
+      match file_hold_release_assess(root: root, slot_key: k, owner: o, acquired_generation: g, released_by: "boot-run:wet-witness" as DurableHoldReleaseRef) {
         FileHoldReleasePlanned { plan: p } =>
           match file_hold_release_commit(plan: p) {
             FileHoldReleased { slot_key: _, generation: _ } => true

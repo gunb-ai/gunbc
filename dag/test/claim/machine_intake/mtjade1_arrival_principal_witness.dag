@@ -2,8 +2,7 @@ module test.claim.machine_intake.mtjade1_arrival_principal_witness
 
 import std.logic { Bool }
 import std.types { List, NonEmptyStr, String }
-import std.durable_exclusive_hold { DurableHoldOwnerRef, hold_fence_of, DurableHoldRef }
-import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
+import std.durable_exclusive_hold { DurableHoldOwnerRef }
 import gunbc.machine_intake.arrival_subject {
   arrival_converge_subject_options, admit_arrival_subject,
   ArrivalSubjectInPopulation, ArrivalSubjectUnknown, ArrivalSubjectIsManagedHostExecutorConfusion,
@@ -157,7 +156,6 @@ fn fixture_acquired_slot() -> ArrivalArchiveSlotAcquire {
           slot_key: "arrival:mtjade1" as NonEmptyStr,
           owner: "arrival-principal-witness" as DurableHoldOwnerRef,
           generation: cas_generation_first(),
-          acquisition_fence: hold_fence_of(hold: file_hold_ref(root: "arrival-principal-witness-store" as NonEmptyStr, slot_key: "arrival:mtjade1" as NonEmptyStr), generation: cas_generation_first()),
         ),
       }
     _ => ArrivalArchiveSlotAcquireRefused { cause: "fixture subject was not admitted" as NonEmptyStr }

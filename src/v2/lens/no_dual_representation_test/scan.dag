@@ -244,11 +244,7 @@ fn argument_value_read(n: Node) -> FirstArgRead {
   match n.kind {
     TypeNode { connective: Atom { identity: _ } } => FirstArgName { name: node_atom_name(n: n) }
     TypeNode { connective: Conj } =>
-      // `count` has no .dag declaration: it is the host std_algebra builtin the interpreter accepts, and
-      // the native resolver refuses it as an unbound symbol here. Bound to its declared home instead --
-      // std.algebra.length (dag/std/algebra.dag:1571) is declared as `xs |> count`, so on this list type it
-      // IS the same function. No local shim.
-      if length(xs: n.children) == 1 {
+      if count(n.children) == 1 {
         let positional = positional_child_target_nodes(node: n)
         if length(xs: positional) == 1 {
           match list_at_optional(xs: positional, index: 0) {

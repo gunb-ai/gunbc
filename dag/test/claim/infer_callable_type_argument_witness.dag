@@ -1,19 +1,13 @@
 module test.claim.infer_callable_type_argument_witness
 
 import std.types { Bool, Int, String }
+import gunbc.compile_census_probe { blocking_class_census, blocking_subject_census, census_verdict, census_verdict_all, total_blocking_census, census_exit}
+import std.process { ProcessExit }
+
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
-  cmp_at_least,
-  cmp_eq,
   inline_fixture_module,
-  row_count,
   row_with_emitted_text,
-  rows_all,
-  selector_all_blocking,
-  selector_classes,
-  selector_located,
-  severity_blocking,
-  severity_either,
   single_module_fixture
 }
 // EXECUTING EVIDENCE FOR THE TYPE-ARGUMENT RESIDUE OF gunbc.recurring_failure_mode
@@ -41,36 +35,28 @@ data match_arm_source: String = "module test.claim.tmp_callable_type_argument_pr
 
 data unbound_callee_source: String = "module test.claim.tmp_callable_type_argument_probe\nimport std.types { Int, List }\nfn apply_all(rs: List<fn() -> Int>) -> List<Int> { rs |> map(r => unbound_callee_zzz()) }\n"
 
-fn resolves_clean(source: String) -> CompileFixtureRow {
-  rows_all([
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(source)),
-      selector: selector_located(diagnostic_class: "InternalError", subject_name: "function:r", severity: severity_blocking()),
-      cmp: cmp_eq(),
-      k: 0
-    ),
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(source)),
-      selector: selector_all_blocking(),
-      cmp: cmp_eq(),
-      k: 0
-    ),
+fn resolves_clean(source: String) -> ProcessExit {
+  census_verdict_all(verdicts: [
+    census_verdict(census: blocking_subject_census(source: source, wanted_class: "InternalError", wanted_subject: "function:r"), holds: fn(n) { n == 0 }),
+    census_verdict(census: total_blocking_census(source: source), holds: fn(n) { n == 0 }),
   ])
 }
 
-test data fold_lambda_calls_a_nullary_element_parameter: CompileFixtureRow = resolves_clean(source: fold_thunk_source)
+test fn fold_lambda_calls_a_nullary_element_parameter() -> ProcessExit {
+  resolves_clean(source: fold_thunk_source)
+}
 
-test data map_lambda_calls_a_unary_element_parameter: CompileFixtureRow = resolves_clean(source: map_unary_source)
+test fn map_lambda_calls_a_unary_element_parameter() -> ProcessExit {
+  resolves_clean(source: map_unary_source)
+}
 
-test data match_arm_calls_a_callable_element: CompileFixtureRow = resolves_clean(source: match_arm_source)
+test fn match_arm_calls_a_callable_element() -> ProcessExit {
+  resolves_clean(source: match_arm_source)
+}
 
-test data unbound_callee_in_the_same_lambda_still_refuses: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(unbound_callee_source)),
-    selector: selector_located(diagnostic_class: "InternalError", subject_name: "function:unbound_callee_zzz", severity: severity_blocking()),
-    cmp: cmp_at_least(),
-    k: 1
-  )
+test fn unbound_callee_in_the_same_lambda_still_refuses() -> ProcessExit {
+  census_exit(census_verdict(census: blocking_subject_census(source: unbound_callee_source, wanted_class: "InternalError", wanted_subject: "function:unbound_callee_zzz"), holds: fn(n) { n > 0 }))
+}
 
 // KEEPING THE ARROW MUST NOT LOSE A REFUSAL THE ERASURE HAD. While child_type_node erased an Arrow
 // type argument to its codomain, returning `List<fn() -> Int>` where `List<fn() -> String>` is
@@ -89,37 +75,21 @@ data arity_mismatch_source: String = "module test.claim.tmp_callable_type_argume
 
 data same_signature_source: String = "module test.claim.tmp_callable_type_argument_probe\nimport std.types { Int, List }\nfn keep(xs: List<fn(Int) -> Int>) -> List<fn(Int) -> Int> { xs }\n"
 
-test data element_codomain_mismatch_refuses_at_the_declared_return: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(codomain_mismatch_source)),
-    selector: selector_classes(["TypeMismatch"], severity_blocking()),
-    cmp: cmp_at_least(),
-    k: 1
-  )
+test fn element_codomain_mismatch_refuses_at_the_declared_return() -> ProcessExit {
+  census_exit(census_verdict(census: blocking_class_census(source: codomain_mismatch_source, wanted_class: "TypeMismatch"), holds: fn(n) { n > 0 }))
+}
 
-test data element_parameter_mismatch_refuses_at_the_declared_return: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(parameter_mismatch_source)),
-    selector: selector_classes(["TypeMismatch"], severity_blocking()),
-    cmp: cmp_at_least(),
-    k: 1
-  )
+test fn element_parameter_mismatch_refuses_at_the_declared_return() -> ProcessExit {
+  census_exit(census_verdict(census: blocking_class_census(source: parameter_mismatch_source, wanted_class: "TypeMismatch"), holds: fn(n) { n > 0 }))
+}
 
-test data element_arity_mismatch_refuses_at_the_declared_return: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(arity_mismatch_source)),
-    selector: selector_classes(["TypeMismatch"], severity_blocking()),
-    cmp: cmp_at_least(),
-    k: 1
-  )
+test fn element_arity_mismatch_refuses_at_the_declared_return() -> ProcessExit {
+  census_exit(census_verdict(census: blocking_class_census(source: arity_mismatch_source, wanted_class: "TypeMismatch"), holds: fn(n) { n > 0 }))
+}
 
-test data element_same_signature_is_accepted_at_the_declared_return: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(same_signature_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
-    k: 0
-  )
+test fn element_same_signature_is_accepted_at_the_declared_return() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: same_signature_source), holds: fn(n) { n == 0 }))
+}
 
 // THE COMMON-FIELD CONSUMER. v1.compiler.infer_emit_info enum_field_type_consistent decides whether
 // a field every variant carries is ONE common field, judging with node_type_equals over

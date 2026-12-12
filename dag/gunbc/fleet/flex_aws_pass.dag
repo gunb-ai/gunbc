@@ -53,12 +53,12 @@ import product.fabric.flex_vast_shadow { flex_serving_recipe }
 import extdeps.local_inference_lab.qwen3_8_flash_next { qwen3_8_flash_next_hub_repo, qwen3_8_flash_next_pinned_revision, qwen3_8_flash_next_pin_roster }
 import gunbc.flex_aws_credential { flex_aws_credentials_host_path, flex_aws_custody_path, flex_aws_custody_dir }
 import std.content_hash { sha256_hex_of_text }
-import std.durable_exclusive_hold { DurableHoldOwnerRef, DurableHoldReleaseRef, Fence, hold_fence_of, DurableHoldRef }
+import std.durable_exclusive_hold { DurableHoldOwnerRef, DurableHoldReleaseRef }
 import std.durable_compare_and_set { CasGeneration, cas_store_failure_detail }
 import gunbc.durable_cas_file_store { CasGenerationWindow, cas_generation_window, CasGenerationWindowAdmitted, CasGenerationWindowTooNarrow }
 import gunbc.durable_exclusive_hold_file_store {
   file_hold_acquire_windowed, FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost, FileHoldAcquireStoreUnavailable,
-  FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable, file_hold_ref,
+  FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable,
   file_hold_recover_dead_holder_windowed, FileHoldWindowedDeadHolderRecovered, FileHoldWindowedDeadHolderHolderLive,
   FileHoldWindowedDeadHolderHolderUnobservable, FileHoldWindowedDeadHolderNotEligible, FileHoldWindowedDeadHolderNamedHeadMoved,
   FileHoldWindowedDeadHolderReleaseLost, FileHoldWindowedDeadHolderReleaseStoreUnavailable, FileHoldWindowedDeadHolderReleaseKeyNotAddressable,
@@ -1748,7 +1748,6 @@ type FlexAwsApplyHeld sole_constructor {
   owner: DurableHoldOwnerRef
   generation: CasGeneration
   window: CasGenerationWindow
-  acquisition_fence: Fence
 }
 
 type FlexAwsApplyHold
@@ -1768,7 +1767,7 @@ fn flex_aws_apply_hold_take() -> FlexAwsApplyHold {
 
 fn flex_aws_apply_hold_try(owner: DurableHoldOwnerRef, window: CasGenerationWindow, recovered: Bool) -> FlexAwsApplyHold {
   match file_hold_acquire_windowed(root: flex_aws_apply_hold_root(), slot_key: flex_aws_apply_hold_key, requested_owner: owner, window: window) {
-    FileHoldAcquired { slot_key: _, owner: o, generation: g, acquisition_fence: fence } => FlexAwsApplyHoldTaken { held: FlexAwsApplyHeld { owner: o, generation: g, window: window, acquisition_fence: fence } }
+    FileHoldAcquired { slot_key: _, owner: o, generation: g } => FlexAwsApplyHoldTaken { held: FlexAwsApplyHeld { owner: o, generation: g, window: window } }
     FileHoldOccupied { slot_key: _, holder: h, generation: g } =>
       if recovered { FlexAwsApplyHoldRefused { cause: join(["the apply hold is held by ", h as String, " again after its dead holder was recovered"], "") } }
       else { flex_aws_apply_hold_occupied(owner: owner, window: window, holder: h, generation: g) }
@@ -1805,7 +1804,7 @@ fn flex_aws_apply_hold_occupied(owner: DurableHoldOwnerRef, window: CasGeneratio
 // "" when released, else why not. Only what this acquisition holds is released: the protocol refuses a generation or an
 // owner that is not the live head's.
 fn flex_aws_apply_hold_release(held: FlexAwsApplyHeld) -> String {
-  match file_hold_release_assess_windowed_at(root: flex_aws_apply_hold_root(), slot_key: flex_aws_apply_hold_key, owner: held.owner, presented: held.acquisition_fence, released_by: flex_aws_apply_hold_release_ref, window: held.window) {
+  match file_hold_release_assess_windowed_at(root: flex_aws_apply_hold_root(), slot_key: flex_aws_apply_hold_key, owner: held.owner, acquired_generation: held.generation, released_by: flex_aws_apply_hold_release_ref, window: held.window) {
     FileHoldWindowedReleaseNotEligible { slot_key: _, refusal: _ } => "THE APPLY HOLD WAS NOT THIS PROCESS'S TO RELEASE"
     FileHoldWindowedReleaseNamedHeadMoved { slot_key: _, named: _ } => "THE APPLY HOLD MOVED UNDER ITS HOLDER"
     FileHoldWindowedReleasePlanned { plan: pl } => match file_hold_release_commit(plan: pl) {

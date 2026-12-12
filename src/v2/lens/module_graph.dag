@@ -457,7 +457,7 @@ fn reference_derived_edge_fold_is_total(fold: ReferenceDerivedEdgeFold) -> Bool 
 }
 
 fn reference_derived_path_excluded(path: String, exclude_substrings: List<String>) -> Bool {
-  any(xs: exclude_substrings, predicate: fn(sub) { string_contains(s: path, pattern: sub) })
+  any(xs: exclude_substrings, predicate: fn(sub) { string_contains(s: path, sub: sub) })
 }
 
 fn reference_derived_path_under_roots(path: String, roots: List<String>) -> Bool {
@@ -1823,16 +1823,11 @@ fn running_program_source_closure() -> List<String> {
 // carries. `pool_roots` is RETIRED on this route -- the name-keyed door derives the file from the
 // name and asks no roots -- and the parameter remains only so the witness signatures stand.
 //
-// ITS STANDING (manager rulings 2026-12-08 and msg_f2535636 P1-3): the compiler's compiled-in
-// running-program closure is the demand acquisition's admitted result -- the loader's own layout
-// walk (cli_run/demand_acquire.rs close_over_layout, handed forward per settle round by
-// admitted_program_closure; the beside-loader census walk retired with this node). This .dag fold
-// is therefore THE DIFFERENTIAL ORACLE for the compiled-in list: the import half of the same edge
-// meaning (a module's own import declarations), a different door (the compiler's keyed read
-// versus the loader's parse). It is an IMPORT-COVERAGE oracle: the compiled-in list additionally
-// carries the loader's reference demands (the second edge source), so every compiled-in path is
-// expected in neither direction being a superset of the fold would be the finding -- the
-// reference-only provider fixture exists precisely so losing that second source is observable. Where the two disagree -- the
+// ITS STANDING (manager ruling, 2026-12-08): the compiler's compiled-in running-program closure is
+// computed only in Rust, by the loader's per-importer walk (cli_run program_source_closure over
+// dependency_resolution_facts_at). This .dag fold is therefore THE DIFFERENTIAL ORACLE for the
+// compiled-in list: same edge meaning (a module's own import declarations), different door (the
+// compiler's keyed read versus the loader's per-file census). Where the two disagree -- the
 // keyed census refusing a file the pool index accepts is a recorded integration concern
 // (gunbc.layout_namespace_row) -- the disagreement is the finding, and it is reported, not averaged.
 // Cost: each read prepares its own front end; cite
@@ -1842,37 +1837,6 @@ type KeyedImportClosureState {
   reached: FreeMonoid<String>
   visited: FreeMonoid<String>
   queue: List<String>
-  refusal: Optional<KeyedImportClosureRefusal>
-}
-
-// THE FOLD REFUSES (P1-3c of
-// gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated).
-// A frontier module the keyed door could not answer for -- a file that exists but does not
-// declare its module, a file that will not read, a file whose header declares a DIFFERENT
-// module, or a front-end preparation that refused -- marks the fold REFUSED with the module
-// and the door's own cause. It used to mark itself visited, drop its edges and let the walk
-// finish with a successful-looking PARTIAL list: a silently-incomplete closure is the exact
-// failure the node exists to close, and an oracle that cannot tell "complete" from "truncated"
-// cannot differential anything. Absence is NOT a refusal: an imported module no layout answers
-// for is the loader's own edge law (undeclared targets contribute no edge, no path).
-type KeyedImportClosureRefusal { module: String, cause: String }
-
-type KeyedImportFold
-  = KeyedImportFoldComplete { paths: FreeMonoid<String> }
-  | KeyedImportFoldRefused { module: String, cause: String }
-
-// THE FOLD'S ABSENCE POLICY, isolated so the decision is checkable apart from the walk.
-// established:true = a listing ANSWERED absence: no edge, walk past. established:false =
-// presence INDETERMINATE (refused listing): the subtree is unknown, so a Complete fold over
-// it would be a lie -- refuse. Consumed by keyed_import_absorb's ModuleFileAbsent arm.
-type KeyedImportAbsenceStep = AbsenceWalkPast | AbsenceRefuse { cause: String }
-
-fn keyed_import_absence_policy(path: String, established: Bool, cause: String) -> KeyedImportAbsenceStep {
-  if established {
-    AbsenceWalkPast
-  } else {
-    AbsenceRefuse { cause: concat("presence indeterminate for ", path, ": ", cause) }
-  }
 }
 
 fn keyed_import_excluded(name: String, exclude_substrings: List<String>) -> Bool {
@@ -1887,17 +1851,7 @@ fn keyed_import_mark_visited(state: KeyedImportClosureState, name: String) -> Ke
   KeyedImportClosureState {
     reached: state.reached,
     visited: list_snoc_item(xs: state.visited, item: name),
-    queue: state.queue,
-    refusal: state.refusal
-  }
-}
-
-fn keyed_import_mark_refused(state: KeyedImportClosureState, name: String, cause: String) -> KeyedImportClosureState {
-  KeyedImportClosureState {
-    reached: state.reached,
-    visited: list_snoc_item(xs: state.visited, item: name),
-    queue: state.queue,
-    refusal: Present { value: KeyedImportClosureRefusal { module: name, cause: cause } }
+    queue: state.queue
   }
 }
 
@@ -1908,13 +1862,9 @@ fn keyed_import_absorb(state: KeyedImportClosureState, name: String, exclude_sub
     state
   } else {
     match dag_prepared_grammar() {
-      // The front-end preparation itself refused: the fold cannot ask the keyed door for ANY
-      // module, so the walk refuses at this frontier rather than finishing partial.
-      Rejected { diagnostics: _ } => keyed_import_mark_refused(
-        state: state,
-        name: name,
-        cause: "prepared grammar refused"
-      )
+      // The front-end preparation itself refused: the fold cannot ask the keyed door, so the
+      // name is recorded as answered-for with no edge and no path, never as a silent pass.
+      Rejected { diagnostics: _ } => keyed_import_mark_visited(state: state, name: name)
       Accepted { value: prepared } => match module_source_read(
       module_name: name,
       prepared: prepared,
@@ -1928,59 +1878,34 @@ fn keyed_import_absorb(state: KeyedImportClosureState, name: String, exclude_sub
             xs: ims,
             empty: state.queue,
             cons: fn(acc, im) { list_snoc_item(xs: acc, item: im) }
-          ),
-          refusal: state.refusal
+          )
         }
-      // Absence ESTABLISHED BY A LISTING is the loader's edge law, not a defect: an imported
-      // module no layout answers for is undeclared and contributes no edge, no path -- recorded,
-      // walked past, never a refusal. But established:false means PRESENCE INDETERMINATE (a
-      // refused listing, FilesystemEntryPresenceIndeterminate): the module might exist, so its
-      // subtree is unknown and the fold must NOT finish Complete over it. EVERY door refusal,
-      // and every indeterminate presence, is fatal to the fold: partial is not an answer.
-      ModuleFileAbsent { path: p, established: e, cause: c } =>
-        match keyed_import_absence_policy(path: p, established: e, cause: c) {
-          AbsenceWalkPast => keyed_import_mark_visited(state: state, name: name)
-          AbsenceRefuse { cause: rc } => keyed_import_mark_refused(state: state, name: name, cause: rc)
-        }
-      ModuleFileNoDeclaration { path: _, cause: c } => keyed_import_mark_refused(
-        state: state,
-        name: name,
-        cause: c
-      )
-      ModuleFileUnread { path: _, cause: c } => keyed_import_mark_refused(
-        state: state,
-        name: name,
-        cause: c
-      )
-      ModuleFileDisagrees { path: _, requested: _, declared: _ } => keyed_import_mark_refused(
-        state: state,
-        name: name,
-        cause: "declared module does not match the requested name"
-      )
+      // A module the keyed door cannot answer for contributes no edge and no path: refusal is
+      // recorded as absence from the reached list, never as a silent pass.
+      ModuleFileAbsent { path: _, established: _, cause: _ } => keyed_import_mark_visited(state: state, name: name)
+      ModuleFileNoDeclaration { path: _, cause: _ } => keyed_import_mark_visited(state: state, name: name)
+      ModuleFileUnread { path: _, cause: _ } => keyed_import_mark_visited(state: state, name: name)
+      ModuleFileDisagrees { path: _, requested: _, declared: _ } => keyed_import_mark_visited(state: state, name: name)
       }
     }
   }
 }
 
-fn keyed_import_walk(state: KeyedImportClosureState, exclude_substrings: List<String>) -> KeyedImportFold {
-  match state.refusal {
-    Present { value: r } => KeyedImportFoldRefused { module: r.module, cause: r.cause }
-    Absent => match state.queue |> first {
-      Present { value: name } =>
-        let rest = state.queue |> skip(1)
-        let stepped = keyed_import_absorb(
-          state: KeyedImportClosureState {
-            reached: state.reached,
-            visited: state.visited,
-            queue: rest,
-            refusal: state.refusal
-          },
-          name: name,
-          exclude_substrings: exclude_substrings
-        )
-        keyed_import_walk(state: stepped, exclude_substrings: exclude_substrings)
-      Absent => KeyedImportFoldComplete { paths: state.reached }
-    }
+fn keyed_import_walk(state: KeyedImportClosureState, exclude_substrings: List<String>) -> FreeMonoid<String> {
+  match state.queue |> first {
+    Present { value: name } =>
+      let rest = state.queue |> skip(1)
+      let stepped = keyed_import_absorb(
+        state: KeyedImportClosureState {
+          reached: state.reached,
+          visited: state.visited,
+          queue: rest
+        },
+        name: name,
+        exclude_substrings: exclude_substrings
+      )
+      keyed_import_walk(state: stepped, exclude_substrings: exclude_substrings)
+    Absent => state.reached
   }
 }
 
@@ -2001,19 +1926,16 @@ fn dependency_closure_live_excluding(
   entry_path: String,
   pool_roots: List<String>,
   exclude_substrings: List<String>
-) -> KeyedImportFold {
+) -> FreeMonoid<String> {
   let entry_name = keyed_module_name_of_path(entry_path: entry_path)
   if entry_name == "" {
-    // Fail closed: an entry the layout law cannot name is not an empty program, it is an
-    // entry the fold cannot answer for.
-    KeyedImportFoldRefused { module: entry_path, cause: "layout law names no module for the entry path" }
+    no_paths
   } else {
     keyed_import_walk(
       state: KeyedImportClosureState {
         reached: no_paths,
         visited: no_paths,
-        queue: [entry_name],
-        refusal: Absent
+        queue: [entry_name]
       },
       exclude_substrings: exclude_substrings
     )
@@ -2024,7 +1946,7 @@ fn import_closure_live_excluding(
   entry_path: String,
   pool_roots: List<String>,
   exclude_substrings: List<String>
-) -> KeyedImportFold {
+) -> FreeMonoid<String> {
   dependency_closure_live_excluding(
     entry_path: entry_path,
     pool_roots: pool_roots,
@@ -2032,7 +1954,7 @@ fn import_closure_live_excluding(
   )
 }
 
-fn import_closure_live(entry_path: String, pool_roots: List<String>) -> KeyedImportFold {
+fn import_closure_live(entry_path: String, pool_roots: List<String>) -> FreeMonoid<String> {
   import_closure_live_excluding(
     entry_path: entry_path,
     pool_roots: pool_roots,

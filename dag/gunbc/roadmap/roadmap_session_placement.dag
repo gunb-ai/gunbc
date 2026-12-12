@@ -627,7 +627,7 @@ fn session_abandon_release(stores: SessionPlacementStores, grant: SessionPlaceme
   let freed = compute_release_on(store: stores.store, partition: grant.partition, appropriation: session_ledger_fold_ceiling, release_law: agent_session_release_law, writers: stores.writers, reference: grant.lease.reference, reason: reason)
   let write = session_placement_release_write(
     records_dir: stores.records_dir, node_id: grant.node_id, attempt_key: grant.attempt_key, ordinal: grant.ordinal,
-    grant_binding: Present { value: SessionGrantBinding { grant_identity: grant.lease.fence.resource as String, fence_generation: grant.lease.fence.generation } },
+    grant_binding: Present { value: SessionGrantBinding { grant_identity: grant.lease.fence.grant as String, fence_generation: grant.lease.fence.generation } },
     reason: reason, freed: freed)
   SessionAbandonment {
     freed: Present { value: freed },
@@ -751,7 +751,7 @@ fn session_placement_record_of(host: String, grant: SessionPlacementGrant, launc
     host: host,
     unit: grant.unit as String,
     reference: grant.lease.reference as String,
-    grant_identity: grant.lease.fence.resource as String,
+    grant_identity: grant.lease.fence.grant as String,
     fence_generation: grant.lease.fence.generation,
     granted_at: grant.lease.granted_at,
     expires_at: grant.lease.expires_at,

@@ -185,9 +185,8 @@ import gunbc.runner.runner_slot_provision { runner_slot_member_from_instance_nam
 import extdeps.posix.shell_command_language { posix_single_quote }
 import gunbc.fleet.fleet_converge_plan_cli {
   fleet_converge_plan_cli_note,
-  fleet_converge_deploy_retired,
+  fleet_converge_deploy_branch_admits,
 }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.runner.runner_slot_retirement {
@@ -2538,19 +2537,15 @@ test fn locked_apply_runs_the_guard_as_the_lease_owner_for_any_invoker() -> Bool
 }
 
 
-// THE OPERATOR-LOCAL DEPLOY MODE IS RETIRED (operator decision 2026-12-10, escalation msg_1d9d597d;
-// prod gap 1 F1). The typed dissolution cause is the whole answer; the branch-admission helper the
-// retired arm used is DELETED with it (the live CI lane enforces the branch rule through
-// gunbc.live_deploy.pre_swap_admission checkout_branch_for_admission — coverage handoff named, the
-// retired CLI helper was consumed only by its own claim).
-test fn converge_mode_deploy_refuses_with_the_typed_dissolution() -> Bool {
-  match fleet_converge_deploy_retired() {
-    ExitFailure { code: _, reason: r } =>
-      string_contains(s: r, pattern: "OperatorLocalDeployDissolved")
-        && string_contains(s: r, pattern: "msg_1d9d597d")
-        && string_contains(s: r, pattern: "dashboard_deploy")
-    ExitSuccess => false
-  }
+// Operator 2026-10-09: empty requirement admits the observed branch. A named requirement still
+// has to match. An empty checkout never admits.
+test fn deploy_branch_policy_admits_any_observed_branch_when_unconstrained() -> Bool {
+  fleet_converge_deploy_branch_admits(observed: "main", required: "main")
+    && fleet_converge_deploy_branch_admits(observed: " main\n", required: "main")
+    && fleet_converge_deploy_branch_admits(observed: "session/x", required: "")
+    && !fleet_converge_deploy_branch_admits(observed: "worktree-fleet-converge-status", required: "main")
+    && !fleet_converge_deploy_branch_admits(observed: "", required: "")
+    && !fleet_converge_deploy_branch_admits(observed: "", required: "main")
 }
 
 

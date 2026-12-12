@@ -38,7 +38,6 @@ import v2.compiler.infer {
   infer_descent_witness_for_node,
   infer_close_produced_at_declared,
   infer_settled_actual_instances,
-  infer_no_type_variable_instances,
   infer_generic_formal_pair_is_shape_mismatch,
   inferred_facts_from_derived_type,
 }
@@ -101,8 +100,7 @@ test fn settled_instance_binds_a_to_token_stream() -> Bool {
         entries: entries,
         type_params: [^cgbi_a],
         declarations: empty_symbol_index(),
-        bindings: empty_symbol_index(),
-        seed: infer_no_type_variable_instances()
+        bindings: empty_symbol_index()
       )
       // A must appear bound to the supplied token-stream type node.
       fold(settled, init: false, f: fn(found, inst) {
@@ -166,8 +164,7 @@ test fn settled_instance_binds_a_when_alias_resolves() -> Bool {
         entries: entries,
         type_params: [^cgbi_a],
         declarations: declarations,
-        bindings: bindings,
-        seed: infer_no_type_variable_instances()
+        bindings: bindings
       )
       fold(settled, init: false, f: fn(found, inst) {
         found || (inst.binder == ^cgbi_a && node_same_occurrence(a: inst.instance, b: token_stream_ty))
@@ -191,8 +188,7 @@ test fn unsettled_actual_binds_nothing() -> Bool {
     entries: empty_map(),
     type_params: [^cgbi_a],
     declarations: empty_symbol_index(),
-    bindings: empty_symbol_index(),
-    seed: infer_no_type_variable_instances()
+    bindings: empty_symbol_index()
   )
   !fold(settled, init: false, f: fn(found, inst) {
     found || (inst.binder == ^cgbi_a)
@@ -301,8 +297,7 @@ fn cgbi_settle(formal: Node, produced: Node, type_params: List<Symbol>, declarat
         entries: entries,
         type_params: type_params,
         declarations: declarations,
-        bindings: bindings,
-        seed: infer_no_type_variable_instances()
+        bindings: bindings
       ))
   }
 }
@@ -354,8 +349,7 @@ test fn phantom_alias_position_binds_nothing() -> Bool {
         entries: entries,
         type_params: [^cgbi_a],
         declarations: declarations,
-        bindings: bindings,
-        seed: infer_no_type_variable_instances()
+        bindings: bindings
       )
       !fold(settled, init: false, f: fn(found, inst) {
         found || (inst.binder == ^cgbi_a)
@@ -398,8 +392,7 @@ test fn real_alias_position_pairs_when_param_in_rhs() -> Bool {
         entries: entries,
         type_params: [^cgbi_a],
         declarations: declarations,
-        bindings: bindings,
-        seed: infer_no_type_variable_instances()
+        bindings: bindings
       )
       fold(settled, init: false, f: fn(found, inst) {
         found || (inst.binder == ^cgbi_a && node_same_occurrence(a: inst.instance, b: int_ty))

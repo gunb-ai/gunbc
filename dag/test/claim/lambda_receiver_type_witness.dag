@@ -1,13 +1,6 @@
 module test.claim.lambda_receiver_type_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  single_module_fixture,
-  row_count,
-  selector_all_blocking,
-  cmp_eq,
-}
+import gunbc.compile_diagnostic_census { CompileDiagnosticCensus, CensusObserved, CensusNotRunnable, census_blocking_rows }
 
 // A LAMBDA PARAMETER MUST RECEIVE THE TYPE ITS DECLARED CALLABLE GIVES IT. When a record field is
 // declared fn(A) -> B and a lambda is supplied for it, the lambda's unannotated parameter is bound
@@ -47,31 +40,22 @@ import gunbc.instruments.multi_module_compile_fixture {
 // own cause, never the expected red: could-not-measure and measured-nothing are different states
 // and only one is evidence, which is why the helpers answer a negative sentinel there rather than a
 // zero. dissolve-on: never -- permanent regression control for callable-type resolution.
-//
-// ROUTE: each test is one census row over a single_module_fixture; the deleted seed helper counted
-// the blocking rows, so `== 0` is the AllBlocking count Eq 0. count(blocking_rows) == 0 holds exactly
-// when the blocking-row total is 0 (every row-count is at least one), so the predicate is unchanged.
-// CensusNotRunnable on the seed returned a negative sentinel (never `== 0`); on the route an
-// unrunnable operand is a typed CensusNotRunnable, never held.
 
 data lamrecv_method_probe_source: String = "module lamrecv_method_probe_mod\n\nimport test.fixture.lambda_receiver_provider \{ LamrecvPayload, LamrecvAlgebra, LamrecvHolder }\n\nfn lamrecv_method(x: LamrecvPayload, y: LamrecvPayload) -> LamrecvHolder<LamrecvPayload> \{\n  LamrecvHolder \{ run: fn(alg) \{ (alg.combine)(x, y) } }\n}\n"
 
 data lamrecv_field_probe_source: String = "module lamrecv_field_probe_mod\n\nimport test.fixture.lambda_receiver_provider \{ LamrecvPayload, LamrecvAlgebra, LamrecvHolder }\n\nfn lamrecv_field(x: LamrecvPayload) -> LamrecvHolder<LamrecvPayload> \{\n  LamrecvHolder \{ run: fn(alg) \{ alg.unit } }\n}\n"
 
-test fn method_call_on_a_lambda_parameter_receiver_resolves() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(lamrecv_method_probe_source)),
-    selector_all_blocking(),
-    cmp_eq(),
-    0
-  )
+fn lamrecv_blocking_count(source: String) -> Int {
+  match compile_dag_diagnostic_census(source) {
+    CensusObserved { rows: rows } => count(census_blocking_rows(rows: rows))
+    CensusNotRunnable { cause: _ } => 0 - 1
+  }
 }
 
-test fn field_read_on_a_lambda_parameter_receiver_resolves() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(lamrecv_field_probe_source)),
-    selector_all_blocking(),
-    cmp_eq(),
-    0
-  )
+test fn method_call_on_a_lambda_parameter_receiver_resolves() -> Bool {
+  lamrecv_blocking_count(source: lamrecv_method_probe_source) == 0
+}
+
+test fn field_read_on_a_lambda_parameter_receiver_resolves() -> Bool {
+  lamrecv_blocking_count(source: lamrecv_field_probe_source) == 0
 }

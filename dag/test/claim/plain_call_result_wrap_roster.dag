@@ -62,13 +62,5 @@ test data plain_call_to_declared_method_roster_name_is_not_wrapped: CompileFixtu
 test data plain_call_to_rt_bridge_keeps_its_wrap: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module(plain_call_rt_bridge_source())), "src/wrapplaincallrt.rs", ["Rc::new(v1_rt::map_keys("], [])
 
-// CORRECTED ON call-emission-claims-hold-again-after-the-host-seam-projection-change (debt leaf): the second string names the `skip` roster row's own template,
-// `v1_rt::list_skip(&{recv}, {arg})`, which is what dag/extdeps/languages/rust/emit.dag has carried
-// since fa44b981025 ("v1 closeout mega branch", #13641, 2026-10-10); the row was written against the
-// pre-#13641 template `.iter().cloned().skip({arg})` (git log -S '.iter().cloned().skip(' --
-// dag/extdeps/languages/rust/emit.dag names that change as the only one). The predicate is unchanged:
-// this row still goes RED when the method roster is severed from the position it lowers, because then
-// the wrap `Rc::new(` is missing -- which is what the module header says this row measures, and the
-// other two rows of the module still pin the other two directions.
 test data method_template_call_keeps_its_wrap: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(method_template_source())), "src/wrapmethodcall.rs", ["Rc::new(", "v1_rt::list_skip(&"], [])
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(method_template_source())), "src/wrapmethodcall.rs", ["Rc::new(", ".iter().cloned().skip("], [])

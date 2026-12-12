@@ -109,51 +109,6 @@ enum ParsedExpectation {
         source_b: String,
         relation: CensusPairRelation,
     },
-    /// THE POSITIVE EMISSION CONTROL over the hermetic host fold: compile completed, zero blocking
-    /// diagnostics, at least one emitted file, positive module count. Realized only on a
-    /// `HermeticRenderedManifest` operand, whose fold the runner already reads once in `observe`; the
-    /// facts come from that SAME host outcome (no second compile, no re-derived digest — the digests
-    /// are plain `String` in the outcome and nonempty by their fixed-width-hex producers). A `Single`
-    /// (measure-armed, render-nothing) operand asked for this is refused by name: rendering nothing
-    /// cannot evidence an emission.
-    CompletedEmission,
-    /// THE MODULE COUNT, PINNED, over the hermetic host fold: the host's `module_count` compared with
-    /// `k` by `cmp` (`Eq` pins "== k" — that the compile processed exactly k modules; `AtLeast` pins
-    /// ">= k"). Read from the SAME hermetic host outcome `CompletedEmission` reads, never a second
-    /// compile. A `Single` (measure-armed) operand reports no module count and is refused by name.
-    ModuleCount { cmp: CensusCmp, k: i64 },
-    /// THE STRUCTURED REGISTRY PROJECTION over the hermetic host fold: the resolved-registry
-    /// signature for `(owner_module, declaration_name)`, compared by `compare`. The exact form pins
-    /// `ordered_parameter_names` for ORDERED EQUALITY; the containment forms pin only whether one
-    /// named parameter is a MEMBER (present / absent) of that list — the faithful port of a witness
-    /// that asserted `resolved_rust_fn_has_parameter` / its negation, which tests membership of one
-    /// parameter and must NOT flip on an incidental parameter added or reordered by an unrelated
-    /// emitter change. This is the one check inexpressible as emitted text: the emitted Rust folds
-    /// params into a rendering (emit_ident/resource transforms), so a text `includes` on the emitted
-    /// file cannot pin the ORDER and MEMBERSHIP of the authored parameter names at registry grain —
-    /// only the registry projection can. It reads `resolved_rust_functions` from the SAME hermetic
-    /// host outcome `CompletedEmission` reads (no second compile). A `Single` (measure-armed) operand
-    /// builds no such projection and is refused by name. When the named `(owner, declaration)` is
-    /// absent that is the harness's, not the subject's: a typed refusal (`ProjectionDeclarationAbsent`),
-    /// never a did-not-hold that would let a mistyped name pass as discriminating — including for the
-    /// `Lacks` form, where an absent row must not green a "lacks parameter" red. A present signature
-    /// whose comparison fails is `DidNotHold` (the subject differs).
-    Projection {
-        owner_module: String,
-        declaration_name: String,
-        compare: ProjectionCompare,
-    },
-}
-
-/// HOW the resolved-registry signature's ordered parameter names are compared, as a CLOSED set: the
-/// exact whole list, or containment of one named parameter (present / absent). Exact is the whole-list
-/// obligation; Contains/Lacks are the faithful `has_parameter` / `!has_parameter` oracles, which pin
-/// only membership of the named parameter so an incidental parameter change cannot flip them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ProjectionCompare {
-    Exact(Vec<String>),
-    Contains(String),
-    Lacks(String),
 }
 
 /// THE CLOSED RELATION between two censuses. Exactly the three the deleted accessors spelled -- no
@@ -244,14 +199,6 @@ enum CensusSelector {
         subject: String,
         severity: Severity,
     },
-    /// COMPLEMENT of `Located`: every row at `severity` whose `(class, subject)` is NOT the given key.
-    /// Combined with `Located { class, subject, severity } >= 1` this expresses "exactly the blocking
-    /// rows are at this key", which needs no cross-selector equality and no literal count.
-    NotLocated {
-        class: String,
-        subject: String,
-        severity: Severity,
-    },
 }
 
 /// THE COMPARATORS the single-census `Count` uses. Observed sums are non-negative, so the corpus's
@@ -265,20 +212,7 @@ enum CensusCmp {
 struct ParsedCheck {
     modules: Vec<ParsedModule>,
     entry: String,
-    acquisition: Acquisition,
     expectation: ParsedExpectation,
-}
-
-/// HOW THE FIXTURE'S BYTES REACH A COMPILER, declared by the manifest's constructor (the `.dag`
-/// `FixtureAcquisition`). Dispatching on this rather than on `modules.len()` is what keeps a
-/// one-module HERMETIC fixture on the render-everything host fold (so its emission controls survive)
-/// and a one-module MEASURE-ARMED census fixture on the render-nothing fold (so its pinned histogram
-/// is the one the compiler actually raises under the armed bracket). The two folds share the
-/// diagnostic representation but not their semantics; module count does not decide between them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Acquisition {
-    Single,
-    Manifest,
 }
 
 fn str_field(
@@ -492,11 +426,6 @@ fn parse_census_selector(ctx: &InterpContext, selector: &Value) -> Result<Census
                 subject: str_field(ctx, fields, "subject_name")?,
                 severity: parse_census_severity(ctx, fields)?,
             }),
-            "NotLocated" => Ok(CensusSelector::NotLocated {
-                class: str_field(ctx, fields, "diagnostic_class")?,
-                subject: str_field(ctx, fields, "subject_name")?,
-                severity: parse_census_severity(ctx, fields)?,
-            }),
             other => Err(format!(
                 "`CensusSelector` variant `{other}` is not one the runner realizes"
             )),
@@ -590,28 +519,6 @@ fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, Str
             .ok_or_else(|| "`fixture` is absent".to_string())?;
         let fixture_fields = record_fields(ctx, fixture, "RunnerFixtureManifest")?;
         let entry = str_field(ctx, fixture_fields, "entry")?;
-        // THE DECLARED ACQUISITION CONTRACT, read from the manifest the constructor built. Not derived
-        // from the module count.
-        let acquisition_value = ctx
-            .field(fixture_fields, "acquisition")
-            .ok_or_else(|| "`acquisition` is absent".to_string())?;
-        let acquisition = match acquisition_value {
-            Value::Variant { variant_name, .. } => match ctx.resolve(*variant_name).as_str() {
-                "MeasureArmedSingleSource" => Acquisition::Single,
-                "HermeticRenderedManifest" => Acquisition::Manifest,
-                other => {
-                    return Err(format!(
-                        "`FixtureAcquisition` variant `{other}` is not one the runner realizes"
-                    ))
-                }
-            },
-            other => {
-                return Err(format!(
-                    "`acquisition` is `{}`, expected a FixtureAcquisition",
-                    ctx.format_value(other)
-                ))
-            }
-        };
         let modules_value = ctx
             .field(fixture_fields, "modules")
             .ok_or_else(|| "`modules` is absent".to_string())?;
@@ -714,48 +621,6 @@ fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, Str
                     let relation = parse_census_pair_relation(ctx, expectation_fields)?;
                     ParsedExpectation::CensusPair { source_b, relation }
                 }
-                "CompletedEmissionExpected" => ParsedExpectation::CompletedEmission,
-                "ResolvedRustFnsExpected" => ParsedExpectation::Projection {
-                    owner_module: str_field(ctx, expectation_fields, "owner_module")?,
-                    declaration_name: str_field(ctx, expectation_fields, "declaration_name")?,
-                    compare: ProjectionCompare::Exact(str_list_field(
-                        ctx,
-                        expectation_fields,
-                        "ordered_parameter_names",
-                    )?),
-                },
-                "ResolvedRustFnContainsExpected" => ParsedExpectation::Projection {
-                    owner_module: str_field(ctx, expectation_fields, "owner_module")?,
-                    declaration_name: str_field(ctx, expectation_fields, "declaration_name")?,
-                    compare: ProjectionCompare::Contains(str_field(
-                        ctx,
-                        expectation_fields,
-                        "parameter_name",
-                    )?),
-                },
-                "ResolvedRustFnLacksExpected" => ParsedExpectation::Projection {
-                    owner_module: str_field(ctx, expectation_fields, "owner_module")?,
-                    declaration_name: str_field(ctx, expectation_fields, "declaration_name")?,
-                    compare: ProjectionCompare::Lacks(str_field(
-                        ctx,
-                        expectation_fields,
-                        "parameter_name",
-                    )?),
-                },
-                "ModuleCountExpected" => {
-                    let cmp = parse_census_cmp(ctx, expectation_fields)?;
-                    let k = match ctx.field(expectation_fields, "k") {
-                        Some(Value::Int(n)) => *n,
-                        Some(other) => {
-                            return Err(format!(
-                                "field `k` is `{}`, expected Int",
-                                ctx.format_value(other)
-                            ))
-                        }
-                        None => return Err("field `k` is absent".to_string()),
-                    };
-                    ParsedExpectation::ModuleCount { cmp, k }
-                }
                 other => {
                     return Err(format!(
                         "`CompileExpectation` variant `{other}` is not one the runner realizes"
@@ -772,7 +637,6 @@ fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, Str
         parsed.push(ParsedCheck {
             modules,
             entry,
-            acquisition,
             expectation,
         });
     }
@@ -863,21 +727,15 @@ fn run_row_checks(ctx: &InterpContext, function: &str, value: &Value) -> ClaimOu
     // memo that re-derives a fold from a key. See `CheckPlan` for the doctrine: a census is a function
     // of the source AND the live corpus files it imports, so gunbc.census_memo_seed_growth deleted the
     // lifetime memo precisely because its key omitted the corpus content digest its guard no longer held.
-    let mut operands: Vec<FixtureOperand> = Vec::new();
+    let mut operands: Vec<String> = Vec::new();
     let plans: Vec<CheckPlan> = checks
         .iter()
         .map(|check| plan_check(check, &mut operands))
         .collect();
-    // THE FOLD BRANCHES ON THE OPERAND KIND, but both branches drive the SAME compile the deleted
-    // seed calls drove. A single source runs the measure-armed census fold
-    // (`emit_host::compile_dag_diagnostic_census`); a caller-authored multi-module manifest runs the
-    // tested host realization (`emit_host::compile_dag_multi_module_fixture`) and projects its
-    // diagnostic set into the SAME `CompileDiagnosticCensus` a single-source fold yields -- both arms
-    // of that outcome already carry `Vec<CompileDiagnosticCensusRow>`, so the census comparison reads
-    // one representation, and an instrument refusal (ragged/empty/dup-path manifest) becomes the typed
-    // `NotRunnable`, never a histogram read as clean. Reusing the host realization is required: a
-    // second multi-module compile would be the fork (the layer-1 refusal named this item as its owner).
-    let observations: Vec<Observation> = operands.iter().map(observe).collect();
+    let observations: Vec<super::CompileDiagnosticCensus> = operands
+        .iter()
+        .map(|operand| super::emit_host::compile_dag_diagnostic_census(operand))
+        .collect();
     let mut verdicts: Vec<CheckVerdict> = Vec::with_capacity(checks.len());
     for (index, check) in checks.iter().enumerate() {
         let verdict = run_check(check, &plans[index], &observations);
@@ -993,14 +851,6 @@ enum CheckPlan {
     Refused { refusal: FixtureCheckRefusal },
     /// Census arm: the blocking histogram is `observations[slot]`, acquired once for this operand.
     Census { slot: usize },
-    /// Positive emission-control arm: the hermetic host fold's completed/emitted/module facts are
-    /// `observations[slot].emission`, acquired by the SAME fold the census reads. Only ever planned for
-    /// a `Manifest` (hermetic) operand.
-    CompletedEmission { slot: usize },
-    /// Module-count arm: the hermetic host fold's `module_count` (`observations[slot].emission`) is
-    /// compared with the row's `k` by `cmp`. Planned only for a `Manifest` (hermetic) operand; a
-    /// byte-identical manifest shares its acquired observation with a `CompletedEmission` slot.
-    ModuleCount { slot: usize },
     /// Census-pair arm: both histograms are `observations[slot_a]` and `observations[slot_b]`; if the
     /// two operands are byte-identical they are the SAME slot -- one acquired observation, deliberately
     /// shared (an operand is its bytes, not its textual position).
@@ -1008,355 +858,77 @@ enum CheckPlan {
     /// Text/refusal arm: the readout compiles these fixture bytes itself (the layer-1 readout is not
     /// the census fold and is not memoized).
     Readout { source: String },
-    /// HERMETIC TEXT arm: the `(path, content)` list is `observations[slot].emission.emitted`, the
-    /// SAME host outcome the census and positive control read — the fold rendered every module, so no
-    /// second compile. Planned only for a `Manifest` operand whose text names a path the fold emitted.
-    ReadoutHermetic { slot: usize },
-    /// PROJECTION arm: the resolved-registry signatures are `observations[slot].emission
-    /// .resolved_rust_functions`, read from the SAME hermetic host outcome. Planned only for a
-    /// `Manifest` operand; the measure-armed fold builds no projection.
-    Projection { slot: usize },
 }
 
 /// Intern a census operand by its exact bytes: byte-identical operands get the same slot (one fold),
 /// differing bytes get different slots (independent folds). Grouping is by content, so a pair whose two
-/// sides are the same source reads ONE observation for both. A single source keys on its bytes; a
-/// multi-module manifest keys on a canonical serialization of (entry, [(path, content)]) so two
-/// byte-identical manifests share ONE acquired fold (acquisition-once holds across the module list,
-/// not just a lone source).
-enum FixtureOperand {
-    Single {
-        source: String,
-    },
-    Manifest {
-        paths: Vec<String>,
-        contents: Vec<String>,
-        entry: String,
-    },
-}
-
-fn intern_single(operands: &mut Vec<FixtureOperand>, bytes: &str) -> usize {
-    if let Some(index) = operands.iter().position(|existing| match existing {
-        FixtureOperand::Single { source } => source == bytes,
-        FixtureOperand::Manifest { .. } => false,
-    }) {
+/// sides are the same source reads ONE observation for both.
+fn intern_operand(operands: &mut Vec<String>, bytes: &str) -> usize {
+    if let Some(index) = operands.iter().position(|existing| existing == bytes) {
         return index;
     }
-    operands.push(FixtureOperand::Single {
-        source: bytes.to_string(),
-    });
+    operands.push(bytes.to_string());
     operands.len() - 1
 }
 
-/// Intern a manifest operand by STRUCTURAL EQUALITY over its `entry` and its ORDERED
-/// `[(path, content)]` pairs. There is deliberately no serialization, no hash and no new identity
-/// scheme: fixture contents may legitimately carry ANY bytes (malformed programs are exactly what a
-/// fixture is for), so any delimiter-based key is non-injective and would let two distinct manifests
-/// share one acquired fold. Vec equality is content-exact and ORDER-SENSITIVE, so two manifests that
-/// differ in entry, in any path, in any content, or in the ORDER of their modules get separate operands
-/// (separate folds) — which is what acquisition-once requires: identical inputs only. Order is not
-/// claimed immaterial to the host compile, so it is part of the subject.
-fn intern_manifest(
-    operands: &mut Vec<FixtureOperand>,
-    paths: &[String],
-    contents: &[String],
-    entry: &str,
-) -> usize {
-    if let Some(index) = operands.iter().position(|existing| match existing {
-        FixtureOperand::Manifest {
-            paths: p,
-            contents: c,
-            entry: e,
-        } => p == paths && c == contents && e == entry,
-        FixtureOperand::Single { .. } => false,
-    }) {
-        return index;
-    }
-    operands.push(FixtureOperand::Manifest {
-        paths: paths.to_vec(),
-        contents: contents.to_vec(),
-        entry: entry.to_string(),
-    });
-    operands.len() - 1
-}
-
-/// THE FOLD, one function so the runner and its unit controls share the exact projection. A single
-/// source runs the measure-armed census fold (`emit_host::compile_dag_diagnostic_census`); a
-/// caller-authored multi-module manifest runs the tested host realization
-/// (`emit_host::compile_dag_multi_module_fixture`) and projects its diagnostic set into the SAME
-/// `CompileDiagnosticCensus` a single-source fold yields -- both arms of that outcome already carry
-/// `Vec<CompileDiagnosticCensusRow>`, so the census comparison reads one representation, and an
-/// instrument refusal (ragged/empty/duplicate-path/missing-entry manifest) becomes the typed
-/// `NotRunnable`, never a histogram read as clean. Reusing the host realization is required: a second
-/// multi-module compile would be the fork (the layer-1 refusal named this item as its owner). Note the
-/// two folds SHARE A REPRESENTATION, NOT SEMANTICS: the host fold is hermetic and renders every module,
-/// while the single-source census is measure-armed and renders nothing — a verdict must never be assumed
-/// to transfer between them.
-/// THE EMISSION FACTS the hermetic host fold reports on a completed compile, retained from the SAME
-/// host outcome the census is read from (never a second compile). The original arity/omission/collision
-/// positive controls required these on top of "zero diagnostics"; the multi-module census arm had been
-/// projecting `CompileCompleted` down to its diagnostic set and discarding them, so a port that kept
-/// only the diagnostics could green on a compile that emitted nothing or produced no module.
-/// `source_digest`/`compiler_digest` are NOT here: they are plain `String` in the host outcome
-/// (`MultiModuleCompileFixtureOutcome` in `cli_run.rs`), and their nonemptiness is guaranteed by their
-/// PRODUCERS, not a field type — `source_digest` is `multi_module_fixture_source_digest`
-/// (`atom_identity_hash`/`hash_combine`) and `compiler_digest` is `transform_content_digest`
-/// (`bytes_identity_hash`), each a fixed-width hex, so a completed arm exists only over digests the
-/// producer already made nonempty; re-checking a value the producer guarantees is a decoy.
-#[derive(Clone, Debug)]
-struct EmissionFacts {
-    /// The host reported `CompileCompleted` (as opposed to `CompileRefused`).
-    completed: bool,
-    /// The number of modules the host fold reported.
-    module_count: i64,
-    /// How many files the host fold emitted.
-    emitted_files: usize,
-    /// The emitted files as `(path, content)` pairs, in emit order — the SAME bytes the fold rendered
-    /// (`result.files`), retained so a hermetic text check reads them from THIS outcome (no second
-    /// compile). Empty for a refused compile (it emitted nothing).
-    emitted: Vec<(String, String)>,
-    /// The resolved-registry projection the fold built BEFORE emit, for the structured projection
-    /// check (ordered parameter names are inexpressible as emitted text). Empty for a refused compile.
-    resolved_rust_functions: Vec<super::ResolvedRustFnSignature>,
-}
-
-/// ONE OPERAND'S ACQUIRED OBSERVATION: the census (the representation both folds share) plus, for a
-/// hermetic manifest only, the emission facts the host fold reported alongside it. `emission` is
-/// `None` for a measure-armed single source, which renders nothing and therefore has no emission to
-/// report — a positive-control check over such an operand is refused by name, never read as zero.
-#[derive(Clone, Debug)]
-struct Observation {
-    census: super::CompileDiagnosticCensus,
-    emission: Option<EmissionFacts>,
-}
-
-/// THE FOLD, ONE COMPILE PER DISTINCT OPERAND. Both branches drive the SAME compile the deleted seed
-/// calls drove: a single source runs the measure-armed census fold
-/// (`emit_host::compile_dag_diagnostic_census`); a caller-authored hermetic manifest runs the tested
-/// host realization (`emit_host::compile_dag_multi_module_fixture`). The host fold's
-/// `CompileCompleted`/`CompileRefused` arms carry BOTH the diagnostic vector (projected into the SAME
-/// `CompileDiagnosticCensus` a single-source fold yields, so the census comparison reads one
-/// representation) AND the emission facts, which are retained here rather than discarded — the census
-/// and the positive control read ONE compile, never two. An instrument refusal
-/// (ragged/empty/duplicate-path/missing-entry manifest) becomes the typed `NotRunnable` with no
-/// emission, never a histogram read as clean. Reusing the host realization is required: a second
-/// multi-module compile would be the fork (the layer-1 refusal named this item as its owner). The two
-/// folds SHARE A REPRESENTATION, NOT SEMANTICS: the host fold is hermetic and renders every module,
-/// while the single-source census is measure-armed and renders nothing — a verdict must never be
-/// assumed to transfer between them, which is why acquisition (not module count) picks the fold.
-fn observe(operand: &FixtureOperand) -> Observation {
-    match operand {
-        FixtureOperand::Single { source } => Observation {
-            census: super::emit_host::compile_dag_diagnostic_census(source),
-            emission: None,
-        },
-        FixtureOperand::Manifest {
-            paths,
-            contents,
-            entry,
-        } => match super::emit_host::compile_dag_multi_module_fixture(paths, contents, entry) {
-            super::MultiModuleCompileFixtureOutcome::CompileCompleted {
-                module_count,
-                emitted_files,
-                emitted_file_contents,
-                resolved_rust_functions,
-                diagnostics,
-                ..
-            } => Observation {
-                census: super::CompileDiagnosticCensus::Observed(diagnostics),
-                emission: Some(EmissionFacts {
-                    completed: true,
-                    module_count,
-                    emitted_files: emitted_files.len(),
-                    emitted: emitted_file_contents,
-                    resolved_rust_functions,
-                }),
-            },
-            super::MultiModuleCompileFixtureOutcome::CompileRefused {
-                module_count,
-                diagnostics,
-                ..
-            } => Observation {
-                census: super::CompileDiagnosticCensus::Observed(diagnostics),
-                emission: Some(EmissionFacts {
-                    completed: false,
-                    module_count,
-                    emitted_files: 0,
-                    emitted: Vec::new(),
-                    resolved_rust_functions: Vec::new(),
-                }),
-            },
-            super::MultiModuleCompileFixtureOutcome::InstrumentRefused { cause } => Observation {
-                census: super::CompileDiagnosticCensus::NotRunnable(format!(
-                    "compile_dag_multi_module_fixture: {cause}"
-                )),
-                emission: None,
-            },
-        },
-    }
-}
-
-/// THE CENSUS PROJECTION, kept so the unit controls and the readout share the exact diagnostic
-/// projection the runner uses. It folds through the same `observe`; the emission facts it drops are
-/// read by the positive-control arm via `observe` directly, never from here.
-fn fold_operand(operand: &FixtureOperand) -> super::CompileDiagnosticCensus {
-    observe(operand).census
-}
-
-/// Decide one check's plan: validate it, read its fixture bytes, and register its census operand(s)
-/// so each distinct operand is folded exactly once by the caller. A harness refusal is recorded in the
-/// plan (never a compile); a readout carries its own source.
-fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckPlan {
-    // AN EMPTY MANIFEST NAMES NO SUBJECT. Refuse it before any `modules[0]` access (which would panic)
-    // and before the multi-module branch (whose guard is `len > 1`, so an empty list fell through it).
-    // This is the same typed refusal the wider-than-single case carries, with `module_count: 0` — no
-    // new variant; the runner says plainly it got no subject rather than compiling nothing and reporting
-    // a verdict.
-    if check.modules.is_empty() {
+/// Decide one check's plan: validate it (single module, the fixture entry path), read its fixture bytes,
+/// and register its census operand(s) so each distinct operand is folded exactly once by the caller. A
+/// harness refusal is recorded in the plan (never a compile); a readout carries its own source.
+fn plan_check(check: &ParsedCheck, operands: &mut Vec<String>) -> CheckPlan {
+    // LAYER 1 IS SINGLE-MODULE. A multi-module manifest is layer 2's later subject; the row family
+    // already carries the list, and here the runner says plainly what it cannot do rather than
+    // compiling a prefix of it.
+    if check.modules.len() != 1 {
         return CheckPlan::Refused {
-            refusal: FixtureCheckRefusal::ManifestNotSingleModule { module_count: 0 },
+            refusal: FixtureCheckRefusal::ManifestNotSingleModule {
+                module_count: check.modules.len(),
+            },
         };
     }
-    // THE MANIFEST KIND, DECIDED BY THE DECLARED ACQUISITION CONTRACT — never by module count.
-    // A hermetic manifest (however many modules) runs the tested host realization, which renders every
-    // module and can therefore evidence both the blocking census AND emission; its realized arms are the
-    // census and the completed-emission control, and the readout/pair arms — which need a render
-    // selection or emitted-file contents the single path owns — refuse by name so a partial compile is
-    // never a decision about the wider subject. A measure-armed single source runs the render-nothing
-    // census fold, exactly the layer-1 path its 810 census claims were written against. A one-module
-    // manifest reaches its fold through its CONSTRUCTOR, which is the whole point: routing by count would
-    // send a one-module hermetic fixture to the render-nothing fold and silently drop its emission
-    // controls (#17713 review), and would arm the measure bracket for a hermetic subject that never had it.
-    match check.acquisition {
-        Acquisition::Manifest => {
-            let mut paths = Vec::with_capacity(check.modules.len());
-            let mut contents = Vec::with_capacity(check.modules.len());
-            for module in &check.modules {
-                match &module.body {
-                    ParsedBody::Inline(content) => {
-                        paths.push(module.path.clone());
-                        contents.push(content.clone());
-                    }
-                    ParsedBody::TreeFile(read_from) => {
-                        return CheckPlan::Refused {
-                            refusal: FixtureCheckRefusal::MultiModuleTreeFileUnsupported {
-                                read_from: read_from.clone(),
-                            },
-                        }
+    let module = &check.modules[0];
+    if module.path != FIXTURE_SOURCE_PATH || check.entry != FIXTURE_SOURCE_PATH {
+        return CheckPlan::Refused {
+            refusal: FixtureCheckRefusal::EntryPathNotTheFixturePath {
+                entry: check.entry.clone(),
+                module_path: module.path.clone(),
+                fixture_path: FIXTURE_SOURCE_PATH.to_string(),
+            },
+        };
+    }
+    let source = match &module.body {
+        ParsedBody::Inline(content) => content.clone(),
+        ParsedBody::TreeFile(read_from) => {
+            let path = process_workspace_root().join(read_from);
+            match std::fs::read_to_string(&path) {
+                Ok(content) => content,
+                Err(cause) => {
+                    return CheckPlan::Refused {
+                        refusal: FixtureCheckRefusal::FixtureFileUnreadable {
+                            read_from: read_from.clone(),
+                            cause: cause.to_string(),
+                        },
                     }
                 }
             }
-            match &check.expectation {
-                ParsedExpectation::Census { .. } => CheckPlan::Census {
-                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
-                },
-                ParsedExpectation::CompletedEmission => CheckPlan::CompletedEmission {
-                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
-                },
-                // HERMETIC MODULE COUNT: the host's module_count read from the SAME hermetic host
-                // outcome as CompletedEmission — no second compile.
-                ParsedExpectation::ModuleCount { .. } => CheckPlan::ModuleCount {
-                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
-                },
-                // HERMETIC TEXT: read the emitted (path, content) from the SAME host outcome the census
-                // and positive control read — the fold rendered every module, so this is the layer-1
-                // `Text` arm's comparison applied to the manifest's already-rendered bytes. A byte-
-                // identical manifest shares its interned operand with the census/emission arms.
-                ParsedExpectation::Text { .. } => CheckPlan::ReadoutHermetic {
-                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
-                },
-                // HERMETIC PROJECTION: read resolved_rust_functions from the SAME host outcome. Ordered
-                // parameter names are inexpressible as emitted text, which is why this arm exists.
-                ParsedExpectation::Projection { .. } => CheckPlan::Projection {
-                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
-                },
-                ParsedExpectation::Refusal { .. } => CheckPlan::Refused {
-                    refusal: FixtureCheckRefusal::ManifestArmUnsupported {
-                        module_count: check.modules.len(),
-                        arm: "refusal".to_string(),
-                    },
-                },
-                ParsedExpectation::UnnamedRefusal { .. } => CheckPlan::Refused {
-                    refusal: FixtureCheckRefusal::ManifestArmUnsupported {
-                        module_count: check.modules.len(),
-                        arm: "unnamed_refusal".to_string(),
-                    },
-                },
-                ParsedExpectation::CensusPair { .. } => CheckPlan::Refused {
-                    refusal: FixtureCheckRefusal::ManifestArmUnsupported {
-                        module_count: check.modules.len(),
-                        arm: "census_pair".to_string(),
-                    },
-                },
-            }
         }
-        Acquisition::Single => {
-            // THE MEASURE-ARMED SINGLE FOLD takes exactly one module pinned to the emit-check entry
-            // path — the shape `single_module_fixture` builds structurally. A wider list under this
-            // acquisition is a hand-built manifest the constructor forbids; refuse by name, do not fold.
-            if check.modules.len() != 1 {
-                return CheckPlan::Refused {
-                    refusal: FixtureCheckRefusal::ManifestNotSingleModule {
-                        module_count: check.modules.len(),
-                    },
-                };
-            }
-            let module = &check.modules[0];
-            if module.path != FIXTURE_SOURCE_PATH || check.entry != FIXTURE_SOURCE_PATH {
-                return CheckPlan::Refused {
-                    refusal: FixtureCheckRefusal::EntryPathNotTheFixturePath {
-                        entry: check.entry.clone(),
-                        module_path: module.path.clone(),
-                        fixture_path: FIXTURE_SOURCE_PATH.to_string(),
-                    },
-                };
-            }
-            let source = match &module.body {
-                ParsedBody::Inline(content) => content.clone(),
-                ParsedBody::TreeFile(read_from) => {
-                    let path = process_workspace_root().join(read_from);
-                    match std::fs::read_to_string(&path) {
-                        Ok(content) => content,
-                        Err(cause) => {
-                            return CheckPlan::Refused {
-                                refusal: FixtureCheckRefusal::FixtureFileUnreadable {
-                                    read_from: read_from.clone(),
-                                    cause: cause.to_string(),
-                                },
-                            }
-                        }
-                    }
-                }
-            };
-            match &check.expectation {
-                ParsedExpectation::Census { .. } => CheckPlan::Census {
-                    slot: intern_single(operands, &source),
-                },
-                ParsedExpectation::CensusPair { source_b, .. } => CheckPlan::CensusPair {
-                    slot_a: intern_single(operands, &source),
-                    slot_b: intern_single(operands, source_b),
-                },
-                // The measure-armed fold renders nothing; a completed/emitted/module-count control has
-                // no subject there. Refused by name, never answered from the empty render. The
-                // resolved-registry projection is built by the SAME rendering fold, so a projection over
-                // the non-rendering fold has no subject either — the same hermetic-only reason, named by
-                // the same refusal rather than a near-duplicate variant.
-                ParsedExpectation::CompletedEmission => CheckPlan::Refused {
-                    refusal: FixtureCheckRefusal::PositiveControlNotHermetic,
-                },
-                ParsedExpectation::Projection { .. } => CheckPlan::Refused {
-                    refusal: FixtureCheckRefusal::PositiveControlNotHermetic,
-                },
-                ParsedExpectation::ModuleCount { .. } => CheckPlan::Refused {
-                    refusal: FixtureCheckRefusal::PositiveControlNotHermetic,
-                },
-                _ => CheckPlan::Readout { source },
-            }
-        }
+    };
+    match &check.expectation {
+        ParsedExpectation::Census { .. } => CheckPlan::Census {
+            slot: intern_operand(operands, &source),
+        },
+        ParsedExpectation::CensusPair { source_b, .. } => CheckPlan::CensusPair {
+            slot_a: intern_operand(operands, &source),
+            slot_b: intern_operand(operands, source_b),
+        },
+        _ => CheckPlan::Readout { source },
     }
 }
 
-fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]) -> CheckVerdict {
+fn run_check(
+    check: &ParsedCheck,
+    plan: &CheckPlan,
+    observations: &[super::CompileDiagnosticCensus],
+) -> CheckVerdict {
     // THE PLAN WAS DECIDED ONCE PER CLAIM (see `plan_check`): each distinct census operand was folded
     // EXACTLY ONCE into `observations` by `run_row_checks`, and this check names its operand by SLOT.
     // THE CENSUS ARMS TAKE THE CENSUS FOLD, NOT THE READOUT BELOW. Both drive the SAME fold the deleted
@@ -1370,51 +942,14 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
         CheckPlan::Refused { refusal } => CheckVerdict::Refused(refusal.clone()),
         CheckPlan::Census { slot } => match &check.expectation {
             ParsedExpectation::Census { predicate } => {
-                run_census_check(predicate, &observations[*slot].census)
+                run_census_check(predicate, &observations[*slot])
             }
             _ => unreachable!("a census plan pairs with a census expectation"),
         },
-        CheckPlan::CompletedEmission { slot } => match &check.expectation {
-            ParsedExpectation::CompletedEmission => {
-                run_completed_emission_check(&observations[*slot])
-            }
-            _ => unreachable!(
-                "a completed-emission plan pairs with a completed-emission expectation"
-            ),
-        },
-        CheckPlan::ReadoutHermetic { slot } => match &check.expectation {
-            ParsedExpectation::Text {
-                emitted_file,
-                includes,
-                excludes,
-            } => run_readout_hermetic_check(emitted_file, includes, excludes, &observations[*slot]),
-            _ => unreachable!("a hermetic-readout plan pairs with a text expectation"),
-        },
-        CheckPlan::Projection { slot } => match &check.expectation {
-            ParsedExpectation::Projection {
-                owner_module,
-                declaration_name,
-                compare,
-            } => run_projection_check(
-                owner_module,
-                declaration_name,
-                compare,
-                &observations[*slot],
-            ),
-            _ => unreachable!("a projection plan pairs with a projection expectation"),
-        },
-        CheckPlan::ModuleCount { slot } => match &check.expectation {
-            ParsedExpectation::ModuleCount { cmp, k } => {
-                run_module_count_check(cmp, *k, &observations[*slot])
-            }
-            _ => unreachable!("a module-count plan pairs with a module-count expectation"),
-        },
         CheckPlan::CensusPair { slot_a, slot_b } => match &check.expectation {
-            ParsedExpectation::CensusPair { relation, .. } => run_census_pair_check(
-                &observations[*slot_a].census,
-                &observations[*slot_b].census,
-                relation,
-            ),
+            ParsedExpectation::CensusPair { relation, .. } => {
+                run_census_pair_check(&observations[*slot_a], &observations[*slot_b], relation)
+            }
             _ => unreachable!("a census-pair plan pairs with a census-pair expectation"),
         },
         CheckPlan::Readout { source } => {
@@ -1427,11 +962,7 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
                 // UNREACHABLE: the census arm returned above via `run_census_check`, which takes the census
                 // fold and reads no emitted file. Named only to keep this match total, so a future arm of
                 // `ParsedExpectation` is a compile error here rather than a silently dropped path.
-                ParsedExpectation::Census { .. }
-                | ParsedExpectation::CensusPair { .. }
-                | ParsedExpectation::CompletedEmission
-                | ParsedExpectation::ModuleCount { .. }
-                | ParsedExpectation::Projection { .. } => None,
+                ParsedExpectation::Census { .. } | ParsedExpectation::CensusPair { .. } => None,
             };
             // THE TEST-ONLY PANIC SEAM. The boundary above is worth nothing if nothing can make this
             // compile unwind, and there is no honest way to manufacture a compiler panic from a fixture -- a
@@ -1541,17 +1072,13 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
                 ),
             }
         }
-        // UNREACHABLE: the census and completed-emission arms returned via `run_census_check` /
-        // `run_completed_emission_check` before the readout was taken (neither calls
-        // `compile_fixture_check_readout`), so no `(Census|CensusPair|CompletedEmission, _)` pair reaches
-        // this match. Named so a future arm of `ParsedExpectation` is a compile error here rather than a
-        // silently dropped expectation -- the same reason the `read_path` match names the census arm.
+        // UNREACHABLE: the census arm returned via `run_census_check` before the readout was taken (it
+        // never calls `compile_fixture_check_readout`), so no `(Census, _)` pair reaches this match. Named
+        // so a future arm of `ParsedExpectation` is a compile error here rather than a silently dropped
+        // expectation -- the same reason the `read_path` match names the census arm.
         (ParsedExpectation::Census { .. }, _)
-        | (ParsedExpectation::CensusPair { .. }, _)
-        | (ParsedExpectation::CompletedEmission, _)
-        | (ParsedExpectation::ModuleCount { .. }, _)
-        | (ParsedExpectation::Projection { .. }, _) => {
-            unreachable!("a census or completed-emission check takes its fold, never the fixture readout")
+        | (ParsedExpectation::CensusPair { .. }, _) => {
+            unreachable!("a census check takes the census fold, never the fixture readout")
         }
     }
         }
@@ -1629,213 +1156,6 @@ fn run_census_check(
     }
 }
 
-/// THE POSITIVE EMISSION CONTROL, read from the SAME hermetic host fold the census reads. It asserts
-/// the subject COMPILED AND EMITTED: the host reported `CompileCompleted`, zero blocking diagnostics
-/// fired, at least one file was emitted, and a positive module count. This is the fact the multi-module
-/// census arm had been discarding (it projected `CompileCompleted` down to its diagnostics), so without
-/// it a witness whose positive control was "the subject compiled and emitted" could green on a compile
-/// that emitted nothing. A compile that could not run is the typed `CensusNotRunnable` — NOT an empty
-/// emission read as a failure to emit; a compile that ran and decided otherwise is `DidNotHold` (the
-/// subject is not what the control claims), never a refusal hiding an empty emission as UNOBSERVED. The
-/// digests are not re-checked here: they are plain `String` in the host outcome and are nonempty by their
-/// fixed-width-hex producers (`multi_module_fixture_source_digest`, `transform_content_digest`), so a
-/// `CompileCompleted` exists only over producer-built digests — discharged by the producer, not a decoy check.
-fn run_completed_emission_check(observed: &Observation) -> CheckVerdict {
-    let rows = match &observed.census {
-        super::CompileDiagnosticCensus::Observed(rows) => rows.as_slice(),
-        super::CompileDiagnosticCensus::NotRunnable(cause) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
-                cause: cause.clone(),
-            });
-        }
-    };
-    let Some(facts) = &observed.emission else {
-        // A hermetic manifest operand always carries emission for its two compile arms; `None` reaches
-        // here only if the non-rendering fold was planned under a positive control, which `plan_check`
-        // refuses by name. Named defensively so an absent emission is never read as a zero emission.
-        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
-    };
-    let blocking: i64 = rows.iter().filter(|r| r.blocking).map(|r| r.count).sum();
-    let detail = format!(
-        "arm=completed_emission completed={} module_count={} emitted_files={} blocking={blocking}",
-        facts.completed, facts.module_count, facts.emitted_files
-    );
-    if facts.completed && blocking == 0 && facts.emitted_files > 0 && facts.module_count > 0 {
-        CheckVerdict::Held { detail }
-    } else {
-        CheckVerdict::DidNotHold { detail }
-    }
-}
-
-/// THE HERMETIC TEXT ARM: the emitted `(path, content)` read from the SAME hermetic host outcome the
-/// census and positive control read (the fold rendered every module), compared with the row's
-/// `includes`/`excludes` exactly as the single-source `Text` arm does — the SAME comparison, different
-/// acquisition. A clean compile whose emitted set lacks the named path is the typed `ReadPathNotEmitted`
-/// (a misspelled path must not pass as a discriminating red), and a measure-armed operand reaching here
-/// (which `plan_check` refuses by name) is the typed `PositiveControlNotHermetic`, never an empty render
-/// read as "the file emitted nothing."
-fn run_readout_hermetic_check(
-    emitted_file: &str,
-    includes: &[String],
-    excludes: &[String],
-    observed: &Observation,
-) -> CheckVerdict {
-    match &observed.census {
-        super::CompileDiagnosticCensus::Observed(_) => {}
-        super::CompileDiagnosticCensus::NotRunnable(cause) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
-                cause: cause.clone(),
-            });
-        }
-    }
-    let Some(facts) = &observed.emission else {
-        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
-    };
-    let Some((_, content)) = facts.emitted.iter().find(|(path, _)| path == emitted_file) else {
-        return CheckVerdict::Refused(FixtureCheckRefusal::ReadPathNotEmitted {
-            read_path: emitted_file.to_string(),
-            emitted: facts.emitted.iter().map(|(p, _)| p.clone()).collect(),
-        });
-    };
-    if emitted_text_matches(content, includes, excludes) {
-        CheckVerdict::Held {
-            detail: String::new(),
-        }
-    } else {
-        let missing: Vec<&String> = includes
-            .iter()
-            .filter(|needle| !content.contains(needle.as_str()))
-            .collect();
-        let present: Vec<&String> = excludes
-            .iter()
-            .filter(|needle| content.contains(needle.as_str()))
-            .collect();
-        CheckVerdict::DidNotHold {
-            detail: format!(
-                "arm=hermetic_text emitted_file={emitted_file} missing_include={missing:?} \
-                 present_exclude={present:?}"
-            ),
-        }
-    }
-}
-
-/// THE STRUCTURED PROJECTION ARM: the resolved-registry signature for `(owner_module,
-/// declaration_name)` read from the SAME hermetic host outcome, its `ordered_parameter_names` compared
-/// for EXACT ORDERED EQUALITY against the row. Ordered parameter names are inexpressible as emitted
-/// text (the Rust emit folds params through `emit_ident`/resource transforms), which is why this arm
-/// reads the registry projection instead of the emitted bytes. An absent `(owner, declaration)` is the
-/// harness's error — the typed `ProjectionDeclarationAbsent` (a mistyped name must not pass as a
-/// discriminating red, the same rule as `ReadPathNotEmitted`); a present signature with different
-/// parameter names is `DidNotHold` (the subject differs from the claim). A measure-armed operand
-/// reaching here (`plan_check` refuses it by name) is `PositiveControlNotHermetic`.
-fn run_projection_check(
-    owner_module: &str,
-    declaration_name: &str,
-    compare: &ProjectionCompare,
-    observed: &Observation,
-) -> CheckVerdict {
-    match &observed.census {
-        super::CompileDiagnosticCensus::Observed(_) => {}
-        super::CompileDiagnosticCensus::NotRunnable(cause) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
-                cause: cause.clone(),
-            });
-        }
-    }
-    let Some(facts) = &observed.emission else {
-        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
-    };
-    let Some(sig) = facts
-        .resolved_rust_functions
-        .iter()
-        .find(|s| s.owner_module == owner_module && s.declaration_name == declaration_name)
-    else {
-        return CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent {
-            owner_module: owner_module.to_string(),
-            declaration_name: declaration_name.to_string(),
-        });
-    };
-    // Fail-closed for ALL three forms is already discharged above: an absent (owner, declaration) is
-    // the typed ProjectionDeclarationAbsent, so `Lacks` never greens on a missing row. Only a PRESENT
-    // signature proceeds to the comparison, where the exact form demands the whole ordered list and
-    // the containment forms demand only membership of the one named parameter.
-    let (detail, holds) = match compare {
-        ProjectionCompare::Exact(expected) => (
-            format!(
-                "arm=projection exact owner={owner_module} declaration={declaration_name} \
-                 observed_params={:?} expected_params={:?}",
-                sig.ordered_parameter_names, expected
-            ),
-            &sig.ordered_parameter_names == expected,
-        ),
-        ProjectionCompare::Contains(parameter) => (
-            format!(
-                "arm=projection contains owner={owner_module} declaration={declaration_name} \
-                 parameter={parameter:?} observed_params={:?} observed_contains={}",
-                sig.ordered_parameter_names,
-                sig.ordered_parameter_names.contains(parameter)
-            ),
-            sig.ordered_parameter_names.contains(parameter),
-        ),
-        ProjectionCompare::Lacks(parameter) => (
-            format!(
-                "arm=projection lacks owner={owner_module} declaration={declaration_name} \
-                 parameter={parameter:?} observed_params={:?} observed_contains={}",
-                sig.ordered_parameter_names,
-                sig.ordered_parameter_names.contains(parameter)
-            ),
-            !sig.ordered_parameter_names.contains(parameter),
-        ),
-    };
-    if holds {
-        CheckVerdict::Held { detail }
-    } else {
-        CheckVerdict::DidNotHold { detail }
-    }
-}
-
-/// THE MODULE COUNT, PINNED, read from the SAME hermetic host fold. It asserts the compile processed
-/// exactly (or at least) `k` modules — the fact the arity/collision/undeclared witnesses' original
-/// oracle carried (`compiled && module_count == N`) that a plain zero-diagnostics census would drop.
-/// A compile that could not run is the typed `CensusNotRunnable` (never a count read as zero); a compile
-/// that ran with the wrong module count is `DidNotHold` (the subject is not what the claim states), not
-/// a refusal. Reuses the census `CensusCmp` algebra: `Eq` is "== k", `AtLeast` is ">= k".
-fn run_module_count_check(cmp: &CensusCmp, k: i64, observed: &Observation) -> CheckVerdict {
-    match &observed.census {
-        super::CompileDiagnosticCensus::Observed(_) => {}
-        super::CompileDiagnosticCensus::NotRunnable(cause) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
-                cause: cause.clone(),
-            });
-        }
-    }
-    let Some(facts) = &observed.emission else {
-        // The module count lives in the hermetic host outcome; a measure-armed operand has none, and
-        // `plan_check` already refuses that pairing by name. Named defensively so an absent count is
-        // never read as zero modules.
-        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
-    };
-    let detail = format!(
-        "arm=module_count module_count={} cmp={cmp:?} k={k}",
-        facts.module_count
-    );
-    if module_count_holds(facts.module_count, cmp, k) {
-        CheckVerdict::Held { detail }
-    } else {
-        CheckVerdict::DidNotHold { detail }
-    }
-}
-
-/// THE COMPARISON a module-count pin applies, pure over already-read facts so it is unit-testable
-/// without the compiler. `Eq` requires the count to equal `k` exactly — that every module was compiled
-/// (a compiler that dropped one would green on `AtLeast 0` or `> 0`); `AtLeast` requires `>= k`.
-fn module_count_holds(module_count: i64, cmp: &CensusCmp, k: i64) -> bool {
-    match cmp {
-        CensusCmp::Eq => module_count == k,
-        CensusCmp::AtLeast => module_count >= k,
-    }
-}
-
 /// THE SUM a `Count` selector takes over observed census rows, pure over already-extracted triples so
 /// the selector is unit-testable without the compiler. An empty `classes` list selects every class (so
 /// `total_blocking_census` is `Classes { classes: [], blocking: true }`), and the blocking flag on
@@ -1857,14 +1177,6 @@ fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 
                 severity_matches(severity, *blocking)
                     && class == want_class
                     && subject == want_subject
-            }
-            CensusSelector::NotLocated {
-                class: want_class,
-                subject: want_subject,
-                severity,
-            } => {
-                severity_matches(severity, *blocking)
-                    && !(class == want_class && subject == want_subject)
             }
         })
         .map(|(_, _, _, count)| *count)
@@ -2193,19 +1505,11 @@ mod unwind_boundary_tests {
             type_name: ctx.sym("RunnerFixtureModule"),
             fields: fields(vec![("path", str("test.dag")), ("body", body)]),
         };
-        // A single module at `test.dag` read out through the Readout seam is the measure-armed fold's
-        // subject; the panic seam lives there. Declare that acquisition the way the constructor does.
-        let acquisition = Value::Variant {
-            type_name: ctx.sym("FixtureAcquisition"),
-            variant_name: ctx.sym("MeasureArmedSingleSource"),
-            fields: fields(vec![]),
-        };
         let fixture = Value::Record {
             type_name: ctx.sym("RunnerFixtureManifest"),
             fields: fields(vec![
                 ("modules", list_value(vec![module])),
                 ("entry", str("test.dag")),
-                ("acquisition", acquisition),
             ]),
         };
         let expectation = Value::Variant {
@@ -2420,11 +1724,6 @@ mod tests {
                 cause: "compile_dag_diagnostic_census: the second source's compile panicked"
                     .to_string(),
             },
-            // A MULTI-MODULE MANIFEST WITH AN UNREAD MEMBER is a refusal, not a verdict: compiling the
-            // members it could read and reporting their census would decide a subject it never saw.
-            FixtureCheckRefusal::MultiModuleTreeFileUnsupported {
-                read_from: "fixtures/absent.dag".to_string(),
-            },
         ] {
             let outcome = ClaimOutcome::FixtureCheckRefused { cause };
             assert!(
@@ -2600,64 +1899,6 @@ mod tests {
             &vec![row("TypeMismatch", "text_len", true, 1)],
             &diff_newwall
         ));
-    }
-
-    #[test]
-    fn the_complement_selector_counts_only_blocking_rows_outside_the_pinned_key() {
-        // Discriminator for the NotLocated COMPLEMENT through the real comparator. A complement
-        // selector that wrongly returned 0 always (an off-by-always-zero impl) must FAIL this test,
-        // because here the population has two blocking rows OUTSIDE the pinned key.
-        //   (EqOnFnMember, Broken,  blocking)  -> EXCLUDED (this IS the pinned key)
-        //   (EqOnFnMember, Other,   blocking)  -> INCLUDED (blocking, subject != Broken)
-        //   (OtherClass,   Broken,  blocking)  -> INCLUDED (blocking, class != EqOnFnMember)
-        //   (OtherClass,   Other,   advisory)  -> EXCLUDED (not blocking)
-        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
-            (c.to_string(), s.to_string(), blk, n)
-        };
-        let rows = vec![
-            row("EqualityOnFunctionMember", "Broken", true, 1),
-            row("EqualityOnFunctionMember", "Other", true, 1),
-            row("OtherClass", "Broken", true, 1),
-            row("OtherClass", "Other", false, 1),
-        ];
-        // Located counts exactly the pinned key row.
-        assert_eq!(
-            census_count_sum(
-                &CensusSelector::Located {
-                    class: "EqualityOnFunctionMember".to_string(),
-                    subject: "Broken".to_string(),
-                    severity: Severity::Blocking,
-                },
-                &rows
-            ),
-            1
-        );
-        // NotLocated counts the two blocking rows OUTSIDE the key (not the key row, not the advisory).
-        // An always-zero complement would report 0 here and this assert would fail.
-        assert_eq!(
-            census_count_sum(
-                &CensusSelector::NotLocated {
-                    class: "EqualityOnFunctionMember".to_string(),
-                    subject: "Broken".to_string(),
-                    severity: Severity::Blocking,
-                },
-                &rows
-            ),
-            2
-        );
-        // The complement is NOT the whole blocking set: it excludes the pinned key, so it is strictly
-        // less than AllBlocking (3 blocking rows total).
-        assert_ne!(
-            census_count_sum(
-                &CensusSelector::NotLocated {
-                    class: "EqualityOnFunctionMember".to_string(),
-                    subject: "Broken".to_string(),
-                    severity: Severity::Blocking,
-                },
-                &rows
-            ),
-            census_count_sum(&CensusSelector::AllBlocking, &rows)
-        );
     }
 
     #[test]
@@ -2941,7 +2182,7 @@ mod tests {
     /// corpus files it imports (gunbc.census_memo_seed_growth), so a lifetime text key could not fix
     /// WHICH files a compile read. The route now acquires one observation per DISTINCT operand, once per
     /// claim, and predicates read their operand by slot. This guard pins the structure that guarantees
-    /// it (dedup by content in `plan_check`/`intern_single`), without compiling.
+    /// it (dedup by content in `plan_check`/`intern_operand`), without compiling.
     #[test]
     fn a_census_operand_is_acquired_once_per_distinct_source() {
         let census_check = |src: &str| ParsedCheck {
@@ -2950,14 +2191,13 @@ mod tests {
                 body: ParsedBody::Inline(src.to_string()),
             }],
             entry: FIXTURE_SOURCE_PATH.to_string(),
-            acquisition: Acquisition::Single,
             expectation: ParsedExpectation::Census {
                 predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
             },
         };
         // CONTROL (1): two predicates over BYTE-IDENTICAL operands plan to the SAME slot, so the caller
         // folds that operand exactly once and both read the same acquired observation.
-        let mut operands: Vec<FixtureOperand> = Vec::new();
+        let mut operands: Vec<String> = Vec::new();
         let first = plan_check(&census_check("module std.x; let a = 1;"), &mut operands);
         let second = plan_check(&census_check("module std.x; let a = 1;"), &mut operands);
         assert_eq!(
@@ -2971,7 +2211,7 @@ mod tests {
         }
         // CONTROL (2): two operands that DIFFER IN BYTES under the SAME module path get independent
         // slots (independent folds) -- grouping is by content, not by the module name.
-        let mut operands: Vec<FixtureOperand> = Vec::new();
+        let mut operands: Vec<String> = Vec::new();
         let a = plan_check(&census_check("module std.x; let a = 1;"), &mut operands);
         let b = plan_check(&census_check("module std.x; let a = 2;"), &mut operands);
         assert_eq!(
@@ -2985,14 +2225,13 @@ mod tests {
         }
         // A readout check carries its own source and registers NO census operand (it drives the readout,
         // not the fold), so it is never mistaken for a duplicate census compile.
-        let mut operands: Vec<FixtureOperand> = Vec::new();
+        let mut operands: Vec<String> = Vec::new();
         let readout = ParsedCheck {
             modules: vec![ParsedModule {
                 path: FIXTURE_SOURCE_PATH.to_string(),
                 body: ParsedBody::Inline("module std.x;".to_string()),
             }],
             entry: FIXTURE_SOURCE_PATH.to_string(),
-            acquisition: Acquisition::Single,
             expectation: ParsedExpectation::UnnamedRefusal {
                 rendered_path: "src/x.rs".to_string(),
             },
@@ -3002,372 +2241,6 @@ mod tests {
             CheckPlan::Readout { .. }
         ));
         assert!(operands.is_empty(), "a readout registers no census operand");
-
-        // MULTI-MODULE (layer 2): acquisition-once holds ACROSS THE MODULE LIST, keyed on the canonical
-        // (entry, [(path, content)]) form. Two byte-identical manifests intern to ONE operand (one host
-        // fold); two that differ in ANY module's bytes get independent operands -- the manifest is its
-        // bytes, not its module names, exactly as for a single source.
-        let paths = vec!["m/peer.dag".to_string(), "m/entry.dag".to_string()];
-        let mut manifest_operands: Vec<FixtureOperand> = Vec::new();
-        let c1 = intern_manifest(
-            &mut manifest_operands,
-            &paths,
-            &["peer".to_string(), "entry".to_string()],
-            "m/entry.dag",
-        );
-        let c2 = intern_manifest(
-            &mut manifest_operands,
-            &paths,
-            &["peer".to_string(), "entry".to_string()],
-            "m/entry.dag",
-        );
-        assert_eq!(c1, c2, "byte-identical manifests share one acquired fold");
-        assert_eq!(manifest_operands.len(), 1, "one manifest, one operand");
-        let c3 = intern_manifest(
-            &mut manifest_operands,
-            &paths,
-            &["peer".to_string(), "entry CHANGED".to_string()],
-            "m/entry.dag",
-        );
-        assert_ne!(
-            c1, c3,
-            "a differing module byte is a different subject, so an independent fold"
-        );
-        assert_eq!(
-            manifest_operands.len(),
-            2,
-            "the differing manifest is a second operand"
-        );
-    }
-
-    /// THE INTERNING IS STRUCTURALLY INJECTIVE AND ORDER-SENSITIVE (P1 fix, executing the real
-    /// interner). There is no serialization and no delimiter, so the counterexample that a delimiter key
-    /// admits — a path/content split landing on the same bytes as a different split — gets SEPARATE
-    /// operands, and reordering the modules gets its own operand because order is not claimed immaterial
-    /// to the host compile. Acquisition-once means identical inputs only.
-    #[test]
-    fn the_manifest_operand_interning_is_structurally_injective() {
-        let m = |paths: &[&str],
-                 contents: &[&str],
-                 entry: &str|
-         -> (Vec<String>, Vec<String>, String) {
-            (
-                paths.iter().map(|s| s.to_string()).collect(),
-                contents.iter().map(|s| s.to_string()).collect(),
-                entry.to_string(),
-            )
-        };
-        let mut ops: Vec<FixtureOperand> = Vec::new();
-        let base = m(&["p0", "p1"], &["c0", "c1"], "p1");
-        let base_slot = intern_manifest(&mut ops, &base.0, &base.1, &base.2);
-        assert_eq!(
-            intern_manifest(&mut ops, &base.0, &base.1, &base.2),
-            base_slot,
-            "identical"
-        );
-        assert_eq!(ops.len(), 1, "one manifest, one operand");
-
-        // Differing ENTRY.
-        let d_entry = m(&["p0", "p1"], &["c0", "c1"], "p0");
-        assert_ne!(
-            intern_manifest(&mut ops, &d_entry.0, &d_entry.1, &d_entry.2),
-            base_slot,
-            "entry"
-        );
-        // Differing PATH.
-        let d_path = m(&["p0", "pXX"], &["c0", "c1"], "p1");
-        assert_ne!(
-            intern_manifest(&mut ops, &d_path.0, &d_path.1, &d_path.2),
-            base_slot,
-            "path"
-        );
-        // Differing CONTENT.
-        let d_content = m(&["p0", "p1"], &["c0", "cXX"], "p1");
-        assert_ne!(
-            intern_manifest(&mut ops, &d_content.0, &d_content.1, &d_content.2),
-            base_slot,
-            "content"
-        );
-        // Differing ORDER: same (path, content) pairs, swapped -> a separate operand.
-        let reordered = m(&["p1", "p0"], &["c1", "c0"], "p1");
-        assert_ne!(
-            intern_manifest(&mut ops, &reordered.0, &reordered.1, &reordered.2),
-            base_slot,
-            "order is part of the subject"
-        );
-        // THE DELIMITER COUNTEREXAMPLE (would collide under a control-character-joined key): a split
-        // of 'a' + 'b\u{2}c' versus 'a\u{2}b' + 'c' is two distinct subjects, not one.
-        let delim_a = m(&["a"], &["b\u{2}c"], "e");
-        let delim_b = m(&["a\u{2}b"], &["c"], "e");
-        let slot_a = intern_manifest(&mut ops, &delim_a.0, &delim_a.1, &delim_a.2);
-        let slot_b = intern_manifest(&mut ops, &delim_b.0, &delim_b.1, &delim_b.2);
-        assert_ne!(
-            slot_a, slot_b,
-            "the delimiter counterexample must not share an operand"
-        );
-
-        // Every distinct subject above got its own operand: base + entry + path + content + order + two
-        // delimiter halves = 7.
-        assert_eq!(ops.len(), 7, "one operand per distinct structured subject");
-    }
-
-    /// AN EMPTY MANIFEST IS A TYPED REFUSAL, NOT A PANIC (P1 fix, executing the real planner). The
-    /// multi-module branch only guards `len > 1`, and the single-module branch reads `modules[0]`, so an
-    /// empty list would have unwrapped. plan_check now refuses it before either.
-    #[test]
-    fn an_empty_manifest_gets_a_typed_refusal_not_a_panic() {
-        let empty = ParsedCheck {
-            modules: Vec::new(),
-            entry: "m/entry.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::Census {
-                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
-            },
-        };
-        let mut ops: Vec<FixtureOperand> = Vec::new();
-        let plan = plan_check(&empty, &mut ops);
-        assert!(
-            matches!(
-                plan,
-                CheckPlan::Refused {
-                    refusal: FixtureCheckRefusal::ManifestNotSingleModule { module_count: 0 }
-                }
-            ),
-            "an empty manifest must be the typed module_count: 0 refusal, got {plan:?}"
-        );
-        assert!(ops.is_empty(), "a refused manifest registers no operand");
-    }
-
-    /// THE HERMETIC READOUT/PROJECTION ARMS ARE REALIZED AND THE UNSUPPORTED ARMS STILL REFUSE WITHOUT
-    /// REGISTERING A PARTIAL OPERAND (executing the real planner). After the readout route change a
-    /// hermetic `Text` (readout) and `Projection` arm fold through the host realization — they plan a
-    /// `ReadoutHermetic`/`Projection` over the interned manifest and register exactly the one complete
-    /// operand they read. The arms the host realization cannot answer — a `Refusal`/`UnnamedRefusal`
-    /// (needs the single-module render selection), a census-pair, or a tree-file member — are still
-    /// refused by name with the operand list left empty, so a half-built subject is never folded.
-    #[test]
-    fn unsupported_multi_module_arms_refuse_without_registering_a_partial_operand() {
-        let two_inline = || -> Vec<ParsedModule> {
-            vec![
-                ParsedModule {
-                    path: "m/peer.dag".to_string(),
-                    body: ParsedBody::Inline("module m.peer\n".to_string()),
-                },
-                ParsedModule {
-                    path: "m/entry.dag".to_string(),
-                    body: ParsedBody::Inline("module m.entry\n".to_string()),
-                },
-            ]
-        };
-        // HERMETIC TEXT arm over a manifest is REALIZED (this is the readout route change): it plans a
-        // ReadoutHermetic over the interned manifest operand and registers EXACTLY that one operand (the
-        // fold the emission/census/projection arms share) — never a refused arm and never a partial
-        // half-built subject. The emitted bytes come from the same host outcome, no second compile.
-        let mut ops: Vec<FixtureOperand> = Vec::new();
-        let text = ParsedCheck {
-            modules: two_inline(),
-            entry: "m/entry.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::Text {
-                emitted_file: "src/m_entry.rs".to_string(),
-                includes: Vec::new(),
-                excludes: Vec::new(),
-            },
-        };
-        assert!(
-            matches!(
-                plan_check(&text, &mut ops),
-                CheckPlan::ReadoutHermetic { slot: 0 }
-            ),
-            "a hermetic readout arm must be realized (ReadoutHermetic), not refused"
-        );
-        assert!(
-            ops.len() == 1,
-            "a realized hermetic text check registers exactly one (complete) operand, got {}",
-            ops.len()
-        );
-
-        // HERMETIC PROJECTION arm over a manifest is REALIZED: it plans a Projection over the interned
-        // operand and registers exactly one operand.
-        let mut ops: Vec<FixtureOperand> = Vec::new();
-        let proj = ParsedCheck {
-            modules: two_inline(),
-            entry: "m/entry.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::Projection {
-                owner_module: "m.peer".to_string(),
-                declaration_name: "f".to_string(),
-                compare: ProjectionCompare::Exact(Vec::new()),
-            },
-        };
-        assert!(
-            matches!(
-                plan_check(&proj, &mut ops),
-                CheckPlan::Projection { slot: 0 }
-            ),
-            "a hermetic projection arm must be realized (Projection), not refused"
-        );
-        assert!(
-            ops.len() == 1,
-            "a realized hermetic projection check registers exactly one operand, got {}",
-            ops.len()
-        );
-
-        // REFUSAL arm over a manifest is STILL refused by name (it needs the single-module render
-        // selection the host fold does not provide).
-        let mut ops: Vec<FixtureOperand> = Vec::new();
-        let refusal = ParsedCheck {
-            modules: two_inline(),
-            entry: "m/entry.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::UnnamedRefusal {
-                rendered_path: "m/entry.dag".to_string(),
-            },
-        };
-        assert!(
-            matches!(
-                plan_check(&refusal, &mut ops),
-                CheckPlan::Refused {
-                    refusal: FixtureCheckRefusal::ManifestArmUnsupported {
-                        module_count: 2,
-                        ..
-                    }
-                }
-            ),
-            "a hermetic unnamed-refusal arm must be refused by name, not folded"
-        );
-        assert!(
-            ops.is_empty(),
-            "a refused refusal arm registers no partial operand"
-        );
-
-        // Census-pair arm over a manifest.
-        let mut ops: Vec<FixtureOperand> = Vec::new();
-        let pair = ParsedCheck {
-            modules: two_inline(),
-            entry: "m/entry.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::CensusPair {
-                source_b: "module other\n".to_string(),
-                relation: CensusPairRelation::BlockingHistogramsEqual,
-            },
-        };
-        assert!(
-            matches!(
-                plan_check(&pair, &mut ops),
-                CheckPlan::Refused {
-                    refusal: FixtureCheckRefusal::ManifestArmUnsupported { .. }
-                }
-            ),
-            "a hermetic census-pair arm must be refused by name, not folded"
-        );
-        assert!(
-            ops.is_empty(),
-            "a refused pair registers no partial operand"
-        );
-
-        // Tree-file member of a census manifest.
-        let mut ops: Vec<FixtureOperand> = Vec::new();
-        let tree = ParsedCheck {
-            modules: vec![
-                ParsedModule {
-                    path: "m/peer.dag".to_string(),
-                    body: ParsedBody::TreeFile("fixtures/peer.dag".to_string()),
-                },
-                ParsedModule {
-                    path: "m/entry.dag".to_string(),
-                    body: ParsedBody::Inline("module m.entry\n".to_string()),
-                },
-            ],
-            entry: "m/entry.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::Census {
-                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
-            },
-        };
-        assert!(
-            matches!(
-                plan_check(&tree, &mut ops),
-                CheckPlan::Refused {
-                    refusal: FixtureCheckRefusal::MultiModuleTreeFileUnsupported { .. }
-                }
-            ),
-            "a tree-file member must be refused by name"
-        );
-        assert!(
-            ops.is_empty(),
-            "a refused tree-file manifest registers no partial operand"
-        );
-    }
-
-    /// A MANIFEST THE HOST REFUSES projects to the typed `NotRunnable` (executing the real planner AND
-    /// the shared fold, not a variant-classification stub). A duplicate-path manifest plans to a Census
-    /// operand, and folding it through the SAME `fold_operand` the runner uses yields `NotRunnable` — the
-    /// same observation the existing "never read as an empty census" control then refuses, so an
-    /// `AllRows Eq 0` over it is never held. Missing-entry is the same projection.
-    #[test]
-    fn a_manifest_the_host_refuses_projects_to_not_runnable() {
-        let dup = ParsedCheck {
-            modules: vec![
-                ParsedModule {
-                    path: "m/dup.dag".to_string(),
-                    body: ParsedBody::Inline("module m.a\n".to_string()),
-                },
-                ParsedModule {
-                    path: "m/dup.dag".to_string(),
-                    body: ParsedBody::Inline("module m.b\n".to_string()),
-                },
-            ],
-            entry: "m/dup.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::Census {
-                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
-            },
-        };
-        let mut ops: Vec<FixtureOperand> = Vec::new();
-        let plan = plan_check(&dup, &mut ops);
-        let slot = match plan {
-            CheckPlan::Census { slot } => slot,
-            other => panic!("a duplicate-path census plans to a Census operand, got {other:?}"),
-        };
-        assert!(
-            matches!(
-                fold_operand(&ops[slot]),
-                super::CompileDiagnosticCensus::NotRunnable(_)
-            ),
-            "a duplicate-path manifest must fold to the typed NotRunnable, not an observed histogram"
-        );
-
-        // Missing entry: the entry names no supplied source.
-        let missing = ParsedCheck {
-            modules: vec![
-                ParsedModule {
-                    path: "m/a.dag".to_string(),
-                    body: ParsedBody::Inline("module m.a\n".to_string()),
-                },
-                ParsedModule {
-                    path: "m/b.dag".to_string(),
-                    body: ParsedBody::Inline("module m.b\n".to_string()),
-                },
-            ],
-            entry: "m/absent.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::Census {
-                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
-            },
-        };
-        let mut ops: Vec<FixtureOperand> = Vec::new();
-        let slot = match plan_check(&missing, &mut ops) {
-            CheckPlan::Census { slot } => slot,
-            other => panic!("a missing-entry census plans to a Census operand, got {other:?}"),
-        };
-        assert!(
-            matches!(
-                fold_operand(&ops[slot]),
-                super::CompileDiagnosticCensus::NotRunnable(_)
-            ),
-            "a missing-entry manifest must fold to the typed NotRunnable"
-        );
     }
 
     /// A CENSUS THAT COULD NOT BE TAKEN IS NEVER READ AS AN EMPTY CENSUS, not even by a predicate that
@@ -3401,333 +2274,5 @@ mod tests {
             run_census_check(&sum, &empty),
             CheckVerdict::Held { .. }
         ));
-    }
-
-    /// AN EMPTY EMISSION MUST NOT PASS A POSITIVE CONTROL (P1(2) discriminator, executing the real
-    /// comparator). The multi-module census arm had discarded the emitted-file list and module count, so
-    /// a positive control reduced to "zero diagnostics" would green on a compile that emitted nothing or
-    /// produced no module. Here the SAME host outcome the census reads is inspected for the three facts
-    /// the original arity/omission/collision controls required: completed, at least one emitted file, a
-    /// positive module count — each failure is DID-NOT-HOLD (the compile answered; the subject is not what
-    /// the control claims), never a refusal. And a compile that could not run (`NotRunnable`) is the typed
-    /// `CensusNotRunnable`, so "did not run" is never read as "emitted nothing".
-    #[test]
-    fn an_empty_or_incomplete_emission_does_not_pass_a_positive_control() {
-        let no_blocking: Vec<super::CompileDiagnosticCensusRow> = Vec::new();
-        let obs = |completed: bool, module_count: i64, emitted_files: usize| Observation {
-            census: super::CompileDiagnosticCensus::Observed(no_blocking.clone()),
-            emission: Some(EmissionFacts {
-                completed,
-                module_count,
-                emitted_files,
-                emitted: Vec::new(),
-                resolved_rust_functions: Vec::new(),
-            }),
-        };
-        // The genuine positive control: completed, one emitted file, one module -> HELD.
-        assert!(matches!(
-            run_completed_emission_check(&obs(true, 1, 1)),
-            CheckVerdict::Held { .. }
-        ));
-        // EMPTY EMISSION: completed, one module, ZERO emitted files -> DID-NOT-HOLD, not held.
-        match run_completed_emission_check(&obs(true, 1, 0)) {
-            CheckVerdict::DidNotHold { detail } => assert!(
-                detail.contains("emitted_files=0"),
-                "the did-not-hold must print the empty emission it rejected: {detail}"
-            ),
-            other => panic!("an empty emission must be did-not-hold, got {other:?}"),
-        }
-        // ZERO MODULES: completed, one file, ZERO modules -> DID-NOT-HOLD.
-        assert!(matches!(
-            run_completed_emission_check(&obs(true, 0, 1)),
-            CheckVerdict::DidNotHold { .. }
-        ));
-        // REFUSED COMPILE: not completed -> DID-NOT-HOLD (the compile answered; it refused).
-        assert!(matches!(
-            run_completed_emission_check(&obs(false, 1, 0)),
-            CheckVerdict::DidNotHold { .. }
-        ));
-        // A COMPILE THAT COULD NOT RUN is the typed CensusNotRunnable, never an empty emission read as a
-        // failure to emit.
-        let could_not_run = Observation {
-            census: super::CompileDiagnosticCensus::NotRunnable("the compile panicked".to_string()),
-            emission: None,
-        };
-        match run_completed_emission_check(&could_not_run) {
-            CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable { .. }) => {}
-            other => panic!("a not-runnable compile must be the typed refusal, got {other:?}"),
-        }
-    }
-
-    /// HERMETIC TEXT READS THE RENDERED BYTES FROM THE SAME OUTCOME (P1 discriminator, executing the
-    /// real comparator). A hermetic text check must compare against the emitted `(path, content)` the
-    /// fold ALREADY rendered (retained in `emission.emitted`), never a second compile and never the
-    /// measure-armed render-nothing fold. A present needle HELD; an absent required needle is
-    /// DID-NOT-HOLD (the subject differs); a clean compile that did not emit the named path is the
-    /// TYPED `ReadPathNotEmitted` refusal — a misspelled path must not pass as a discriminating red,
-    /// the same rule the single-source `Text` arm records.
-    #[test]
-    fn hermetic_text_reads_the_rendered_bytes_from_the_same_outcome() {
-        let obs = |emitted: Vec<(String, String)>| Observation {
-            census: super::CompileDiagnosticCensus::Observed(Vec::new()),
-            emission: Some(EmissionFacts {
-                completed: true,
-                module_count: 1,
-                emitted_files: emitted.len(),
-                emitted,
-                resolved_rust_functions: Vec::new(),
-            }),
-        };
-        let o = obs(vec![(
-            "m/a.rs".to_string(),
-            "fn answer() -> i64 { 42 }".to_string(),
-        )]);
-        assert!(matches!(
-            run_readout_hermetic_check("m/a.rs", &["answer".to_string()], &[], &o),
-            CheckVerdict::Held { .. }
-        ));
-        match run_readout_hermetic_check("m/a.rs", &["missing".to_string()], &[], &o) {
-            CheckVerdict::DidNotHold { detail } => {
-                assert!(
-                    detail.contains("missing_include"),
-                    "the did-not-hold must name the missing include: {detail}"
-                );
-            }
-            other => panic!("an absent needle must be did-not-hold, got {other:?}"),
-        }
-        match run_readout_hermetic_check("m/absent.rs", &["x".to_string()], &[], &o) {
-            CheckVerdict::Refused(FixtureCheckRefusal::ReadPathNotEmitted { .. }) => {}
-            other => panic!(
-                "a clean compile that did not emit the read path must be the typed refusal, got {other:?}"
-            ),
-        }
-    }
-
-    /// THE PROJECTION PINS ORDERED PARAMETER NAMES AND REFUSES AN ABSENT DECLARATION (P1 discriminator,
-    /// executing the real comparator). This is the check inexpressible as emitted text: ordered
-    /// EXACTITY of the registry-grain parameter names. An exact ordered match HELD; a WRONG ORDER is
-    /// DID-NOT-HOLD (ordered equality is real, not set membership); a named `(owner, declaration)` the
-    /// projection never produced is the TYPED `ProjectionDeclarationAbsent` refusal — a mistyped name
-    /// must not pass as a discriminating red, the same rule as an unemitted read path.
-    #[test]
-    fn projection_pins_ordered_parameter_names_and_refuses_an_absent_declaration() {
-        let sig = super::ResolvedRustFnSignature {
-            owner_module: "m".to_string(),
-            declaration_name: "f".to_string(),
-            ordered_parameter_names: vec!["x".to_string(), "y".to_string()],
-        };
-        let obs = Observation {
-            census: super::CompileDiagnosticCensus::Observed(Vec::new()),
-            emission: Some(EmissionFacts {
-                completed: true,
-                module_count: 1,
-                emitted_files: 1,
-                emitted: Vec::new(),
-                resolved_rust_functions: vec![sig],
-            }),
-        };
-        assert!(matches!(
-            run_projection_check(
-                "m",
-                "f",
-                &ProjectionCompare::Exact(vec!["x".to_string(), "y".to_string()]),
-                &obs
-            ),
-            CheckVerdict::Held { .. }
-        ));
-        match run_projection_check(
-            "m",
-            "f",
-            &ProjectionCompare::Exact(vec!["y".to_string(), "x".to_string()]),
-            &obs,
-        ) {
-            CheckVerdict::DidNotHold { detail } => {
-                assert!(
-                    detail.contains("observed_params"),
-                    "the did-not-hold must print the observed vs expected order: {detail}"
-                );
-            }
-            other => panic!("a wrong parameter ORDER must be did-not-hold, got {other:?}"),
-        }
-        match run_projection_check("m", "absent", &ProjectionCompare::Exact(Vec::new()), &obs) {
-            CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
-            other => {
-                panic!("an absent (owner, declaration) must be the typed refusal, got {other:?}")
-            }
-        }
-        // THE OWNER IS LOAD-BEARING: a right declaration NAME under the WRONG OWNER must be the typed
-        // refusal, not a held match. The lookup keys on BOTH `owner_module` and `declaration_name`; a
-        // projection keyed only on the name would green this, letting a name collision across modules
-        // pass as the signature of the named owner. Only `(m, f)` exists, so `(not_m, f)` is absent.
-        match run_projection_check(
-            "not_m",
-            "f",
-            &ProjectionCompare::Exact(vec!["x".to_string(), "y".to_string()]),
-            &obs,
-        ) {
-            CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
-            other => {
-                panic!("a right name under a wrong owner must be the typed refusal, got {other:?}")
-            }
-        }
-        // CONTAINMENT is membership of the ONE named parameter, independent of the rest of the list:
-        // `Contains("x")` HELD (x is present) while `Contains("z")` is DID-NOT-HOLD (z is absent), and
-        // an incidental extra parameter would not flip `Contains("x")`. The `Lacks` form is its dual.
-        assert!(matches!(
-            run_projection_check(
-                "m",
-                "f",
-                &ProjectionCompare::Contains("x".to_string()),
-                &obs
-            ),
-            CheckVerdict::Held { .. }
-        ));
-        match run_projection_check(
-            "m",
-            "f",
-            &ProjectionCompare::Contains("z".to_string()),
-            &obs,
-        ) {
-            CheckVerdict::DidNotHold { detail } => {
-                assert!(
-                    detail.contains("observed_contains=false"),
-                    "the did-not-hold must record that the named parameter is absent: {detail}"
-                );
-            }
-            other => panic!("a contained-absent parameter must be did-not-hold, got {other:?}"),
-        }
-        assert!(matches!(
-            run_projection_check("m", "f", &ProjectionCompare::Lacks("z".to_string()), &obs),
-            CheckVerdict::Held { .. }
-        ));
-        match run_projection_check("m", "f", &ProjectionCompare::Lacks("x".to_string()), &obs) {
-            CheckVerdict::DidNotHold { .. } => {}
-            other => {
-                panic!("a parameter that is present must make lacks did-not-hold, got {other:?}")
-            }
-        }
-        // FAIL-CLOSED: the `Lacks` form on an ABSENT row is the typed refusal, never a did-not-hold and
-        // never held — a missing row must not green a "lacks parameter" red (the collision fail-open).
-        match run_projection_check(
-            "m",
-            "absent",
-            &ProjectionCompare::Lacks("anything".to_string()),
-            &obs,
-        ) {
-            CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
-            other => panic!("lacks on an absent row must be the typed refusal, got {other:?}"),
-        }
-        match run_projection_check(
-            "m",
-            "absent",
-            &ProjectionCompare::Contains("anything".to_string()),
-            &obs,
-        ) {
-            CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
-            other => panic!("contains on an absent row must be the typed refusal, got {other:?}"),
-        }
-    }
-
-    /// A DROPPED MODULE MUST NOT PASS A MODULE-COUNT PIN (the manager's discriminator, executing the
-    /// real comparator). A pin of `== 3` is an obligation that EVERY module of a 3-module manifest was
-    /// compiled; a compiler that silently dropped one (reporting 2) must be DID-NOT-HOLD, not held — a
-    /// bare `> 0` / `AtLeast 0` would green on it, which is exactly why the count is pinned with `Eq`.
-    /// The comparison is the SAME `CensusCmp` algebra `row_count` uses: `Eq` is exact, `AtLeast` is a
-    /// lower bound. A compile that could not run is the typed `CensusNotRunnable`, never a zero count.
-    #[test]
-    fn a_dropped_module_fails_an_exact_module_count_pin() {
-        let no_blocking: Vec<super::CompileDiagnosticCensusRow> = Vec::new();
-        let obs = |module_count: i64| Observation {
-            census: super::CompileDiagnosticCensus::Observed(no_blocking.clone()),
-            emission: Some(EmissionFacts {
-                completed: true,
-                module_count,
-                emitted_files: 1,
-                // The module-count check reads only `module_count`; the emitted bytes and the registry
-                // projection are irrelevant to it, so both are empty here.
-                emitted: Vec::new(),
-                resolved_rust_functions: Vec::new(),
-            }),
-        };
-        // The honest pin: 3 modules compiled, expected 3 -> HELD.
-        assert!(matches!(
-            run_module_count_check(&CensusCmp::Eq, 3, &obs(3)),
-            CheckVerdict::Held { .. }
-        ));
-        // A DROPPED MODULE: 2 compiled, expected 3 -> DID-NOT-HOLD (the compile answered; it dropped one).
-        match run_module_count_check(&CensusCmp::Eq, 3, &obs(2)) {
-            CheckVerdict::DidNotHold { detail } => {
-                assert!(
-                    detail.contains("module_count=2") && detail.contains("k=3"),
-                    "the did-not-hold must print the count it rejected: {detail}"
-                );
-            }
-            other => {
-                panic!("a dropped module under an exact pin must be did-not-hold, got {other:?}")
-            }
-        }
-        // The SAME dropped count SATISFIES a lower bound (a `> 0`-style pin would green here — which is
-        // why an exact obligation pins `Eq`, not `AtLeast`).
-        assert!(matches!(
-            run_module_count_check(&CensusCmp::AtLeast, 1, &obs(2)),
-            CheckVerdict::Held { .. }
-        ));
-        // A compile that could not run is the typed refusal, never a zero count read as did-not-hold.
-        let could_not_run = Observation {
-            census: super::CompileDiagnosticCensus::NotRunnable("the compile panicked".to_string()),
-            emission: None,
-        };
-        match run_module_count_check(&CensusCmp::Eq, 3, &could_not_run) {
-            CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable { .. }) => {}
-            other => panic!("a not-runnable compile must be the typed refusal, got {other:?}"),
-        }
-    }
-
-    /// ACQUISITION, NOT MODULE COUNT, DECIDES THE FOLD (P1(1) discriminator, executing the real planner).
-    /// Two checks with the IDENTICAL module count (one) and the identical completed-emission expectation,
-    /// differing only in their DECLARED acquisition, get DIFFERENT plans: the hermetic manifest folds
-    /// through the host realization to a CompletedEmission plan; the measure-armed single source — which
-    /// renders nothing and reports no emitted file or module count — is refused by name. A dispatch keyed
-    /// on `modules.len()` could not tell these two one-module checks apart; this proves it does not.
-    #[test]
-    fn acquisition_not_module_count_decides_the_positive_control_fold() {
-        // One-module HERMETIC manifest with a positive control: folds through the host realization.
-        let hermetic = ParsedCheck {
-            modules: vec![ParsedModule {
-                path: "e/single.dag".to_string(),
-                body: ParsedBody::Inline("module e.single\n".to_string()),
-            }],
-            entry: "e/single.dag".to_string(),
-            acquisition: Acquisition::Manifest,
-            expectation: ParsedExpectation::CompletedEmission,
-        };
-        let mut ops: Vec<FixtureOperand> = Vec::new();
-        match plan_check(&hermetic, &mut ops) {
-            CheckPlan::CompletedEmission { slot } => assert_eq!(slot, 0),
-            other => panic!(
-                "a one-module hermetic positive control must plan to CompletedEmission, got {other:?}"
-            ),
-        }
-
-        // One-module MEASURE-ARMED single source with the SAME positive control: the render-nothing fold
-        // has no emission to report, so the check is refused by name, never answered from the empty render.
-        let measure_armed = ParsedCheck {
-            modules: vec![ParsedModule {
-                path: FIXTURE_SOURCE_PATH.to_string(),
-                body: ParsedBody::Inline("module e.single\n".to_string()),
-            }],
-            entry: FIXTURE_SOURCE_PATH.to_string(),
-            acquisition: Acquisition::Single,
-            expectation: ParsedExpectation::CompletedEmission,
-        };
-        let mut ops: Vec<FixtureOperand> = Vec::new();
-        match plan_check(&measure_armed, &mut ops) {
-            CheckPlan::Refused {
-                refusal: FixtureCheckRefusal::PositiveControlNotHermetic,
-            } => {}
-            other => panic!(
-                "a positive control over the measure-armed fold must refuse by name, got {other:?}"
-            ),
-        }
     }
 }

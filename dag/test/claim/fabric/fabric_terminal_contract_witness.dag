@@ -11,7 +11,7 @@ import product.fabric.identity { FabricIdentity, fabric_identity_key, DemandKey,
 import product.fabric.work { MaterializedProgram, CapacityClass, ControlPlaneCapacity, Shape, HardRequirements, Work, WorkContract, ExecutionRequirements, WorkStep, derive_work_key, work_for, ReceiptSatisfiable, IdempotentUnderKey, OpaqueEffects, declared_terminal_obligations, WarmResidencyRequired }
 import product.fabric.demand { Demand, AdmissionTerms, BuyTerms, SatisfactionRequirement, demand_work, demand_reservation_price, demand_maximum_buy_order, admission_terms, debt_payoff_objective }
 import product.fabric.supply { UnobservedSupply, SupplierOffer, QuotedPerSecond, offer_quote_amount, offer_quote_currency, ObservedSupply, QuotedSupply }
-import product.fabric.execution { execution_lease_identity, Attempt, InitialAttempt, InfrastructureRetry, CapabilityEscalation, LeaseIdentity, Receipt, ExecutionReceipt, ExecutionGrant, FabricGrantObject, FabricGrantContext, FabricGrantEvidence, ReceiptAdmissible, ReceiptFromDifferentLease, ReceiptFromDifferentAttempt, ReceiptFingerprintIncomparable, ReceiptGenerationStale, admit_receipt_for_grant }
+import product.fabric.execution { Attempt, InitialAttempt, InfrastructureRetry, CapabilityEscalation, LeaseIdentity, Receipt, ExecutionReceipt, ExecutionGrant, FabricGrantObject, FabricGrantContext, FabricGrantEvidence, ReceiptAdmissible, ReceiptFromDifferentLease, ReceiptFromDifferentAttempt, ReceiptFingerprintIncomparable, ReceiptGenerationStale, admit_receipt_for_grant }
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
@@ -282,10 +282,11 @@ test fn observed_and_quoted_supply_share_one_offer_type() -> Bool {
 
 // A retry is a new attempt naming its cause, never a mutated old one.
 
-data lease_gen_9: LeaseIdentity = execution_lease_identity(
-  resource: "lease-attempt-1",
+data lease_gen_9: LeaseIdentity = LeaseIdentity {
+  lease_key: "lease-attempt-1",
   resource_fingerprint: content_hash_of_value(value: "srv3-slot-2"),
-  generation: 9)
+  generation: 9,
+}
 
 data first_attempt: Attempt<NonEmptyStr> = Attempt {
   id: FabricIdentity { principal: "operator", key: "attempt-1" },
@@ -377,10 +378,11 @@ test fn escalation_and_infrastructure_retry_do_not_read_as_each_other() -> Bool 
 data stale_receipt: Receipt<NonEmptyStr> = Receipt {
   id: FabricIdentity { principal: "operator", key: "receipt-1" },
   attempt: FabricIdentity { principal: "operator", key: "attempt-1" },
-  lease: execution_lease_identity(
-    resource: "lease-attempt-1",
+  lease: LeaseIdentity {
+    lease_key: "lease-attempt-1",
     resource_fingerprint: content_hash_of_value(value: "srv3-slot-2"),
-    generation: 8),
+    generation: 8,
+  },
   payload: ExecutionReceipt {
     step_id: "floor",
     outputs: content_hash_of_value(value: "outputs-1"),
@@ -435,10 +437,11 @@ fn fixture_grant() -> ExecutionGrant<NonEmptyStr>? {
 data other_slice_receipt: Receipt<NonEmptyStr> = Receipt {
   id: FabricIdentity { principal: "operator", key: "receipt-2" },
   attempt: FabricIdentity { principal: "operator", key: "attempt-1" },
-  lease: execution_lease_identity(
-    resource: "lease-attempt-1",
+  lease: LeaseIdentity {
+    lease_key: "lease-attempt-1",
     resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
-    generation: 9),
+    generation: 9,
+  },
   payload: ExecutionReceipt {
     step_id: "floor",
     outputs: content_hash_of_value(value: "outputs-2"),

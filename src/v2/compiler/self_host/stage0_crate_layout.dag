@@ -84,20 +84,6 @@ type SeedRetainedSupportDirRegistration {
 data seed_retained_intrinsic_registrations: List<SeedRetainedIntrinsicRegistration> = [
   SeedRetainedIntrinsicRegistration { basename: "v1_interpreter", has_pub_mod: true, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "bounded_shell_host_drain", has_pub_mod: false, is_dir: false },
-  SeedRetainedIntrinsicRegistration { basename: "shared_codec", has_pub_mod: false, is_dir: false },
-  // NO ROW FOR `shared_codec_impls`, AND THE ABSENCE IS THE POINT. The file IS emitted --
-  // v1.compiler.emit_rust (emit_shared_codec_impls_module) writes it into the emission roster beside
-  // the mirrors -- so naming it here would put an emitted artifact in the hand-maintained family,
-  // which gunbc.heal_check refuses twice over: EmittedShadowsHandMaintained (an emitted name may not
-  // collide with hand-maintained source) and HandMaintainedUndeclaredDivergence (a hand file the
-  // emitter produces must equal its output in the admitted normal form, and a derived codec family
-  // will not do that by hand). It reaches the crate that needs it through the partition row
-  // v2.workflow.rust_crate_partition stage0_resolved_program_codec_modules, never through the
-  // monolith's lib.rs -- in the shell the trait is foreign to the crate and coherence (E0117) refuses
-  // the family there -- and it stays out of the monolith's declaration set by being absent from
-  // all_mod_files/all_mod_paths, which is the modeled way a generated module is mounted by one
-  // partition alone. Its substrate above keeps its row: the codec's encoder, decoder and envelope are
-  // host machinery the emitter does not produce, which is what this family is for.
   SeedRetainedIntrinsicRegistration { basename: "cli_run", has_pub_mod: true, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "codex_app_server_stdio_session", has_pub_mod: true, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "coproduct_reflection", has_pub_mod: true, is_dir: false },

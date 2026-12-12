@@ -27,7 +27,6 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_srv14,
   operator_host_mtcollins1,
   operator_host_e2d4b7,
-  operator_host_6ce85c,
 }
 
 // THE FLEET'S ENROLLMENT ROOT. Which hosts are in the fleet, what each is for and what supplies it
@@ -122,13 +121,6 @@ type HostReachPolicy
 // machines, so a recovery route that reached them over SSH would fail closed at the transport anyway
 // and be charged as a connectivity failure. Stated once, carried on their rows.
 data host_key_login_unavailable_reason: NonEmptyStr = "host key login unavailable; located reach refusal while siblings continue"
-
-// dan's refusal, which is not the generic one: dan's administrator account exists (placed by the ruled hand
-// step gunbc.design_ruling::dan_administrator_hand_bootstrap_operator_approved_2026_12_11), but no host-key
-// anchor row names dan yet, so no fleet route can resolve a target to read it, and no fleet read has grounded
-// its access. The anchor comes from a fleet_host_key_scan run over this enrollment; the grounding from an
-// administrator_access_observe run over that anchor.
-data dan_host_key_login_unanchored_reason: NonEmptyStr = "no host-key anchor row and no fleet access read yet; located reach refusal while siblings continue"
 
 // The federation a branch run of this host signs in under: which dispatch mode carries it, which
 // service account it is, and the names it is provisioned with. A host whose branch runs do not get
@@ -299,15 +291,6 @@ data fleet_enrollments: List<HostEnrollmentIntent> = concat([
   HostEnrollmentIntent { host: operator_host_e2d4b7, participation: both_participation_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_e2d4b7) },
     apply_mode: ExistingHostQuiescentReload,
     reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason },
-    run_scoped_federation: NoRunScopedFederation },
-  // dan (SUPERMICRO H11SSL UNIT 1, gunbc.hostname_allocation fleet_machine_dan): a serving host (operator
-  // decision D3, 2026-12-11) -- it runs no CI runner, so it is enrolled for serving only and never appears among
-  // the runner executors. Its OS was installed from the Ubuntu installer over the BMC's virtual media, the same
-  // route as ken (operator decision D6, 2026-12-11, stated in this change). The apply mode is a quiescent reload:
-  // the serving units it carries today are not torn down by enrolling it.
-  HostEnrollmentIntent { host: operator_host_6ce85c, participation: inference_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_6ce85c) },
-    apply_mode: ExistingHostQuiescentReload,
-    reach_policy: HostKeyLoginRefused { reason: dan_host_key_login_unanchored_reason },
     run_scoped_federation: NoRunScopedFederation },
   // mtcollins1 boots a RAM image over its BMC: controlled (Bmc), never installed (RamImageBoot). Every
   // owned row's unit is read from the one physical-binding admission (gunbc.fleet.fleet_machine_unit_binding,

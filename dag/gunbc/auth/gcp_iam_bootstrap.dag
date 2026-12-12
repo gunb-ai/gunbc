@@ -23,9 +23,8 @@ import gunbc.auth.access_token_source { read_supplied_access_token, SuppliedToke
 import gunbc.auth.github_gcp_federation { fleet_secrets_project_id, fleet_secrets_project_number }
 import gunbc.secret_provision_actuator {
   observe_secret_container, create_secret_container, SecretContainerObserved, SecretContainerAbsent, SecretObservationRefused, SecretObservationOutcome, SecretContainerCreation,
-  SecretContainerCreated, SecretContainerCreateRejected,
+  SecretContainerCreated, SecretContainerCreationRefused, SecretContainerCreationOutcomeUnknown,
 }
-import std.delivery { Answered, ProvenNotSent, Uncertain }
 import gunbc.auth.gcp_iam_converge { gcp_iam_observe_dedicated_federation, gcp_iam_converge_targets, gcp_iam_converge_grant_set_secrets, grant_set_payload_permissions, iam_converge_service_account, iam_observe_service_account, iam_converge_denied_permissions, same_key_set, cell_preimage, PolicyReading, PolicyObserved, PolicyResourceAbsent, PolicyUnreadable }
 import gunbc.auth.dedicated_federation_provision {
   standing_principal_set,
@@ -36,7 +35,7 @@ import gunbc.auth.gcp_iam_bootstrap_delta { BootstrapDelta, BootstrapObserved, B
 import gunbc.auth.gcp_iam_trust_roots { TrustRootCeremony, IamBootstrapApply, ceremony_trust_root_cells, trust_root_ceremony_entry }
 import extdeps.cloud.gcp.storage
 import extdeps.cloud.gcp.storage { GcsBucketWire }
-import gunbc.auth.gcp_iam_bootstrap_journal { JournalSubject, JournalPoolFirstPublication, JournalBareSecretCreate, JournalMark, JournalElection, JournalClosure, JournalRefusal, JournalDisposal, JournalNotSent, JournalListing, JournalListed, JournalListingUnreadable, journal_list, journal_mark, journal_mark_outcome, JournalMarkOutcome, JournalMarkRecorded, JournalMarkAlreadyPresent, JournalMarkRefused, journal_listed_consents, journal_has, journal_object_name, journal_mark_named }
+import gunbc.auth.gcp_iam_bootstrap_journal { JournalSubject, JournalPoolFirstPublication, JournalBareSecretCreate, JournalMark, JournalElection, JournalClosure, JournalRefusal, JournalDisposal, JournalListing, JournalListed, JournalListingUnreadable, journal_list, journal_mark, journal_mark_outcome, JournalMarkOutcome, JournalMarkRecorded, JournalMarkAlreadyPresent, JournalMarkRefused, journal_listed_consents, journal_has, journal_object_name, journal_mark_named }
 import gunbc.auth.gcp_iam_bootstrap_model {
   iam_bootstrap_journal_bucket, iam_bootstrap_journal_bucket_location, iam_bootstrap_journal_bucket_uniform_access, iam_bootstrap_journal_bucket_public_access_prevention,
   iam_bootstrap_trust_root_tag_key_namespaced, iam_bootstrap_trust_root_tag_value_namespaced, iam_bootstrap_trust_root_tag_key_parent, iam_bootstrap_trust_root_tag_key_short, iam_bootstrap_trust_root_tag_value_short,
@@ -218,6 +217,8 @@ fn iam_bootstrap_ensure_identity(f: DedicatedFederation, own_trust: Bool, token:
 // secret, even when a later GET answers absent; observing the container present settles it.
 type CustodyContainerObservation = CustodyObservedPresent | CustodyObservedAbsent | CustodyObservationRefused { cause: String }
 
+type CustodyContainerCreateOutcome = CustodyCreated | CustodyCreateRefused { cause: String } | CustodyCreateOutcomeUnknown { cause: String }
+
 type CustodyCreateJournal = CustodyJournalRead { unresolved: List<String> } | CustodyJournalUnreadable { cause: String }
 
 type CustodyContainerStep
@@ -239,6 +240,8 @@ fn custody_container_ceremony(secret: NonEmptyStr) -> TrustRootCeremony? {
   }
 }
 
+type CustodyAfterCreate = CustodyReadBack | CustodyCreateRefusedDefinitely { reason: String } | CustodyCreateStops { reason: String }
+
 // ONE OPERATION'S MARKS AS LISTED in the bootstrap journal (gunbc.auth.gcp_iam_bootstrap_journal): a
 // mark is a create-once object, so its presence is the record and its name is its identity.
 type CustodyOperationRecords {
@@ -247,7 +250,6 @@ type CustodyOperationRecords {
   closed: Bool
   refused: Bool
   disposed: Bool
-  notSent: Bool
 }
 
 fn custody_records_of(secret: NonEmptyStr, names: List<String>) -> List<CustodyOperationRecords> {
@@ -258,18 +260,17 @@ fn custody_records_of(secret: NonEmptyStr, names: List<String>) -> List<CustodyO
     closed: journal_has(names: names, subject: JournalBareSecretCreate, resource_key: key, consent: op, mark: JournalClosure),
     refused: journal_has(names: names, subject: JournalBareSecretCreate, resource_key: key, consent: op, mark: JournalRefusal),
     disposed: journal_has(names: names, subject: JournalBareSecretCreate, resource_key: key, consent: op, mark: JournalDisposal),
-    notSent: journal_has(names: names, subject: JournalBareSecretCreate, resource_key: key, consent: op, mark: JournalNotSent),
   })
 }
 
 // A RESOLUTION WITHOUT ITS ELECTION, or an operation that is not a safe identity, makes the journal
 // unreadable, which refuses, rather than settling an election and admitting a re-create.
 fn custody_journal_of(secret: NonEmptyStr, records: List<CustodyOperationRecords>) -> CustodyCreateJournal {
-  let invalid = filter(records, r => !path_segment_is_safe(raw: r.operation) || (!r.elected && (r.closed || r.refused || r.disposed || r.notSent)))
+  let invalid = filter(records, r => !path_segment_is_safe(raw: r.operation) || (!r.elected && (r.closed || r.refused || r.disposed)))
   if count(invalid) > 0 {
     CustodyJournalUnreadable { cause: join(["create journal records close an election that is absent or name an unsafe operation: ", join(map(invalid, r => r.operation), ",")], "") }
   } else {
-    CustodyJournalRead { unresolved: map(filter(records, r => r.elected && !(r.closed || r.refused || r.disposed || r.notSent)), r => r.operation) }
+    CustodyJournalRead { unresolved: map(filter(records, r => r.elected && !(r.closed || r.refused || r.disposed)), r => r.operation) }
   }
 }
 
@@ -297,37 +298,11 @@ fn bootstrap_custody_container_step(secret: NonEmptyStr, o: CustodyContainerObse
   }
 }
 
-// THE JOURNAL IS THE DURABLE PROJECTION OF THE CARRIER, not a second spelling of it. ONE function names
-// the mark each container-create delivery state earns and the disposition it settles to: an answered
-// success Closes, an answered refusal the TARGET returned is a Refusal (settled, not a re-send licence),
-// a proven-not-sent is a NotSent (its own fact -- the request never left, so the election stays electable
-// and a later run may re-create; this replaces the old bug where an unreached create was filed as an
-// ambiguous Unknown and so blocked every later automatic create), and an uncertainty earns NO mark and so
-// stays unresolved pending a readback. The route writes the mark this returns and never picks one itself.
-type CustodyCreateProjection
-  = MarkTheElection { mark: JournalMark, outcome_if_written: BareSecretOutcome }
-  | LeaveTheElectionUnresolved { reason: String }
-
-// An ANSWERED create is not enough to close the journal. The create's delivery and the container's
-// AVAILABILITY for later provisioning are separate facts: a create the store answered can still be
-// absent or unreadable on readback, and closure -- which is what grants later provisioning rights --
-// waits for the observation that the container is actually present, exactly as the pre-carrier route
-// required (main gated closure on observe_secret_container -> present). Withholding closure is never a
-// verdict on the delivery: the create stays answered, only its downstream rights are withheld.
-fn custody_create_projection(secret: NonEmptyStr, delivery: SecretContainerCreation, availability: CustodyContainerObservation) -> CustodyCreateProjection {
-  match delivery {
-    Answered { answer: SecretContainerCreated { container: _ }, running: _ } =>
-      match availability {
-        CustodyObservedPresent => MarkTheElection { mark: JournalClosure, outcome_if_written: BareSecretSettled }
-        CustodyObservedAbsent => LeaveTheElectionUnresolved { reason: join([secret as String, ": bare container creation was answered, but the container is not yet visible on readback; the election stays unresolved and no later provisioning rights are granted"], "") }
-        CustodyObservationRefused { cause } => LeaveTheElectionUnresolved { reason: join([secret as String, ": bare container creation was answered, but its readback was refused; the election stays unresolved and no later provisioning rights are granted: ", cause], "") }
-      }
-    Answered { answer: SecretContainerCreateRejected { cause: c }, running: _ } =>
-      MarkTheElection { mark: JournalRefusal, outcome_if_written: bare_secret_refused(reason: join([secret as String, ": bare container creation refused: ", c as String], "")) }
-    ProvenNotSent { cause: c } =>
-      MarkTheElection { mark: JournalNotSent, outcome_if_written: bare_secret_refused(reason: join([secret as String, ": the create request never reached the service and may be re-run: ", c as String], "")) }
-    Uncertain { cause: c } =>
-      LeaveTheElectionUnresolved { reason: join([secret as String, ": bare container creation outcome unknown; its election stays unresolved and blocks every later automatic create: ", c as String], "") }
+fn custody_after_create(secret: NonEmptyStr, c: CustodyContainerCreateOutcome) -> CustodyAfterCreate {
+  match c {
+    CustodyCreated => CustodyReadBack
+    CustodyCreateRefused { cause } => CustodyCreateRefusedDefinitely { reason: join([secret as String, ": bare container creation refused: ", cause], "") }
+    CustodyCreateOutcomeUnknown { cause } => CustodyCreateStops { reason: join([secret as String, ": bare container creation outcome unknown; its election stays unresolved and blocks every later automatic create: ", cause], "") }
   }
 }
 
@@ -336,6 +311,14 @@ fn custody_observation_of(o: SecretObservationOutcome) -> CustodyContainerObserv
     SecretContainerObserved { container: _ } => CustodyObservedPresent
     SecretContainerAbsent { project: _, secret_id: _ } => CustodyObservedAbsent
     SecretObservationRefused { cause } => CustodyObservationRefused { cause: cause as String }
+  }
+}
+
+fn custody_create_outcome_of(c: SecretContainerCreation) -> CustodyContainerCreateOutcome {
+  match c {
+    SecretContainerCreated { container: _ } => CustodyCreated
+    SecretContainerCreationRefused { cause } => CustodyCreateRefused { cause: cause as String }
+    SecretContainerCreationOutcomeUnknown { cause } => CustodyCreateOutcomeUnknown { cause: cause as String }
   }
 }
 
@@ -386,19 +369,17 @@ fn iam_bootstrap_ensure_bare_secret(secret: NonEmptyStr, operation: String, toke
     CustodyContainerCreateBare => match custody_mark(secret: secret, operation: operation, mark: JournalElection, token: token) {
       JournalMarkRefused { cause } => bare_secret_refused(reason: join([secret as String, ": the create election could not be recorded; no create issued: ", cause as String], ""))
       JournalMarkAlreadyPresent => bare_secret_refused(reason: concat(secret as String, ": this operation already elected a create; it is not issued twice"))
-      JournalMarkRecorded => {
-        let delivery = create_secret_container(project: fleet_secrets_project_id, secret_id: secret, token: token)
-        // The container's availability for later provisioning is a fact SEPARATE from the create's
-        // delivery: observe it, and only a present observation lets the answered create close the
-        // journal (custody_create_projection). An absent or refused readback withholds closure and
-        // every downstream right without disturbing the answered delivery itself.
-        let availability = custody_observation_of(o: observe_secret_container(project: fleet_secrets_project_id, secret_id: secret, token: token))
-        match custody_create_projection(secret: secret, delivery: delivery, availability: availability) {
-          MarkTheElection { mark: mark, outcome_if_written: outcome } =>
-            if custody_marked(o: custody_mark(secret: secret, operation: operation, mark: mark, token: token)) { outcome }
-            else { bare_secret_refused(reason: concat(secret as String, ": the create's journal mark could not be recorded, so its election stays unresolved")) }
-          LeaveTheElectionUnresolved { reason: reason } => bare_secret_refused(reason: reason)
-        }
+      JournalMarkRecorded => match custody_after_create(secret: secret, c: custody_create_outcome_of(c: create_secret_container(project: fleet_secrets_project_id, secret_id: secret, token: token))) {
+        CustodyCreateStops { reason } => bare_secret_refused(reason: reason)
+        CustodyCreateRefusedDefinitely { reason } =>
+          if custody_marked(o: custody_mark(secret: secret, operation: operation, mark: JournalRefusal, token: token)) { bare_secret_refused(reason: reason) }
+          else { bare_secret_refused(reason: concat(reason, "; the refusal could not be journaled, so the election stays unresolved")) }
+        CustodyReadBack =>
+          match custody_observation_of(o: observe_secret_container(project: fleet_secrets_project_id, secret_id: secret, token: token)) {
+            CustodyObservedPresent => custody_journal_close(secret: secret, operations: [operation], token: token)
+            CustodyObservedAbsent => bare_secret_refused(reason: concat(secret as String, ": created but not yet visible on readback; the election stays unresolved and no rights are granted"))
+            CustodyObservationRefused { cause } => bare_secret_refused(reason: join([secret as String, ": created but readback refused; the election stays unresolved: ", cause], ""))
+          }
       }
     }
   } }

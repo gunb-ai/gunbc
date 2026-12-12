@@ -15,13 +15,12 @@ import extdeps.cloud.gcp.secret_ref { secret_ref_secret_resource, SecretRef }
 import extdeps.cloud.gcp.secret_manager
 import extdeps.cloud.gcp.secret_manager { encode_sm_access_version_payload_wire }
 import extdeps.transports.rest {
-  classify_rest_refusal, RestMutationExchange, RestAnswered, RestRefused, RestExchangeRefusal,
+  classify_rest_refusal, RestMutationExchange, RestAnswered, RestRefused,
   RestExchangeStatusRefused, RestExchangeCommitAmbiguous, RestExchangeUnreached, RestExchangeUndecodable,
 }
 import gunbc.auth.access_token_source { WorkloadIdentityToken, ensure_access_token, AccessTokenReady, AccessTokenUpsertRequired, AccessTokenEnsureRefused }
 import gunbc.host_command_binding { LocalCommandHost, HostCommandDone, HostCommandFailed, HostCommandUnconfirmed, HostCommandNotDispatched, HostCommandUnanswered, host_command, host_command_outcome_text, HostCommandOutcome }
-import gunbc.secret_provision_actuator { observe_secret_container, create_secret_container, SecretContainerObserved, SecretContainerAbsent, SecretObservationRefused, SecretContainerCreated, SecretContainerCreateRejected, SecretContainerCreation }
-import std.delivery { Answered, ProvenNotSent, Uncertain, Delivery, settled_by_answer, uncertain, proven_not_sent }
+import gunbc.secret_provision_actuator { observe_secret_container, create_secret_container, SecretContainerObserved, SecretContainerAbsent, SecretObservationRefused, SecretContainerCreated, SecretContainerCreationRefused, SecretContainerCreationOutcomeUnknown }
 import gunbc.host.boot_medium_reader_key { boot_medium_reader_ssh_privkey_secret }
 import gunbc.fleet.fleet_ssh_access { mtcollins1_ssh_host_key_secret }
 import gunbc.ci.ci_run_step_target { gunbc_run_step_target, GunbcRunStepTarget }
@@ -450,62 +449,42 @@ fn redact_fleet_keypair_private(text: String, private_half: String) -> String {
 //   - an UNKNOWN create outcome ends the effect. A later 404 no longer establishes absence, so a second
 //     create could produce a container whose history nobody knows, and re-running is not the remedy -- a
 //     human with the identity's read settles it.
-// THE ADD IS TWO STEPS, EACH CARRYING ITS OWN DELIVERY (execution-uncertainty-one-carrier). Establishing
-// the container and adding the version are two sends; the process coproduct therefore keeps them SEPARATE and
-// lets each hold its OWN carrier, rather than a local vocabulary of arms that re-spells the carrier's three
-// states and is translated onto it at the final boundary. Where a step is decided LOCALLY before anything is
-// sent -- a refused access token (the store was never contacted), a generation that failed its own checks --
-// that refusal rides OUTSIDE both carriers as a precondition step, never as a delivery state and never as a
-// re-send question. The producers return this coproduct directly: the version-add hands back its delivery, so
-// there is no `...Named / ...RefusedWith / ...NotSent / ...MayHaveLanded` quartet shadowing the carrier.
-//   The container step holds the establish step's carrier (SecretContainerCreation) VERBATIM: an ANSWERED
-// create stays ANSWERED (its availability for the version-add is the separate observation the step asks, never
-// a reason to reopen an answered delivery), a PROVEN-NOT-SENT is the transport proving nothing left (the sole
-// re-send licence), and an UNCERTAIN create is an ATTEMPTED EFFECT that stays open -- only a readback discharges
-// it. The version step holds the add's OWN carrier: the answer naming the version, a proven non-dispatch, or the
-// sole open state -- a true ambiguity, never a transport non-dispatch disguised as an ambiguity.
-type FleetAddStep
-  = FleetAddPrecondition { cause: String }
-  | FleetAddContainer { container: SecretContainerCreation }
-  | FleetAddVersion { delivery: Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> }
+type FleetAddVerdict
+  = FleetAddVersionNamed { version_name: String }
+  | FleetAddRefusedWith { detail: String }
+  | FleetAddMayHaveLanded { detail: String }
+  | FleetAddContainerUnestablishable { detail: String }
 
-fn fleet_keypair_store_verdict(project: GcpProjectId, secret_id: NonEmptyStr, resource: String, pair: FleetKeypairPairData) -> FleetAddStep {
+fn fleet_keypair_store_verdict(project: GcpProjectId, secret_id: NonEmptyStr, resource: String, payload: Secret) -> FleetAddVerdict {
   match ensure_access_token(source: WorkloadIdentityToken) {
-    AccessTokenUpsertRequired { plan: _ } => FleetAddPrecondition { cause: "no Secret Manager access token: access upsert required" }
-    AccessTokenEnsureRefused { reason } => FleetAddPrecondition { cause: reason as String }
+    AccessTokenUpsertRequired { plan: _ } => FleetAddRefusedWith { detail: "no Secret Manager access token: access upsert required" }
+    AccessTokenEnsureRefused { reason } => FleetAddRefusedWith { detail: reason as String }
     AccessTokenReady { token } =>
       match fleet_keypair_establish_container(project: project, secret_id: secret_id, token: token) {
-        FleetContainerReady => FleetAddVersion { delivery: fleet_keypair_add_under_token(token: token, resource: resource, pair: pair) }
-        FleetContainerProceedOnUnreadableRead => FleetAddVersion { delivery: fleet_keypair_add_under_token(token: token, resource: resource, pair: pair) }
-        // The container step holds the establish carrier verbatim; an answered create stays answered here.
-        FleetContainerNotEstablished { delivery: delivery } => FleetAddContainer { container: delivery }
+        FleetContainerUnestablishable { detail: d } => FleetAddContainerUnestablishable { detail: d }
+        FleetContainerReady => fleet_keypair_add_under_token(token: token, resource: resource, payload: payload)
       }
   }
 }
 
 type FleetKeypairContainer
   = FleetContainerReady
-  | FleetContainerProceedOnUnreadableRead
-  | FleetContainerNotEstablished { delivery: SecretContainerCreation }
-
-fn fleet_container_is_established(delivery: SecretContainerCreation) -> Bool {
-  match delivery { Answered { answer: SecretContainerCreated { container: _ }, running: _ } => true  _ => false }
-}
+  | FleetContainerUnestablishable { detail: String }
 
 // THE CONTAINER, ESTABLISHED IF THE IDENTITY MAY. The read is not a check that a container exists so much as
 // a question that decides whether a create is permitted -- which is why a permission refusal on the read is
 // NOT a refusal of the mint: the add itself will answer, and requiring a read permission the fleet identity
-// deliberately lacks would turn a working mint into one that refuses. Whether the create was DELIVERED is the
-// carrier's question; proceeding on a read that could not answer is the fleet's own call.
+// deliberately lacks would turn a working mint into one that refuses.
 fn fleet_keypair_establish_container(project: GcpProjectId, secret_id: NonEmptyStr, token: Secret) -> FleetKeypairContainer {
   match observe_secret_container(project: project, secret_id: secret_id, token: token) {
     SecretContainerObserved { container: _ } => FleetContainerReady
-    SecretObservationRefused { cause: _ } => FleetContainerProceedOnUnreadableRead // the read could not answer; the add will (see above)
-    SecretContainerAbsent { project: _, secret_id: _ } => {
-      let delivery = create_secret_container(project: project, secret_id: secret_id, token: token)
-      if fleet_container_is_established(delivery: delivery) { FleetContainerReady }
-      else { FleetContainerNotEstablished { delivery: delivery } }
-    }
+    SecretObservationRefused { cause: c } => FleetContainerReady // the read could not answer; the add will (see above)
+    SecretContainerAbsent { project: _, secret_id: _ } =>
+      match create_secret_container(project: project, secret_id: secret_id, token: token) {
+        SecretContainerCreated { container: _ } => FleetContainerReady
+        SecretContainerCreationRefused { cause: c } => FleetContainerUnestablishable { detail: concat("the secret exists with no versions and no container, and the container could not be created -- an identity without project-level secretmanager.secrets.create reaches this arm, and the container is established by the bootstrap delta (an operator-approved apply), never by a human shell: ", c as String) }
+        SecretContainerCreationOutcomeUnknown { cause: c } => FleetContainerUnestablishable { detail: concat("the create's outcome is UNKNOWN -- do not re-run the mint; a later 404 no longer establishes absence, so a human holding the identity's read must confirm whether the container exists: ", c as String) }
+      }
   }
 }
 
@@ -514,47 +493,20 @@ fn fleet_keypair_establish_container(project: GcpProjectId, secret_id: NonEmptyS
 // refusal is definite; anything else may have landed. THE PAYLOAD TRAVELS ON REQUEST STDIN -- AddVersion's
 // rest transport carries it in the body, base64'd -- never in argv, which every other process on the runner
 // can read, and never in a path.
-// THE ADD ITSELF returns its OWN DELIVERY -- the version-add answer, a proven non-dispatch, or the sole open
-// state -- rather than a local coproduct that re-spells those three and is translated at the final boundary.
-// Each arm's redaction is applied here (the response body may echo the payload), which never changes the
-// standing. The classifier's four outcomes map onto the carrier's states: a store answer (2xx name / status
-// refusal) is Answered; a transport that never reached the fleet is the PROVEN NON-DISPATCH, the sole re-send
-// licence; a dropped commit or an undecodable answer is a true Uncertainty whose only discharge is a readback.
-// The uncertainty's N carries the attempt's public half, so a later read compares against the intended pin.
-// THE ADD CLASSIFIER, PURE AND CLAIM-DRIVABLE: given the classified REST refusal for a version add, decide
-// the delivery. A proven non-dispatch (the request never reached the fleet) is the carrier's not-sent -- the
-// SOLE re-send licence. A dispatched-but-unconfirmed commit, or a response that arrived undecodable, is an
-// uncertainty: it may have landed, so nothing may be sent again. A status refusal is the store ANSWERING with
-// a refusal -- an answered delivery, not an uncertainty. Kept apart here so a control can drive each arm on
-// the production classifier rather than an injected delivery.
-fn fleet_add_delivery_of(exchange: RestExchangeRefusal, pair: FleetKeypairPairData) -> Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> {
-  match exchange {
-    RestExchangeStatusRefused { status: _, body } =>
-      settled_by_answer(MintVerdictStoreRefused { cause: concat("the store refused the version: ", redact_fleet_keypair_private(text: body, private_half: pair.private_half)) })
-    RestExchangeCommitAmbiguous { detail } =>
-      uncertain(FleetKeypairMintUncertain { cause: redact_fleet_keypair_private(text: concat("the add was dispatched and its outcome is unknown: the connection may have dropped after the request reached the store: ", detail as String), private_half: pair.private_half), public_line: pair.public_line, fingerprint: pair.fingerprint })
-    // A transport that never reached the fleet is PROVEN NON-DISPATCH: it is the carrier's not-sent, the
-    // sole re-send licence -- not the may-have-landed uncertainty. The classifier separates the two, and
-    // the carrier holds them as their own states rather than a local quartet.
-    RestExchangeUnreached { cause } =>
-      proven_not_sent(FleetKeypairMintUncertain { cause: concat("the add never reached the fleet and may be re-run: ", redact_fleet_keypair_private(text: cause as String, private_half: pair.private_half)), public_line: pair.public_line, fingerprint: pair.fingerprint })
-    // A response that arrived but could not be decoded may yet have been committed by the store, so it is
-    // an uncertainty, not a proven non-dispatch.
-    RestExchangeUndecodable { status: _, cause } =>
-      uncertain(FleetKeypairMintUncertain { cause: concat("the add may have landed: the store answered but the response was undecodable: ", redact_fleet_keypair_private(text: cause as String, private_half: pair.private_half)), public_line: pair.public_line, fingerprint: pair.fingerprint })
-  }
-}
-
-fn fleet_keypair_add_under_token(token: Secret, resource: String, pair: FleetKeypairPairData) -> Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> {
+fn fleet_keypair_add_under_token(token: Secret, resource: String, payload: Secret) -> FleetAddVerdict {
   match gcp.SecretManager.AddVersion(
     access_token: token,
     secret_name: resource,
-    payload_b64: encode_sm_access_version_payload_wire(credential: pair.private_half as Secret),
+    payload_b64: encode_sm_access_version_payload_wire(credential: payload),
   ) {
-    RestAnswered { answer: added } =>
-      settled_by_answer(MintVerdictMinted { version_name: added.name as String, public_line: pair.public_line, fingerprint: pair.fingerprint })
+    RestAnswered { answer: added } => FleetAddVersionNamed { version_name: added.name as String }
     RestRefused { refusal } =>
-      fleet_add_delivery_of(exchange: classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }), pair: pair)
+      match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
+        RestExchangeStatusRefused { status: _, body } => FleetAddRefusedWith { detail: body }
+        RestExchangeCommitAmbiguous { detail } => FleetAddMayHaveLanded { detail: detail as String }
+        RestExchangeUnreached { cause } => FleetAddMayHaveLanded { detail: cause as String }
+        RestExchangeUndecodable { status: _, cause } => FleetAddMayHaveLanded { detail: cause as String }
+      }
   }
 }
 
@@ -572,116 +524,44 @@ fn fleet_keypair_privkey_resource(subject: FleetKeypairMintSubject) -> String {
 //   a REFUSED ADD is reported with the detail REDACTED, and a MAY-HAVE-LANDED ADD is reported as unknown
 //   rather than as a failure, because the difference between those two arms is the difference between
 //   "retry" and "go look, a credential may exist".
-//
-// THE ADD IS A SEND, SO ITS OUTCOME RIDES THE ONE CARRIER (execution-uncertainty-one-carrier). The verdict
-// is a PROCESS result (generate then add), so the process steps live in this coproduct and the DELIVERY
-// STATES live only inside the carrier the add step holds -- the delivery states are never re-spelled here:
-//   - ALREADY-PINNED is the domain's no-op answer, decided before any effect;
-//   - PRECONDITION-REFUSED is a decision made LOCALLY before anything was sent to the store -- a refused key
-//     generation, or a container that could not be established for the add. Nothing left, so it is not a
-//     delivery state and not a re-send question;
-//   - the MINT STEP holds the add's Delivery: an answered store refusal (the store DECIDED, a receipt, not a
-//     re-send licence), a minted version (success), or the uncertain may-have-landed. The uncertain N carries
-//     the attempt's public line and fingerprint so the operator can compare each public half against the
-//     intended pin -- the reconciliation fleet_keypair_unknown_outcome_guidance asks for, kept as typed detail
-//     rather than folded into a cause string.
+// Each mint projects these four verdicts into its own arm names; neither gets to write its own ordering.
 type FleetKeypairMintVerdict
   = MintVerdictAlreadyPinned { public_line: String }
-  | MintVerdictPreconditionRefused { cause: String }
-  | MintVerdictMintStep { delivery: Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> }
-  | MintVerdictContainerStep { container: SecretContainerCreation, public_line: String, fingerprint: String }
-
-type MintVerdictAnswer
-  = MintVerdictMinted { version_name: String, public_line: NonEmptyStr, fingerprint: NonEmptyStr }
-  | MintVerdictStoreRefused { cause: String }
-
-type FleetKeypairMintUncertain {
-  cause: String,
-  public_line: NonEmptyStr,
-  fingerprint: NonEmptyStr,
-}
+  | MintVerdictMinted { version_name: String, public_line: NonEmptyStr, fingerprint: NonEmptyStr }
+  | MintVerdictRefused { cause: String }
+  | MintVerdictOutcomeUnknown { cause: String, public_line: NonEmptyStr, fingerprint: NonEmptyStr }
 
 fn fleet_keypair_mint_verdict(
   pinned: String?,
   generate: fn() -> FleetKeypairGeneration,
-  add: fn(FleetKeypairPairData) -> FleetAddStep,
+  add: fn(String) -> FleetAddVerdict,
 ) -> FleetKeypairMintVerdict {
   match pinned {
     Present { value: line } => MintVerdictAlreadyPinned { public_line: line }
     Absent =>
       match generate() {
-        GenerationRefusedWith { cause: c } => MintVerdictPreconditionRefused { cause: c }
+        GenerationRefusedWith { cause: c } => MintVerdictRefused { cause: c }
         GenerationYielded { pair: p } =>
-          match add(p) {
-            // A refused access token is decided LOCALLY: the store was never contacted, so there is no delivery
-            // to carry and no re-send question. It is a precondition, never an answered store refusal.
-            FleetAddPrecondition { cause: cause } =>
-              MintVerdictPreconditionRefused { cause: concat("the store was never contacted: ", redact_fleet_keypair_private(text: cause, private_half: p.private_half)) }
-            // The container step holds the establish carrier VERBATIM -- an answered create stays answered, an
-            // uncertainty stays open, a proven-not-sent stays the sole re-send licence. The pair's public half is
-            // the intended pin the operator reconciles an uncertain create against; it is kept BESIDE the carrier,
-            // never folded into it, so the carrier's standing is exactly what the establish send earned.
-            FleetAddContainer { container: c } =>
-              MintVerdictContainerStep { container: fleet_container_redacted(container: c, private_half: p.private_half), public_line: p.public_line, fingerprint: p.fingerprint }
-            // The version step holds the add's OWN carrier; the fold only scrubs any payload echo from its causes,
-            // which never changes which of the three states the carrier is in.
-            FleetAddVersion { delivery: d } =>
-              MintVerdictMintStep { delivery: fleet_version_delivery_redacted(delivery: d, private_half: p.private_half) }
+          match add(p.private_half) {
+            FleetAddVersionNamed { version_name: v } => MintVerdictMinted { version_name: v, public_line: p.public_line, fingerprint: p.fingerprint }
+            FleetAddRefusedWith { detail: d } => MintVerdictRefused { cause: concat("the store refused the version: ", redact_fleet_keypair_private(text: d, private_half: p.private_half)) }
+            FleetAddMayHaveLanded { detail: d } => MintVerdictOutcomeUnknown { cause: concat("the add may have landed: ", redact_fleet_keypair_private(text: d, private_half: p.private_half)), public_line: p.public_line, fingerprint: p.fingerprint }
+            FleetAddContainerUnestablishable { detail: d } => MintVerdictRefused { cause: redact_fleet_keypair_private(text: d, private_half: p.private_half) }
           }
       }
   }
 }
 
-// A STANDING-PRESERVING REDACTION PASS over a producer's coproduct. A response body may echo the payload, so
-// every cause reaching the receipt is scrubbed of the private half. The pass rewrites only cause TEXT: it maps
-// each carrier state back to the SAME carrier state, and for an Answered it BINDS the incoming `running` and
-// hands it straight back -- so scrubbing can never promote, demote, open or settle a delivery. An answered
-// operation that is still Running stays Running (redaction is not a readback and has no authority to settle);
-// an answered operation that is Finished stays Finished. Both producers and witnesses feed the fold, and both
-// are covered here.
-fn fleet_container_redacted(container: SecretContainerCreation, private_half: String) -> SecretContainerCreation {
-  match container {
-    Answered { answer: SecretContainerCreateRejected { cause: c }, running: r } =>
-      Answered { answer: SecretContainerCreateRejected { cause: redact_fleet_keypair_private(text: c as String, private_half: private_half) as NonEmptyStr }, running: r }
-    Answered { answer: SecretContainerCreated { container: _ }, running: _ } => container
-    ProvenNotSent { cause: c } =>
-      proven_not_sent(redact_fleet_keypair_private(text: c as String, private_half: private_half) as NonEmptyStr)
-    Uncertain { cause: c } =>
-      uncertain(redact_fleet_keypair_private(text: c as String, private_half: private_half) as NonEmptyStr)
-  }
-}
-
-fn fleet_version_delivery_redacted(delivery: Delivery<MintVerdictAnswer, FleetKeypairMintUncertain>, private_half: String) -> Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> {
-  match delivery {
-    Answered { answer: MintVerdictStoreRefused { cause: c }, running: r } =>
-      Answered { answer: MintVerdictStoreRefused { cause: redact_fleet_keypair_private(text: c, private_half: private_half) }, running: r }
-    Answered { answer: MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ }, running: _ } => delivery
-    ProvenNotSent { cause: n } =>
-      proven_not_sent(FleetKeypairMintUncertain { cause: redact_fleet_keypair_private(text: n.cause, private_half: private_half), public_line: n.public_line, fingerprint: n.fingerprint })
-    Uncertain { cause: n } =>
-      uncertain(FleetKeypairMintUncertain { cause: redact_fleet_keypair_private(text: n.cause, private_half: private_half), public_line: n.public_line, fingerprint: n.fingerprint })
-  }
-}
-
 // WHAT MAKES A MINT STEP PASS. A key that is in the store holds; a key that was already pinned holds, which
-// is the no-op the mode promises; a precondition refusal does not; an answered store refusal does not; and an
-// UNKNOWN OUTCOME DOES NOT EITHER -- letting a run that may have created a credential nothing can prove it
-// holds report success is how a fleet acquires a live credential nobody can account for. Stated once, so a
-// second mint cannot quietly adopt a softer rule.
+// is the no-op the mode promises; a refusal does not; and an UNKNOWN OUTCOME DOES NOT EITHER -- letting a run
+// that may have created a credential nothing can prove it holds report success is how a fleet acquires a key
+// nobody can account for. Stated once, so a second mint cannot quietly adopt a softer rule.
 fn fleet_keypair_mint_verdict_holds(v: FleetKeypairMintVerdict) -> Bool {
   match v {
+    MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ } => true
     MintVerdictAlreadyPinned { public_line: _ } => true
-    MintVerdictPreconditionRefused { cause: _ } => false
-    // A container step never added a version, so no key is in the store to hold, whatever the container's own
-    // delivery says. A mint step holds only when its carrier is ANSWERED WITH A MINTED VERSION: an answered
-    // store refusal, an uncertainty, or a proven-not-sent all fail to hold -- an uncertainty especially, since
-    // letting a run that may have created a credential nothing can prove it holds report success is how a fleet
-    // acquires a live credential nobody can account for.
-    MintVerdictContainerStep { container: _, public_line: _, fingerprint: _ } => false
-    MintVerdictMintStep { delivery: d } => match d {
-      Answered { answer: MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ } } => true
-      _ => false
-    }
+    MintVerdictRefused { cause: _ } => false
+    MintVerdictOutcomeUnknown { cause: _, public_line: _, fingerprint: _ } => false
   }
 }
 
@@ -704,35 +584,14 @@ fn fleet_keypair_receipt_line(word: String, version_name: String, public_line: S
 // a private half, so no arm can render one.
 fn fleet_keypair_mint_receipt_text(subject: FleetKeypairMintSubject, v: FleetKeypairMintVerdict) -> String {
   match v {
+    MintVerdictMinted { version_name: vn, public_line: l, fingerprint: f } =>
+      fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=minted"), version_name: vn, public_line: l as String, fingerprint: f as String, cause: "")
     MintVerdictAlreadyPinned { public_line: l } =>
       fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=already pinned"), version_name: "", public_line: l, fingerprint: "", cause: "")
-    MintVerdictPreconditionRefused { cause: c } =>
+    MintVerdictRefused { cause: c } =>
       fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=refused"), version_name: "", public_line: "", fingerprint: "", cause: c)
-    MintVerdictMintStep { delivery: d } => match d {
-      Answered { answer: MintVerdictMinted { version_name: vn, public_line: l, fingerprint: f } } =>
-        fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=minted"), version_name: vn, public_line: l as String, fingerprint: f as String, cause: "")
-      Answered { answer: MintVerdictStoreRefused { cause: c } } =>
-        fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=refused"), version_name: "", public_line: "", fingerprint: "", cause: c)
-      Uncertain { cause: n } =>
-        fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=outcome unknown"), version_name: "", public_line: n.public_line as String, fingerprint: n.fingerprint as String, cause: n.cause)
-      ProvenNotSent { cause: n } =>
-        fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=not sent"), version_name: "", public_line: n.public_line as String, fingerprint: n.fingerprint as String, cause: n.cause)
-    }
-    // The container step reports the establish send's OWN standing, never a minted key: an answered create
-    // refusal is a refusal, an answered create is a create that succeeded while the add was never sent, a
-    // not-sent is a not-sent, and an uncertainty is an outcome unknown whose intended public half the
-    // reconciliation compares against. The operator guidance lives here, at render, so it never mutates the
-    // carried standing.
-    MintVerdictContainerStep { container: c, public_line: pl, fingerprint: fp } => match c {
-      Answered { answer: SecretContainerCreateRejected { cause: cause }, running: _ } =>
-        fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=container refused"), version_name: "", public_line: "", fingerprint: "", cause: concat("the service refused to create the container; the container is established by the bootstrap delta (an operator-approved apply), never by a human shell: ", cause as String))
-      Answered { answer: SecretContainerCreated { container: _ }, running: _ } =>
-        fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=container created"), version_name: "", public_line: pl, fingerprint: fp, cause: "the container create was answered; the version was never added, so the add has not been sent")
-      Uncertain { cause: cause } =>
-        fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=container outcome unknown"), version_name: "", public_line: pl, fingerprint: fp, cause: concat("the container create's outcome is UNKNOWN and is an attempted effect -- do not re-run the mint; a later 404 no longer establishes absence, so a human holding the identity's read must confirm whether the container exists: ", cause as String))
-      ProvenNotSent { cause: cause } =>
-        fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=container not sent"), version_name: "", public_line: pl, fingerprint: fp, cause: concat("the container create never reached the service and may be re-run: ", cause as String))
-    }
+    MintVerdictOutcomeUnknown { cause: c, public_line: l, fingerprint: f } =>
+      fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=outcome unknown"), version_name: "", public_line: l as String, fingerprint: f as String, cause: c)
   }
 }
 

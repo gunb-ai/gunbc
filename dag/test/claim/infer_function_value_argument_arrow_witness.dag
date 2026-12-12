@@ -1,9 +1,8 @@
 module test.claim.infer_function_value_argument_arrow_witness
 
 import std.types { Bool, Int, String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, cmp_at_least, cmp_eq, inline_fixture_module, row_count, selector_all_blocking, selector_classes, severity_either, single_module_fixture,
-}
+import gunbc.compile_census_probe { any_class_census, census_verdict, total_blocking_census, census_exit}
+import std.process { ProcessExit }
 
 // THE EXECUTING EVIDENCE FOR gunbc.recurring_failure_mode function_typed_argument_mismatch_accepted,
 // for the population gunbc#12143 repaired.
@@ -84,147 +83,114 @@ data map_named_function_wrong_elements_source: String = "module test.claim.tmp_f
 
 data generic_formal_non_function_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\nfn apply<T>(f: fn(T) -> T) -> Int { 0 }\nfn host() -> Int { apply(f: 7) }\n"
 
-fn refuses_as_type_mismatch(source: String) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(source)),
-    selector: selector_classes(["TypeMismatch"], severity_either()),
-    cmp: cmp_at_least(),
-    k: 1
-  )
+fn refuses_as_type_mismatch(source: String) -> ProcessExit {
+  census_exit(census_verdict(census: any_class_census(source: source, wanted_class: "TypeMismatch"), holds: fn(n) { n > 0 }))
 }
 
-test data mismatched_parameter_refuses: CompileFixtureRow =
+test fn mismatched_parameter_refuses() -> ProcessExit {
   refuses_as_type_mismatch(source: mismatched_parameter_source)
+}
 
-test data mismatched_arity_refuses: CompileFixtureRow =
+test fn mismatched_arity_refuses() -> ProcessExit {
   refuses_as_type_mismatch(source: mismatched_arity_source)
+}
 
-test data mismatched_return_refuses: CompileFixtureRow =
+test fn mismatched_return_refuses() -> ProcessExit {
   refuses_as_type_mismatch(source: mismatched_return_source)
+}
 
-test data mismatched_let_refuses: CompileFixtureRow =
+test fn mismatched_let_refuses() -> ProcessExit {
   refuses_as_type_mismatch(source: mismatched_let_source)
+}
 
-test data nullary_mismatch_direct_refuses: CompileFixtureRow =
+test fn nullary_mismatch_direct_refuses() -> ProcessExit {
   refuses_as_type_mismatch(source: nullary_mismatch_direct_source)
+}
 
-test data nullary_mismatch_let_refuses: CompileFixtureRow =
+test fn nullary_mismatch_let_refuses() -> ProcessExit {
   refuses_as_type_mismatch(source: nullary_mismatch_let_source)
+}
 
-test data polymorphic_repeated_variable_mismatch_refuses: CompileFixtureRow =
+test fn polymorphic_repeated_variable_mismatch_refuses() -> ProcessExit {
   refuses_as_type_mismatch(source: polymorphic_repeated_variable_mismatch_source)
+}
 
-test data polymorphic_return_variable_mismatch_refuses: CompileFixtureRow =
+test fn polymorphic_return_variable_mismatch_refuses() -> ProcessExit {
   refuses_as_type_mismatch(source: polymorphic_return_variable_mismatch_source)
+}
 
-test data non_function_value_at_function_formal_refuses: CompileFixtureRow =
+test fn non_function_value_at_function_formal_refuses() -> ProcessExit {
   refuses_as_type_mismatch(source: non_function_value_at_function_formal_source)
+}
 
-test data function_value_at_kernel_formal_refuses: CompileFixtureRow =
+test fn function_value_at_kernel_formal_refuses() -> ProcessExit {
   refuses_as_type_mismatch(source: function_value_at_kernel_formal_source)
+}
 
-test data deep_nested_ground_mismatch_refuses: CompileFixtureRow =
+test fn deep_nested_ground_mismatch_refuses() -> ProcessExit {
   refuses_as_type_mismatch(source: deep_nested_ground_mismatch_source)
+}
 
-test data matching_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(matching_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
-    k: 0
-  )
+test fn matching_accepted() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: matching_source), holds: fn(n) { n == 0 }))
+}
 
-test data nullary_matching_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(nullary_matching_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
-    k: 0
-  )
+test fn nullary_matching_accepted() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: nullary_matching_source), holds: fn(n) { n == 0 }))
+}
 
-test data polymorphic_identity_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(polymorphic_identity_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
-    k: 0
-  )
+test fn polymorphic_identity_accepted() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: polymorphic_identity_source), holds: fn(n) { n == 0 }))
+}
 
-test data polymorphic_two_variables_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(polymorphic_two_variables_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
-    k: 0
-  )
+test fn polymorphic_two_variables_accepted() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: polymorphic_two_variables_source), holds: fn(n) { n == 0 }))
+}
 
-test data lambda_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(lambda_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
-    k: 0
-  )
+test fn lambda_accepted() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: lambda_source), holds: fn(n) { n == 0 }))
+}
 
-test data deep_nested_matching_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(deep_nested_matching_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
-    k: 0
-  )
+test fn deep_nested_matching_accepted() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: deep_nested_matching_source), holds: fn(n) { n == 0 }))
+}
 
-test data local_lambda_at_kernel_formal_refuses: CompileFixtureRow =
+test fn local_lambda_at_kernel_formal_refuses() -> ProcessExit {
   refuses_as_type_mismatch(source: local_lambda_at_kernel_formal_source)
+}
 
-test data local_lambda_return_mismatch_refuses: CompileFixtureRow =
+test fn local_lambda_return_mismatch_refuses() -> ProcessExit {
   refuses_as_type_mismatch(source: local_lambda_return_mismatch_source)
+}
 
-test data map_named_function_wrong_elements_refuses: CompileFixtureRow =
+test fn map_named_function_wrong_elements_refuses() -> ProcessExit {
   refuses_as_type_mismatch(source: map_named_function_wrong_elements_source)
+}
 
-test data local_lambda_matching_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(local_lambda_matching_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
-    k: 0
-  )
+test fn local_lambda_matching_accepted() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: local_lambda_matching_source), holds: fn(n) { n == 0 }))
+}
 
-test data local_lambda_called_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(local_lambda_called_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
-    k: 0
-  )
+test fn local_lambda_called_accepted() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: local_lambda_called_source), holds: fn(n) { n == 0 }))
+}
 
-test data map_named_function_elements_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(map_named_function_elements_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
-    k: 0
-  )
+test fn map_named_function_elements_accepted() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: map_named_function_elements_source), holds: fn(n) { n == 0 }))
+}
 
-test data map_local_lambda_elements_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(map_local_lambda_elements_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
-    k: 0
-  )
+test fn map_local_lambda_elements_accepted() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: map_local_lambda_elements_source), holds: fn(n) { n == 0 }))
+}
 
-test data generic_formal_non_function_refuses: CompileFixtureRow =
+test fn generic_formal_non_function_refuses() -> ProcessExit {
   refuses_as_type_mismatch(source: generic_formal_non_function_source)
+}
 
-test data qualified_matching_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(qualified_matching_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
-    k: 0
-  )
+test fn qualified_matching_accepted() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: qualified_matching_source), holds: fn(n) { n == 0 }))
+}
 
-test data qualified_mismatched_parameter_refuses: CompileFixtureRow =
+test fn qualified_mismatched_parameter_refuses() -> ProcessExit {
   refuses_as_type_mismatch(source: qualified_mismatched_parameter_source)
+}

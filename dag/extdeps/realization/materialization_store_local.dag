@@ -94,11 +94,11 @@ import std.durable_exclusive_hold {
   DurableHoldOwnerRef, DurableHoldReleaseRef, DurableHoldReleaseRefusal, DurableHoldRecoveryRefusal,
   HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable,
   DurableHoldObservation, HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable, HoldObservationUnavailable,
-  durable_hold_owner_equal, Fence, hold_fence_of, DurableHoldRef,
+  durable_hold_owner_equal,
 }
 import gunbc.durable_exclusive_hold_file_store {
   file_hold_acquire_windowed, FileHoldAcquireOutcome, FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost,
-  FileHoldAcquireStoreUnavailable, FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable, file_hold_ref,
+  FileHoldAcquireStoreUnavailable, FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable,
   file_hold_release_assess_windowed_at, FileHoldWindowedReleasePlanned, FileHoldWindowedReleaseNotEligible, FileHoldWindowedReleaseNamedHeadMoved,
   file_hold_release_commit, FileHoldReleased, FileHoldReleaseLost, FileHoldReleaseStoreUnavailable, FileHoldReleaseKeyNotSlotAddressable,
   file_hold_recover_dead_holder_windowed, FileHoldWindowedDeadHolderRecovered, FileHoldWindowedDeadHolderHolderLive,
@@ -1269,7 +1269,6 @@ type LocalStoreFamilyHeld sole_constructor {
   owner: DurableHoldOwnerRef
   generation: CasGeneration
   window: CasGenerationWindow
-  acquisition_fence: Fence
 }
 
 type LocalStoreHoldAcquisition
@@ -1384,8 +1383,8 @@ fn local_store_acquire_settled(binding: LocalStoreBinding, family: ArtifactKindI
   let root = binding.root
   let root_path = local_store_binding_path(b: binding)
           match file_hold_acquire_windowed(root: root_path as NonEmptyStr, slot_key: key, requested_owner: owner, window: window) {
-            FileHoldAcquired { slot_key: _, owner: o, generation: g, acquisition_fence: fence } =>
-              LocalStoreHoldAcquired { held: LocalStoreFamilyHeld { binding: binding, family: family, owner: o, generation: g, window: window, acquisition_fence: fence } }
+            FileHoldAcquired { slot_key: _, owner: o, generation: g } =>
+              LocalStoreHoldAcquired { held: LocalStoreFamilyHeld { binding: binding, family: family, owner: o, generation: g, window: window } }
             FileHoldOccupied { slot_key: _, holder: h, generation: g } =>
               local_store_hold_occupied(binding: binding, family: family, key: key, holder: h, generation: g, window: window, recovered: recovered)
             FileHoldAcquireLost { slot_key: _ } => LocalStoreHoldRefused { refusal: LocalStoreHoldContended }
@@ -1549,7 +1548,7 @@ fn local_store_release_family_hold(held: LocalStoreFamilyHeld) -> LocalStoreHold
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_all"),
   ]
 {
-  match file_hold_release_assess_windowed_at(root: local_store_binding_path(b: held.binding) as NonEmptyStr, slot_key: local_store_hold_key(family: held.family), owner: held.owner, presented: held.acquisition_fence, released_by: local_store_hold_release_ref, window: held.window) {
+  match file_hold_release_assess_windowed_at(root: local_store_binding_path(b: held.binding) as NonEmptyStr, slot_key: local_store_hold_key(family: held.family), owner: held.owner, acquired_generation: held.generation, released_by: local_store_hold_release_ref, window: held.window) {
     FileHoldWindowedReleaseNotEligible { slot_key: _, refusal: r } => LocalStoreHoldReleaseNotEligible { refusal: r }
     FileHoldWindowedReleaseNamedHeadMoved { slot_key: _, named: n } => LocalStoreHoldReleaseNamedWindowHeadMoved { named: n }
     FileHoldWindowedReleasePlanned { plan: pl } =>

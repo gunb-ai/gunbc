@@ -1,7 +1,6 @@
 module gunbc.fabric.fabric_storage_r2_head
 
 import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
-import std.delivery { Delivery, Answered, ProvenNotSent, Uncertain, Readback, ObservedFinished, ReadbackUnavailable, settled_by_answer, proven_not_sent, uncertain, settle_by_readback }
 import std.optional { Present, Absent }
 import std.algebra { trim }
 import std.durable_compare_and_set {
@@ -26,7 +25,7 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.shell
 import gunbc.auth.access_token_source { AccessTokenSource }
 import gunbc.cloudflare.r2_staged_transfer {
-  R2TransferTarget, R2Put, R2PutVerdict, R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutStoreRefused,
+  R2TransferTarget, R2Put, R2PutVerdict, R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutRefused, R2PutOutcomeUnknown,
   R2Fetch, R2FetchStaged, R2FetchObjectAbsent, R2FetchStoreRefused, R2FetchTransportUnanswered, R2FetchLocalFailure,
   R2StagingCustody, R2StagingNotCreated, R2StagingRemoved, R2StagingResidue, r2_release_staging,
   WriteCredentialCustody, WriteCredentialShredded,
@@ -47,7 +46,7 @@ import gunbc.fabric.fabric_storage_wire { reading_words, decode_reading }
 //     bucket, key) with separate read and write credentials; every transfer target is derived from it
 //     inside the operation, so a head cannot be read from one object and written to another.
 //   * AN AMBIGUOUS PUT IS NOT "UNREACHABLE". A put with no verdict (5xx, no status) may have committed,
-//     so it is Uncertain{R2HeadUnanswered} carrying the attempted successor, reconciled only by a
+//     so it is R2HeadAdvanceOutcomeUnknown carrying the attempted successor, reconciled only by a
 //     readback of the same bound head: the attempted successor is an advance; another object at the
 //     successor's own generation is a move; anything else, a later generation included, stays unknown
 //     (the OriginPutOutcomeUnknown precedent). A store that answered and refused, on a put or a get, is
@@ -239,89 +238,12 @@ fn r2_head_staging_join(a: R2HeadStagingCustody, b: R2HeadStagingCustody) -> R2H
   R2HeadStagingCustody { residue_paths: concat(a.residue_paths, b.residue_paths) }
 }
 
-// THE HEAD ADVANCE IS ONE DELIVERY (node execution-uncertainty-one-carrier). A known advance (advanced
-// to the successor, moved-from, or a refusal the store itself answered) is Answered{R2HeadSettled,
-// Finished}; an advance the put may have committed but no readback established is Uncertain, carrying its
-// reconciliation context (the expected head and the attempted successor, both known BEFORE the send) as
-// the carrier's typed N R2HeadUnanswered; the transport that proves the request never left is
-// ProvenNotSent{R2HeadUnanswered}. Uncertainty is reconciled only by a readback of the same bound head
-// (r2_head_result_of), never by a blind re-advance, and never by a lease running out. The write-credential
-// and staging custody ride BESIDE the carrier on the record, because every arm owes them. The old
-// Known|OutcomeUnknown coproduct and its classifier are gone; consumers read the carrier.
-// THE ADVANCE IS A PROCESS, NOT ONE DELIVERY (node execution-uncertainty-one-carrier; manager ruling). A
-// LOCAL precondition can refuse before anything is sent -- no private directory could be minted, the
-// staging write failed -- and that is a PRECONDITION step BESIDE the carrier, never a delivery state.
-// Claiming such a refusal was the store answering (an earlier shape used settled R2HeadStoreRefused for a
-// mktemp failure) is the defect this removes: no PUT was attempted, so the store never answered.
-// Likewise r2_head_advance_plan can decide an outcome from the OBSERVED head without any PUT: a refused
-// initial read, a locally exhausted generation space, or an observed head the expectation does not admit
-// (a legitimate move). Each establishes a domain outcome, but nothing was sent, so it is an UNWRITTEN step
-// BESIDE the carrier carrying the typed outcome (R2HeadStoreRefused / R2HeadMovedFrom) -- not a delivery.
-// Only r2_head_result_of, which runs after a PUT was attempted, puts an outcome ON the carrier.
-type R2HeadAdvanceVerdict
-  = R2HeadPreconditionRefused { cause: NonEmptyStr }
-  | R2HeadAdvanceUnwritten { settled: R2HeadSettled }
-  | R2HeadAdvanceStep { delivery: Delivery<R2HeadSettled, R2HeadUnanswered> }
-
-type R2HeadAdvance {
-  verdict: R2HeadAdvanceVerdict
-  credential: WriteCredentialCustody
-  staging: R2HeadStagingCustody
-}
-
-// The ways to build an advance: an attempted effect riding the carrier, a plan outcome with nothing sent,
-// or a local precondition refusal.
-fn r2_head_advance_step(delivery: Delivery<R2HeadSettled, R2HeadUnanswered>, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
-  R2HeadAdvance { verdict: R2HeadAdvanceStep { delivery: delivery }, credential: credential, staging: staging }
-}
-
-fn r2_head_advance_unwritten(settled: R2HeadSettled, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
-  R2HeadAdvance { verdict: r2_head_verdict_of_unwritten(settled: settled), credential: credential, staging: staging }
-}
-
-fn r2_head_advance_precondition(cause: NonEmptyStr, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
-  R2HeadAdvance { verdict: r2_head_verdict_of_staging_failure(cause: cause), credential: credential, staging: staging }
-}
-
-// ONE HOME FOR THE PLAN-UNWRITTEN CLASSIFICATION. When r2_head_advance_plan decides a settled outcome
-// WITHOUT any PUT -- a refused initial read, a locally exhausted generation space, or an observed head the
-// expectation does not admit -- nothing was sent, so the typed outcome rides BESIDE the carrier as
-// R2HeadAdvanceUnwritten, NOT as an Answered delivery (settled_by_answer at that arm claimed a PUT the
-// store never saw). r2_head_advance routes its SettleUnwritten plan arm through here, and the witness drives
-// the same function, so a red that restores settled_by_answer there is caught at the consumer's reading
-// (r2_head_advance_delivered must find no delivery while the typed exhaustion/move/refusal is kept).
-fn r2_head_verdict_of_unwritten(settled: R2HeadSettled) -> R2HeadAdvanceVerdict {
-  R2HeadAdvanceUnwritten { settled: settled }
-}
-
-// ONE HOME FOR THE STAGING-FAILURE CLASSIFICATION. When the private staging directory could not be minted
-// or the head body could not be written, NOTHING was put, so the outcome is a precondition refused BESIDE
-// the carrier -- never the store answering (settled R2HeadStoreRefused claims a PUT the store never saw,
-// the earlier defect) and never a send. r2_head_advance routes both of its staging guards through here via
-// r2_head_advance_precondition, and the witness drives the same function, so a red that turns a staging
-// failure into a store answer or a delivery is caught at the consumer's reading (r2_head_advance_delivered).
-fn r2_head_verdict_of_staging_failure(cause: NonEmptyStr) -> R2HeadAdvanceVerdict {
-  R2HeadPreconditionRefused { cause: cause }
-}
-
-// THE CARRIER, WHEN THERE IS ONE. A plan-unwritten outcome or a local head-store refusal (mktemp / staging
-// write) has no delivery to ask.
-fn r2_head_advance_delivered(verdict: R2HeadAdvanceVerdict) -> Delivery<R2HeadSettled, R2HeadUnanswered>? {
-  match verdict {
-    R2HeadAdvanceStep { delivery: delivery } => Present { value: delivery }
-    R2HeadAdvanceUnwritten { settled: _ } => none
-    R2HeadPreconditionRefused { cause: _ } => none
-  }
-}
-
-// THE NOT-ANSWERED DETAIL. The expected head and the attempted successor are known before the send, so
-// they ride exactly where they are meaningful -- the states that have not been answered -- and never
-// burden a settled construction, which builds only an Answered{R2HeadSettled, Finished}.
-type R2HeadUnanswered {
-  cause: NonEmptyStr
-  expected: FabricHeadExpectation
-  attempted_successor: FabricHeadReading
-}
+// THE ADVANCE RESULT. Known when the put's verdict, or a readback, establishes the outcome; unknown when
+// the put may have committed and no readback established whether it did. Custody of the write
+// credential and of the staging directory ride beside both arms and never change the outcome.
+type R2HeadAdvanceResult
+  = R2HeadAdvanceKnown { settled: R2HeadSettled, credential: WriteCredentialCustody, staging: R2HeadStagingCustody }
+  | R2HeadAdvanceOutcomeUnknown { expected: FabricHeadExpectation, attempted_successor: FabricHeadReading, cause: NonEmptyStr, credential: WriteCredentialCustody, staging: R2HeadStagingCustody }
 
 fn r2_head_reading_eq(a: FabricHeadReading, b: FabricHeadReading) -> Bool {
   match a {
@@ -339,68 +261,29 @@ fn r2_head_reading_eq(a: FabricHeadReading, b: FabricHeadReading) -> Bool {
 // the attempted successor read back is the commit; another reading that the expectation no longer
 // admits is a move (the tag the put carried is gone, so it cannot commit later); anything else -- the
 // head still admitting the expectation, or no readback -- stays unknown.
-fn r2_head_result_of(expected: FabricHeadExpectation, successor: FabricHeadReading, verdict: R2PutVerdict, readback: FabricHeadRead?, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
+fn r2_head_result_of(expected: FabricHeadExpectation, successor: FabricHeadReading, verdict: R2PutVerdict, readback: FabricHeadRead?, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvanceResult {
   match verdict {
-    Answered { answer: R2ObjectStored { tag: _ }, running: _ } =>
+    R2ObjectStored { tag: _ } =>
       match successor {
-        FabricHeadAt { object: o, generation: g } => r2_head_advance_step(delivery: settled_by_answer(answer: R2HeadAdvancedTo { object: o, generation: g }), credential: credential, staging: staging)
-        FabricHeadAbsent => r2_head_advance_step(delivery: settled_by_answer(answer: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: "a head cannot be advanced to absent" } } }), credential: credential, staging: staging)
+        FabricHeadAt { object: o, generation: g } => R2HeadAdvanceKnown { settled: R2HeadAdvancedTo { object: o, generation: g }, credential: credential, staging: staging }
+        FabricHeadAbsent => R2HeadAdvanceKnown { settled: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: "a head cannot be advanced to absent" } } }, credential: credential, staging: staging }
       }
-    Answered { answer: R2ObjectAlreadyPresent, running: _ } => r2_head_lost_race(expected: expected, successor: successor, readback: readback, credential: credential, staging: staging)
-    Answered { answer: R2ObjectTagMoved, running: _ } => r2_head_lost_race(expected: expected, successor: successor, readback: readback, credential: credential, staging: staging)
-    Answered { answer: R2PutStoreRefused { cause: c }, running: _ } => r2_head_advance_step(delivery: settled_by_answer(answer: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: c } } }), credential: credential, staging: staging)
-    ProvenNotSent { cause: c } => r2_head_advance_step(delivery: proven_not_sent(cause: R2HeadUnanswered { cause: c, expected: expected, attempted_successor: successor }), credential: credential, staging: staging)
-    Uncertain { cause: c } =>
-      r2_head_advance_step(
-        delivery: settle_by_readback(d: uncertain(cause: R2HeadUnanswered { cause: c, expected: expected, attempted_successor: successor }) as Delivery<R2HeadSettled, R2HeadUnanswered>, rb: r2_head_readback_of(expected: expected, successor: successor, observed: readback, cause: c)),
-        credential: credential,
-        staging: staging,
-      )
-  }
-}
-
-// THE HEAD'S READBACK, CLASSIFIED LOCALLY AS A Readback; the transition itself belongs to std.delivery.
-// A head seen at the successor is ObservedFinished{advanced-to}, a head seen at some other object at the
-// successor's generation is ObservedFinished{moved-from}, and anything that did not observe -- a refused
-// read, or no readback -- is ReadbackUnavailable and keeps the effect Uncertain. settle_by_readback is the
-// only thing that closes the Uncertain (S4a: the transition law lives in the carrier, not per consumer).
-fn r2_head_readback_of(expected: FabricHeadExpectation, successor: FabricHeadReading, observed: FabricHeadRead?, cause: NonEmptyStr) -> Readback<R2HeadSettled, R2HeadUnanswered> {
-  match observed {
-    Present { value: FabricHeadObserved { reading: r } } =>
-      match r2_head_observed_to_settled(expected: expected, successor: successor, observed: r) {
-        Present { value: s } => ObservedFinished { answer: s }
-        Absent => ReadbackUnavailable { cause: R2HeadUnanswered { cause: join([cause as String, "; the readback did not resolve the successor"], "") as NonEmptyStr, expected: expected, attempted_successor: successor } }
+    R2ObjectAlreadyPresent => r2_head_lost_race(expected: expected, successor: successor, readback: readback, credential: credential, staging: staging)
+    R2ObjectTagMoved => r2_head_lost_race(expected: expected, successor: successor, readback: readback, credential: credential, staging: staging)
+    R2PutRefused { cause: c } => R2HeadAdvanceKnown { settled: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: c } } }, credential: credential, staging: staging }
+    R2PutOutcomeUnknown { cause: c } =>
+      match readback {
+        Present { value: FabricHeadObserved { reading: r } } =>
+          if r2_head_reading_eq(a: r, b: successor) {
+            r2_head_successor_known(successor: successor, credential: credential, staging: staging)
+          } else if r2_head_other_object_at_successor_generation(observed: r, successor: successor) {
+            R2HeadAdvanceKnown { settled: R2HeadMovedFrom { expected: expected, observed: r }, credential: credential, staging: staging }
+          } else {
+            R2HeadAdvanceOutcomeUnknown { expected: expected, attempted_successor: successor, cause: c, credential: credential, staging: staging }
+          }
+        Present { value: FabricHeadReadRefused { fault: _ } } => R2HeadAdvanceOutcomeUnknown { expected: expected, attempted_successor: successor, cause: c, credential: credential, staging: staging }
+        Absent => R2HeadAdvanceOutcomeUnknown { expected: expected, attempted_successor: successor, cause: c, credential: credential, staging: staging }
       }
-    Present { value: FabricHeadReadRefused { fault: _ } } => ReadbackUnavailable { cause: R2HeadUnanswered { cause: join([cause as String, "; the head readback was refused"], "") as NonEmptyStr, expected: expected, attempted_successor: successor } }
-    Absent => ReadbackUnavailable { cause: R2HeadUnanswered { cause: join([cause as String, "; no readback was taken"], "") as NonEmptyStr, expected: expected, attempted_successor: successor } }
-  }
-}
-
-fn r2_head_observed_to_settled(expected: FabricHeadExpectation, successor: FabricHeadReading, observed: FabricHeadReading) -> R2HeadSettled? {
-  if r2_head_reading_eq(a: observed, b: successor) {
-    match successor {
-      FabricHeadAt { object: o, generation: g } => Present { value: R2HeadAdvancedTo { object: o, generation: g } }
-      FabricHeadAbsent => none
-    }
-  } else if r2_head_other_object_at_successor_generation(observed: observed, successor: successor) {
-    Present { value: R2HeadMovedFrom { expected: expected, observed: observed } }
-  } else {
-    none
-  }
-}
-
-fn r2_head_lost_race(expected: FabricHeadExpectation, successor: FabricHeadReading, readback: FabricHeadRead?, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
-  match readback {
-    Present { value: FabricHeadObserved { reading: r } } => r2_head_advance_step(delivery: settled_by_answer(answer: R2HeadMovedFrom { expected: expected, observed: r }), credential: credential, staging: staging)
-    Present { value: FabricHeadReadRefused { fault: f } } => r2_head_advance_step(delivery: settled_by_answer(answer: R2HeadStoreRefused { fault: f }), credential: credential, staging: staging)
-    Absent => r2_head_advance_step(delivery: settled_by_answer(answer: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: "a 412 was answered but the head was not read back" } } }), credential: credential, staging: staging)
-  }
-}
-
-fn r2_head_successor_known(successor: FabricHeadReading, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
-  match successor {
-    FabricHeadAt { object: o, generation: g } => r2_head_advance_step(delivery: settled_by_answer(answer: R2HeadAdvancedTo { object: o, generation: g }), credential: credential, staging: staging)
-    FabricHeadAbsent => r2_head_advance_step(delivery: settled_by_answer(answer: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: "a head cannot be advanced to absent" } } }), credential: credential, staging: staging)
   }
 }
 
@@ -420,28 +303,34 @@ fn r2_head_other_object_at_successor_generation(observed: FabricHeadReading, suc
   }
 }
 
-// THE PROJECTION TO THE INTERFACE, GATED BY THE SEALED ADMISSION. Only a known outcome projects; an
-// unknown one has no FabricHeadAdvance to become. A local precondition refused is not an outcome at all.
-fn r2_head_settled_fabric_advance(settled: R2HeadSettled) -> FabricHeadAdvance? {
-  match settled {
-    R2HeadAdvancedTo { object: o, generation: g } => Present { value: FabricHeadAdvanced { object: o, generation: g } }
-    R2HeadMovedFrom { expected: e, observed: r } => Present { value: FabricHeadMoved { expected: e, observed: r } }
-    R2HeadStoreRefused { fault: f } => Present { value: FabricHeadAdvanceRefused { fault: f } }
+fn r2_head_successor_known(successor: FabricHeadReading, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvanceResult {
+  match successor {
+    FabricHeadAt { object: o, generation: g } => R2HeadAdvanceKnown { settled: R2HeadAdvancedTo { object: o, generation: g }, credential: credential, staging: staging }
+    FabricHeadAbsent => R2HeadAdvanceKnown { settled: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: "a head cannot be advanced to absent" } } }, credential: credential, staging: staging }
   }
 }
 
-fn r2_head_fabric_advance(admitted: R2HeadCasAdmitted, result: R2HeadAdvance) -> FabricHeadAdvance? {
-  match result.verdict {
-    R2HeadPreconditionRefused { cause: _ } => none
-    // A plan-decided outcome with nothing sent still projects its typed result (a move, a refusal) to the
-    // consumer -- the projection is kept, not dropped; only the DELIVERY claim is removed.
-    R2HeadAdvanceUnwritten { settled: s } => r2_head_settled_fabric_advance(settled: s)
-    R2HeadAdvanceStep { delivery: _delivery } =>
-      match _delivery {
-        Uncertain { cause: _ } => none
-        ProvenNotSent { cause: _ } => none
-        Answered { answer: s, running: _ } => r2_head_settled_fabric_advance(settled: s)
-    }
+// A 412 whose readback cannot be taken is not a move the caller can rebuild on: it is the store
+// refusing the read, carried as such.
+fn r2_head_lost_race(expected: FabricHeadExpectation, successor: FabricHeadReading, readback: FabricHeadRead?, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvanceResult {
+  match readback {
+    Present { value: FabricHeadObserved { reading: r } } => R2HeadAdvanceKnown { settled: R2HeadMovedFrom { expected: expected, observed: r }, credential: credential, staging: staging }
+    Present { value: FabricHeadReadRefused { fault: f } } => R2HeadAdvanceKnown { settled: R2HeadStoreRefused { fault: f }, credential: credential, staging: staging }
+    Absent => R2HeadAdvanceKnown { settled: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: "a 412 was answered but the head was not read back" } } }, credential: credential, staging: staging }
+  }
+}
+
+// THE PROJECTION TO THE INTERFACE, GATED BY THE SEALED ADMISSION. Only a known outcome projects; an
+// unknown one has no FabricHeadAdvance to become.
+fn r2_head_fabric_advance(admitted: R2HeadCasAdmitted, result: R2HeadAdvanceResult) -> FabricHeadAdvance? {
+  match result {
+    R2HeadAdvanceOutcomeUnknown { expected: _, attempted_successor: _, cause: _, credential: _, staging: _ } => none
+    R2HeadAdvanceKnown { settled: s, credential: _, staging: _ } =>
+      match s {
+        R2HeadAdvancedTo { object: o, generation: g } => Present { value: FabricHeadAdvanced { object: o, generation: g } }
+        R2HeadMovedFrom { expected: e, observed: r } => Present { value: FabricHeadMoved { expected: e, observed: r } }
+        R2HeadStoreRefused { fault: f } => Present { value: FabricHeadAdvanceRefused { fault: f } }
+      }
   }
 }
 
@@ -479,30 +368,29 @@ fn r2_head_read(binding: R2HeadBinding, token_source: AccessTokenSource) -> R2He
 }
 
 
-fn r2_head_advance(binding: R2HeadBinding, expected: FabricHeadExpectation, to: FabricObjectRef, token_source: AccessTokenSource) -> R2HeadAdvance {
+fn r2_head_advance(binding: R2HeadBinding, expected: FabricHeadExpectation, to: FabricObjectRef, token_source: AccessTokenSource) -> R2HeadAdvanceResult {
   let first = r2_head_observe(binding: binding, token_source: token_source)
   match r2_head_advance_plan(expected: expected, observed: first.observed, to: to) {
-    R2HeadAdvanceSettledUnwritten { settled: s } => r2_head_advance_unwritten(settled: s, credential: WriteCredentialShredded, staging: r2_head_staging_of(custody: first.staging))
+    R2HeadAdvanceSettledUnwritten { settled: s } => R2HeadAdvanceKnown { settled: s, credential: WriteCredentialShredded, staging: r2_head_staging_of(custody: first.staging) }
     R2HeadAdvancePut { successor: s, precondition: pre } => {
       let staging = shell.Mktemp.Dir()
       if staging.success == false {
-        r2_head_advance_precondition(cause: "no private directory could be minted to stage the head body; nothing was put" as NonEmptyStr, credential: WriteCredentialShredded, staging: r2_head_staging_of(custody: first.staging))
+        R2HeadAdvanceKnown { settled: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: "no private directory could be minted to stage the head body; nothing was put" } } }, credential: WriteCredentialShredded, staging: r2_head_staging_of(custody: first.staging) }
       } else {
         let dir = staging.path as NonEmptyStr
         let path = join([dir as String, "/head"], "")
         let w = Filesystem.Write(path: path, content: r2_head_body(reading: s) as String)
         if w.success == false {
-          r2_head_advance_precondition(cause: concat("the head body could not be staged: ", w.error) as NonEmptyStr, credential: WriteCredentialShredded, staging: r2_head_staging_join(a: r2_head_staging_of(custody: first.staging), b: r2_head_staging_of(custody: r2_release_staging(dir: dir))))
+          R2HeadAdvanceKnown { settled: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: concat("the head body could not be staged: ", w.error) as NonEmptyStr } } }, credential: WriteCredentialShredded, staging: r2_head_staging_join(a: r2_head_staging_of(custody: first.staging), b: r2_head_staging_of(custody: r2_release_staging(dir: dir))) }
         } else {
           let put = r2_put_staged_file(target: r2_head_write_target(binding: binding, precondition: pre), local_path: path as FilePath, token_source: token_source)
           let put_staging = r2_release_staging(dir: dir)
           let readback = match put.verdict {
-            Answered { answer: R2ObjectStored { tag: _ }, running: _ } => none
-            Answered { answer: R2PutStoreRefused { cause: _ }, running: _ } => none
-            ProvenNotSent { cause: _ } => none
-            Answered { answer: R2ObjectAlreadyPresent, running: _ } => Present { value: r2_head_observe(binding: binding, token_source: token_source) }
-            Answered { answer: R2ObjectTagMoved, running: _ } => Present { value: r2_head_observe(binding: binding, token_source: token_source) }
-            Uncertain { cause: _ } => Present { value: r2_head_observe(binding: binding, token_source: token_source) }
+            R2ObjectStored { tag: _ } => none
+            R2PutRefused { cause: _ } => none
+            R2ObjectAlreadyPresent => Present { value: r2_head_observe(binding: binding, token_source: token_source) }
+            R2ObjectTagMoved => Present { value: r2_head_observe(binding: binding, token_source: token_source) }
+            R2PutOutcomeUnknown { cause: _ } => Present { value: r2_head_observe(binding: binding, token_source: token_source) }
           }
           let readback_staging = match readback { Present { value: o } => o.staging  Absent => R2StagingNotCreated }
           r2_head_result_of(

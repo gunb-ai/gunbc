@@ -288,10 +288,7 @@ fn emitted_crate_dependencies(demand: EmittedCrateDependencyDemand) -> List<Carg
     emitted_crate_registry_dep(name: "libc", version: "0.2", features: []),
     emitted_crate_registry_dep(name: "stacker", version: "0.1", features: []),
     emitted_crate_registry_dep(name: "lazy_static", version: "1", features: []),
-    emitted_crate_registry_dep(name: "ureq", version: "2", features: ["json"]),
-    // v1_rt's std.content_hash sha256_hex_of_text bridge digests with RustCrypto sha2; every emitted
-    // crate compiles the whole runtime, so the dependency is the runtime's, not the closure's.
-    emitted_crate_registry_dep(name: "sha2", version: "0.10", features: [])
+    emitted_crate_registry_dep(name: "ureq", version: "2", features: ["json"])
   ]
   let cli_deps = if demand.renders_clap_cli {
     [emitted_crate_registry_dep(name: "clap", version: "4", features: ["derive"])]
@@ -322,10 +319,7 @@ fn stage0_foundation_runtime_dependencies() -> List<CargoDependency> {
     // of the build that links serde_json, the interpreter's decode included.
     CargoDependency { name: "serde_json", source: RegistryDep { version: "1", default_features: true, features: ["arbitrary_precision"] } },
     CargoDependency { name: "unicode-ident", source: RegistryDep { version: "1", default_features: true, features: [] } },
-    CargoDependency { name: "unicode-properties", source: RegistryDep { version: "0.1", default_features: true, features: ["emoji"] } },
-    // The runtime's std.content_hash sha256_hex_of_text bridge (v1.runtime_rust), which the
-    // interpreter's free_call arm also answers through.
-    CargoDependency { name: "sha2", source: RegistryDep { version: "0.10", default_features: true, features: [] } }
+    CargoDependency { name: "unicode-properties", source: RegistryDep { version: "0.1", default_features: true, features: ["emoji"] } }
   ]
 }
 

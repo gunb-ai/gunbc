@@ -23,14 +23,10 @@ import gunbc.fleet.fleet_work_energy_cost {
   WorkEnergyCostOutcome, EnergyCostDerived, EnergyCostRefused, ReadingAppliesToSupersededAssembly,
   DrawPowerStateAttribution, DrawAttributableToHostPowerState, DrawNotAttributableToHostPowerState,
   CpuCeilingNotReadHolding, HostFigureStillInferredWhilePowerStateMoved,
-  work_energy_cost, cost_micros, cost_rests_on_measured_power, site_electricity_rate,
-}
-import extdeps.eia.electric_power_monthly {
-  pennsylvania_residential_2026_09, pennsylvania_residential_2025_09, Residential, PreliminaryEstimate, FinalValue,
+  work_energy_cost, cost_micros, cost_rests_on_measured_power,
 }
 
-// THE CON EDISON EL1 BILL (the operator's former provider; no longer the site rate) IS THE SUM OF THE
-// VOLUMETRIC LINE ITEMS AND NOTHING ELSE. Asserting the three
+// THE RATE IS THE SUM OF THE VOLUMETRIC LINE ITEMS AND NOTHING ELSE. Asserting the three
 // components separately and their sum means a transcription error in any one row reds here rather
 // than silently shifting every price. 20.277 + 0.801 + 16.549 cents = 37.627 cents = 376270 micros.
 test fn witness_marginal_rate_sums_only_the_volumetric_components() -> Bool {
@@ -38,19 +34,6 @@ test fn witness_marginal_rate_sums_only_the_volumetric_components() -> Bool {
     && money_per_kilowatt_hour_micros(q: el1_system_benefit_rate) == 8010
     && money_per_kilowatt_hour_micros(q: el1_supply_rate) == 165490
     && money_per_kilowatt_hour_micros(q: el1_marginal_volumetric_rate()) == 376270
-}
-
-// THE SITE RATE IS THE EIA PENNSYLVANIA RESIDENTIAL AVERAGE, read through the row and not restated: 22.20 cents per
-// kWh for September 2026 (Table 5.6.A, release 2026-11-24), a preliminary estimate, beside the same table's final
-// 20.43 for September 2025. A transcription error in either row, a rate pointed back at the Con Edison bill, or the
-// 2025 column read as the current one reds here.
-test fn witness_site_rate_is_the_eia_pennsylvania_residential_average() -> Bool {
-  money_per_kilowatt_hour_micros(q: site_electricity_rate) == 222000
-    && money_per_kilowatt_hour_micros(q: pennsylvania_residential_2026_09.price) == 222000
-    && money_per_kilowatt_hour_micros(q: pennsylvania_residential_2025_09.price) == 204300
-    && (match pennsylvania_residential_2026_09.sector { Residential => true  _ => false })
-    && (match pennsylvania_residential_2026_09.value_standing { PreliminaryEstimate => true  FinalValue => false })
-    && (match pennsylvania_residential_2025_09.value_standing { FinalValue => true  PreliminaryEstimate => false })
 }
 
 // THE DISCRIMINATING RED FOR THE SUNK-COST RULE. The basic service charge is 22.10 USD per month
@@ -62,27 +45,26 @@ test fn witness_fixed_and_proportional_components_are_not_marginal() -> Bool {
     && count(el1_components) == 7
 }
 
-// AN UNCHANGED ASSEMBLY PRICES AT THE SITE RATE. srv2 carries srv1's build-similarity
+// AN UNCHANGED ASSEMBLY PRICES EXACTLY AS BEFORE THIS MIGRATION. srv2 carries srv1's build-similarity
 // figure and its installed configuration is unchanged since it was taken, so the applicability join accepts
-// it and the arithmetic is the 94 W one at the site rate (EIA Pennsylvania residential, September 2026, 22.20
-// cents): 94 W x 600 s x 222000 / 3.6e6 = 3478 micro-USD exactly.
+// it and the arithmetic is the untouched 94 W one: 94 W x 600 s x 376270 / 3.6e6 truncates to 5894 micro-USD.
 // This is the positive half of the discriminating control -- the join must price an applicable reading, not
 // refuse everything. The literal is derived from the modeled rows by arithmetic this test restates
 // independently, not copied from a run of the code under test.
 test fn witness_unchanged_assembly_prices_as_today() -> Bool {
   match work_energy_cost(host: "srv2", duration: second(count: 600)) {
     EnergyCostDerived { cost } =>
-      cost_micros(c: cost) == 3478 && watt_count(w: cost.draw) == 94
+      cost_micros(c: cost) == 5894 && watt_count(w: cost.draw) == 94
     EnergyCostRefused { cause: _ } => false
   }
 }
 
 // Zero duration costs nothing, and the truncation direction is visible on an applicable reading: a
-// one-second job on srv2's 94 W is 94 x 222000 / 3600000 = 5.80 micros, truncating to 5 -- an UNDERSTATEMENT,
+// one-second job on srv2's 94 W is 94 x 376270 / 3600000 = 9.82 micros, truncating to 9 -- an UNDERSTATEMENT,
 // as the carrier says. Asserting the truncated value pins the direction rather than leaving it to prose.
 test fn witness_short_work_truncates_downward() -> Bool {
   match work_energy_cost(host: "srv2", duration: second(count: 1)) {
-    EnergyCostDerived { cost } => cost_micros(c: cost) == 5
+    EnergyCostDerived { cost } => cost_micros(c: cost) == 9
     EnergyCostRefused { cause: _ } => false
   }
 }

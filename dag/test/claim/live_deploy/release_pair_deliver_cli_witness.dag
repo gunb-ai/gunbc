@@ -24,7 +24,6 @@ import gunbc.live_deploy.release_pair_delivery {
   release_pair_converged_noop, release_pair_already_at_head_reason, PlanWaits,
 }
 import gunbc.live_deploy.release_pair_deliver_cli {
-  release_pair_recovery_candidate_from_pack_verdict, DeliverRecoveryCandidate, RecoveryTarget, NoRecovery,
   release_pair_decode_head, release_pair_pack_fetch, release_pair_pack_verify,
   release_pair_deliver_serving, ServingMapped, ServingRefused, release_pair_serving_poison_reason,
   release_pair_source_head_verdict, SourceHeadObserved, SourceHeadRefused,
@@ -139,40 +138,6 @@ test fn witness_pack_fetch_binds_the_manifest_digest_of_the_serve_member() -> Bo
 }
 
 // A download that refused is PackAbsent with the fetch's own reason, whatever the manifest says.
-// THE CANDIDATE CONSTRUCTION, CLAIMED PURE (M8's discriminator): with the delivered pack's manifest
-// verdict supplied as DATA, the ordinary interrupted state — selector naming this deployment's locus,
-// the delivered pack binding the revision — is a RecoveryTarget carrying the MANIFEST's digest and the
-// pack's serve member; it is never declined. A pack that does not bind the revision is declined with
-// the fold's own reason. The M8 mutation (the candidate declining its own interrupted state) flips this
-// claim from HELD to DID-NOT-HOLD; the executing claims around the same continuation stay enrolled.
-test fn witness_recovery_candidate_from_pack_verdict_arms() -> Bool {
-  let bound = release_pair_recovery_candidate_from_pack_verdict(
-    head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha,
-    member: "/srv/base/packs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/gunbc",
-    verdict: PackPresent {
-      sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" as NonEmptyStr,
-      pack_dir: "/srv/base/packs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as NonEmptyStr,
-      binary_source: "/srv/base/packs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/gunbc" as NonEmptyStr,
-    },
-  )
-  let unbound = release_pair_recovery_candidate_from_pack_verdict(
-    head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha,
-    member: "/srv/base/packs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/gunbc",
-    verdict: PackAbsent { reason: "manifest names another revision" as NonEmptyStr },
-  )
-  (match bound {
-    RecoveryTarget { head: h, expected_digest: d, pack_member: m } =>
-      (h as String) == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-        && (d as String) == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-        && m == "/srv/base/packs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/gunbc"
-    NoRecovery { reason: _ } => false
-  })
-    && (match unbound {
-      NoRecovery { reason: r } => string_contains(s: r, pattern: "does not bind")
-      RecoveryTarget { head: _, expected_digest: _, pack_member: _ } => false
-    })
-}
-
 test fn witness_pack_fetch_refused_is_absent() -> Bool {
   fetch_absent_reason(f: release_pair_pack_fetch(fetch_outcome: ProcessRefused { exit_code: 1, stderr: "gh run download failed" }, manifest_read: manifest_read(text: real_manifest_head), pack_dir: pack_dir_str, member_src: member_src_str))
     == (release_pair_fetch_refused_reason as String)

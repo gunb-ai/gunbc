@@ -139,15 +139,10 @@ fn sha256_hex_digest(hex: String) -> Sha256Digest? {
 // above admits it). The body cannot compose those pieces: extdeps.crypto.sha2 imports this module, so composing it here
 // is a cycle, and this module has no digest-of-octets piece of its own. So it is a host seam: a self-call body bound
 // by THIS declaration's identity (std.primitive_projection primitive_sha256_hex_of_text, HostRealizedSeam), realized by
-// RustCrypto sha2 on both routes: the Rust bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes and its
-// body in v1.runtime_rust (`v1_rt::sha256_hex_of_text`), which the interpreter's free_call arm also answers through
-// (gunbc.host_crypto_digest_seed_growth). The pure fold stays its differential oracle through the known answers they
-// share (test.claim.sha256_host_known_answer_witness, test.claim.materialization_provider_witness). EMITTED CODE
-// COMPUTES IT (operator ruling, 2026-12-10, reversing the NAMESPACE-XL standing that this seam had no Rust bridge row
-// and that emitted code refused it with the unrealized-seam panic): every emitted call site now computes the digest, and
-// the consumer the ruling was made for is std.materialization_provider canonical_preimage_sha256, the store address
-// every request lookup computes. The std.primitives sha256_hex_of_text_contract row that admitted the bare name with no
-// import is retired; a caller reaches this by `import std.content_hash`.
+// the interpreter's RustCrypto arm (gunbc.host_crypto_digest_seed_growth). The pure fold stays its differential oracle
+// through the known answers they share (test.claim.sha256_host_known_answer_witness). There is no Rust bridge row, so
+// emitted code refuses (the unrealized-seam panic), never recurses. The std.primitives sha256_hex_of_text_contract row
+// that admitted the bare name with no import is retired; a caller reaches this by `import std.content_hash`.
 fn sha256_hex_of_text(text: String) -> String {
   sha256_hex_of_text(text: text)
 }

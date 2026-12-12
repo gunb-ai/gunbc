@@ -1,39 +1,31 @@
 module test.claim.resolved_rust_fn_projection_witness
 
-import std.types { String, List }
+import std.types { String, Bool, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  manifest_fixture,
-  inline_fixture_module_at,
-  row_completed_emission,
-  row_count,
-  row_resolved_rust_fn_containing,
-  row_resolved_rust_fn_lacking,
-  selector_all_rows,
-  cmp_eq,
-  rows_all
+  MultiModuleCompileFixture,
+  MultiModuleCompileFixtureOutcome,
+  FixtureInstrumentRefused,
+  FixtureCompileRefused,
+  FixtureCompileCompleted,
+  ResolvedRustFnSignature,
+  ResolvedRustFnLookup,
+  ResolvedRustFnFound,
+  ResolvedRustFnAbsent,
+  fixture_source,
+  compile_fixture,
+  resolved_rust_fn_lookup,
+  resolved_rust_fn_has_parameter
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE INSTRUMENT'S OWN DISCRIMINATING PAIR, ON THE RUNNER ROUTE. Both fixtures COMPILE CLEANLY.
-// The only variable is whether the top-level function's registry row carries the parameter
-// `marker`. A witness asserts over the structured ResolvedRustFnSignature projection (resolved-
-// registry grain — never over emitted text), so the green arm is not a substring that could match
-// prose, and the red arm is authorable as a clean compile whose ordered parameter list simply lacks
-// the name (gunbc.design_argument::guarantee_ladder: the RED must be authorable or the check is a
-// decoration). This file formerly drove the seed `compile_fixture` / `resolved_rust_fn_lookup`; the
-// projection is now the route's CONTAINMENT projection row, read from the SAME host outcome the
-// positive control reads (ONE compile, no second fold) — gunbc.plans.interpreter_back_doors layer 2.
-//
-// THE ORACLE IS PRESERVED EXACTLY. The originals asserted `resolved_rust_fn_has_parameter(sig,
-// "marker")` and its negation — membership of ONE named parameter. The port uses the containment arm
-// (`row_resolved_rust_fn_containing` / `row_resolved_rust_fn_lacking`), which pins ONLY that
-// membership, NOT the whole ordered list: pinning the whole list would turn the claim into a change
-// detector that goes red when an unrelated emitter change adds or reorders an incidental parameter,
-// while the property under test (the named parameter is present / absent) still holds.
+// THE INSTRUMENT'S OWN DISCRIMINATING PAIR. Both fixtures COMPILE CLEANLY. The only variable is
+// whether the top-level function's registry row carries the parameter `marker`. A witness asserts
+// over the structured ResolvedRustFnSignature projection (resolved-registry grain — never over
+// emitted text), so the green arm is not a substring that could match prose, and the red arm is
+// authorable as a clean compile whose ordered parameter list simply lacks the name (gunbc.design_argument::guarantee_ladder:
+// the RED must be authorable or the check is a decoration).
 //
 // WHAT THIS DOES NOT ESTABLISH. It does not prove service-effect propagation to the top of a
 // call chain. That real consumer is test.claim.resolved_rust_fn_service_chain_consumer_witness
@@ -44,43 +36,95 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 data with_marker_source: String = "module proj.obs\nfn observed(a: String, marker: String) -> String { a }\n"
 data without_marker_source: String = "module proj.obs\nfn observed(a: String) -> String { a }\n"
 
-// HERMETIC single-module manifests: caller-authored, no corpus roots, entry names the one module.
-// Acquisition is the hermetic host fold the deleted `compile_dag_multi_module_fixture` drove (the
-// one that renders every module and holds the emission facts the positive control needs), declared
-// by `manifest_fixture`, NOT routed by module count (a single-module hermetic fixture must not take
-// the measure-armed render-nothing live fold, which would drop those facts).
-fn with_marker_manifest() -> RunnerFixtureManifest {
-  manifest_fixture([inline_fixture_module_at("proj/obs.dag", with_marker_source)], "proj/obs.dag")
+fn run_with_marker() -> MultiModuleCompileFixtureOutcome {
+  compile_fixture(MultiModuleCompileFixture {
+    sources: [fixture_source("proj/obs.dag", with_marker_source)],
+    entry: "proj/obs.dag"
+  })
 }
 
-fn without_marker_manifest() -> RunnerFixtureManifest {
-  manifest_fixture([inline_fixture_module_at("proj/obs.dag", without_marker_source)], "proj/obs.dag")
+fn run_without_marker() -> MultiModuleCompileFixtureOutcome {
+  compile_fixture(MultiModuleCompileFixture {
+    sources: [fixture_source("proj/obs.dag", without_marker_source)],
+    entry: "proj/obs.dag"
+  })
 }
 
-// GREEN: the fixture compiles and the projection reports `marker` on the observed row. One claim
-// identity over one interned operand (shared acquisition): row_completed_emission (compile
-// completed, emitted >= 1 file, positive module count — the original files>0 && n>0), row_count over
-// the WHOLE census pinned to 0 (the original `count(rows) == 0`, zero diagnostics of ANY severity,
-// which the completed-emission row's zero-BLOCKING check does not cover), and the CONTAINMENT
-// projection row that pins only the membership of `marker`.
-test fn resolved_rust_fn_projection_reports_present_parameter() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_completed_emission(with_marker_manifest()),
-    row_count(with_marker_manifest(), selector_all_rows(), cmp_eq(), 0),
-    row_resolved_rust_fn_containing(with_marker_manifest(), "proj.obs", "observed", "marker"),
-  ])
+fn completed_functions(o: MultiModuleCompileFixtureOutcome) -> List<ResolvedRustFnSignature> {
+  match o {
+    FixtureCompileCompleted {
+      module_count: _,
+      emitted_files: _,
+      resolved_rust_functions: fns,
+      diagnostics: _,
+      source_digest: _,
+      compiler_digest: _
+    } => fns,
+    FixtureCompileRefused {
+      module_count: _,
+      diagnostics: _,
+      source_digest: _,
+      compiler_digest: _
+    } => [],
+    FixtureInstrumentRefused { cause: _ } => []
+  }
 }
 
-// RED CONTROL: the sibling fixture also compiles clean, and the projection reports `marker` ABSENT.
-// The lack arm is fail-closed: if the observed row were missing entirely the runner reports the typed
-// ProjectionDeclarationAbsent refusal, never a held row (gunbc.design_argument::fail_closed — an
-// absent row is not evidence the parameter is missing). If this ever goes green while the with-marker
-// arm is green, the projection has stopped discriminating and every consumer citing it is citing a
-// decoration.
-test fn resolved_rust_fn_projection_reports_absent_parameter_on_clean_sibling() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_completed_emission(without_marker_manifest()),
-    row_count(without_marker_manifest(), selector_all_rows(), cmp_eq(), 0),
-    row_resolved_rust_fn_lacking(without_marker_manifest(), "proj.obs", "observed", "marker"),
-  ])
+fn observed_has_marker(o: MultiModuleCompileFixtureOutcome) -> Bool {
+  match resolved_rust_fn_lookup(
+    functions: completed_functions(o),
+    owner_module: "proj.obs",
+    declaration_name: "observed"
+  ) {
+    ResolvedRustFnFound { signature: sig } =>
+      resolved_rust_fn_has_parameter(signature: sig, parameter_name: "marker"),
+    ResolvedRustFnAbsent => false
+  }
+}
+
+// Absent is not evidence the parameter is missing — the row itself is missing (gunbc.design_argument::fail_closed).
+fn observed_lacks_marker(o: MultiModuleCompileFixtureOutcome) -> Bool {
+  match resolved_rust_fn_lookup(
+    functions: completed_functions(o),
+    owner_module: "proj.obs",
+    declaration_name: "observed"
+  ) {
+    ResolvedRustFnFound { signature: sig } =>
+      !resolved_rust_fn_has_parameter(signature: sig, parameter_name: "marker"),
+    ResolvedRustFnAbsent => false
+  }
+}
+
+fn observed_compiles_clean(o: MultiModuleCompileFixtureOutcome) -> Bool {
+  match o {
+    FixtureCompileCompleted {
+      module_count: n,
+      emitted_files: files,
+      resolved_rust_functions: _,
+      diagnostics: rows,
+      source_digest: _,
+      compiler_digest: _
+    } => count(rows) == 0 && count(files) > 0 && n > 0,
+    FixtureCompileRefused {
+      module_count: _,
+      diagnostics: _,
+      source_digest: _,
+      compiler_digest: _
+    } => false,
+    FixtureInstrumentRefused { cause: _ } => false
+  }
+}
+
+// GREEN: both compile and the projection reports `marker` on observed.
+test fn resolved_rust_fn_projection_reports_present_parameter() -> Bool {
+  let o = run_with_marker()
+  observed_compiles_clean(o) && observed_has_marker(o)
+}
+
+// RED CONTROL: the sibling fixture also compiles clean, and the projection reports the parameter
+// ABSENT. If this ever goes green while the with-marker arm is green, the projection has stopped
+// discriminating and every consumer citing it is citing a decoration.
+test fn resolved_rust_fn_projection_reports_absent_parameter_on_clean_sibling() -> Bool {
+  let o = run_without_marker()
+  observed_compiles_clean(o) && observed_lacks_marker(o)
 }

@@ -24,7 +24,7 @@ import product.fabric.work { MaterializedProgram,
 }
 import product.fabric.demand { ObservationReceiptRef }
 import product.fabric.supply { SupplierOffer, QuotedPerSecond, ObservedSupply }
-import product.fabric.execution { execution_lease_identity,
+import product.fabric.execution {
   Attempt, InitialAttempt, ExecutionGrant, LeaseIdentity, FabricGrantEvidence,
   grant_admitting_posture_revision, grant_admitting_route_facts_revision, grant_admitting_route,
 }
@@ -205,10 +205,11 @@ data exhausted_threads: EncumbranceLedger<Count, One> = EncumbranceLedger {
   entries: [],
 }
 
-data fixture_lease: LeaseIdentity = execution_lease_identity(
-  resource: "lease-attempt-1",
+data fixture_lease: LeaseIdentity = LeaseIdentity {
+  lease_key: "lease-attempt-1",
   resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
-  generation: 9)
+  generation: 9,
+}
 
 data fixture_evidence: FabricGrantEvidence = FabricGrantEvidence {
   fungibility_receipt: "fungibility-1",
@@ -514,10 +515,11 @@ test fn a_different_lease_derives_a_different_grant_key() -> Bool {
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
-    lease: execution_lease_identity(
-      resource: "lease-attempt-1-regenerated",
+    lease: LeaseIdentity {
+      lease_key: "lease-attempt-1-regenerated",
       resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
-      generation: 10),
+      generation: 10,
+    },
   )
 }
 
@@ -579,18 +581,20 @@ test fn one_lease_key_over_two_slots_derives_two_grant_keys() -> Bool {
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
-    lease: execution_lease_identity(
-      resource: "lease-attempt-1",
+    lease: LeaseIdentity {
+      lease_key: "lease-attempt-1",
       resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
-      generation: 9),
+      generation: 9,
+    },
   ) != derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
-    lease: execution_lease_identity(
-      resource: "lease-attempt-1",
+    lease: LeaseIdentity {
+      lease_key: "lease-attempt-1",
       resource_fingerprint: content_hash_of_value(value: "srv3-slot-8"),
-      generation: 9),
+      generation: 9,
+    },
   )
 }
 
@@ -601,18 +605,20 @@ test fn one_lease_at_two_generations_derives_two_grant_keys() -> Bool {
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
-    lease: execution_lease_identity(
-      resource: "lease-attempt-1",
+    lease: LeaseIdentity {
+      lease_key: "lease-attempt-1",
       resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
-      generation: 9),
+      generation: 9,
+    },
   ) != derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
-    lease: execution_lease_identity(
-      resource: "lease-attempt-1",
+    lease: LeaseIdentity {
+      lease_key: "lease-attempt-1",
       resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
-      generation: 10),
+      generation: 10,
+    },
   )
 }
 

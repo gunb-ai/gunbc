@@ -54,11 +54,10 @@ import v1.compiler.infer_env {
   TypeEnv, TypeBinding, authored_name, census_declaration_type_env, declared_module_owner, declaration_substitution_basis,
   is_recursive_type, lookup_type, lookup_type_for,
   GlobalBareLookupState, GlobalBareCandidate, borrowed_generic_param_names, global_bare_policy_candidate, global_bare_declarer_in_scope, lookup_binding_by_name, lookup_binding_by_name_local, qualified_all_but_last, qualify_borrowed_type_names, symbol_index_lookup,
-  listed_import_required_bare_call_blocked, import_visible_name,
-  OwnerImportRead, OwnerImportFound, OwnerImportAbsent, OwnerImportAmbiguous, census_owner_import_decl, declaration_ref_of_declaration_node, SymbolIndex
+  listed_import_required_bare_call_blocked, import_visible_name
 }
 
-import v1.compiler.infer_resolve { fn_type_param_names, expand_nominal_alias_rhs, reference_with_declaration, node_with_declaration }
+import v1.compiler.infer_resolve { fn_type_param_names, expand_nominal_alias_rhs }
 
 import v1.compiler.infer_emit_info {
   build_struct_field_summaries, build_enum_field_summaries
@@ -711,28 +710,6 @@ fn borrowed_census_callable_candidate(type_env: TypeEnv, name: String, candidate
 // concrete unresolved name: the exact failure the negative control below exists to prevent,
 // arriving through the other door. Review finding, tidy-lynx-804, 2026-09-07. The union is what the
 // pre-repair code passed and it is what is passed here; only the ABSENCE disjunct is deleted.
-// The owner-import half of the producer's stamp (ruling msg_3b3fbebf (1)+(b)): a leaf type reference
-// with no stamp yet, whose spelling one of the OWNER module's declared imports makes visible, is
-// stamped from the imported declaration through declaration_ref_of_declaration_node -- 'the definition
-// of the identity, not a reading of a spelling' -- minted in the DECLARING module's census env. Only a
-// leaf (children 0) that is not already stamped is considered; only an UNAMBIGUOUS single declaring
-// module stamps; anything else returns the node untouched, and the reader's refusal stands.
-fn nullary_owner_import_stamp(n: Node, owner_module_path: String, census: SymbolIndex, source_indices: Map<String, NewlineIndex>) -> Node {
-  if n.declaration != none || (n.children |> count) > 0 {
-    n
-  } else {
-    match census_owner_import_decl(census: census, owner_module_path: owner_module_path, name: authored_name_at(source_indices: source_indices, node: n)) {
-      OwnerImportFound { node: d, declaring_module: declaring_module } =>
-        match declaration_ref_of_declaration_node(decl: d, source_indices: source_indices, env: census_declaration_type_env(census: census, module_path: declaring_module, tp_names: [], source_indices: source_indices)) {
-          Present { value: r } => node_with_declaration(n: n, declaration: r)
-          Absent => n
-        }
-      OwnerImportAbsent => n
-      OwnerImportAmbiguous => n
-    }
-  }
-}
-
 fn census_declaration_bound_formals(type_env: TypeEnv, owner_module_path: String, node: Node) -> List<ResolvedFormal> {
   let tp_names = fn_type_param_names(item: node, source_indices: type_env.source_indices)
   let declaration_env = census_declaration_type_env(
@@ -746,21 +723,7 @@ fn census_declaration_bound_formals(type_env: TypeEnv, owner_module_path: String
   node.params
     |> filter(p => !(tp_names |> any(tp => tp == param_node_name_at(n: p, source_indices: type_env.source_indices))))
     |> map(p => {
-      // THE PRODUCER CARRIES THE IDENTITY (side-chat round 3, ruling msg_83c1b53d (B); round 4 ruling
-      // msg_3b3fbebf (1)): census minting of declaration-bound formals happens in the declaring module's
-      // own env (census_declaration_type_env), the legitimate resolution boundary, so the stamp is
-      // written HERE by the one writer of Node.declaration. A spelling the owner's OWN declared imports
-      // make visible -- but that the same-module census env cannot see -- is minted by the owner-scope
-      // identity read over the census's owner-import rows (census_owner_import_decl), the resolver
-      // minting identity in the OWNER's scope, imports included. Ambiguous or absent keeps the formal
-      // unstamped, and the site then refuses typed and located (ruling (b)). Cross-module consumers
-      // (the nullary row among them) then never re-resolve the spelling in the calling module -- they
-      // read the stamped identity or refuse.
-      let declared_type = nullary_owner_import_stamp(
-        n: reference_with_declaration(n: param_node_type_expr(n: p), env: declaration_env),
-        owner_module_path: owner_module_path,
-        census: type_env.symbol_index,
-        source_indices: type_env.source_indices)
+      let declared_type = param_node_type_expr(n: p)
       ResolvedFormal {
         parameter_identity: param_node_name_at(n: p, source_indices: type_env.source_indices),
         declared_type: declared_type,

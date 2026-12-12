@@ -1,13 +1,9 @@
 module test.claim.match_variant_alias_peel_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  single_module_fixture,
-  row_count,
-  selector_located,
-  severity_blocking,
-  cmp_eq,
+import gunbc.compile_diagnostic_census {
+  CensusObserved,
+  CensusNotRunnable,
+  census_count_at_key,
 }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
@@ -73,58 +69,40 @@ data neg_bag_source: String = "module std_alias_variant_neg_bag\nimport std.type
 // reads only this fixture's diagnostic, not the imported std closure's. Returns -1 when
 // the census is not runnable, so every wall fails closed instead of reading a zero out
 // of a could-not-measure.
+fn variant_not_found_blocking_count(source: String, subject: String) -> Int {
+  match compile_dag_diagnostic_census(source) {
+    CensusObserved { rows: rows } =>
+      census_count_at_key(rows: rows, diagnostic_class: "VariantNotFound", subject_name: subject, blocking: true)
+    CensusNotRunnable { cause: _ } => -1
+  }
+}
 
 // THE SPECIMEN: a Cons arm on a List binder produces no "variant Cons not found" refusal.
 // If the container-alias peel regressed, a blocking VariantNotFound{Cons} reappears and
 // this fails.
-test fn w_red_specimen_list_binder_cons_arm_peels() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(red_specimen_source)),
-    selector_located("VariantNotFound", "Cons", severity_blocking()),
-    cmp_eq(),
-    0
-  )
+test fn w_red_specimen_list_binder_cons_arm_peels() -> Bool {
+  variant_not_found_blocking_count(source: red_specimen_source, subject: "Cons") == 0
 }
 
 // The coproduct spelling produces no such refusal either: the variants are valid on
 // FreeMonoid itself, so the SPECIMEN isolates the alias peel.
-test fn w_freespelled_coproduct_cons_arm_peels() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(freespelled_source)),
-    selector_located("VariantNotFound", "Cons", severity_blocking()),
-    cmp_eq(),
-    0
-  )
+test fn w_freespelled_coproduct_cons_arm_peels() -> Bool {
+  variant_not_found_blocking_count(source: freespelled_source, subject: "Cons") == 0
 }
 
 // GENERICALITY: a Cons arm on a Bag<Int> binder (local alias, not List) produces no such
 // refusal — the peel is not a List special-case.
-test fn w_bag_binder_cons_arm_peels() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(bag_positive_source)),
-    selector_located("VariantNotFound", "Cons", severity_blocking()),
-    cmp_eq(),
-    0
-  )
+test fn w_bag_binder_cons_arm_peels() -> Bool {
+  variant_not_found_blocking_count(source: bag_positive_source, subject: "Cons") == 0
 }
 
 // The wrong variant is STILL REFUSED on the List binder: exactly one blocking
 // VariantNotFound, and its subject is the variant I spelled (Present).
-test fn w_list_binder_present_variant_refused_named() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(neg_list_source)),
-    selector_located("VariantNotFound", "Present", severity_blocking()),
-    cmp_eq(),
-    1
-  )
+test fn w_list_binder_present_variant_refused_named() -> Bool {
+  variant_not_found_blocking_count(source: neg_list_source, subject: "Present") == 1
 }
 
 // The wrong variant is STILL REFUSED on the Bag binder too, through the local alias.
-test fn w_bag_binder_present_variant_refused_named() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(neg_bag_source)),
-    selector_located("VariantNotFound", "Present", severity_blocking()),
-    cmp_eq(),
-    1
-  )
+test fn w_bag_binder_present_variant_refused_named() -> Bool {
+  variant_not_found_blocking_count(source: neg_bag_source, subject: "Present") == 1
 }

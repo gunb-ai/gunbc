@@ -1,7 +1,6 @@
 module std.fabric_blob
 
 import std.types { String, NonEmptyStr, Bool, List }
-import std.delivery { Delivery, Answered }
 import std.optional { Present, Absent }
 import std.content_hash { Sha256Digest, content_hash_eq_cryptographic, sha256_hex_digest }
 import std.measure { ByteSize, byte_size, measure_count }
@@ -156,62 +155,12 @@ fn fabric_blob_put_plan(address: FabricBlobAddress, reading: FabricBlobReading, 
 // by reading it back, never assumed); refused before anything committed; or OUTCOME UNKNOWN, which a
 // caller reconciles by reading and never by putting again. Too-large is the plan's refusal, carried
 // so a caller sees it on the same coproduct.
-// THE BLOB PUT AS ONE DELIVERY (node execution-uncertainty-one-carrier). What the store ANSWERED is
-// the domain (stored / occupied / a refusal the store itself returned, kept as a typed fault -- a
-// refusal is an answer, not a re-send licence); the request that provably never left -- transport
-// absent, the credential refused before any send, or the local bound check -- is ProvenNotSent, each
-// not-answered reason kept as its own fact because each has a different remedy; and a lost reply is
-// Uncertain, reconciled by reading the address back (a get), never by re-putting. A blob address is
-// content-keyed, so a same-content create-only write cannot make the store answer TagMoved; that arm
-// is unreachable here and the producer maps it defensively for totality.
-type FabricBlobAnswer
+type FabricBlobPut
   = FabricBlobStored { address: FabricBlobAddress }
   | FabricBlobOccupied { address: FabricBlobAddress }
-  | FabricBlobRejected { address: FabricBlobAddress, fault: FabricBlobFault }
-
-type FabricBlobUnanswered
-  = FabricBlobUnreachable { address: FabricBlobAddress, cause: NonEmptyStr }
-  | FabricBlobReplyLost { address: FabricBlobAddress, cause: NonEmptyStr }
-
-type FabricBlobPut = Delivery<FabricBlobAnswer, FabricBlobUnanswered>
-
-// THE PUT'S WHOLE ANSWER IS A COPRODUCT, not a bare carrier. An over-bound object and an unresolvable
-// credential are LOCAL preconditions decided by the caller and resolve_fabric_blob_target BEFORE any
-// transport runs -- nothing left, so there is no delivery to describe, and a ProvenNotSent here would
-// wrongly hand back a re-send licence for a send that was never attempted (and re-sending the same
-// over-bound bytes can only fail the same local check). They ride BESIDE the carrier (the
-// fabric_object_r2_unput / R2HeadAdvanceVerdict pattern); only once the target is ready and the size is
-// within bound is the PUT issued, and THAT is the carrier step.
-type FabricBlobPutPrecondition
-  = FabricBlobOverBound { address: FabricBlobAddress, size: ByteSize, bound: ByteSize }
-  | FabricBlobCredentialAbsent { address: FabricBlobAddress, cause: NonEmptyStr }
-
-type FabricBlobPutVerdict
-  = FabricBlobPutStep { delivery: FabricBlobPut }
-  | FabricBlobPutPreconditionRefused { precondition: FabricBlobPutPrecondition }
-
-// THE CARRIER, WHEN THERE IS ONE. A precondition refusal has no delivery to ask.
-fn fabric_blob_put_delivered(verdict: FabricBlobPutVerdict) -> FabricBlobPut? {
-  match verdict {
-    FabricBlobPutStep { delivery: delivery } => Present { value: delivery }
-    FabricBlobPutPreconditionRefused { precondition: _ } => none
-  }
-}
-
-// ONE HOME FOR EACH LOCAL-REFUSAL CLASSIFICATION. An object over the bound never reaches the network,
-// and a target whose credential cannot be minted cannot even sign a request -- both are decided LOCAL to
-// the call, before anything is sent. So each is a precondition refused BESIDE the carrier: never a
-// ProvenNotSent delivery (which would license a re-send of a create that cannot be signed) and never an
-// Answered (the store never saw a request). put_fabric_blob routes both its pre-transport arms through
-// here, and the witness drives the same functions, so the classification has one home and a red that turns
-// a refusal back into a delivery is caught at the consumer's reading (fabric_blob_put_delivered).
-fn fabric_blob_verdict_of_over_bound(address: FabricBlobAddress, size: ByteSize, bound: ByteSize) -> FabricBlobPutVerdict {
-  FabricBlobPutPreconditionRefused { precondition: FabricBlobOverBound { address: address, size: size, bound: bound } }
-}
-
-fn fabric_blob_verdict_of_target_refused(address: FabricBlobAddress, cause: NonEmptyStr) -> FabricBlobPutVerdict {
-  FabricBlobPutPreconditionRefused { precondition: FabricBlobCredentialAbsent { address: address, cause: cause } }
-}
+  | FabricBlobPutRefused { address: FabricBlobAddress, fault: FabricBlobFault }
+  | FabricBlobPutOutcomeUnknown { address: FabricBlobAddress, cause: NonEmptyStr }
+  | FabricBlobPutRefusedTooLarge { address: FabricBlobAddress, size: ByteSize, bound: ByteSize }
 
 // A GET ANSWERS THE STAGED BLOB WITH ITS READING, ITS ESTABLISHED ABSENCE, OR WHY NEITHER. Absence is
 // the only arm a consumer may treat as a miss; every other non-fetch arm refuses.
@@ -227,45 +176,5 @@ fn fabric_blob_fault_text(fault: FabricBlobFault) -> String {
     FabricBlobUnauthorized { cause: c } => concat("blob credential unavailable: ", c as String)
     FabricBlobStagingFailed { cause: c } => concat("blob staging failed: ", c as String)
     FabricBlobReadingUnavailable { cause: c } => concat("blob reading unavailable: ", c as String)
-  }
-}
-
-// THE ONE RENDERER FOR THE NOT-ANSWERED STATES, beside fabric_blob_fault_text (which renders the fault a
-// refusal-the-store-answered carries). Each not-answered reason reads differently because each is a
-// different fact: an unreachable transport, an absent credential, an over-bound object never sent, and a
-// reply lost after a possible commit. Shared by every consumer so the words live once.
-fn fabric_blob_not_sent_words(u: FabricBlobUnanswered) -> String {
-  match u {
-    FabricBlobUnreachable { address: _, cause: c } => join(["store unreachable: ", c as String], "")
-    FabricBlobReplyLost { address: _, cause: c } => join(["outcome-unknown: ", c as String], "")
-  }
-}
-
-// THE LOCAL PRECONDITIONS, decided before any transport: an over-bound object never sent, and a
-// credential the target resolution could not resolve. Kept beside the carrier, not inside it.
-fn fabric_blob_precondition_words(p: FabricBlobPutPrecondition) -> String {
-  match p {
-    FabricBlobOverBound { address: _, size: s, bound: b } => join(["too-large: ", to_string(measure_count(m: s)), " > ", to_string(measure_count(m: b))], "")
-    FabricBlobCredentialAbsent { address: _, cause: c } => join(["credential unavailable: ", c as String], "")
-  }
-}
-
-// LANDED IS A DOMAIN READING, NOT A DELIVERY POLICY. The put established a reading at the address only
-// when the store ANSWERED stored or occupied. A store-refused answer is settled but did NOT land; a
-// not-sent or a lost reply did not land. It lives with the blob domain, beside the carrier -- not in
-// the carrier, which owns only the answered / proven-not-sent / uncertain rule.
-fn fabric_blob_put_landed(put: FabricBlobPut) -> Bool {
-  match put {
-    Answered { answer: FabricBlobStored { address: _ }, running: _ } => true
-    Answered { answer: FabricBlobOccupied { address: _ }, running: _ } => true
-    _ => false
-  }
-}
-
-// LANDED OVER THE WHOLE PUT VERDICT. A local precondition refusal never landed -- there was no send.
-fn fabric_blob_put_verdict_landed(verdict: FabricBlobPutVerdict) -> Bool {
-  match verdict {
-    FabricBlobPutStep { delivery: delivery } => fabric_blob_put_landed(put: delivery)
-    FabricBlobPutPreconditionRefused { precondition: _ } => false
   }
 }

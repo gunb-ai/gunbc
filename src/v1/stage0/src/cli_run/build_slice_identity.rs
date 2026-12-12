@@ -62,62 +62,6 @@ pub const LINKED_PARTITION_CRATES_PROJECTION: &str = "linked_partition_crates.ge
 /// The env name the build script stamps and the crate reads with `env!`.
 pub const BUILD_SLICE_IDENTITY_ENV: &str = "GUNBC_BUILD_SLICE_IDENTITY";
 
-/// The env name the build script stamps for the TOOLCHAIN that produced the executable, and the
-/// crate reads with `env!`. Separate from the slice identity because it is an OBSERVATION of the
-/// compiler that built this image, not a hash of the sources it read: the two travel together into
-/// `closure_identity::transform_content_digest`, which folds them under a tag of its own. The fold
-/// lives THERE and only there, so no consumer re-derives it.
-pub const BUILD_TOOLCHAIN_IDENTITY_ENV: &str = "GUNBC_BUILD_TOOLCHAIN_IDENTITY";
-
-/// THE TOOLCHAIN THAT BUILT THIS IMAGE, observed at build time: `$RUSTC` (which cargo always sets
-/// for a build script) answering `--version --verbose`. It is the second causal input of the
-/// native compiler's identity — the same sources compiled by a different rustc are a different
-/// compiler, and an identity that missed that difference would serve a cached answer from a
-/// compiler that does not correspond to the tree it claims.
-///
-/// WHY THIS IS NOT THE SLICE'S TOOLCHAIN AXIS. The slice above declares its toolchain as the PIN
-/// (`rust-toolchain.toml`, a member), because a CHECKOUT determines its toolchain only by
-/// declaration and the host running `gunbc test` may have no toolchain to observe. This is the
-/// other side of that: the BUILD always has one, because cargo is running it. A checkout's declared
-/// pin and the compiler that actually built the image are two facts and are carried separately;
-/// neither is derived from the other, and the pin being a slice member is what makes a pin change
-/// restamp the build.
-///
-/// An empty answer refuses rather than stamping nothing: an identity missing its toolchain axis is
-/// the under-approximation every key here is built to avoid, so the build stops instead.
-pub fn observed_build_toolchain_identity() -> Result<String, String> {
-    let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
-    let output = std::process::Command::new(&rustc)
-        .arg("--version")
-        .arg("--verbose")
-        .output()
-        .map_err(|e| format!("{rustc} --version --verbose could not be run: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "{rustc} --version --verbose exited {}",
-            output.status
-        ));
-    }
-    // ONE LINE, BECAUSE CARGO READS BUILD-SCRIPT OUTPUT LINE BY LINE. Measured on this head: the
-    // raw `--version --verbose` answer is seven lines, and stamping it through `cargo:rustc-env`
-    // reached the crate as only its FIRST line — `rustc 1.93.0 (254b59607 2026-01-19)` — so the
-    // toolchain axis silently lost `commit-hash`, `host`, `release` and the LLVM version. Two
-    // toolchains that differ only in those fields would then have shared one compiler identity,
-    // which is the under-approximation this axis exists to prevent. The lines are joined with the
-    // separator `; ` so every field survives the stamp, and this function is the single spelling of
-    // the answer for both the build and any reader that re-observes it, so the two cannot drift.
-    let lines: Vec<String> = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(str::to_string)
-        .collect();
-    if lines.is_empty() {
-        return Err(format!("{rustc} --version --verbose answered nothing"));
-    }
-    Ok(lines.join("; "))
-}
-
 /// One member root, relative to the workspace root: a file, or a directory read recursively.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SliceRoot {

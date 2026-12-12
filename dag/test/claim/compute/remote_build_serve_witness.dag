@@ -26,7 +26,7 @@ import gunbc.compute.remote_build_wire {
 }
 import gunbc.compute.remote_build {
   RemoteBuildWork, RemoteCompileEntry, remote_build_source_ref, remote_build_shared_os_isolation, RemoteBuildWorkDecoded, RemoteBuildRequestRefused, RequestWordNotPortable, remote_build_decode_request, remote_build_answer_from_exit, remote_build_ending_of_outcome, remote_build_answer_moves_on, RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostWorkInFlight, HostCapacityFull, HostCannotServe, HostUnreachable, HostUnknown, HostRefusedRequest, HostOutcomeUnknown, RemoteBuildProbe, ProbeReady, ProbeUnreachable, ProbeCannotServe, ProbeUnrecognized, remote_build_probe_from_exit, remote_build_probe_answer, RemoteBuildAttempt, RemoteBuildStep, RemoteBuildTryHost, RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step, RemoteBuildCandidate, remote_build_candidates, remote_build_ssh_key, remote_build_ssh_key_fingerprint, RemoteBuildClientKey, remote_build_admitted_client_keys, remote_build_admitted_public_keys, remote_build_client_key_session,
-  remote_build_reattach_opens, remote_build_reattach_reading, remote_build_delivery_of, ReattachSettled,
+  remote_build_reattach_opens, remote_build_reattach_reading, ReattachSettled,
 }
 import gunbc.compute.remote_build_serve { ServeBinaryIdentity, ServeReceiptAugment,
   remote_build_authorized_entry, remote_build_ending_of_provide, RemoteBuildServingGit,
@@ -529,7 +529,7 @@ test fn a_resend_attaches_to_its_stored_success_and_settles_the_window() -> Bool
     _ => ""
   }
   let answer = remote_build_answer_from_exit(exit_code: remote_build_serve_exit_code(e: ending), stdout: bytes, stderr: "")
-  let settles = match remote_build_reattach_reading(open: remote_build_delivery_of(a: HostOutcomeUnknown { detail: "lost" }), a: answer).reading { ReattachSettled => true  _ => false }
+  let settles = match remote_build_reattach_reading(a: answer) { ReattachSettled => true  _ => false }
   let served = match answer { HostServed { receipt: _ } => true  _ => false }
   served && settles
     && !remote_build_reattach_opens(a: answer)

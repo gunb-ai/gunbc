@@ -1,15 +1,8 @@
 module product.fabric.execution
 
-import std.types { NonEmptyStr, String, Timestamp, List, Int, brand }
+import std.types { NonEmptyStr, Timestamp, List, Int, brand }
 import std.measure { MoneyAmountMicro, Second }
-import std.content_hash { ContentHash }
-import std.durable_fence {
-  Fence, ClaimedFence, FenceScope, FenceResource,
-  claimed_fence_verdict, fence_generation_count, FenceUnclaimed,
-  FenceCurrent, FenceGenerationStale, FenceForeignScope, FenceForeignResource,
-  FenceClaimIncomparable, FenceClaimDifferent,
-}
-import std.durable_compare_and_set { CasGeneration }
+import std.content_hash { ContentHash, compare_content_hash, ContentHashEqual, ContentHashDifferent, ContentHashCrossFamilyIncomparable }
 import product.fabric.identity { fabric_identity_eq, FabricIdentity, ExecutionAttemptKey, DemandKey, WorkKey, GrantKey, OfferKey, ReceiptKey }
 import product.fabric.demand { ObservationReceiptRef }
 import product.fabric.supply { OfferQuote }
@@ -68,72 +61,24 @@ type Attempt<P> {
 
 type ReservationRef = NonEmptyStr where brand("ReservationRef")
 
-// THE EXECUTION LEASE IS ONE FENCE, not a bespoke record. It reuses std.durable_fence's
-// single Fence representation over std.durable_compare_and_set's CasGeneration, so an
-// execution lease is no longer its own idea of what a fence is. The duplicated
-// record this replaces carried an Int generation, which was a defect: the generation
-// of a durable slot is a CasGeneration everywhere else it is read (the cell grant, the
-// control plane, the exclusive hold), and holding an Int here forced a lossy Int
-// round-trip at every consumer that had to put it back into a slot generation -- and an
-// Int that is just "a number" invites the very confusion the fence exists to prevent.
-//
-// The fence's counter_scope is execution's OWN, set once by the constructor below and
-// not settable by a caller. That is what keeps the shared CasGeneration TYPE from
-// merging counters: an execution lease generation, a money epoch and a seat generation
-// are three counters that happen to share a representation. A caller cannot stamp a
-// seat's scope onto an execution lease, and a fence_verdict that met a foreign scope is
-// refused before its generation is ever compared.
-//
-// The claim names the EXACT reserved slice, not the host. Naming the host is
-// the defect that makes two admitted slices of one machine indistinguishable at the
-// fence, so a stale holder of one slice can invalidate a live holder of another.
-// Ownership and generation fencing come from std.temporal_effect HeldLease; what that
-// carrier does NOT supply is time - it has no timestamp and no expiry, and its stale
-// arm is a supplied observation rather than a verdict derived from a deadline. Lease
-// liveness is therefore new modeling that lands with the reservation ledger, and it is
-// stated here so no reader concludes from the presence of a generation that expiry is
-// already solved.
-type LeaseIdentity = ClaimedFence
+type LeaseKey = NonEmptyStr where brand("LeaseKey")
 
-// The counter family execution's lease generation numbers within. Fixed here, never
-// supplied per call: no caller can mis-scope a lease. The per-attempt principal is
-// carried by the attempt's FabricIdentity and checked by fabric_identity_eq in
-// admit_receipt_for_grant, so it is deliberately NOT re-encoded into the fence -- "who
-// holds this" has one home (the attempt identity), and a fence facet filled with a
-// constant would advertise a holder check that could never fire.
-fn execution_fence_scope() -> FenceScope { "product.fabric.execution" as FenceScope }
-
-// THE ONE WAY TO MAKE AN EXECUTION LEASE. The scope is execution's own and is not a
-// parameter, so no caller can mis-scope a lease; the caller supplies only what genuinely
-// varies per lease: the resource or slot, the exact reserved claim, and the generation.
-fn execution_lease_identity(
-  resource: NonEmptyStr,
-  resource_fingerprint: ContentHash,
-  generation: CasGeneration,
-) -> LeaseIdentity {
-  ClaimedFence {
-    fence: Fence {
-      counter_scope: execution_fence_scope(),
-      resource: (resource as String) as FenceResource,
-      generation: generation,
-    },
-    claim: resource_fingerprint,
-  }
+type LeaseIdentity {
+  lease_key: LeaseKey
+  resource_fingerprint: ContentHash
+  generation: Int
 }
 
-// The resource or slot a lease names, for the consumers that key a cell or render a
-// receipt against it. Reading it through here keeps one meaning of the lease key.
-fn lease_resource(lease: LeaseIdentity) -> NonEmptyStr {
-  (lease.fence.resource as String) as NonEmptyStr
-}
-
-// The lease generation as a plain count, for consumers that render or settle against an
-// integer (a JSON receipt, a money settlement). It is the SAME counter, projected; a
-// consumer must not reinterpret the CasGeneration itself.
-fn lease_generation_count(lease: LeaseIdentity) -> Int {
-  fence_generation_count(fence: lease.fence)
-}
-
+// resource_fingerprint names the EXACT reserved claim, not the host. Naming
+// the host is the defect that makes two admitted slices of one machine
+// indistinguishable at the fence, so a stale holder of one slice can
+// invalidate a live holder of another. Ownership and generation fencing come
+// from std.temporal_effect HeldLease; what that carrier does NOT supply is
+// time - it has no timestamp and no expiry, and its stale arm is a supplied
+// observation rather than a verdict derived from a deadline. Lease liveness is
+// therefore new modeling that lands with the reservation ledger, and it is
+// stated here so no reader concludes from the presence of a generation that
+// expiry is already solved.
 // The ExecutionGrant is an authorization decision, not a bespoke fold. It projects into
 // std.access, whose AccessDecision is the only allow/deny result in the system.
 
@@ -242,29 +187,41 @@ type Receipt<P> {
 // release evidence, and MISSING RELEASE EVIDENCE HOLDS THE RESERVATION rather
 // than assuming the supplier stopped charging. Assuming release is the arm
 // that quietly under-reserves against a machine still billing.
-// Acceptance compares the WHOLE fence identity, not the generation alone, through the
-// ONE claimed_fence_verdict at std.durable_fence. Comparing generations only was a real
-// fencing hole: generation is a small integer that every lease starts at and increments
-// independently, so two entirely different leases sit at the same number almost
-// immediately, and a receipt produced under one would have been accepted against a
-// grant holding the other. The whole-fence comparison matches the counter scope and the
-// resource BEFORE the claim, and the claim BEFORE
-// the generation, so a generation is never compared across two fences that are not the
-// same fence -- including two counters that share the CasGeneration type but name
-// different scopes.
+fn receipt_lease_generation<P>(r: Receipt<P>) -> Int {
+  r.lease.generation
+}
+
+fn grant_lease_generation<P>(g: ExecutionGrant<P>) -> Int {
+  g.context.lease.generation
+}
+
+// Acceptance compares the WHOLE lease identity, not the generation alone.
+// Comparing generations only was a real fencing hole: generation is a small
+// integer that every lease starts at and increments independently, so two
+// entirely different leases sit at the same number almost immediately, and a
+// receipt produced under one would have been accepted against a grant holding
+// the other. The comment above this block already said resource_fingerprint
+// must name the exact reserved claim so a stale holder of one slice cannot
+// invalidate a live holder of another -- and then the check ignored it, which
+// made the prose describe a wall the code did not build.
 //
-// The attempt is compared for the same reason, OUTSIDE the fence: a receipt names the
-// attempt that produced it and a grant names the attempt it authorized, and that is the
-// attempt's own identity, not a fence facet. It is compared as a full FabricIdentity,
-// not by key -- comparing keys alone admitted a receipt from a DIFFERENT PRINCIPAL that
-// happened to use the same attempt name, a cross-tenant fail-open. That is why the
-// principal lives on the attempt identity and is NOT re-encoded into the fence:
-// one concept, one authority.
+// The attempt is compared for the same reason. A receipt names the attempt
+// that produced it, and a grant names the attempt it authorized; a receipt
+// from a different attempt is not stale, it is unrelated, and the two
+// deserve different causes rather than one Bool that says only "no".
 //
-// A cross-family fingerprint comparison REFUSES rather than reporting difference. Two
-// hashes from different families are not known-different, they are incomparable, and
-// collapsing that into "different" would report a definite mismatch where the honest
-// answer is that no comparison happened.
+// It is compared as a full FabricIdentity, not by key. Comparing keys alone
+// admitted a receipt from a DIFFERENT PRINCIPAL that happened to use the same
+// attempt name -- a cross-tenant fail-open in the exact carrier whose whole
+// design puts the principal inside the identity so it cannot be dropped by
+// accident. It was dropped by accident anyway, one field access at a time,
+// which is why the pair now has an equality function rather than leaving each
+// caller to remember.
+//
+// A cross-family fingerprint comparison REFUSES rather than reporting
+// difference. Two hashes from different families are not known-different,
+// they are incomparable, and collapsing that into "different" would report
+// a definite mismatch where the honest answer is that no comparison happened.
 
 type ReceiptAdmission =
   | ReceiptAdmissible
@@ -276,17 +233,24 @@ type ReceiptAdmission =
 fn admit_receipt_for_grant<P>(r: Receipt<P>, g: ExecutionGrant<P>) -> ReceiptAdmission {
   if !fabric_identity_eq(left: r.attempt, right: g.context.attempt) {
     ReceiptFromDifferentAttempt
+  } else if r.lease.lease_key != g.context.lease.lease_key {
+    ReceiptFromDifferentLease
   } else {
-    match claimed_fence_verdict(current: g.context.lease, presented: r.lease) {
-      FenceClaimIncomparable => ReceiptFingerprintIncomparable
-      FenceClaimDifferent => ReceiptFromDifferentLease
-      FenceUnclaimed { verdict: v } => match v {
-        FenceCurrent => ReceiptAdmissible
-        FenceGenerationStale { presented: p, current: c } =>
-          ReceiptGenerationStale { presented: p, current: c }
-        FenceForeignScope { presented: _, current: _ } => ReceiptFromDifferentLease
-        FenceForeignResource { presented: _, current: _ } => ReceiptFromDifferentLease
-      }
+    match compare_content_hash(
+      left: r.lease.resource_fingerprint,
+      right: g.context.lease.resource_fingerprint,
+    ) {
+      ContentHashCrossFamilyIncomparable => ReceiptFingerprintIncomparable
+      ContentHashDifferent => ReceiptFromDifferentLease
+      ContentHashEqual =>
+        if receipt_lease_generation(r: r) == grant_lease_generation(g: g) {
+          ReceiptAdmissible
+        } else {
+          ReceiptGenerationStale {
+            presented: receipt_lease_generation(r: r),
+            current: grant_lease_generation(g: g),
+          }
+        }
     }
   }
 }

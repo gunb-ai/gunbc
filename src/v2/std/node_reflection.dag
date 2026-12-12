@@ -12,7 +12,6 @@ import v2.std.diagnostic {
   NonEmptyDiagnostics,
   Outcome,
   Rejected,
-  textual_whole_file_diagnostic,
   Textual,
   Unavailable,
   WholeFile,
@@ -25,28 +24,16 @@ import v2.compiler.lexical_scope { declaration_names_value }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_bindings_named, home_module_read }
 import v2.compiler.parse { PreparedGrammar }
 import v2.compiler.tokenize { PreparedLexRules }
-import v2.std.node { Node, Symbol, symbol_eq, symbol_intern_lexeme, symbol_lexeme }
+import v2.std.node { Node, Symbol, symbol_intern_lexeme, symbol_lexeme }
 import v2.std.node_query { coproduct_arm_key_list_from_node, node_is_coproduct }
 
-// THE TYPE-REFLECTION SURFACE, AND WHY ONE OF ITS TWO SEAMS IS GONE.
+// THE HOST TYPE-REFLECTION SURFACE, AND WHY ONE OF ITS TWO SEAMS IS GONE.
 //
-// coproduct_nullary_inhabitants below is NOT a host seam any more: its body is still a
-// self-call, but no host arm answers it. gunbc.plans.interpreter_back_doors node
-// nullary-inhabitants-is-compiler-generated moved the route into the checker's shared
-// realization pass (src/v1/04_infer.dag: compiler_nullary_rows, nullary_synthesize_item,
-// compiler_realized_nullary_refusals over the shadow-faithful call walk), which synthesizes one `fn
-// coproduct_nullary_inhabitants_<T>` per (module, T) -- the list built from each arm's
-// RESOLVED declaration identity, never the caller's import scope -- and redirects the call
-// to it. The answer was always a fact about the compiler's own declaration index, which is
-// why the compiler, not the interpreter, now owns it: what the host answered at run time
-// with an `Outcome.Rejected` is a LOCATED COMPILE REFUSAL at the call (a T that is not a
-// visible closed coproduct, an arm carrying a payload, a `type_name` that disagrees with
-// the typed discriminator, or a T that is a type parameter). The interpreter handler
-// coproduct_reflection::eval_coproduct_nullary_inhabitants and its roster arm
-// v4_bridge.coproduct_nullary_inhabitants are DELETED with that move, dispatch regenerated
-// rather than hand-edited; both halves of the row are witnessed in
-// dag/test/claim/nullary_row_realization_witness.dag. What has NOT changed is the promise:
-// one value per nullary arm in declaration order, or nothing.
+// coproduct_nullary_inhabitants below is a host seam: its whole body is a self-call,
+// answered by the v1 interpreter's live declaration index (roster arm
+// v4_bridge.coproduct_nullary_inhabitants). Nothing in the substrate can give it a body,
+// because an inhabitant of an arbitrary T is not derivable from anything the caller hands
+// it -- the answer is a fact about the running compiler's own source index.
 //
 // A SECOND HOST SEAM USED TO SIT BESIDE IT AND IS DELETED RATHER THAN RENAMED. It carried the
 // spelling `resolve_type_node`, WHICH THE SCOPE-CARRYING FUNCTION BELOW NOW CARRIES -- the name
@@ -79,64 +66,17 @@ import v2.std.node_query { coproduct_arm_key_list_from_node, node_is_coproduct }
 // reflection again drags THIS module into the closure and the seam reappears in the
 // emitted crate -- loudly, at the same grep the census reads. The rule the split states
 // is that reflection is an INTERPRETER-time capability: available to a lens or a witness
-// reading the live tree, never to a declaration the compiler must emit. THE ONE DECLARATION
-// ABOVE IS NO LONGER UNDER THAT RULE, and that is the point of the node that moved it: the
-// nullary route is answered by the compiler's realization pass, so a compile-closure caller
-// emits a synthesized item built from its own RESOLVED declarations instead of dragging a
-// host seam into the crate. The rule still binds the live-tree reads below it, and the
-// census grep that polices them reads this module's name.
+// reading the live tree, never to a declaration the compiler must emit.
 fn coproduct_nullary_inhabitants<T>(
   type_name: Symbol,
   discriminant_of: fn(T) -> Symbol
 ) -> Outcome<List<T>> {
-  let not_realized: Outcome<List<T>> = outcome_rejected(d: textual_whole_file_diagnostic(
-    reason: ^coproduct_nullary_inhabitants_not_compiler_realized,
-    module_file: ^v2_std_node_reflection,
-    correction: Unavailable { reason: ExternalContractUnknown }))
-  // The DEMAND ANCHOR for the agreement-check helper below. Nothing AUTHORED calls that helper --
-  // every live caller is a compiler-generated realization whose reference appears only after the
-  // demand engine's name set is harvested -- so this seam, the declaration every such call starts
-  // from, cites it once. An un-realized call answers Rejected either way: naming the missing
-  // realization, or naming the request mismatch.
-  bind_outcome(
-    o: coproduct_inhabitants_checked(
-      type_name: type_name,
-      expected: ^coproduct_nullary_inhabitants_not_compiler_realized,
-      module_file: ^v2_std_node_reflection,
-      inhabitants: []),
-    f: _checked => not_realized)
+  coproduct_nullary_inhabitants(
+    type_name: type_name,
+    discriminant_of: discriminant_of
+  )
 }
 
-// THE AGREEMENT CHECK, CARRIED BY EVERY COMPILER-GENERATED REALIZATION. The deleted host handler
-// compared the EVALUATED requested type_name against the discriminator's declaration identity, so a
-// computed (nonliteral) request could only ever be answered at run time. The compile-time literal
-// disagreement stays a LOCATED COMPILE REFUSAL (`NullarySiteMismatch`), but it is not the only
-// check: each generated realization passes its own evaluated `type_name`, T's declaration name as
-// a literal, the calling module, and the built list through this function, which answers `Accepted`
-// when the request agrees with T's identity and `Rejected` naming the mismatch when it does not.
-fn coproduct_inhabitants_checked<T>(
-  type_name: Symbol,
-  expected: Symbol,
-  module_file: Symbol,
-  inhabitants: List<T>
-) -> Outcome<List<T>> {
-  if symbol_eq(a: type_name, b: expected) {
-    outcome_accepted(value: inhabitants)
-  } else {
-    outcome_rejected(d: textual_whole_file_diagnostic(
-      reason: ^coproduct_nullary_inhabitants_type_name_mismatch,
-      module_file: module_file,
-      correction: Unavailable { reason: ExternalContractUnknown }))
-  }
-}
-
-// THE AGREEMENT CHECK, CARRIED BY EVERY COMPILER-GENERATED REALIZATION.
-//
-// The deleted host handler compared the EVALUATED requested type_name against the discriminator's
-// declaration identity; a nonliteral request (a computed Symbol) could only be caught there. The
-// generated nullary function calls this helper with its own evaluated `type_name` and the arm
-// discriminator's type as a literal, so the check survives wherever the request comes from -- the
-// compile-time literal refusal is an early diagnostic, never the only check.
 // THE CITED ROUTE, AND WHY IT IS THE ONLY ONE.
 //
 // A type is named here by citation -- `std.decl_ref` DeclarationRef, the corpus's existing carrier

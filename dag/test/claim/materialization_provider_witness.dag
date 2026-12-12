@@ -47,7 +47,7 @@ import std.materialization_provider {
   ParseModuleRequest, ParseVerdictRequest, TypecheckModuleRequest, ResolveClosureRequest,
   NativeCompilerArtifactRequest, UniverseArtifactRequest, NativeModuleVerdictBundleRequest,
   NativeModuleVerdictBundleSubject,
-  request_key, request_kind, request_required_outputs, request_declared_inputs, canonical_preimage_sha256,
+  request_key, request_kind, request_required_outputs, request_declared_inputs,
   request_judgment_contract, SemanticOnly, Scoped,
   DemandIdentity, EvaluationIdentity, ResultContentIdentity, EvaluationResultBinding,
   EvaluationResultConsistent, EvaluationContentConflict, EvaluationResultHashFamilyIncomparable,
@@ -1091,30 +1091,6 @@ fn store_address_wire(req: ArtifactRequest) -> String {
     Admitted { address: a } => serialize_content_hash(hash: evaluation_store_address_digest(address: a)) as String
     IdentityComponentsRefused { components: _, scope: _ } => "refused"
   }
-}
-
-// THE STORE ADDRESS'S DIGEST AT ITS OWN INTERFACE, AGAINST DIGESTS ESTABLISHED OUTSIDE THIS CORPUS.
-// canonical_preimage_sha256 is the SHA-256 of a preimage's UTF-8 octets as 64 lowercase hex digits, answered
-// by std.content_hash sha256_hex_of_text. The preimages are SUPPLIED values: two real request canonical
-// preimages (evaluation_identity_canonical of a default-build ComputeWorkRequest over the
-// attempt_lifecycle_wet_witness fixture toolchain), printed once from this corpus, the second with a toolchain
-// text carrying a two-, a three- and a four-octet UTF-8 scalar (U+00E9, U+20AC, U+1F600), so its octet count
-// exceeds its scalar count. The expected digests were computed with Python hashlib over each preimage's UTF-8
-// octets. The RED beside the multi-byte case is the digest of the same text's UTF-16LE octets, which an
-// encoding other than the declared one would produce. The real derivation of a preimage is paired by the claim
-// above, which runs evaluation_store_address end to end against its own outside digest.
-fn preimage_digest_hex(preimage: String) -> String {
-  canonical_preimage_sha256(preimage: preimage as NonEmptyStr).hex as String
-}
-
-test fn the_store_address_digest_of_an_ascii_request_preimage_is_its_utf8_sha256() -> Bool {
-  preimage_digest_hex(preimage: "10#evaluation6#demand12#compute_work6#digest6#sha25671#sha256:55555555555555555555555555555555555555555555555555555555555555552#1022#compute_work.operation4#text26#5#build7#release1#15#gunbc40#compute_work.operation.claim_diff_window4#text9#no-window38#compute_work.requirement.target_triple4#text14#fixture-triple45#compute_work.requirement.rustc_release_prefix4#text4#fixt36#compute_work.execution.rustc_verbose4#text13#rustc fixture36#compute_work.execution.target_triple4#text14#fixture-triple36#compute_work.execution.cargo_version4#text13#cargo fixture36#compute_work.execution.cache_release4#text15#sccache fixture40#compute_work.execution.provider_revision8#upstream13#git.object_id4#sha140#222222222222222222222222222222222222222234#compute_work.requirement.isolation4#text29#isolation:fresh-writable-root") == "7b78cc4408d4ae3e76cd6be84400c662e87f316fe51a29cc79410645c4eec97c"
-}
-
-test fn the_store_address_digest_of_a_multibyte_request_preimage_is_its_utf8_sha256() -> Bool {
-  let digest = preimage_digest_hex(preimage: "10#evaluation6#demand12#compute_work6#digest6#sha25671#sha256:55555555555555555555555555555555555555555555555555555555555555552#1022#compute_work.operation4#text26#5#build7#release1#15#gunbc40#compute_work.operation.claim_diff_window4#text9#no-window38#compute_work.requirement.target_triple4#text14#fixture-triple45#compute_work.requirement.rustc_release_prefix4#text4#fixt36#compute_work.execution.rustc_verbose4#text17#rustc \u{e9}\u{20ac}\u{1f600} fixture36#compute_work.execution.target_triple4#text14#fixture-triple36#compute_work.execution.cargo_version4#text13#cargo fixture36#compute_work.execution.cache_release4#text15#sccache fixture40#compute_work.execution.provider_revision8#upstream13#git.object_id4#sha140#222222222222222222222222222222222222222234#compute_work.requirement.isolation4#text29#isolation:fresh-writable-root")
-  digest == "8600b97e1fa6057b71702b97bcffa6535b637c0354192b9b6bb5b08322a502c4"
-    && digest != "95c8b02374e9565ab1feecfda7efeb65f6be6f8973a629fbbbe208b29505bf81"
 }
 
 fn component_arm_canonical(c: IdentityComponent) -> String {

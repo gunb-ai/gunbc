@@ -22,7 +22,6 @@ import gunbc.roadmap.roadmap_event_log {
   PullRequestMergeEvidence, roadmap_pull_request_merge_evidence_from_args,
   PullRequestMergeAdmission, MergeAdmitted, MergeRefused, roadmap_pull_request_merge_admission,
   RoadmapRetiredNodeIds, ClaimGrainParse, Parsed, Malformed, roadmap_claim_grain_parse,
-  RoadmapEventEnvelope, AcceptanceRecordedEvent, AcceptanceRevokedEvent,
 }
 import gunbc.roadmap.roadmap_decomposition {
   roadmap_claimed_grain_admissible, ClaimedGrainVerdict, Admitted, Refused, ClaimedGrainRefusal,
@@ -536,39 +535,6 @@ fn roadmap_acceptance_operation_identity(node: String, choice: AcceptanceCommand
   }
 }
 
-// THE SAME FACT, A SECOND TIME, IS A SECOND OPERATION. The identity above names the node, the kind and
-// the criteria digest, and that is not enough once a node has a history: an acceptance that was revoked
-// and is earned again on UNCHANGED criteria builds the same key as the acceptance it replaces, meets
-// that first acceptance's operation receipt, and is refused `operation-conflict` -- so a revocation
-// that says "record again once the pull request has merged" could only be honoured by editing the row.
-// Found 2026-12-10 recording per-function-claim-run-loads-string-dispatched-names and
-// egress-optional-at-required-tail. The round is read from the node's own history and is the count of
-// the OPPOSITE kind, which is what keeps a retry a replay: an acceptance is numbered by the revocations
-// before it and a revocation by the acceptances before it, and neither count moves when the command
-// itself commits. Round zero keeps the key every operation already on the branch was written under.
-fn roadmap_acceptance_operation_round(history: List<RoadmapEventEnvelope>, choice: AcceptanceCommandChoice) -> Int {
-  match choice {
-    BuildAcceptCommand { receipt: _, evidence: _ } =>
-      count(filter(history, e => match e.event.kind {
-        AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => true
-        _ => false
-      }))
-    BuildRevokeCommand { facts: _ } => {
-      let accepted = count(filter(history, e => match e.event.kind {
-        AcceptanceRecordedEvent { receipt: _, evidence: _ } => true
-        _ => false
-      }))
-      if accepted > 1 { accepted - 1 } else { 0 }
-    }
-  }
-}
-
-fn roadmap_acceptance_operation_identity_in(history: List<RoadmapEventEnvelope>, node: String, choice: AcceptanceCommandChoice) -> String {
-  let base = roadmap_acceptance_operation_identity(node: node, choice: choice)
-  let round = roadmap_acceptance_operation_round(history: history, choice: choice)
-  if round == 0 { base } else { join([base, "-round-", to_string(value: round)], "") }
-}
-
 // The receipt's own digest, in the hex text the member law already writes into the event.
 fn roadmap_acceptance_receipt_digest_text(receipt: RoadmapAcceptanceReceipt) -> String {
   serialize_content_hash(hash: Fnv1a64(receipt.criteria_digest)) as String
@@ -654,7 +620,7 @@ fn roadmap_acceptance_command_over(layout: RoadmapEventCarrierLayout, author_ref
           author: EventPrincipalAuthenticated { ref: author_ref },
           // NOT `node`: see roadmap_acceptance_operation_identity — an operation named for the
           // node alone would let a node be accepted exactly once in its life.
-          operation: roadmap_acceptance_operation_identity_in(history: envelopes, node: node, choice: choice) as NonEmptyStr,
+          operation: roadmap_acceptance_operation_identity(node: node, choice: choice) as NonEmptyStr,
           expected: expected,
         }
         let applied = issue_command_apply(layout: layout, command: roadmap_acceptance_built_command(subject: subject, choice: choice), recorded_at: match clock_now_probed_at() { Present { value: t } => t as String  Absent => "" })

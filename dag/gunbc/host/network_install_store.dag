@@ -44,14 +44,14 @@ import gunbc.durable_cas_file_store {
 }
 import std.durable_exclusive_hold {
   DurableHoldObservation, DurableHoldOwnerRef, DurableHoldReleaseRef, HoldObservationUnavailable,
-  HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable, Fence, hold_fence_of, DurableHoldRef,
+  HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable,
 }
 import gunbc.durable_exclusive_hold_file_store {
   FileHoldAcquireLost, FileHoldAcquireOutcome, FileHoldAcquireStoreUnavailable, FileHoldAcquired,
   FileHoldKeyNotSlotAddressable, FileHoldOccupied, FileHoldReleaseKeyNotSlotAddressable,
   FileHoldReleaseLost, FileHoldReleaseOutcome, FileHoldReleaseStoreUnavailable, FileHoldReleased,
   FileHoldReleaseNotEligible, FileHoldReleasePlanned, FileHoldSlotUndecodable, file_hold_acquire,
-  file_hold_release_assess, file_hold_release_commit, observe_file_hold, file_hold_ref,
+  file_hold_release_assess, file_hold_release_commit, observe_file_hold,
 }
 import gunbc.host_state_root { HostStateTree, host_state_tree, host_state_tree_path }
 import gunbc.machine_intake.arrival_interlock { arrival_slot_key }
@@ -60,7 +60,7 @@ import gunbc.host.network_install {
   HoldHeldBy, HoldUnreadable, JournalSlotUnreadable, NetworkInstallBindingEvidence,
   NetworkInstallCompletion, NetworkInstallHoldReading, NetworkInstallHoldRequest,
   NetworkInstallJournalQuery, NetworkInstallJournalReading, network_install_journal_reading,
-  network_install_journal_slot_key, NetworkInstallReleaseAuthority, ReleaseAgainstAcquisition, ReleaseReattachToObservedHold,
+  network_install_journal_slot_key,
 }
 import gunbc.fleet.site_pxe_edge_converge {
   EdgeFileLeftInPlace, EdgeFileNotApplied, EdgeFileWrittenAndReadBack, EdgeFileWriteRefused,
@@ -160,7 +160,7 @@ fn network_install_store_hold_acquire(
   slot: NonEmptyStr,
 ) -> NetworkInstallHoldReading {
   match file_hold_acquire(root: store.root, slot_key: slot, requested_owner: request.owner as DurableHoldOwnerRef) {
-    FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence } => HoldAcquired { fence: fence }
+    FileHoldAcquired { slot_key: _, owner: _, generation: _ } => HoldFree
     FileHoldOccupied { slot_key: _, holder: holder, generation: _ } => HoldHeldBy { owner: holder as NonEmptyStr }
     FileHoldAcquireLost { slot_key: _ } => HoldUnreadable { detail: "the hold was taken by another acquirer first" }
     FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => HoldUnreadable { detail: "the hold store could not be read" }
@@ -169,50 +169,43 @@ fn network_install_store_hold_acquire(
   }
 }
 
-// THE RELEASE, and the AUTHORITY is the whole point of it. See NetworkInstallReleaseAuthority (defined in
-// gunbc.host.network_install). Releasing is not proof the run succeeded; it is only the door being left
-// unlocked -- and only for a door this run owns.
+// THE RELEASE, and it is owner-checked twice: the slot is RE-OBSERVED and released only when the owner
+// read now is the owner this run carries, at the generation just read. A run that lost its hold to a
+// reclaim never releases someone else's slot, and a run that cannot read the slot learns nothing it
+// could destroy. Releasing is not proof the run succeeded; it is only the door being left unlocked.
 fn network_install_store_hold_release(
   store: NetworkInstallStore,
   slot: NonEmptyStr,
   owner: NonEmptyStr,
-  authority: NetworkInstallReleaseAuthority,
 ) -> Bool {
-  // THE ASSESSMENT IS NOT THE PLAN. file_hold_release_assess reads the slot and either PLANS the release
-  // against the presented fence or says the hold is not eligible; only the planned one reaches the commit, so
-  // a slot this run does not own, or one that advanced past what this run acquired, is never unlocked here.
-  let fence_to_present = match authority {
-    ReleaseAgainstAcquisition { fence: fence } => Present { value: fence }
-    ReleaseReattachToObservedHold => match observe_file_hold(root: store.root, key: slot) {
-      HoldSlotHeld { generation: generation, owner: current } =>
-        if (current as String) == (owner as String) {
-          Present { value: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: slot), generation: generation) }
-        } else {
-          none
+  match observe_file_hold(root: store.root, key: slot) {
+    HoldSlotHeld { generation: generation, owner: current } =>
+      if (current as String) == (owner as String) {
+        // THE ASSESSMENT IS NOT THE PLAN. file_hold_release_assess reads the slot and either PLANS the
+        // release (carrying the generation it just saw) or says the hold is not eligible; only the planned
+        // one may reach the commit, so a slot this run does not own is never unlocked by this run.
+        match file_hold_release_assess(
+          root: store.root,
+          slot_key: slot,
+          owner: owner as DurableHoldOwnerRef,
+          acquired_generation: generation,
+          released_by: "gunbc.host.network_install_store" as DurableHoldReleaseRef,
+        ) {
+          FileHoldReleasePlanned { plan: plan } => match file_hold_release_commit(plan: plan) {
+            FileHoldReleased { slot_key: _, generation: _ } => true
+            FileHoldReleaseLost { slot_key: _ } => false
+            FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => false
+            FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => false
+          }
+          FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => false
         }
-      HoldSlotAbsent => none
-      HoldSlotFree { generation: _, released_by: _ } => none
-      HoldSlotUndecodable { generation: _, detail: _ } => none
-      HoldObservationUnavailable { cause: _ } => none
-    }
-  }
-  match fence_to_present {
-    Absent => false
-    Present { value: fence } => match file_hold_release_assess(
-      root: store.root,
-      slot_key: slot,
-      owner: owner as DurableHoldOwnerRef,
-      presented: fence,
-      released_by: "gunbc.host.network_install_store" as DurableHoldReleaseRef,
-    ) {
-      FileHoldReleasePlanned { plan: plan } => match file_hold_release_commit(plan: plan) {
-        FileHoldReleased { slot_key: _, generation: _ } => true
-        FileHoldReleaseLost { slot_key: _ } => false
-        FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => false
-        FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => false
+      } else {
+        false
       }
-      FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => false
-    }
+    HoldSlotAbsent => false
+    HoldSlotFree { generation: _, released_by: _ } => false
+    HoldSlotUndecodable { generation: _, detail: _ } => false
+    HoldObservationUnavailable { cause: _ } => false
   }
 }
 

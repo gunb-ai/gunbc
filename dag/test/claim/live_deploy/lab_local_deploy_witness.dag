@@ -19,7 +19,7 @@ import gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }
 import gunbc.live_deploy.plan_serve_entry_verdict { record_plan_serve_entry_verdict_into, PlanCoveredRosterRows }
 import gunbc.live_deploy.local_deploy {
   live_deploy_local_route_gate, LocalRouteAdmitted, LocalRouteRefused,
-  live_deploy_local_apply,
+  live_deploy_local_apply_admitted, live_deploy_local_access, live_deploy_local_apply_name,
 }
 import gunbc.live_deploy.apply_receipt { live_deploy_transaction_refusal_path_for }
 import test.claim.live_deploy.deploy_release_fixture { deploy_witness_full_install_plan }
@@ -123,22 +123,21 @@ test fn the_verdict_producer_uses_the_directory_it_is_handed() -> Bool {
   }
 }
 
-// C4. THE LOCAL APPLY ROUTE IS RETIRED WITH THE TYPED DISSOLUTION (operator decision 2026-12-10,
-// escalation msg_1d9d597d; prod gap 1 F1). live_deploy_local_apply's FIRST act is the typed refusal —
-// ahead of selection, admission, candidate observation and every receipt leg — so no receipt, verdict or
-// host effect can be produced through it: the witness asserts the named cause AND that the refusal path
-// writes no refusal receipt for this route (the retired body used to write one; deleting the refusal and
-// restoring the body would flip both). Coverage surrendered with the route, named: the pre-fold refusal-
-// receipt arm on the LOCAL carrier is no longer witnessed here; the CI transaction carrier
-// (test.claim.live_deploy.apply_receipt_witness) keeps the receipt contract's coverage.
-test fn the_local_apply_route_is_retired_with_the_typed_dissolution() -> Bool {
+// C4. A local apply refused before the fold writes the typed refusal receipt naming this route. The
+// verdict directory has no document, so the pre-swap refuses (or the candidate is unobservable first);
+// neither arm reaches the fold, so nothing on the host is touched. The receipt is read back from the
+// path the route writes.
+test fn a_refused_local_apply_writes_its_refusal_receipt() -> Bool {
   let row = lab_row()
-  let exit = live_deploy_local_apply(instance_id: instance_id_text(id: row.instance.instance_id))
-  match exit {
+  let path = live_deploy_transaction_refusal_path_for(instance_id: instance_id_text(id: row.instance.instance_id))
+  let _ = Filesystem.Delete(path: path)
+  let exit = live_deploy_local_apply_admitted(deployment: row, access: live_deploy_local_access(), verdict_dir: missing_verdict_dir)
+  let read = Filesystem.Read(path: path)
+  let refused = match exit {
     ExitSuccess => false
-    ExitFailure { code: _, reason: r } =>
-      string_contains(s: r, pattern: "OperatorLocalDeployDissolved")
-        && string_contains(s: r, pattern: "nothing was observed or mutated")
-        && string_contains(s: r, pattern: "the CI dashboard_deploy transaction is the one deploy path")
+    ExitFailure { code: _, reason: _ } => true
   }
+  refused && read.success
+    && string_contains(s: read.content, pattern: live_deploy_local_apply_name)
+    && (string_contains(s: read.content, pattern: "PreSwapRefused") || string_contains(s: read.content, pattern: "CandidateUnobservable"))
 }

@@ -38,24 +38,6 @@ fn stage0_runtime_modules() -> List<String> {
   ["v1_rt"]
 }
 
-// THE RESOLVED-PROGRAM CODEC AND ITS DERIVED FAMILY SIT IN v1-stage0-v1-infer, NOT IN THE
-// FOUNDATION. The family was first placed in the foundation crate beside its trait, on the
-// reasoning that coherence (E0117) lets an implementation of a foreign trait for foreign types
-// stand only in the trait's own crate. That reasoning held the trait's side and dropped the
-// other: a module may reference only its own crate and the crates it re-exports, so a family
-// naming the graph types -- `std_types`, `v1_std_core`, `std_content_hash`, `v1_compiler_infer_env`
-// and the rest, every one owned by a layered crate -- has no crate below those layers to compile
-// in (the regen refused it: 21 emitted edge endpoints with no crate the foundation can reach).
-// The one crate that reaches every module the codec's closure names is the top layered crate,
-// whose re-export surface spans the runtime, std-core, std-surface, extdeps-languages, v1-artifact
-// and its own infer modules; there the trait is LOCAL, which is what coherence asks of an
-// implementation whose type arguments are all foreign. The layer is chosen for that reachability,
-// not for convenience (gunbc.design_argument::single_authority: one crate owns the trait, the
-// family and the story they tell together).
-fn stage0_resolved_program_codec_modules() -> List<String> {
-  ["shared_codec", "shared_codec_impls"]
-}
-
 // std_lens_verdict WAS ON THIS LIST AND IS NOT A MODULE THE PARTITION MAY OWN.
 // stage0 lib.rs does not declare it: v2.compiler.self_host.stage0_crate_layout registers
 // it as a SeedRetainedIntrinsicRegistration with has_pub_mod false, so the monolith
@@ -291,7 +273,6 @@ fn stage0_all_partitioned_modules() -> List<String> {
     |> concat(stage0_extdeps_modules())
     |> concat(stage0_v1_artifact_modules())
     |> concat(stage0_v1_infer_modules())
-    |> concat(stage0_resolved_program_codec_modules())
 }
 
 fn stage0_module_bearing_crate_rows() -> List<Stage0PartitionCrateRow> {
@@ -358,7 +339,7 @@ fn stage0_module_bearing_crate_rows() -> List<Stage0PartitionCrateRow> {
       package_name: "v1-stage0-v1-infer",
       crate_dir: "src/v1/stage0_v1_infer",
       kind: Stage0LayeredCoreCrate,
-      modules: stage0_v1_infer_modules() |> concat(stage0_resolved_program_codec_modules()),
+      modules: stage0_v1_infer_modules(),
       reexport_packages: [
         "v1-stage0-runtime",
         "v1-stage0-std-core",

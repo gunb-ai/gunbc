@@ -197,7 +197,6 @@ import gunbc.worker_lifecycle {
   WorkerProcessSignaled,
   worker_process_observed_command,
   AttemptEvidence,
-  AttemptRecordedOutcome,
   WorktreeUnobserved,
   ProviderEvidenceUnobserved,
   ProcessIdentityUnobserved,
@@ -3714,18 +3713,7 @@ type DispatchAttemptRef {
   attempt_key: String
 }
 
-// THE ATTEMPT'S EVIDENCE, HALF FROM THE BRANCH AND HALF FROM THE LAB'S RECORDS. The five process
-// standings (worktree, provider instance, process identity, transcript, terminal outcome) are what a
-// `git for-each-ref` of refs/heads/dispatch/ can and cannot observe, so each stays a NAMED refusal to
-// infer, with its reason. The four outcome standings (change, audit, review, publication) are NOT
-// knowable from the branch at all: they are what the lab wrote into the attempt's own record directory
-// while it ran, so they arrive through the caller's read of those records (gunbc.roadmap.roadmap_belt_actuate
-// belt_attempt_recorded_outcome_for_instance) and are carried here unchanged. This function used to build
-// them as constants from the branch name, which is why on 2026-12-10 every one of the 81 attempts the
-// report served read the same thing regardless of what its worker had done. An outcome the lab never
-// recorded now arrives as unrecorded, and an outcome the read could not establish arrives as unreadable:
-// neither is a value this module is allowed to invent.
-fn dispatch_attempt_evidence(attempt: DispatchAttemptRef, recorded: AttemptRecordedOutcome) -> AttemptEvidence {
+fn dispatch_attempt_evidence(attempt: DispatchAttemptRef) -> AttemptEvidence {
   AttemptEvidence {
     node_id: attempt.node_id,
     attempt_key: attempt.attempt_key,
@@ -3745,7 +3733,6 @@ fn dispatch_attempt_evidence(attempt: DispatchAttemptRef, recorded: AttemptRecor
     terminal_outcome: TerminalOutcomeUnobserved {
       reason: "branch existence does not imply a terminal outcome" as NonEmptyStr,
     },
-    recorded: recorded,
   }
 }
 

@@ -19,8 +19,6 @@ module gunbc.tailscale_tailnet_converge
 // would have its tag stripped and the readback would agree.
 
 import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery, settled_by_answer, uncertain }
-import extdeps.transports.rest { mutation_status_is_commit_ambiguous }
 import std.optional { Absent, Present }
 import std.unicode.scalar { ascii_lowercase }
 import std.content_hash { ContentHash, content_hash_of_value, serialize_content_hash }
@@ -318,47 +316,33 @@ fn tailnet_policy_write_admission(approved: TailnetPolicyWriteApproval, emitted:
   }
 }
 
-// WHAT THE CONDITIONAL POST'S ANSWER MEANS, carried like every other non-idempotent effect
-// (std.delivery) -- the standing is what is known about TRANSMISSION, the tailnet's reply is the domain
-// answer beside it. The POST always dispatches, so there is NO proven-not-sent arm here; every
-// non-success is either ANSWERED (the tailnet spoke) or UNCERTAIN (it did not).
-//
-//   ANSWERED Accepted            -- the tailnet accepted the conditional write.
-//   ANSWERED SubjectChanged (412) -- the subject changed between the final read and the write: the
-//                                    tailnet ANSWERED; upstream wrote nothing, the approval given over a
-//                                    live policy that no longer exists is spent, and the remedy is a NEW
-//                                    plan and approval, never a retry of THIS one.
-//   ANSWERED Rejected (400/4xx)   -- a validation error the tailnet ANSWERED, also with nothing written.
-//   UNCERTAIN (no HTTP status)     -- a timeout or dropped connection is NOT "nothing written": the
-//                                    request may have landed, so its outcome is unknown and the caller
-//                                    must observe it (tailnet_policy_read_back_after), never re-send it.
-type TailnetPolicyWriteAnswer
+// WHAT THE CONDITIONAL POST'S ANSWER MEANS. 412 is the subject having changed between the final read and the
+// write: upstream wrote nothing, and the approval -- given over a live policy that no longer exists -- is spent,
+// so the remedy is a new plan and a new approval, never a retry of this one. A 400 is a validation or test error
+// the tailnet refused, also with nothing written. No HTTP status at all (a timeout, a dropped connection) is NOT
+// "nothing written": the request may have landed, so its outcome is unknown and the caller must observe it.
+type TailnetPolicyWriteVerdict
   = TailnetPolicyWriteAccepted
   | TailnetPolicyWriteSubjectChanged
   | TailnetPolicyWriteRejected { cause: NonEmptyStr }
+  | TailnetPolicyWriteOutcomeUnknown { cause: NonEmptyStr }
 
-fn tailnet_policy_write_verdict(answer: TailscalePolicyFileAnswer, body: String) -> Delivery<TailnetPolicyWriteAnswer, NonEmptyStr> {
+fn tailnet_policy_write_verdict(answer: TailscalePolicyFileAnswer, body: String) -> TailnetPolicyWriteVerdict {
   match answer {
-    TailscalePolicyFileOk => settled_by_answer(answer: TailnetPolicyWriteAccepted)
-    TailscalePolicyFilePreconditionFailed => settled_by_answer(answer: TailnetPolicyWriteSubjectChanged)
-    TailscalePolicyFileInvalid => settled_by_answer(answer: TailnetPolicyWriteRejected { cause: concat("the tailnet refused the policy as invalid (400): ", body) as NonEmptyStr })
-    TailscalePolicyFileOtherStatus { status: st } =>
-      if mutation_status_is_commit_ambiguous(status: st) {
-        uncertain(cause: join(["the tailnet answered ", to_string(st as Int), " (a server-error status), which does not establish that the write did not land: ", body], "") as NonEmptyStr)
-      } else {
-        settled_by_answer(answer: TailnetPolicyWriteRejected { cause: join(["the tailnet answered ", to_string(st as Int), ": ", body], "") as NonEmptyStr })
-      }
-    TailscalePolicyFileNoStatus => uncertain(cause: concat("the write got no HTTP status, so whether it landed is unknown: ", body) as NonEmptyStr)
+    TailscalePolicyFileOk => TailnetPolicyWriteAccepted
+    TailscalePolicyFilePreconditionFailed => TailnetPolicyWriteSubjectChanged
+    TailscalePolicyFileInvalid => TailnetPolicyWriteRejected { cause: concat("the tailnet refused the policy as invalid (400): ", body) as NonEmptyStr }
+    TailscalePolicyFileOtherStatus { status: st } => TailnetPolicyWriteRejected { cause: join(["the tailnet answered ", to_string(st as Int), ": ", body], "") as NonEmptyStr }
+    TailscalePolicyFileNoStatus => TailnetPolicyWriteOutcomeUnknown { cause: concat("the write got no HTTP status, so whether it landed is unknown: ", body) as NonEmptyStr }
   }
 }
 
-fn tailnet_policy_write_verdict_line(v: Delivery<TailnetPolicyWriteAnswer, NonEmptyStr>) -> String {
+fn tailnet_policy_write_verdict_line(v: TailnetPolicyWriteVerdict) -> String {
   match v {
-    Answered { answer: TailnetPolicyWriteAccepted, running: _ } => "tailnet-policy-apply=written"
-    Answered { answer: TailnetPolicyWriteSubjectChanged, running: _ } => "tailnet-policy-apply=refused the tailnet policy changed between the final read and the write (412 If-Match); nothing was written; re-plan and re-approve"
-    Answered { answer: TailnetPolicyWriteRejected { cause: c }, running: _ } => concat("tailnet-policy-apply=refused ", c as String)
-    Uncertain { cause: c } => concat("tailnet-policy-apply=outcome-unknown ", c as String)
-    ProvenNotSent { cause: c } => concat("tailnet-policy-apply=never-sent ", c as String)
+    TailnetPolicyWriteAccepted => "tailnet-policy-apply=written"
+    TailnetPolicyWriteSubjectChanged => "tailnet-policy-apply=refused the tailnet policy changed between the final read and the write (412 If-Match); nothing was written; re-plan and re-approve"
+    TailnetPolicyWriteRejected { cause: c } => concat("tailnet-policy-apply=refused ", c as String)
+    TailnetPolicyWriteOutcomeUnknown { cause: c } => concat("tailnet-policy-apply=outcome-unknown ", c as String)
   }
 }
 

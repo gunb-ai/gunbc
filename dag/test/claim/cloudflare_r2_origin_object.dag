@@ -2,7 +2,6 @@ module test.claim.cloudflare_r2_origin_object
 
 import std.types { Bool, String, NonEmptyStr, List, FilePath, Int }
 import std.optional { Present, Absent }
-import std.delivery { Answered, Uncertain, Delivery, settled_by_answer, is_settled, is_open, may_resend_non_idempotent }
 import std.decl_ref { decl_ref, DeclarationRef, declaration_ref_eq }
 import std.roster_frontier { FrontierRow, DeclSubject, PathSubject, frontier_rows_well_formed }
 import extdeps.shell.exec { process_observation }
@@ -65,18 +64,18 @@ import gunbc.cloudflare.r2_staged_transfer {
   R2ObjectStored,
   R2ObjectAlreadyPresent,
   R2ObjectTagMoved,
-  R2PutStoreRefused,
+  R2PutRefused,
   WriteCredentialShredded,
   WriteCredentialResidueRemains,
 }
 import gunbc.cloudflare.r2_origin_object {
   classify_origin_put,
   classify_origin_fetch,
-  OriginPutAnswer,
+  OriginPutOutcome,
   OriginObjectStored,
   OriginObjectAlreadyPresent,
-  OriginPutStoreRefused,
-  OriginPutUnanswered,
+  OriginPutRefused,
+  OriginPutOutcomeUnknown,
   OriginFetchVerdict,
   OriginFetchStagedAt,
   OriginFetchAbsent,
@@ -88,10 +87,6 @@ import gunbc.cloudflare.r2_origin_object {
   resolve_origin_target,
   resolve_origin_target_under,
   OriginPut,
-  OriginPutStep,
-  OriginPutPreconditionRefused,
-  origin_put_delivered,
-  origin_put_verdict_of_refused_target,
   put_is_clean,
   origin_fetch_of_staged,
 }
@@ -259,25 +254,13 @@ test fn the_entity_tag_is_read_from_the_second_line_or_is_absent() -> Bool {
 // this protocol at all under no precondition. The If-Match arm is the compare-and-set's lost race.
 test fn a_412_is_classified_by_the_precondition_that_was_sent() -> Bool {
   let p412 = S3Answered { status: 412, tag: none }
-  (match classify_r2_put(precondition: PutIfAbsent, answer: p412, stderr: "") { Answered { answer: R2ObjectAlreadyPresent, running: _ } => true  other => false })
-    && (match classify_r2_put(precondition: PutIfMatch { tag: ObjectEntityTag { value: "\"abc\"" } }, answer: p412, stderr: "") { Answered { answer: R2ObjectTagMoved, running: _ } => true  other => false })
-    && (match classify_r2_put(precondition: PutUnconditional, answer: p412, stderr: "") { Answered { answer: R2PutStoreRefused { cause: _ }, running: _ } => true  other => false })
+  (match classify_r2_put(precondition: PutIfAbsent, answer: p412, stderr: "") { R2ObjectAlreadyPresent => true  other => false })
+    && (match classify_r2_put(precondition: PutIfMatch { tag: ObjectEntityTag { value: "\"abc\"" } }, answer: p412, stderr: "") { R2ObjectTagMoved => true  other => false })
+    && (match classify_r2_put(precondition: PutUnconditional, answer: p412, stderr: "") { R2PutRefused { cause: _ } => true  other => false })
     && (match classify_r2_put(precondition: PutIfMatch { tag: ObjectEntityTag { value: "\"abc\"" } }, answer: S3Answered { status: 200, tag: Present { value: ObjectEntityTag { value: "\"def\"" } } }, stderr: "") {
-          Answered { answer: R2ObjectStored { tag: Present { value: t } }, running: _ } => (t.value as String) == "\"def\""
+          R2ObjectStored { tag: Present { value: t } } => (t.value as String) == "\"def\""
           other => false
         })
-}
-
-// A 5xx on a mutation does not establish that the PUT did not commit: the store may have taken the
-// bytes before it failed to answer cleanly. So the classifier carries it as Uncertain -- open, and
-// never a licence to re-send a non-idempotent PUT (a duplicate or a lost write is the risk). Treating
-// it as ProvenNotSent would license a re-send and turn an unobserved outcome into a second write.
-test fn a_commit_ambiguous_answer_is_carried_and_is_never_a_resend_licence() -> Bool {
-  let carried = classify_r2_put(precondition: PutUnconditional, answer: S3Answered { status: 502, tag: none }, stderr: "bad gateway")
-  match carried {
-    Uncertain { cause: _ } => is_open(d: carried) && !may_resend_non_idempotent(d: carried)
-    _ => false
-  }
 }
 
 test fn curl_sigv4_download_names_the_destination_and_reports_the_status() -> Bool {
@@ -323,37 +306,37 @@ test fn s3_transfer_status_is_read_from_stdout_and_000_is_not_an_answer() -> Boo
     && not_answered(stdout: "99")
 }
 
-fn put_of(answer: S3TransferAnswer) -> Delivery<OriginPutAnswer, OriginPutUnanswered> {
+fn put_of(answer: S3TransferAnswer) -> OriginPutOutcome {
   classify_origin_put(key: "k", answer: answer, stderr: "")
 }
 
-// FOUR DELIVERY STATES, EACH REACHED FROM A FIXTURE: 2xx stored (Answered), 412 present (Answered),
-// 4xx a target refusal (Answered with a refused answer -- not a re-send licence), 5xx and no-status
-// Uncertain. The 5xx-is-uncertain arm is the discriminating one -- an earlier shape of the token mint
-// mapped every non-2xx to refused and classified a possibly-committed write as safely retryable.
+// FOUR PUT ARMS, EACH REACHED FROM A FIXTURE: 2xx stored, 412 present, 4xx refused, 5xx and
+// no-status unknown. The 5xx-is-unknown arm is the discriminating one -- an earlier shape of the
+// token mint mapped every non-2xx to refused and classified a possibly-committed write as safely
+// retryable.
 test fn origin_put_classifies_stored_present_refused_and_unknown() -> Bool {
   match put_of(answer: S3Answered { status: 200, tag: none }) {
-       Answered { answer: OriginObjectStored { key: k }, running: _ } => k == "k"
+       OriginObjectStored { key: k } => k == "k"
        other => false
      }
     && match put_of(answer: S3Answered { status: 412, tag: none }) {
-         Answered { answer: OriginObjectAlreadyPresent { key: _ }, running: _ } => true
+         OriginObjectAlreadyPresent { key: _ } => true
          other => false
        }
     && match put_of(answer: S3Answered { status: 403, tag: none }) {
-         Answered { answer: OriginPutStoreRefused { key: _, cause: _ }, running: _ } => true
+         OriginPutRefused { key: _, cause: _ } => true
          other => false
        }
     && match put_of(answer: S3Answered { status: 500, tag: none }) {
-         Uncertain { cause: _ } => true
+         OriginPutOutcomeUnknown { key: _, cause: _ } => true
          other => false
        }
     && match put_of(answer: S3Answered { status: 503, tag: none }) {
-         Uncertain { cause: _ } => true
+         OriginPutOutcomeUnknown { key: _, cause: _ } => true
          other => false
        }
     && match put_of(answer: S3NotAnswered { cause: "no status" }) {
-         Uncertain { cause: _ } => true
+         OriginPutOutcomeUnknown { key: _, cause: _ } => true
          other => false
        }
 }
@@ -363,29 +346,11 @@ test fn origin_put_classifies_stored_present_refused_and_unknown() -> Bool {
 // cause string; a consumer that then confirmed the object by fetch published success over a leaked
 // token (gunbc#11157 review 64512). Custody is its own field, and a stored verdict stays stored.
 test fn origin_put_with_credential_residue_is_never_clean_and_keeps_its_verdict() -> Bool {
-  let leaked = OriginPut { verdict: OriginPutStep { delivery: settled_by_answer(answer: OriginObjectStored { key: "k" as NonEmptyStr }) }, credential: WriteCredentialResidueRemains { cause: "left on disk" } }
-  let clean = OriginPut { verdict: OriginPutStep { delivery: settled_by_answer(answer: OriginObjectStored { key: "k" as NonEmptyStr }) }, credential: WriteCredentialShredded }
+  let leaked = OriginPut { verdict: OriginObjectStored { key: "k" }, credential: WriteCredentialResidueRemains { cause: "left on disk" } }
+  let clean = OriginPut { verdict: OriginObjectStored { key: "k" }, credential: WriteCredentialShredded }
   (put_is_clean(put: leaked) == false)
     && put_is_clean(put: clean)
-    && (match leaked.verdict {
-         OriginPutStep { delivery: Answered { answer: OriginObjectStored { key: _ }, running: _ } } => true
-         other => false
-       })
-}
-
-// RED (P1-a): an unallocated origin target is a LOCAL precondition refusal decided by the target
-// resolution -- NOT a ProvenNotSent delivery. There is no delivery to ask, so it is neither settled
-// nor open nor a re-send licence; origin_put_delivered finds nothing.
-test fn an_unallocated_origin_target_is_a_precondition_not_a_delivery() -> Bool {
-  // Drive the SAME classification put_origin_object uses for its refused arm, then read it the way the
-  // consumer does: a local refusal yields no carrier to ask, so nothing can be re-sent and the store is
-  // never credited with an answer. A red that routes the refusal into a delivery (ProvenNotSent, the old
-  // bug, or a settled Answered) makes origin_put_delivered hand back a Present and flips this claim.
-  let verdict = origin_put_verdict_of_refused_target(key: "k" as NonEmptyStr, cause: "NO BUCKET ALLOCATED" as NonEmptyStr)
-  match origin_put_delivered(verdict: verdict) {
-    none => true
-    Present { value: _ } => false
-  }
+    && (match leaked.verdict { OriginObjectStored { key: _ } => true  other => false })
 }
 
 fn fetch_of(answer: S3TransferAnswer) -> OriginFetchVerdict {

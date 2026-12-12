@@ -151,16 +151,9 @@ fn acoustic_tier_ceiling(scale: AcousticTierScale, tier: AcousticTier) -> Acoust
 // the chassis around it and the distance and room between, and that reduction is a number someone assumed or
 // measured -- never a property of the fan. Attenuation is the amount subtracted: zero claims the occupant hears
 // the 1 m free-air figure, the loudest reading, which is why an unmeasured site starts there.
-//
-// A THIRD STANDING sits between the two: an offset CALIBRATED from an occupant's report of which tier the room is in,
-// against the summed 1 m level of the duties running when the report was made. It is neither assumed (a report
-// constrains it) nor measured (no meter read a level): a tier report bounds the offset to an interval, and the row
-// carries the report, when it was made, the 1 m sum it was set against and the interval, so a later meter reading
-// can be checked against it.
 type ListeningOffsetBasis
   = ListeningOffsetAssumed { statement: NonEmptyStr }
   | ListeningOffsetMeasured { instrument: NonEmptyStr, observed_on: NonEmptyStr }
-  | ListeningOffsetCalibratedFromTierReport { report: NonEmptyStr, observed_on: NonEmptyStr, one_metre_sum: AWeightedSoundPressureLevel, consistent_interval: NonEmptyStr }
 
 type ListeningOffset {
   attenuation: AWeightedLevelDifference

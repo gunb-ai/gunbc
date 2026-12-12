@@ -1,19 +1,8 @@
 module test.claim.arity_zero_import_refusal_witness
 
 import std.types { String, Int, Bool }
-
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  single_module_fixture,
-  inline_fixture_module,
-  row_count,
-  row_located_blocking_eq,
-  selector_located,
-  severity_blocking,
-  cmp_eq,
-  cmp_at_least,
-  selector_classes,
-}
+import std.process { ProcessExit }
+import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_exit }
 
 // AN IMPORT WHOSE MEMBER LIST HAS ARITY ZERO REFUSES AT PARSE, AND THE SAME IMPORT WITH ONE
 // MEMBER IS ACCEPTED.
@@ -60,20 +49,18 @@ import gunbc.instruments.multi_module_compile_fixture {
 // NOT-RUNNABLE IS NOT ZERO. A census that could not run has observed nothing: it is
 // CensusUnobserved, neither the green's zero nor the red's positive count, so a harness that stops
 // working fails in both directions instead of passing by silence.
-
+fn blocking_parse_error_verdict(source: String, holds: fn(Int) -> Bool) -> ProcessExit {
+  census_exit(census_verdict(census: blocking_class_census(source: source, wanted_class: "ParseError"), holds: holds))
+}
 
 data red_arity_zero_member_list_source: String = "module probe_arity_zero_import\nimport std.types {\n}\nfn answers() -> Int { 7 }\n"
 
 data green_one_member_source: String = "module probe_arity_one_import\nimport std.types { Int }\nfn answers() -> Int { 7 }\n"
 
-test data an_arity_zero_import_member_list_refuses_at_parse: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: red_arity_zero_member_list_source)),
-    selector: selector_classes(classes: ["ParseError"], severity: severity_blocking()),
-    cmp: cmp_at_least(), k: 1)
+test fn an_arity_zero_import_member_list_refuses_at_parse() -> ProcessExit {
+  blocking_parse_error_verdict(source: red_arity_zero_member_list_source, holds: fn(n) { n >= 1 })
+}
 
-test data the_same_import_carrying_one_member_is_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: green_one_member_source)),
-    selector: selector_classes(classes: ["ParseError"], severity: severity_blocking()),
-    cmp: cmp_eq(), k: 0)
+test fn the_same_import_carrying_one_member_is_accepted() -> ProcessExit {
+  blocking_parse_error_verdict(source: green_one_member_source, holds: fn(n) { n == 0 })
+}

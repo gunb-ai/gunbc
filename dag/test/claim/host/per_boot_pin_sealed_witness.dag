@@ -1,13 +1,11 @@
 module test.claim.host.per_boot_pin_sealed_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  single_module_fixture,
-  row_count,
-  selector_classes,
-  severity_either,
-  cmp_at_least
+import gunbc.compile_diagnostic_census {
+  CompileDiagnosticCensus,
+  CensusObserved,
+  CensusNotRunnable,
+  census_rows_of_class,
+  census_total_count
 }
 import std.types { String, Bool, Int }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
@@ -19,34 +17,25 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // (fixture source, because the sealed state is unwritable in the accepted corpus) and expect the wall to refuse.
 // The positive control is a_per_boot_pin_binds_the_key_printed_at_that_boot in
 // test.claim.host.anchored_host_transport_witness, which reaches AnchoredBindingBound through the real mint.
-//
-// PORT NOTE (exactness): the original violation_count used census_rows_of_class, which filters by class ONLY
-// (no severity filter) -- distinct from census_blocking_rows_of_class. The faithful mirror is therefore
-// selector_classes([class], severity_either()), not the blocking-only selector. The census-ran obligation is
-// carried by the route's fail-closed outcome, which the original's `CensusNotRunnable => -1` sentinel enforced.
+fn violation_count(source: String) -> Int {
+  match compile_dag_diagnostic_census(source) {
+    CensusObserved { rows: rows } => census_total_count(rows: census_rows_of_class(rows: rows, wanted: "SoleConstructorViolation"))
+    CensusNotRunnable { cause: _ } => 0 - 1
+  }
+}
 
 // a matching outer boot id over an anchor of ANY other provenance (ScannedFirstContact, IndependentlyAnchored)
 data forged_other_provenance_source: String = "module forge_other_provenance\nimport std.types { NonEmptyStr }\nimport gunbc.fleet.fleet_host_key_enrollment { KnownHostKeyRow }\nimport gunbc.host.per_boot_console_pin { PerBootHostPin }\nfn forged(scanned_anchor: KnownHostKeyRow, boot: NonEmptyStr) -> PerBootHostPin { PerBootHostPin { boot_id: boot, anchor: scanned_anchor } }\n"
 
-test fn a_pin_over_a_scanned_anchor_cannot_be_constructed() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(forged_other_provenance_source)),
-    selector_classes(["SoleConstructorViolation"], severity_either()),
-    cmp_at_least(),
-    1
-  )
+test fn a_pin_over_a_scanned_anchor_cannot_be_constructed() -> Bool {
+  violation_count(source: forged_other_provenance_source) >= 1
 }
 
 // a ConsolePerBoot anchor whose embedded boot id differs from the outer one
 data forged_split_boot_source: String = "module forge_split_boot\nimport std.types { NonEmptyStr }\nimport gunbc.fleet.fleet_host_key_enrollment { KnownHostKeyRow }\nimport gunbc.host.per_boot_console_pin { PerBootHostPin }\nfn forged(console_anchor_of_other_boot: KnownHostKeyRow, outer_boot: NonEmptyStr) -> PerBootHostPin { PerBootHostPin { boot_id: outer_boot, anchor: console_anchor_of_other_boot } }\n"
 
-test fn a_pin_whose_outer_boot_id_differs_from_its_anchors_cannot_be_constructed() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(forged_split_boot_source)),
-    selector_classes(["SoleConstructorViolation"], severity_either()),
-    cmp_at_least(),
-    1
-  )
+test fn a_pin_whose_outer_boot_id_differs_from_its_anchors_cannot_be_constructed() -> Bool {
+  violation_count(source: forged_split_boot_source) >= 1
 }
 
 // the checked line is sealed too: a CheckedHostKey whose fingerprint was never derived from its blob cannot be
@@ -54,11 +43,6 @@ test fn a_pin_whose_outer_boot_id_differs_from_its_anchors_cannot_be_constructed
 // anchored_host_transport_witness pins through checked_host_key via per_boot_pin_from_checked_key).
 data forged_unchecked_key_source: String = "module forge_unchecked_key\nimport std.types { NonEmptyStr, String }\nimport gunbc.host.per_boot_console_pin { CheckedHostKey }\nfn forged(boot: NonEmptyStr, blob: String, fingerprint: String) -> CheckedHostKey { CheckedHostKey { boot_id: boot, key_type: \"ssh-ed25519\", public_key_base64: blob, sha256_fingerprint: fingerprint } }\n"
 
-test fn a_host_key_that_was_never_checked_cannot_be_constructed() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(forged_unchecked_key_source)),
-    selector_classes(["SoleConstructorViolation"], severity_either()),
-    cmp_at_least(),
-    1
-  )
+test fn a_host_key_that_was_never_checked_cannot_be_constructed() -> Bool {
+  violation_count(source: forged_unchecked_key_source) >= 1
 }

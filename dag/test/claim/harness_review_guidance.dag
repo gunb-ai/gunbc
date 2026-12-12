@@ -4,10 +4,7 @@ import std.types { Bool, String, List }
 import gunbc.harness.harness_review_guidance {
   ReviewPremise, CapabilityWithheld, ChangeTheTree, ReviewGroundedPremise,
   harness_reviewer_guidance_at, review_guidance_prose, review_conclusions, TheOutputIsTheVerdictNotAChange, RunTheCheckBeforeJudging,
-  FollowTheChangeToAFalsifyingDefect, EvidenceOffered, TheOneCriterion, ApproveWord, review_verdict_word_text,
 }
-import gunbc.roadmap.roadmap_review_criteria { review_criterion_by_key }
-import gunbc.roadmap.roadmap_review_role { review_brief }
 
 fn rows() -> List<ReviewGroundedPremise> {
   harness_reviewer_guidance_at(worktree: "/state/worktrees/attempt-1", verdict_path: "/state/review/abc.json", verdict_shape: "SHAPE-TOKEN")
@@ -20,7 +17,7 @@ test fn the_reviewer_prompt_names_the_verdict_path_and_derives_its_imperatives()
     && string_contains(s: prose, pattern: "SHAPE-TOKEN")
     && string_contains(s: prose, pattern: "your output is the verdict file and nothing else")
     && string_contains(s: prose, pattern: "run the acceptance command yourself before judging")
-    && string_contains(s: prose, pattern: "follow the dependency from the change to a defect that would make a claim of the change false")
+    && string_contains(s: prose, pattern: "judge the diff against the goal")
     && !string_contains(s: prose, pattern: "change files with that tool")
 }
 
@@ -39,77 +36,3 @@ test fn dropping_the_withheld_change_premise_drops_its_conclusion() -> Bool {
     && any(reduced, c => match c { RunTheCheckBeforeJudging => true  _ => false })
 }
 
-fn offers_criterion(r: ReviewGroundedPremise) -> Bool {
-  match r.premise { EvidenceOffered { source: TheOneCriterion } => true  _ => false }
-}
-
-// DISCRIMINATING: the falsifying-defect conclusion is DERIVED from the dependency the reviewer is given --
-// the change (the diff) read against the one criterion. Drop the criterion evidence and that conclusion
-// disappears while the check-before-judging conclusion stays.
-test fn dropping_the_criterion_evidence_drops_the_falsifying_defect_conclusion() -> Bool {
-  let full = review_conclusions(rows: rows())
-  let reduced = review_conclusions(rows: filter(rows(), r => !offers_criterion(r: r)))
-  any(full, c => match c { FollowTheChangeToAFalsifyingDefect => true  _ => false })
-    && !any(reduced, c => match c { FollowTheChangeToAFalsifyingDefect => true  _ => false })
-    && any(reduced, c => match c { RunTheCheckBeforeJudging => true  _ => false })
-}
-
-// THE CRITERION REVIEWER APPROVES ITS OWN CRITERION; THE GOAL AUDIT STILL APPROVES THE GOAL.
-// Witness over the rendered prompts at the real consumer. The reviewer's approve word names its one
-// criterion and never the goal -- goal sufficiency is the goal audit's judgment alone
-// (gunbc.roadmap.roadmap_goal_audit_role, gunbc.harness.harness_goal_audit_guidance). The goal audit's
-// approve word still names the goal and the displaced cost. This is the node's red control: before the
-// change the reviewer approve read "the change does what the goal states and nothing the non-goals forbid",
-// so the criterion assertion was red while the goal-audit positive control held.
-test fn the_criterion_reviewer_approves_its_criterion_and_not_the_goal_while_the_goal_audit_still_approves_the_goal() -> Bool {
-  let reviewer_prose = review_guidance_prose(rows: rows())
-  let auditor_prose = gunbc.harness.harness_goal_audit_guidance.audit_guidance_prose(
-    rows: gunbc.harness.harness_goal_audit_guidance.harness_auditor_guidance_at(
-      worktree: "/state/worktrees/attempt-1",
-      verdict_path: "/state/audit/abc.json",
-      verdict_shape: "SHAPE-TOKEN",
-    ),
-  )
-  let reviewer_approve = review_verdict_word_text(w: ApproveWord)
-  let auditor_approve = gunbc.harness.harness_goal_audit_guidance.audit_verdict_word_text(
-    w: gunbc.harness.harness_goal_audit_guidance.ApproveWord,
-  )
-  // The reviewer's approve word is about its one criterion, not the goal, and it is the word actually
-  // rendered into the reviewer's prompt.
-  string_contains(s: reviewer_approve, pattern: "criterion")
-    && !string_contains(s: reviewer_approve, pattern: "goal")
-    && string_contains(s: reviewer_approve, pattern: "ran the check")
-    && string_contains(s: reviewer_prose, pattern: reviewer_approve)
-    && !string_contains(s: reviewer_prose, pattern: "does what the goal states")
-    && !string_contains(s: reviewer_prose, pattern: "non-goals forbid")
-    // The reviewer is still pointed at its criterion and at falsifying the change.
-    && string_contains(s: reviewer_prose, pattern: "ONE criterion")
-    && string_contains(s: reviewer_prose, pattern: "follow the dependency from the change to a defect")
-    // POSITIVE CONTROL: the goal audit is unchanged -- its approve word still names the goal and the
-    // displaced cost, and is the word rendered into the auditor's prompt.
-    && string_contains(s: auditor_approve, pattern: "goal")
-    && string_contains(s: auditor_approve, pattern: "displaced cost")
-    && string_contains(s: auditor_prose, pattern: auditor_approve)
-}
-
-// THE WORKER'S BRIEF IS CONTEXT THE CRITERION MAY READ, NOT THE GOAL IT JUDGES. The worker's brief is
-// shown (gunbc.design_argument::how_to_work asks whether a brief was forced through against evidence the
-// change itself contains, and a reviewer never shown it cannot answer that), but labelled as context and
-// not an approval standard; the goal and out-of-scope lines stay out, and the reviewer's approve word
-// still names the criterion and not the goal.
-test fn the_how_to_work_brief_shows_the_workers_brief_as_context_not_the_goal() -> Bool {
-  let reviewer_approve = review_verdict_word_text(w: ApproveWord)
-  match review_criterion_by_key(key: "how-to-work") {
-    Absent => false
-    Present { value: c } => {
-      let b = review_brief(criterion: c, node_id: "n1", boundary: "the worker's brief text", red_control: "R", acceptance_command: "gunbc run x", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed")
-      string_contains(s: b, pattern: "Brief the worker was given (context, not the goal you judge): the worker's brief")
-        // the labelled brief is present; the goal and out-of-scope the node fences out are absent
-        && !string_contains(s: b, pattern: "Goal: ")
-        && !string_contains(s: b, pattern: "Out of scope: ")
-        // the reviewer still approves its criterion, not the goal
-        && string_contains(s: reviewer_approve, pattern: "criterion")
-        && !string_contains(s: reviewer_approve, pattern: "goal")
-    }
-  }
-}

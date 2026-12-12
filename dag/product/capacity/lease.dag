@@ -2,8 +2,7 @@ module product.capacity.lease
 
 import std.types { String, Bool, NonEmptyStr, EpochSecs, brand }
 import std.nat { Nat }
-import std.durable_compare_and_set { CasGeneration }
-import std.durable_fence { Fence, FenceScope, FenceResource }
+import std.durable_compare_and_set { CasGeneration, cas_generation_count }
 import std.resource_release_law {
   ReleaseLaw, CapacityAfterExpiry, resource_capacity_after_expiry,
 }
@@ -20,35 +19,35 @@ import product.capacity.event_chain { EventId }
 // every effect performed under a lease is attributable to its grant, and a resource that can fence
 // rejects an obsolete one.
 
-// THE GRANT IS THE ADMITTING EVENT'S ID, and the generation is the partition's generation at
-// that admission. GrantIdentity stays here because the seat-currency plumbing brands it; the
-// fence no longer carries it as a field -- a resource is refused across admissions by the
-// shared std.durable_fence verdict on the fence's resource and generation facets, not by a
-// capacity-local comparison.
+// THE GRANT IS THE ADMITTING EVENT'S ID, and the generation is the partition's generation at that
+// admission. A resource compares generations to reject a superseded holder; it compares grants to
+// reject a holder from a different admission at the same generation, which a replay could present.
 type GrantIdentity = NonEmptyStr where brand("GrantIdentity")
 
-// The counter family every capacity lease fence stands in: exactly one shared generation
-// counter per capacity lease. This is the facet that keeps a capacity fence from reading as
-// another consumer's counter just because the two share the CasGeneration type.
-fn capacity_fence_scope() -> FenceScope { "product.capacity.lease" as FenceScope }
+type LeaseFence {
+  grant: GrantIdentity
+  generation: CasGeneration
+}
 
-// A capacity lease fence IS the shared std.durable_fence core Fence. It carries no claim: the
-// grant identity is the admitting event, which is the fence's own resource identity, not a
-// content committed on a counter -- so the claim-less core Fence is what fits, not a
-// ClaimedFence with a sentinel claim (the claimed forms are product.fabric.execution, the
-// fabric CellReservation and std.temporal_effect LeaseEpoch). The resource facet is the
-// per-lease identity: the admitting event's id, so a fence on one capacity lease is refused as
-// FenceForeignResource against another. The generation facet is the lease epoch as a
-// std.durable_compare_and_set CasGeneration, so supersession is the shared law. The admission
-// verdict is std.durable_fence.fence_verdict; capacity keeps NO local fence form, verdict type,
-// or comparison (delete-first: the old LeaseFence record, its FenceVerdict and its fence_verdict
-// are gone). A foreign grant is a foreign resource, and an obsolete or ahead generation is a
-// non-matching generation, all expressed by the shared verdict.
-fn lease_fence_of(admitting_event: EventId, generation: CasGeneration) -> Fence {
-  Fence {
-    counter_scope: capacity_fence_scope(),
-    resource: (admitting_event as String) as FenceResource,
-    generation: generation,
+fn lease_fence_of(admitting_event: EventId, generation: CasGeneration) -> LeaseFence {
+  LeaseFence { grant: (admitting_event as String) as GrantIdentity, generation: generation }
+}
+
+type FenceVerdict
+  = FenceCurrent
+  | FenceObsolete { presented: CasGeneration, current: CasGeneration }
+  | FenceAhead { presented: CasGeneration, current: CasGeneration }
+  | FenceForeignGrant { presented: GrantIdentity, current: GrantIdentity }
+
+fn fence_verdict(current: LeaseFence, presented: LeaseFence) -> FenceVerdict {
+  if cas_generation_count(g: presented.generation) < cas_generation_count(g: current.generation) {
+    FenceObsolete { presented: presented.generation, current: current.generation }
+  } else if cas_generation_count(g: presented.generation) > cas_generation_count(g: current.generation) {
+    FenceAhead { presented: presented.generation, current: current.generation }
+  } else if (presented.grant as String) != (current.grant as String) {
+    FenceForeignGrant { presented: presented.grant, current: current.grant }
+  } else {
+    FenceCurrent
   }
 }
 
@@ -63,13 +62,13 @@ type LeasePolicy {
 
 type LeaseGrant {
   reference: NonEmptyStr
-  fence: Fence
+  fence: LeaseFence
   granted_at: EpochSecs
   maximum_duration_seconds: Nat
   expires_at: EpochSecs
 }
 
-fn lease_grant(reference: NonEmptyStr, fence: Fence, granted_at: EpochSecs, policy: LeasePolicy) -> LeaseGrant {
+fn lease_grant(reference: NonEmptyStr, fence: LeaseFence, granted_at: EpochSecs, policy: LeasePolicy) -> LeaseGrant {
   LeaseGrant {
     reference: reference,
     fence: fence,

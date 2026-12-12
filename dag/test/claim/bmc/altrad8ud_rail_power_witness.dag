@@ -11,47 +11,14 @@ module test.claim.bmc.altrad8ud_rail_power_witness
 //   - a populated DIMM slot whose sensor published nothing dropped from the observation, so the hottest DIMM is read
 //     as the hottest of the OTHERS -- the silent wrong answer the 85 C constraint exists to prevent;
 //   - a DIMM temperature filed under the wrong slot.
-// And on the sampling mode's abort predicate (gunbc.plans.host_thermal_operating_point section 7a), with every reading
-// supplied:
-//   - an edge read as strictly above instead of at-or-above, so a DIMM AT 80 C, a SoC AT 95 C or a regulator AT 85 C
-//     passes as within edges;
-//   - one abort hiding another, when a DIMM and the SoC cross together;
-//   - a refused regulator, a refused rail or an unreadable clock read as a cool sample instead of an abort that names
-//     what was not read;
-//   - an unknown host, or a zero count, admitted as a sampling run.
-// And on the batched read (one GetManagedObjects reply per observation), with the reply's projected lines supplied:
-//   - a populated slot the reply does not carry dropped or read as cool instead of refusing by that slot's path;
-//   - a refused call answered as an empty reading instead of refusing the observation;
-//   - a line whose value is not a number taken as a reading.
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.optional { Absent, Present }
+import std.types { Bool, Int, List }
 import std.measure { celsius_count, watt_count }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.bmc.openbmc_fan_control { OpenBmcSensorBatchRefused, OpenBmcSensorValueAbsent, OpenBmcSensorValueObserved, OpenBmcSensorValueRefused, openbmc_sensor_batch_from_lines }
-import gunbc.bmc.altrad8ud_fan_program { srv3_fan_host }
+import extdeps.bmc.openbmc_fan_control { OpenBmcSensorValueAbsent, OpenBmcSensorValueObserved, OpenBmcSensorValueRefused }
 import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
 import gunbc.bmc.altrad8ud_rail_power {
-  AbortDimmAtOrAbove,
-  AbortReadingRefused,
-  AbortRegulatorAtOrAbove,
-  AbortSocAtOrAbove,
   DimmTemperatureResult,
-  HostRailPowerObservation,
-  RegulatorTemperatureResult,
-  SampleAbortFired,
-  SampleWithinEdges,
-  SamplingAdmitted,
-  SamplingRefused,
-  ThermalAbort,
-  admit_sampling,
-  core_vrd_path,
-  rail_power_from_batch_at,
-  observer_clock_source,
-  regulator_temperature_sensors,
-  temperature_path,
-  thermal_sample_from,
-  worst_case_run_abort_edges,
   RailPowerObserved,
   RailPowerRefused,
   dimm_temperature_family_path,
@@ -179,155 +146,6 @@ test fn an_unread_dimm_or_soc_temperature_refuses_by_name_and_never_drops_the_sl
     dimm_temperatures: [],
   ) {
     RailPowerRefused { host: _, sensor_path: p, reason: _ } => p == dimm_temperature_family_path
-    _ => false
-  }
-}
-
-// ---- the sampling mode's abort predicate, every reading supplied ----
-
-fn rails_at(dimm_a1: Int, soc: Int) -> HostRailPowerObservation {
-  rail_power_from(
-    host: operator_host_srv3,
-    observed_at: "2026-12-08T05:00:00Z",
-    core: OpenBmcSensorValueObserved { value: 17 },
-    soc: OpenBmcSensorValueObserved { value: 8 },
-    dimm_vr1: OpenBmcSensorValueObserved { value: 12 },
-    dimm_vr2: OpenBmcSensorValueObserved { value: 13 },
-    soc_temperature: OpenBmcSensorValueObserved { value: soc },
-    dimm_temperatures: two_dimms(a1: dimm_a1, b1: 60),
-  )
-}
-
-// The four regulators on the real roster, TEMP_SOC_VRD at the supplied value and the rest well below.
-fn regulators_with_soc_vrd(soc_vrd: Int) -> List<RegulatorTemperatureResult> {
-  regulator_temperature_sensors |> map(s => RegulatorTemperatureResult {
-    sensor: s,
-    result: OpenBmcSensorValueObserved { value: if (s as String) == "TEMP_SOC_VRD" { soc_vrd } else { 50 } },
-  })
-}
-
-data stamp: NonEmptyStr? = Present { value: "2026-12-08T05:00:15Z" }
-
-fn aborts_of(dimm_a1: Int, soc: Int, soc_vrd: Int) -> List<ThermalAbort> {
-  match thermal_sample_from(index: 1, stamped_at: stamp, rails: rails_at(dimm_a1: dimm_a1, soc: soc), regulators: regulators_with_soc_vrd(soc_vrd: soc_vrd), edges: worst_case_run_abort_edges).verdict {
-    SampleWithinEdges => []
-    SampleAbortFired { aborts: a } => a
-  }
-}
-
-fn only_abort(aborts: List<ThermalAbort>) -> ThermalAbort? {
-  if count(aborts) == 1 { aborts.first() } else { Absent }
-}
-
-// One degree below every edge is within edges; AT each edge is an abort of that edge's own kind, naming the sensor.
-test fn each_edge_fires_at_its_value_and_not_one_degree_below() -> Bool {
-  count(aborts_of(dimm_a1: 79, soc: 94, soc_vrd: 84)) == 0
-    && match only_abort(aborts: aborts_of(dimm_a1: 80, soc: 94, soc_vrd: 84)) {
-      Present { value: AbortDimmAtOrAbove { slot: s, temperature: t } } => s == "A1" && celsius_count(c: t) == 80
-      _ => false
-    }
-    && match only_abort(aborts: aborts_of(dimm_a1: 79, soc: 95, soc_vrd: 84)) {
-      Present { value: AbortSocAtOrAbove { temperature: t } } => celsius_count(c: t) == 95
-      _ => false
-    }
-    && match only_abort(aborts: aborts_of(dimm_a1: 79, soc: 94, soc_vrd: 85)) {
-      Present { value: AbortRegulatorAtOrAbove { sensor: s, temperature: t } } => s == "TEMP_SOC_VRD" && celsius_count(c: t) == 85
-      _ => false
-    }
-}
-
-// Three edges crossed in one sample are three aborts, not the first of them.
-test fn edges_crossed_together_are_each_reported() -> Bool {
-  let a = aborts_of(dimm_a1: 81, soc: 96, soc_vrd: 86)
-  count(a) == 3
-    && (a |> any(x => match x { AbortDimmAtOrAbove { slot: s, temperature: _ } => s == "A1"  _ => false }))
-    && (a |> any(x => match x { AbortSocAtOrAbove { temperature: _ } => true  _ => false }))
-    && (a |> any(x => match x { AbortRegulatorAtOrAbove { sensor: s, temperature: _ } => s == "TEMP_SOC_VRD"  _ => false }))
-}
-
-fn refused_paths(aborts: List<ThermalAbort>) -> List<String> {
-  aborts |> flat_map(x => match x {
-    AbortReadingRefused { sensor_path: p, reason: _ } => [p as String]
-    _ => []
-  })
-}
-
-fn only_refused_path(rails: HostRailPowerObservation, regulators: List<RegulatorTemperatureResult>, at: NonEmptyStr?, path: String) -> Bool {
-  match thermal_sample_from(index: 1, stamped_at: at, rails: rails, regulators: regulators, edges: worst_case_run_abort_edges).verdict {
-    SampleWithinEdges => false
-    SampleAbortFired { aborts: a } => count(a) == 1 && refused_paths(aborts: a).any(p => p == path)
-  }
-}
-
-// A cool sample with one regulator unpublished, its rails refused, or no clock is an abort naming what was not read.
-test fn an_unread_regulator_rail_or_clock_aborts_the_sample_by_name() -> Bool {
-  let missing_regulator = regulator_temperature_sensors |> map(s => RegulatorTemperatureResult {
-    sensor: s,
-    result: if (s as String) == "TEMP_DIMM_VRD" { OpenBmcSensorValueAbsent } else { OpenBmcSensorValueObserved { value: 50 } },
-  })
-  let refused_rails = rail_power_from(
-    host: operator_host_srv3,
-    observed_at: "2026-12-08T05:00:00Z",
-    core: OpenBmcSensorValueObserved { value: 17 },
-    soc: OpenBmcSensorValueObserved { value: 8 },
-    dimm_vr1: OpenBmcSensorValueObserved { value: 12 },
-    dimm_vr2: OpenBmcSensorValueObserved { value: 13 },
-    soc_temperature: OpenBmcSensorValueObserved { value: 51 },
-    dimm_temperatures: [DimmTemperatureResult { slot: "A1", result: OpenBmcSensorValueAbsent }],
-  )
-  let cool = regulators_with_soc_vrd(soc_vrd: 50)
-  only_refused_path(rails: rails_at(dimm_a1: 60, soc: 60), regulators: missing_regulator, at: stamp, path: temperature_path(sensor_name: "TEMP_DIMM_VRD") as String)
-    && only_refused_path(rails: refused_rails, regulators: cool, at: stamp, path: dimm_temperature_path(slot: "A1") as String)
-    && only_refused_path(rails: rails_at(dimm_a1: 60, soc: 60), regulators: cool, at: Absent, path: observer_clock_source as String)
-}
-
-// Sampling is admitted for a named ALTRAD8UD host with a positive count and pause, and refused otherwise.
-test fn sampling_admits_only_a_named_host_and_a_positive_bound() -> Bool {
-  match admit_sampling(host: "srv3", samples: 3, pause_seconds: 15) { SamplingAdmitted { host: h, samples: _, pause: _ } => (h.host.identity as String) == "srv3"  SamplingRefused { cause: _ } => false }
-    && match admit_sampling(host: "srv9", samples: 3, pause_seconds: 15) { SamplingRefused { cause: _ } => true  SamplingAdmitted { host: _, samples: _, pause: _ } => false }
-    && match admit_sampling(host: "srv3", samples: 0, pause_seconds: 15) { SamplingRefused { cause: _ } => true  SamplingAdmitted { host: _, samples: _, pause: _ } => false }
-    && match admit_sampling(host: "srv3", samples: 3, pause_seconds: 0) { SamplingRefused { cause: _ } => true  SamplingAdmitted { host: _, samples: _, pause: _ } => false }
-}
-
-// ---- the batched read, the reply's projected lines supplied ----
-
-fn reply_line(path: String, v: String) -> String {
-  join([path, "\t", v], "")
-}
-
-// The seventeen sensors srv3's BMC published on 2026-12-08, as the jq projection emits them, less any slot named.
-fn srv3_reply(without_slot: String) -> String {
-  let slots = ["A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1"] |> filter(x => x != without_slot)
-  join(concat([
-    reply_line(path: "/xyz/openbmc_project/sensors/power/PWR_Core_VRD", v: "21"),
-    reply_line(path: "/xyz/openbmc_project/sensors/power/PWR_SOC_VRD", v: "7"),
-    reply_line(path: "/xyz/openbmc_project/sensors/power/PWR_DIMM_VR1", v: "14"),
-    reply_line(path: "/xyz/openbmc_project/sensors/power/PWR_DIMM_VR2", v: "14"),
-    reply_line(path: "/xyz/openbmc_project/sensors/temperature/TEMP_SOC", v: "52"),
-  ], slots |> map(x => reply_line(path: concat("/xyz/openbmc_project/sensors/temperature/TEMP_DIMM_", x), v: "66"))), "\n")
-}
-
-// A full reply is one observation with every slot under its own path; the same reply missing C1 refuses at C1; a
-// refused call refuses at the first sensor read from it, carrying the call's reason.
-test fn a_batched_reply_refuses_by_the_slot_it_lacks_and_a_refused_call_refuses_the_observation() -> Bool {
-  match rail_power_from_batch_at(host: srv3_fan_host, observed_at: "2026-12-08T21:00:00Z", batch: openbmc_sensor_batch_from_lines(text: srv3_reply(without_slot: ""))) {
-    RailPowerObserved { host: _, observed_at: _, core_vrd: c, soc_vrd: _, dimm_vrs: d, soc_temperature: t, dimm_temperatures: dimms } =>
-      watt_count(w: c) == 21 && watt_count(w: d) == 28 && celsius_count(c: t) == 52 && count(dimms) == 8
-    _ => false
-  } && match rail_power_from_batch_at(host: srv3_fan_host, observed_at: "2026-12-08T21:00:00Z", batch: openbmc_sensor_batch_from_lines(text: srv3_reply(without_slot: "C1"))) {
-    RailPowerRefused { host: _, sensor_path: p, reason: _ } => p == dimm_temperature_path(slot: "C1")
-    _ => false
-  } && match rail_power_from_batch_at(host: srv3_fan_host, observed_at: "2026-12-08T21:00:00Z", batch: OpenBmcSensorBatchRefused { reason: "ssh: connect timed out" }) {
-    RailPowerRefused { host: _, sensor_path: p, reason: r } => p == core_vrd_path && r == "ssh: connect timed out"
-    _ => false
-  }
-}
-
-// A line whose value is not a number is no reading, so the sensor it names is absent and refuses by its path.
-test fn a_non_numeric_batch_line_is_no_reading() -> Bool {
-  let reply = concat(srv3_reply(without_slot: "A1"), concat("\n", reply_line(path: "/xyz/openbmc_project/sensors/temperature/TEMP_DIMM_A1", v: "nan")))
-  match rail_power_from_batch_at(host: srv3_fan_host, observed_at: "2026-12-08T21:00:00Z", batch: openbmc_sensor_batch_from_lines(text: reply)) {
-    RailPowerRefused { host: _, sensor_path: p, reason: _ } => p == dimm_temperature_path(slot: "A1")
     _ => false
   }
 }

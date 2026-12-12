@@ -2,7 +2,6 @@ module gunbc.compute.remote_build_client
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
 import std.optional { Present, Absent }
-import std.delivery { Answered, ProvenNotSent, Uncertain, Running, Finished }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.algebra { trim }
 import extdeps.shell
@@ -82,9 +81,8 @@ import gunbc.compute.remote_build {
   remote_build_host_placement, remote_build_host_route_placement, remote_build_any_host_admits, remote_build_admissible_hosts,
   remote_build_execution_requirements,
   RemoteBuildAttempt, RemoteBuildStep, RemoteBuildTryHost, RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step,
-  remote_build_reattach_opens, remote_build_reattach_reading, RemoteBuildReattachStep,
+  remote_build_reattach_opens, remote_build_reattach_reading,
   RemoteBuildReattachReading, ReattachStillRunning, ReattachBehindCapacity, ReattachSettled,
-  RemoteBuildDelivery, remote_build_delivery_of,
   RemoteBuildOperationDecode,
   remote_build_probe_from_exit, remote_build_probe_answer, remote_build_answer_from_exit,
   ProbeReady, ProbeUnreachable, ProbeCannotServe, ProbeUnrecognized,
@@ -618,13 +616,7 @@ type RemoteBuildDriven {
   step: RemoteBuildStep
   deliveries: List<RemoteBuildDeliveryRecord>
   reattach: RemoteBuildReattachReceipt
-  // The re-attach window's authoritative carrier standing for the effect, when a window ran. The following
-  // resend decision reads may_resend_non_idempotent over THIS, never over the evidence answer in `step`
-  // (side-chat review F2 on the slice): a window that spent with the effect still open must not move on, even
-  // if the last host answer was a capacity refusal. Absent when no window ran (the walk's own answer governs).
-  standing: RemoteBuildDelivery?
 }
-
 
 type RemoteBuildDriveState {
   attempts: List<RemoteBuildAttempt>
@@ -644,7 +636,7 @@ fn remote_build_drive(context: FleetSshExecutionContext, worktree: String, reque
     Present { value: next } =>
       match remote_build_walk_refusal(now: started, caller: caller_deadline, candidates: count(candidates)) {
         Absent => remote_build_drive_from(context: context, worktree: worktree, request: request, pin: pin, caller_deadline: caller_deadline, started: started)
-        Present { value: detail } => RemoteBuildDriven { step: RemoteBuildTryHost { candidate: next }, deliveries: [], reattach: ReattachNotSentWithinCallerBound { detail: detail }, standing: none }
+        Present { value: detail } => RemoteBuildDriven { step: RemoteBuildTryHost { candidate: next }, deliveries: [], reattach: ReattachNotSentWithinCallerBound { detail: detail } }
       }
   }
 }
@@ -659,35 +651,33 @@ fn remote_build_drive_from(context: FleetSshExecutionContext, worktree: String, 
     RemoteBuildAnswered { host, answer } => {
       let attach = RemoteBuildAttachKey { tree: request.snapshot.tree, host: host }
       if !remote_build_reattach_opens(a: answer) {
-        RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachNotOpened, standing: none }
+        RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachNotOpened }
       } else {
         match remote_build_pinned_candidates(pin: pin) |> filter(c => c.host == host) |> first {
           // The host the walk settled on is always one of its candidates; a walk that settled elsewhere has no
           // candidate to re-send to, and says so rather than guessing one.
-          Absent => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachRefused { resends: 0, capacity_full: 0, attach: attach, detail: "the walk settled on a host that is not among its candidates, so there is nothing to re-send to" }, standing: none }
+          Absent => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachRefused { resends: 0, capacity_full: 0, attach: attach, detail: "the walk settled on a host that is not among its candidates, so there is nothing to re-send to" } }
           Present { value: candidate } =>
             match deadline {
-              Absent => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachRefused { resends: 0, capacity_full: 0, attach: attach, detail: "the client clock could not be read before the walk, so the request has no deadline to wait inside" }, standing: none }
+              Absent => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachRefused { resends: 0, capacity_full: 0, attach: attach, detail: "the client clock could not be read before the walk, so the request has no deadline to wait inside" } }
               Present { value: d } => {
                 let waited = remote_build_reattach_loop(
                   context: context, worktree: worktree, request: request, candidate: candidate,
                   deadline: d, attach: attach,
-                  last: answer, open: remote_build_delivery_of(a: answer),
-                  resends: 0, capacity_full: 0, deliveries: [],
+                  last: answer, resends: 0, capacity_full: 0, deliveries: [],
                   remaining: remote_build_reattach_rounds(),
                 )
                 RemoteBuildDriven {
                   step: RemoteBuildAnswered { host: host, answer: waited.answer },
                   deliveries: concat(walked.deliveries, waited.deliveries),
                   reattach: waited.receipt,
-                  standing: Present { value: waited.standing },
                 }
               }
             }
         }
       }
     }
-    _ => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachNotOpened, standing: none }
+    _ => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachNotOpened }
   }
 }
 
@@ -879,21 +869,11 @@ type RemoteBuildReattachReceipt
   | ReattachWindowSpent { resends: Nat, capacity_full: Nat, bound_by: RemoteBuildWaitBoundBy, attach: RemoteBuildAttachKey }
   | ReattachRefused { resends: Nat, capacity_full: Nat, attach: RemoteBuildAttachKey, detail: String }
 
-// WHAT THE RE-ATTACH WINDOW HANDS BACK. `standing` is the authoritative carrier delivery of the effect at this
-// host after the window -- the accumulated open (Uncertain / Answered{Running}) standing the walk carried in, or
-// the settled `after` once a readback observed completion. `answer` is the provider's last observed answer, kept
-// BESIDE the standing as evidence for the receipt; it is NOT what the following decisions classify. The request's
-// authoritative answer, served decision and module readings all derive from `standing` (remote_build_result_answer
-// / remote_build_result_served / remote_test_request_readings, threaded onto RemoteBuildRequestResult.standing),
-// never over `answer`: a capacity answer that accumulated while the effect stayed open would otherwise be re-read as
-// proven-not-sent and license a second send to a second host (side-chat review F2 on the slice).
 type RemoteBuildReattachWaited {
-  standing: RemoteBuildDelivery
   answer: RemoteBuildHostAnswer
   deliveries: List<RemoteBuildDeliveryRecord>
   receipt: RemoteBuildReattachReceipt
 }
-
 
 fn remote_build_client_clock_secs() -> EpochSecs? {
   match clock_unix_millis_read() {
@@ -907,9 +887,9 @@ fn remote_build_client_clock_secs() -> EpochSecs? {
 // interval, so the loop stops rather than bursting its remaining re-sends at the host (the same rule
 // gunbc.auth.gcp_operation_wait keeps); an unreadable clock stops it too, because a re-send it cannot place against
 // the deadline might be the one that starts a second production.
-fn remote_build_reattach_loop(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, candidate: RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline, attach: RemoteBuildAttachKey, last: RemoteBuildHostAnswer, open: RemoteBuildDelivery, resends: Nat, capacity_full: Nat, deliveries: List<RemoteBuildDeliveryRecord>, remaining: Nat) -> RemoteBuildReattachWaited {
-  let spent = RemoteBuildReattachWaited { standing: open, answer: last, deliveries: deliveries, receipt: ReattachWindowSpent { resends: resends, capacity_full: capacity_full, bound_by: deadline.bound_by, attach: attach } }
-  let unclocked = RemoteBuildReattachWaited { standing: open, answer: last, deliveries: deliveries, receipt: ReattachRefused { resends: resends, capacity_full: capacity_full, attach: attach, detail: "the client clock could not be read, so a re-send could not be placed inside the request's deadline" } }
+fn remote_build_reattach_loop(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, candidate: RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline, attach: RemoteBuildAttachKey, last: RemoteBuildHostAnswer, resends: Nat, capacity_full: Nat, deliveries: List<RemoteBuildDeliveryRecord>, remaining: Nat) -> RemoteBuildReattachWaited {
+  let spent = RemoteBuildReattachWaited { answer: last, deliveries: deliveries, receipt: ReattachWindowSpent { resends: resends, capacity_full: capacity_full, bound_by: deadline.bound_by, attach: attach } }
+  let unclocked = RemoteBuildReattachWaited { answer: last, deliveries: deliveries, receipt: ReattachRefused { resends: resends, capacity_full: capacity_full, attach: attach, detail: "the client clock could not be read, so a re-send could not be placed inside the request's deadline" } }
   if remaining == 0 {
     spent
   } else {
@@ -919,7 +899,7 @@ fn remote_build_reattach_loop(context: FleetSshExecutionContext, worktree: Strin
         if !remote_build_next_resend_admitted(now: before, deadline: deadline.at) {
           spent
         } else if !sleep_delay_seconds_second_carrier_projection(duration: remote_build_reattach_interval()) {
-          RemoteBuildReattachWaited { standing: open, answer: last, deliveries: deliveries, receipt: ReattachRefused { resends: resends, capacity_full: capacity_full, attach: attach, detail: join(["the ", nat_to_decimal_string(value: second_count(s: remote_build_reattach_interval())), "-second pace between re-sends failed, so no interval elapsed and no further re-send is made"], "") } }
+          RemoteBuildReattachWaited { answer: last, deliveries: deliveries, receipt: ReattachRefused { resends: resends, capacity_full: capacity_full, attach: attach, detail: join(["the ", nat_to_decimal_string(value: second_count(s: remote_build_reattach_interval())), "-second pace between re-sends failed, so no interval elapsed and no further re-send is made"], "") } }
         } else {
           match remote_build_client_clock_secs() {
             Absent => unclocked
@@ -929,13 +909,10 @@ fn remote_build_reattach_loop(context: FleetSshExecutionContext, worktree: Strin
               } else {
                 let tried = remote_build_try_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: Present { value: deadline })
                 let sent = concat(deliveries, match tried.delivery { Absent => []  Present { value: d } => [d] })
-                let step = remote_build_reattach_reading(open: open, a: tried.answer)
-                match step.reading {
-                  // Settled: the standing is the readback's settled `after`, not the bare tried.answer re-classified;
-                  // the evidence answer travels beside it for the receipt only.
-                  ReattachSettled => RemoteBuildReattachWaited { standing: step.open_next, answer: tried.answer, deliveries: sent, receipt: ReattachSettledBy { resends: resends + 1, capacity_full: capacity_full } }
-                  ReattachStillRunning => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline, attach: attach, last: tried.answer, open: step.open_next, resends: resends + 1, capacity_full: capacity_full, deliveries: sent, remaining: remaining - 1)
-                  ReattachBehindCapacity => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline, attach: attach, last: tried.answer, open: step.open_next, resends: resends + 1, capacity_full: capacity_full + 1, deliveries: sent, remaining: remaining - 1)
+                match remote_build_reattach_reading(a: tried.answer) {
+                  ReattachSettled => RemoteBuildReattachWaited { answer: tried.answer, deliveries: sent, receipt: ReattachSettledBy { resends: resends + 1, capacity_full: capacity_full } }
+                  ReattachStillRunning => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline, attach: attach, last: tried.answer, resends: resends + 1, capacity_full: capacity_full, deliveries: sent, remaining: remaining - 1)
+                  ReattachBehindCapacity => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline, attach: attach, last: tried.answer, resends: resends + 1, capacity_full: capacity_full + 1, deliveries: sent, remaining: remaining - 1)
                 }
               }
           }
@@ -970,12 +947,6 @@ type RemoteBuildRequestResult {
   step: RemoteBuildStep
   deliveries: List<RemoteBuildDeliveryRecord>
   reattach: RemoteBuildReattachReceipt
-  // The re-attach window's authoritative carrier standing, threaded from RemoteBuildDriven. Every downstream
-  // decision -- run-served, the module readings and the receipt's result -- reads THIS, never the evidence answer
-  // in `step` (side-chat review F2 on the slice): a window that spent with the effect still open reports the
-  // standing (open, not resendable), not the last host answer (which may be a capacity refusal). Absent when no
-  // window ran, in which case `step` governs.
-  standing: RemoteBuildDelivery?
 }
 
 // THE RUN'S RECEIPT KEEPS BOTH COMMITS: `commit` is the worktree snapshot S, the provenance of the source,
@@ -1124,17 +1095,10 @@ fn remote_build_run_with(worktree: String, context: FleetSshExecutionContext, sn
   remote_build_ran(snapshot: snapshot, source: source, results: results)
 }
 
-// THE ONE HOME for the per-operation result: driven -> RemoteBuildRequestResult. remote_build_request_results
-// calls it and the witness calls the same, so the standing is threaded in exactly one place and cannot be silently
-// dropped at :1129 while the witness builds its own (side-chat review F2 round 3, point 1).
-fn remote_build_request_result_of_driven(operation: RemoteBuildOperation, driven: RemoteBuildDriven) -> RemoteBuildRequestResult {
-  RemoteBuildRequestResult { operation: operation, step: driven.step, deliveries: driven.deliveries, reattach: driven.reattach, standing: driven.standing }
-}
-
 fn remote_build_request_results(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none) -> List<RemoteBuildRequestResult> {
   operations |> map(op => {
     let driven = remote_build_drive(context: context, worktree: worktree, request: RemoteBuildRequest { snapshot: snapshot, source: source, operation: op, requirements: requirements }, pin: pin, caller_deadline: caller_deadline)
-    remote_build_request_result_of_driven(operation: op, driven: driven)
+    RemoteBuildRequestResult { operation: op, step: driven.step, deliveries: driven.deliveries, reattach: driven.reattach }
   })
 }
 
@@ -1155,59 +1119,9 @@ fn remote_build_step_served(s: RemoteBuildStep) -> Bool {
   }
 }
 
-// THE AUTHORITATIVE ANSWER FOR A REQUEST. When a re-attach window ran, the standing governs: only a settled
-// (Answered Finished) standing whose answer is a host answer is authoritative; an OPEN standing (Uncertain, or
-// Answered-without-a-terminal-answer) has NO authoritative host answer yet -- the last walk answer in `step` is
-// only evidence, never the result (side-chat review F2 on the slice). With no window, `step` governs.
-fn remote_build_result_answer(x: RemoteBuildRequestResult) -> RemoteBuildHostAnswer? {
-  match x.standing {
-    Present { value: d } => match d {
-      Answered { answer: a, running: Finished } => Present { value: a }
-      Answered { answer: _, running: Running } => none
-      ProvenNotSent { cause: _ } => none
-      Uncertain { cause: _ } => none
-    }
-    Absent => match x.step { RemoteBuildAnswered { host: _, answer: a } => Present { value: a }  _ => none }
-  }
-}
-
-// A request is SERVED only when its authoritative answer is a host serve. With a standing present, that reads the
-// standing (a serve observed by readback counts; a walk answer left behind by an open window does not). With no
-// standing, it falls back to the step answer.
-fn remote_build_result_served(x: RemoteBuildRequestResult) -> Bool {
-  match x.standing {
-    Present { value: _ } => match remote_build_result_answer(x: x) { Present { value: HostServed { receipt: _ } } => true  _ => false }
-    Absent => remote_build_step_served(s: x.step)
-  }
-}
-
-// THE STANDING AS THE RECEIPT SEES IT. The receipt's result renders the standing, not the evidence answer.
-fn remote_build_standing_word(d: RemoteBuildDelivery?) -> String {
-  match d {
-    Absent => "no-window"
-    Present { value: dd } => match dd {
-      Answered { answer: _, running: Finished } => "settled"
-      Answered { answer: _, running: Running } => "open"
-      ProvenNotSent { cause: _ } => "proven-not-sent"
-      Uncertain { cause: _ } => "open"
-    }
-  }
-}
-
-// WHY AN OPEN / NOT-ANSWERED STANDING leaves a module with no reading. Never a re-send licence: the words say the
-// effect is open and must be settled by readback, never by asking again.
-fn remote_build_open_standing_detail(d: RemoteBuildDelivery) -> String {
-  match d {
-    Uncertain { cause } => join(["the effect is still open and is settled only by readback, never by a re-send: ", cause], "")
-    ProvenNotSent { cause } => join(["the request was proven not sent: ", cause], "")
-    Answered { answer: _, running: Running } => "the effect is answered but still running at the host, so it has no terminal reading yet"
-    Answered { answer: _, running: Finished } => "the effect settled with no host answer"
-  }
-}
-
 fn remote_build_run_served(r: RemoteBuildRun) -> Bool {
   match r {
-    RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results } => count(results) > 0 && all(results, x => remote_build_result_served(x: x))
+    RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results } => count(results) > 0 && all(results, x => remote_build_step_served(s: x.step))
     RemoteBuildNotSent { step: _, detail: _ } => false
   }
 }
@@ -1307,40 +1221,6 @@ fn remote_build_operation_json(op: RemoteBuildOperation) -> JsonValue {
   }
 }
 
-// ONE REQUEST'S RECEIPT MEMBERS. When a re-attach window ran (a standing is present), the result is derived from the
-// accumulated standing and the last walk answer rides beside it as "evidence". When NO window ran (no standing), the
-// result is rendered exactly as it was before this change (remote_build_step_json) with NO evidence key -- so a
-// no-host-available / unanswered outcome is unchanged byte-for-byte (side-chat review F2 round 3, point 2).
-fn remote_build_request_result_json(x: RemoteBuildRequestResult) -> JsonValue {
-  json_object(members: remote_build_request_result_members(x: x))
-}
-
-fn remote_build_request_result_members(x: RemoteBuildRequestResult) -> List<JsonKeyValue> {
-  let head = [
-    json_kv(key: "operation", value: remote_build_operation_json(op: x.operation)),
-    json_kv(key: "result", value: remote_build_result_json(x: x)),
-  ]
-  let mid = match x.standing {
-    Present { value: _ } => [json_kv(key: "evidence", value: remote_build_step_json(s: x.step))]
-    Absent => []
-  }
-  let tail = [
-    json_kv(key: "deliveries", value: json_array(elements: map(x.deliveries, remote_build_delivery_json))),
-    json_kv(key: "reattach", value: remote_build_reattach_json(r: x.reattach)),
-  ]
-  concat(concat(head, mid), tail)
-}
-
-fn remote_build_result_json(x: RemoteBuildRequestResult) -> JsonValue {
-  match x.standing {
-    Present { value: _ } => json_object(members: [
-      json_kv(key: "standing", value: json_string(s: remote_build_standing_word(d: x.standing))),
-      json_kv(key: "answer", value: json_string(s: match remote_build_result_answer(x: x) { Present { value: a } => remote_build_answer_word(a: a)  Absent => "" })),
-    ])
-    Absent => remote_build_step_json(s: x.step)
-  }
-}
-
 fn remote_build_step_json(s: RemoteBuildStep) -> JsonValue {
   match s {
     RemoteBuildAnswered { host, answer } => remote_build_attempt_json(a: RemoteBuildAttempt { host: host, answer: answer })
@@ -1400,7 +1280,12 @@ fn remote_build_run_json(r: RemoteBuildRun) -> JsonValue {
         json_kv(key: "parentless_snapshot", value: json_string(s: snapshot)),
         json_kv(key: "source_delivery", value: json_string(s: remote_build_delivery_bundle_word as String)),
         json_kv(key: "source_ref", value: json_string(s: source_ref)),
-        json_kv(key: "requests", value: json_array(elements: map(results, remote_build_request_result_json))),
+        json_kv(key: "requests", value: json_array(elements: map(results, x => json_object(members: [
+          json_kv(key: "operation", value: remote_build_operation_json(op: x.operation)),
+          json_kv(key: "result", value: remote_build_step_json(s: x.step)),
+          json_kv(key: "deliveries", value: json_array(elements: map(x.deliveries, remote_build_delivery_json))),
+          json_kv(key: "reattach", value: remote_build_reattach_json(r: x.reattach)),
+        ])))),
       ])
   }
 }
@@ -1824,33 +1709,20 @@ fn remote_test_read_all_held(r: RemoteTestModuleRead) -> Bool {
   }
 }
 
-// ONE REQUEST'S MODULES, READ (pure). The AUTHORITATIVE standing governs, not the evidence answer: when a window
-// ran, only its settled host answer produces readings; an OPEN standing (Uncertain, or proven-not-sent) leaves every
-// module with NO reading -- the effect is open, settled only by readback, so it is never asked again (a no-reading is
-// never a RemoteTestNotRun, and remote_test_resent re-asks only never-started modules). With no window, `step` governs.
-// The answer's ending must agree with its modules -- served exactly when every module answered claims and every
-// claim held -- or no module of the request has a result. A module named as never started is read so only when its
-// request holds exactly one module killed at the memory limit, which is the module it waited on.
+// ONE REQUEST'S MODULES, READ (pure). The answer's ending must agree with its modules -- served exactly when every module
+// answered claims and every claim held -- or no module of the request has a result. A module named as never started is
+// read so only when its request holds exactly one module killed at the memory limit, which is the module it waited on;
+// otherwise it has no result. So every module a request asks to have asked again sits beside a module that is not.
 fn remote_test_request_readings(asked: List<RemoteClaimModule>, result: RemoteBuildRequestResult) -> List<RemoteTestModuleReading> {
-  match result.standing {
-    Present { value: d } => match remote_build_result_answer(x: result) {
-      Present { value: a } => match a {
+  match result.step {
+    RemoteBuildNoHostAvailable { attempts: _ } => remote_test_each_no_reading(asked: asked, detail: "no host was available")
+    RemoteBuildTryHost { candidate: _ } => remote_test_each_no_reading(asked: asked, detail: "the walk did not finish")
+    RemoteBuildAnswered { host: _, answer } =>
+      match answer {
         HostServed { receipt } => remote_test_answered_readings(asked: asked, was_served: true, receipt: receipt)
         HostWorkFailed { receipt } => remote_test_answered_readings(asked: asked, was_served: false, receipt: receipt)
-        _ => remote_test_each_no_reading(asked: asked, detail: concat("the host answered ", remote_build_answer_word(a: a)))
+        _ => remote_test_each_no_reading(asked: asked, detail: concat("the host answered ", remote_build_answer_word(a: answer)))
       }
-      Absent => remote_test_each_no_reading(asked: asked, detail: remote_build_open_standing_detail(d: d))
-    }
-    Absent => match result.step {
-      RemoteBuildNoHostAvailable { attempts: _ } => remote_test_each_no_reading(asked: asked, detail: "no host was available")
-      RemoteBuildTryHost { candidate: _ } => remote_test_each_no_reading(asked: asked, detail: "the walk did not finish")
-      RemoteBuildAnswered { host: _, answer } =>
-        match answer {
-          HostServed { receipt } => remote_test_answered_readings(asked: asked, was_served: true, receipt: receipt)
-          HostWorkFailed { receipt } => remote_test_answered_readings(asked: asked, was_served: false, receipt: receipt)
-          _ => remote_test_each_no_reading(asked: asked, detail: concat("the host answered ", remote_build_answer_word(a: answer)))
-        }
-    }
   }
 }
 

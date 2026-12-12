@@ -13,8 +13,7 @@ import std.optional { Present, Absent }
 import std.durable_compare_and_set { cas_generation, cas_generation_first, cas_generation_count }
 import std.durable_exclusive_hold { DurableHoldHolderLiveness, HolderObservedDead, HolderLivenessUnobservable }
 import std.resource_release_law { ReleaseLaw, FencedResource, QuiescenceRequired, LeaseNotExpired, CapacityFreed, CapacityHeldPendingQuiescence }
-import product.capacity.lease { lease_fence_of, LeasePolicy, LeaseGrant, lease_grant, capacity_after_expiry, quiescence_as_holder_liveness }
-import std.durable_fence { fence_verdict, FenceCurrent, FenceGenerationStale, FenceForeignResource, FenceForeignScope }
+import product.capacity.lease { LeaseFence, lease_fence_of, fence_verdict, FenceVerdict, FenceCurrent, FenceObsolete, FenceAhead, FenceForeignGrant, LeasePolicy, LeaseGrant, lease_grant, capacity_after_expiry, quiescence_as_holder_liveness }
 import product.capacity.pool_events {
   PoolEvent, PoolAcquired, PoolSettled, PoolReleased, PoolLapsed, PoolUpstreamObserved, PoolResetObserved,
   PoolFold, PoolFolded, PoolFoldRefused, pool_fold,
@@ -136,16 +135,16 @@ test fn two_writers_from_one_head_produce_one_admission_one_stale_and_then_a_ful
 // and expiry frees capacity under a fenced resource but holds it pending quiescence otherwise.
 test fn the_fence_rejects_obsolete_and_foreign_grants_and_expiry_frees_only_under_a_fence() -> Bool {
   let current = lease_fence_of(admitting_event: w_id(s: "e5"), generation: match cas_generation(n: 5) { Present { value: g } => g  Absent => cas_generation_first() })
-  let older = lease_fence_of(admitting_event: w_id(s: "e5"), generation: match cas_generation(n: 3) { Present { value: g } => g  Absent => cas_generation_first() })
+  let older = lease_fence_of(admitting_event: w_id(s: "e3"), generation: match cas_generation(n: 3) { Present { value: g } => g  Absent => cas_generation_first() })
   let foreign = lease_fence_of(admitting_event: w_id(s: "e5x"), generation: match cas_generation(n: 5) { Present { value: g } => g  Absent => cas_generation_first() })
   let newer = lease_fence_of(admitting_event: w_id(s: "e5"), generation: match cas_generation(n: 7) { Present { value: g } => g  Absent => cas_generation_first() })
   let grant = lease_grant(reference: "turn-1" as NonEmptyStr, fence: current, granted_at: 1000, policy: w_policy())
   let unobserved = quiescence_as_holder_liveness(quiescent: false, evidence: "unobserved" as NonEmptyStr)
   let dead = quiescence_as_holder_liveness(quiescent: true, evidence: "quiescent" as NonEmptyStr)
-  (match fence_verdict(current: current, presented: current) { FenceCurrent => true  FenceForeignScope { presented: _, current: _ } => false  FenceForeignResource { presented: _, current: _ } => false  FenceGenerationStale { presented: _, current: _ } => false })
-    && (match fence_verdict(current: current, presented: older) { FenceGenerationStale { presented: p, current: c } => p == 3 && c == 5  FenceCurrent => false  FenceForeignScope { presented: _, current: _ } => false  FenceForeignResource { presented: _, current: _ } => false })
-    && (match fence_verdict(current: current, presented: foreign) { FenceForeignResource { presented: _, current: _ } => true  FenceCurrent => false  FenceForeignScope { presented: _, current: _ } => false  FenceGenerationStale { presented: _, current: _ } => false })
-    && (match fence_verdict(current: current, presented: newer) { FenceGenerationStale { presented: p, current: c } => p == 7 && c == 5  FenceCurrent => false  FenceForeignScope { presented: _, current: _ } => false  FenceForeignResource { presented: _, current: _ } => false })
+  (match fence_verdict(current: current, presented: current) { FenceCurrent => true  FenceObsolete { presented: _, current: _ } => false  FenceAhead { presented: _, current: _ } => false  FenceForeignGrant { presented: _, current: _ } => false })
+    && (match fence_verdict(current: current, presented: older) { FenceObsolete { presented: p, current: c } => cas_generation_count(g: p) == 3 && cas_generation_count(g: c) == 5  FenceCurrent => false  FenceAhead { presented: _, current: _ } => false  FenceForeignGrant { presented: _, current: _ } => false })
+    && (match fence_verdict(current: current, presented: foreign) { FenceForeignGrant { presented: _, current: _ } => true  FenceCurrent => false  FenceObsolete { presented: _, current: _ } => false  FenceAhead { presented: _, current: _ } => false })
+    && (match fence_verdict(current: current, presented: newer) { FenceAhead { presented: p, current: c } => cas_generation_count(g: p) == 7 && cas_generation_count(g: c) == 5  FenceCurrent => false  FenceObsolete { presented: _, current: _ } => false  FenceForeignGrant { presented: _, current: _ } => false })
     && grant.expires_at == 1300
     && (match capacity_after_expiry(law: FencedResource, grant: grant, at: 1299, holder: unobserved) { LeaseNotExpired { until: u } => u == 1300  CapacityFreed => false  CapacityHeldPendingQuiescence => false })
     && (match capacity_after_expiry(law: FencedResource, grant: grant, at: 1300, holder: unobserved) { CapacityFreed => true  LeaseNotExpired { until: _ } => false  CapacityHeldPendingQuiescence => false })
@@ -160,7 +159,7 @@ test fn a_grant_carries_the_admitted_event_as_its_fence_and_the_declared_deadlin
   match grant_from_admission(request: req, admission: AppendAdmitted { new_head: w_id(s: "e2"), generation: 2 }, policy: w_policy()) {
     Absent => false
     Present { value: g } =>
-      (g.fence.resource as String) == "e2" && cas_generation_count(g: g.fence.generation) == 2 && g.granted_at == 1100 && g.expires_at == 1400
+      (g.fence.grant as String) == "e2" && cas_generation_count(g: g.fence.generation) == 2 && g.granted_at == 1100 && g.expires_at == 1400
         && (match grant_from_admission(request: req, admission: AppendStale { expected: HeadAbsent, observed: HeadAbsent }, policy: w_policy()) { Absent => true  Present { value: _ } => false })
   }
 }

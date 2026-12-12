@@ -10,7 +10,7 @@ import v2.std.coercion { coercion_cast_exact_witness }
 import v2.std.type_binder { edge_is_cast_target }
 import v2.std.arrow_signature { ApplicationBindingRefused, ApplicationBound, ArrowParameterOrderAbsent, ArrowParameterOrderDeclared, ArrowParameterOrderMalformed, application_actual_edges, application_binding_plan, arrow_declared_parameter_order }
 import v2.std.cardinality { RankingComponent, TerminationProof }
-import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string, qualified_name_init, qualified_name_last_segment, qualified_name_snoc, qualified_name_to_dotted_string, declaration_reference_path_optional, lexical_reference_label_optional, parameter_reference_path_optional }
+import v2.std.qualified_name { qualified_name_from_dotted_string, qualified_name_init, qualified_name_last_segment, qualified_name_snoc, qualified_name_to_dotted_string, declaration_reference_path_optional, lexical_reference_label_optional, parameter_reference_path_optional }
 import v2.std.grammar { node_atom_identity_optional }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import v2.std.verdict { Verdict, verdict_fail, verdict_fold, verdict_run_failed }
@@ -20,7 +20,7 @@ import v2.std.node_query { arrow_constant_member_codomain, FieldProjection, fiel
 import v2.std.diagnostic { outcome_accepted, AmbiguousIntent, ByteRange, Correction, DeclarationLocus, Diagnostic, Extent, Locus, NodeLocus, NoCorrectionReason, NonEmptyDiagnostics, InvariantPortLocus, SourcePortLocus, Textual, WholeFile, node_locus, Outcome, Unavailable, Accepted, None, Rejected, ShortCircuit, Suggested, StageDiagnosticPolicy, UserInputBoundary, ExternalContractUnknown, DeclarerRefused, absorb_outcome_diagnostics, append_outcome_value, bind_outcome, diagnostics_eq, diagnostics_singleton, non_empty_diagnostics_eq, outcome_eq, outcome_node_eq, outcome_rejected, sequence_outcome }
 import v2.std.verification { CompilesClaim, DiagnosticClaim, EqualsClaim, RoundTripClaim, StructuralEqualsClaim, TestClaim, TestClaimCompilesClaimVariant, TestClaimDiagnosticClaimVariant, TestClaimEqualsClaimVariant, TestClaimStructuralEqualsClaimVariant, TestClaimRoundTripClaimVariant, test_claim_coproduct_variant, test_claim_evaluation_nodes, test_claim_input }
 import v2.std.witness { Holds, StructuralPropertyWitness, Violates, Witness, witness_from_optional, list_nth }
-import v2.extdeps.languages.dag { dag_round_trip_authorities_ready, qualified_name_from_module_node }
+import v2.extdeps.languages.dag { dag_round_trip_authorities_ready }
 import v2.extdeps.runtimes.v2_effect_io_pure { EffectIoFixtureStore, EffectIoResourceBackend, effect_io_pure_append_receipt, effect_io_pure_apply_write, effect_io_pure_handler_binding, effect_io_pure_invoke_handler, effect_io_pure_locator_from_args, effect_io_pure_read_request, effect_io_pure_write_request }
 import v2.extdeps.runtimes.v2_evaluator { V4EvaluatorRuntime, v2_eval_int_runtime_value, v2_eval_is_literal_shaped_node, v2_evaluator_interpretation_structure_witness, v2_evaluator_interpretation, v2_evaluator_runtime }
 import std.roster_frontier { FrontierRow, PathSubject }
@@ -1491,107 +1491,6 @@ fn eval_callee_dispatch_node(tree: InferredTree, callee: Node) -> Node {
   }
 }
 
-// THE FOREIGN-CALLEE-BODY GUARD. eval holds ONE facts table: the consulted tree's own (v2.compiler
-// .inferred_tree InferredTree carries `root` and `facts`, and nothing else). An ordinary callee dispatch
-// whose denotation is a declaration of ANOTHER module therefore walks a body whose nodes are keyed in a
-// table eval was never handed: the first lookup on that body misses, and the refusal lands keyed on a
-// node INSIDE someone else's declaration with infer_facts_lookup_miss. Measured on
-// //v2/test/claim/parse/expression_bodied_fn_decl_parse:all: the refusals are keyed on
-// v2.compiler.program_assembly's OWN authored occurrences (allocator window [1887702,1899924), the four
-// keys #1894869/#1894873/#1894878/#1894895 inside it) while the consulted table is the claim module's
-// prepared tree (1989 nodes, minted [548,4019], root the claim's own g_tokenize_parse atom) -- so that
-// table never held those nodes at ANY head, and no publication was lost. See gunbc.integration_concern's
-// native_eval_consults_caller_facts_for_a_foreign_callee_body row.
-//
-// The missing lookup is the SYMPTOM; admitting the foreign body is the earliest unjustified step, so the
-// refusal belongs HERE, at the callee reference, naming the module whose table eval lacks. The repair
-// that makes such a call EVALUATE -- eval taking the callee module's facts table from the same demand
-// engine -- is its own change; this guard only stops the walk from pretending otherwise.
-//
-// DERIVED, NOT PARAMETERIZED (ruling). The consulted tree's module is read FROM THE TREE by
-// qualified_name_from_module_node -- the single graft-aware authority: it unwraps the module working root
-// (namespace_graft_unwrap_module_working_root), reads the graft spine when the root carries no header,
-// and otherwise the parse/emit-shaped module header. A supplied tree whose root carries NO module
-// identity yields nothing and the guard is INERT there. STATED WEAKENING, on the record: the guard
-// covers the LANE route, where the defect is -- native_prepare_native_claim grafts a named module onto
-// every prepared tree -- and is inert for the hand-built, unnamed supplied trees of the direct
-// v2.std.interpreter.eval callers. Closing the inert case means the tree CARRYING its module, which the
-// demanded-facts-provider repair does anyway; the parameter form is that change's trigger, not this
-// guard's. The host-seam arm above is untouched either way: a rostered seam is realized by the
-// declaration authority and never walks a body.
-//
-// WHO THE CALLER IS, and why the refusal does not repeat it. The diagnostic names the callee's module and
-// anchors in the caller's tree; it does not carry the consulted module's name as a second field, because
-// std/diagnostic.dag has no carrier for a module that is PRESENT-but-not-authoritative -- DeclarerRefused
-// names where the fix lives, RequestedModuleMissing names a module no lookup could find -- and inventing
-// one is that file's decision, not this guard's. The caller is named twice over without it: the refusal is
-// raised while that module's tree is being evaluated, so the row carries it as its identity module, and the
-// anchored node lives inside that tree.
-fn eval_consulted_tree_module(tree: InferredTree) -> Optional<QualifiedName> {
-  match qualified_name_from_module_node(root: tree.root) {
-    Accepted { value: module_name, diagnostics: _ } => optional_present(value: module_name)
-    Rejected { diagnostics: _ } => optional_absent()
-  }
-}
-
-// The module a callee reference names: the path minus its last segment. A reference with no path, or a
-// path with no module segment, names no module and yields nothing.
-fn eval_callee_body_module(callee_reference: Node) -> Optional<QualifiedName> {
-  match declaration_reference_path_optional(node: callee_reference) {
-    Absent => optional_absent()
-    Present { value: path } =>
-      match path {
-        Empty => optional_absent()
-        Cons { head: _, tail: tail } =>
-          match tail {
-            Empty => optional_absent()
-            Cons { head: _, tail: _ } => optional_present(value: qualified_name_init(qn: path))
-          }
-      }
-  }
-}
-
-// Present exactly when the callee reference denotes a declaration in a NAMED module other than the named
-// module of the consulted tree. Either side unnamed -> Absent, and the existing arms stay in charge.
-fn eval_foreign_callee_body_diagnostic(tree: InferredTree, callee_reference: Node) -> Optional<Diagnostic> {
-  match eval_consulted_tree_module(tree: tree) {
-    Absent => optional_absent()
-    Present { value: consulted_module } =>
-      match eval_callee_body_module(callee_reference: callee_reference) {
-        Absent => optional_absent()
-        Present { value: callee_module } =>
-          if callee_module == consulted_module {
-            optional_absent()
-          } else {
-            optional_present(
-              value: Diagnostic {
-                // `at` is the callee REFERENCE node (the call's callee child), so the anchor stops
-                // pointing inside the foreign body; the correction names the callee's module, where the
-                // missing facts live. The callee's full declaration path needs no second field: the
-                // anchored node IS the declaration reference, so `declaration_reference_path_optional`
-                // on the anchored node recovers it structurally -- and one diagnostic is deliberate,
-                // because `NonEmptyDiagnostics` is FROZEN for new producers (std/diagnostic.dag), so
-                // carrying the path in a tail diagnostic would add a consumer of a frozen carrier.
-                reason: ^eval_rejected_foreign_callee_body_without_its_facts,
-                at: node_locus(node: callee_reference),
-                correction: Unavailable { reason: DeclarerRefused { declarer: callee_module } }
-              }
-            )
-          }
-      }
-  }
-}
-
-// POLARITY NOTE, because the inverted form of this is silent and expensive: PRESENT diagnostic means the
-// callee IS foreign, so this returns true. Read it as "this callee's body is foreign to the consulted
-// table", not as "no problem found".
-fn eval_callee_body_is_foreign_without_its_facts(tree: InferredTree, callee_reference: Node) -> Bool {
-  match eval_foreign_callee_body_diagnostic(tree: tree, callee_reference: callee_reference) {
-    Absent => false
-    Present { value: _ } => true
-  }
-}
-
 fn eval_child_absent(node: Node, wanted: Int) -> Bool {
   match eval_nth_child(
     node: node,
@@ -2518,14 +2417,7 @@ fn eval_transform_node(
                         )
                       } else if eval_arrow_admits_callee_dispatch(arrow: callee_target)
                         && arrow_body_admits_eval_entry(form: body_form)
-                        && !callee_is_self_relation
-                        // AFTER the host-seam checks (a rostered seam is realized, never walked) and
-                        // BEFORE ordinary admission binds parameters and walks the body: a callee whose
-                        // declaration belongs to another module is refused here, at the reference.
-                        && !eval_callee_body_is_foreign_without_its_facts(
-                          tree: tree,
-                          callee_reference: callee_edge.target
-                        ) {
+                        && !callee_is_self_relation {
                         bind_outcome(
                           o: eval_bind_arrow_params(
                             arrow: callee_target,
@@ -2615,25 +2507,15 @@ fn eval_transform_node(
                         // here. What is left is exactly what the narrowed guard was reduced to keep: its surviving
                         // force where the body is a shape-only self-relation, and the existing body-form refusal
                         // everywhere else (ruling of 2026-12-06, condition (2), as narrowed on 2026-12-08).
-                        // The foreign-callee-body guard asked above joins this arm: a callee whose
-                        // declaration is another module's is refused at its reference, carrying that
-                        // module, before anything walks its body.
-                        match eval_foreign_callee_body_diagnostic(
-                          tree: tree,
-                          callee_reference: callee_edge.target
-                        ) {
-                          Present { value: refusal } => outcome_rejected(d: refusal)
-                          Absent =>
-                            if callee_is_self_relation {
-                              eval_host_realized_seam_refusal(callee_reference: callee_edge.target)
-                            } else {
-                              outcome_rejected(
-                                d: eval_diagnostic(
-                                  reason: eval_callee_body_refusal_reason(form: body_form),
-                                  node: callee_target
-                                )
-                              )
-                            }
+                        if callee_is_self_relation {
+                          eval_host_realized_seam_refusal(callee_reference: callee_edge.target)
+                        } else {
+                          outcome_rejected(
+                            d: eval_diagnostic(
+                              reason: eval_callee_body_refusal_reason(form: body_form),
+                              node: callee_target
+                            )
+                          )
                         }
                       }
                     Rejected { diagnostics: _ } =>

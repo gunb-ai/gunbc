@@ -28,10 +28,7 @@ import gunbc.compute.test_run {
 }
 import gunbc.harness.harness_review_guidance { harness_reviewer_guidance_at, review_guidance_prose }
 import gunbc.harness.harness_goal_audit_guidance { harness_auditor_guidance_at, audit_guidance_prose }
-import gunbc.roadmap.roadmap_review_role { review_verdict_shape_text, review_verdict_invocation_instruction }
-import extdeps.shell
-import extdeps.systemd.invocation_id { SystemdInvocationId, systemd_invocation_id_of }
-import extdeps.systemd.service_exec { InvocationIdVariable, service_stop_variable_name }
+import gunbc.roadmap.roadmap_review_role { review_verdict_shape_text }
 import gunbc.harness.harness_wire { harness_context_budget_for }
 import gunbc.harness.harness_reasoning_wire { HarnessServingUnit, NemotronUltraFreeOnOpenRouter }
 import gunbc.harness.harness_hosted_route { HarnessBackendAccess, BackendAdmittedBySeat, BackendAdmittedByOperatorEndpoint, harness_hosted_backend_access, harness_hosted_access_wire }
@@ -1038,29 +1035,6 @@ fn harness_reviewer_config(
   }
 }
 
-// THE INVOCATION THIS PROCESS IS RUNNING UNDER, as the manager named it. systemd.exec(5) sets
-// $INVOCATION_ID for every process the manager spawns for a unit, so a reviewer or auditor the belt
-// started can name its own launch, and the host joins its verdict to that unit's process-exit record by
-// it (gunbc.roadmap.roadmap_review_role review_outcome_join). A harness run by hand from a shell has no
-// such value: this answers none, the instruction below tells the writer to omit the member, and the join
-// reads the verdict as unadmitted -- the name is never invented and never taken from another record,
-// because a verdict certified to a launch it did not run under is worse than a verdict with no claim.
-fn harness_unit_invocation_id() -> SystemdInvocationId? {
-  match shell.Env.Get(name: service_stop_variable_name(variable: InvocationIdVariable) as String).value {
-    Present { value: text } => systemd_invocation_id_of(text: text)
-    Absent => none
-  }
-}
-
-// THE BRIEF AS A VERDICT WRITER SEES IT -- a reviewer's or an auditor's, the same launch fact for both:
-// the belt's facts (the plan's criterion and the verdict PATH the realization minted,
-// gunbc.roadmap.roadmap_review_role review_verdict_instruction) plus the one fact only this process can
-// supply -- the invocation identity in its own environment. Each half is appended by the authority that
-// holds it; neither re-states the other's.
-fn harness_verdict_brief(brief: String) -> String {
-  join([brief, review_verdict_invocation_instruction(invocation: harness_unit_invocation_id())], "")
-}
-
 // ATTEMPT IDENTITY IS MINTED BY THE SPAWNER, for the reason harness_worker_cli records: the bind
 // below consumes it as a fleet-ssh path segment and the verdict path is absolute. The reviewer was
 // the one entry 3db98ec3d0 missed; its actor stays seeded on the verdict path (an affinity key,
@@ -1077,8 +1051,7 @@ fn harness_reviewer_cli(
 ) -> ProcessExit {
   let verdict_path = join([verdict_dir, "/", verdict_name], "")
   let system_prompt = harness_reviewer_system_prompt_at(worktree: worktree, verdict_path: verdict_path)
-  let briefed = harness_verdict_brief(brief: brief)
-  let binding = harness_bind_seat_waiting(role: "reviewer", system_prompt: system_prompt, brief: briefed, actor: join(["reviewer:", verdict_path], "") as NonEmptyStr, attempt: attempt_identity as NonEmptyStr, events_path: events_path, turn: none, validation: ValidationNotOffered)
+  let binding = harness_bind_seat_waiting(role: "reviewer", system_prompt: system_prompt, brief: brief, actor: join(["reviewer:", verdict_path], "") as NonEmptyStr, attempt: attempt_identity as NonEmptyStr, events_path: events_path, turn: none, validation: ValidationNotOffered)
   match harness_binding_answer(binding: binding) {
     BindingRefused { detail } => harness_backend_refusal_exit(detail: detail)
     BindingPending { detail } => harness_placement_pending_exit(detail: detail)
@@ -1097,7 +1070,7 @@ fn harness_reviewer_cli(
               backend: backend,
               system_prompt: system_prompt,
             ),
-            prompt: briefed,
+            prompt: brief,
             step_budget: harness_reviewer_step_budget,
           )
           let seat_release = harness_release_seat(binding: binding, reason: harness_outcome_label(outcome: outcome) as NonEmptyStr)
@@ -1162,8 +1135,7 @@ fn harness_auditor_cli(
 ) -> ProcessExit {
   let verdict_path = join([verdict_dir, "/", verdict_name], "")
   let system_prompt = harness_auditor_system_prompt_at(worktree: worktree, verdict_path: verdict_path)
-  let briefed = harness_verdict_brief(brief: brief)
-  let binding = harness_bind_seat_waiting(role: "auditor", system_prompt: system_prompt, brief: briefed, actor: join(["auditor:", verdict_path], "") as NonEmptyStr, attempt: attempt_identity as NonEmptyStr, events_path: events_path, turn: none, validation: ValidationNotOffered)
+  let binding = harness_bind_seat_waiting(role: "auditor", system_prompt: system_prompt, brief: brief, actor: join(["auditor:", verdict_path], "") as NonEmptyStr, attempt: attempt_identity as NonEmptyStr, events_path: events_path, turn: none, validation: ValidationNotOffered)
   match harness_binding_answer(binding: binding) {
     BindingRefused { detail } => harness_backend_refusal_exit(detail: detail)
     BindingPending { detail } => harness_placement_pending_exit(detail: detail)
@@ -1182,7 +1154,7 @@ fn harness_auditor_cli(
               backend: backend,
               system_prompt: system_prompt,
             ),
-            prompt: briefed,
+            prompt: brief,
             step_budget: harness_reviewer_step_budget,
           )
           let seat_release = harness_release_seat(binding: binding, reason: harness_outcome_label(outcome: outcome) as NonEmptyStr)

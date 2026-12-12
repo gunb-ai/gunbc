@@ -13,6 +13,7 @@ import gunbc.instruments.extdeps_scope_placement_gate {
   scope_placement_freeze_verdict,
   manifest_remove_only_exit,
 }
+import gunbc.test_module_hygiene { failure_receipt_companion }
 import std.process { ProcessExit, ExitSuccess }
 import std.types { String, Bool, List }
 
@@ -21,12 +22,6 @@ import std.types { String, Bool, List }
 // synthetic observations. The seed-runner half -- a claim on the host's projection of a false
 // `_passes` into a located receipt -- left with its host builtin (seed_runner_bool_false_failure_detail),
 // which the interpreter back-door removal deleted.
-//
-// The claim that used to open this file (`red_floor_entry_companion_names_declared_failure_receipt_fn`)
-// pinned the name of the floor entry's `extdeps_scope_placement_gate_failure_receipt` companion. It
-// went with that companion on 2026-12-11 (roadmap node gate-refusal-reason-survives-wrapper): the
-// floor wrapper now answers the gate's ProcessExit, so there is no companion beside it to name. The
-// derivation itself stays pinned where it is owned — test_module_hygiene_hand_rust_equivalence_witness.
 
 fn read_manifest_rows() -> List<String> {
   parse_frontier_manifest(
@@ -45,6 +40,11 @@ fn exit_is_failure(e: ProcessExit) -> Bool {
 fn reason_names_all(exit: ProcessExit, markers: List<String>) -> Bool {
   let reason = exit_reason_of(e: exit)
   reason != "" && all(markers, m => string_contains(s: reason, pattern: m))
+}
+
+test fn red_floor_entry_companion_names_declared_failure_receipt_fn() -> Bool {
+  failure_receipt_companion(function: "extdeps_scope_placement_gate_passes")
+    == "extdeps_scope_placement_gate_failure_receipt"
 }
 
 test fn red_membership_fixture_names_change_and_path() -> Bool {

@@ -52,7 +52,6 @@
 // src/gunbc_structural_realization_bindings.rs
 // src/lib.rs
 // src/main.rs
-// src/shared_codec_impls.rs
 // src/std_algebra.rs
 // src/std_checked_arithmetic.rs
 // src/std_coercion.rs

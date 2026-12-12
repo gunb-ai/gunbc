@@ -83,7 +83,6 @@ import gunbc.auth.secret_ref_credential {
   SecretCredentialResolvedVersionMismatch,
 }
 import extdeps.cloud.gcp.secret_manager { SmResolvedVersionIdentity }
-import std.delivery { Answered, ProvenNotSent, Uncertain, settled_by_answer, proven_not_sent, uncertain, Readback, ObservedFinished, ObservedRunning, ReadbackUnavailable, settle_by_readback }
 import gunbc.secret_provision { SecretProvisionAttemptIdentity, fleet_secret_ref }
 import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
 import gunbc.secret_provision_actuator {
@@ -91,9 +90,9 @@ import gunbc.secret_provision_actuator {
   CredentialSnapshotTaken, CredentialSnapshotRefused, CredentialSnapshotRefusedResidueRemains,
   OwnedCredentialSnapshot,
   observe_secret_container, SecretContainerObserved, SecretContainerAbsent, SecretObservationRefused,
-  create_secret_container, SecretContainerCreated, SecretContainerCreateRejected,
+  create_secret_container, SecretContainerCreated, SecretContainerCreationRefused, SecretContainerCreationOutcomeUnknown,
   ObservedSecretContainer, version_add_capability_for_observed_container,
-  add_initial_version, VersionAddedAndVerified, VersionAdditionRejected,
+  add_initial_version, VersionAddedAndVerified, VersionAdditionRefused, VersionAdditionOutcomeUnknown,
   VersionAddedButUnverified,
   verified_exact_ref,
 }
@@ -356,14 +355,14 @@ fn ensure_r2_mint_custody_container(
       }
     SecretContainerAbsent { project: project, secret_id: _ } =>
       match create_secret_container(project: project, secret_id: secret_id, token: gcp_token) {
-        Answered { answer: SecretContainerCreated { container: container }, running: _ } =>
+        SecretContainerCreated { container: container } =>
           R2MintCustodyContainerPresent { container: container }
-        Answered { answer: SecretContainerCreateRejected { cause: cause }, running: _ } =>
+        SecretContainerCreationRefused { cause: cause } =>
           R2MintCustodyContainerNotEnsured {
             intervention: r2_mint_custody_container_intervention(
               secret_id: secret_id,
               cause: join([
-                "the container is absent and the service refused to create it (",
+                "the container is absent and this run's identity could not create it (",
                 cause as String,
                 "); creating a secret needs the PROJECT-level permission ",
                 r2_mint_container_create_permission as String,
@@ -371,14 +370,7 @@ fn ensure_r2_mint_custody_container(
               ], "") as NonEmptyStr,
             ),
           }
-        ProvenNotSent { cause: cause } =>
-          R2MintCustodyContainerNotEnsured {
-            intervention: r2_mint_custody_container_intervention(
-              secret_id: secret_id,
-              cause: concat("the container create never reached the service and may be re-run: ", cause as String) as NonEmptyStr,
-            ),
-          }
-        Uncertain { cause: cause } =>
+        SecretContainerCreationOutcomeUnknown { cause: cause } =>
           R2MintCustodyContainerNotEnsured {
             intervention: r2_mint_custody_container_intervention(
               secret_id: secret_id,
@@ -631,71 +623,6 @@ fn list_account_tokens(
   }
 }
 
-// RECONCILE AN UNCERTAIN CREATE BY LISTING, NEVER BY CREATING AGAIN (execution-uncertainty-one-carrier). The
-// intended token name is the attempt identity. A listed row with that name and a non-revoked status is the
-// observation that the create LANDED: the listing returns no value (Create returns it once), so the fact is
-// "landed, revoke it by id" -- never a usable credential here. Absence is NOT read as not-sent: a listing can
-// lag, so it keeps the delivery Uncertain and licenses no re-create; a refused listing does the same. This is
-// the module's own stated remedy ("reconcile by listing the account's tokens rather than creating again")
-// made into the carrier readback.
-//
-// A SHARED NAME IS NOT PROOF OF THIS MINT. The listing returns a token's id, name and status but NO created-
-// on time and NO mint identity, so nothing in it distinguishes THIS attempt's token from an earlier token that
-// happens to carry the same name -- and the revoke route itself refuses to guess among same-name tokens for
-// exactly that reason. A pre-existing same-name token is therefore NEVER sufficient to settle an unrelated
-// uncertain create to finished: that would report the wrong token id and send an operator to revoke a token
-// this run never minted. The readback only ever keeps the create RUNNING and surfaces a same-name token as a
-// RECONCILIATION CANDIDATE a human confirms -- never as completion, never as a licence to create again.
-fn r2_token_mint_readback(
-  outcome: R2TokenMintOutcome,
-  listing: R2AccountTokenListing,
-  intended_name: String,
-) -> Readback<R2TokenMintAnswer, NonEmptyStr> {
-  match listing {
-    R2AccountTokenListRefused { cause: cause } =>
-      ReadbackUnavailable { cause: r2_token_mint_refused_note(outcome: outcome, cause: cause) }
-    // A LISTING OF THE ACCOUNT'S TOKENS IS NOT A READBACK OF THIS MINT. A shared name cannot identify the
-    // create, and seeing a same-name token does not establish that THIS attempt is running -- so the listing
-    // can never settle the delivery. It returns ReadbackUnavailable, whose cause PRESERVES the original
-    // uncertainty (settle_by_readback moves an Uncertain to Uncertain{cause: rc}, so the enriched cause is
-    // what the operator receives) and names any same-name token only as a reconciliation CANDIDATE.
-    R2AccountTokensListed { tokens: rows } =>
-      ReadbackUnavailable { cause: r2_token_mint_reconciliation_note(outcome: outcome, rows: rows, intended_name: intended_name) }
-  }
-}
-
-// The original uncertainty is preserved so a refused listing does not erase the create's own reason.
-fn r2_token_mint_refused_note(outcome: R2TokenMintOutcome, cause: NonEmptyStr) -> NonEmptyStr {
-  let original = match outcome { Uncertain { cause: c } => c  _ => "the create's outcome is unresolved" as NonEmptyStr }
-  concat(original, concat("; the account token listing was refused: ", cause)) as NonEmptyStr
-}
-
-// WHAT THE LISTING CAN AND CANNOT SAY. The same-name, non-revoked tokens are listed as candidate ids in the
-// running reason; an operator holding the identity's read confirms which (if any) is this attempt and revokes
-// it by id. No arm here can settle the create, which is the point.
-fn r2_token_mint_reconciliation_note(outcome: R2TokenMintOutcome, rows: List<AccountTokenListRow>, intended_name: String) -> NonEmptyStr {
-  let original = match outcome { Uncertain { cause: c } => c  _ => "the create's outcome is unresolved" as NonEmptyStr }
-  let candidate_ids = fold(rows, init: "", f: (acc, row) =>
-    if row.name == intended_name && row.status != "revoked" {
-      concat(acc, concat(concat(row.id as String, ","), ""))
-    } else { acc }
-  )
-  if candidate_ids == "" {
-    concat(original, concat("; no active token named ", concat(intended_name, " is listed; a lost create stays unresolved pending a fresh listing and is never re-created"))) as NonEmptyStr
-  } else {
-    concat(original, concat(concat(" tokens named ", intended_name), concat(" are listed as RECONCILIATION CANDIDATES [", concat(concat(candidate_ids, "] -- a shared name does not identify THIS mint, so the create stays UNRESOLVED; a human confirms which candidate is this attempt and revokes it by id; this run never creates again"))))) as NonEmptyStr
-  }
-}
-
-// THE ONE ROUTE THAT SETTLES AN UNCERTAIN CREATE. settle_by_readback returns a ProvenNotSent or an already-
-// answered outcome unchanged and never re-sends; only an Uncertain can move, and only on an ObservedFinished.
-// Because a name-match listing can never produce ObservedFinished (it cannot identify THIS mint), an uncertain
-// create stays Uncertain through this route: the listing reports candidates, and a human settles it. There is
-// no re-create on any path.
-fn reconcile_r2_token_mint(outcome: R2TokenMintOutcome, listing: R2AccountTokenListing, intended_name: String) -> R2TokenMintOutcome {
-  settle_by_readback(d: outcome, rb: r2_token_mint_readback(outcome: outcome, listing: listing, intended_name: intended_name))
-}
-
 // THE PIN, NOT A TRANSCRIBED TOKEN ID, IS WHETHER ORIGIN-READ CUSTODY EXISTS. The stored secret
 // is the token VALUE; listing does not return it, so there is no live join from Secret Manager
 // bytes to a Cloudflare token id. An exact version on the origin read_credential is the live
@@ -740,19 +667,10 @@ fn origin_read_pin_is_exact(origin: R2OriginStanding) -> Bool {
 // duplicate AddVersion writes bytes we hold; a duplicate Create mints a CREDENTIAL whose value is
 // shown once, so a retry after an ambiguous create can leave a live token on the account that
 // nothing in this fleet holds or can revoke by id.
-// THE CREATE'S DELIVERY, ON THE ONE CARRIER (execution-uncertainty-one-carrier). R2TokenMintRefused and
-// R2TokenMintOutcomeUnknown were the answered-refusal and uncertain arms of the triad re-spelled in this
-// module's vocabulary; the create is a send, so it is a Delivery. The answer is the minted token (success)
-// or a refusal the ACCOUNT gave (its 4xx) — an answered refusal is a receipt, not a re-send licence, and
-// creating again gets the same answer. The uncertain N is the cause, which names the account and the
-// response; reconcile by LISTING the account's tokens, never by creating again. ProvenNotSent is reached
-// only where the send did not leave — the bootstrap credential was refused before the request went out, so
-// no token was created — which is the state that would license a fresh create under the carrier.
-type R2TokenMintAnswer =
-    R2TokenMinted { token: CreatedAccountToken, pair: R2S3AccessPair }
-  | R2TokenMintStoreRefused { cause: NonEmptyStr }
-
-type R2TokenMintOutcome = Delivery<R2TokenMintAnswer, NonEmptyStr>
+type R2TokenMintOutcome
+  = R2TokenMinted { token: CreatedAccountToken, pair: R2S3AccessPair }
+  | R2TokenMintRefused { cause: NonEmptyStr }
+  | R2TokenMintOutcomeUnknown { cause: NonEmptyStr }
 
 fn mint_r2_origin_token(
   account_id: CloudflareAccountId,
@@ -770,36 +688,36 @@ fn mint_r2_origin_token(
     RestRefused { refusal } => match refusal {
       RestStatusRefused { status: status, body: body } =>
         if mutation_status_is_commit_ambiguous(status: status) {
-          uncertain(
-            concat(
+          R2TokenMintOutcomeUnknown {
+            cause: concat(
               "AccountTokens.Create answered with a server-error status, which does not establish that the mutation did not commit; a token may exist on the account whose value -- returned once -- was never read: ",
               body) as NonEmptyStr,
-          )
+          }
         } else {
-          settled_by_answer(R2TokenMintStoreRefused {
+          R2TokenMintRefused {
             cause: concat("Cloudflare refused the token create: ", body) as NonEmptyStr,
-          })
+          }
         }
       RestTransportRefused { cause: cause } =>
-        uncertain(
-          concat(
+        R2TokenMintOutcomeUnknown {
+          cause: concat(
             "no response arrived for AccountTokens.Create, so a token may exist on the account with nobody holding its value; reconcile by listing the account's tokens rather than creating again: ",
             cause as String) as NonEmptyStr,
-        )
+        }
       RestCredentialRefused { refusal: credential_refusal } => {
         let cause = rest_credential_refusal_cause(refusal: credential_refusal)
-        proven_not_sent(
-          concat(
+        R2TokenMintRefused {
+          cause: concat(
             "AccountTokens.Create was not sent, so no token was created: ",
             cause as String) as NonEmptyStr,
-        )
+        }
       }
       RestBodyUndecodable { status: _, cause: cause } =>
-        uncertain(
-          concat(
+        R2TokenMintOutcomeUnknown {
+          cause: concat(
             "AccountTokens.Create answered with a body this client could not decode, so the outcome is unread rather than known and the value -- returned once -- may be lost: ",
             cause as String) as NonEmptyStr,
-        )
+        }
     }
     RestAnswered { answer: created } =>
       match created_account_token_from_create_response(
@@ -813,16 +731,16 @@ fn mint_r2_origin_token(
         }
       ) {
         Absent =>
-          uncertain(
-            concat(
+          R2TokenMintOutcomeUnknown {
+            cause: concat(
               "AccountTokens.Create reported success with a status this model does not recognize, so a token exists whose state is unknown and whose value this run cannot safely store: ",
               created.status) as NonEmptyStr,
-          )
+          }
         Present { value: token } =>
-          settled_by_answer(R2TokenMinted {
+          R2TokenMinted {
             token: token,
             pair: r2_s3_access_pair_from_created_token(token: token),
-          })
+          }
       }
   }
 }
@@ -917,29 +835,23 @@ fn store_minted_token(
         snapshot: snapshot,
       )
       match add_initial_version(capability: capability, token: gcp_token) {
-            Answered { answer: VersionAdditionRejected { cause: cause }, running: _ } =>
+            VersionAdditionRefused { cause: cause } =>
               R2CredentialStoreRefused {
                 cause: concat("THE TOKEN WAS MINTED BUT ITS VERSION WAS REFUSED: ", cause as String) as NonEmptyStr,
                 custody: NothingWasWritten,
               }
-            ProvenNotSent { cause: cause } =>
-              R2CredentialStoreRefused {
-                cause: concat("THE TOKEN WAS MINTED BUT ITS VERSION NEVER SENT: ", concat(cause as String,
-                  " -- nothing reached the service, so the version add is safe to re-run")) as NonEmptyStr,
-                custody: NothingWasWritten,
-              }
-            Uncertain { cause: cause } =>
+            VersionAdditionOutcomeUnknown { cause: cause } =>
               R2CredentialStoreRefused {
                 cause: concat("THE TOKEN WAS MINTED AND THE VERSION OUTCOME IS UNKNOWN: ", cause as String) as NonEmptyStr,
                 custody: WriteOutcomeUnknown,
               }
-            Answered { answer: VersionAddedButUnverified { version: version, cause: cause }, running: _ } =>
+            VersionAddedButUnverified { version: version, cause: cause } =>
               R2CredentialStoreRefused {
                 cause: concat(concat(concat("A VERSION LANDED AT ", version as String), " BUT DID NOT VERIFY: "),
                   concat(cause as String, " -- disable that version rather than rewriting it")) as NonEmptyStr,
                 custody: VersionLandedUnverified { version: version as NonEmptyStr },
               }
-            Answered { answer: VersionAddedAndVerified { verified: verified }, running: _ } =>
+            VersionAddedAndVerified { verified: verified } =>
               R2CredentialStoredAt { version_resource: verified_exact_ref(verified) as String }
       }
     }
@@ -1398,35 +1310,11 @@ fn mint_origin_token_and_store(profile: R2OriginTokenProfile, purpose: BucketPur
         request: request,
         bootstrap: bootstrap,
       ) {
-        ProvenNotSent { cause: cause } =>
-          exit_failure(reason: concat("MINT NOT SENT, SO NO TOKEN WAS CREATED: ", cause as String))
-        Uncertain { cause: cause } =>
-          // UNCERTAINTY IS SETTLED ONLY BY A READBACK THAT IDENTIFIES THIS MINT -- never by a re-create, and
-          // never by a mere same-name listing. This is reconcile_r2_token_mint, the ONE production home of the
-          // settlement, which the witness drives too, so the runner's decision and the tested decision are the
-          // same call and cannot drift. Because a shared name cannot identify THIS mint, the readback keeps the
-          // create Uncertain and names any same-name token only as a reconciliation CANDIDATE; there is no
-          // branch here that creates again, and none that reports completion off a name match.
-          match reconcile_r2_token_mint(
-            outcome: uncertain(cause: cause),
-            listing: list_account_tokens(bootstrap: bootstrap, account_id: account_id),
-            intended_name: request.name,
-          ) {
-            Uncertain { cause: unresolved } =>
-              exit_failure(reason: concat("MINT OUTCOME UNKNOWN, AND THIS RUN WILL NOT CREATE AGAIN. ", unresolved as String))
-            ProvenNotSent { cause: not_sent } =>
-              exit_failure(reason: concat("MINT NOT SENT, SO NO TOKEN WAS CREATED: ", not_sent as String))
-            Answered { answer: settled } => match settled {
-              R2TokenMintStoreRefused { cause: rc } =>
-                exit_failure(reason: concat("MINT REFUSED BY THE ACCOUNT: ", rc as String))
-              R2TokenMinted { token: _, pair: _ } =>
-                exit_failure(reason: "the create is answered minted but its value was never read; this run will not use or re-create it")
-            }
-          }
-        Answered { answer: a } => match a {
-          R2TokenMintStoreRefused { cause: cause } =>
-            exit_failure(reason: concat("MINT REFUSED BY THE ACCOUNT: ", cause as String))
-          R2TokenMinted { token: token, pair: _ } =>
+        R2TokenMintRefused { cause: cause } =>
+          exit_failure(reason: concat("MINT REFUSED: ", cause as String))
+        R2TokenMintOutcomeUnknown { cause: cause } =>
+          exit_failure(reason: concat("MINT OUTCOME UNKNOWN, AND THIS RUN WILL NOT CREATE AGAIN: ", cause as String))
+        R2TokenMinted { token: token, pair: _ } =>
           match store_minted_token(
             token: token,
             locus: fleet_secret_ref(secret_id: secret_id),
@@ -1455,7 +1343,6 @@ fn mint_origin_token_and_store(profile: R2OriginTokenProfile, purpose: BucketPur
               }
             }
           }
-        }
       }
       }
       }

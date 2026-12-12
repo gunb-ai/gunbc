@@ -1,11 +1,16 @@
 module test.claim.kernel_method_free_call_census_skip_witness
 
-import std.types { String, Int, List }
+import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest,
-  inline_fixture_module_at, manifest_fixture,
-  row_count, selector_all_blocking, cmp_eq, cmp_at_least,
+  MultiModuleCompileFixture,
+  MultiModuleCompileFixtureOutcome,
+  FixtureInstrumentRefused,
+  FixtureCompileRefused,
+  FixtureCompileCompleted,
+  fixture_source,
+  compile_fixture,
+  fixture_blocking_rows
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -17,17 +22,6 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // projection-drift then reported function 'map'/'join' not found on corpus modules that never
 // imported those names. This fixture is isolated: the decoy is the only `map` in the pool and
 // returns Int, so a census bind cannot inhabit List<Int>. The known-method bridge can.
-//
-// ON THE RUNNER ROUTE (layer 2, family B). This claim used to build the fixture through the
-// gunbc.instruments.multi_module_compile_fixture seed instrument (compile_fixture over the
-// compile_dag_multi_module_fixture seed builtin) and fold the blocking rows by hand. It now
-// declares each subject as a runner fixture row on the HERMETIC host fold (manifest_fixture),
-// the same fold the seed drove -- the ordinary compiler, every module rendered, the caller's OWNED
-// entry path -- NOT single_module_fixture (measure-armed, live-corpus, render-nothing, entry
-// test.dag: a different compilation semantic). The oracle read only the BLOCKING diagnostic rows
-// (it bound emitted_files and resolved_rust_functions to `_`), so the port keeps exactly that
-// obligation and no more: a `row_count` over the AllBlocking census. The instrument's own
-// InstrumentRefused state is the typed CensusNotRunnable on the route -- never a held absence.
 
 data decoy_unique_map: String = "module kmfx.decoy\nfn map(xs: List<Int>, f: fn(Int) -> Int) -> Int { 0 }\n"
 
@@ -35,28 +29,34 @@ data probe_kernel_methods: String = "module kmfx.probe\nfn mapped(xs: List<Int>)
 
 data probe_missing_name: String = "module kmfx.probe\nfn broken() -> Int { definitely_not_a_kernel_method(1) }\n"
 
-fn run_with_decoy(probe: String) -> RunnerFixtureManifest {
-  manifest_fixture(modules: [
-    inline_fixture_module_at(path: "kmfx_decoy.dag", content: decoy_unique_map),
-    inline_fixture_module_at(path: "kmfx_probe.dag", content: probe)],
-    entry: "kmfx_probe.dag")
+fn run_with_decoy(probe: String) -> MultiModuleCompileFixtureOutcome {
+  compile_fixture(fixture: MultiModuleCompileFixture {
+    sources: [
+      fixture_source(path: "kmfx_decoy.dag", content: decoy_unique_map),
+      fixture_source(path: "kmfx_probe.dag", content: probe)
+    ],
+    entry: "kmfx_probe.dag"
+  })
 }
 
-// THE SKIP: the bare kernel `map` call is bridged, not bound to the decoy -- a completed compile
-// with zero blocking rows. (completed => zero blocking; a refusal carries a blocking row, so a
-// zero-blocking census is exactly the completed-and-clean state the oracle asserted.)
-test data a_unique_census_map_does_not_bind_a_bare_kernel_map_call: CompileFixtureRow =
-  row_count(
-    fixture: run_with_decoy(probe: probe_kernel_methods),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 0)
+fn completed_without_blocking(o: MultiModuleCompileFixtureOutcome) -> Bool {
+  match o {
+    FixtureCompileCompleted { diagnostics: rows, module_count: _, emitted_files: _, resolved_rust_functions: _, source_digest: _, compiler_digest: _ } =>
+      (fixture_blocking_rows(rows: rows) |> count) == 0
+    FixtureCompileRefused { diagnostics: _, module_count: _, source_digest: _, compiler_digest: _ } => false
+    FixtureInstrumentRefused { cause: _ } => false
+  }
+}
 
-// THE STILL-REFUSES control: a genuinely missing free call is a compiler refusal with a blocking
-// row. A completed compile has zero blocking rows, so a positive blocking count is the refused
-// state -- never a completed compile -- and a broken manifest is the typed CensusNotRunnable, not
-// a held refusal.
-test data a_missing_free_call_still_refuses: CompileFixtureRow =
-  row_count(
-    fixture: run_with_decoy(probe: probe_missing_name),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(), k: 1)
+test fn a_unique_census_map_does_not_bind_a_bare_kernel_map_call() -> Bool {
+  completed_without_blocking(o: run_with_decoy(probe: probe_kernel_methods))
+}
+
+test fn a_missing_free_call_still_refuses() -> Bool {
+  match run_with_decoy(probe: probe_missing_name) {
+    FixtureCompileRefused { diagnostics: rows, module_count: _, source_digest: _, compiler_digest: _ } =>
+      (fixture_blocking_rows(rows: rows) |> count) > 0
+    FixtureCompileCompleted { diagnostics: _, module_count: _, emitted_files: _, resolved_rust_functions: _, source_digest: _, compiler_digest: _ } => false
+    FixtureInstrumentRefused { cause: _ } => false
+  }
+}

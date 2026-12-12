@@ -6,9 +6,10 @@ import std.measure { Measure }
 import std.nat { Nat }
 import std.content_hash { content_hash_of_value, serialize_content_hash }
 import product.fabric.sanitation { CellId, CellReadiness, CellReady, CellQuarantined, UnprovenFact }
+import gunbc.durable_cas_file_store { cas_generation_of_digits }
 import std.durable_compare_and_set {
   CasGeneration, CasStoreFailure, CasSlotObservationRefused,
-  CasSuccessorGeneration, CasSuccessorExhausted, cas_generation_count, cas_generation_first,
+  CasSuccessorGeneration, CasSuccessorExhausted, cas_generation_count,
 }
 import std.durable_exclusive_hold {
   DurableHoldOwnerRef, DurableHoldReleaseRef,
@@ -34,8 +35,7 @@ import product.fabric.work { Work }
 import product.fabric.selection { SelectedOffer }
 import product.fabric.budget { MoneyAccount, MoneyReservationRequest }
 import product.fabric.execution {
-  Receipt, Attempt, ExecutionGrant, ReservationRef, LeaseIdentity, FabricGrantEvidence,
-  execution_lease_identity, lease_resource,
+  Receipt, Attempt, ExecutionGrant, ReservationRef, LeaseKey, LeaseIdentity, FabricGrantEvidence,
 }
 import product.fabric.grant_issue { GrantIssue, GrantCommitted, GrantRefused, GrantIssueRefusal, issue_grant, derive_grant_key }
 import extdeps.accounting.encumbrance { EncumbranceLedger }
@@ -103,14 +103,12 @@ type CellGrant<Q, S>
   | CellGrantAttemptRefused { slot_key: NonEmptyStr, detail: NonEmptyStr }
 
 fn cell_grant_lease(slot_key: NonEmptyStr, generation: CasGeneration) -> LeaseIdentity {
-  // The exact reserved claim is the slot: one slot key names one cell, never the host.
-  // The generation is carried straight through as the fence's CasGeneration -- there is
-  // no Int projection, so nothing downstream has to re-parse it.
-  execution_lease_identity(
-    resource: slot_key,
+  LeaseIdentity {
+    lease_key: (slot_key as String) as LeaseKey,
+    // The exact reserved claim is the slot: one slot key names one cell, never the host.
     resource_fingerprint: content_hash_of_value(value: slot_key),
-    generation: generation,
-  )
+    generation: cas_generation_count(g: generation),
+  }
 }
 
 fn cell_grant_owner(grant: ExecutionGrant<NonEmptyStr>) -> DurableHoldOwnerRef {
@@ -264,7 +262,7 @@ fn broker_grant_for_demand(
         account: account,
         money_request: MoneyReservationRequest {
           reference: fabric_money_reservation_ref(demand: demand.id, offer: offer.id),
-          generation: cas_generation_first(),
+          generation: 0,
           maximum_liability: selection_liability(c: cost),
           currency: offer_quote_currency(q: offer.quote),
         },
@@ -308,6 +306,7 @@ type CellGrantSettlement
   // generations and not a holder, so this arm carries exactly those -- never a holder it did not read.
   | CellGrantReceiptAgainstAnotherGeneration { slot_key: NonEmptyStr, receipt_generation: CasGeneration, observed: CasGeneration }
   | CellGrantReceiptLeaseNotThisCell { slot_key: NonEmptyStr }
+  | CellGrantReceiptGenerationInvalid { slot_key: NonEmptyStr, generation: Int }
   | CellGrantSanitationUnproven { cell: CellId, unproven: List<UnprovenFact> }
   | CellGrantSanitationForAnotherCell { slot_key: NonEmptyStr, sanitized: CellId }
   | CellGrantReleasedUnderAnotherReceipt { slot_key: NonEmptyStr, generation: CasGeneration, released_by: DurableHoldReleaseRef }
@@ -326,16 +325,15 @@ fn settle_cell_grant(
   receipt: Receipt<NonEmptyStr>,
   readiness: CellReadiness,
 ) -> CellGrantSettlement {
-  let slot_key = lease_resource(lease: receipt.lease)
-  // The fence carries the slot generation as a CasGeneration directly -- it no longer
-  // round-trips through an Int -- so the settle path reads the store generation off the
-  // fence itself. There is no longer a caller-digits parse to refuse: a value the old
-  // cas_generation_of_digits route could reject cannot be authored on a CasGeneration,
-  // so the typed refusal that carried it (CellGrantReceiptGenerationInvalid) is gone with
-  // it. That was a second representation of one counter, forced by the Int lease form.
-  let generation = receipt.lease.fence.generation
+  let slot_key = (receipt.lease.lease_key as String) as NonEmptyStr
+  // THE RECEIPT'S GENERATION IS CALLER DATA, SO IT CROSSES INTO A STORE GENERATION THROUGH THE
+  // DECLARED CHECKED ROUTE (gunbc.durable_cas_file_store cas_generation_of_digits: decimal, at least 1,
+  // within Int) and a value that route refuses is its own typed refusal, not an implicit coercion.
+  match cas_generation_of_digits(s: to_string(receipt.lease.generation)) {
+  Absent => CellGrantReceiptGenerationInvalid { slot_key: slot_key, generation: receipt.lease.generation }
+  Present { value: generation } => {
   let expected_lease = cell_grant_lease(slot_key: slot_key, generation: generation)
-  if serialize_content_hash(hash: receipt.lease.claim) != serialize_content_hash(hash: expected_lease.claim) {
+  if serialize_content_hash(hash: receipt.lease.resource_fingerprint) != serialize_content_hash(hash: expected_lease.resource_fingerprint) {
     CellGrantReceiptLeaseNotThisCell { slot_key: slot_key }
   } else {
     match readiness {
@@ -362,13 +360,6 @@ fn settle_cell_grant(
                   CellGrantReleasedUnderAnotherReceipt { slot_key: slot_key, generation: g, released_by: by }
                 }
               HoldReleaseHeldByAnotherOwner { generation: g, holder: h } => CellGrantReceiptForeign { slot_key: slot_key, holder: h, generation: g }
-              // Exhaustiveness only. The allocator wrapper (fabric_allocation_assess_release) still reconstructs the presented
-              // fence from the OPERATED store (a carried migration obligation owned by the execution-attempt-one-record cell
-              // sibling), so the presented resource always names the slot being released and this arm is unreachable through
-              // the cell route today; the typed refusal exists at the std layer, so it is settled as a refusal here rather than
-              // panicking. The cell sibling's recorded-acquisition-fence change makes this arm live and deletes the reconstruction.
-              HoldReleasePresentedForAnotherHold { presented: _, current: _ } =>
-                CellGrantSettlementStoreUnavailable { slot_key: slot_key, detail: "the presented acquisition names a different hold than the cell being released" }
               HoldReleaseAgainstAnotherGeneration { acquired: a, observed: g } => CellGrantReceiptAgainstAnotherGeneration { slot_key: slot_key, receipt_generation: a, observed: g }
               HoldReleaseSlotUndecodable { generation: _, detail: d } => CellGrantSettlementStoreUnavailable { slot_key: slot_key, detail: d }
               HoldReleaseObservationUnavailable { cause: _ } => CellGrantSettlementStoreUnavailable { slot_key: slot_key, detail: "the cell hold could not be observed" }
@@ -376,5 +367,7 @@ fn settle_cell_grant(
           }
         }
     }
+  }
+}
   }
 }

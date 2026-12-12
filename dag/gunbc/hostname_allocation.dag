@@ -267,20 +267,6 @@ data fleet_machine_ken: HostnameAllocation = HostnameAllocation {
     next_name: Absent,
   }
 
-// dan (SUPERMICRO H11SSL UNIT 1). Bound as a handle (like ken and butch) so gunbc.fleet.fleet_host_key_enrollment
-// can name dan's tailnet host-key anchor row address via fleet_tailnet_name(machine: fleet_machine_dan) without
-// restating the labels. It is still the operator_host_6ce85c element of fleet_machine_registry, at the same
-// position (the recorded-draw claim re-draws each row against the rows before it); the draw rationale is on
-// that registry position.
-data fleet_machine_dan: HostnameAllocation = HostnameAllocation {
-    fleet_slot: operator_host_6ce85c,
-    name: DrawnHumanName {
-      name: FirstOnly { first: "dan" as DnsLabel },
-      draw: HumanNameDraw { entropy: 630127021373 },
-    },
-    next_name: Absent,
-  }
-
 // Bound as a handle (like fleet_machine_srv1..srv4 and ken) so gunbc.fleet.fleet_host_key_enrollment can name
 // butch's tailnet host-key anchor row address via fleet_tailnet_name(machine: fleet_machine_butch) without restating
 // the labels. It is still the srv14 element of fleet_machine_registry (which references this handle). The board's
@@ -343,8 +329,14 @@ data fleet_machine_registry: List<HostnameAllocation> = [
   // draw_human_name yields for 630127021373 against the other rows, so the allocator witness re-derives it
   // from the recorded draw. Historical receipts/observations keep their old "h11-a16" spelling (they record
   // what the host was called when they were read); this row is the live allocation fact, not a receipt.
-  // Bound as a handle since 2026-12-11; the binding is on data fleet_machine_dan.
-  fleet_machine_dan,
+  HostnameAllocation {
+    fleet_slot: operator_host_6ce85c,
+    name: DrawnHumanName {
+      name: FirstOnly { first: "dan" as DnsLabel },
+      draw: HumanNameDraw { entropy: 630127021373 },
+    },
+    next_name: Absent,
+  },
   // THE FIVE DRAWN ROWS (2026-10-27), drawn by the P2 model step of
   // gunbc.plans.fleet_naming_reach_access (deleted 2026-11-08). srv9-srv12 keep their identity slot as a LEGACY spelling and
   // mtjade1 keeps its historical one: those spellings are how the operator has always addressed them, and

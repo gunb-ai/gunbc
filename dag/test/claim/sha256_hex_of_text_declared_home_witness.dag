@@ -62,24 +62,26 @@ test fn the_sha256_hex_wall_refuses_an_uppercase_render() -> Bool {
 }
 
 // THE REALIZATION BINDING, AT RUST EMISSION. std.content_hash sha256_hex_of_text has a projection row
-// (std.primitive_projection primitive_sha256_hex_of_text, HostRealizedSeam) and a bridge row in `rust_host_bridge_shapes`
-// keyed by the same identity, so its emitted body is the call to the runtime body `v1_rt::sha256_hex_of_text` -- never the
-// unrealized-seam panic, and never a self-recursive call. Until 2026-12-10 this row read the panic: the seam had no
-// bridge row (the NAMESPACE-XL standing), and the operator ruling of that date reversed it so emitted programs compute the
-// digest. The probe imports it and calls it; the declaration's module is emitted beside the probe.
-test data w_declared_sha256_seam_emits_its_bridge_not_the_refusal_or_recursion: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.content_hash_sha256_probe\nimport std.types { String }\nimport std.content_hash { sha256_hex_of_text }\nfn probe() -> String { sha256_hex_of_text(text: \"abc\") }\n")), "src/std_content_hash.rs", ["-> String {\n    v1_rt::sha256_hex_of_text(text)\n"], ["unrealized host seam 'sha256_hex_of_text'", "-> String {\n    sha256_hex_of_text(", "crate::std_content_hash::sha256_hex_of_text("])
+// (std.primitive_projection primitive_sha256_hex_of_text, HostRealizedSeam) and no bridge row in `rust_host_bridge_shapes`, so its
+// emitted body is the unrealized-seam refusal -- a panic naming the seam -- and never a self-recursive call. The probe
+// imports it and calls it; the declaration's module is emitted beside the probe.
+test data w_declared_sha256_seam_emits_the_unrealized_refusal_not_recursion: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.content_hash_sha256_probe\nimport std.types { String }\nimport std.content_hash { sha256_hex_of_text }\nfn probe() -> String { sha256_hex_of_text(text: \"abc\") }\n")), "src/std_content_hash.rs", ["unrealized host seam 'sha256_hex_of_text' in std.content_hash"], ["sha256_hex_of_text(text)\n", "crate::std_content_hash::sha256_hex_of_text("])
 
-// THE CALL SIDE OF THE SAME RECORD. The checker records the seam declaration on every projected call target
-// (`04_lookup` resolved_declaration_call_target), so the emitter reads a `projected_from` for this call, and
-// `05_emit_rust` selects the realization from the declaration's own projection row joined to its bridge row: the call
-// renders the runtime body `v1_rt::sha256_hex_of_text(`. Read blindly, the record would emit
-// `crate::std_content_hash::sha256_hex_of_text(..)` -- the declaration whose whole body is the self-call -- and with no
-// bridge row it renders the located runtime refusal `v1_rt::unrealized_host_seam`; both are forbidden here. The refusal
-// half of this record lives on with another unbridged seam, in test.claim.host_seam_realization_witness
-// an_unbridged_seam_call_emits_the_located_refusal_not_a_name_bridge.
-test data w_call_to_the_bridged_seam_emits_the_bridge_not_the_declaration: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.content_hash_sha256_call_probe\nimport std.types { String }\nimport std.content_hash { sha256_hex_of_text }\nfn probe() -> String { sha256_hex_of_text(text: \"abc\") }\n")), "src/test_claim_content_hash_sha256_call_probe.rs", ["v1_rt::sha256_hex_of_text("], ["crate::std_content_hash::sha256_hex_of_text(", "v1_rt::unrealized_host_seam"])
+// THE CALL SIDE OF THE SAME RECORD, WHICH IS WHERE THE NAME SEARCH USED TO LEAK. The checker now
+// records the seam declaration on EVERY projected call target -- both fidelity classes, one rule
+// (`04_lookup` resolved_declaration_call_target) -- so the emitter reads a `projected_from` for this
+// call too. Reading it blindly emits `crate::std_content_hash::sha256_hex_of_text(..)`: a call to a
+// declaration whose whole body is the self-call re-entering this very primitive, i.e. a function
+// that compiles and never returns. `05_emit_rust`'s `call_target_is_unrealized_primitive` therefore
+// asks the interpreter's own disposition (`projected_declaration_is_the_primitives_seam`, the roster's
+// fidelity and primitive identity -- `primitive_call_disposition` in v1_interpreter.rs): a projected
+// declaration that IS this primitive's seam leaves the call on the located refusal, the twin of the
+// definition's panic above. Red at the blind read (the forbidden declaration emission appears);
+// green with the guard. And the bridge spelling stays forbidden too: the primitive has no
+// bridge-inventory row, so an emitted `v1_rt::sha256_hex_of_text` would be an undefined symbol.
+test data w_call_to_the_unrealized_seam_emits_the_refusal_not_the_declaration: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.content_hash_sha256_call_probe\nimport std.types { String }\nimport std.content_hash { sha256_hex_of_text }\nfn probe() -> String { sha256_hex_of_text(text: \"abc\") }\n")), "src/test_claim_content_hash_sha256_call_probe.rs", ["v1_rt::unrealized_host_seam", "primitive sha256_hex_of_text"], ["crate::std_content_hash::sha256_hex_of_text(", "v1_rt::sha256_hex_of_text("])
 
 // A same-named ordinary fn keeps its authored body: the seam is keyed by std.content_hash's declaration through its
 // projection row, never by the spelling `sha256_hex_of_text`.

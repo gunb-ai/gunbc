@@ -48,7 +48,7 @@ import gunbc.live_deploy.slice_bounds { user_work_slice_unit_name }
 import gunbc.compute.host_capacity { host_capacity_home_directories_admitted, user_work_slice_memory_max_for_host, restricted_compile_slots_for_host, restricted_compile_concurrency_for_host }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended, remote_build_serving_account, RemoteBuildServingAccount, remote_build_host_is_serving_candidate }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
-import gunbc.compute.remote_build_serve { serve_identity_document, remote_build_render_entry, RemoteBuildEntryRendered, remote_build_forced_command_words }
+import gunbc.compute.remote_build_serve { serve_identity_document, remote_build_render_entry, RemoteBuildEntryRendered }
 import gunbc.compute.remote_build { RemoteBuildCandidate }
 import extdeps.access.posix { file_mode_of_octal_text, FileMode }
 import extdeps.ssh.keys { authorized_key_entry_line }
@@ -62,11 +62,7 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved,
 }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_times, RestrictedCompileTimesDerived, RestrictedCompileTimesRefused }
-import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes, remote_build_serve_hand_off }
-import gunbc.resolved_program_store_root { resolved_program_store_root }
-import extdeps.tools.util_linux_setpriv { setpriv_reuid_regid_argv }
-import std.measure { second_count }
-import std.nat { nat_to_decimal_string }
+import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes }
 
 // THE RESTRICTED COMPILE ROUTE'S SETUP AND CHECK MODES. Neither turns the route on.
 //
@@ -161,7 +157,6 @@ type RestrictedCompileSetupStep
   | SetupSystemReload
   | SetupLinger { account: NonEmptyStr }
   | SetupUserManager { uid: Int }
-  | SetupResolvedPrograms { account: PosixUser, home: String, workdir: String, store: String, runs: List<List<String>> }
 
 type RestrictedCompileSetupPlan
   = RestrictedCompileSetupPlanned { steps: List<RestrictedCompileSetupStep> }
@@ -200,9 +195,8 @@ fn rcs_groups(account: RemoteBuildServingAccount) -> List<RestrictedCompileSetup
 }
 
 // THE ACCOUNT'S OWN DIRECTORIES, parents first: its ssh directory, the instance tree down to the instance
-// root, and under it the serve binary's directory, the resolved-program store beside the serve binary
-// (gunbc.resolved_program_store_root), the private result store, the consumption records and the request
-// scratch -- each owner-only, because the account is their only reader.
+// root, and under it the serve binary's directory, the private result store, the consumption records and
+// the request scratch -- each owner-only, because the account is their only reader.
 fn rcs_account_directories(account: RemoteBuildServingAccount, instance: HostDashboardInstance, store_root: String) -> List<RestrictedCompileSetupStep> {
   let home = account.home
   [
@@ -211,7 +205,6 @@ fn rcs_account_directories(account: RemoteBuildServingAccount, instance: HostDas
     rcs_account_directory(account: account.user, member: "local-share", path: concat(home, "/.local/share")),
     rcs_account_directory(account: account.user, member: "instance", path: instance.instance_root as String),
     rcs_account_directory(account: account.user, member: "bin", path: concat(instance.instance_root as String, "/bin")),
-    rcs_account_directory(account: account.user, member: "resolved-program-store", path: resolved_program_store_root(serve_binary: instance.serve_binary) as String),
     rcs_account_directory(account: account.user, member: "result-store", path: store_root),
     rcs_account_directory(account: account.user, member: "consumption-records", path: restricted_compile_records_root(instance: instance)),
     rcs_account_directory(account: account.user, member: "request-scratch", path: restricted_compile_scratch_parent(instance: instance)),
@@ -255,40 +248,15 @@ fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBu
       slice: user_work_slice_unit_file_for_host_ceiling(memory_max: user_work_slice_memory_max_for_host(host: host)),
       bundle: bundle,
       units: units,
-      resolved_program_runs: restricted_compile_resolved_program_runs(host: host, instance: remote_build_serving_instance(host: host), times: times),
     )
   }
-}
-
-// THE RUNS THAT PRODUCE THE ACCOUNT'S RESOLVED PROGRAMS BEFORE CUTOVER (roadmap node
-// demand-serve-program-image): the front door exactly as the forced command runs it
-// (gunbc.compute.remote_build_serve remote_build_forced_command_words), and the serving child exactly as the
-// door hands off to it (gunbc.compute.remote_build_wire remote_build_serve_hand_off). The stored program is keyed
-// by the binary, the closure it reads and its scope -- the roots, the entry and the function, never the
-// argument values -- so these are the programs the first real request reuses. The accept instant is the
-// door's per-request word; the child's program does not depend on it.
-fn restricted_compile_resolved_program_runs(host: HostIdentity, instance: HostDashboardInstance, times: RemoteBuildRenderedTimes) -> List<List<String>> {
-  let hand_off = remote_build_serve_hand_off(
-    serve_binary: instance.serve_binary as NonEmptyStr,
-    repo_root: instance.repo_root as NonEmptyStr,
-    host: host as String,
-    leg_ceiling: nat_to_decimal_string(value: second_count(s: times.leg_ceiling)) as NonEmptyStr,
-    command_seconds: nat_to_decimal_string(value: times.command_seconds) as NonEmptyStr,
-    accept_instant: "0",
-  )
-  [
-    map(remote_build_forced_command_words(candidate: RemoteBuildCandidate { host: host, instance: instance }, times: times), w => w as String),
-    concat([hand_off.program as String], hand_off.arguments),
-  ]
 }
 
 // THE PLAN FROM THE HOST'S ROWS, each supplied: the account, its serving instance, the ledger home, the
 // forced-command authorized_keys content and the user-work slice file. Every row that cannot be read
 // refuses the whole plan; none is defaulted. Groups come first, then the account and its memberships,
-// then directories parents-first, then files into them, then the reads and reloads that need them, and
-// last the runs that store the account's resolved programs, which need the installed binary, the store
-// directory beside it and the account's user manager.
-fn restricted_compile_setup_plan_of(account: RemoteBuildServingAccount, instance: HostDashboardInstance, ledger: List<OwnedDirectoryTarget>, keys: String?, slice: UserWorkSliceUnitFile, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>, resolved_program_runs: List<List<String>>) -> RestrictedCompileSetupPlan {
+// then directories parents-first, then files into them, then the reads and reloads that need them.
+fn restricted_compile_setup_plan_of(account: RemoteBuildServingAccount, instance: HostDashboardInstance, ledger: List<OwnedDirectoryTarget>, keys: String?, slice: UserWorkSliceUnitFile, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>) -> RestrictedCompileSetupPlan {
   match account.user.shell {
     LoginShellUnobserved => RestrictedCompileSetupUnplannable { reason: "the service account's login shell is not declared" }
     LoginShellObserved { path: shell } =>
@@ -318,12 +286,7 @@ fn restricted_compile_setup_plan_of(account: RemoteBuildServingAccount, instance
                                 SetupFile { path: concat(account.home, "/.ssh/authorized_keys"), owner: owner, mode: keys_mode, content: concat(keys_text, "\n") },
                                 SetupServeBinary { install_path: instance.serve_binary as String, owner: owner, mode: binary_mode, repo_root: instance.repo_root as String },
                               ])
-                              let host_state = concat(rcs_approved_files(mode: root_file), [
-                                SetupSystemReload,
-                                SetupLinger { account: account.user.name },
-                                SetupUserManager { uid: account.user.uid },
-                                SetupResolvedPrograms { account: account.user, home: account.home, workdir: instance.repo_root as String, store: resolved_program_store_root(serve_binary: instance.serve_binary) as String, runs: resolved_program_runs },
-                              ])
+                              let host_state = concat(rcs_approved_files(mode: root_file), [SetupSystemReload, SetupLinger { account: account.user.name }, SetupUserManager { uid: account.user.uid }])
                               RestrictedCompileSetupPlanned { steps: concat(concat(identity, directories), concat(files, host_state)) }
                             }
                           }
@@ -361,7 +324,6 @@ fn restricted_compile_setup_step_line(step: RestrictedCompileSetupStep) -> Strin
     SetupSystemReload => "systemctl daemon-reload (no unit is enabled or started)"
     SetupLinger { account } => join(["linger for ", account as String, " (its user manager runs without a login)"], "")
     SetupUserManager { uid } => join(["user manager user@", to_string(value: uid), ".service started, reloaded, and its ", user_work_slice_unit_name as String, " started"], "")
-    SetupResolvedPrograms { account, home: _, workdir: _, store, runs } => join(["resolved programs stored in ", store, " by ", to_string(value: count(runs)), " runs as ", account.name as String, " of the entries the forced command and its hand-off run, each with no request; each must report its program stored or reused"], "")
   }
 }
 
@@ -604,41 +566,6 @@ fn rcs_user_manager(uid: Int) -> RestrictedCompileStepOutcome {
   }
 }
 
-// WHAT A RUN SAID ABOUT ITS RESOLVED PROGRAM, read from the seed's own store lines
-// (v1_compiler.cli_run load_entry_for_functions): stored now, reused, or published by a concurrent writer.
-// A run that printed none of them stored nothing -- no store beside the binary, a refused commit, or a
-// resolve that failed -- and the step fails with what the run printed.
-fn restricted_compile_run_stored_a_program(stderr: String) -> Bool {
-  (string_contains(s: stderr, pattern: "[resolved-program] committed entry ")
-    || string_contains(s: stderr, pattern: "[resolved-program] reuse key=")
-    || string_contains(s: stderr, pattern: " published by another writer; its entry stands"))
-    && !string_contains(s: stderr, pattern: "[resolved-program] commit refused")
-}
-
-// ONE RUN AS THE ACCOUNT, in the service checkout, as sshd would start it for a connection with no request:
-// the account's ids and groups (setpriv), its home, its user manager's runtime directory -- through which the
-// run enters the account's user-work slice -- and no SSH_ORIGINAL_COMMAND, so the door answers that there is
-// no request and the child finds nothing staged. The answer is not this step's subject; the store line is.
-fn rcs_resolved_program_run(account: PosixUser, home: String, workdir: String, words: List<String>) -> RestrictedCompileStepOutcome {
-  let env = env_absolute_program().invocation as String
-  let as_account = concat([env, "-u", "SSH_ORIGINAL_COMMAND", concat("HOME=", home), concat("XDG_RUNTIME_DIR=/run/user/", to_string(value: account.uid))], words)
-  let stderr = match compute_exec(program: env, workdir: workdir, args: setpriv_reuid_regid_argv(user: account.name, group: account.name, init_groups: true, command_argv: as_account)) {
-    ComputeExecOk { stdout: _, stderr } => stderr
-    ComputeExecFailed { exit_code: _, stdout: _, stderr } => stderr
-  }
-  if restricted_compile_run_stored_a_program(stderr: stderr) { SetupStepHeld { detail: "stored" } }
-  else { SetupStepFailed { detail: concat("the run reported no stored program: ", trim(s: stderr)) } }
-}
-
-fn rcs_resolved_programs(account: PosixUser, home: String, workdir: String, runs: List<List<String>>) -> RestrictedCompileStepOutcome {
-  fold(runs, init: SetupStepHeld { detail: "" }, f: (acc, words) =>
-    match acc {
-      SetupStepFailed { detail } => SetupStepFailed { detail: detail }
-      SetupStepHeld { detail: _ } => rcs_resolved_program_run(account: account, home: home, workdir: workdir, words: words)
-    }
-  )
-}
-
 fn rcs_apply_step(stage: String, serve_binary_source: String, step: RestrictedCompileSetupStep) -> RestrictedCompileStepOutcome {
   match step {
     SetupGroup { name, gid } => rcs_group(name: name, gid: gid)
@@ -657,7 +584,6 @@ fn rcs_apply_step(stage: String, serve_binary_source: String, step: RestrictedCo
     SetupSystemReload => rcs_ran(what: "daemon-reload", e: rcs_run(argv: systemctl_daemon_reload_argv()), held: "reloaded")
     SetupLinger { account } => rcs_ran(what: "enable-linger", e: rcs_run(argv: loginctl_enable_linger_argv(subject: account)), held: "lingering")
     SetupUserManager { uid } => rcs_user_manager(uid: uid)
-    SetupResolvedPrograms { account, home, workdir, store: _, runs } => rcs_resolved_programs(account: account, home: home, workdir: workdir, runs: runs)
   }
 }
 

@@ -68,7 +68,6 @@ import gunbc.live_deploy.release_pair_delivery {
   pair_invocation_selection,
   release_pair_selector_path,
   release_pair_selector_next_path,
-  release_pair_serving_dir,
 }
 import gunbc.live_deploy.release_locus { RevisionBoundAtEmission }
 
@@ -748,7 +747,6 @@ type PairPublicationResume
   | ResumeMaterializeMember { locus: NonEmptyStr }
   | ResumeRestartOnly { locus: NonEmptyStr }
   | ResumePublishThenRestart { locus: NonEmptyStr }
-  | ResumeHandoffToReconcile {}
   | ResumeRefused { cause: NonEmptyStr }
 
 data pair_resume_unverified_locus_reason: NonEmptyStr = "pair resume unverified locus"
@@ -880,14 +878,12 @@ fn release_pair_publication_resume(
                       if target == bound_locus {
                         ResumeRestartOnly { locus: bound_locus }
                       } else {
-                        // NOT THE TABLE'S JURISDICTION — and not a plain refusal either. The pair is VERIFIED
-                        // complete and the selector names a different locus: moving it is the reconcile
-                        // decision, gated by the ancestry judgment. Returning a bare refusal here made the
-                        // ordinary interrupted A -> B (A selected, B staged) uncomposable — the executor had
-                        // nothing to consult. This arm DISCLAIMS the state; the executor must then carry the
-                        // reconcile's own publication decision (minted only from the ancestry-authorized
-                        // reconciliation), and refuses when no such decision was ever minted.
-                        ResumeHandoffToReconcile {}
+                        ResumeRefused {
+                          cause: concat(
+                            "the selector names ",
+                            concat(target, "; resuming a publication over a different selection is the reconcile decision, gated by the ancestry judgment")
+                          ) as NonEmptyStr
+                        }
                       }
                     SelectorEstablishedAbsent { path: selector_path } =>
                       match staging {
@@ -1095,191 +1091,6 @@ fn release_pair_launch_plan(selection: PairInvocationSelection) -> ReleasePairLa
     source_root: selection.source_root,
   }
 }
-
-// ---------------------------------------------------------------- the launch plan RECORD: strict framing
-//
-// THE ADMITTED LAUNCH PLAN AS DATA, NEVER AS COMMANDS (A2 slice 2, side-chat ruling (ii)). The admission leg
-// captures the selector ONCE, verifies the executable and hands the admitted subject — executable, source root,
-// revision — to the start path as a strictly framed text record at a derived path; the trampoline checks the
-// framing and execs a FIXED argument structure with the three fields as quoted arguments. There is no eval, no
-// generated shell command and no unquoted expansion anywhere on that path, and the record's three fields are the
-// ONLY things the start path consumes that admission produced. This module owns the framing both ways:
-// release_pair_launch_plan_record (validate) -> release_pair_launch_plan_record_text (render) ->
-// release_pair_launch_plan_record_parse (strict read). The writer and the reader are one authority, so the
-// trampoline's shape check and the model's parser judge the SAME grammar.
-
-data pair_launch_plan_frame_header: NonEmptyStr = "gunbc-pair-launch-plan/1"
-data pair_launch_plan_field_executable_word: NonEmptyStr = "executable"
-data pair_launch_plan_field_source_root_word: NonEmptyStr = "source_root"
-data pair_launch_plan_field_revision_word: NonEmptyStr = "revision"
-data pair_launch_plan_frame_line_separator: String = "\n"
-
-type PairLaunchPlanRecord
-  = PairLaunchPlanRecordReady { executable: NonEmptyStr, source_root: NonEmptyStr, revision: CommitSha }
-  | PairLaunchPlanRecordRefused { cause: NonEmptyStr }
-
-fn pair_launch_plan_field_absent(cause: NonEmptyStr) -> PairLaunchPlanRecord {
-  PairLaunchPlanRecordRefused { cause: cause }
-}
-
-// ADOPTION IS NOT PARSING: every field is validated here, so a record that reaches the renderer can never carry
-// a newline (which would forge an extra framing line), an empty value, a relative path or a non-hex revision.
-fn release_pair_launch_plan_record(plan: ReleasePairLaunchPlan) -> PairLaunchPlanRecord {
-  if plan.executable == "" {
-    pair_launch_plan_field_absent("the admitted executable is empty" as NonEmptyStr)
-  } else if string_contains(s: plan.executable, pattern: "\n") {
-    pair_launch_plan_field_absent("the admitted executable carries a newline — it cannot survive the record framing (fail-closed)" as NonEmptyStr)
-  } else if !plan.executable.starts_with(prefix: "/") {
-    pair_launch_plan_field_absent("the admitted executable is not an absolute path" as NonEmptyStr)
-  } else if plan.source_root == "" {
-    pair_launch_plan_field_absent("the admitted source root is empty" as NonEmptyStr)
-  } else if string_contains(s: plan.source_root, pattern: "\n") {
-    pair_launch_plan_field_absent("the admitted source root carries a newline — it cannot survive the record framing (fail-closed)" as NonEmptyStr)
-  } else if !plan.source_root.starts_with(prefix: "/") {
-    pair_launch_plan_field_absent("the admitted source root is not an absolute path" as NonEmptyStr)
-  } else if !lower_hex_40(value: plan.head as String) {
-    pair_launch_plan_field_absent("the admitted revision is not 40 lower hex characters" as NonEmptyStr)
-  } else {
-    PairLaunchPlanRecordReady {
-      executable: plan.executable as NonEmptyStr,
-      source_root: plan.source_root as NonEmptyStr,
-      revision: plan.head,
-    }
-  }
-}
-
-// RENDER: exactly four lines and a trailing newline — header, then one `word value` line per field, in this
-// order. Absent when the record was refused: a refused admission NEVER produces a body, so the leg can never
-// write framing for a subject it did not admit.
-fn release_pair_launch_plan_record_text(record: PairLaunchPlanRecord) -> Optional<String> {
-  match record {
-    PairLaunchPlanRecordRefused { cause: _ } => Absent
-    PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev } =>
-      Present {
-        value: join([
-          pair_launch_plan_frame_header as String, pair_launch_plan_frame_line_separator,
-          pair_launch_plan_field_executable_word as String, " ", exe as String, pair_launch_plan_frame_line_separator,
-          pair_launch_plan_field_source_root_word as String, " ", root as String, pair_launch_plan_frame_line_separator,
-          pair_launch_plan_field_revision_word as String, " ", rev as String, pair_launch_plan_frame_line_separator,
-        ], ""),
-      }
-  }
-}
-
-// THE VALUE OF A `word value` LINE: the first whitespace-delimited piece must be the expected word, and the
-// value is EVERYTHING after it (spaces included — re-joined exactly, never word-split). A line without the
-// word, or with nothing after it, is not that field.
-fn pair_launch_plan_line_value(line: String, word: String) -> Optional<String> {
-  match string_split_on(s: line, delimiter: " ") {
-    Empty => Absent
-    Cons { head: first, tail: rest } =>
-      if first == word {
-        match rest {
-          Empty => Absent
-          Cons { head: second, tail: _ } =>
-            match second {
-              "" => Absent
-              _ => Present { value: join(rest, " ") }
-            }
-        }
-      } else {
-        Absent
-      }
-  }
-}
-
-// STRICT READ: exactly four lines, exact header, exact field words in exact order, trailing newline present
-// (the split's fifth piece must be the terminator), and every adoption check re-applied — the reader never
-// trusts bytes that merely LOOK framed. Any deviation refuses.
-fn release_pair_launch_plan_record_parse(text: String) -> PairLaunchPlanRecord {
-  match string_split_on(s: text, delimiter: pair_launch_plan_frame_line_separator) {
-    Cons { head: l1, tail: r1 } =>
-      match r1 {
-        Cons { head: l2, tail: r2 } =>
-          match r2 {
-            Cons { head: l3, tail: r3 } =>
-              match r3 {
-                Cons { head: l4, tail: r4 } =>
-                  match r4 {
-                    Cons { head: extra, tail: more } =>
-                      match more {
-                        Empty =>
-                          match extra {
-                            "" => release_pair_launch_plan_record_fields(l1: l1, l2: l2, l3: l3, l4: l4)
-                            _ => pair_launch_plan_field_absent("the launch plan record carries trailing bytes after the revision line" as NonEmptyStr)
-                          }
-                        Cons { head: _, tail: _ } =>
-                          pair_launch_plan_field_absent("the launch plan record carries more than its four framed lines" as NonEmptyStr)
-                      }
-                    Empty =>
-                      pair_launch_plan_field_absent("the launch plan record is missing its terminating newline" as NonEmptyStr)
-                  }
-                Empty => pair_launch_plan_field_absent("the launch plan record is missing its revision line" as NonEmptyStr)
-              }
-            Empty => pair_launch_plan_field_absent("the launch plan record is missing its source root line" as NonEmptyStr)
-          }
-        Empty => pair_launch_plan_field_absent("the launch plan record is missing its executable line" as NonEmptyStr)
-      }
-    Empty => pair_launch_plan_field_absent("the launch plan record is empty" as NonEmptyStr)
-  }
-}
-
-fn release_pair_launch_plan_record_fields(l1: String, l2: String, l3: String, l4: String) -> PairLaunchPlanRecord {
-  let header = pair_launch_plan_frame_header as String
-  if l1 != header {
-    pair_launch_plan_field_absent("the launch plan record header is not the framed header" as NonEmptyStr)
-  } else {
-    match pair_launch_plan_line_value(line: l2, word: pair_launch_plan_field_executable_word as String) {
-      Absent => pair_launch_plan_field_absent("the executable line is not the framed executable field" as NonEmptyStr)
-      Present { value: exe } => match pair_launch_plan_line_value(line: l3, word: pair_launch_plan_field_source_root_word as String) {
-        Absent => pair_launch_plan_field_absent("the source root line is not the framed source root field" as NonEmptyStr)
-        Present { value: root } => match pair_launch_plan_line_value(line: l4, word: pair_launch_plan_field_revision_word as String) {
-          Absent => pair_launch_plan_field_absent("the revision line is not the framed revision field" as NonEmptyStr)
-          Present { value: rev } =>
-            // THE SAME ABSOLUTE-PATH ADMISSION AS THE MODEL FOLD (prefix, not "contains a slash"): the
-            // disk-side reader must never be weaker than the in-memory authority that wrote the bytes.
-            if !exe.starts_with(prefix: "/") {
-              pair_launch_plan_field_absent("the framed executable is not an absolute path" as NonEmptyStr)
-            } else if !root.starts_with(prefix: "/") {
-              pair_launch_plan_field_absent("the framed source root is not an absolute path" as NonEmptyStr)
-            } else if !lower_hex_40(value: rev) {
-              pair_launch_plan_field_absent("the framed revision is not 40 lower hex characters" as NonEmptyStr)
-            } else {
-              PairLaunchPlanRecordReady { executable: exe as NonEmptyStr, source_root: root as NonEmptyStr, revision: rev as CommitSha }
-            }
-        }
-      }
-    }
-  }
-}
-
-// THE PLAN RECORD'S PATH, ONE DERIVATION (beside the selector and its staging sibling, same serving dir): the
-// admission leg writes it, the trampoline reads it, the emission names it — all through this fold.
-fn release_pair_launch_plan_path(base_root: String) -> String {
-  join([release_pair_serving_dir(base_root: base_root), "/", "pair-launch-plan"], "")
-}
-
-fn release_pair_launch_plan_staging_path(base_root: String) -> String {
-  join([release_pair_launch_plan_path(base_root: base_root), ".next"], "")
-}
-
-// THE INVOCATION-PRIVATE HANDOFF TEMPLATE (side chat #17656 round-7 P1-1; round-8 P1 correction): beside
-// the plan it shadows, this is the mktemp -d TEMPLATE the launcher mints per start — an INVOCATION-PRIVATE
-// DIRECTORY (`template.XXXXXX`, mode 0700, created by the shell before the admission leg runs). THE RECORD
-// IS THEN CREATED NEW INSIDE THAT DIRECTORY (release_pair_launch_private_plan_name), on an initially ABSENT
-// path: the file-creating form of mktemp would have OCCUPIED the create-new destination before the leg ran
-// (the reviewer executed it: WriteCreateNew's hard-link publish refuses, exit 70, the admitted image never
-// runs). The leg never unlinks or truncates to make room — create-new's EEXIST stays the race guard — and
-// the launcher reads the record exactly once, then removes the record AND the directory. The published plan
-// path stays the audit copy — never read on the start path.
-fn release_pair_launch_private_plan_template(base_root: String) -> String {
-  join([release_pair_launch_plan_path(base_root: base_root), ".private"], "")
-}
-
-// THE ONE RECORD NAME INSIDE THE PRIVATE DIRECTORY (round-8 P1): the launcher derives the handoff path as
-// <private dir>/<this name> and names it to the leg through the single env row; the leg create-news the
-// bytes at exactly that path. One row, so the two sides of the handoff cannot spell it differently.
-data release_pair_launch_private_plan_name: NonEmptyStr = "plan"
 
 // THE FIRST OPERAND OF A SEALED COMMAND. ArgvCommand is sealed, so the shared readbacks ask it this one
 // question through the model instead of reaching around the seal.
@@ -1535,18 +1346,8 @@ type PairActivationVerdict
   = ActivatedWithRevision { revision: CommitSha }
   | Refused { cause: NonEmptyStr }
   | ActivationUndetermined { reason: NonEmptyStr }
-  | ActivationPendingReadiness { reason: NonEmptyStr }
 
 data pair_activation_unobserved_invocation_reason: NonEmptyStr = "pair activation invocation unobserved"
-
-// THE AWAITING-READINESS VERDICT (round-6 P1-3): every OBSERVABLE subject agrees with the admitted
-// selection — live invocation identity, executable, working root and the executing image's digest all read
-// back as admitted — and ONLY the health readback has not arrived. That is a started unit paying its cold
-// start on its own clock, not an undetermined reading: restarting it would restart the same admitted
-// invocation on every tick (the two-tick defect). The distinction is the fold's: ActivationUndetermined
-// stays for states whose SUBJECT agreement was never established (e.g. the executing image's digest was
-// never read back), which remain restart territory.
-data pair_activation_pending_readiness_reason: NonEmptyStr = "pair activation awaiting readiness"
 
 fn release_pair_activation_verdict(
   selection: PairInvocationSelection,
@@ -1605,10 +1406,10 @@ fn release_pair_activation_verdict(
           // observation reports another revision — would let a mismatched invocation pass.
           match observed.reported_revision {
             Absent =>
-              ActivationPendingReadiness {
+              ActivationUndetermined {
                 reason: concat(
-                  pair_activation_pending_readiness_reason,
-                  ": every subject reading (invocation identity, executable, working root, executing-image digest) agrees with the admitted selection and only the health readback is outstanding — a started unit paying its cold start, never a reason to restart the same invocation again"
+                  pair_activation_unobserved_invocation_reason,
+                  ": the invocation's reported revision was never observed, so activation is not yet credited"
                 ) as NonEmptyStr
               }
             Present { value: reported } =>

@@ -23,12 +23,6 @@ import gunbc.fleet.fleet_generation_execution { fleet_generation_lock }
 import gunbc.runner.runner_microvm_cell_readiness_location { cell_readiness_store_location }
 import gunbc.workspace_commissioning_location { workspace_commissioning_store_location }
 import gunbc.runner.runner_microvm_network { runner_microvm_converged_receipt_root }
-import gunbc.live_deploy.release_pair_activation { release_pair_launch_private_plan_template }
-import gunbc.live_deploy.release_pair_launcher_cli {
-  LauncherExecStartReady,
-  LauncherExecStartRefused,
-  release_pair_launcher_execstart,
-}
 import gunbc.live_deploy.belt_cadence { belt_exit_trigger_limit_interval, belt_exit_trigger_limit_burst, belt_tick_run_bound, belt_tick_cadence, instance_obligation_run_bound, belt_credential_recovery_backstop, belt_standings_refresh_backstop, belt_pair_delivery_backstop }
 import gunbc.roadmap.roadmap_belt_obligation { LaunchObligation }
 
@@ -253,13 +247,8 @@ import gunbc.live_deploy.spec {
   deployment_belt_credential_recovery_timer_unit_name, deployment_belt_credential_recovery_timer_unit_path,
   deployment_belt_standings_refresh_unit_name,
   deployment_pair_delivery_unit_name,
-  PairDelivery,
-  release_pair_launch_base_root_env,
-  release_pair_launch_admit_invocation_words,
   release_pair_deliver_base_root_env,
   release_pair_deliver_serve_unit_env, release_pair_deliver_repo_root_env,
-  release_pair_deliver_serve_binary_env,
-  release_pair_deliver_invocation_words,
   deployment_belt_exit_drain_service_unit_path, deployment_belt_answer_path_unit_path, deployment_belt_discovery_service_unit_path,
   deployment_belt_service_unit_path, deployment_belt_unit_install_target,
   deployment_publication_service_unit_name,
@@ -453,28 +442,6 @@ fn live_deploy_ingress_execstart(
   )), "") as NonEmptyStr
 }
 
-// THE START PATH (A2 slice 2, ruling (ii)): exactly which ExecStart the SERVE unit carries is decided by the
-// deployment's pair-delivery mode — the ONE existing mode authority (spec.dag::PairDelivery, which already gates
-// the apply_legs install/enable legs). NotPairDelivered renders the standing ingress ExecStart BYTE-IDENTICAL to
-// today (oracle-asserted in the emission witness); PairDelivered renders the launcher trampoline words with the
-// base root taken from the mode. The tailnet door and lab agent door pass StartPathIngress explicitly: the
-// flip covers the SERVE unit only (node boundary); widening them is a separate decision.
-type ServeUnitStartPath
-  = StartPathIngress
-  | StartPathLauncher { base_root: NonEmptyStr }
-
-fn pair_delivery_serve_start_path(mode: PairDelivery) -> ServeUnitStartPath {
-  match mode {
-    NotPairDelivered => StartPathIngress
-    PairDelivered { base_root: base_root } => StartPathLauncher { base_root: base_root }
-  }
-}
-
-// A refused trampoline emission is UNREACHABLE for any well-formed spec (every embedded word is a model-owned
-// path or word-list); like release_revision_not_installed_poison beside it, the arm renders a marker rather
-// than silently emitting a wrong unit, so the golden drift gate reds loudly at the emission, not on the host.
-data live_deploy_launcher_execstart_refusal_poison: NonEmptyStr = "__GUNBC_DEPLOY_UNREACHABLE__ the pair-delivery launcher trampoline refused its embedded words — a serve unit's identity word is not a safe single shell token. This marker is not a valid ExecStart, so the golden drift gate reds rather than emitting a unit whose launcher could be steered (gunbc.design_argument::fail_closed)."
-
 // THE TYPED UNIT VALUE IS A NAMED PRODUCER, so a reader that compares the EFFECTIVE unit on a host
 // against what this revision would install (gunbc.live_deploy.unit_standing) consumes the same
 // directive list the emission serializes, rather than re-parsing the rendered text. The doc
@@ -650,14 +617,12 @@ fn live_deploy_serve_unit_file_over(
     description: "gunbc roadmap HTTP server (gunbc run, ingress binding)" as NonEmptyStr,
     function: args.handler,
     listener: args.listener,
-    start_path: pair_delivery_serve_start_path(mode: spec.service.pair_delivery),
   )
 }
 
 fn live_deploy_serve_unit_file_over_listener(
   spec: DeploymentSpec, revision: ReleaseRevisionBinding, oidc_env: List<SystemdServiceDirective>,
   description: NonEmptyStr, function: NonEmptyStr, listener: HttpIngressListener,
-  start_path: ServeUnitStartPath,
 ) -> SystemdUnitFile {
   let svc = spec.service
   ServiceUnitFile {
@@ -672,77 +637,16 @@ fn live_deploy_serve_unit_file_over_listener(
       ServiceGroup { name: svc.service_user },
       ServiceSlice { name: deployment_slice_unit_name(names: spec.names) },
       WorkingDirectory { path: svc.repo_root },
-    ], concat(pair_launch_environment_directives(start_path: start_path), concat(user_manager_environment_directives(uid: svc.service_uid), concat(oidc_env, [
-      ExecStart { command: live_deploy_serve_unit_execstart(
-        svc: svc, function: function, listener: listener, revision: revision, start_path: start_path,
+    ], concat(user_manager_environment_directives(uid: svc.service_uid), concat(oidc_env, [
+      ExecStart { command: live_deploy_ingress_execstart(
+        binary: fixed_serve_binary_path(binary: svc.serve_binary),
+        entry: svc.serve_entry, binding_function: roadmap_ingress_function, handler: function,
+        listener: listener, revision: revision,
+        cpu_limit: svc.serve_cpu_limit, wall_limit: svc.serve_wall_limit,
       ) },
       Restart { policy: "on-failure" as NonEmptyStr },
-    ])))),
+    ]))),
     install: Installable { directives: [WantedBy { target: "multi-user.target" as NonEmptyStr }] },
-  }
-}
-
-// THE SERVE UNIT'S EXECSTART, DECIDED BY THE START PATH. StartPathIngress is the standing bytes — the call
-// below is the ORIGINAL expression, unchanged, so a NotPairDelivered emission is byte-identical to main.
-// StartPathLauncher hands the unit line to the trampoline fold: the admission leg runs through the unit's own
-// stable binary, and the served subject (executable, source root, revision) arrives ONLY through the framed,
-// shape-checked record.
-fn live_deploy_serve_unit_execstart(
-  svc: DeploymentServiceConfig<AdmittedFixedServeBinary>,
-  function: NonEmptyStr, listener: HttpIngressListener,
-  revision: ReleaseRevisionBinding, start_path: ServeUnitStartPath,
-) -> NonEmptyStr {
-  match start_path {
-    StartPathIngress => live_deploy_ingress_execstart(
-      binary: fixed_serve_binary_path(binary: svc.serve_binary),
-      entry: svc.serve_entry, binding_function: roadmap_ingress_function, handler: function,
-      listener: listener, revision: revision,
-      cpu_limit: svc.serve_cpu_limit, wall_limit: svc.serve_wall_limit,
-    )
-    StartPathLauncher { base_root: base_root } =>
-      match release_pair_launcher_execstart(
-        binary: fixed_serve_binary_path(binary: svc.serve_binary),
-        admit_words: release_pair_launch_admit_invocation_words(binary: fixed_serve_binary_path(binary: svc.serve_binary)),
-        private_template: release_pair_launch_private_plan_template(base_root: base_root as String) as NonEmptyStr,
-        entry: svc.serve_entry,
-        binding_function: roadmap_ingress_function,
-        handler: function,
-        listener: listener,
-        cpu_limit_ms: ingress_limit_ms(limit: svc.serve_cpu_limit),
-        wall_limit_ms: ingress_limit_ms(limit: svc.serve_wall_limit),
-      ) {
-        LauncherExecStartReady { command: command } =>
-          // THE ONE UNIT-EXPANSION SITE (side chat #17656 round-7 note 1): every `$` the trampoline means
-          // LITERALLY (named carriers, `$(...)` substitutions, `$@`) is doubled to `$$` here, where the
-          // directive bytes are composed — systemd performs its own `$NAME`/`${NAME}` and `%x` expansion on
-          // ExecStart words before the shell sees them, and `$$`/`%%` are the documented pass-through
-          // escapes. This applies to the LAUNCHER arm only; the StartPathIngress expression above is the
-          // original call, so a NotPairDelivered emission stays byte-identical to main.
-          launcher_unit_expansion_escape(text: command) as NonEmptyStr
-        LauncherExecStartRefused { cause: _ } => live_deploy_launcher_execstart_refusal_poison
-      }
-  }
-}
-
-// THE UNIT-EXPANSION PASS-THROUGH DOUBLING: `%` -> `%%` then `$` -> `$$`, one pass each, using the two
-// authorities' declared text operations (std.host_text::replace — the same replace-all every emitter site
-// already trusts). No `%` or `$` exists in any VALIDATED word today (the fold guards reject them); the
-// doubling is what lets the trampoline use shell variables at all, and it composes the directive bytes
-// through ONE site so no second serializer can forget it.
-fn launcher_unit_expansion_escape(text: String) -> String {
-  replace(s: replace(s: text, from: "%", to: "%%"), from: "$", to: "$$")
-}
-
-// THE LAUNCHER'S OWN IDENTITY ROW, present ONLY in PairDelivered mode: the base root the admission leg reads.
-// Nothing else in the unit differs between the two start paths.
-fn pair_launch_environment_directives(start_path: ServeUnitStartPath) -> List<SystemdServiceDirective> {
-  match start_path {
-    StartPathIngress => []
-    StartPathLauncher { base_root: base_root } => [
-      Environment { assignment: join([
-        release_pair_launch_base_root_env as String, "=", base_root as String,
-      ], "") as NonEmptyStr },
-    ]
   }
 }
 
@@ -805,8 +709,6 @@ fn live_deploy_tailnet_door_serve_unit_file(
     description: "gunbc roadmap tailnet door (gunbc run, ingress binding)" as NonEmptyStr,
     function: concat(spec.service.serve_function as String, deployment_tailnet_door_function_suffix) as NonEmptyStr,
     listener: HttpIngressUnixSocket { path: socket, mode: http_ingress_unix_socket_mode },
-    // The pair-delivery flip covers the SERVE unit only (node boundary): the door keeps the standing start.
-    start_path: StartPathIngress,
   )
 }
 
@@ -850,8 +752,6 @@ fn live_deploy_agent_door_serve_unit_file(
     description: "gunbc roadmap lab agent door (gunbc run, ingress binding)" as NonEmptyStr,
     function: concat(spec.service.serve_function as String, deployment_agent_door_function_suffix) as NonEmptyStr,
     listener: HttpIngressUnixSocket { path: socket, mode: http_ingress_unix_socket_mode },
-    // The pair-delivery flip covers the SERVE unit only (node boundary): the door keeps the standing start.
-    start_path: StartPathIngress,
   )
 }
 
@@ -1502,15 +1402,12 @@ fn live_deploy_belt_pair_delivery_unit_file(spec: DeploymentSpec, base_root: Non
       Environment { assignment: join([
         release_pair_deliver_repo_root_env as String, "=", svc.repo_root as String,
       ], "") as NonEmptyStr },
-      // THE UNIT'S OWN BINARY, AS A ROW OF ITS OWN IDENTITY: the lease delegate re-runs THIS binary with
-      // THESE ExecStart words (one authority: release_pair_deliver_invocation_words, consumed by both the
-      // emission here and the delegate there), so the wrapped continuation is the unit itself — the bytes
-      // emitted here are unchanged; the binary path now also reaches the unit as its own row.
-      Environment { assignment: join([
-        release_pair_deliver_serve_binary_env as String, "=", fixed_serve_binary_path(binary: svc.serve_binary),
-      ], "") as NonEmptyStr },
     ], concat(user_manager_environment_directives(uid: svc.service_uid), [
-      ExecStart { command: join(release_pair_deliver_invocation_words(binary: fixed_serve_binary_path(binary: svc.serve_binary)), " ") as NonEmptyStr },
+      ExecStart { command: join([
+        fixed_serve_binary_path(binary: svc.serve_binary),
+        " run --source-root dag --source-root src/v2",
+        " --entry dag/gunbc/live_deploy/release_pair_deliver_cli.dag --function release_pair_deliver_once_cli",
+      ], "") as NonEmptyStr },
     ])),
     install: NotInstallable,
   }

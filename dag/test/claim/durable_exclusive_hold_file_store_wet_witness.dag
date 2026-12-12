@@ -11,7 +11,7 @@ import std.durable_exclusive_hold {
   DurableHoldOwnerRef, DurableHoldReleaseRef, DurableHoldReleaseRefusal, DurableHoldHolderLiveness,
   HolderObservedDead, HolderObservedLive,
   HoldReleaseSlotAbsent, HoldReleaseAlreadyFree, HoldReleaseHeldByAnotherOwner,
-  HoldReleaseAgainstAnotherGeneration, HoldReleaseSlotUndecodable, HoldReleaseObservationUnavailable, hold_fence_of, DurableHoldRef,
+  HoldReleaseAgainstAnotherGeneration, HoldReleaseSlotUndecodable, HoldReleaseObservationUnavailable,
 }
 import gunbc.durable_cas_file_store { cas_file_slot_path }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
@@ -28,7 +28,7 @@ import gunbc.durable_exclusive_hold_file_store {
   FileHoldReleasePlan, FileHoldReleaseAssessment, FileHoldReleasePlanned, FileHoldReleaseNotEligible,
   FileHoldReleaseOutcome, FileHoldReleased, FileHoldReleaseLost, FileHoldReleaseStoreUnavailable,
   FileHoldReleaseKeyNotSlotAddressable,
-  file_hold_release_assess, file_hold_release_commit, file_hold_ref,
+  file_hold_release_assess, file_hold_release_commit,
 }
 
 // WET CONTROLS FOR THE HOLD PROTOCOL OVER THE REAL FILE STORE. The pure walls
@@ -137,7 +137,7 @@ fn wh_slot_generation_absent(root: NonEmptyStr, generation: Int) -> Bool {
 fn wh_assess(root: NonEmptyStr, owner: String, acquired: Int, reason: String) -> FileHoldReleaseAssessment {
   file_hold_release_assess(
     root: root, slot_key: "cell",
-    owner: wh_owner(text: owner), presented: hold_fence_of(hold: file_hold_ref(root: root, slot_key: "cell" as NonEmptyStr), generation: acquired), released_by: wh_release(text: reason),
+    owner: wh_owner(text: owner), acquired_generation: acquired, released_by: wh_release(text: reason),
   )
 }
 
@@ -582,70 +582,5 @@ test fn w_production_reader_is_the_declared_get_and_unobservable() -> Bool {
         _ => shell.Remove.RecursiveForce(path: root_path).success && false
       }
     _ => shell.Remove.RecursiveForce(path: root_path).success && false
-  }
-}
-
-// CROSS-HOLD CONSERVATION THROUGH THE REAL ASSESS+COMMIT ROUTE. Acquire A (slot "a") and B (slot
-// "b"); present A's OWN acquisition fence to release B -> refused at the shared fence (the presented
-// resource is A's, not B's). The refusal frees NEITHER hold: B then releases cleanly on its own
-// acquisition fence, and A remains intact until its own fence releases it. This exercises the real
-// file-store assessment and commit -- the recorded acquisition identity is what discriminates, not two
-// fences assembled in the test.
-test fn a_release_presented_with_another_holds_acquisition_fence_is_refused_and_leaves_both_holds_by_real_execution() -> Bool {
-  let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
-  match file_hold_acquire(root: root, slot_key: "a" as NonEmptyStr, requested_owner: wh_owner(text: "holder-a")) {
-    FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence_a } =>
-      match file_hold_acquire(root: root, slot_key: "b" as NonEmptyStr, requested_owner: wh_owner(text: "holder-b")) {
-        FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence_b } =>
-          (match file_hold_release_assess(root: root, slot_key: "b" as NonEmptyStr, owner: wh_owner(text: "holder-b"), presented: fence_a, released_by: wh_release(text: "foreign")) {
-            FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => true
-            FileHoldReleasePlanned { plan: _ } => false
-          })
-          && (match file_hold_release_assess(root: root, slot_key: "b" as NonEmptyStr, owner: wh_owner(text: "holder-b"), presented: fence_b, released_by: wh_release(text: "done-b")) {
-            FileHoldReleasePlanned { plan: p } => match file_hold_release_commit(plan: p) {
-              FileHoldReleased { slot_key: _, generation: _ } => true
-              _ => false
-            }
-            _ => false
-          })
-          && (match file_hold_release_assess(root: root, slot_key: "a" as NonEmptyStr, owner: wh_owner(text: "holder-a"), presented: fence_a, released_by: wh_release(text: "done-a")) {
-            FileHoldReleasePlanned { plan: p } => match file_hold_release_commit(plan: p) {
-              FileHoldReleased { slot_key: _, generation: _ } => true
-              _ => false
-            }
-            _ => false
-          })
-        _ => false
-      }
-    _ => false
-  }
-}
-
-// THE SAME SLOT KEY IN ANOTHER STORE IS A FOREIGN RESOURCE. Two fresh stores, same slot key "x",
-// same owner spelling. Presenting store-1's acquisition fence to release store-2's slot refuses (the
-// resource carries the store); store-2 is left held and then releases cleanly on its own fence. This is
-// the same-slot-key / different-store case the reviewer requires, through the real commit route.
-test fn the_same_slot_key_in_another_store_refuses_a_cross_store_release_by_real_execution() -> Bool {
-  let r1 = wh_fresh_root() as NonEmptyStr
-  let r2 = wh_fresh_root() as NonEmptyStr
-  match file_hold_acquire(root: r1, slot_key: "x" as NonEmptyStr, requested_owner: wh_owner(text: "holder-x")) {
-    FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence_x1 } =>
-      match file_hold_acquire(root: r2, slot_key: "x" as NonEmptyStr, requested_owner: wh_owner(text: "holder-x")) {
-        FileHoldAcquired { slot_key: _, owner: o2, generation: _, acquisition_fence: fence_x2 } =>
-          (match file_hold_release_assess(root: r2, slot_key: "x" as NonEmptyStr, owner: o2, presented: fence_x1, released_by: wh_release(text: "cross-store")) {
-            FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => true
-            FileHoldReleasePlanned { plan: _ } => false
-          })
-          && (match file_hold_release_assess(root: r2, slot_key: "x" as NonEmptyStr, owner: o2, presented: fence_x2, released_by: wh_release(text: "done-x")) {
-            FileHoldReleasePlanned { plan: p } => match file_hold_release_commit(plan: p) {
-              FileHoldReleased { slot_key: _, generation: _ } => true
-              _ => false
-            }
-            _ => false
-          })
-        _ => false
-      }
-    _ => false
   }
 }

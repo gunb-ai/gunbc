@@ -3,21 +3,26 @@ module test.claim.census_identity_callable_not_a_type_witness
 import std.types { String, Bool, Int }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest,
-  inline_fixture_module_at, manifest_fixture,
-  row_count, selector_all_blocking, cmp_eq, cmp_at_least,
+  MultiModuleCompileFixture,
+  MultiModuleCompileFixtureOutcome,
+  FixtureInstrumentRefused,
+  FixtureCompileRefused,
+  FixtureCompileCompleted,
+  fixture_source,
+  compile_fixture,
+  fixture_blocking_rows
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ON THE RUNNER ROUTE (layer 2, family B). The seed instrument path (compile_fixture over
-// compile_dag_multi_module_fixture) and the hand fold (fixture_blocking_rows) are replaced by runner
-// rows on the SAME hermetic host fold (manifest_fixture, every module rendered, the caller's OWNED entry
-// path) -- not single_module_fixture. The oracle read only the BLOCKING diagnostic rows, so the port keeps
-// exactly that: the accept arm is a zero AllBlocking census (completed => zero blocking; a refusal carries
-// a blocking row, so a zero-blocking census is exactly the completed-and-clean state), and the refuse arm
-// is a positive AllBlocking census (a completed compile carries zero blocking rows, so a positive blocking
-// count is the refused state, never a completed one; a broken manifest is the typed CensusNotRunnable).
+// 743bd53: a unique census fn taken as a type via lookup_type_by_name, so
+// `census_exit("x")` inhabited Named(census_exit) rather than ProcessExit
+// (srv3_boot_once_cd if-branches). census_exit has params, so it is
+// DeclaredCallableResolved; IdentityResolved is the OtherItem residual
+// (Present identity + FuncSigUnresolved), covered by
+// type_match_for_direct_call_target and the seed control in
+// census_identity_call_type.rs. This fixture is isolated: census_exit is
+// the only such name in the pool and is unimported.
 
 data decoy_identity_callable: String = "module kmfx.ident_decoy\n\ntype ProcessExit = ExitSuccess | ExitFailure { reason: String }\n\ntype ProbeBox = { n: Int }\n\nfn census_exit(reason: String) -> ProcessExit {\n  ExitFailure { reason: reason }\n}\n"
 
@@ -25,21 +30,34 @@ data probe_identity_and_ctor: String = "module kmfx.ident_probe\n\nimport kmfx.i
 
 data probe_missing_callee: String = "module kmfx.ident_probe\n\nfn broken() -> Int { definitely_not_a_callee(1) }\n"
 
-fn run_with_decoy(probe: String) -> RunnerFixtureManifest {
-  manifest_fixture(modules: [
-    inline_fixture_module_at(path: "kmfx_ident_decoy.dag", content: decoy_identity_callable),
-    inline_fixture_module_at(path: "kmfx_ident_probe.dag", content: probe)],
-    entry: "kmfx_ident_probe.dag")
+fn run_with_decoy(probe: String) -> MultiModuleCompileFixtureOutcome {
+  compile_fixture(fixture: MultiModuleCompileFixture {
+    sources: [
+      fixture_source(path: "kmfx_ident_decoy.dag", content: decoy_identity_callable),
+      fixture_source(path: "kmfx_ident_probe.dag", content: probe)
+    ],
+    entry: "kmfx_ident_probe.dag"
+  })
 }
 
-test data a_census_identity_exit_call_inhabits_process_exit: CompileFixtureRow =
-  row_count(
-    fixture: run_with_decoy(probe: probe_identity_and_ctor),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 0)
+fn completed_without_blocking(o: MultiModuleCompileFixtureOutcome) -> Bool {
+  match o {
+    FixtureCompileCompleted { diagnostics: rows, module_count: _, emitted_files: _, resolved_rust_functions: _, source_digest: _, compiler_digest: _ } =>
+      (fixture_blocking_rows(rows: rows) |> count) == 0
+    FixtureCompileRefused { diagnostics: _, module_count: _, source_digest: _, compiler_digest: _ } => false
+    FixtureInstrumentRefused { cause: _ } => false
+  }
+}
 
-test data a_missing_census_identity_callee_still_refuses: CompileFixtureRow =
-  row_count(
-    fixture: run_with_decoy(probe: probe_missing_callee),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(), k: 1)
+test fn a_census_identity_exit_call_inhabits_process_exit() -> Bool {
+  completed_without_blocking(o: run_with_decoy(probe: probe_identity_and_ctor))
+}
+
+test fn a_missing_census_identity_callee_still_refuses() -> Bool {
+  match run_with_decoy(probe: probe_missing_callee) {
+    FixtureCompileRefused { diagnostics: rows, module_count: _, source_digest: _, compiler_digest: _ } =>
+      (fixture_blocking_rows(rows: rows) |> count) > 0
+    FixtureCompileCompleted { diagnostics: _, module_count: _, emitted_files: _, resolved_rust_functions: _, source_digest: _, compiler_digest: _ } => false
+    FixtureInstrumentRefused { cause: _ } => false
+  }
+}

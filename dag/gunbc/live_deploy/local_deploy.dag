@@ -49,6 +49,7 @@ import gunbc.fleet.fleet_posix_accounts { grounded_posix_principal_name }
 // refuse when they do not hold.
 
 data live_deploy_local_plan_name: String = "live_deploy_local_plan"
+data live_deploy_local_apply_name: String = "live_deploy_local_apply"
 
 // The access of the operator on the deployment's host, running from the checkout (LocalShell).
 fn live_deploy_local_access() -> DeployAccess {
@@ -116,21 +117,50 @@ fn live_deploy_local_plan(instance_id: String) -> ProcessExit {
   }
 }
 
-// THE APPLY HALF IS RETIRED (operator decision 2026-12-10, escalation msg_1d9d597d; prod gap 1 F1).
-// The CI dashboard_deploy transaction (gunbc.live_deploy.apply live_deploy_apply_prod_role_transaction_wet,
-// the fleet-converge workflow's dashboard_deploy step) is the ONE deploy path. This entry must not stay
-// callable unfenced — and nothing fences it because NOTHING may call it: the typed refusal is its FIRST
-// act, ahead of selection, admission, candidate observation and every receipt leg. The machinery that lost
-// its last consumer with this retirement is DELETED in this change (live_deploy_local_apply_admitted,
-// live_deploy_local_apply_name), `gunbc converge --mode deploy` refuses with the same named cause, and the
-// CLI help names the retirement. Coverage surrendered, named rather than discovered later: the
-// receipted-local-route claims retire with the route; the OperatorLocalApply provenance variant itself
-// stays live (gunbc.roadmap.roadmap_launch_deployment_receipt consumes it). Nothing was observed or mutated.
+// THE APPLY HALF. Every arm after the selection writes a receipt: a refusal before the fold writes the
+// typed refusal receipt naming this route, and the fold writes the apply receipt on each of its arms.
 fn live_deploy_local_apply(instance_id: String) -> ProcessExit {
-  exit_failure(
-    reason: concat(
-      "live_deploy local apply: OperatorLocalDeployDissolved — the operator-local apply route is retired (operator decision 2026-12-10, escalation msg_1d9d597d); the CI dashboard_deploy transaction is the one deploy path; nothing was observed or mutated (instance ",
-      concat(instance_id, ")"),
-    )
-  )
+  match live_deploy_local_route_admission(route: live_deploy_local_apply_name, instance_id: instance_id) {
+    LocalRouteRefused { reason } => exit_failure(reason: reason)
+    LocalRouteAdmitted { deployment } =>
+      live_deploy_local_apply_admitted(deployment: deployment, access: live_deploy_local_access(), verdict_dir: live_deploy_local_verdict_dir(deployment: deployment))
+  }
+}
+
+// The verdict directory is the caller's, so a control can hand it a directory with no verdict and observe the
+// refusal receipt without any path to the fold.
+fn live_deploy_local_apply_admitted(deployment: DesiredDeployment, access: DeployAccess, verdict_dir: String) -> ProcessExit {
+  match observe_candidate_release() {
+    CandidateUnobservable { cause: why } =>
+      live_deploy_refused_with_receipt(
+        transaction: live_deploy_local_apply_name,
+        deployment: deployment,
+        arm: "CandidateUnobservable",
+        detail: candidate_unobservable_detail(cause: why),
+        exit: exit_failure(reason: candidate_unobservable_detail(cause: why)),
+      )
+    CandidateObserved { candidate: candidate } =>
+      match live_deploy_pre_swap_for_deployment(deployment: deployment, verdict_dir: verdict_dir) {
+        PreSwapRefused { reason } =>
+          live_deploy_refused_with_receipt(
+            transaction: live_deploy_local_apply_name,
+            deployment: deployment,
+            arm: "PreSwapRefused",
+            detail: reason,
+            exit: exit_failure(reason: reason),
+          )
+        PreSwapAdmitted =>
+          live_deploy_receipted_with_candidate(
+            transaction: live_deploy_local_apply_name,
+            deployment: deployment,
+            access: access,
+            candidate: candidate,
+            approval: RouteHoldsNoApproval { route: live_deploy_local_apply_name as NonEmptyStr },
+            provenance: OperatorLocalApply {
+              host: access.host.identity,
+              principal: grounded_posix_principal_name(p: access.principal),
+            },
+          )
+      }
+  }
 }

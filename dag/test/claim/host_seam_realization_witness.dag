@@ -420,28 +420,29 @@ test fn the_carried_concat_separated_seam_emits_its_bridge_not_a_refusal() -> Co
   )
 }
 
-// AN UNBRIDGED SEAM'S CALL NEVER TOUCHES THE RUNTIME-NAME LOOKUP. One of the seam identities the bridge
-// inventory does not carry (`std.realization_measurement::observed_peak_resident_bytes`, whose `PrimitiveIdentity`
-// has no `rust_host_bridge_shapes` row) is called from a fixture and compiled by the real emitter. What the call
-// site renders is the located RUNTIME refusal `v1_rt::unrealized_host_seam::<T>(..)` NAMING THE IDENTITY, and what
-// it must never render is a bridge call derived from the spelling -- `v1_rt::observed_peak_resident_bytes(` is what
-// a name-keyed fallback would produce, for a symbol the Rust target does not have. It must not become a
-// `compile_error!` either: refusing that class at emission is the rung after every reachable seam is realized or
-// deleted (roadmap node host-seams-realized-or-refused-at-emission), and this slice does not take it. The specimen
-// was `std.content_hash::sha256_hex_of_text` until that seam gained its bridge row (operator ruling, 2026-12-10);
-// its call now renders the bridge, which test.claim.sha256_hex_of_text_declared_home_witness holds.
-// (`std.reflection::discriminant` cannot witness this: its call is folded to the type name before the
-// realization decision is reached, so it renders neither a bridge nor a refusal.)
+// AN UNBRIDGED SEAM'S CALL NEVER TOUCHES THE RUNTIME-NAME LOOKUP. One of the 18 seam identities the bridge
+// inventory does not carry (`std.content_hash::sha256_hex_of_text`, whose `PrimitiveIdentity` has no
+// `rust_host_bridge_shapes` row, and which has live callers across the corpus -- the count is on the pull
+// request) is called from a fixture and
+// compiled by the real emitter. What the call site renders is the located RUNTIME refusal
+// `v1_rt::unrealized_host_seam::<T>(..)` NAMING THE IDENTITY, and what it must never render is a bridge call
+// derived from the spelling -- `v1_rt::sha256_hex_of_text(` is what a name-keyed fallback would produce, for a
+// symbol the Rust target does not even have. It must not become a `compile_error!` either: refusing that class
+// at emission is the rung after every reachable seam is realized or deleted
+// (`dag/gunbc/roadmap/roadmap_authority.dag:3644`), and this slice does not take it. See the pull request's
+// divergence section for the population and its owner. (`std.reflection::discriminant` cannot witness this:
+// its call is folded to the type name before the realization decision is reached, so it renders neither a
+// bridge nor a refusal.)
 fn unbridged_seam_call_fixture() -> String {
-  "module test.claim.host_seam_unbridged_call\nimport std.integer { Int }\nimport std.realization_measurement { observed_peak_resident_bytes }\n\nfn peak_probe() -> Int {\n  observed_peak_resident_bytes()\n}\n"
+  "module test.claim.host_seam_unbridged_call\nimport std.content_hash { sha256_hex_of_text }\n\nfn hash_probe(s: String) -> String {\n  sha256_hex_of_text(text: s)\n}\n"
 }
 
 test fn an_unbridged_seam_call_emits_the_located_refusal_not_a_name_bridge() -> CompileFixtureRow {
   row_with_emitted_text(
     single_module_fixture(inline_fixture_module(unbridged_seam_call_fixture())),
     "src/test_claim_host_seam_unbridged_call.rs",
-    ["v1_rt::unrealized_host_seam::<", "observed_peak_resident_bytes"],
-    ["v1_rt::observed_peak_resident_bytes(", "compile_error!("]
+    ["v1_rt::unrealized_host_seam::<", "sha256_hex_of_text"],
+    ["v1_rt::sha256_hex_of_text(", "compile_error!("]
   )
 }
 

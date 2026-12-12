@@ -22,11 +22,11 @@ import gunbc.bmc.bmc_custody_read {
   CustodyCredentialUnreadable,
   bmc_custody_credential,
 }
-import std.delivery { Answered, ProvenNotSent, Uncertain }
 import gunbc.secret_provision_actuator {
   SecretContainerAbsent,
   SecretContainerCreated,
-  SecretContainerCreateRejected,
+  SecretContainerCreationOutcomeUnknown,
+  SecretContainerCreationRefused,
   SecretContainerObserved,
   SecretObservationRefused,
   create_secret_container,
@@ -264,12 +264,10 @@ fn bmc_establish_custody_container(secret_id: NonEmptyStr, token: Secret) -> Bmc
       BmcCustodyRefused { reason: concat("custody: the credential container could not be read: ", c as String) }
     SecretContainerAbsent { project: _, secret_id: _ } =>
       match create_secret_container(project: fleet_secrets_gcp_project, secret_id: secret_id, token: token) {
-        Answered { answer: SecretContainerCreated { container: _ }, running: _ } => BmcCustodyEstablished
-        Answered { answer: SecretContainerCreateRejected { cause: c }, running: _ } =>
-          BmcCustodyRefused { reason: concat("custody: the credential container is absent and the service refused to create it: ", c as String) }
-        ProvenNotSent { cause: c } =>
-          BmcCustodyRefused { reason: concat("custody: the container create never reached the service and may be re-run: ", c as String) }
-        Uncertain { cause: c } =>
+        SecretContainerCreated { container: _ } => BmcCustodyEstablished
+        SecretContainerCreationRefused { cause: c } =>
+          BmcCustodyRefused { reason: concat("custody: the credential container is absent and could not be created: ", c as String) }
+        SecretContainerCreationOutcomeUnknown { cause: c } =>
           BmcCustodyRefused { reason: concat("custody: CreateSecret outcome UNKNOWN -- do not re-run; confirm by hand whether the container exists: ", c as String) }
       }
   }

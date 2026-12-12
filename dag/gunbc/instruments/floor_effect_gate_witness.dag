@@ -5,76 +5,74 @@ import gunbc.ci.ci_gate {
   ExtdepsExternalAuthorityGate, DagCompileCleanGate, GeneratedArtifactDriftGate, ExtdepsScopePlacementGate,
   ProseRowIntroductionGate
 }
-import std.process { ProcessExit }
+import std.process { exit_ok }
 import gunbc.instruments.ci_gates { run_spec_gate }
+import gunbc.instruments.extdeps_scope_placement_gate { scope_placement_failure_receipt }
+import gunbc.instruments.prose_row_introduction_gate { prose_row_gate_failure_receipt }
+import gunbc.instruments.dag_compile_clean_gate { dag_compile_clean_failure_receipt }
 
-// WHAT THIS ENTRY IS. Seven gate wrappers, one per CI gate spec, each answering the gate's OWN
-// std.process ProcessExit: the wrapper body IS the gate call, so the refusal reason the gate built
-// reaches the claim surface intact (ClaimOutcome::ExitFailure in src/v1/stage0/src/cli_run.rs prints
-// it on the row). Each wrapper used to read `exit_ok(e: run_spec_gate(g: ...))`, which threw that
-// reason away one frame above the executor that carries it — the typed value was in hand at the
-// wrapper boundary and flattened to a Bool (gunbc.design_argument::value_disposition_and_named_binding_use
-// over a typed carrier; the same shape gunbc#11342 fixed one layer down). Retyped 2026-12-11 under
-// roadmap node gate-refusal-reason-survives-wrapper.
-//
-// THE MACHINERY THAT EXISTED ONLY BECAUSE OF THE COLLAPSE, AND IS GONE. Three
-// <witness>_failure_receipt companions (extdeps_scope_placement_gate_failure_receipt,
-// prose_row_introduction_gate_failure_receipt, dag_compile_clean_gate_failure_receipt) were declared
-// HERE — not in the gate modules that build the reason — because claim_executor derives a failure
-// receipt from a Bool witness's own name and evaluates it in the WITNESS entry's context
-// (gunbc.test_module_hygiene failure_receipt_companion is the single naming authority). Their only
-// job was to recompute, as a String, the reason the wrapper had just discarded; they and their
-// gate-module delegates (extdeps_scope_placement_gate.scope_placement_failure_receipt,
-// prose_row_introduction_gate.prose_row_gate_failure_receipt,
-// dag_compile_clean_gate.dag_compile_clean_failure_receipt) are deleted with the retype. The typed
-// reason accessors they were built on (scope_placement_failure_reason, dag_compile_clean_failure_reason)
-// stay: they project a ProcessExit the caller already holds, which is what a consumer needs.
-//
-// THE CONSUMER THAT REPLACES THEM: test.claim.gate_wrapper_refusal_reason_witness
-// (wrapper_refusal_carries_the_gate_reason, wrapper_refusal_carries_the_exit_code) reads the reason
-// and the code off a wrapper's own exit and requires both to be the gate's. Its subject is
-// DagCompileCleanGate, which refuses deterministically on every host (the withdrawn floor
-// compile-clean receipt answers GateNotRun), so the claim discriminates without depending on a
-// missing toolchain. Reintroducing exit_ok in any wrapper here turns those claims red: a Bool carries
-// neither the reason nor the code, so the consumer no longer type-checks.
-//
-// WHAT IS NOT HERE, AND WHY. The seed_runner_loudness_probe_* pair used to sit here so
+// claim_executor derives a failure-receipt companion from a Bool witness's own name and evaluates
+// it in THIS entry's context, so the companion must be declared here beside the witness it explains
+// — not only in the gate module that builds the reason. Naming is mechanical: <witness>_passes or
+// <witness>_holds yields <witness>_failure_receipt, delegated to
+// gunbc.test_module_hygiene.failure_receipt_companion (the single authority;
+// cli_run::failure_receipt_companion routes through the same module). The
+// scope_placement_gate_loudness_seed_probe_* pair — a hermetic always-false _passes witness plus
+// its failure_receipt companion — USED to live here solely so
 // dag/test/claim/long/extdeps_scope_placement_gate_loudness_witness.dag could execute
-// production seed_runner_bool_false_failure_detail against a located receipt; it is gone with that
-// host builtin (the interpreter back-door removal), and the reason it ever taught this entry a lesson
-// is worth keeping: the companion is evaluated in the WITNESS entry's context, so importing this
-// module to reach the probe pulled this entry's whole gate closure — 718 modules against the witness's
-// own 62 — into a witness that needed none of it.
-// The same asymmetry is why the wrappers stay plain `fn` and not `test fn`: this closure is the seven
-// production gates, several of them wet (the emit-host gate compiles six language smokes, the
-// generated-artifact gate regenerates the artifact population), and no executing lane is authorized
-// to pay for them. The consumer above imports the entry for its subject precisely because it must
-// read the wrapper, and its own claim reaches only the deterministic gate.
+// production seed_runner_bool_false_failure_detail against a located receipt. It is deleted from
+// this entry and declared IN that witness entry instead (seed_runner_loudness_probe_*), because the
+// companion is evaluated in the WITNESS entry's context and importing this module to reach the
+// probe pulled this entry's whole gate closure — 718 modules against the witness's own 62 — into a
+// witness that needs none of it. Mute frontier (identity join on this entry, 2026-08-18): seven
+// _passes witnesses, four _failure_receipt companions
+// (extdeps_scope_placement_gate_failure_receipt, prose_row_introduction_gate_failure_receipt,
+// dag_compile_clean_gate_failure_receipt; the
+// _companion_name helper that used to sit here is deleted with the probe pair — its one reader was
+// the same witness, which now asks gunbc.test_module_hygiene failure_receipt_companion directly).
+// Three production gates still return bare returned Bool(false) on refusal with no located receipt:
+// cheap_claim_pool_gate, emit_host_gate, extdeps_external_authority_gate. Dissolution trigger: a
+// gate leaves this frontier when this entry declares its <witness>_failure_receipt companion beside
+// the _passes witness. Frontier counts are hand-authored prose debt — dissolve-on: derived
+// projection from this entry's declarations (see loudness_witness_note sequencing note).
 
-fn emit_host_gate_passes() -> ProcessExit {
-  run_spec_gate(g: EmitHostGate)
+fn emit_host_gate_passes() -> Bool {
+  exit_ok(e: run_spec_gate(g: EmitHostGate))
 }
 
-fn cheap_claim_pool_gate_passes() -> ProcessExit {
-  run_spec_gate(g: CheapClaimPoolGate)
+fn cheap_claim_pool_gate_passes() -> Bool {
+  exit_ok(e: run_spec_gate(g: CheapClaimPoolGate))
 }
 
-fn extdeps_external_authority_gate_passes() -> ProcessExit {
-  run_spec_gate(g: ExtdepsExternalAuthorityGate)
+fn extdeps_external_authority_gate_passes() -> Bool {
+  exit_ok(e: run_spec_gate(g: ExtdepsExternalAuthorityGate))
 }
 
-fn dag_compile_clean_gate_passes() -> ProcessExit {
-  run_spec_gate(g: DagCompileCleanGate)
+fn dag_compile_clean_gate_passes() -> Bool {
+  exit_ok(e: run_spec_gate(g: DagCompileCleanGate))
 }
 
-fn generated_artifact_drift_gate_passes() -> ProcessExit {
-  run_spec_gate(g: GeneratedArtifactDriftGate)
+fn generated_artifact_drift_gate_passes() -> Bool {
+  exit_ok(e: run_spec_gate(g: GeneratedArtifactDriftGate))
 }
 
-fn extdeps_scope_placement_gate_passes() -> ProcessExit {
-  run_spec_gate(g: ExtdepsScopePlacementGate)
+fn extdeps_scope_placement_gate_passes() -> Bool {
+  exit_ok(e: run_spec_gate(g: ExtdepsScopePlacementGate))
 }
 
-fn prose_row_introduction_gate_passes() -> ProcessExit {
-  run_spec_gate(g: ProseRowIntroductionGate)
+fn extdeps_scope_placement_gate_failure_receipt() -> String {
+  gunbc.instruments.extdeps_scope_placement_gate.scope_placement_failure_receipt()
 }
+
+fn prose_row_introduction_gate_passes() -> Bool {
+  exit_ok(e: run_spec_gate(g: ProseRowIntroductionGate))
+}
+
+fn prose_row_introduction_gate_failure_receipt() -> String {
+  gunbc.instruments.prose_row_introduction_gate.prose_row_gate_failure_receipt()
+}
+
+fn dag_compile_clean_gate_failure_receipt() -> String {
+  dag_compile_clean_failure_receipt()
+}
+
