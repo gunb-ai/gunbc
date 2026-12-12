@@ -993,13 +993,14 @@ fn deployment_execution_lease_bind(
               // had flock exit 0 for this writer while the old shell mint exited 91).
               deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
             PathNameAbsent {} =>
-              // THE ACQUISITION NEVER MINTS. Absence is the deployment-setup-not-complete arm, written down
-              // with the remedy: the pair-delivery entry publishes the claim through the existing install
-              // privileges before anything PairDelivered can run. Minting here would let an unprivileged
-              // writer silently self-authorize its own lease, or die at exit 91 in a root-owned 0755 base
-              // root — the reviewer's reproduction. Neither is acquisition's business.
-              BindRefused {
-                cause: concat("no lease claim is published at the derived path (", concat(lock_path as String, ") — the deployment setup has not published this deployment's claim; the pair-delivery install arm publishes it through the existing install privileges, and acquisition never mints (fail-closed, nothing was created)")) as NonEmptyStr
+              match deployment_execution_lease_publish_lock(
+                lock_path: lock_path,
+                binding_row: row,
+                stage_path: deployment_execution_lease_stage_path(lock_path: lock_path, token: "1" as NonEmptyStr),
+              ) {
+                PublishRefused { cause: cause } => BindRefused { cause: cause }
+                PublishAdmitted {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
+                PublishRaceOccupied {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
               }
           }
       }
@@ -1061,7 +1062,7 @@ fn deployment_execution_lease_publish_claim(
               } else {
                 match deployment_execution_lease_publish_lock(
                   lock_path: lock_path,
-                  binding_row: row,
+                  binding_row: concat("gunbc-deployment-execution-lease/1 host=", concat(host_identity as String, concat(" deployment=", concat(deployment_name as String, concat(" instance=", instance_id as String))))) as NonEmptyStr,
                   stage_path: deployment_execution_lease_stage_path(lock_path: lock_path, token: mint_token),
                 ) {
                   PublishRefused { cause: cause } => BindRefused { cause: cause }
