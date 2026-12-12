@@ -23,7 +23,7 @@ import v2.std.decl_index { DataItem, FnItem, ItemKind, OtherItem }
 import v2.compiler.normalize { normalize_census, normalize_with, NormalizeWithIsolatedAllocator }
 import v2.compiler.parse { parse_artifact_span_index, PreparedGrammar, parse_module_prepared }
 import v2.compiler.tokenize { PreparedLexRules, tokenize_prepared }
-import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, Rejected }
+import v2.std.diagnostic { Accepted, Diagnostic, ExternalContractUnknown, None, NonEmptyDiagnostics, Outcome, Rejected, Unavailable, diagnostics_singleton, outcome_accepted, textual_whole_file_locus }
 import v2.std.namespace_alias { AliasBindingRow }
 import v2.std.node { Node, symbol_intern_lexeme, symbol_lexeme }
 import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
@@ -552,4 +552,59 @@ fn last_separator_index(xs: List<Char>) -> Optional<Nat> {
 type Pair {
   i: Nat
   found: Optional<Nat>
+}
+
+// THE NORMALIZED TREE THE KEYED READ BUILDS: the same tokenize, parse, header admission and normalize
+// that home_module_text_read runs, returning the NormalizedTree a consumer needs for resolution or other
+// post-normalize work. The header admission is the same rule (module_header_admits_cited).
+fn home_module_normalized_text_read(home: String, file: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> Outcome<NormalizedTree> {
+  match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: file), prepared: lex) {
+    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    Accepted { value: stream, diagnostics: _ } =>
+      match parse_module_prepared(tokens: stream, prepared: prepared) {
+        Rejected { diagnostics: d } => Rejected { diagnostics: d }
+        Accepted { value: artifact, diagnostics: _ } =>
+          match module_header_admits_cited(read: module_header_of_parsed_root(root: artifact.tree), cited: home) {
+            HeaderDisagreesWithCitedModule { cited: _, declared: _ } =>
+              Rejected { diagnostics: diagnostics_singleton(d: normalized_read_refusal(file: file, stage: "declared-module")) }
+            HeaderLineAbsent =>
+              Rejected { diagnostics: diagnostics_singleton(d: normalized_read_refusal(file: file, stage: "no-module-header")) }
+            HeaderLineMalformed { cause: _ } =>
+              Rejected { diagnostics: diagnostics_singleton(d: normalized_read_refusal(file: file, stage: "malformed-module-header")) }
+            HeaderAdmitsCitedModule { declared: _ } =>
+              match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
+                Rejected { diagnostics: d } => Rejected { diagnostics: d }
+                Accepted { value: scoped, diagnostics: _ } => outcome_accepted(value: scoped.tree)
+              }
+          }
+      }
+  }
+}
+
+// THE NORMALIZED TREE FOR ONE HOME READ FROM ITS DERIVED FILE: the same route home_module_read takes
+// (layout law derives the path, filesystem reads, header admission runs) but returning the full
+// NormalizedTree a consumer needs for resolution.
+fn home_module_normalized_read(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> Outcome<NormalizedTree> {
+  match module_file(layout: repository_storage_layout(), name: home) {
+    ModuleNameUnderivable { name: name, cause: _ } =>
+      Rejected { diagnostics: diagnostics_singleton(d: normalized_read_refusal(file: name, stage: "no-layout-file")) }
+    ModuleFileDerived { file: f } => {
+      let path = repository_path_of_module_file(file: f)
+      let read = Filesystem.Read(path: path)
+      if !read.success {
+        Rejected { diagnostics: diagnostics_singleton(d: normalized_read_refusal(file: path, stage: "unreadable")) }
+      } else {
+        home_module_normalized_text_read(home: home, file: path, text: read.content, prepared: prepared, lex: lex)
+      }
+    }
+  }
+}
+
+// A helper diagnostic for the normalized-text reader's refusal arms.
+fn normalized_read_refusal(file: String, stage: String) -> Diagnostic {
+  Diagnostic {
+    reason: symbol_intern_lexeme(lexeme: concat("module_file_read.normalized.", stage)),
+    at: textual_whole_file_locus(file: symbol_intern_lexeme(lexeme: file)),
+    correction: Unavailable { reason: ExternalContractUnknown }
+  }
 }
