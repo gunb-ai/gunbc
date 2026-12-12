@@ -5585,20 +5585,23 @@ fn roster_tag_ctx_inside(inner: RosterByteRange, outer: RosterByteRange) -> Bool
 // Attribution is by BYTE RANGE, never by node value (Node == Node is the proven misreading:
 // v2.test.claim.callexec.synthetic_facts_key_collision). Absent = no containing match.
 fn roster_tag_ctx_owner_range(x: RosterByteRange, matches: List<Node>, spans: SpanIndex) -> Optional<RosterByteRange> {
-  fold_list(xs: matches, empty: Absent, cons: fn(acc, m) {
+  let containing = fold_list(xs: matches, empty: [], cons: fn(acc, m) {
     match roster_tag_ctx_range(node: m, spans: spans) {
       Absent => acc
-      Present { value: mr } =>
-        if roster_tag_ctx_inside(inner: x, outer: mr) {
-          match acc {
-            Absent => Present { value: mr }
-            Present { value: br } => if mr.start > br.start { Present { value: mr } } else { acc }
-          }
-        } else {
-          acc
-        }
+      Present { value: mr } => if roster_tag_ctx_inside(inner: x, outer: mr) { list_snoc_item(xs: acc, item: mr) } else { acc }
     }
   })
+  let best_start = fold_list(xs: containing, empty: -1, cons: fn(acc, r) { if r.start > acc { r.start } else { acc } })
+  if best_start < 0 {
+    Absent
+  } else {
+    fold_list(xs: containing, empty: Absent, cons: fn(acc, r) {
+      match acc {
+        Present { value: _ } => acc
+        Absent => if r.start == best_start { Present { value: r } } else { acc }
+      }
+    })
+  }
 }
 
 fn roster_tag_ctx_in_match_of(x: Node, m: Node, matches: List<Node>, spans: SpanIndex) -> Bool {
