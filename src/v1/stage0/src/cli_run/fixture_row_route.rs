@@ -252,6 +252,10 @@ enum CensusSelector {
         subject: String,
         severity: Severity,
     },
+    /// A subject at the given severity, ANY diagnostic class. Mirrors the seed `blocking_any`:
+    /// absence of a class is NOT the same as 'any' in `Located` (which requires one), so the
+    /// class-agnostic case is named explicitly here rather than by omitting a field.
+    AtSubject { subject: String, severity: Severity },
 }
 
 /// THE COMPARATORS the single-census `Count` uses. Observed sums are non-negative, so the corpus's
@@ -494,6 +498,10 @@ fn parse_census_selector(ctx: &InterpContext, selector: &Value) -> Result<Census
             }),
             "NotLocated" => Ok(CensusSelector::NotLocated {
                 class: str_field(ctx, fields, "diagnostic_class")?,
+                subject: str_field(ctx, fields, "subject_name")?,
+                severity: parse_census_severity(ctx, fields)?,
+            }),
+            "AtSubject" => Ok(CensusSelector::AtSubject {
                 subject: str_field(ctx, fields, "subject_name")?,
                 severity: parse_census_severity(ctx, fields)?,
             }),
@@ -1866,6 +1874,10 @@ fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 
                 severity_matches(severity, *blocking)
                     && !(class == want_class && subject == want_subject)
             }
+            CensusSelector::AtSubject {
+                subject: want_subject,
+                severity,
+            } => severity_matches(severity, *blocking) && subject == want_subject,
         })
         .map(|(_, _, _, count)| *count)
         .sum()
@@ -2657,6 +2669,47 @@ mod tests {
                 &rows
             ),
             census_count_sum(&CensusSelector::AllBlocking, &rows)
+        );
+    }
+
+    #[test]
+    fn the_at_subject_selector_is_class_agnostic_but_subject_specific() {
+        // Discriminator for AtSubject through the real comparator. A wrong impl that returned 0
+        // always, or that pinned a class, must FAIL this.
+        //   (ClassA, s,      blocking)  -> INCLUDED
+        //   (ClassB, s,      blocking)  -> INCLUDED (same subject, DIFFERENT class)
+        //   (ClassA, other,  blocking)  -> EXCLUDED (different subject)
+        //   (ClassA, s,      advisory)  -> EXCLUDED (not blocking under Severity::Blocking)
+        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
+            (c.to_string(), s.to_string(), blk, n)
+        };
+        let rows = vec![
+            row("ClassA", "s", true, 2),
+            row("ClassB", "s", true, 3),
+            row("ClassA", "other", true, 5),
+            row("ClassA", "s", false, 7),
+        ];
+        // Same subject across two classes counts (2 + 3); advisory at that subject is excluded.
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::AtSubject {
+                    subject: "s".to_string(),
+                    severity: Severity::Blocking,
+                },
+                &rows
+            ),
+            5
+        );
+        // An unmatched subject reports 0, proving it is subject-specific not merely class-agnostic.
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::AtSubject {
+                    subject: "absent".to_string(),
+                    severity: Severity::Blocking,
+                },
+                &rows
+            ),
+            0
         );
     }
 
