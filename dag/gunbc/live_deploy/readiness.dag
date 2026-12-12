@@ -27,6 +27,13 @@ import gunbc.live_deploy.intent {
   live_deploy_health_url_over_socket,
 }
 import gunbc.roadmap.roadmap_static_site { roadmap_site_health_path }
+// THE TYPED READINESS PROBE'S WIRE CONTRACT. The deploy does not re-model what "ready" means: it
+// reads the instance's own answer, decoded by the serve's own decoder, and folds it in.
+import gunbc.roadmap.roadmap_serve_readiness {
+  RoadmapServeReadinessReply, ServeReadinessReplyReady, ServeReadinessReplyPending,
+  ServeReadinessReplyRefused, ServeReadinessReplyUnreadable, ServeReadinessReplyTransportRefused,
+  RoadmapServeAnsweringIdentity, roadmap_serve_readiness_of_body, roadmap_serve_readiness_path,
+}
 import extdeps.tailscale.serve { ServeRootMount, ServeSetPath }
 import gunbc.roadmap.roadmap_site_surface_observe { roadmap_site_tree_surface_bundle }
 import gunbc.roadmap.roadmap_site_surface_expect {
@@ -110,10 +117,21 @@ type ServiceReadinessPending
   | ServiceObservedUnhealthy { status: HttpStatus, detail: String }
   | ServiceReadinessIdentityPending { cause: HealthzRefusalCause }
   | ServiceTailnetDoorPending { socket: NonEmptyStr, detail: String }
+  // THE PROCESS IS THE RELEASE AND IS SERVING IT, AND THE ROADMAP SURFACES IT WILL HAND OUT ARE NOT
+  // READY YET. Every arm of that answer is a state the next belt tick ends (the instance names which,
+  // in gunbc.roadmap.roadmap_serve_readiness), and the poll's own bound is the deadline on the waiting
+  // -- this leg sets no timeout of its own (gunbc.readiness: retry cadence belongs to the caller).
+  | ServiceServedRoadmapPending { detail: String }
 
 type ServiceReadinessRefusal
   = ServiceReadinessAccessDenied { reason: String }
   | ServiceReadinessPollBound { refusal: ServiceNotReady }
+  // THE ROADMAP SURFACES REFUSE, AND WAITING WILL NOT FIX IT: the authority the answer speaks under
+  // refused, the freshness law could not be judged, or the readiness route -- which the release being
+  // deployed owns -- could not be answered or answered something no decoder admits. Refused stops the
+  // poll, which is the point: a deploy that polled through a refusal would be hiding a broken
+  // authority behind a timeout.
+  | ServiceServedRoadmapRefused { detail: String }
 
 type ServiceReadiness
   = Readiness<ServiceReadyEvidence, ServiceReadinessPending, ServiceReadinessRefusal>
@@ -128,9 +146,13 @@ fn service_readiness_reason(r: ServiceReadiness) -> String {
       healthz_refusal_reason(cause: cause)
     Pending { cause: ServiceTailnetDoorPending { socket, detail } } =>
       join(["the tailnet door at ", socket as String, " is not serving this release: ", detail], "")
+    Pending { cause: ServiceServedRoadmapPending { detail } } =>
+      join(["the served roadmap surfaces are not ready: ", detail], "")
     Refused { cause: ServiceReadinessAccessDenied { reason } } => reason
     Refused { cause: ServiceReadinessPollBound { refusal } } =>
       service_not_ready_reason(refusal: refusal)
+    Refused { cause: ServiceServedRoadmapRefused { detail } } =>
+      join(["the served roadmap surfaces refuse: ", detail], "")
   }
 }
 
@@ -250,8 +272,8 @@ fn healthz_effective_read_from_status_get(success: Bool, stdout: String, error: 
   }
 }
 
-fn live_deploy_healthz_get_local(port: Int, spec: DeploymentSpec) -> HealthzEffectiveRead {
-  let url = live_deploy_health_url_for_port(port: port)
+fn live_deploy_healthz_get_local(port: Int, spec: DeploymentSpec, path: NonEmptyStr = roadmap_site_health_path) -> HealthzEffectiveRead {
+  let url = live_deploy_health_url_for_port(port: port, path: path)
   match live_deploy_healthz_probe_deadline(spec: spec) {
     Absent => HealthzProbeRefused { probe_error: healthz_probe_deadline_ungrounded }
     Present { value: deadline } => {
@@ -299,6 +321,7 @@ fn live_deploy_healthz_get_fleet_ssh(
   spec: DeploymentSpec,
   target: SshTarget,
   context: FleetSshExecutionContext,
+  path: NonEmptyStr = roadmap_site_health_path,
 ) -> HealthzEffectiveRead {
   match live_deploy_healthz_probe_deadline(spec: spec) {
     Absent => HealthzProbeRefused { probe_error: healthz_probe_deadline_ungrounded }
@@ -307,14 +330,14 @@ fn live_deploy_healthz_get_fleet_ssh(
         outcome: typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,
           target: target,
           context: context,
-          argv: http_client_get_with_status_argv(url: live_deploy_health_url_for_port(port: port), max_time: deadline),
+          argv: http_client_get_with_status_argv(url: live_deploy_health_url_for_port(port: port, path: path), max_time: deadline),
         ),
       )
   }
 }
 
-fn live_deploy_healthz_get_ssh(port: Int, spec: DeploymentSpec, host: NonEmptyStr) -> HealthzEffectiveRead {
-  let url = live_deploy_health_url_for_port(port: port)
+fn live_deploy_healthz_get_ssh(port: Int, spec: DeploymentSpec, host: NonEmptyStr, path: NonEmptyStr = roadmap_site_health_path) -> HealthzEffectiveRead {
+  let url = live_deploy_health_url_for_port(port: port, path: path)
   match live_deploy_healthz_probe_deadline(spec: spec) {
     Absent => HealthzProbeRefused { probe_error: healthz_probe_deadline_ungrounded }
     Present { value: deadline } => live_deploy_healthz_get_ssh_within(url: url, host: host, deadline: deadline)
@@ -341,11 +364,21 @@ fn live_deploy_healthz_get_ssh_within(url: NonEmptyStr, host: NonEmptyStr, deadl
   }
 }
 
-fn live_deploy_healthz_get_for_port(port: Int, spec: DeploymentSpec, transport: HostEffectTransport) -> HealthzEffectiveRead {
+// THE LOOPBACK PROBE, at whichever route of the one listener the caller is asking. The path defaults
+// to /healthz -- the startup fingerprint, and what every existing caller asks. The typed readiness
+// probe (roadmap_serve_readiness_reply_of_healthz_read) asks /readyz over THIS fold: same transport
+// arms, same derived deadline, same reply classification, so a readiness answer read over ssh is not a
+// weaker observation than a local one.
+fn live_deploy_healthz_get_for_port(
+  port: Int,
+  spec: DeploymentSpec,
+  transport: HostEffectTransport,
+  path: NonEmptyStr = roadmap_site_health_path,
+) -> HealthzEffectiveRead {
   match transport {
-    LocalShell => live_deploy_healthz_get_local(port: port, spec: spec)
-    SshShell { ssh_host: h } => live_deploy_healthz_get_ssh(port: port, spec: spec, host: h)
-    FleetSsh { target: t, context: c, kind: _ } => live_deploy_healthz_get_fleet_ssh(port: port, spec: spec, target: t, context: c)
+    LocalShell => live_deploy_healthz_get_local(port: port, spec: spec, path: path)
+    SshShell { ssh_host: h } => live_deploy_healthz_get_ssh(port: port, spec: spec, host: h, path: path)
+    FleetSsh { target: t, context: c, kind: _ } => live_deploy_healthz_get_fleet_ssh(port: port, spec: spec, target: t, context: c, path: path)
     EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
       HealthzProbeRefused {
         probe_error: "health probe refused EmitArtifactThenThinRun transport",
@@ -768,30 +801,44 @@ fn live_deploy_service_ready_once_for_deploy(
       // ONE render of the tree's surface per attempt, shared by the loopback and door legs: both compare
       // against the same carrier-free bundle.
       let bundle = roadmap_site_tree_surface_bundle()
-      service_readiness_with_tailnet_door(
-        loopback: observe_service_readiness_from_healthz(
-          read: live_deploy_healthz_get_for_port(
+      service_readiness_with_served_roadmap_readiness(
+        release: service_readiness_with_tailnet_door(
+          loopback: observe_service_readiness_from_healthz(
+            read: live_deploy_healthz_get_for_port(
+              port: deployment_plan_listen_port(spec: spec),
+              spec: spec,
+              transport: transport,
+            ),
+            bundle: bundle,
+            expected_revision: candidate.revision,
+            expected_surface_identity: candidate.expected_surface_identity,
+          ),
+          door_socket: deployment_tailnet_door_socket(names: spec.names),
+          door: fn() {
+            match deployment_tailnet_door_socket(names: spec.names) {
+              Absent => Pending { cause: ServiceProbeUnanswered { detail: "this deployment has no tailnet door" } }
+              Present { value: socket } =>
+                observe_service_readiness_from_healthz(
+                  read: live_deploy_healthz_get_for_socket(socket: socket, spec: spec, transport: transport),
+                  bundle: bundle,
+                  expected_revision: candidate.revision,
+                  expected_surface_identity: candidate.expected_surface_identity,
+                )
+            }
+          },
+        ),
+        // THE THIRD LEG, AND THE ONE THAT ASKS ABOUT THE ROADMAP: read only when the release itself is
+        // already proven on the port, over the same loopback fold, and judged against the same two
+        // expectations. See service_readiness_with_served_roadmap_readiness.
+        reply: fn() {
+          live_deploy_roadmap_serve_readiness_get(
             port: deployment_plan_listen_port(spec: spec),
             spec: spec,
             transport: transport,
-          ),
-          bundle: bundle,
-          expected_revision: candidate.revision,
-          expected_surface_identity: candidate.expected_surface_identity,
-        ),
-        door_socket: deployment_tailnet_door_socket(names: spec.names),
-        door: fn() {
-          match deployment_tailnet_door_socket(names: spec.names) {
-            Absent => Pending { cause: ServiceProbeUnanswered { detail: "this deployment has no tailnet door" } }
-            Present { value: socket } =>
-              observe_service_readiness_from_healthz(
-                read: live_deploy_healthz_get_for_socket(socket: socket, spec: spec, transport: transport),
-                bundle: bundle,
-                expected_revision: candidate.revision,
-                expected_surface_identity: candidate.expected_surface_identity,
-              )
-          }
+          )
         },
+        expected_revision: candidate.revision,
+        expected_surface_identity: candidate.expected_surface_identity,
       )
     }
   }
@@ -811,6 +858,157 @@ fn live_deploy_service_ready_once_for_bundle(
         expected_revision: release_revision,
         expected_surface_identity: bundle.bundle_identity,
       )
+  }
+}
+
+// ── THE SERVED ROADMAP SURFACES ARE PART OF READINESS ──────────────────────────────────────
+//
+// /healthz answers WHICH RELEASE this process is, from the bytes it rendered at startup; it cannot
+// answer whether the roadmap surfaces the process will hand out are usable, because those come from
+// the stored served-observation index, which the fingerprint never reads. The typed probe at /readyz
+// (gunbc.roadmap.roadmap_serve_readiness) answers that question, and the deploy reads it here so that
+// "ready" means what the roadmap claims it means.
+//
+// THIS LEG CAN ONLY EVER MAKE THE ANSWER MORE NEGATIVE, NEVER GREENER. The release's own verdict comes
+// first and is passed through untouched when it is already Pending or Refused: a process that is not
+// provably the release being deployed has no opinion about what it serves that is worth reading. The
+// reply is decoded by the serve's own decoder, so what the deploy believes about readiness is exactly
+// what the instance said -- or a located refusal to have said it.
+
+// THE REPLY, READ THROUGH THE ONE MODELED PROBE FOLD. Nothing here re-spells a URL, a deadline or a
+// transport arm: it is live_deploy_healthz_get_for_port with the path pointed at the readiness route,
+// so an ssh or fleet leg is the same observation as a local one. The healthz read type's routing is
+// the fold's own (healthz_effective_read_from_status_body routes a reply that names a release to
+// HealthzBodyRead whatever its status, and the readiness body names its release for exactly that
+// reason); an answered-unhealthy reply is one whose body named no release at all, which is not a
+// readiness answer and says so with the detail the fold kept.
+fn roadmap_serve_readiness_reply_of_healthz_read(read: HealthzEffectiveRead) -> RoadmapServeReadinessReply {
+  match read {
+    HealthzBodyRead { body } => roadmap_serve_readiness_of_body(body: body)
+    HealthzAnsweredUnhealthy { status: _, detail } =>
+      ServeReadinessReplyUnreadable {
+        reason: join(["the readiness route answered a server error with a body that names no release: ", detail], ""),
+      }
+    HealthzProbeRefused { probe_error } => ServeReadinessReplyTransportRefused { detail: probe_error }
+  }
+}
+
+fn live_deploy_roadmap_serve_readiness_get(
+  port: Int,
+  spec: DeploymentSpec,
+  transport: HostEffectTransport,
+) -> RoadmapServeReadinessReply {
+  roadmap_serve_readiness_reply_of_healthz_read(
+    read: live_deploy_healthz_get_for_port(
+      port: port,
+      spec: spec,
+      transport: transport,
+      path: roadmap_serve_readiness_path,
+    ),
+  )
+}
+
+// WHICH PROCESS ANSWERED, JUDGED AGAINST THE SAME TWO EXPECTATIONS THE FINGERPRINT WAS JUDGED AGAINST.
+// An answer from a stranger -- an old serve that still holds the port, a foreign listener, a process
+// from the previous release -- is Pending and not Ready: the next poll may catch the restarted
+// process, and certifying a stranger's readiness would be certifying a fact this deploy never
+// observed. Naming both values is what makes the refusal checkable rather than mysterious.
+fn served_roadmap_answering_refusal(
+  answering: RoadmapServeAnsweringIdentity,
+  expected_revision: CommitSha,
+  expected_surface_identity: Fnv1a64Structural,
+) -> String? {
+  if answering.revision != (expected_revision as String) {
+    Present {
+      value: join(
+        [
+          "the readiness answer came from revision ",
+          answering.revision,
+          " while this deploy is putting ",
+          expected_revision as String,
+          " on the port",
+        ],
+        "",
+      )
+    }
+  } else if answering.surface_bundle_identity != (expected_surface_identity.digest as String) {
+    Present {
+      value: join(
+        [
+          "the readiness answer came from a process holding surface ",
+          answering.surface_bundle_identity,
+          " while this release carries surface ",
+          expected_surface_identity.digest as String,
+        ],
+        "",
+      )
+    }
+  } else {
+    none
+  }
+}
+
+fn served_roadmap_stranger_pending(why: String) -> ServiceReadiness {
+  Pending { cause: ServiceServedRoadmapPending { detail: why } }
+}
+
+// THE FOLD-IN. `reply` is a thunk because the extra read is owed only when there is something to
+// judge: a release already Pending or Refused on its own fingerprint never pays for a probe whose
+// answer cannot change the verdict.
+fn service_readiness_with_served_roadmap_readiness(
+  release: ServiceReadiness,
+  reply: fn() -> RoadmapServeReadinessReply,
+  expected_revision: CommitSha,
+  expected_surface_identity: Fnv1a64Structural,
+) -> ServiceReadiness {
+  match release {
+    Refused { cause: c } => Refused { cause: c }
+    Pending { cause: c } => Pending { cause: c }
+    Ready { evidence: e } =>
+      match reply() {
+        ServeReadinessReplyTransportRefused { detail } =>
+          Refused {
+            cause: ServiceServedRoadmapRefused {
+              detail: join(
+                [
+                  "the readiness route did not answer while /healthz did: ",
+                  detail,
+                  " -- the route belongs to the release being deployed, so this is not a slow process",
+                ],
+                "",
+              ),
+            },
+          }
+        ServeReadinessReplyUnreadable { reason } =>
+          Refused { cause: ServiceServedRoadmapRefused { detail: reason } }
+        ServeReadinessReplyReady { answering: a, evidence: _ } =>
+          match served_roadmap_answering_refusal(
+            answering: a,
+            expected_revision: expected_revision,
+            expected_surface_identity: expected_surface_identity,
+          ) {
+            Present { value: why } => served_roadmap_stranger_pending(why: why)
+            Absent => Ready { evidence: e }
+          }
+        ServeReadinessReplyPending { answering: a, arm: arm, detail: d } =>
+          match served_roadmap_answering_refusal(
+            answering: a,
+            expected_revision: expected_revision,
+            expected_surface_identity: expected_surface_identity,
+          ) {
+            Present { value: why } => served_roadmap_stranger_pending(why: why)
+            Absent => Pending { cause: ServiceServedRoadmapPending { detail: join([arm, ": ", d], "") } }
+          }
+        ServeReadinessReplyRefused { answering: a, arm: arm, detail: d } =>
+          match served_roadmap_answering_refusal(
+            answering: a,
+            expected_revision: expected_revision,
+            expected_surface_identity: expected_surface_identity,
+          ) {
+            Present { value: why } => served_roadmap_stranger_pending(why: why)
+            Absent => Refused { cause: ServiceServedRoadmapRefused { detail: join([arm, ": ", d], "") } }
+          }
+      }
   }
 }
 
