@@ -13,10 +13,10 @@ import std.types { String, Int, Bool, List }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, NonEmptyStr,
-  cmp_eq,
+  cmp_eq, cmp_at_least,
   inline_fixture_module, single_module_fixture,
-  row_selector_counts_eq, row_primary_blocking_class,
-  selector_all_blocking, selector_classes, severity_blocking
+  row_count, row_selector_counts_eq, row_primary_blocking_class,
+  selector_all_blocking, selector_classes, selector_classes_not_located, severity_blocking
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -53,4 +53,31 @@ test data primary_blocking_first_when_other_class_follows: CompileFixtureRow =
   row_primary_blocking_class(
     fixture: single_module_fixture(source: inline_fixture_module(content: ie_then_mf)),
     expected_class: "InternalError" as NonEmptyStr
+  )
+
+// --- ClassesNotLocated (leaf L1c) ---
+// A fixture whose ONLY blocking rows are MissingField (an empty product), with NO InternalError.
+data mf_only: String = "module probe_l1c_mf_only\ntype Pair { a: Int, b: Int }\nfn g() -> Pair { Pair { } }\n"
+
+// POSITIVE: bad_source's InternalError blocking rows sit at subjects other than the sentinel key, so
+// a class-scoped "not at this subject" selector counts them (>= 1). Uses the class filter, not the broad
+// all-class complement.
+test data classes_not_located_counts_wanted_class_outside_key: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: bad_source)),
+    selector: selector_classes_not_located(diagnostic_class: "InternalError", subject_name: "zz_never_a_subject_key", severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
+
+// CLASS-FILTER GUARD (the L1c eval-red target): on a MissingField-only fixture there is NO InternalError
+// row, so the class-scoped selector must count 0 (HELD at == 0). The BROAD complement (NotLocated) and a
+// mutated eval arm that DROPS the `class == want` conjunct would both count the MissingField blocking
+// rows and report > 0, flipping this DID-NOT-HOLD. The class filter is what keeps it green.
+test data classes_not_located_is_class_scoped_absent_class_is_zero: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: mf_only)),
+    selector: selector_classes_not_located(diagnostic_class: "InternalError", subject_name: "zz_never_a_subject_key", severity: severity_blocking()),
+    cmp: cmp_eq(),
+    k: 0
   )
