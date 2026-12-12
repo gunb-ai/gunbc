@@ -714,7 +714,7 @@ impl DemandAcquisition {
                 "no layout acquisition has run, so no closure can be handed forward".to_string(),
             );
         }
-        Ok(admitted.clone())
+        Ok(admitted.iter().filter(|p| { let stem = p.trim_end_matches(".dag"); !admitted.iter().any(|q| q.starts_with(&(stem.to_string() + "/"))) }).cloned().collect())
     }
 
     fn settle_with(
