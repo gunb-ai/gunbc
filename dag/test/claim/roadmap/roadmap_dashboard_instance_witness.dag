@@ -1,5 +1,6 @@
 module test.claim.roadmap.roadmap_dashboard_instance_witness
 
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.optional { Present, Absent }
 import std.types { Bool, String, NonEmptyStr, FilePath, Port }
 import gunbc.roadmap.dashboard_instance_directories { dashboard_instance_directory_demands }
@@ -639,6 +640,7 @@ fn witness_synthetic_instance() -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: "witness-synthetic" as NonEmptyStr),
     instance_id: "witness-synthetic" as NonEmptyStr,
+    stage: Dev,
     layout: witness_synthetic_layout(),
     root: "/witness/root" as FilePath,
     serve_function: "witness_handler" as NonEmptyStr,
@@ -863,6 +865,7 @@ fn witness_production_slot(
   HostDashboardInstance {
     deployment: deployment_id(name: instance_id),
     instance_id: instance_id,
+    stage: Dev,
     host_identity: host_identity,
     provision_parent_root: "/opt" as FilePath,
     instance_root: root,
@@ -1048,12 +1051,14 @@ test fn the_binary_hazard_stays_closed_across_instances_on_one_host() -> Bool {
 // The other two cases separate host identity from port: neither coordinate alone is unique.
 fn witness_endpoint_instance(
   instance_id: NonEmptyStr,
+    stage: Dev,
   layout: GunbcHostLayout,
   listen_port: Port,
 ) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: instance_id),
     instance_id: instance_id,
+    stage: Dev,
     layout: layout,
     root: dashboard_instance_child(
       root: "/tmp/dashboard-endpoint-witness" as FilePath,
@@ -1071,11 +1076,13 @@ test fn a_same_host_same_port_roster_is_refused() -> Bool {
   !dashboard_instances_listen_endpoints_are_unique(instances: [
     witness_endpoint_instance(
       instance_id: "srv2-lab-v1-deletion" as NonEmptyStr,
+    stage: Dev,
       layout: srv2_host_layout(),
       listen_port: 18082,
     ),
     witness_endpoint_instance(
       instance_id: "srv2-deploy" as NonEmptyStr,
+    stage: Dev,
       layout: srv2_host_layout(),
       listen_port: 18082,
     ),
@@ -1085,6 +1092,7 @@ test fn a_same_host_same_port_roster_is_refused() -> Bool {
 test fn different_hosts_or_different_ports_do_not_collide() -> Bool {
   let first = witness_endpoint_instance(
     instance_id: "first" as NonEmptyStr,
+    stage: Dev,
     layout: srv2_host_layout(),
     listen_port: 18082,
   )
@@ -1092,6 +1100,7 @@ test fn different_hosts_or_different_ports_do_not_collide() -> Bool {
     first,
     witness_endpoint_instance(
       instance_id: "other-port" as NonEmptyStr,
+    stage: Dev,
       layout: srv2_host_layout(),
       listen_port: 18083,
     ),
@@ -1099,6 +1108,7 @@ test fn different_hosts_or_different_ports_do_not_collide() -> Bool {
     first,
     witness_endpoint_instance(
       instance_id: "other-host" as NonEmptyStr,
+    stage: Dev,
       layout: srv1_host_layout(),
       listen_port: 18082,
     ),
@@ -1200,6 +1210,7 @@ fn outside_instance_at(root: FilePath) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: "outside-repository-candidate" as NonEmptyStr),
     instance_id: "outside-repository-candidate" as NonEmptyStr,
+    stage: Dev,
     layout: srv1_host_layout(),
     root: root,
     serve_function: "outside_serve_handle" as NonEmptyStr,
@@ -1245,6 +1256,7 @@ fn outside_instance_claiming_live_id_on_live_footprint() -> HostDashboardInstanc
   HostDashboardInstance {
     deployment: live.deployment,
     instance_id: live.instance_id,
+    stage: Dev,
     host_identity: live.host_identity,
     provision_parent_root: live.provision_parent_root,
     instance_root: live.instance_root,

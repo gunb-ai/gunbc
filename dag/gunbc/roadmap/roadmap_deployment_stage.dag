@@ -1,0 +1,104 @@
+module gunbc.roadmap.roadmap_deployment_stage
+
+// THE DEPLOYMENT STAGE LADDER (gunbc.design_ruling::rollout_and_state_consolidation_decisions_2026_12_08,
+// section 9 of gunbc.plans.factory_dogfood, R1). Every instance declares one stage; its spawn mode,
+// approval class, dispatch admission, store, worker account and acceptance source come from that stage.
+// An instance row states its stage, host, root and bind address, and only what differs from its stage.
+//
+// The stages are named prod, stage, test and dev (the operator's words: "google terms just because
+// i'm familiar, like prod / stage / test / local(dev? not sure)"; the session names the local one dev).
+// srv1-live is prod, the srv1 lab is test, macbook-local is dev. srv2-deploy is prod (it is the
+// actuating instance admitted to belt dispatch and its spawn mode is ManualReady; reading at
+// origin/main L1903 of roadmap_dashboard_instance.dag and L13120 of roadmap_belt_actuate.dag).
+// srv2-preview and srv2-lab are dev: both are DashboardObserveOnly (isolated_dashboard_instance at
+// origin/main L1819 and L1887), not actuating, not in the admitted list. The stage named stage has no
+// instance (decision 4: "not yet").
+
+import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, ManualReady, AutomaticReady }
+import std.materialization_store_grant { MaterializationStoreRoot, DurableHostVolume }
+import std.optional { Optional, Present, Absent }
+import std.types { Bool }
+
+type DeploymentStage
+  = Prod
+  | Stage
+  | Test
+  | Dev
+
+fn deployment_stage_label(stage: DeploymentStage) -> String {
+  match stage {
+    Prod => "prod"
+    Stage => "stage"
+    Test => "test"
+    Dev => "dev"
+  }
+}
+
+// THE PER-STAGE DEFAULTS that flow to every instance declaring that stage. An instance states only
+// what differs from its stage (gunbc.design_ruling::rollout_and_state_consolidation_decisions_2026_12_08).
+type DeploymentStageDefaults {
+  spawn_mode: SpawnMode
+  dispatch_admitted: Bool
+  materialization_store_root: MaterializationStoreRoot?
+}
+
+// prod: ManualReady (the operator may start a Ready node; the timer may not start new work).
+// Dispatch-admitted (srv1-live and srv2-deploy are admitted to the belt dispatch entry).
+// DurableHostVolume (the host's declared durable volume, /opt/gunbc on srv1).
+data prod_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
+  spawn_mode: ManualReady,
+  dispatch_admitted: true,
+  materialization_store_root: Present { value: DurableHostVolume },
+}
+
+// stage: ManualReady, not dispatch-admitted, DurableHostVolume. No instance declares this stage
+// (decision 4: "a standing staging instance is not needed for a production-shaped rehearsal"). The
+// carrier row exists so the ladder is complete and a future instance can declare it.
+data stage_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
+  spawn_mode: ManualReady,
+  dispatch_admitted: false,
+  materialization_store_root: Present { value: DurableHostVolume },
+}
+
+// test: AutomaticReady (decision 2: "automatic is preferred, we can debug things as needed").
+// Dispatch-admitted (the srv1 lab is admitted to the belt dispatch entry through its stage; this
+// supersedes gunbc.design_ruling::lab_is_paused_under_one_operator_order_2026_12_02 for the srv1 lab).
+// DurableHostVolume (test instances get the host's durable volume for their materialization store;
+// the lab's local-validation store — PersistentInstanceWorkspace — is its per-row override with the
+// planned cutover at lab-workers-validate-on-the-remote-compile-route, decision 3).
+data test_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
+  spawn_mode: AutomaticReady,
+  dispatch_admitted: true,
+  materialization_store_root: Present { value: DurableHostVolume },
+}
+
+// dev: ManualReady (macbook-local's current value, read from roadmap_dashboard_instance.dag at
+// origin/main L1287), not dispatch-admitted (macbook-local, srv2-preview and srv2-lab are none),
+// no materialization store by default (macbook-local overrides; srv2-preview and srv2-lab carry none).
+data dev_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
+  spawn_mode: ManualReady,
+  dispatch_admitted: false,
+  materialization_store_root: none,
+}
+
+// THE ONE SWITCH reading the ladder. Every derived accessor routes through this.
+fn deployment_stage_defaults(stage: DeploymentStage) -> DeploymentStageDefaults {
+  match stage {
+    Prod => prod_stage_defaults
+    Stage => stage_stage_defaults
+    Test => test_stage_defaults
+    Dev => dev_stage_defaults
+  }
+}
+
+fn deployment_stage_spawn_mode(stage: DeploymentStage) -> SpawnMode {
+  deployment_stage_defaults(stage).spawn_mode
+}
+
+fn deployment_stage_dispatch_admitted(stage: DeploymentStage) -> Bool {
+  deployment_stage_defaults(stage).dispatch_admitted
+}
+
+fn deployment_stage_materialization_store_root(stage: DeploymentStage) -> MaterializationStoreRoot? {
+  deployment_stage_defaults(stage).materialization_store_root
+}
