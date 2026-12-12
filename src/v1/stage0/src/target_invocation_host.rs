@@ -2157,14 +2157,23 @@ fn run_interpreted_serve_parity_witness(
         Ok(other) => return refuse(format!("the stem's expectation is not an Int: {other:?}")),
         Err(cause) => return unreached(format!("{WITNESS} {EXPECT} failed: {cause}")),
     };
+    // A stem that expects the arms to agree outright names the sentence its reader must have
+    // printed; a stem that expects a disagreement names nothing, because which layer refuses
+    // first is not its point -- a canned 5xx is caught by the boot's own no-5xx rule before
+    // the parity reader sees it, and that is the same instrument refusing.
     let required_note = match ask_witness(NOTE, vec![]) {
-        Ok(crate::v1_interpreter::Value::Str(ref text)) => text.to_string(),
+        Ok(crate::v1_interpreter::Value::Str(ref text)) => text.trim().to_string(),
         Ok(other) => {
             return refuse(format!(
                 "the stem's required sentence is not a String: {other:?}"
             ))
         }
         Err(cause) => return unreached(format!("{WITNESS} {NOTE} failed: {cause}")),
+    };
+    let required_note = if expectation == 0 {
+        required_note
+    } else {
+        String::new()
     };
     let canned_boot = |arm: &str| -> Result<Option<InterpretedServeBoot>, InvocationOutcome> {
         let canned = match ask_witness(CANNED, vec![("arm", crate::v1_interpreter::str_value(arm))])
@@ -2427,6 +2436,8 @@ fn run_interpreted_serve_parity_witness(
     // reader says it accepted nothing. The sentence required is a phrase from the one the reader owns for
     // that exception, so the check is on its content; the reader's words are checked, never written here.
     const ACCEPTS_NOTHING: &str = "accepted no exception";
+    // The phrase is a fragment of the sentence the reader owns for that case (the probe's
+    // `interpreted_serve_parity_report`); it is checked for, never written here.
     let missing_sentence = if required_note.is_empty() {
         if report.contains(ACCEPTS_NOTHING) {
             None
