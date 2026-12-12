@@ -5899,6 +5899,94 @@ fn roster_one_companion(c: RosterCompanion, parse_root: Node, spans: SpanIndex, 
   }
 }
 
+// === DEBUG (companion-tag item rule): dump what the tag context ACTUALLY reads for the undecided fixture.
+// The pinned companion.p5 run refused rename-companion-tag-undecided with tag=Absent while the rule static-checks
+// green: the parameter-item rule must be fixed against the real parse-tree shape, not against a guess of it.
+// One-shot entry; deleted with the fix it informs.
+fn roster_companion_tag_debug_node_text(node: Node, spans: SpanIndex) -> String {
+  let id = match parse_production_emitted_identity_optional(node: node) {
+    Present { value: s } => symbol_lexeme(sym: s)
+    Absent => "?"
+  }
+  let r = match roster_tag_ctx_range(node: node, spans: spans) {
+    Present { value: br } => int_to_decimal_string(value: br.start) + ".." + int_to_decimal_string(value: br.end)
+    Absent => "no-range"
+  }
+  let atom = match roster_tag_ctx_atom_symbol(node: node) {
+    Present { value: sym } => "@" + symbol_lexeme(sym: sym)
+    Absent => ""
+  }
+  id + " " + r + atom + "\n"
+}
+
+fn roster_companion_tag_debug_text() -> String {
+  "module c.rename\n\nimport std.algebra { Cons, map_lookup }\n\nfn f(m: Map<String, String>, k: String, o: Optional<String>) -> String {\n  match o {\n    Present { value: Present } => match map_lookup(m: m, key: k) {\n      Present { value: v } => v\n      Absent => k\n    }\n    Absent => k\n  }\n}\n"
+}
+
+fn roster_companion_tag_debug_companion() -> List<RosterCompanion> {
+  [CompanionDerived { call: "map_get", to: "map_lookup", module: "std.optional", ret_head: "Optional", tags: ["Absent", "Present"], closure: RosterClosureRead { home: "std.optional", modules: ["std.optional"] } }]
+}
+
+fn roster_companion_tag_debug_homes() -> List<RosterHeadRow> {
+  fold_list(xs: roster_head_rows(), empty: [], cons: fn(acc, r) { if r.call == "map_get" { list_snoc_item(xs: acc, item: r) } else { acc } })
+}
+
+fn roster_companion_tag_debug_dump_exit() -> ProcessExit {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => exit_failure(reason: "GRAMMAR-REFUSED")
+    Accepted { value: prepared, diagnostics: _ } =>
+      let lex = dag_prepared_lex()
+      match tokenize_prepared(text: roster_companion_tag_debug_text(), file: symbol_intern_lexeme(lexeme: "control/debug_dump.dag"), prepared: lex) {
+        Rejected { diagnostics: d } => exit_failure(reason: "TOKENIZE-REFUSED " + roster_stage_diagnostic(d: d))
+        Accepted { value: stream, diagnostics: _ } =>
+          match parse_module_prepared(tokens: stream, prepared: prepared) {
+            Rejected { diagnostics: d } => exit_failure(reason: "PARSE-REFUSED " + roster_stage_diagnostic(d: d))
+            Accepted { value: artifact, diagnostics: _ } =>
+              let parsed_spans = parse_artifact_span_index(artifact: artifact)
+              match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parsed_spans) {
+                Rejected { diagnostics: d } => exit_failure(reason: "NORMALIZE-REFUSED " + roster_stage_diagnostic(d: d))
+                Accepted { value: scoped, diagnostics: _ } =>
+                  let bindings = list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding })
+                  let sites = collect_scoped_module_reference_sites(root: scoped.tree.root, imported: bindings).sites
+                  let dump = fold_list(xs: node_subtree_nodes(root: artifact.tree), empty: "", cons: fn(acc, n) { acc + roster_companion_tag_debug_node_text(node: n, spans: parsed_spans) })
+                  let items = fold_list(xs: node_subtree_nodes(root: artifact.tree), empty: "", cons: fn(acc, n) {
+                    if roster_tag_ctx_emitted_is(node: n, id: ^dag_surface_param_list) {
+                      fold_list(xs: positional_child_target_nodes(node: n), empty: acc, cons: fn(a2, it) {
+                        let ats = fold_list(xs: node_subtree_nodes(root: it), empty: "", cons: fn(a3, x) {
+                          match roster_tag_ctx_atom_symbol(node: x) {
+                            Absent => a3
+                            Present { value: sym } => a3 + "," + int_to_decimal_string(value: match roster_tag_ctx_range(node: x, spans: parsed_spans) { Present { value: br } => br.start  Absent => -1 }) + ":" + symbol_lexeme(sym: sym)
+                          }
+                        })
+                        a2 + "ITEM " + (match roster_tag_ctx_range(node: it, spans: parsed_spans) { Present { value: br } => int_to_decimal_string(value: br.start)  Absent => "?" }) + " atoms" + ats + "\n"
+                      })
+                    } else {
+                      acc
+                    }
+                  })
+                  let caps = fold_list(xs: list_append(left: roster_primary_heads(parse_root: artifact.tree, call: "map_get"), right: roster_primary_heads(parse_root: artifact.tree, call: "map_lookup")), empty: "", cons: fn(acc, h) { acc + "CAP " + (match roster_tag_ctx_range(node: h, spans: parsed_spans) { Present { value: br } => int_to_decimal_string(value: br.start)  Absent => "?" }) + "\n" })
+                  let matches = fold_list(xs: node_subtree_nodes(root: artifact.tree), empty: "", cons: fn(acc, n) {
+                    if roster_tag_ctx_is_match(node: n) {
+                      let sd = match roster_tag_ctx_scrutinee(node: n) {
+                        Absent => "no-scrutinee"
+                        Present { value: sn } => (match roster_tag_ctx_range(node: sn, spans: parsed_spans) { Present { value: br } => int_to_decimal_string(value: br.start)  Absent => "?" }) + "/" + (match roster_tag_ctx_atom_symbol(node: sn) { Present { value: sym } => symbol_lexeme(sym: sym)  Absent => "no-atom" })
+                      }
+                      acc + "MATCH " + (match roster_tag_ctx_range(node: n, spans: parsed_spans) { Present { value: br } => int_to_decimal_string(value: br.start)  Absent => "?" }) + " scrut " + sd + "\n"
+                    } else {
+                      acc
+                    }
+                  })
+                  match roster_companion_outcome(sites: sites, companions: roster_companion_tag_debug_companion(), parse_root: artifact.tree, spans: parsed_spans, normalized_root: scoped.tree.root, imported: bindings, homes: roster_companion_tag_debug_homes()) {
+                    RosterClean => exit_failure(reason: "OUTCOME Clean\n" + items + caps + matches + "====\n" + dump)
+                    RosterRefused { reason: r } => exit_failure(reason: "OUTCOME Refused " + roster_refusal_text(reason: r) + "\n" + items + caps + matches + "====\n" + dump)
+                    other => exit_failure(reason: "OUTCOME " + roster_render_outcome(path: "control/debug_dump.dag", outcome: other) + "\n" + items + caps + matches + "====\n" + dump)
+                  }
+              }
+          }
+      }
+  }
+}
+
 // The rename controls alone (RenameHead, its pipe form and the named-argument rule), for a run that does not need the whole
 // control report: empty when every control holds.
 // THE HAND-RUN READING: the count and names of the controls that ran, then any failure, then the count check.
