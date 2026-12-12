@@ -32544,3 +32544,87 @@ mod whole_list_host_text_realization_tests {
         }
     }
 }
+// THROWAWAY RED PROBE (session sunny-boar-309, adhoc-e5a0c39f-d10) — never to be merged.
+//
+// The `roster()` control of node `pure-demand-is-shared-once-per-evaluation`, run at the PRE-MERGE
+// parent of gunbc#17306 (`1f834160536`), where the compiler-derived demand share does not exist and an
+// equal pure demand is shared only by runtime mechanisms keyed on argument values (the input-keyed
+// EvalCallMemo) or by bare spelling. The node's `red_control` names exactly this arm:
+//
+//   "two modules each declaring roster with different results, called in one root, give either module
+//    the other's result"
+//
+// The assertions are the ones the landed control makes (`same_named_declarations_in_two_modules_are_two_
+// computations`, minus the share counters that do not exist at this parent): in ONE root, `share_a.twice`
+// must see `share_a.roster` and `share_b.twice` must see `share_b.roster`. Nothing here adds production
+// code; it is a `#[cfg(test)]` module appended to the interpreter, run by `cargo test --release -p
+// v1-compiler --lib demand_share_red_probe`.
+#[cfg(test)]
+mod demand_share_red_probe {
+    use super::{run_in_context, ExecutionMode, InterpContext};
+    use crate::v1_compiler_compile::SourceFile;
+    use im::vector as im_vec;
+    use std::rc::Rc;
+
+    fn probe_ctx() -> InterpContext {
+        let a = "module share_a\n\
+            fn roster() -> List<Int> { [1] }\n\
+            fn twice() -> List<Int> { concat(roster(), roster()) }\n";
+        let b = "module share_b\n\
+            fn roster() -> List<Int> { [2] }\n\
+            fn twice() -> List<Int> { concat(roster(), roster()) }\n";
+        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(im_vec![
+            Rc::new(SourceFile {
+                path: "share_a.dag".to_string(),
+                content: a.to_string()
+            }),
+            Rc::new(SourceFile {
+                path: "share_b.dag".to_string(),
+                content: b.to_string()
+            }),
+        ]));
+        assert!(
+            result.diagnostics.is_empty(),
+            "fixture must compile clean: {:?}",
+            result.diagnostics
+        );
+        let graph = result.graph.as_ref().expect("fixture graph");
+        InterpContext::new(
+            graph,
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        )
+    }
+
+    fn ints(v: &super::Value) -> Vec<i64> {
+        match v {
+            super::Value::List(xs) => xs
+                .iter()
+                .map(|x| match x {
+                    super::Value::Int(n) => *n,
+                    other => panic!("non-Int element: {other:?}"),
+                })
+                .collect(),
+            other => panic!("expected a List, got {other:?}"),
+        }
+    }
+
+    // THE CONTROL, at this parent, in one root. RED means the roster of one module reached the other.
+    #[test]
+    fn roster_homonym_control_reds_at_the_pre_merge_parent() {
+        let handle = std::thread::Builder::new()
+            .stack_size(64 * 1024 * 1024)
+            .spawn(|| {
+                let ctx = probe_ctx();
+                let from_a =
+                    run_in_context(&ctx, "share_a.twice", false).expect("share_a.twice runs");
+                let from_b =
+                    run_in_context(&ctx, "share_b.twice", false).expect("share_b.twice runs");
+                (ints(&from_a), ints(&from_b))
+            })
+            .expect("probe thread spawns");
+        let (a, b) = handle.join().expect("probe thread completes");
+        assert_eq!(a, vec![1, 1], "share_a.twice must see share_a.roster");
+        assert_eq!(b, vec![2, 2], "share_b.twice must see share_b.roster");
+    }
+}
