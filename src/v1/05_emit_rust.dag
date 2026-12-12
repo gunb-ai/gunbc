@@ -9076,6 +9076,28 @@ fn type_has_fn_fields(name: String, emit_info: EmitGraphInfo) -> Bool {
   }
 }
 
+// Whether the DECLARATION transitively carries a member whose type is a routed equality declaration
+// (v1.compiler.infer equality_route_declarations: Edge, Node, NodeOccurrence, Locus). Read off the same
+// TypeSummary as type_has_fn_fields, from the close_equality_route fixpoint; true means the emitted
+// derived PartialEq/Eq/PartialOrd/Ord/Hash would answer field equality (provenance included) where the
+// std.operator_realization EqualityPlan means something else, so the emitter drops them and every
+// remaining use is routed through the plan or refused by rustc.
+//
+// AN UNDECIDED LOOKUP DROPS THE TRAITS, it does not permit them. type_has_fn_fields defaults a missing
+// summary to false (no function fields, so derive the full set); the mirror image is WRONG here, because
+// "not proven to reach" is not "proven not to reach" — a derive-permitted answer on a lookup that could
+// not be decided reopens the very residual this drop closes. NotDeclared and NameAmbiguous therefore
+// answer true: the traits are dropped and, if the type is in fact a plain value type, its use as a
+// collection key or generic operand fails loudly at rustc (a may-fabricate refusal) rather than silently
+// emitting field equality that disagrees with the plan. This is the may-refuse-not-may-silence direction.
+fn type_reaches_equality_route(name: String, emit_info: EmitGraphInfo) -> Bool {
+  match type_summary_answer(index: emit_info.type_summaries, key: name, question: ts => ts.reaches_equality_route) {
+    QuestionDecided { value: v } => v
+    QuestionNameAmbiguous { leaf: _ } => true
+    QuestionNotDeclared => true
+  }
+}
+
 // ONE QUESTION, ASKED OF THE REALIZATION: does this type, as a USE in a signature, realize as a
 // record of `dyn Fn` fields. `type_has_fn_fields` answers about the DECLARATION, and a declaration
 // is not what a use renders as: `FinitelySupportedFunction<K, V>` is declared with arrow fields and
@@ -9163,6 +9185,7 @@ fn emit_struct_from_children(name: String, type_params: String, generic_param_na
     children: children,
     declared_shared: shared_type_declaration_is_marked_shared(module_path: env.module_path, name: name, emit_info: emit_info),
     has_fn_fields: has_fn_fields,
+    reaches_equality_route: type_reaches_equality_route(name: name, emit_info: emit_info),
     map_key_required: set_contains(emit_info.map_key_required_type_names, type_decl_identity(owner_module: env.module_path, decl_name: name)),
     generic_param_names: generic_param_names,
     bounds: emit_info.clone_bounded_type_params,
@@ -9285,6 +9308,7 @@ fn enum_derives(module_path: String, name: String, children: List<Node>, has_fn_
   v1_emit_enum_derives(
     children: children,
     has_fn_fields: has_fn_fields,
+    reaches_equality_route: type_reaches_equality_route(name: name, emit_info: emit_info),
     map_key_required: set_contains(emit_info.map_key_required_type_names, type_decl_identity(owner_module: module_path, decl_name: name)),
     deserialize_forbidden: deserialize_forbidden,
     generic_param_names: generic_param_names,

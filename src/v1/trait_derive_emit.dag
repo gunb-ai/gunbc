@@ -63,6 +63,10 @@ import extdeps.languages.rust.capabilities {
   RustClone,
   RustDebug,
   RustPartialEq,
+  RustEq,
+  RustPartialOrd,
+  RustOrd,
+  RustHash,
   RustSerialize,
   RustDeserialize,
   derive_traits_union,
@@ -1263,11 +1267,23 @@ fn v1_record_derive_traits_copy_for_construction(deserialize_forbidden: Bool) ->
   rust_traits_for_construction_contract(traits: record_derive_traits_copy(), deserialize_forbidden: deserialize_forbidden)
 }
 
+fn filter_out_equality_traits(traits: List<RustCapability>) -> List<RustCapability> {
+  traits |> filter(t => match t {
+    RustPartialEq => false,
+    RustEq => false,
+    RustPartialOrd => false,
+    RustOrd => false,
+    RustHash => false,
+    _ => true
+  })
+}
+
 fn v1_emit_struct_derives(
   name: String,
   children: List<Node>,
   declared_shared: Bool,
   has_fn_fields: Bool,
+  reaches_equality_route: Bool,
   map_key_required: Bool,
   deserialize_forbidden: Bool,
   source_indices: Map<String, NewlineIndex>
@@ -1277,6 +1293,13 @@ fn v1_emit_struct_derives(
       v1_trait_derive_refuse(concat("trait_derive_emit: '", name, "' reaches a map-key position and so requires Eq + Hash, but it carries function fields whose only derivable trait is Clone — Rc<dyn Fn> is neither Eq nor Hash, so the key position is the defect, not the roster"))
     } else {
       rust_trait_derive_attr_from_traits(fn_field_derive_traits())
+    }
+  } else if reaches_equality_route {
+    if map_key_required {
+      v1_trait_derive_refuse(concat("trait_derive_emit: '", name, "' reaches a map-key position and so requires Eq + Hash, but it reaches a routed equality declaration whose derived PartialEq answers a different meaning than the plan — the key position must use an explicit key type whose equality consumes the declared comparison"))
+    } else {
+      let base = if declared_shared { v1_record_derive_traits_heap_for_construction(deserialize_forbidden: deserialize_forbidden) } else { v1_record_derive_traits_copy_for_construction(deserialize_forbidden: deserialize_forbidden) }
+      rust_trait_derive_attr_from_traits(filter_out_equality_traits(traits: base))
     }
   } else if rust_symbol_wrapped_ord_carrier_shape_eligible(children: children, source_indices: source_indices) {
     let shape = v1_repr_grounding_derive_elem_shape_for_ord_carrier(children: children, source_indices: source_indices)
@@ -1315,6 +1338,7 @@ fn v1_emit_struct_derives(
 fn v1_emit_enum_derives(
   children: List<Node>,
   has_fn_fields: Bool,
+  reaches_equality_route: Bool,
   map_key_required: Bool,
   deserialize_forbidden: Bool,
   generic_param_names: List<String>,
@@ -1328,6 +1352,45 @@ fn v1_emit_enum_derives(
     }
     return rust_trait_derive_attr_from_traits(fn_field_derive_traits())
   }
+  if reaches_equality_route {
+    if map_key_required {
+      return v1_trait_derive_refuse("trait_derive_emit: coproduct reaches a routed equality declaration and is simultaneously realized in a map-key position; the target-trait Eq + Hash derived by field equality is refused here because it disagrees with the declared relation — migrate the key to the routed carrier (v2.std.node::NodeOccurrence for occurrence identity) or to an explicitly routed structural key")
+    }
+    return v1_emit_enum_derives_inner(
+      children: children,
+      reaches_equality_route: true,
+      map_key_required: false,
+      deserialize_forbidden: deserialize_forbidden,
+      generic_param_names: generic_param_names,
+      bounds: bounds,
+      type_decl_items: type_decl_items,
+      source_indices: source_indices
+    )
+  }
+  v1_emit_enum_derives_inner(
+    children: children,
+    reaches_equality_route: false,
+    map_key_required: map_key_required,
+    deserialize_forbidden: deserialize_forbidden,
+    generic_param_names: generic_param_names,
+    bounds: bounds,
+    type_decl_items: type_decl_items,
+    source_indices: source_indices
+  )
+}
+
+fn v1_emit_enum_derives_inner(
+  children: List<Node>,
+  reaches_equality_route: Bool,
+  map_key_required: Bool,
+  deserialize_forbidden: Bool,
+  generic_param_names: List<String>,
+  bounds: Map<String, Set<String>>,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> String {
+  let derive_attr = (traits: List<RustCapability>) -> String =>
+    rust_trait_derive_attr_from_traits(if reaches_equality_route { filter_out_equality_traits(traits) } else { traits })
   let fm_params = if map_key_required { [] } else {
     v1_freemonoid_element_params(
       generic_param_names: generic_param_names,
@@ -1347,7 +1410,7 @@ fn v1_emit_enum_derives(
   if (fm_params |> count) > 0 {
     return concat(
       v1_freemonoid_unroutable_row_refusal(),
-      rust_trait_derive_attr_from_traits(v1_freemonoid_filter_hand_written(traits: rust_traits_for_construction_contract(traits: payload_coproduct_derive_traits(), deserialize_forbidden: deserialize_forbidden))),
+      derive_attr(v1_freemonoid_filter_hand_written(traits: rust_traits_for_construction_contract(traits: payload_coproduct_derive_traits(), deserialize_forbidden: deserialize_forbidden))),
       "\n",
       v1_freemonoid_serde_bound_attr(generic_param_names: generic_param_names, fm_params: fm_params, ord_params: ord_params)
     )
@@ -1369,7 +1432,7 @@ fn v1_emit_enum_derives(
         let derived_traits = if (set_params |> count) > 0 { v1_set_filter_hand_written(traits: nullary_traits) } else { nullary_traits }
         concat(
           set_row_refusal,
-          rust_trait_derive_attr_from_traits(derived_traits),
+          derive_attr(derived_traits),
           v1_set_serde_bound_attr_for_traits(traits: nullary_traits, generic_param_names: generic_param_names, set_params: set_params)
         )
       } else {
@@ -1380,7 +1443,7 @@ fn v1_emit_enum_derives(
         let derived_traits = if (set_params |> count) > 0 { v1_set_filter_hand_written(traits: payload_traits) } else { payload_traits }
         concat(
           set_row_refusal,
-          rust_trait_derive_attr_from_traits(derived_traits),
+          derive_attr(derived_traits),
           v1_set_serde_bound_attr_for_traits(traits: payload_traits, generic_param_names: generic_param_names, set_params: set_params)
         )
       } else {
@@ -2870,6 +2933,7 @@ fn v1_emit_struct_from_capability_table(
   children: List<Node>,
   declared_shared: Bool,
   has_fn_fields: Bool,
+  reaches_equality_route: Bool,
   map_key_required: Bool,
   generic_param_names: List<String>,
   bounds: Map<String, Set<String>>,
@@ -2934,6 +2998,7 @@ fn v1_emit_struct_from_capability_table(
         children: children,
         declared_shared: declared_shared,
         has_fn_fields: has_fn_fields,
+        reaches_equality_route: reaches_equality_route,
         map_key_required: map_key_required,
         deserialize_forbidden: deserialize_forbidden,
         source_indices: source_indices
