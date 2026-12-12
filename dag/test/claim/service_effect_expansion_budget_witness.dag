@@ -3,14 +3,8 @@ module test.claim.service_effect_expansion_budget_witness
 import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  FixtureSource,
-  fixture_source,
-  compile_fixture
+  CompileFixtureRow, RunnerFixtureManifest, RunnerFixtureModule,
+  inline_fixture_module_at, manifest_fixture, row_completed_emission,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -34,28 +28,12 @@ data deep_chain_source: String = "module setsw.chain\nservice setsw.Probe \{\n  
 
 data shallow_chain_source: String = "module setsw.chain\nservice setsw.Probe \{\n  operation Ping \{\n    input \{ tag: String \}\n    output \{ line: String from \"stdout\" \}\n    readonly\n    transport shell \{ argv: [\"echo\", \"\{tag\}\"] \}\n    exit \{\n      0 => Unit\n    \}\n  \}\n\}\nfn f0(tag: String) -> String \{ f1(tag: tag) \}\nfn f1(tag: String) -> String \{ f2(tag: tag) \}\nfn f2(tag: String) -> String \{ setsw.Probe.Ping(tag: tag).line \}\n"
 
-fn deep_run() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [fixture_source("setsw/chain.dag", deep_chain_source)],
-    entry: "setsw/chain.dag"
-  })
+fn deep_run() -> RunnerFixtureManifest {
+  manifest_fixture([inline_fixture_module_at("setsw/chain.dag", deep_chain_source)], "setsw/chain.dag")
 }
 
-fn shallow_run() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [fixture_source("setsw/chain.dag", shallow_chain_source)],
-    entry: "setsw/chain.dag"
-  })
-}
-
-
-fn completed(o: MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    FixtureCompileCompleted { module_count: n, emitted_files: files, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      count(files) > 0 && n > 0,
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } => false,
-    FixtureInstrumentRefused { cause: c } => false
-  }
+fn shallow_run() -> RunnerFixtureManifest {
+  manifest_fixture([inline_fixture_module_at("setsw/chain.dag", shallow_chain_source)], "setsw/chain.dag")
 }
 
 // WHAT THIS WITNESS ESTABLISHES NOW, AND WHAT IT DOES NOT.
@@ -80,12 +58,12 @@ fn completed(o: MultiModuleCompileFixtureOutcome) -> Bool {
 // discriminate is the refusing and the truncating-at-a-chosen-depth behaviours, not the emitted
 // parameter list. The next-rung trigger is a fixture instrument that can assert over emitted
 // content; until it exists this class is a regression control and is reported as one.
-test fn chain_deeper_than_any_chosen_pass_count_still_converges() -> Bool {
-  completed(deep_run())
+test fn chain_deeper_than_any_chosen_pass_count_still_converges() -> CompileFixtureRow {
+  row_completed_emission(deep_run())
 }
 
 // THE SHALLOW CONTROL. Without it the test above is satisfied by an analysis that never refuses
 // anything, including one that has stopped propagating altogether.
-test fn chain_within_a_single_pass_still_emits() -> Bool {
-  completed(shallow_run())
+test fn chain_within_a_single_pass_still_emits() -> CompileFixtureRow {
+  row_completed_emission(shallow_run())
 }

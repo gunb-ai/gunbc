@@ -9,14 +9,8 @@ import gunbc.compile_diagnostic_census {
   census_total_count
 }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  fixture_source,
-  compile_fixture,
-  fixture_blocking_rows
+  CompileFixtureRow, RunnerFixtureManifest, RunnerFixtureModule,
+  inline_fixture_module_at, manifest_fixture, row_census, expected_census_row,
 }
 import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
@@ -66,16 +60,22 @@ data absent_declaration_probe_source: String = "module rbr.absent\nfn rows_of(s:
 
 data absent_declaration_refusal_subject: String = "builtin 'compile_dag_diagnostic_census' returns gunbc.compile_diagnostic_cens…"
 
-fn absent_declaration_blocking_rows() -> List<CompileDiagnosticCensusRow> {
-  match compile_fixture(MultiModuleCompileFixture { sources: [fixture_source("rbr/absent.dag", absent_declaration_probe_source)], entry: "rbr/absent.dag" }) {
-    FixtureInstrumentRefused { cause: _ } => []
-    FixtureCompileRefused { module_count: _, diagnostics: d, source_digest: _, compiler_digest: _ } => fixture_blocking_rows(rows: d)
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: d } => fixture_blocking_rows(rows: d)
-  }
+fn absent_declaration_fixture() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [inline_fixture_module_at("rbr/absent.dag", absent_declaration_probe_source)],
+    "rbr/absent.dag"
+  )
 }
 
-test fn w_an_absent_result_declaration_refuses_once_with_no_cascade() -> Bool {
-  let rows = absent_declaration_blocking_rows()
-  census_total_count(rows: rows) == 1
-    && (rows |> any(r => r.subject_name == absent_declaration_refusal_subject))
+// THE WHOLE-HISTOGRAM PIN replaces the seed reader's 'exactly one blocking row, and its subject
+// is this' : row_census pins the exact blocking multiset {(class, subject, 1)}, with the class and
+// the truncated subject copied verbatim from one run of this claim (arm=census observed lines).
+test fn w_an_absent_result_declaration_refuses_once_with_no_cascade() -> CompileFixtureRow {
+  row_census(absent_declaration_fixture(), [
+    expected_census_row(
+      diagnostic_class: "InternalError",
+      subject_name: absent_declaration_refusal_subject,
+      count: 1
+    ),
+  ])
 }

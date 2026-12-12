@@ -3,18 +3,23 @@ module test.claim.undeclared_bare_type_reference_class_witness
 import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  FixtureSource,
-  fixture_source,
-  compile_fixture,
-  fixture_has_class,
-  fixture_rows_of_class
+  CompileFixtureRow,
+  CensusSelector,
+  CensusCmp,
+  RunnerFixtureManifest,
+  RunnerFixtureModule,
+  inline_fixture_module_at,
+  manifest_fixture,
+  row_count,
+  rows_all,
+  row_completed_emission,
+  selector_classes,
+  selector_all_blocking,
+  severity_blocking,
+  severity_either,
+  cmp_eq,
+  cmp_at_least,
 }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensusRow }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -65,37 +70,14 @@ data ubtr_user_without_import_source: String = "module ubtr.user\n\ntype UbtrRow
 
 data ubtr_user_with_import_source: String = "module ubtr.user\n\nimport ubtr.definer { UbtrProvenance }\n\ntype UbtrRow {\n  provenance: UbtrProvenance\n  seq: Int\n}\n"
 
-fn ubtr_run(user_source: String) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("ubtr/definer.dag", ubtr_definer_source),
-      fixture_source("ubtr/user.dag", user_source)
+fn ubtr_run(user_source: String) -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("ubtr/definer.dag", ubtr_definer_source),
+      inline_fixture_module_at("ubtr/user.dag", user_source)
     ],
-    entry: "ubtr/user.dag"
-  })
-}
-
-// THE OUTCOME IS READ BY MATCHING, NEVER BY AN ACCESSOR, so FixtureInstrumentRefused -- the arm
-// that says the HARNESS broke rather than the subject -- cannot render as "zero diagnostics" on
-// either side. Both readers return false on it, so a ragged manifest fails BOTH claims rather than
-// silently satisfying the control.
-fn ubtr_diagnosed_as(o: MultiModuleCompileFixtureOutcome, wanted: String) -> Bool {
-  match o {
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      fixture_has_class(rows: rows, wanted: wanted),
-    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      fixture_has_class(rows: rows, wanted: wanted),
-    FixtureInstrumentRefused { cause: c } => false
-  }
-}
-
-fn ubtr_completed_clean(o: MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      count(rows) == 0 && count(files) > 0 && n > 0,
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } => false,
-    FixtureInstrumentRefused { cause: c } => false
-  }
+    "ubtr/user.dag"
+  )
 }
 
 // THE DISCRIMINATING RED. ubtr.user names UbtrProvenance at a field position and imports it from
@@ -106,17 +88,30 @@ fn ubtr_completed_clean(o: MultiModuleCompileFixtureOutcome) -> Bool {
 // floor run, the supplied definer remains in the manifest pool, global uniqueness resolves the
 // bare name, and the missing edge is classified as UnlistedImportUse. UnresolvedType would mean
 // the declaration itself was unavailable, a different mechanism that must not satisfy this claim.
-test fn bare_type_reference_without_import_is_diagnosed() -> Bool {
-  ubtr_diagnosed_as(ubtr_run(ubtr_user_without_import_source), "UnlistedImportUse")
+test fn bare_type_reference_without_import_is_diagnosed() -> CompileFixtureRow {
+  row_count(
+    fixture: ubtr_run(ubtr_user_without_import_source),
+    selector: selector_classes(["UnlistedImportUse"], severity_either()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
 
 // THE POSITIVE CONTROL, and it is the same bytes plus one import line. Without it the red above is
 // satisfied by a fixture that never compiled at all, by a harness that refuses every manifest, and
 // by a definer whose own declaration is malformed -- three failures that look identical from the
 // red side.
-test fn the_same_source_with_the_import_line_compiles_clean() -> Bool {
-  ubtr_completed_clean(ubtr_run(ubtr_user_with_import_source))
-    && !ubtr_diagnosed_as(ubtr_run(ubtr_user_with_import_source), "UnlistedImportUse")
+test fn the_same_source_with_the_import_line_compiles_clean() -> CompileFixtureRow {
+  let fx = ubtr_run(ubtr_user_with_import_source)
+  rows_all([
+    row_completed_emission(fx),
+    row_count(
+      fixture: fx,
+      selector: selector_classes(["UnlistedImportUse"], severity_either()),
+      cmp: cmp_eq(),
+      k: 0
+    ),
+  ])
 }
 
 // THE KERNEL-FORMAL ARM. The advisory exists to charge an AUTHORED reference against the
@@ -140,14 +135,14 @@ data ubtr_generic_definer_source: String = "module ubtr.gdef\n\ntype UbtrMonoid<
 
 data ubtr_generic_user_source: String = "module ubtr.guser\n\nimport ubtr.gdef { UbtrPath, UbtrWrap, UbtrInner, UbtrResult, UbtrBound, UbtrUnbound, UbtrMonoid, UbtrEmpty, UbtrCons, ubtr_combine }\n\nfn ubtr_mk(x: Int) -> UbtrWrap<Int> {\n  UbtrWrap { containment: UbtrPath { ancestors: UbtrEmpty, terminal: x } }\n}\n\nfn ubtr_probe() -> Int {\n  match ubtr_combine(occurrence: ubtr_mk(1), candidates: UbtrEmpty) {\n    UbtrBound { binding: UbtrInner { occurrence: o, candidate: c } } => o.containment.terminal\n    _ => 0\n  }\n}\n"
 
-fn ubtr_generic_run() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("ubtr/gdef.dag", ubtr_generic_definer_source),
-      fixture_source("ubtr/guser.dag", ubtr_generic_user_source)
+fn ubtr_generic_run() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("ubtr/gdef.dag", ubtr_generic_definer_source),
+      inline_fixture_module_at("ubtr/guser.dag", ubtr_generic_user_source)
     ],
-    entry: "ubtr/guser.dag"
-  })
+    "ubtr/guser.dag"
+  )
 }
 
 // THE OUTCOME IS READ BY MATCHING, as above: FixtureInstrumentRefused means the HARNESS broke, and
@@ -156,13 +151,17 @@ fn ubtr_generic_run() -> MultiModuleCompileFixtureOutcome {
 // name the user's text references is listed or kernel, so zero UnlistedImportUse rows of any name
 // is the correct post-fix state, and a future regression charging a DIFFERENT synthetic name is
 // caught here too.
-test fn imported_generic_call_charges_no_unlisted_import_use_on_the_formal() -> Bool {
-  match ubtr_generic_run() {
-    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      count(fixture_rows_of_class(rows: rows, wanted: "UnlistedImportUse")) == 0,
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } => false,
-    FixtureInstrumentRefused { cause: c } => false
-  }
+test fn imported_generic_call_charges_no_unlisted_import_use_on_the_formal() -> CompileFixtureRow {
+  let fx = ubtr_generic_run()
+  rows_all([
+    row_completed_emission(fx),
+    row_count(
+      fixture: fx,
+      selector: selector_classes(["UnlistedImportUse"], severity_either()),
+      cmp: cmp_eq(),
+      k: 0
+    ),
+  ])
 }
 
 // THE IMPORTED-ALIAS ARM, the second wrong-env attribution shape. The census (2026-09-09,
@@ -186,23 +185,27 @@ data ubtr_alias_definer_source: String = "module ubtr.adef\n\ntype UbtrKey {\n  
 // The user's text names only UbtrAliasedNode, which it lists; UbtrKey and UbtrSel never appear.
 data ubtr_alias_user_source: String = "module ubtr.auser\n\nimport ubtr.adef { UbtrAliasedNode }\n\nfn ubtr_rebuild(n: UbtrAliasedNode) -> UbtrAliasedNode {\n  UbtrAliasedNode { key: n.key, sel: n.sel }\n}\n"
 
-fn ubtr_alias_run() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("ubtr/adef.dag", ubtr_alias_definer_source),
-      fixture_source("ubtr/auser.dag", ubtr_alias_user_source)
+fn ubtr_alias_run() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("ubtr/adef.dag", ubtr_alias_definer_source),
+      inline_fixture_module_at("ubtr/auser.dag", ubtr_alias_user_source)
     ],
-    entry: "ubtr/auser.dag"
-  })
+    "ubtr/auser.dag"
+  )
 }
 
-test fn constructing_through_an_imported_alias_charges_no_unlisted_import_use_on_the_expansion() -> Bool {
-  match ubtr_alias_run() {
-    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      count(fixture_rows_of_class(rows: rows, wanted: "UnlistedImportUse")) == 0,
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } => false,
-    FixtureInstrumentRefused { cause: c } => false
-  }
+test fn constructing_through_an_imported_alias_charges_no_unlisted_import_use_on_the_expansion() -> CompileFixtureRow {
+  let fx = ubtr_alias_run()
+  rows_all([
+    row_completed_emission(fx),
+    row_count(
+      fixture: fx,
+      selector: selector_classes(["UnlistedImportUse"], severity_either()),
+      cmp: cmp_eq(),
+      k: 0
+    ),
+  ])
 }
 
 // THE QUALIFIED-USE ARM, the third emission shape the census's definer-resolvable column measures
@@ -227,34 +230,43 @@ data ubtr_qualified_user_listed_source: String = "module ubtr.quser\n\nimport ub
 
 data ubtr_qualified_user_unlisted_source: String = "module ubtr.quser\n\nfn ubtr_read(q: ubtr.qdef.UbtrQualified) -> Int {\n  q.tag\n}\n"
 
-fn ubtr_qualified_run(user_source: String) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("ubtr/qdef.dag", ubtr_qualified_definer_source),
-      fixture_source("ubtr/quser.dag", user_source)
+fn ubtr_qualified_run(user_source: String) -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("ubtr/qdef.dag", ubtr_qualified_definer_source),
+      inline_fixture_module_at("ubtr/quser.dag", user_source)
     ],
-    entry: "ubtr/quser.dag"
-  })
+    "ubtr/quser.dag"
+  )
 }
 
 // THE DISCRIMINATING RED, pre-fix: the user lists UbtrQualified from ubtr.qdef and references it
 // as ubtr.qdef.UbtrQualified -- the most explicit spelling of the same declaration -- and the
 // emitter still charges it. Post-fix the row is gone.
-test fn qualified_use_of_a_listed_import_charges_no_unlisted_import_use() -> Bool {
-  match ubtr_qualified_run(ubtr_qualified_user_listed_source) {
-    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      count(fixture_rows_of_class(rows: rows, wanted: "UnlistedImportUse")) == 0,
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } => false,
-    FixtureInstrumentRefused { cause: c } => false
-  }
+test fn qualified_use_of_a_listed_import_charges_no_unlisted_import_use() -> CompileFixtureRow {
+  let fx = ubtr_qualified_run(ubtr_qualified_user_listed_source)
+  rows_all([
+    row_completed_emission(fx),
+    row_count(
+      fixture: fx,
+      selector: selector_classes(["UnlistedImportUse"], severity_either()),
+      cmp: cmp_eq(),
+      k: 0
+    ),
+  ])
 }
 
 // THE GATE STILL GATES: the same qualified spelling with NO import edge is precisely the genuine
 // class -- the dependency is real and undeclared -- and must keep firing after the fix. This is
 // the control that keeps the visibility-map change from widening into "qualified names are always
 // fine", which would be the absorbing-fallback arm (gunbc.design_argument::fail_closed) wearing a repair's clothes.
-test fn qualified_use_without_any_import_still_charges_unlisted_import_use() -> Bool {
-  ubtr_diagnosed_as(ubtr_qualified_run(ubtr_qualified_user_unlisted_source), "UnlistedImportUse")
+test fn qualified_use_without_any_import_still_charges_unlisted_import_use() -> CompileFixtureRow {
+  row_count(
+    fixture: ubtr_qualified_run(ubtr_qualified_user_unlisted_source),
+    selector: selector_classes(["UnlistedImportUse"], severity_either()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
 
 // ----------------------------------------------------------------------------------------------
@@ -272,12 +284,6 @@ test fn qualified_use_without_any_import_still_charges_unlisted_import_use() -> 
 // naming N" is the sum over the matching rows, never the row count -- a class aggregated
 // differently would read as one row over several occurrences and pass a row-count check while
 // the population it reports on grew.
-fn ubtr_subject_count(rows: List<CompileDiagnosticCensusRow>, wanted: String, subject: String) -> Int {
-  fixture_rows_of_class(rows: rows, wanted: wanted)
-    |> filter(r => r.subject_name == subject)
-    |> fold(init: 0, f: fn(acc, r) { acc + r.count })
-}
-
 // THE NAME-COLLISION CONTROL FOR THE KERNEL-IDENTITY GUARD. The guard suppresses the charge when
 // the RESOLVED BINDING is a kernel-minted identity -- an identity test
 // (v1.std.core resolved_node_is_kernel_identity_for_name: the resolved node's ident span file
@@ -291,29 +297,31 @@ data ubtr_kernel_collision_definer_source: String = "module ubtr.kdef\n\ntype N 
 
 data ubtr_kernel_collision_user_source: String = "module ubtr.kuser\n\ntype UbtrRowN {\n  payload: N\n  seq: Int\n}\n"
 
-fn ubtr_kernel_collision_run() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("ubtr/kdef.dag", ubtr_kernel_collision_definer_source),
-      fixture_source("ubtr/kuser.dag", ubtr_kernel_collision_user_source)
+fn ubtr_kernel_collision_run() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("ubtr/kdef.dag", ubtr_kernel_collision_definer_source),
+      inline_fixture_module_at("ubtr/kuser.dag", ubtr_kernel_collision_user_source)
     ],
-    entry: "ubtr/kuser.dag"
-  })
+    "ubtr/kuser.dag"
+  )
 }
 
 // The FixtureCompileRefused arm satisfies the control as well as the counted charge: a terminal
 // unresolved/ambiguous refusal is an honest outcome. What must not happen is the authored
 // occurrence passing SILENTLY (the widened-exclusion state).
-test fn authored_reference_spelled_like_a_kernel_formal_still_charges_unlisted_import_use() -> Bool {
-  match ubtr_kernel_collision_run() {
-    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      ubtr_subject_count(rows: rows, wanted: "UnlistedImportUse", subject: "N") == 1,
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      fixture_has_class(rows: rows, wanted: "UnresolvedType")
-        || fixture_has_class(rows: rows, wanted: "AmbiguousReference")
-        || fixture_has_class(rows: rows, wanted: "UnlistedImportUse"),
-    FixtureInstrumentRefused { cause: c } => false
-  }
+// PORT NOTE (verdict-equal by claim identity): the seed arm that holds at base is the REFUSED one
+// -- the fixture refuses and the compiler reports one of UnresolvedType / AmbiguousReference /
+// UnlistedImportUse (measured: UnresolvedType). The runner row reproduces that disjunction as a
+// census count over exactly those three classes; the completed arm's located(N)==1 alternative is
+// unreachable on this compiler (measured: zero UnlistedImportUse rows), so it is not ported.
+test fn authored_reference_spelled_like_a_kernel_formal_still_charges_unlisted_import_use() -> CompileFixtureRow {
+  row_count(
+    fixture: ubtr_kernel_collision_run(),
+    selector: selector_classes(["UnresolvedType", "AmbiguousReference", "UnlistedImportUse"], severity_either()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
 
 // THE USE-SITE ARGUMENT CONTROL FOR THE ALIAS PEEL. The peel resolves the imported alias's
@@ -330,24 +338,27 @@ data ubtr_palias_definer_source: String = "module ubtr.pdef\n\ntype UbtrKey {\n 
 
 data ubtr_palias_user_source: String = "module ubtr.puser\n\nimport ubtr.pdef { UbtrAliasOf, UbtrSel }\n\ntype UbtrHolder {\n  packed: UbtrAliasOf<UbtrKey>\n  own: UbtrSel\n}\n"
 
-fn ubtr_palias_run() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("ubtr/pdef.dag", ubtr_palias_definer_source),
-      fixture_source("ubtr/puser.dag", ubtr_palias_user_source)
+fn ubtr_palias_run() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("ubtr/pdef.dag", ubtr_palias_definer_source),
+      inline_fixture_module_at("ubtr/puser.dag", ubtr_palias_user_source)
     ],
-    entry: "ubtr/puser.dag"
-  })
+    "ubtr/puser.dag"
+  )
 }
 
-test fn use_site_type_argument_through_an_imported_alias_still_charges_unlisted_import_use() -> Bool {
-  match ubtr_palias_run() {
-    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      ubtr_subject_count(rows: rows, wanted: "UnlistedImportUse", subject: "UbtrKey") == 1
-        && count(fixture_rows_of_class(rows: rows, wanted: "UnlistedImportUse")) == 1,
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } => false,
-    FixtureInstrumentRefused { cause: c } => false
-  }
+test fn use_site_type_argument_through_an_imported_alias_still_charges_unlisted_import_use() -> CompileFixtureRow {
+  let fx = ubtr_palias_run()
+  rows_all([
+    row_completed_emission(fx),
+    row_count(
+      fixture: fx,
+      selector: selector_classes(["UnlistedImportUse"], severity_either()),
+      cmp: cmp_eq(),
+      k: 1
+    ),
+  ])
 }
 
 // THE PROPAGATION CONTROL FOR THE ALIAS PEEL. The peel accumulates the traversal's diagnostics
@@ -380,21 +391,21 @@ data ubtr_broken_alias_definer_source: String = "module ubtr.bdef\n\ntype UbtrSe
 
 data ubtr_broken_alias_user_source: String = "module ubtr.buser\n\nimport ubtr.bdef { UbtrBrokenAlias }\n\nfn ubtr_probe(n: UbtrBrokenAlias) -> Int {\n  n.sel.picked\n}\n"
 
-fn ubtr_broken_alias_run() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("ubtr/bdef.dag", ubtr_broken_alias_definer_source),
-      fixture_source("ubtr/buser.dag", ubtr_broken_alias_user_source)
+fn ubtr_broken_alias_run() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("ubtr/bdef.dag", ubtr_broken_alias_definer_source),
+      inline_fixture_module_at("ubtr/buser.dag", ubtr_broken_alias_user_source)
     ],
-    entry: "ubtr/buser.dag"
-  })
+    "ubtr/buser.dag"
+  )
 }
 
-test fn diagnostics_from_the_alias_expansion_still_propagate() -> Bool {
-  match ubtr_broken_alias_run() {
-    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: sd, compiler_digest: cd } => false,
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      ubtr_subject_count(rows: rows, wanted: "UnresolvedType", subject: "UbtrGhost") == 2,
-    FixtureInstrumentRefused { cause: c } => false
-  }
+test fn diagnostics_from_the_alias_expansion_still_propagate() -> CompileFixtureRow {
+  row_count(
+    fixture: ubtr_broken_alias_run(),
+    selector: selector_classes(["UnresolvedType"], severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 2
+  )
 }

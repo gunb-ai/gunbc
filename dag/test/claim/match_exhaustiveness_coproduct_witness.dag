@@ -10,9 +10,9 @@ import gunbc.compile_diagnostic_census {
 }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixtureOutcome, FixtureInstrumentRefused, FixtureCompileRefused,
-  FixtureCompileCompleted, MultiModuleCompileFixture, fixture_source, compile_fixture,
-  fixture_blocking_rows, fixture_rows_of_class,
+  CompileFixtureRow, CensusSelector, CensusCmp, RunnerFixtureManifest, RunnerFixtureModule,
+  inline_fixture_module_at, manifest_fixture, row_count, selector_all_blocking,
+  selector_classes, severity_blocking, cmp_eq, cmp_at_least,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -73,61 +73,63 @@ data cross_module_complete_consumer: String = "module exhaust.consumer\nimport e
 data cross_module_catch_all_consumer: String = "module exhaust.consumer\nimport exhaust.provider { Trio, A, B, C }\ntype Row { disposition: Trio }\nfn f(row: Row) -> Bool { match row.disposition { A => true _ => false } }\n"
 data unresolved_scrutinee_consumer: String = "module exhaust.unresolved\nfn f(x: MissingType) -> Bool { match x { A => true } }\n"
 
-fn cross_module_run(provider: String, consumer: String) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("exhaust/provider.dag", provider),
-      fixture_source("exhaust/consumer.dag", consumer)
+fn cross_module_run(provider: String, consumer: String) -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("exhaust/provider.dag", provider),
+      inline_fixture_module_at("exhaust/consumer.dag", consumer)
     ],
-    entry: "exhaust/consumer.dag"
-  })
+    "exhaust/consumer.dag"
+  )
 }
 
-fn fixture_blocking_class_count(o: MultiModuleCompileFixtureOutcome, wanted: String) -> Int {
-  match o {
-    FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      census_total_count(rows: fixture_blocking_rows(rows: fixture_rows_of_class(rows: rows, wanted: wanted)))
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      census_total_count(rows: fixture_blocking_rows(rows: fixture_rows_of_class(rows: rows, wanted: wanted)))
-    FixtureInstrumentRefused { cause: _ } => -1
-  }
+test fn w_cross_module_missing_c_reports_one_non_exhaustive() -> CompileFixtureRow {
+  row_count(
+    fixture: cross_module_run(provider: cross_module_trio_provider, consumer: cross_module_missing_consumer),
+    selector: selector_classes(["NonExhaustiveMatch"], severity_blocking()),
+    cmp: cmp_eq(),
+    k: 1
+  )
 }
 
-test fn w_cross_module_missing_c_reports_one_non_exhaustive() -> Bool {
-  fixture_blocking_class_count(
-    o: cross_module_run(provider: cross_module_trio_provider, consumer: cross_module_missing_consumer),
-    wanted: "NonExhaustiveMatch"
-  ) == 1
+test fn w_cross_module_complete_match_is_clean() -> CompileFixtureRow {
+  row_count(
+    fixture: cross_module_run(provider: cross_module_trio_provider, consumer: cross_module_complete_consumer),
+    selector: selector_classes(["NonExhaustiveMatch"], severity_blocking()),
+    cmp: cmp_eq(),
+    k: 0
+  )
 }
 
-test fn w_cross_module_complete_match_is_clean() -> Bool {
-  fixture_blocking_class_count(
-    o: cross_module_run(provider: cross_module_trio_provider, consumer: cross_module_complete_consumer),
-    wanted: "NonExhaustiveMatch"
-  ) == 0
-}
-
-test fn w_cross_module_catch_all_is_permitted() -> Bool {
-  fixture_blocking_class_count(
-    o: cross_module_run(provider: cross_module_trio_provider, consumer: cross_module_catch_all_consumer),
-    wanted: "NonExhaustiveMatch"
-  ) == 0
+test fn w_cross_module_catch_all_is_permitted() -> CompileFixtureRow {
+  row_count(
+    fixture: cross_module_run(provider: cross_module_trio_provider, consumer: cross_module_catch_all_consumer),
+    selector: selector_classes(["NonExhaustiveMatch"], severity_blocking()),
+    cmp: cmp_eq(),
+    k: 0
+  )
 }
 
 // THE CONSUMER IS UNCHANGED: widening only the provider adds D, and the same match must red.
-test fn w_cross_module_provider_growth_reports_one_non_exhaustive() -> Bool {
-  fixture_blocking_class_count(
-    o: cross_module_run(provider: cross_module_quartet_provider, consumer: cross_module_complete_consumer),
-    wanted: "NonExhaustiveMatch"
-  ) == 1
+test fn w_cross_module_provider_growth_reports_one_non_exhaustive() -> CompileFixtureRow {
+  row_count(
+    fixture: cross_module_run(provider: cross_module_quartet_provider, consumer: cross_module_complete_consumer),
+    selector: selector_classes(["NonExhaustiveMatch"], severity_blocking()),
+    cmp: cmp_eq(),
+    k: 1
+  )
 }
 
-test fn w_unresolved_scrutinee_refuses_instead_of_becoming_not_a_coproduct() -> Bool {
-  let run = compile_fixture(MultiModuleCompileFixture {
-    sources: [fixture_source("exhaust/unresolved.dag", unresolved_scrutinee_consumer)],
-    entry: "exhaust/unresolved.dag"
-  })
-  fixture_blocking_class_count(o: run, wanted: "UnresolvedType") > 0
+test fn w_unresolved_scrutinee_refuses_instead_of_becoming_not_a_coproduct() -> CompileFixtureRow {
+  row_count(
+    fixture: manifest_fixture(
+      [inline_fixture_module_at("exhaust/unresolved.dag", unresolved_scrutinee_consumer)],
+      "exhaust/unresolved.dag"
+    ),
+    selector: selector_classes(["UnresolvedType"], severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
 
 // -- NESTED PATTERNS: THE ARM HEAD IS NOT THE ARM'S COVERAGE --
@@ -318,50 +320,46 @@ data dotted_declared_arm_missing_source: String = "module dotted_decl_missing\nt
 
 data dotted_later_arm_source: String = "module dotted_decl_later_arm\ntype T = Alpha | a.b.Beta\nfn f(t: T) -> Bool {\n  match t {\n    Alpha => true\n    Beta => false\n  }\n}\n"
 
-fn single_source_run(path: String, source: String) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [fixture_source(path, source)],
-    entry: path
-  })
+fn single_source_run(path: String, source: String) -> RunnerFixtureManifest {
+  manifest_fixture([inline_fixture_module_at(path, source)], path)
 }
 
-fn fixture_all_blocking_count(o: MultiModuleCompileFixtureOutcome) -> Int {
-  match o {
-    FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      census_total_count(rows: fixture_blocking_rows(rows: rows))
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      census_total_count(rows: fixture_blocking_rows(rows: rows))
-    FixtureInstrumentRefused { cause: _ } => -1
-  }
+test fn w_dotted_declared_arm_covered_by_bare_patterns_compiles_clean() -> CompileFixtureRow {
+  row_count(
+    fixture: single_source_run(path: "dotted/covered.dag", source: dotted_declared_arm_source),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0
+  )
 }
 
-test fn w_dotted_declared_arm_covered_by_bare_patterns_compiles_clean() -> Bool {
-  fixture_all_blocking_count(
-    o: single_source_run(path: "dotted/covered.dag", source: dotted_declared_arm_source)
-  ) == 0
+test fn w_dotted_declared_arm_is_not_reported_missing() -> CompileFixtureRow {
+  row_count(
+    fixture: single_source_run(path: "dotted/covered.dag", source: dotted_declared_arm_source),
+    selector: selector_classes(["NonExhaustiveMatch"], severity_blocking()),
+    cmp: cmp_eq(),
+    k: 0
+  )
 }
 
-test fn w_dotted_declared_arm_is_not_reported_missing() -> Bool {
-  fixture_blocking_class_count(
-    o: single_source_run(path: "dotted/covered.dag", source: dotted_declared_arm_source),
-    wanted: "NonExhaustiveMatch"
-  ) == 0
-}
-
-test fn w_bare_pattern_resolves_against_a_dotted_declared_arm() -> Bool {
-  fixture_blocking_class_count(
-    o: single_source_run(path: "dotted/covered.dag", source: dotted_declared_arm_source),
-    wanted: "VariantNotFound"
-  ) == 0
+test fn w_bare_pattern_resolves_against_a_dotted_declared_arm() -> CompileFixtureRow {
+  row_count(
+    fixture: single_source_run(path: "dotted/covered.dag", source: dotted_declared_arm_source),
+    selector: selector_classes(["VariantNotFound"], severity_blocking()),
+    cmp: cmp_eq(),
+    k: 0
+  )
 }
 
 // THE NEGATIVE. Keying both sides must not make a real gap disappear: omitting `Beta` from the
 // same declaration still refuses, and with exactly one missing arm rather than a widened roster.
-test fn w_dotted_declaration_with_a_genuinely_missing_arm_still_refuses() -> Bool {
-  fixture_blocking_class_count(
-    o: single_source_run(path: "dotted/missing.dag", source: dotted_declared_arm_missing_source),
-    wanted: "NonExhaustiveMatch"
-  ) == 1
+test fn w_dotted_declaration_with_a_genuinely_missing_arm_still_refuses() -> CompileFixtureRow {
+  row_count(
+    fixture: single_source_run(path: "dotted/missing.dag", source: dotted_declared_arm_missing_source),
+    selector: selector_classes(["NonExhaustiveMatch"], severity_blocking()),
+    cmp: cmp_eq(),
+    k: 1
+  )
 }
 
 // THE REACHABILITY BOUNDARY, recorded rather than repaired. Only the FIRST arm of the
@@ -370,10 +368,13 @@ test fn w_dotted_declaration_with_a_genuinely_missing_arm_still_refuses() -> Boo
 // parser fact this change does not touch, and it is the reason the subject above is written with
 // the dotted arm first. It is asserted as a REFUSAL, not as an exhaustiveness count: a parse
 // refusal and a clean compile both report zero rows of any later class.
-test fn w_dotted_arm_in_later_position_refuses_at_parse() -> Bool {
-  fixture_all_blocking_count(
-    o: single_source_run(path: "dotted/later.dag", source: dotted_later_arm_source)
-  ) > 0
+test fn w_dotted_arm_in_later_position_refuses_at_parse() -> CompileFixtureRow {
+  row_count(
+    fixture: single_source_run(path: "dotted/later.dag", source: dotted_later_arm_source),
+    selector: selector_all_blocking(),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
 
 // -- A LEAF KEY THAT TWO DECLARED ARMS SHARE REFUSES, IT DOES NOT PICK ONE --
@@ -400,8 +401,11 @@ test fn w_dotted_arm_in_later_position_refuses_at_parse() -> Bool {
 
 data colliding_leaf_declaration_source: String = "module colliding_leaf_decl\ntype T = a.b.Alpha | Alpha\nfn f(t: T) -> Bool {\n  match t {\n    Alpha => true\n  }\n}\n"
 
-test fn w_two_declared_arms_sharing_a_leaf_key_refuse_rather_than_bind_the_first() -> Bool {
-  fixture_all_blocking_count(
-    o: single_source_run(path: "dotted/collide.dag", source: colliding_leaf_declaration_source)
-  ) > 0
+test fn w_two_declared_arms_sharing_a_leaf_key_refuse_rather_than_bind_the_first() -> CompileFixtureRow {
+  row_count(
+    fixture: single_source_run(path: "dotted/collide.dag", source: colliding_leaf_declaration_source),
+    selector: selector_all_blocking(),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
