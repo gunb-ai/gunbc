@@ -1,6 +1,8 @@
 module extdeps.ssh.openssh_server_commands
 
 import std.types { List, NonEmptyStr, String }
+import std.optional { Present, Absent }
+import std.algebra { trim }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 
@@ -35,4 +37,66 @@ fn sshd_effective_config_argv() -> List<String> {
 fn sshd_effective_config_value(text: String, keyword: NonEmptyStr) -> String? {
   let prefix = concat(keyword as String, " ")
   map(filter(text.split(delimiter: "\n"), l => l.starts_with(prefix)), l => l.substring(start: prefix.length(), end: l.length())).first()
+}
+
+// sshd(8) -C connection_spec: "Specify the connection parameters to use for the -T extended test mode. If
+// provided, any Match directives in the configuration file that would apply are applied before the
+// configuration is written to standard output. ... The keywords are "addr", "user", "host", "laddr",
+// "lport", and "rdomain" and correspond to source address, user, resolved source host name, local
+// address, local port number and routing domain respectively." Without -C, -T writes the configuration
+// with no Match block applied. rdomain is carried by no field here: a caller that omits it has its Match
+// RDomain blocks evaluated as not matching (OpenSSH_9.6p1, measured), which is its caller's stated scope.
+type SshdConnectionSpec {
+  user: NonEmptyStr
+  host: NonEmptyStr
+  addr: NonEmptyStr
+  laddr: NonEmptyStr
+  lport: NonEmptyStr
+}
+
+fn sshd_effective_config_for_connection_argv(spec: SshdConnectionSpec) -> List<String> {
+  ["sshd", "-T", "-C", join([
+    "user=", spec.user as String, ",host=", spec.host as String, ",addr=", spec.addr as String,
+    ",laddr=", spec.laddr as String, ",lport=", spec.lport as String,
+  ], "")]
+}
+
+// ssh(1) ENVIRONMENT, set by sshd for the session: SSH_CONNECTION "Identifies the client and server ends of
+// the connection. The variable contains four space-separated values: client IP address, client port
+// number, server IP address, and server port number." Anything but exactly four values is none.
+type SshConnectionEnvironment {
+  client_address: NonEmptyStr
+  client_port: NonEmptyStr
+  server_address: NonEmptyStr
+  server_port: NonEmptyStr
+}
+
+fn ssh_connection_environment_of(text: String) -> SshConnectionEnvironment? {
+  let words: List<String> = filter(split(s: trim(text), delimiter: " "), w => w != "")
+  match words.skip(n: 4).first() {
+    Present { value: _ } => none
+    Absent =>
+      match words.first() {
+        Absent => none
+        Present { value: client } =>
+          match words.skip(n: 1).first() {
+            Absent => none
+            Present { value: client_port } =>
+              match words.skip(n: 2).first() {
+                Absent => none
+                Present { value: server } =>
+                  match words.skip(n: 3).first() {
+                    Absent => none
+                    Present { value: server_port } =>
+                      Present { value: SshConnectionEnvironment {
+                        client_address: client as NonEmptyStr,
+                        client_port: client_port as NonEmptyStr,
+                        server_address: server as NonEmptyStr,
+                        server_port: server_port as NonEmptyStr,
+                      } }
+                  }
+              }
+          }
+      }
+  }
 }

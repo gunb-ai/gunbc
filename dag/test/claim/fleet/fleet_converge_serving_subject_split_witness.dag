@@ -322,14 +322,18 @@ test fn the_roster_splits_into_the_two_rule_halves() -> Bool {
   // host_memory_observe is the install half (2026-11-23, option (a) peer-executor read; the serving pair that
   // shared the half left 2026-12-06): it names its machine through the subject env and carries
   // SubjectMayBeTheExecutorsOwnMachine -- the executor dials the subject over ssh and the subject may be the
-  // executor's own machine or another host. The split stays two halves.
-  length(roster) == 4
+  // executor's own machine or another host. administrator_access_observe joined the install half on
+  // 2026-12-12 (operator decision D2a) on the same terms: a read-only peer read of the subject's
+  // administrator account over its anchored target. The split stays two halves.
+  length(roster) == 5
     && all(roster, w => install_rule_admits_its_own_mode(mode: w) || drain_rule_admits_its_own_mode(mode: w))
     && all(roster, w => install_rule_admits_its_own_mode(mode: w) != drain_rule_admits_its_own_mode(mode: w))
     && length(drain_half) == 3
-    && length(install_half) == 1
+    && length(install_half) == 2
     && all(drain_half, w => w == "runner_host_file_converge" || w == "runner_host_withdraw" || w == "runner_host_restore")
-    && all(install_half, w => w == "host_memory_observe")
+    && all(install_half, w => w == "host_memory_observe" || w == "administrator_access_observe")
+    && any(install_half, w => w == "host_memory_observe")
+    && any(install_half, w => w == "administrator_access_observe")
     && !any(roster, w => w == "runner_host_file_observe")
 }
 
@@ -383,7 +387,7 @@ test fn the_split_gate_step_runs_before_every_step_that_names_a_subject() -> Boo
   let gate = step_id_text(step: fleet_converge_executor_subject_split_gate_step())
   let gated = map(fleet_converge_modes_naming_a_subject(), m => fleet_converge_workflow_mode_wire(mode: m))
   gate != ""
-    && length(gated) == 4
+    && length(gated) == 5
     && length(filter(names, n => n == gate)) == 1
     // appears_before alone would let a gated mode off free: if its step is renamed away, the gate is trivially
     // "first". So every gated wire must have a step in the emitted list before the order means anything.
