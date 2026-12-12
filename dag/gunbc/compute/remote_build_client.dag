@@ -740,7 +740,8 @@ fn remote_build_walk(context: FleetSshExecutionContext, worktree: String, reques
 
 // ── THE CAPACITY WAIT: A FULL ROSTER IS WAITED ON, NOT REFUSED (INTERIM) ─────────────────────────────────
 //
-// gunbc.design_ruling remote_build_client_waits_on_the_retry_hint_operator_approved_2026_12_12. A walk tries each
+// gunbc.design_ruling remote_build_bandwidth_replan_2026_12_12 item (7), as carried out under
+// remote_build_client_waits_on_the_retry_hint_operator_approved_2026_12_12. A walk tries each
 // candidate once; when every one of them is proven not sent and at least one said its pool was full
 // (HostCapacityFull, the room-not-work class whose answer is "capacity limited, retry allowed"), the request has
 // not been refused by anyone -- it arrived while the hosts were busy. Before this, that ended the request as
@@ -763,8 +764,8 @@ fn remote_build_walk(context: FleetSshExecutionContext, worktree: String, reques
 //
 // WHAT THIS INTERIM DOES NOT DO, stated because it is the reason it is interim: no order between waiting clients (a
 // later client can be admitted first), no durable request (a client that dies while waiting leaves nothing behind),
-// and no host-side queue. DISSOLUTION: work-exec-2's durable route admits queued remote-build requests; this loop is
-// deleted in that change.
+// and no host-side queue. DISSOLUTION: work-exec-2's durable route admits queued remote-build requests, or a queue
+// authority lands; this loop is deleted in that change.
 type RemoteBuildCapacityWaitEnding
   // No host answered capacity-full, or the walk settled: the walk's own answer is the request's answer.
   = CapacityWaitNotOffered
