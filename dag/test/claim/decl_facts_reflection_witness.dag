@@ -1010,26 +1010,41 @@ fn dfi_repository_bindings() -> Optional<List<SourceRootBinding>> {
   }
 }
 
-fn dfi_build_program(subject_text: String) -> Optional<DfiProgram> {
+// ONE acquisition of the repository roots and the fixture entry, shared by every route that
+// reads a REPOSITORY module by key (the witness's fixture route and the labelled supplied-subject
+// route below). Sharing the first value, as with every route memo above; the keyed read itself
+// (frontier_probe_admission_from_ingest) stays uncached, so the keyed read is never served from a
+// memo and the projection is still not what the keyed read carries.
+fn dfi_acquired_modules_build() -> Optional<List<AcquiredModule>> {
   match dfi_repository_bindings() {
     Absent => optional_absent()
     Present { value: bindings } =>
       match acquire_verified(
         layout: repository_storage_layout(),
         bindings: bindings,
-        entries: [subject_text]
+        entries: [dfi_fixture_module]
       ) {
         AcquisitionNotVerified { reason: _, cause: _, carried: _ } => optional_absent()
         AcquisitionVerified { modules: modules, reads: _, absent_probes: _ } =>
-          match dfi_acquired_path_of(modules: modules, subject: subject_text) {
-            Absent => optional_absent()
-            Present { value: module_path } =>
-              dfi_program_of_at(
-                ingest: acquisition_ingest(modules: modules),
-                subject_text: subject_text,
-                module_path: module_path
-              )
-          }
+          optional_present(value: modules)
+      }
+  }
+}
+
+data dfi_acquired_modules: Optional<List<AcquiredModule>> = dfi_acquired_modules_build()
+
+fn dfi_build_program(subject_text: String) -> Optional<DfiProgram> {
+  match dfi_acquired_modules {
+    Absent => optional_absent()
+    Present { value: modules } =>
+      match dfi_acquired_path_of(modules: modules, subject: subject_text) {
+        Absent => optional_absent()
+        Present { value: module_path } =>
+          dfi_program_of_at(
+            ingest: acquisition_ingest(modules: modules),
+            subject_text: subject_text,
+            module_path: module_path
+          )
       }
   }
 }
@@ -1163,22 +1178,14 @@ fn dfi_supplied_ingest(modules: List<AcquiredModule>) -> SourceRootIngest {
 }
 
 fn dfi_supplied_program_build() -> Optional<DfiProgram> {
-  match dfi_repository_bindings() {
+  match dfi_acquired_modules {
     Absent => optional_absent()
-    Present { value: bindings } =>
-      match acquire_verified(
-        layout: repository_storage_layout(),
-        bindings: bindings,
-        entries: [dfi_fixture_module]
-      ) {
-        AcquisitionNotVerified { reason: _, cause: _, carried: _ } => optional_absent()
-        AcquisitionVerified { modules: modules, reads: _, absent_probes: _ } =>
-          dfi_program_of_at(
-            ingest: dfi_supplied_ingest(modules: modules),
-            subject_text: dfi_supplied_subject,
-            module_path: dfi_path_of(subject: dfi_supplied_subject)
-          )
-      }
+    Present { value: modules } =>
+      dfi_program_of_at(
+        ingest: dfi_supplied_ingest(modules: modules),
+        subject_text: dfi_supplied_subject,
+        module_path: dfi_path_of(subject: dfi_supplied_subject)
+      )
   }
 }
 
@@ -1638,6 +1645,34 @@ test fn w_supplied_nullary_variant_value_absent_without_infer_stamping_nested() 
 // THE SAME PREDICATES OVER THE INLINE PROBE FIXTURE. These are controls, not the subject: the inline fixture is
 // authored by this module, so a red here is a defect in this witness, while a red on the repository fixture is
 // a defect in the producer. The probe fixture names its own carriers, which is what the same-spelled leg needs.
+// The same one-edge-per-label discipline on the INLINE route, so the duplicate-mint control does
+// not depend on the repository or supplied routes: the nullary arm's projection is written once per
+// label by the producer, and a second `constructor_identity` edge on it is refused here too (the
+// supplied-subject half is w_producer_mints_each_projection_label_once).
+fn dfi_row_named(rows: List<DeclFact>, name: String) -> Optional<DeclFact> {
+  match rows {
+    Nil => optional_absent()
+    Cons { head: row, tail: rest } =>
+      if (row.decl_name == name) {
+        optional_present(value: row)
+      } else {
+        dfi_row_named(rows: rest, name: name)
+      }
+  }
+}
+
+test fn w_inline_projection_rows_carry_no_duplicate_projection_label() -> Bool {
+  match dfi_row_named(rows: dfi_probe_rows(), name: "planted_nullary_disposition_specimen") {
+    Absent => false
+    Present { value: row } =>
+      projection_named_child_is_unique_at(node: row.node, label: "kind")
+        && projection_named_child_is_unique_at(node: row.node, label: "decl_name")
+        && projection_named_child_is_unique_at(node: row.node, label: "projection_kind")
+        && projection_named_child_is_unique_at(node: row.node, label: "value_identity")
+        && projection_named_child_is_unique_at(node: row.node, label: "constructor_identity")
+  }
+}
+
 test fn w_inline_fixture_projection_identities_agree() -> Bool {
   let rows = dfi_probe_rows()
   let view = dfi_probe_view
