@@ -52,6 +52,61 @@ service compiled.shell.leg.deadline.fixture {
       nonzero => String "compiled shell leg deadline probe failed"
     }
   }
+
+  // P1-1 (review msg_255d73c6): supervision must stay in force until BOTH the child is reaped AND the
+  // pipes drain -- not merely until the direct leader exits. `sh -c 'sleep 3 &'` backgrounds `sleep`
+  // (same process group, inheriting the stdout/stderr pipes) and the leader `sh` exits at ~0ms. Pre-fix,
+  // the wait loop broke on try_wait()==Some then joined the readers unbounded, so this returned at ~3s
+  // with overran=false. With the deadline held across the whole child+drain phase, the ceiling (1s)
+  // trips, killpg reaches the same-group `sleep`, the pipes EOF, and the leg returns at the ceiling with
+  // overran=true. NO mock_response: it really spawns `sh`.
+  operation ExecBackgroundedPipe {
+    requires opaque
+    input { wall_deadline: Optional<Second> }
+    output {
+      exit_code: Int from "exit_code"
+      success: Bool from "exit_success"
+      stdout: String from "stdout"
+      stderr: String from "stderr"
+      overran: Bool from "overran"
+    }
+    transport shell {
+      argv: ["/bin/sh", "-c", "sleep 3 &"]
+      wall_deadline: wall_deadline
+    }
+    exit {
+      0 => Unit
+      nonzero => String "compiled shell leg backgrounded-pipe probe failed"
+    }
+  }
+
+  // P1-2 (review msg_255d73c6): on an overrun the stdin writer may fail with EPIPE (the child is killed
+  // mid-write). Pre-fix, `__dl_stdin_thread.join()??` propagated that BrokenPipe BEFORE the overrun
+  // record returned, so the leg answered Err(BrokenPipe) instead of the declared overrun record. Here the
+  // writer's io result is settled by the already-known overrun outcome (dropped on overrun), so a genuine
+  // non-overrun write failure still propagates but a killed-child EPIPE does not. 1 MiB to `sleep 3`
+  // (which never reads stdin) fills the pipe so the writer blocks until the ceiling kills the group --
+  // exactly ExecPortableWordsWithStdin's shape, over a LOCAL command. NO mock_response: it spawns `sleep`.
+  operation ExecBlockedStdin {
+    requires opaque
+    input { stdin_payload: String, wall_deadline: Optional<Second> }
+    output {
+      exit_code: Int from "exit_code"
+      success: Bool from "exit_success"
+      stdout: String from "stdout"
+      stderr: String from "stderr"
+      overran: Bool from "overran"
+    }
+    transport shell {
+      argv: ["/bin/sleep", "3"]
+      stdin: stdin_payload
+      wall_deadline: wall_deadline
+    }
+    exit {
+      0 => Unit
+      nonzero => String "compiled shell leg blocked-stdin probe failed"
+    }
+  }
 }
 
 // WET, AND IT HAS TO BE: whether the compiled lowering keeps its promise is a fact about the child
@@ -87,4 +142,29 @@ test fn no_ceiling_keeps_the_pre_field_behaviour() -> Bool {
   let r = compiled.shell.leg.deadline.fixture.ExecOverrunProbe(
     client_args: ["0"], wall_deadline: Absent)
   !r.overran && r.success && r.exit_code == 0
+}
+
+// DISCRIMINATING RED (P1-1, review msg_255d73c6): the leader `sh` exits at ~0ms but a same-group
+// backgrounded `sleep 3` still holds the stdout/stderr pipes. Pre-fix the compiled lowering reaped the
+// leader then joined the readers with no deadline, returning at ~3s with overran=false -- the class's
+// "a compiled shell leg runs past its declared wall_deadline," reached through a descendant the group kill
+// must also reach. With the deadline held across the whole child+drain phase, the 1s ceiling trips, killpg
+// kills the group (sleep included), the pipes drain, and the leg answers overran=true at the ceiling.
+// This is witnessed by execution on the built emitted crate (the interpreter would not discriminate).
+test fn backgrounded_pipe_holder_is_killed_at_the_ceiling() -> Bool {
+  let r = compiled.shell.leg.deadline.fixture.ExecBackgroundedPipe(
+    wall_deadline: Present { value: second(count: 1) })
+  r.overran && r.exit_code == -1 && !r.success
+}
+
+// DISCRIMINATING RED (P1-2, review msg_255d73c6): a leg that declares stdin and overran, run over
+// `sleep 3` (which never reads stdin) with a 1 MiB payload, blocks the stdin writer until the ceiling
+// kills the group; the writer then fails with EPIPE. Pre-fix the compiled lowering propagated that
+// BrokenPipe before the overrun record returned (Err(BrokenPipe) instead of the declared overrun record).
+// The writer is now settled by the already-known overrun outcome, so the leg answers overran=true,
+// exit_code -1, success false. Witnessed by execution on the built emitted crate.
+test fn blocked_stdin_overrun_reports_overran_not_epipe() -> Bool {
+  let r = compiled.shell.leg.deadline.fixture.ExecBlockedStdin(
+    stdin_payload: "x", wall_deadline: Present { value: second(count: 1) })
+  r.overran && r.exit_code == -1 && !r.success
 }

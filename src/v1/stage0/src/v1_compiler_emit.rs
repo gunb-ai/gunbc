@@ -6302,6 +6302,54 @@ pub fn shell_argv_expression_diagnostics(
     }
 }
 
+pub fn declares_deadline_and_capture_channels(
+    op_node: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    {
+        let chans = Rc::new({
+            let mut __result = Vec::new();
+            for ch in shell_output_channel_fields(op_node).iter().cloned() {
+                __result.extend(
+                    (*match shell_result_channel_of_key(shell_output_channel_of_field(
+                        ch.clone(),
+                        source_indices.clone(),
+                    )) {
+                        Some(c) => Rc::new(vec![c.clone()]),
+                        std::option::Option::None => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let has_deadline = {
+            let mut __found = false;
+            for c in chans.iter().cloned() {
+                if ((c.clone() == ShellResultChannel::ShellChanOverran)
+                    || (c.clone() == ShellResultChannel::ShellChanWallDeadlineSeconds))
+                {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        };
+        let has_capture = {
+            let mut __found = false;
+            for c in chans.iter().cloned() {
+                if shell_channel_is_capture_accounting(c.clone()) {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        };
+        (has_deadline.clone() && has_capture.clone())
+    }
+}
+
 pub fn unmodeled_shell_transport_operation_diagnostics(
     tm: Rc<TypedModule>,
     item: Rc<Node>,
@@ -6380,7 +6428,20 @@ match crate::v1_std_core::classify_transport(t.clone(), si.clone()) {
                     },
 }).iter().cloned()); } __result })
                 };
-v1_rt::concat(shell_argv_expression_diagnostics(t.clone(), op_node.clone(), env.clone(), module_name.clone(), service_name.clone(), target.clone()), output_diags.clone())
+let deadline_capture_diags = if (target_is_rust(target.clone()) && declares_deadline_and_capture_channels(op_node.clone(), si.clone())) {
+                    Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
+    transport_kind: "shell".to_string(),
+    service: service_name.clone(),
+    operation: crate::v1_compiler_infer_env::authored_name(env.clone(), op_node.clone()),
+    declaring_module: module_name.clone(),
+    target: render_target_name(target.clone()),
+    missing_realization_fact: "the overrun/wall-deadline result pair and the capture-accounting channels cannot both be realized by one compiled shell lowering; bind a realization handler or drop one".to_string(),
+    span: t.span.clone(),
+}), module_name.clone())])
+                } else {
+                    Rc::new(vec![])
+                };
+v1_rt::concat(v1_rt::concat(shell_argv_expression_diagnostics(t.clone(), op_node.clone(), env.clone(), module_name.clone(), service_name.clone(), target.clone()), deadline_capture_diags.clone()), output_diags.clone())
 },
     _ => Rc::new(vec![]),
 }

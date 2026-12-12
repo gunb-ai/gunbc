@@ -3048,6 +3048,24 @@ fn shell_argv_expression_diagnostics(t: Node, op: Node, env: TypeEnv, module_nam
   }
 }
 
+// AN OPERATION MAY NOT declare the overrun/wall-deadline result pair AND the capture-accounting channels
+// together. The deadline lowering (emit_shell_call's `deadline_taken` branch) enforces a per-leg
+// wall-deadline group kill but never builds the bounded-capture bindings, so a projection naming
+// `stderr_truncated` would reference an undefined binding and silently bypass the stderr_capture policy;
+// the capture lowering has no deadline at all. No single compiled realization honours both, so the
+// combination is refused at emit as one located diagnostic rather than emitting code that cannot keep the
+// declared bound (gunbc.recurring_failure_mode.a_compiled_shell_leg_runs_past_its_declared_wall_deadline).
+fn declares_deadline_and_capture_channels(op_node: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+  let chans = shell_output_channel_fields(op_node: op_node) |> flat_map(ch =>
+    match shell_result_channel_of_key(key: shell_output_channel_of_field(ch: ch, source_indices: source_indices)) {
+      Present { value: c } => [c]
+      Absent => []
+    })
+  let has_deadline = any(chans, c => c == ShellChanOverran || c == ShellChanWallDeadlineSeconds)
+  let has_capture = any(chans, c => shell_channel_is_capture_accounting(c: c))
+  has_deadline && has_capture
+}
+
 fn unmodeled_shell_transport_operation_diagnostics(tm: TypedModule, item: Node, target: RenderTarget) -> List<ErrorNode> {
   let env = tm.type_env
   let si = env.source_indices
@@ -3116,7 +3134,21 @@ fn unmodeled_shell_transport_operation_diagnostics(tm: TypedModule, item: Node, 
                 },
                 module_name: module_name)] }
           }) }
-        concat(shell_argv_expression_diagnostics(t: t, op: op_node, env: env, module_name: module_name, service_name: service_name, target: target), output_diags)
+        let deadline_capture_diags =
+          if target_is_rust(target: target) && declares_deadline_and_capture_channels(op_node: op_node, source_indices: si) {
+            [make_error_node(
+              diagnostic: TransportEmissionNotModeled {
+                transport_kind: "shell",
+                service: service_name,
+                operation: authored_name(env: env, node: op_node),
+                declaring_module: module_name,
+                target: render_target_name(target: target),
+                missing_realization_fact: "the overrun/wall-deadline result pair and the capture-accounting channels cannot both be realized by one compiled shell lowering; bind a realization handler or drop one",
+                span: t.span
+              },
+              module_name: module_name)]
+          } else { [] }
+        concat(shell_argv_expression_diagnostics(t: t, op: op_node, env: env, module_name: module_name, service_name: service_name, target: target), deadline_capture_diags, output_diags)
       }
       _ => []
     }
