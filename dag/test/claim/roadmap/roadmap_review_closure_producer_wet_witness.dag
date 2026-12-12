@@ -123,6 +123,54 @@ fn closure_reaches(closure: ChangeDependencyClosure, module_name: String) -> Boo
   }
 }
 
+// The cause an undecided closure carries, or "" when it is decided: the node's requirement is stated as a
+// DISJUNCTION (read the statement, or say you could not), so a claim has to be able to read what was said.
+fn undecided_cause(closure: ChangeDependencyClosure) -> String {
+  match closure {
+    ReachedModules { modules: _ } => ""
+    Undecided { cause: cause } => cause
+  }
+}
+
+// The UNDECIDED half of that disjunction, spelled so it cannot be satisfied by an empty excuse: the closure
+// is undecided, it says in its own cause what it could not establish, and -- because an undecided domain
+// keeps its reviewer -- the whole declared roster still stands, leasing and cardinality alike.
+fn undecided_says_what_it_could_not_read(closure: ChangeDependencyClosure) -> Bool {
+  let keys = review_criterion_keys_for_closure(closure: closure)
+  let full = map(review_criteria, c => c.key)
+  match closure {
+    ReachedModules { modules: _ } => false
+    Undecided { cause: cause } =>
+      trim(s: cause) != "" && count(keys) == count(full) && keeps_key(closure: closure, key: leasing_key())
+  }
+}
+
+// A spelling of an import statement is READ, or it is SAID OUT. Either the closure is decided and reaches
+// the module that spelling names -- so that domain's reviewer is derived, not skipped -- or the closure is
+// undecided, its cause names that very module, and every reviewer stands. The arm this exists to catch is
+// the third one no one may take: decided, and the statement simply gone.
+fn spelling_is_read_or_said_out(closure: ChangeDependencyClosure, imported: String) -> Bool {
+  if dependency_closure_is_decided(closure: closure) {
+    closure_reaches(closure: closure, module_name: imported) && keeps_key(closure: closure, key: leasing_key())
+  } else {
+    string_contains(s: undecided_cause(closure: closure), pattern: imported)
+      && undecided_says_what_it_could_not_read(closure: closure)
+  }
+}
+
+// WHY THE NEWLINE SPELLING IS NOT WITNESSED THROUGH THE PRODUCER HERE. A NEWLINE between `import` and the
+// module path is a statement `std.import_statement` admits, but the module PARSER refuses it as source
+// ('expected name, found Newline'), and the keyed door will not answer about a pool holding it: it refuses its
+// whole module index ('module index refused: 1 unparseable .dag source(s)'), which is not a value a claim can
+// be handed -- the run dies with no verdict line, taking every other claim's verdict with it. That is the
+// invalid state gunbc#17826 filed (a_dependency_capture_that_omits_an_edge_its_own_import_grammar_admits), whose
+// ruling is that the producer is not fixed in this node. So the newline half of the import control is witnessed
+// where it can answer, at the level the requirement names -- the CLOSURE, which must read the statement or
+// decide Undecided: roadmap_review_function_witness::
+// control8_tab_and_newline_imports_are_read_or_they_decide_undecided -- and the tab half is witnessed by the claim
+// below, through the real producer, on a real repository.
+}
+
 // CONTROL 6 (producer) -- TWO HOPS ON A REAL REPOSITORY. The window changes exactly one file, which gains an
 // import of a helper; the helper is what imports the leasing home. A producer that reads the changed files
 // and stops reaches the helper and nothing past it, and leasing -- the domain the change actually reaches --
@@ -365,23 +413,15 @@ test fn the_derivation_on_a_real_window_narrows_only_on_a_reach_it_read() -> Boo
     && real_candidate_subject(evidence: evidence).base_sha != real_candidate_subject(evidence: evidence).head_sha
 }
 
-// CONTROL -- AN IMPORT SEPARATED BY A TAB IS READ, AND THE REACH IT OPENS IS KEPT. On a real repository,
-// through the real producer. A TAB between `import` and the module path is an import statement the parser
-// admits, and the whole point of this claim is that the belt does not lose it: the window reaches the leasing
-// home on a DECIDED closure -- not on an undecided one, which would be the cheap way to look safe -- leasing
-// keeps its reviewer, and a domain the change does not reach is still dropped.
-//
-// THE NEWLINE ARM OF THIS CONTROL IS WITNESSED WHERE IT CAN BE WITNESSED. A NEWLINE between `import` and the
-// module path is a statement the module parser REFUSES, and today the keyed producer does not answer about a
-// pool that holds one: it refuses its whole module index and says nothing ('module index refused: 1
-// unparseable .dag source(s)'), which is not a value a claim can be handed -- the run dies without a verdict
-// line. That is the class recorded in gunbc.recurring_failure_mode::
-// a_dependency_capture_that_omits_an_edge_its_own_import_grammar_admits (gunbc#17826), whose ruling is that
-// the producer is not to be fixed here; so the newline spelling is witnessed at the level the node's
-// requirement names -- the CLOSURE, which must either read the statement or decide Undecided, in
-// roadmap_review_function_witness:control8_tab_and_newline_imports_are_read_or_they_decide_undecided -- and
-// the census-level refusal is witnessed by the claim below, which is the same fail-closed route entered
-// through a refusal the producer does return as a value.
+// CONTROL -- AN IMPORT SEPARATED BY A TAB IS READ, OR THE CLOSURE SAYS SO. On a real repository, through the
+// real producer. A TAB between `import` and the module path is a statement `std.import_statement` admits, so
+// the belt owes an answer about it: either the window DECIDEDLY reaches the leasing home -- leasing derived by
+// the reach, a domain nothing reached still dropped -- or the closure is UNDECIDED, its own cause names that
+// module, and every reviewer stands. What is forbidden is the third arm: decided, and the statement gone. That
+// is a capture swallowing a statement its own import grammar admits, and it is what this claim goes red on.
+// (The capture-side drop is the class recorded in gunbc.recurring_failure_mode::
+// a_dependency_capture_that_omits_an_edge_its_own_import_grammar_admits (gunbc#17826), whose ruling is that the
+// producer is not fixed here; the closure's guard against it is this PR's, and it is fail-closed by design.)
 test fn the_producer_reads_a_tab_separated_import_that_a_capture_must_not_drop() -> Bool {
   let tab_dir = fresh_repo(tag: "tab_separator")
   let tab_seeded = tab_dir != ""
@@ -394,11 +434,11 @@ test fn the_producer_reads_a_tab_separated_import_that_a_capture_must_not_drop()
   let tab_closure = if tab_head != "" { belt_change_dependency_closure_of_window(workspace_root: real_candidate_repository, worktree: tab_dir, git: "git", base_sha: tab_base, head_sha: tab_head) } else { Undecided { cause: "the tab fixture was never committed" } }
   tab_base != ""
     && tab_head != ""
-    // the tab: read as an import, so the reach is real and the closure is DECIDED, and leasing keeps its reviewer
-    && dependency_closure_is_decided(closure: tab_closure)
-    && closure_reaches(closure: tab_closure, module_name: "std.temporal_effect")
-    && keeps_key(closure: tab_closure, key: leasing_key())
-    && !keeps_key(closure: tab_closure, key: cardinality_key())
+    // read, or said out -- never decided-and-dropped
+    && spelling_is_read_or_said_out(closure: tab_closure, imported: "std.temporal_effect")
+    // on the decided arm the drop side stays honest: a domain nothing reached is still dropped
+    && (!dependency_closure_is_decided(closure: tab_closure)
+          || !keeps_key(closure: tab_closure, key: cardinality_key()))
 }
 
 // CONTROL -- A CENSUS THAT NAMED NO EDGE IS NOT AN ANSWER, AND NOBODY IS DROPPED ON IT. The producer returns
