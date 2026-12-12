@@ -4,7 +4,7 @@ import std.algebra { Empty, FreeMonoid, empty_map, fold_list, length, list_snoc_
 import std.content_hash { Fnv1a64Structural }
 import std.optional { Absent, Present }
 import std.occurrence_identity { OccurrenceIdAllocator }
-import std.types { List, Map }
+import std.types { Int, List, Map }
 import v2.compiler.name_resolve { ResolutionContext, resolution_context }
 import v2.compiler.normalized_tree { NormalizedTree, normalized_tree_import_bindings, normalized_tree_imported_modules }
 import v2.compiler.parse { PreparedGrammar }
@@ -132,11 +132,17 @@ fn live_context_hop_home(acc: List<String>, row: AliasBindingRow, homes: FreeMon
   }
 }
 
-// THE HOP HOMES of the loaded roots: the home module of each import that binds a cited name.
-fn live_context_hop_homes(load: LiveContextLoad, names: Map<String, Bool>) -> List<String> {
+// THE ONE HOP OVER ONE SET OF ROOTS: the home module of each import that binds a cited name, for
+// exactly these roots. THE PASS IS A PURE FUNCTION OF (root, names) — the homes it returns for a root
+// it has already been asked about are the homes it returned the first time, and the caller that read
+// and loaded those already holds them (`cited_targets_read` dedups by standing, `live_context_load_target`
+// by `attempted`). So a caller whose load GREW since its last pass asks this over the growth, and the
+// union of homes is unchanged: the earlier pass's homes are already in the load, and the new roots'
+// homes are the only ones the wider pass could still contribute.
+fn live_context_hop_homes_over(roots: FreeMonoid<NormalizedTree>, names: Map<String, Bool>) -> List<String> {
   let no_homes: List<String> = []
   fold_list(
-    xs: load.roots,
+    xs: roots,
     empty: no_homes,
     cons: fn(acc, root) {
       let homes = fold_list(
@@ -151,6 +157,30 @@ fn live_context_hop_homes(load: LiveContextLoad, names: Map<String, Bool>) -> Li
       )
     }
   )
+}
+
+// THE HOP HOMES of the loaded roots: the home module of each import that binds a cited name.
+fn live_context_hop_homes(load: LiveContextLoad, names: Map<String, Bool>) -> List<String> {
+  live_context_hop_homes_over(roots: load.roots, names: names)
+}
+
+// THE ROOTS A LOAD ADDED past a size its caller observed. `live_context_load_modules` appends each root
+// it normalizes, in order, and appends NOTHING for a module that refused — so the roots one load added
+// are exactly the tail past the length the load had before it. Naming the delta by its position costs
+// one walk of the prefix; no per-root projection is re-run to discover it.
+fn live_context_roots_after(load: LiveContextLoad, already: Int) -> FreeMonoid<NormalizedTree> {
+  roots_after(xs: load.roots, remaining: already)
+}
+
+fn roots_after(xs: FreeMonoid<NormalizedTree>, remaining: Int) -> FreeMonoid<NormalizedTree> {
+  if remaining <= 0 {
+    xs
+  } else {
+    match xs {
+      Empty => Empty
+      Cons { head: _, tail: rest } => roots_after(xs: rest, remaining: remaining - 1)
+    }
+  }
 }
 
 fn live_context_finish(load: LiveContextLoad, lm: LanguageModel, active_roots: FreeMonoid<SourceRootRef>, policy: NameResolutionPolicy) -> LiveResolutionContext {
