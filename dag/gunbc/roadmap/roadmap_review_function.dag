@@ -2,23 +2,35 @@ module gunbc.roadmap.roadmap_review_function
 
 import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.content_hash { Fnv1a64Structural, content_hash_atom, content_hash_tagged_structural }
-import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion, review_criteria, review_criterion_identity_text }
+import std.computation_identity { ComputationIdentity, StructurallyIdentical, IdentityUnknown, MissingEnforcement, BoundUnmodeled, identity_permits_share }
+import std.algebra { trim, string_contains, FreeMonoid, fold_list, list_snoc_item, map_lookup, skip }
+import std.optional { Absent, Optional, Present }
+import v2.std.text { string_eq }
+import gunbc.source_layout { layout_module_name_for_storage_path, layout_module_storage_path }
+import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion, review_criteria, review_criterion_identity_text, ChangeDependencyClosure, change_dependency_closure_text, review_criteria_for_closure, review_criterion_keys_for_closure, all_homes_dependency_closure, undecided_dependency_closure,
+  ImportReadOutcome, ImportsOf, ImportsUnread, imported_module_names_from_source }
 import gunbc.roadmap.roadmap_review_role {
-  CriterionReviewEvidence, CriterionStanding, CriterionAwaitingReviewer, criterion_standing,
+  CriterionReviewEvidence, CriterionStanding, CriterionAwaitingReviewer, CriterionApproved, CriterionChangesRequested, criterion_standing, criterion_standing_text,
+  CriterionCannotJudge, CriterionUndecodable, CriterionUnreadable, CriterionReviewerRunning, CriterionReviewerExitedWithoutVerdict, CriterionReviewerSignaledWithoutVerdict,
+  ReviewReceiptPresent, ReviewReceiptAbsent, ReviewReceiptUnreadable,
+  ReviewVerdictDecoded, ReviewVerdictUndecodable, review_verdict_decode,
+  HeadVerdict, ReviewApproved, ReviewChangesRequested, ReviewCannotJudge,
   ReviewReceiptSource, ReviewReconciliation, WorkerFeedback,
-  review_brief, review_reconcile_standings, review_feedback_standings, review_feedback_text,
+  review_brief, review_reconcile_standings, review_feedback_standings, review_feedback_text, review_reason_text,
 }
 import gunbc.roadmap.roadmap_workflow_stage { WorkflowSegmentRefused, WorkflowSegmentComplete, WorkflowSegmentPending, WorkflowSegmentFailed, WorkflowSegmentActive, WorkflowSegmentStopped }
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_int, json_array }
-import gunbc.worker_lifecycle { WorkerProcessEvidence }
+import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessAbsent }
 
 // REVIEW IS A FUNCTION, AND PRODUCTION CONSUMES IT: review(subject) = aggregate(plan, observations)
 // where plan = review_plan(subject) and observations are what the belt read back for plan.calls.
 //
 // The decomposition (operator, 2026-09-06): one pure function per criterion, each grounded on one
 // design proposition and mutually independent, whose only shared input is the subject. This module
-// is the parent. It PLANS the calls (one per criterion, under a revision that is the content of the
-// roster, so the plan a belt realizes and the plan a fold judges are the same object), it JOINS the
+// is the parent. It PLANS the calls (one per DERIVED criterion -- the reviewers the change's dependency
+// closure and the criteria's declared responsibilities select, under a revision that is the content of
+// that derived roster, so the plan a belt realizes and the plan a fold judges are the same object), it
+// JOINS the
 // observations to the plan exactly (unknown, duplicate, other-subject and other-revision observations
 // refuse; missing ones stay in the denominator as awaiting), and it FOLDS to one verdict for the belt
 // and one piece of feedback for the worker. The belt realizes plan.calls and hands back observations;
@@ -33,10 +45,28 @@ type ReviewSubject {
   base_sha: String
   head_sha: String
   verification_detail: String
+  // THE CHANGE'S DEPENDENCY CLOSURE, a declared input to the review computation
+  // (gunbc.roadmap.roadmap_review_criteria): the reviewer roster is derived from it and each criterion's
+  // declared review responsibilities, not from the full roster and not from only the changed files. It is
+  // part of the review's identity, not just of its output -- see review_plan_revision_of: a closure that
+  // spells a different reach is a different review, and a review recorded under another closure is not an
+  // answer to this one.
+  closure: ChangeDependencyClosure
+  // EACH SIDE OF THE WINDOW'S OWN EVIDENCE, kept apart from the union above. The union is what the roster
+  // is derived from; these two are what makes a reuse honest: a review recorded while the BASE graph was
+  // unestablished is not the same computation as one where it was read, even though the union -- and so
+  // the roster -- came out the same. Carrying only the union would let a review computed on half the
+  // evidence stand in for one computed on all of it.
+  base_reach: RevisionReach
+  head_reach: RevisionReach
 }
 
-// The subject's identity for binding: which node's which head. Everything else in the subject is
-// context the calls read; two plans over the same node and head review the same thing.
+// The subject's identity for BINDING an observation to what it observes: which node's which head. It is
+// deliberately coarser than the review's own identity (review_plan_revision_of) and it stays that way:
+// it answers "is this observation about the thing this plan is about", which is a different question from
+// "is this recorded review the same computation as this one". Confusing the two is how a review of one
+// change window comes to be accepted as the review of another: same node, same head, different base --
+// same subject_id, and until the revision carried the window too, the same everything else.
 fn review_subject_id(s: ReviewSubject) -> String {
   join([s.node_id, "@", s.head_sha], "")
 }
@@ -56,18 +86,195 @@ type ReviewPlan {
   calls: List<ReviewCall>
 }
 
-// THE REVISION IS THE ROSTER'S CONTENT, not a counter: any change to a criterion's key, question or
-// tells changes it, so an observation produced under an older roster cannot be joined to a newer plan
-// by accident, and an attempt whose review began under another revision is explicitly superseded.
-fn review_plan_revision_of(criteria: List<ReviewCriterion>) -> String {
+// THE ONE KEY OF THE REVIEW COMPUTATION, and its preimage is COMPLETE. A revision is the identity a
+// recorded review is reused under: the belt mints every artifact of a call from the plan revision, and
+// an observation, a verdict file and a carried approval are all bound to it. So it must be a function
+// of EVERYTHING the review is a function of, or a stored review of one computation is served for
+// another -- which is the defect this node exists to close, and the general one
+// (docs/conventions.md, keys/hashing: a cache or memo key that omits a declared input the result
+// depends on).
+//
+// The review is a function of TWO things: the DERIVED roster (whose content -- each criterion's key,
+// question and tells -- changes it, so an observation produced under an older roster cannot be joined to
+// a newer plan by accident) and the SUBJECT it is a review of -- the node, its contract fields, the
+// change window's base AND head, and the change's dependency closure. Base is in there because which
+// files changed, and so which domains the change reaches, is a function of the base..head window and
+// nothing else: two reviews of the same head over different bases are different computations even when
+// the derived roster happens to come out the same, and the earlier one must not be reused for the later.
+// The closure is in there because it is a declared input the roster is derived FROM: a closure recomputed
+// to a different reach is a different review even if the roster is unchanged (a wider reach cannot make a
+// review of a narrower one valid).
+//
+// NO NEW KEY SCHEME. One tagged-structural hash under the one tag `roadmap-review-plan-v1`, the same
+// content-hash authority as before (std.content_hash, structural so ordering and spelling are settled by
+// it and not by hand); its preimage was simply incomplete, and completing it is the fix. There is no
+// second key, no counter, no timestamp and no roster-keyed table: the pre-existing reuse paths (the
+// verdict path, the reviewer unit name, the exit-record role token, the metering-roster entry, the
+// observation's plan_revision) all read THIS value as they always did.
+fn review_plan_revision_of(subject: ReviewSubject, criteria: List<ReviewCriterion>) -> String {
   content_hash_tagged_structural(
     tag: "roadmap-review-plan-v1" as NonEmptyStr,
-    payload: content_hash_atom(value: join(map(criteria, c => review_criterion_identity_text(c: c)), "\n") as NonEmptyStr),
+    payload: content_hash_atom(
+      value: join(concat(review_roster_fields(criteria: criteria), review_declared_input_fields(s: subject)), "\n") as NonEmptyStr,
+    ),
   ).digest as String
 }
 
+// The revision carried by a report that has no subject to observe (pending/refused): the full
+// declared roster alone, so it still names what the review owed before any input existed to change.
 fn review_plan_revision() -> String {
-  review_plan_revision_of(criteria: review_criteria)
+  content_hash_tagged_structural(
+    tag: "roadmap-review-plan-v1" as NonEmptyStr,
+    payload: content_hash_atom(value: review_roster_text(criteria: review_criteria)),
+  ).digest as String
+}
+
+// The roster half of the preimage: the criteria in plan order, each by its full identity text -- one
+// FIELD each, tagged with its own length, so no criterion's text can reach across its own end and be read
+// as the next criterion.
+fn review_roster_fields(criteria: List<ReviewCriterion>) -> List<String> {
+  map(criteria, c => identity_field(label: "criterion", value: review_criterion_identity_text(c: c)))
+}
+
+fn review_roster_text(criteria: List<ReviewCriterion>) -> String {
+  join(review_roster_fields(criteria: criteria), "\n")
+}
+
+// The subject half of the preimage: EVERY field the review computation reads, as its own structurally
+// separated field -- label, the value's own length, then the value. Length-tagging is the whole point:
+// `verification_detail` is free text a verifier wrote and can contain anything, including "\n" and a
+// field label. Joined on newlines alone (which is how this preimage used to be spelled), a detail ending
+// in "\nverification=<something>" could spell the same string as a different subject, and two different
+// reviews could be handed the same revision. With each value's length in front of it, a value cannot
+// extend past its own end, so the fields cannot be re-segmented, and the revision is a function of the
+// fields and not of how they happen to be punctuated.
+fn identity_field(label: String, value: String) -> String {
+  join([label, "=", to_string(string_length(value)), ":", value], "")
+}
+
+fn review_declared_input_fields(s: ReviewSubject) -> List<String> {
+  [
+    identity_field(label: "node", value: s.node_id),
+    identity_field(label: "boundary", value: s.boundary),
+    identity_field(label: "red_control", value: s.red_control),
+    identity_field(label: "acceptance_command", value: s.acceptance_command),
+    identity_field(label: "base", value: s.base_sha),
+    identity_field(label: "head", value: s.head_sha),
+    identity_field(label: "verification", value: s.verification_detail),
+    identity_field(label: "closure", value: change_dependency_closure_text(closure: s.closure)),
+    identity_field(label: "base_reach", value: revision_reach_text(reach: s.base_reach)),
+    identity_field(label: "head_reach", value: revision_reach_text(reach: s.head_reach)),
+  ]
+}
+
+fn review_declared_inputs_text(s: ReviewSubject) -> String {
+  join(review_declared_input_fields(s: s), "\n")
+}
+
+// One side of the window, spelled for the preimage: the reach itself, or the reason it was not
+// established. A side that was never read is spelled as such, so a review recorded with a missing base
+// graph is never the same computation as one with that graph read.
+fn revision_reach_text(reach: RevisionReach) -> String {
+  match reach {
+    ReachEstablished { revision: revision, modules: modules, reads: reads } =>
+      join(["established@", revision, "(", to_string(reads), " reads):", join(modules, ",")], "")
+    ReachUnestablished { revision: revision, cause: cause, reads: reads } =>
+      join(["unestablished@", revision, "(", to_string(reads), " reads)(", cause, ")"], "")
+  }
+}
+
+// A reach a caller states outright, for a witness that reasons about the derivation and the reuse without
+// paying for a real `git`. It states what an established walk leaves: distinct module names, every one of
+// them read. It is NOT how the belt gets a reach -- the belt's comes from `revision_reach` over the
+// revision's own tree, and only that route can be a witness's evidence about what was actually read.
+fn established_reach_of_names(revision: String, modules: List<String>, reads: Int) -> RevisionReach {
+  ReachEstablished { revision: revision, modules: distinct_strings(xs: modules), reads: reads }
+}
+
+// ONE SIDE THAT WAS NEVER READ, spelled once. `revision_reach_of` mints this shape from the walk's own
+// failure; a witness that reasons about a subject whose graph it never opened states the same shape rather than
+// inventing a fourth one. It is the arm that keeps every reviewer: a side nobody read establishes no reach.
+fn unestablished_reach(revision: String, cause: String, reads: Int) -> RevisionReach {
+  ReachUnestablished { revision: revision, cause: cause, reads: reads }
+}
+
+// Both sides of one window, established over the modules a decided closure names. The plan builder demands
+// this shape of a DECIDED subject: a closure is the union of the two sides, so a subject that claims a
+// decided closure while one side was never read is claiming a reach it did not establish -- the plan that
+// would skip a reviewer on it is refused.
+type RevisionReachPair {
+  base: RevisionReach
+  head: RevisionReach
+}
+
+fn reaches_over_window(base_sha: String, head_sha: String, modules: List<String>, reads: Int) -> RevisionReachPair {
+  RevisionReachPair {
+    base: established_reach_of_names(revision: base_sha, modules: modules, reads: reads),
+    head: established_reach_of_names(revision: head_sha, modules: modules, reads: reads),
+  }
+}
+
+// Whether a subject's two reaches are the union its closure claims -- and, on the decided side, whether
+// either half of the window was left unread. Undecided closures place no demand: nothing was established,
+// and the roster keeps everyone whatever the reaches say.
+fn reaches_agree_with_closure(s: ReviewSubject) -> Bool {
+  match s.closure {
+    Undecided { cause: _ } => true
+    ReachedModules { modules: modules } =>
+      match s.base_reach {
+        ReachUnestablished { revision: _, cause: _, reads: _ } => false
+        ReachEstablished { revision: _, modules: base_modules, reads: _ } =>
+          match s.head_reach {
+            ReachUnestablished { revision: _, cause: _, reads: _ } => false
+            ReachEstablished { revision: _, modules: head_modules, reads: _ } =>
+              let union = distinct_strings(xs: concat(base_modules, head_modules))
+              count(union) == count(modules) && !any(union, m => !any(modules, n => n == m))
+          }
+      }
+  }
+}
+
+// THE IDENTITY GRADE OF A REUSE, on the one computation-identity lattice (std.computation_identity --
+// std.materialization_ladder's materialization_of is the only lawful source of a reuse, so a share is
+// permitted exactly where that lattice says so, and never by an ad-hoc comparison made here).
+//
+// A recorded review may stand for this one only when the two are the SAME COMPUTATION: every declared
+// input equal, hence the same revision. Positively established equality is StructurallyIdentical, and
+// share is permitted. Anything else is IdentityUnknown -- the equality is not established, so the ladder
+// does not authorize the reuse and the reviewer runs again:
+//   - BoundUnmodeled: the preimages differ (a different base, a different closure, a different roster),
+//     so they are not the same computation. Refusing is what invalidation means here; nothing is deleted
+//     and no record is rewritten, the stale review simply stops being an answer to this question.
+//   - MissingEnforcement: the window is not established at all (no node, no base, no head), so the
+//     comparison cannot even be made -- which is also why the belt refuses to reuse in that state rather
+//     than keying a review on the head alone.
+fn review_reuse_identity(candidate: ReviewSubject, current: ReviewSubject) -> ComputationIdentity {
+  if !review_subject_window_is_established(s: current) {
+    IdentityUnknown { cause: MissingEnforcement { detail: "this review's change window is not established (node, base and head must all be named), so no recorded review can be shown to be the same computation" } }
+  } else if !review_subject_window_is_established(s: candidate) {
+    IdentityUnknown { cause: MissingEnforcement { detail: "the recorded review's change window is not established, so it cannot be shown to be the same computation as this one" } }
+  } else if subject_computation_of(s: candidate) == subject_computation_of(s: current) {
+    StructurallyIdentical
+  } else {
+    IdentityUnknown { cause: BoundUnmodeled { detail: "the recorded review and this one differ in a declared input (their plan revisions differ), so they are not the same computation and the recorded review is invalidated for this one" } }
+  }
+}
+
+// The subject as the review computation sees it: the whole declared-input preimage, hashed by the one
+// authority. Two subjects share a computation exactly when their derived rosters and their declared
+// inputs do.
+fn subject_computation_of(s: ReviewSubject) -> String {
+  review_plan_revision_of(subject: s, criteria: review_criteria_for_closure(closure: s.closure))
+}
+
+fn review_subject_window_is_established(s: ReviewSubject) -> Bool {
+  trim(s: s.node_id) != "" && trim(s: s.base_sha) != "" && trim(s: s.head_sha) != ""
+}
+
+// Whether any recorded review may stand in for this plan's. The belt asks this before reusing a
+// verdict or carrying an approval, so an unestablished window spawns rather than reusing.
+fn review_reuse_is_permitted(plan: ReviewPlan) -> Bool {
+  identity_permits_share(review_reuse_identity(candidate: plan.subject, current: plan.subject))
 }
 
 fn criterion_review(criterion: ReviewCriterion, subject: ReviewSubject) -> ReviewCall {
@@ -87,12 +294,35 @@ fn criterion_review(criterion: ReviewCriterion, subject: ReviewSubject) -> Revie
   }
 }
 
-// THE MAP.
+// THE MAP. The roster is DERIVED from the change's dependency closure and each criterion's declared
+// review responsibilities (gunbc.roadmap.roadmap_review_criteria), not the full roster: only the
+// reviewers the change reaches, plus every criterion the derivation cannot decide (which keeps its
+// reviewer). The revision is the content of the DERIVED roster, so a change to the closure that moves
+// the derived set moves the revision -- and an observation produced under the old closure no longer
+// joins (the reuse is invalidated, under std.computation_identity and std.materialization_ladder, by
+// the one revision key the plan already had: no new key scheme).
+// THE DERIVATION'S OWN FLOOR: a reviewer is skipped only on an ESTABLISHED reach. The closure must be
+// decided AND both sides of the change window must have been read, and their union must be the reach the
+// closure claims. Anything less -- a decided closure whose base graph nobody opened, a union that does not
+// add up, a side reported unestablished -- is asked of the Undecided closure, which keeps every reviewer.
+// This is checked HERE, in the derivation, and not only in the belt: the belt is not trusted to have got
+// the window right, and a plan must not skip a reviewer on evidence the plan can see is missing.
+fn criteria_to_review(subject: ReviewSubject) -> List<ReviewCriterion> {
+  if !reaches_agree_with_closure(s: subject) {
+    review_criteria_for_closure(
+      closure: undecided_dependency_closure(cause: "the subject's closure claims a reach its change window did not establish"),
+    )
+  } else {
+    review_criteria_for_closure(closure: subject.closure)
+  }
+}
+
 fn review_plan(subject: ReviewSubject) -> ReviewPlan {
+  let criteria = criteria_to_review(subject: subject)
   ReviewPlan {
-    revision: review_plan_revision(),
+    revision: review_plan_revision_of(subject: subject, criteria: criteria),
     subject: subject,
-    calls: map(review_criteria, c => criterion_review(criterion: c, subject: subject)),
+    calls: map(criteria, c => criterion_review(criterion: c, subject: subject)),
   }
 }
 
@@ -248,4 +478,1247 @@ fn review_report_json(report: ReviewReport) -> JsonValue {
 
 fn review_report_worker_text(report: ReviewReport) -> String {
   review_feedback_text(f: report.feedback)
+}
+
+// ------------------------------------------------------------------------------------------
+// ONE REVIEW COMPARED AGAINST THE FULL ROSTER'S FINDINGS. The node's handback is a compared review, not
+// a compared roster: the same candidate, reviewed once by the roster the derivation chose and once by the
+// full roster, and the two sets of FINDINGS put beside each other -- because what the derivation costs is
+// invisible in a roster. A dropped reviewer shows up as nothing; its absence looks like a clean review. So
+// this takes the findings one candidate actually received and reports, for each criterion, what the
+// derived roster would have heard and what it would not: the omitted findings, defects among them named
+// as such and rendered, never dismissed as "not this roster's business".
+//
+// BOTH ROSTERS OVER IDENTICAL CANDIDATE INPUTS. The candidate is one ReviewSubject -- node, contract
+// fields, base, head, verification. The only thing that differs between the two plans is the closure input
+// the roster is derived from, which is the entire subject of the comparison; everything the reviewers were
+// asked to look at is the same bytes. That is what makes "the derived roster dropped a reviewer that
+// reported a defect" a statement about the derivation rather than about two different changes.
+// ------------------------------------------------------------------------------------------
+
+// The full-roster arm of the comparison: the SAME candidate, its closure replaced by one that reaches
+// every declared home, so its derived roster is by construction the whole roster. Nothing else moves.
+fn full_reach_subject(s: ReviewSubject) -> ReviewSubject {
+  ReviewSubject {
+    node_id: s.node_id,
+    boundary: s.boundary,
+    red_control: s.red_control,
+    acceptance_command: s.acceptance_command,
+    base_sha: s.base_sha,
+    head_sha: s.head_sha,
+    verification_detail: s.verification_detail,
+    closure: all_homes_dependency_closure(),
+    // The candidate's OWN change evidence, unchanged: the comparison arm differs from the derived arm in
+    // the roster and in nothing else, so the same windows, the same base and head, the same verification
+    // detail. Replacing these too would compare two different changes and call it a comparison of rosters.
+    base_reach: s.base_reach,
+    head_reach: s.head_reach,
+  }
+}
+
+// The candidate's real review findings: the per-criterion evidence the review round actually produced, in
+// the same evidence type the join consumes (a verdict text the reviewer wrote, or the absence of one). Not a
+// stand-in for a verdict: an absent receipt stands as awaiting, and an undecodable one as undecodable, so a
+// comparison cannot be made green by leaving findings out.
+type CandidateFinding {
+  criterion_key: String
+  source: ReviewReceiptSource
+  process: WorkerProcessEvidence
+}
+
+type RosterFindingsComparison {
+  // The candidate both rosters were run over.
+  subject: ReviewSubject
+  // Every key of the full roster, and the partition the derivation produced on this candidate.
+  full_roster: List<String>
+  kept: List<String>
+  dropped: List<String>
+  // What each arm of the comparison heard, by the standing authority (roadmap_review_role decodes the
+  // verdicts; nothing here re-decodes them).
+  kept_findings: List<CriterionStanding>
+  omitted_findings: List<CriterionStanding>
+  // The omitted findings that are defects: changes requested on a criterion the derived roster dropped.
+  // Reporting these is the point of the comparison.
+  omitted_defects: List<CriterionStanding>
+  // Whether the candidate was reviewed at all for each key: a key with no finding in either arm is a gap in
+  // the comparison, not a clean bill of health, and it is said.
+  unreviewed: List<String>
+}
+
+fn candidate_finding(key: String, verdict_text: String) -> CandidateFinding {
+  CandidateFinding { criterion_key: key, source: ReviewReceiptPresent { text: verdict_text }, process: WorkerProcessAbsent }
+}
+
+fn candidate_finding_absent(key: String) -> CandidateFinding {
+  CandidateFinding { criterion_key: key, source: ReviewReceiptAbsent, process: WorkerProcessAbsent }
+}
+
+// THE COMPARISON. `closure` is what the derivation produced for this candidate from its real change
+// window; the full-roster arm is the same subject with every declared home reached. Findings are matched to
+// criteria by key, the same key the plan and the receipts use.
+fn compare_one_review_against_the_full_roster(closure: ChangeDependencyClosure, subject: ReviewSubject, findings: List<CandidateFinding>) -> RosterFindingsComparison {
+  let full_roster = map(review_criteria, c => c.key)
+  let kept = review_criterion_keys_for_closure(closure: closure)
+  let dropped = filter(full_roster, k => !any(kept, x => x == k))
+  let standing_of = map(findings, f => criterion_standing(e: CriterionReviewEvidence { criterion_key: f.criterion_key, source: f.source, process: f.process }))
+  let kept_findings = filter(standing_of, st => any(kept, k => standing_key(st) == k))
+  let omitted_findings = filter(standing_of, st => any(dropped, k => standing_key(st) == k))
+  let omitted_defects = filter(omitted_findings, st => standing_is_defect(standing: st))
+  RosterFindingsComparison {
+    subject: subject,
+    full_roster: full_roster,
+    kept: kept,
+    dropped: dropped,
+    kept_findings: kept_findings,
+    omitted_findings: omitted_findings,
+    omitted_defects: omitted_defects,
+    unreviewed: filter(full_roster, k => !any(standing_of, st => standing_key(st) == k)),
+  }
+}
+
+fn standing_key(standing: CriterionStanding) -> String {
+  match standing {
+    CriterionApproved { key, summary: _ } => key
+    CriterionChangesRequested { key, reasons: _ } => key
+    CriterionCannotJudge { key, reason: _ } => key
+    CriterionUndecodable { key, reason: _ } => key
+    CriterionUnreadable { key, detail: _ } => key
+    CriterionReviewerRunning { key } => key
+    CriterionReviewerExitedWithoutVerdict { key, exit_code: _ } => key
+    CriterionReviewerSignaledWithoutVerdict { key, signal: _ } => key
+    CriterionReviewerUnobserved { key, reason: _ } => key
+    CriterionAwaitingReviewer { key } => key
+  }
+}
+
+// A standing rendered for a REPORT: who judged, what they said, and WHAT THEY FOUND. A report that printed the
+// word and dropped the findings would let a comparison hide a defect behind a bare "changes requested", so the
+// reasons travel with the word.
+fn criterion_standing_text_of(standing: CriterionStanding) -> String {
+  match standing {
+    CriterionChangesRequested { key, reasons } =>
+      join([key, ": changes requested (", to_string(value: count(reasons)), " finding(s): ", join(map(reasons, r => review_reason_text(r: r)), "; "), ")"], "")
+    other => join([standing_key(standing: other), ": ", criterion_standing_text(s: other)], "")
+  }
+}
+
+// A finding is a defect when the reviewer asked for changes. Cannot-judge and undecodable are NOT defects
+// (they are gaps, and they are reported in the arms they stand in), but neither is a defect silently
+// downgraded to "no finding": a changes-requested verdict stays changes requested here, in whichever arm it
+// landed, all the way to the report text.
+fn standing_is_defect(standing: CriterionStanding) -> Bool {
+  match standing {
+    CriterionChangesRequested { key: _, reasons: _ } => true
+    _ => false
+  }
+}
+
+// THE COMPARISON IS NOT ALLOWED TO LOSE A FINDING. Every finding stands under a real roster key; the two
+// arms are disjoint and together cover the findings that were made; every defect a dropped reviewer filed is
+// in omitted_defects and appears in the report text. A claim that ran the comparison against approving
+// findings could satisfy a weaker version of this law by luck; this one is what makes the comparison
+// checkable rather than decorative: hand it a defect on a dropped criterion and the report must say so.
+fn roster_findings_comparison_loses_nothing(comparison: RosterFindingsComparison) -> Bool {
+  let keys_real = all(comparison.kept_findings, st => any(comparison.full_roster, k => standing_key(st) == k))
+    && all(comparison.omitted_findings, st => any(comparison.full_roster, k => standing_key(st) == k))
+  let arms_disjoint = !any(comparison.kept_findings, a => any(comparison.omitted_findings, b => standing_key(a) == standing_key(b)))
+  let defects_reported = all(comparison.omitted_findings, st => !standing_is_defect(standing: st) || any(comparison.omitted_defects, d => standing_key(d) == standing_key(st)))
+    && all(comparison.omitted_defects, d => standing_is_defect(standing: d) && any(comparison.dropped, k => standing_key(d) == k))
+  let report_names_defects = all(comparison.omitted_defects, d => string_contains(s: roster_findings_report_text(comparison: comparison), pattern: standing_key(d)))
+  let partition = all(comparison.full_roster, k => any(comparison.kept, x => x == k) || any(comparison.dropped, x => x == k))
+    && !any(comparison.kept, k => any(comparison.dropped, d => d == k))
+  keys_real && arms_disjoint && defects_reported && report_names_defects && partition
+}
+
+// The comparison rendered for a human: the kept arm, the omitted arm, and the defects among the omitted
+// spelled out with their reasons. A defect an omitted reviewer filed must be readable here or the
+// comparison has dismissed it.
+fn roster_findings_report_text(comparison: RosterFindingsComparison) -> String {
+  let defect_lines = map(comparison.omitted_defects, d => join(["  OMITTED REVIEWER REPORTED A DEFECT: ", criterion_standing_text(s: d)], ""))
+  join(
+    [
+      join(["Candidate ", comparison.subject.node_id, " @ ", comparison.subject.head_sha, " (base ", comparison.subject.base_sha, ")"], ""),
+      join([" kept (", to_string(count(comparison.kept)), "): ", join(comparison.kept, ", ")], ""),
+      join([" omitted (", to_string(count(comparison.dropped)), "): ", join(comparison.dropped, ", ")], ""),
+      join([" findings kept: ", join(map(comparison.kept_findings, st => criterion_standing_text(s: st)), "; ")], ""),
+      join([" findings omitted: ", join(map(comparison.omitted_findings, st => criterion_standing_text(s: st)), "; ")], ""),
+      join([" defects reported by omitted reviewers: ", to_string(count(comparison.omitted_defects))], ""),
+      join(defect_lines, "\n"),
+      join([" not reviewed on this candidate: ", join(comparison.unreviewed, ", ")], ""),
+    ],
+    "\n",
+  )
+}
+
+// ------------------------------------------------------------------------------------------
+// THE CHANGE'S DEPENDENCY CLOSURE, READ FROM THE ONE DEPENDENCY AUTHORITY
+// (v2.lens.module_graph) AT EACH REVISION OF THE WINDOW
+// ------------------------------------------------------------------------------------------
+//
+// The roster is derived from what a change REACHES, so the reach must be read from the one authority
+// that knows what a module depends on. That authority is v2.lens.module_graph, and its edges are
+// REFERENCE-DERIVED, not import-only: for one importer the keyed read
+// (dependency_resolution_facts_at_live, host realization v1_compiler.cli_run
+// dependency_resolution_facts_at, whose union is union_dedup_import_facts_reference_first) returns the
+// declared imports UNION the modules that own the importer's scoped qualified references
+// (v2.lens.module_graph::reference_site_module_demands, over
+// v2.compiler.reference_site_collector.collect_scoped_module_reference_sites and
+// v2.compiler.module_acquisition.acquisition_reference_texts). Reading imports alone -- a token scan of
+// `import` lines, which is what an earlier cut of this derivation did -- loses every provider named only
+// by qualified reference, and a module that reaches a leasing home that way loses the leasing reviewer.
+// The specimen in this corpus is dag/std/credentials.dag, which names `std.resources.<name>` in its code
+// and never imports std.resources (test.claim.roadmap.roadmap_review_function_witness holds it).
+//
+// ONE REVISION AT A TIME, FROM ITS OWN TREE. The review is over a WINDOW (base..head), and a dependency
+// the change REMOVED is still a dependency the review must cover: the change may delete the only line
+// that reached a domain, and a roster derived from the head alone would drop that domain's reviewer for
+// the very change that removed it. So the reach is the UNION of two graphs, each read from its own
+// revision's tree -- the base graph from the base tree, the head graph from the head tree. They are built
+// by SEPARATE calls with SEPARATE evidence; a read that failed on one side is never filled in from the
+// other (that conflation is what made a failed base read erase a removed dependency). A rename appears on
+// both sides of it, because `git diff --name-only` over the window lists the path that disappeared and
+// the path that appeared, and each side is asked only of the tree that has it.
+//
+// ABSENCE AND FAILURE ARE DIFFERENT ANSWERS. A module the keyed door does not list at this revision is
+// absent HERE -- an established fact, which is what makes a deleted file's side of a window harmless. A
+// module whose file is listed but cannot be read is NOT absent: nothing is established about what it
+// reaches, so the closure is Undecided and every reviewer stays. The walk never reports a graph it could
+// not finish: the read budget is spent per read, and a frontier left standing when the budget runs out is
+// an Undecided closure, not a shorter reach. The budget is a bound, not a suggestion -- the walk refuses
+// BEFORE dispatching a batch it cannot pay for, so no host read happens once the bound is reached.
+//
+// THE TREES ARE MATERIALISED, BECAUSE THE DOOR READS DISK. The keyed door resolves a module name to the
+// file the layout derives for it and opens it, so a base revision's graph needs the base revision ON
+// DISK. `git worktree add --detach` materialises each revision under `target/` (a cargo-ignored
+// workspace directory -- the door refuses any path outside the process workspace root, so a tree in /tmp
+// is not readable by it). The checkout is the belt's job, not the law's; the law is handed the tree's
+// relative root and never touches a process.
+// ------------------------------------------------------------------------------------------
+
+// Where a revision's graph is materialised, relative to the repo root. `target/` is gitignored, so a
+// materialised revision never reads as an uncommitted change in the tree under review.
+data review_graph_tree_prefix: String = "target/review-graphs"
+
+// The source layers a review's changed files can live in. A changed path outside every one of them is not
+// a module the layout names, so nothing about what it reaches is established -- which is Undecided, and
+// the full roster, not an empty reach.
+data review_pool_root_directories: List<String> = ["dag", "src/v2"]
+
+// The tree a revision's graph is materialised in, by convention: under the gitignored `target/`, named by
+// the revision. The belt owns putting a revision on disk (only `git worktree add` can), and hands the law
+// the tree it made -- the law never asks for a revision by name alone.
+fn review_graph_tree_relative(revision: String) -> String {
+  join([review_graph_tree_prefix, "/", revision], "")
+}
+
+// WHICH TREE A GRAPH IS READ FROM. The law reads a revision's dependencies out of a tree that someone else
+// materialised; saying so is what keeps the two sides of a window apart (one RevisionGraph per side, each
+// with its own root) and lets a witness point the SAME law at a tree it prepared, instead of at a
+// hand-authored list of edges. `tree_relative_root` is relative to the process workspace root, because the
+// keyed door refuses any path outside it -- a tree in /tmp is not readable by it. "." is the working tree
+// itself, which is what a head graph is when the head is checked out.
+type RevisionGraph {
+  revision: String
+  tree_relative_root: String
+  // EVERY dependency edge the producer resolved in this tree's pool roots, fetched ONCE when the
+  // belt put the revision on disk (`roadmap_belt_actuate::belt_revision_graph`). The walk never
+  // asks the producer for one module at a time. MEASURED on this checkout, both routes to the same
+  // authority: the keyed read costs about 50 seconds per module (5 modules, 1,784 edges, 243s of
+  // wall), so a walk at the 600-read bound -- 300 modules -- would spend about four hours on ONE
+  // side of ONE window; the whole relation costs about nine minutes (81,810 edges over "dag" and
+  // "src/v2") and is paid twice per window, once per side. A per-module question is therefore not
+  // merely slower, it is a control nobody runs, and an unrunnable control enforces nothing.
+  // Carrying the relation once keeps the ONE producer as the only authority on what a module
+  // depends on -- this is the same `dependency_resolution_facts_live` census the keyed read
+  // narrows, not a second reader -- and the walk still opens every module's text and still asks
+  // the one import authority about it, which is what the budget counts.
+  edges: List<v2.lens.module_graph.ModuleDependencyEdge>
+  // THE SAME RELATION, INDEXED BY IMPORTER PATH, built once when the graph is built. This exists
+  // because of a measured failure: selecting a module's edges with `filter` over a whole-relation
+  // census (81,810 edges on this checkout) costs a full traversal and a fresh list per module the
+  // walk opens, and a real-window wet run of this derivation was KILLED BY THE KERNEL at ~24 GB of
+  // resident memory after 41 minutes of CPU. The index is built once per side -- one insert per
+  // edge, the edge records themselves shared with `edges` -- so opening a module is one lookup
+  // instead of a scan. It changes no answer: it is populated from `edges` under the same law (an
+  // edge whose target is undeclared contributes nothing), in edge order, and `edges` stays on the
+  // graph as the census's own record.
+  targets_by_path: Map<String, List<String>>
+}
+
+// The relation indexed by importer path, keeping only what `edge_target_modules` would have kept.
+fn index_edges_by_path(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> Map<String, List<String>> {
+  fold(
+    edges,
+    init: empty_map(),
+    f: fn(acc, edge) {
+      if edge.target_declared {
+        let already = match map_lookup(m: acc, key: edge.path) {
+          Present { value: targets } => targets
+          Absent => no_module_names
+        }
+        map_insert(m: acc, key: edge.path, value: list_snoc_item(xs: already, item: edge.target_module))
+      } else {
+        acc
+      }
+    },
+  )
+}
+
+fn revision_graph(revision: String, tree_relative_root: String, edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> RevisionGraph {
+  RevisionGraph {
+    revision: revision,
+    tree_relative_root: tree_relative_root,
+    edges: edges,
+    targets_by_path: index_edges_by_path(edges: edges),
+  }
+}
+
+// ============================================================================================
+// THE DEPENDENCY RELATION AS A MATERIALIZATION, BOUND TO ITS DECLARATIONS
+// ============================================================================================
+//
+// A window pays for its dependency relation twice per side, because each side is one call to the
+// one edge producer over its own tree. Measured on this checkout that call is ~9 min and -- with
+// the relation carried as a value through a walk -- the wet route grew resident memory by about a
+// gigabyte a minute until the kernel killed it at ~24 GB after 41 minutes of CPU. Asking the
+// producer again for inputs that have not changed is therefore not a missed optimisation, it is
+// what makes the derivation's own controls unrunnable -- and an unrunnable control enforces
+// nothing (the same reason the relation is fetched whole rather than per module).
+//
+// So the relation is MATERIALIZED, under the identity the corpus already has (std.computation_identity
+// for the name, and the discipline of std.materialization_ladder for the reuse): the file's name is a
+// content hash of its DECLARED INPUTS -- the revision, the tree, every pool root, every importer
+// root, every exclusion, each one length-tagged so no value can reach across its own end -- and the
+// file's own first line repeats those declared inputs in full. A hit is a hit only when the header
+// reads back exactly what these inputs spell; bytes whose declared inputs are not these declared
+// inputs are not this computation's answer, so they are never decoded: the producer is asked again and
+// the file is rewritten from what the producer said. That is the same rule the review's own reuse
+// follows (review_reuse_is_permitted), applied to a relation instead of a verdict -- it is not a new
+// key scheme, it is the one this corpus has.
+
+data dependency_relation_tag: String = "roadmap-dependency-relation-v1"
+data dependency_relation_header_tag: String = "roadmap-dependency-relation-header-v1"
+data dependency_relation_field_separator: String = "\t"
+data dependency_relation_line_separator: String = "\n"
+data dependency_relation_declared_source: String = "producer"
+data dependency_relation_materialized_source: String = "materialization"
+
+// The declared inputs of one side's relation: everything the producer was given, the tree it was given it
+// in, and WHICH BYTES that tree was when the answer was produced. The last field is not decoration: the
+// census reads working files, so a relation's identity has to say whose bytes it is an answer about, or a
+// materialization written from a tree that has since been edited would be handed back to a later call as if
+// it were the revision's own answer. A tree oid is taken from git by whoever establishes the checkout, and
+// only a verified-clean checkout can produce it -- so a relation that claims this field was written by a
+// call that had just proved the working tree matched its HEAD. Each field carries its own value's length, so
+// a revision cannot borrow characters from a root, and a pool root cannot spell itself as an importer root
+// plus a separator.
+fn dependency_relation_declared_inputs(revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>) -> String {
+  // The pool the census actually read is a declared input, not an incidental: a census over an
+  // established subset of the governed trees is a different computation from one over all of them, and it
+  // must not be able to hit the other's bytes. The belt establishes the pool from the tree (see
+  // gunbc.roadmap.roadmap_belt_actuate::belt_established_pool_roots) and hands it here in the form the tree
+  // spells it -- a location (which workspace the checkout sits in) is not part of what is being computed.
+  let roots = pool
+  join(
+    concat(
+      [identity_field(label: "header", value: dependency_relation_header_tag)],
+      concat(
+        [identity_field(label: "revision", value: revision)],
+        concat(
+          [identity_field(label: "tree", value: tree_relative_root)],
+          concat(
+            [identity_field(label: "bytes", value: tree_oid)],
+            concat(
+              map(roots, r => identity_field(label: "pool", value: r)),
+              concat(
+                map(roots, r => identity_field(label: "importer", value: r)),
+                map(v2.lens.module_graph.module_graph_exclude_substrings, x => identity_field(label: "exclude", value: x)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+    dependency_relation_line_separator,
+  )
+}
+
+// The name is the identity: same declared inputs, same name; any change to any of them -- the
+// revision, the tree, one root, one exclusion -- is a different name and therefore a different
+// materialization, never a hit on this one.
+fn dependency_relation_digest(revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>) -> String {
+  (content_hash_tagged_structural(
+    tag: dependency_relation_tag as NonEmptyStr,
+    payload: content_hash_atom(
+      value: dependency_relation_declared_inputs(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, pool: pool) as NonEmptyStr,
+    ),
+  ).digest as String)
+}
+
+// One edge per line: importer path, target module, and whether the target was declared. A tab or a
+// newline in either field would forge a line, and neither can occur in a module path or a dotted
+// module name -- which is why the decoder REFUSES such a line rather than trusting it to round-trip.
+fn dependency_relation_encode(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> String {
+  join(
+    map(
+      edges,
+      e => join(
+        [
+          e.path,
+          dependency_relation_field_separator,
+          e.target_module,
+          dependency_relation_field_separator,
+          if e.target_declared { "1" } else { "0" },
+        ],
+        "",
+      ),
+    ),
+    dependency_relation_line_separator,
+  )
+}
+
+type RelationDecode
+  = RelationDecoded { edges: List<v2.lens.module_graph.ModuleDependencyEdge> }
+  | RelationMalformed { cause: String }
+
+fn relation_nth_field(parts: List<String>, n: Int) -> String {
+  match skip(xs: parts, n: n) |> first {
+    Present { value: x } => x
+    Absent => ""
+  }
+}
+
+fn relation_line_is_well_formed(line: String) -> Bool {
+  let parts = split(s: line, delimiter: dependency_relation_field_separator)
+  count(parts) == 3
+    && relation_nth_field(parts: parts, n: 0) != ""
+    && relation_nth_field(parts: parts, n: 1) != ""
+    && (relation_nth_field(parts: parts, n: 2) == "1" || relation_nth_field(parts: parts, n: 2) == "0")
+}
+
+// Decoding is all-or-nothing: one line that could not have been written by `dependency_relation_encode`
+// makes the whole body untrusted, because a body whose tail is corrupt is not evidence about the head.
+fn dependency_relation_decode(body: String) -> RelationDecode {
+  let lines = filter(split(s: body, delimiter: dependency_relation_line_separator), l => l != "")
+  if any(lines, l => !relation_line_is_well_formed(line: l)) {
+    RelationMalformed { cause: "a line of the materialized relation is not a well-formed edge record" }
+  } else {
+    RelationDecoded {
+      edges: map(lines, l => {
+        let parts = split(s: l, delimiter: dependency_relation_field_separator)
+        v2.lens.module_graph.ModuleDependencyEdge {
+          path: relation_nth_field(parts: parts, n: 0),
+          target_module: relation_nth_field(parts: parts, n: 1),
+          target_declared: relation_nth_field(parts: parts, n: 2) == "1",
+        }
+      }),
+    }
+  }
+}
+
+// The source layers the one edge producer reads for a tree: that tree's own layers, and nothing
+// else. Asking both revisions' walks of one pool-root list is how a head graph leaks into a base
+// graph. This is the ONE spelling of the layers, used both by the belt when it fetches a
+// revision's relation and by the walk when it asks about a module of that revision -- so the
+// relation the walk filters can only ever be the relation of the tree the walk is reading.
+fn review_tree_pool_roots(tree_relative_root: String) -> List<String> {
+  map(review_pool_root_directories, d =>
+    if tree_relative_root == "." { d } else { join([tree_relative_root, "/", d], "") })
+}
+
+fn graph_pool_roots(g: RevisionGraph) -> List<String> {
+  review_tree_pool_roots(tree_relative_root: g.tree_relative_root)
+}
+
+// One file of a graph, named the way the edge producer names it.
+fn graph_entry_path(g: RevisionGraph, path: String) -> String {
+  if g.tree_relative_root == "." { path } else { join([g.tree_relative_root, "/", path], "") }
+}
+
+
+// ------------------------------------------------------------------------------------------
+// THE LAYOUT RULES, BOTH TAKEN FROM gunbc.source_layout -- NEITHER SPELLED HERE
+// ------------------------------------------------------------------------------------------
+//
+// Which module a changed FILE is, and which file a reached module lives in, are the same fact read twice:
+// the one name-to-path rule of the source layout (gunbc.source_layout::layout_module_storage_path) and its
+// inverse (layout_module_name_for_storage_path). Both are CALLED here and nowhere re-derived: a path->module
+// rule spelled inside this derivation would be a second layout authority, and the two would disagree about
+// which reviewers a change keeps. The rule covers every governed tree -- `dag/` and `src/v2` (whose
+// namespace is elided, so `v2.std.node` lives at `src/v2/std/node.dag`) -- so a change to a home module
+// outside `dag/` is not read as reaching nothing. A path the rule maps to no module (Rust under `src/v1`, a
+// workflow, a script, a generated artifact) is an UNESTABLISHED reach -- the full roster -- and never an
+// empty one.
+
+// The modules the change's own files are. A path the rule names no module for is not silently dropped: it
+// is returned by `changed_paths_outside_the_layout` so it can make the window Undecided.
+fn changed_modules(changed_paths: List<String>) -> List<String> {
+  distinct_strings(
+    xs: flat_map(changed_paths, p => match layout_module_name_for_storage_path(path: p) {
+      Present { value: m } => [m]
+      Absent => []
+    }),
+  )
+}
+
+fn changed_paths_outside_the_layout(changed_paths: List<String>) -> List<String> {
+  filter(changed_paths, p => match layout_module_name_for_storage_path(path: p) {
+    Present { value: _ } => false
+    Absent => true
+  })
+}
+
+// The file a reached module lives in, by the layout's one name-to-path rule. A module the layout puts
+// nowhere cannot be opened, and a module that cannot be opened establishes nothing beyond its own name.
+fn storage_path_of_module(module_name: String) -> String? {
+  match layout_module_storage_path(module: module_name) {
+    Present { value: p } => Present { value: p }
+    Absent => none
+  }
+}
+
+data no_module_names: FreeMonoid<String> = []
+data no_reached_modules: FreeMonoid<ReachedModule> = []
+
+fn distinct_strings(xs: List<String>) -> List<String> {
+  fold(xs, init: [], f: (acc, x) => if any(acc, y => y == x) { acc } else { concat(acc, [x]) })
+}
+
+// THE HARD BOUND ON HOST READS, one read per module the walk opens and one per module it asks the door
+// about. It is 600 and it stays 600: the number is not the defect, an unenforced number was. The walk
+// refuses BEFORE it dispatches a batch it cannot pay for, so the count is an upper bound on the reads that
+// actually happen, and a walk that runs out reports Undecided (every reviewer kept) rather than the
+// shorter reach it happened to finish.
+data closure_walk_read_budget: Int = 600
+
+// The targets of the one edge producer's keyed read, as module names, keeping module_graph's own law that
+// an edge whose target module is undeclared contributes no path. This is the ONLY place the derivation
+// reads what a module depends on.
+fn edge_target_modules(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> List<String> {
+  fold_list(
+    xs: edges,
+    empty: no_module_names,
+    cons: fn(acc, edge) {
+      if edge.target_declared {
+        list_snoc_item(xs: acc, item: edge.target_module)
+      } else {
+        acc
+      }
+    },
+  )
+}
+
+// THE ONE EDGE READ: the reference-derived dependencies of one module of one revision, asked of
+// v2.lens.module_graph's keyed read at that revision's own tree.
+fn edge_targets_at(g: RevisionGraph, module_name: String) -> List<String> {
+  match storage_path_of_module(module_name: module_name) {
+    Present { value: path } =>
+      // The producer names an edge by the importer path it was given, which carries the graph's
+      // tree prefix; the layout names the module without it. Reconciling the two spellings is the
+      // whole of selecting this module's edges from the relation the graph carries -- and an
+      // empty result is NOT "this module depends on nothing" on its own: the module's text is
+      // still asked of the import authority, and a name the authority read that no edge carries
+      // is the refusal `module_evidence` reports.
+      // One lookup in the index built from the relation this graph carries (see
+      // `targets_by_path`): the same selection `filter` over `g.edges` performed, at the cost of a
+      // lookup rather than a traversal. An empty result is NOT "this module depends on nothing" on
+      // its own: the module's text is still asked of the import authority, and a name the authority
+      // read that no edge carries is the refusal `module_evidence` reports.
+      match map_lookup(m: g.targets_by_path, key: graph_entry_path(g: g, path: path)) {
+        Present { value: targets } => targets
+        Absent => no_module_names
+      }
+    Absent => []
+  }
+}
+
+// WHAT A MODULE'S OWN TEXT SAYS IT DEPENDS ON. THE CLOSURE DOES NOT TAKE THE EDGE PRODUCER'S WORD ALONE.
+//
+// The producer's dependency set is the union of what a file IMPORTS (a record the ingest captured,
+// `v2.compiler.normalized_tree.normalized_tree_imported_modules`) and what it REFERENCES by scoped qualified
+// name (`reference_site_module_demands`, which is how std.credentials reaches std.resources with no import
+// statement anywhere). The second half is why a closure built from imports alone is not a closure; the first
+// half is why the producer's word cannot be taken unexamined. Measured on this branch, at the producer
+// production consumes:
+//
+//   the one import authority (`v2.workflow.parsed_import_statement_production.parsed_import_statements_live`,
+//   which delimits statements with the parser and admits " ", "\t", "\n" and "\r" between the keyword and
+//   the module path -- std.import_statement::is_import_whitespace) reads `import\twitness.target {...}` as an
+//   import of witness.target. The producer, over the SAME file, reported no such dependency. A walk that
+//   believed the capture would have established a reach that omitted it -- the silent drop this node exists
+//   to make impossible, arrived at by spelling instead of by deletion.
+//
+// So each module the walk opens is asked twice: of the ONE tokenizer authority over its text, and of the
+// producer. Every module the authority names must be a dependency the producer named; anything else is
+// evidence this walk cannot trust, and the window is Undecided with the unaccounted name in the cause. A
+// source the authority itself refuses (the newline spelling between the keyword and the path is refused,
+// typed `ImportStatementMalformed`) is likewise Undecided -- refused before the door or the producer is
+// touched, because the keyed door indexes its pool and a hard refusal from the host is not a value a review
+// can carry.
+//
+// THE TEXT IS READ BY THE BELT AND HANDED IN, because reading it is a host read: the law states what to do
+// with a module's text, the belt is where bytes are acquired. An absent text is a DIFFERENT answer from an
+// unreadable one: a module this revision does not contain is established-absent here (which is what makes a
+// deleted file's half of a window harmless, and what a rename needs), while a file the host refused to hand
+// over establishes nothing.
+
+type ModuleTextRead
+  = ModuleTextAvailable { module_name: String, source: String }
+  | ModuleTextAbsent { module_name: String }
+  | ModuleTextUnreadable { module_name: String, cause: String }
+
+type ImportNames
+  = ImportNamesRead { names: List<String> }
+  | ImportNamesRefused { cause: String }
+
+// The names the ONE authority read in a module's text, or the reason it refused to read them. The reading
+// is done by the one reader this corpus already has (gunbc.roadmap.roadmap_review_criteria::
+// imported_module_names_from_source, which crosses to the parser that owns import syntax via
+// v2.workflow.parsed_import_statement_production::parsed_import_statements_live); nothing here re-delimits
+// an import statement, because a second reader is a second tokenizer, and a second tokenizer is how a
+// statement gets dropped by one of them. A module with no imports answers `ImportNamesRead { names: [] }`
+// -- which is a fact, and different from a refusal.
+fn imported_module_names(module_name: String, text: ModuleTextRead, file: String) -> ImportNames {
+  match text {
+    ModuleTextUnreadable { module_name: m, cause: cause } =>
+      ImportNamesRefused { cause: join(["the source of ", m, " could not be read: ", cause], "") }
+    ModuleTextAbsent { module_name: m } =>
+      ImportNamesRefused { cause: join([m, " was asked for as text without being present at this revision"], "") }
+    ModuleTextAvailable { module_name: m, source: source } =>
+      match imported_module_names_from_source(file: file, source: source) {
+        ImportsOf { modules: modules } => ImportNamesRead { names: modules }
+        ImportsUnread { cause: cause } =>
+          ImportNamesRefused { cause: join([m, ": the one import authority refused this source (", cause, ")"], "") }
+      }
+  }
+}
+
+// Every name the authority read must be a dependency the producer named. The first one that is not is
+// returned, because the cause a reviewer reads should name the dependency that went missing, not merely
+// report that something did.
+fn first_unaccounted_import(names: List<String>, dependencies: List<String>) -> String? {
+  match names |> filter(n => !any(dependencies, d => d == n)) |> first {
+    Present { value: n } => Present { value: n }
+    Absent => none
+  }
+}
+
+// One module the walk reached: its name, and whether its own dependencies were read. A module can be
+// reached as a NAME without its file being openable at this revision -- the name came from a read edge,
+// but the door may refuse the file -- and that difference is what the Undecided arm is for.
+type ReachedModule {
+  module_name: String
+  dependencies_read: Bool
+}
+
+type ReachWalk
+  = WalkOpen { reached: List<ReachedModule>, frontier: List<FrontierModule>, reads: Int }
+  | WalkBudgetExhausted { reached: List<ReachedModule>, unread: List<String>, reads: Int }
+  | WalkEvidenceUnreadable { module_name: String, cause: String, reads: Int }
+
+fn reached_names(reached: List<ReachedModule>) -> List<String> {
+  map(reached, r => r.module_name)
+}
+
+// One module standing on the frontier, WITH THE TEXT SOMEBODY HAS ALREADY PAID FOR.
+//
+// An entry module's bytes are read once, by the observation that decides whether this revision contains the
+// file at all (which is also the observation that decides whether the window is about modules in the first
+// place). Carrying that read forward is what makes "one charge per read, one read per charge" true at the
+// ENTRY as well as in the interior: a frontier module whose text is already held is opened for the price of
+// the import authority alone, and the walk never asks the host for bytes it is already holding. A module the
+// walk merely REACHED (it came in on an edge) carries nothing, and costs the two reads.
+type FrontierModule {
+  module_name: String
+  text: ModuleTextRead?
+}
+
+fn frontier_names(frontier: List<FrontierModule>) -> List<String> {
+  map(frontier, m => m.module_name)
+}
+
+// Is this frontier module's text already paid for? The charge for opening it depends on the answer, so the
+// walk and the entry observation must read the SAME field rather than each keeping its own tally.
+fn text_is_carried(text: ModuleTextRead?) -> Bool {
+  match text {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+// THE WALK, ONE REVISION AT A TIME. Breadth-first from the change's own modules. Each module on the
+// frontier is opened once, in the order that keeps a refusal harmless: its TEXT (a belt read), then the ONE
+// import authority over that text, then the ONE edge producer -- and every module the authority named must
+// be a dependency the producer named. `reads` counts every host read the walk made, TWO PER MODULE OPENED
+// (its text and its dependency set), and the bound is checked BEFORE the batch goes out, so it is a bound
+// and not a tally taken afterwards: no host read happens once the bound is reached. A frontier still
+// standing when the budget is spent is WalkBudgetExhausted, and a source or a dependency set the walk cannot
+// trust is WalkEvidenceUnreadable; both are reported Undecided, never as the shorter reach they stopped at.
+fn reach_walk(g: RevisionGraph, state: ReachWalk, budget: Int, read_text: fn(String) -> ModuleTextRead) -> ReachWalk {
+  match state {
+    WalkBudgetExhausted { reached: _, unread: _, reads: _ } => state
+    WalkEvidenceUnreadable { module_name: _, cause: _, reads: _ } => state
+    WalkOpen { reached: reached, frontier: frontier, reads: reads } =>
+      if count(frontier) == 0 {
+        state
+      } else {
+        match open_modules(g: g, modules: frontier, budget: budget, reads: reads, read_text: read_text) {
+          BatchOverBudget { unread: unread, reads: spent } =>
+            WalkBudgetExhausted { reached: reached, unread: unread, reads: spent }
+          BatchRefused { module_name: module_name, cause: cause, reads: spent } =>
+            WalkEvidenceUnreadable { module_name: module_name, cause: cause, reads: spent }
+          BatchTrusted { dependencies: dependencies, reads: spent } =>
+            let opened = concat(
+              reached,
+              map(frontier, m => ReachedModule { module_name: m.module_name, dependencies_read: true }),
+            )
+            let already = reached_names(reached: opened)
+            let next = filter(distinct_strings(xs: dependencies), t => !any(already, a => a == t))
+            if reads_of_batch(count(next)) > budget - spent {
+              WalkBudgetExhausted { reached: opened, unread: next, reads: spent }
+            } else {
+              reach_walk(
+                g: g,
+                state: WalkOpen {
+                  reached: opened,
+                  // A module that came in on an EDGE has never been read: it carries no text, and opening it
+                  // costs the two reads. Only an entry carries its observation.
+                  frontier: map(next, t => FrontierModule { module_name: t, text: none }),
+                  reads: spent,
+                },
+                budget: budget,
+                read_text: read_text,
+              )
+            }
+        }
+      }
+  }
+}
+
+// TWO HOST READS PER MODULE OPENED: its text, and its dependency set. Stated once, so the budget check and
+// the tally cannot drift apart -- a bound that counts one thing while spending another is how the old walk
+// overrun its 600. The dependency SET is not a per-module host read any more (the graph carries the whole
+// relation, fetched once when the revision was put on disk); what the two reads are is now: the module's
+// text from the tree, and the import authority's verdict on that text, which is the check that makes the
+// producer's edges admissible for this module.
+data reads_per_module: Int = 2
+
+// THE TWO CHARGES APART, so the walk can price a module it has ALREADY opened for its text at one instead
+// of two without inventing a second tally. A read that has already been paid for is never charged twice,
+// and a read that is charged is never one that was skipped: `text_read_charge` is the entry observation
+// (which is also the walk's first read of that module), `import_authority_charge` is the one import
+// authority's verdict on bytes in hand.
+data text_read_charge: Int = 1
+data import_authority_charge: Int = 1
+
+// What opening ONE module costs, given whether its text is already held.
+fn reads_to_open(text: ModuleTextRead?) -> Int {
+  if text_is_carried(text: text) {
+    import_authority_charge
+  } else {
+    reads_per_module
+  }
+}
+
+// What a whole frontier will cost: the sum of its modules' own charges, not a constant times its length.
+// Entries are cheaper than reached modules because their text was paid for by the entry observation, and a
+// bound that priced both at two would refuse an affordable walk.
+fn frontier_reads(frontier: List<FrontierModule>) -> Int {
+  fold(
+    frontier,
+    init: 0,
+    f: fn(acc, m) { acc + reads_to_open(text: m.text) },
+  )
+}
+
+// ONE CHARGE PER REVISION CONSULTED, for the graph's own relation. Counted, because a bound that
+// ignores what it costs to obtain a revision's edges is a bound on part of the work only; the
+// fetch happens in the belt, before the walk's first module, and a walk that cannot afford its
+// own graph is refused the same way a batch it cannot afford is refused.
+data graph_reads_per_side: Int = 1
+
+fn reads_of_batch(modules: Int) -> Int {
+  modules * reads_per_module
+}
+
+// One frontier batch, opened. `BatchTrusted` carries the union of the dependencies the producer named for
+// every module asked (the next frontier), `BatchRefused` names the module whose evidence could not be
+// trusted and the reason, and `BatchOverBudget` is the walk refusing BEFORE it pays for a batch it cannot
+// afford -- which module was still standing is reported, so the cause of the Undecided names a real debt.
+type BatchEvidence
+  = BatchTrusted { dependencies: List<String>, reads: Int }
+  | BatchRefused { module_name: String, cause: String, reads: Int }
+  | BatchOverBudget { unread: List<String>, reads: Int }
+
+fn open_modules(g: RevisionGraph, modules: List<FrontierModule>, budget: Int, reads: Int, read_text: fn(String) -> ModuleTextRead) -> BatchEvidence {
+  if frontier_reads(frontier: modules) > budget - reads {
+    BatchOverBudget { unread: frontier_names(frontier: modules), reads: reads }
+  } else {
+    fold(
+      modules,
+      init: BatchTrusted { dependencies: [], reads: reads },
+      f: fn(acc, standing) {
+        match acc {
+          // A refusal is sticky and stops the asking: the walk does not keep reading a graph whose evidence
+          // it has already found it cannot trust.
+          BatchRefused { module_name: refused, cause: cause, reads: spent } =>
+            BatchRefused { module_name: refused, cause: cause, reads: spent }
+          BatchOverBudget { unread: unread, reads: spent } => BatchOverBudget { unread: unread, reads: spent }
+          BatchTrusted { dependencies: dependencies, reads: spent } =>
+            // AFFORDABILITY BEFORE THE EFFECT. The charge for THIS module is known before anything is asked
+            // of the host (its text is either already in hand or it is not), so a module the walk cannot
+            // afford is never opened -- not read and then counted. The control that proves it is
+            // `walk_never_opens_an_unaffordable_module`, which plants a module whose read would be visible
+            // in the record and requires that the refusal report it unopened.
+            if reads_to_open(text: standing.text) > budget - spent {
+              BatchOverBudget { unread: [standing.module_name], reads: spent }
+            } else {
+              match module_evidence(g: g, standing: standing, read_text: read_text) {
+                EvidenceRefused { module_name: m, cause: cause } =>
+                  BatchRefused { module_name: m, cause: cause, reads: spent + reads_to_open(text: standing.text) }
+                EvidenceTrusted { module_name: _, dependencies: named } =>
+                  BatchTrusted { dependencies: concat(dependencies, named), reads: spent + reads_to_open(text: standing.text) }
+              }
+            }
+        }
+      },
+    )
+  }
+}
+
+// What one module establishes: the dependencies the producer named for it, once the ONE import authority has
+// agreed that they cover what its text says; or the reason nothing is established about it.
+type ModuleEvidence
+  = EvidenceTrusted { module_name: String, dependencies: List<String> }
+  | EvidenceRefused { module_name: String, cause: String }
+
+fn module_evidence(g: RevisionGraph, standing: FrontierModule, read_text: fn(String) -> ModuleTextRead) -> ModuleEvidence {
+  let module_name = standing.module_name
+  // The text is asked for ONLY when it is not already in hand. An entry module's bytes were read once by
+  // the entry observation, which is what charged for them; reading them again here would be a second host
+  // read that the budget never charged, and the two reads could even straddle a change under the same name.
+  let text = match standing.text {
+    Present { value: read } => read
+    Absent => read_text(module_name)
+  }
+  match imported_module_names(module_name: module_name, text: text, file: module_file_of(g: g, module_name: module_name)) {
+    ImportNamesRefused { cause: cause } => EvidenceRefused { module_name: module_name, cause: cause }
+    ImportNamesRead { names: names } =>
+      let dependencies = edge_targets_at(g: g, module_name: module_name)
+      match first_unaccounted_import(names: names, dependencies: dependencies) {
+        Present { value: n } =>
+          EvidenceRefused {
+            module_name: module_name,
+            cause: join([module_name, " imports ", n, ", which the dependency producer did not name: its capture and the import authority disagree, so what this module reaches is not established"], ""),
+          }
+        Absent => EvidenceTrusted { module_name: module_name, dependencies: dependencies }
+      }
+  }
+}
+
+// The file a module's text is read from: the graph's own tree, at the one path the layout derives for the
+// name. The belt reads THAT file, so the text the authority delimits is the bytes the producer read.
+fn module_file_of(g: RevisionGraph, module_name: String) -> String {
+  match storage_path_of_module(module_name: module_name) {
+    Present { value: path } => graph_entry_path(g: g, path: path)
+    Absent => ""
+  }
+}
+
+// What one revision of the window reaches: the modules, or the reason nothing is established about them.
+type RevisionReach
+  = ReachEstablished { revision: String, modules: List<String>, reads: Int }
+  | ReachUnestablished { revision: String, cause: String, reads: Int }
+
+// THE ENTRY OBSERVATION: WHAT A SIDE CONTAINS, ESTABLISHED BEFORE ANYTHING IS WALKED.
+//
+// Every entry module of a window is asked of its own revision exactly once, and the answer is CARRIED into
+// the walk instead of being thrown away. Three things depend on this one observation and none of them may
+// pay for it twice or invent it from a failure: whether the module is an entry of THIS side at all (a file
+// the change added, deleted or moved by a rename is established-absent on one side, which is a fact about
+// that revision and never a read failure); whether the window is about modules in the first place (a changed
+// file that no side contains is not a module of this window, and a roster must not be narrowed on a file
+// nobody could open); and the bytes the import authority will delimit, which arrive with the observation.
+//
+// The charge is taken BEFORE the host is asked, per module: an entry the side cannot afford is reported
+// unopened by name, which is the arm the non-invocation control observes. A text the host REFUSED is not
+// an absent entry -- it is `EntriesRefused`, which stops the side and keeps every reviewer.
+type EntryBatch
+  = EntriesSeen { entries: List<FrontierModule>, absent: List<String>, reads: Int }
+  | EntriesRefused { module_name: String, cause: String, reads: Int }
+  | EntriesOverBudget { unread: List<String>, reads: Int }
+
+fn observe_entries(entries: List<String>, budget: Int, reads: Int, read_text: fn(String) -> ModuleTextRead) -> EntryBatch {
+  fold(
+    distinct_strings(xs: entries),
+    init: EntriesSeen { entries: [], absent: [], reads: reads },
+    f: fn(acc, module_name) {
+      match acc {
+        EntriesRefused { module_name: refused, cause: cause, reads: spent } =>
+          EntriesRefused { module_name: refused, cause: cause, reads: spent }
+        EntriesOverBudget { unread: unread, reads: spent } => EntriesOverBudget { unread: unread, reads: spent }
+        EntriesSeen { entries: seen, absent: gone, reads: spent } =>
+          if text_read_charge > budget - spent {
+            EntriesOverBudget { unread: [module_name], reads: spent }
+          } else {
+            let read = read_text(module_name)
+            match read {
+              // Carried, because the walk opens this module next and the bytes are already paid for.
+              ModuleTextAvailable { module_name: m, source: _ } =>
+                EntriesSeen { entries: concat(seen, [FrontierModule { module_name: m, text: Present { value: read } }]), absent: gone, reads: spent + text_read_charge }
+              // Charged and dropped: the side was ASKED and answered that it does not contain the file,
+              // which is an established fact of this revision -- the other side is asked separately, and
+              // only a name neither side contains is a file the window cannot open anywhere.
+              ModuleTextAbsent { module_name: m } =>
+                EntriesSeen { entries: seen, absent: concat(gone, [m]), reads: spent + text_read_charge }
+              ModuleTextUnreadable { module_name: m, cause: cause } =>
+                EntriesRefused { module_name: m, cause: cause, reads: spent + text_read_charge }
+            }
+          }
+      }
+    },
+  )
+}
+
+// BOTH SIDES' ENTRIES, OBSERVED ONCE EACH AGAINST ITS OWN BUDGET, plus the question only a window can ask:
+// is some module of this change in NEITHER side? The two sides are never merged and one side's answer never
+// fills in the other's -- the base is asked of the base's tree with the base's reads, the head of the head's
+// -- and the intersection of the two established-absences is the only thing that licenses "this changed file
+// is not a module of this window". A refused read on either side outranks that conclusion: nothing is
+// narrowed on a file the host would not hand over.
+type WindowEntries
+  = WindowEntriesReady { base: List<FrontierModule>, head: List<FrontierModule>, base_reads: Int, head_reads: Int }
+  | WindowEntriesOfNeitherSide { module_name: String }
+  | WindowEntriesRefused { side: String, module_name: String, cause: String }
+  | WindowEntriesOverBudget { side: String, unread: List<String> }
+
+fn window_entry_observations(
+  changed_paths: List<String>,
+  budget: Int,
+  read_base: fn(String) -> ModuleTextRead,
+  read_head: fn(String) -> ModuleTextRead,
+) -> WindowEntries {
+  let entries = changed_modules(changed_paths: changed_paths)
+  match observe_entries(entries: entries, budget: budget, reads: graph_reads_per_side, read_text: read_base) {
+    EntriesOverBudget { unread: unread, reads: _ } => WindowEntriesOverBudget { side: "the base", unread: unread }
+    EntriesRefused { module_name: m, cause: cause, reads: _ } =>
+      WindowEntriesRefused { side: "the base", module_name: m, cause: cause }
+    EntriesSeen { entries: base_entries, absent: base_absent, reads: base_reads } =>
+      match observe_entries(entries: entries, budget: budget, reads: graph_reads_per_side, read_text: read_head) {
+        EntriesOverBudget { unread: unread, reads: _ } => WindowEntriesOverBudget { side: "the head", unread: unread }
+        EntriesRefused { module_name: m, cause: cause, reads: _ } =>
+          WindowEntriesRefused { side: "the head", module_name: m, cause: cause }
+        EntriesSeen { entries: head_entries, absent: head_absent, reads: head_reads } =>
+          match filter(base_absent, m => any(head_absent, a => a == m)) |> first {
+            Present { value: m } => WindowEntriesOfNeitherSide { module_name: m }
+            Absent =>
+              WindowEntriesReady {
+                base: base_entries,
+                head: head_entries,
+                base_reads: base_reads,
+                head_reads: head_reads,
+              }
+          }
+      }
+  }
+}
+
+// The reach of ONE revision of the window, from the change's own modules. The entry modules come from the
+// layout rule, not from a guess; a changed path the rule maps to no module is refused by
+// `window_dependency_closure` before any walk is attempted.
+// The walk's charge for consulting one revision's graph, added to the reads the walk itself
+// makes. A window walks both sides, and a window whose sides are the same revision pays it once.
+fn graph_reads_for_sides(sides: Int) -> Int {
+  sides * graph_reads_per_side
+}
+
+// WHAT A WINDOW WILL COST BEFORE ANYTHING IS READ: the two graph fetches plus the walk's first
+// batch, which is the change's own modules. THE BELT ASKS THIS BEFORE IT BUYS A GRAPH, because
+// obtaining a revision's relation is the expensive part of a review and a walk that could never
+// afford its own first batch should not pay for it. The arithmetic is the law's own --
+// `reads_of_batch`, `graph_reads_for_sides`, `closure_walk_read_budget` -- so the belt's refusal
+// and the walk's refusal are the same refusal, not two bounds that can drift.
+fn window_read_demand(changed_paths: List<String>) -> Int {
+  reads_of_batch(count(changed_modules(changed_paths: changed_paths))) + graph_reads_for_sides(sides: 2)
+}
+
+// THE ARITHMETIC BEHIND THAT NUMBER, stated once so the pre-check and the walk cannot drift: a module of
+// this window costs its entry observation (`text_read_charge`) plus its open, which for an entry is the
+// import authority alone (`import_authority_charge`) because the observation carried the bytes. Two per
+// module per side -- the same two an interior module pays, because an interior module's text was not read
+// by anyone before the walk reached it. `reads_of_batch` above is this expression, and the claim that
+// prices the walk checks the two are equal.
+fn side_read_demand(entries: Int) -> Int {
+  entries * (text_read_charge + import_authority_charge)
+}
+
+// Can the walk afford itself? The belt asks this of the law, in the law's own words, before it
+// obtains anything; the walk's own batch check stays in place, so this is a saving and not a
+// second bound.
+fn window_affords_its_reads(changed_paths: List<String>) -> Bool {
+  window_read_demand(changed_paths: changed_paths) <= closure_walk_read_budget
+}
+
+fn window_read_demand_text(changed_paths: List<String>) -> String {
+  join(
+    [
+      "the window demands ",
+      to_string(value: window_read_demand(changed_paths: changed_paths)),
+      " reads (",
+      to_string(value: count(changed_modules(changed_paths: changed_paths))),
+      " changed modules at ",
+      to_string(value: reads_per_module),
+      " reads each, plus ",
+      to_string(value: graph_reads_for_sides(sides: 2)),
+      " for the graphs) against a bound of ",
+      to_string(value: closure_walk_read_budget),
+    ],
+    "",
+  )
+}
+
+// THE WALK FROM PRE-OBSERVED ENTRIES. The belt takes its entries from `window_entry_observations`, which
+// already paid for each entry's text on its own side, so the walk starts at the reads those observations
+// spent and opens each entry for the import authority alone. Nothing here asks the host for an entry's
+// bytes a second time.
+fn revision_reach_from_entries(g: RevisionGraph, entries: List<FrontierModule>, budget: Int, reads: Int, read_text: fn(String) -> ModuleTextRead) -> ReachWalk {
+  reach_walk(
+    g: g,
+    state: WalkOpen { reached: [], frontier: entries, reads: reads },
+    budget: budget,
+    read_text: read_text,
+  )
+}
+
+fn revision_reach(g: RevisionGraph, changed_paths: List<String>, budget: Int, read_text: fn(String) -> ModuleTextRead) -> ReachWalk {
+  match observe_entries(
+    entries: changed_modules(changed_paths: changed_paths),
+    budget: budget,
+    reads: graph_reads_per_side,
+    read_text: read_text,
+  ) {
+    // The budget was spent on entries before a single interior module was opened: the side is refused with
+    // the entries still standing named, which is the same refusal `open_modules` makes.
+    EntriesOverBudget { unread: unread, reads: spent } =>
+      WalkBudgetExhausted { reached: [], unread: unread, reads: spent }
+    // A name this revision would not hand over establishes nothing about what it reaches. Refusing the
+    // side (and so keeping every reviewer) is the only honest answer -- it is never read as an empty reach.
+    EntriesRefused { module_name: module_name, cause: cause, reads: spent } =>
+      WalkEvidenceUnreadable { module_name: module_name, cause: cause, reads: spent }
+    EntriesSeen { entries: entries, absent: _, reads: spent } =>
+      revision_reach_from_entries(g: g, entries: entries, budget: budget, reads: spent, read_text: read_text)
+  }
+}
+
+fn revision_reach_of(g: RevisionGraph, walk: ReachWalk) -> RevisionReach {
+  let revision = g.revision
+  match walk {
+    WalkOpen { reached: reached, frontier: frontier, reads: reads } =>
+      if count(frontier) == 0 {
+        ReachEstablished { revision: revision, modules: reached_names(reached: reached), reads: reads }
+      } else {
+        ReachUnestablished {
+          revision: revision,
+          cause: join([revision, ": ", to_string(count(frontier)), " modules were still owed a read"], ""),
+          reads: reads,
+        }
+      }
+    WalkBudgetExhausted { reached: _, unread: unread, reads: reads } =>
+      ReachUnestablished {
+        revision: revision,
+        cause: join(
+          [
+            revision,
+            ": the read budget of ",
+            to_string(reads),
+            " reads was spent with ",
+            to_string(count(unread)),
+            // The debt is NAMED, not counted alone: a reviewer reading this must be able to see
+            // which module the walk never opened, because that module's own reach is the part of
+            // the graph nobody read -- "3 modules unread" on its own would leave a reader to
+            // guess that a real module stands behind the number.
+            " modules unread (starting with ",
+            match unread |> first {
+              Present { value: m } => m
+              Absent => "none"
+            },
+            "), so what they reach is not established",
+          ],
+          "",
+        ),
+        reads: reads,
+      }
+    WalkEvidenceUnreadable { module_name: module_name, cause: cause, reads: reads } =>
+      ReachUnestablished {
+        revision: revision,
+        cause: join([revision, ": ", cause], ""),
+        reads: reads,
+      }
+  }
+}
+
+// THE CLOSURE OVER A WINDOW: the union of what the change reaches at the base and at the head, each read
+// from its own materialised revision, or Undecided. Undecided is the answer whenever anything about the
+// window could not be read -- a revision that could not be materialised, a walk that ran out of reads, a
+// changed file that is no module the layout names, an empty change list -- and Undecided keeps every
+// reviewer, which is the only safe answer for a reach the derivation did not establish. Each side is asked
+// of its own tree and its own reads; the base's failure is never filled in from the head, nor the head's
+// from the base.
+fn closure_of_revisions(base: RevisionReach, head: RevisionReach) -> ChangeDependencyClosure {
+  match base {
+    ReachUnestablished { revision: _, cause: cause, reads: _ } => Undecided { cause: cause }
+    ReachEstablished { revision: _, modules: base_modules, reads: _ } =>
+      match head {
+        ReachUnestablished { revision: _, cause: cause, reads: _ } => Undecided { cause: cause }
+        ReachEstablished { revision: _, modules: head_modules, reads: _ } =>
+          ReachedModules { modules: distinct_strings(xs: concat(base_modules, head_modules)) }
+      }
+  }
+}
+
+// THE EVIDENCE THE BELT HANDS THE DERIVATION for one change window: the closure the roster is derived
+// from, and each side's own reach -- so a reuse can be judged on whether BOTH sides were read, not only on
+// whether the union happened to come out the same. Every failure to read the window (a revision git would
+// not put on disk, a listing git refused) arrives here as an unestablished side with the host's own reason,
+// which is the roster-keeping arm.
+type BeltWindowEvidence {
+  closure: ChangeDependencyClosure
+  base: RevisionReach
+  head: RevisionReach
+}
+
+// The law's answer over the two sides' reaches. An empty window and a changed file the layout names no
+// module for are both Undecided -- nothing was established -- and never an empty reach, which is the
+// spelling that would drop every conformance reviewer.
+fn window_evidence_of(changed_paths: List<String>, base: RevisionReach, head: RevisionReach) -> BeltWindowEvidence {
+  let all_changed = distinct_strings(xs: changed_paths)
+  let outside = changed_paths_outside_the_layout(changed_paths: all_changed)
+  if count(all_changed) == 0 {
+    BeltWindowEvidence {
+      closure: Undecided { cause: "the change window listed no changed file, so nothing was established about what the change reaches" },
+      base: base,
+      head: head,
+    }
+  } else {
+    match outside |> first {
+      Present { value: p } =>
+        BeltWindowEvidence {
+          closure: Undecided { cause: join(["the changed file ", p, " is no module the storage policy names, so what it reaches is not established"], "") },
+          base: base,
+          head: head,
+        }
+      Absent => BeltWindowEvidence { closure: closure_of_revisions(base: base, head: head), base: base, head: head }
+    }
+  }
+}
+
+// The window's evidence when the host could not read it at all: both sides unestablished, with the host's
+// own reason, and the closure Undecided. There is no arm in which a window nobody read comes back decided.
+fn unestablished_window_evidence(base_revision: String, head_revision: String, cause: String) -> BeltWindowEvidence {
+  BeltWindowEvidence {
+    closure: Undecided { cause: cause },
+    base: ReachUnestablished { revision: base_revision, cause: cause, reads: 0 },
+    head: ReachUnestablished { revision: head_revision, cause: cause, reads: 0 },
+  }
+}
+
+// THE FACT A WITNESS HOLDS: the walk's read count never exceeds the budget it was given, whichever arm it
+// ended in. A budget the walk can overrun is not a bound, and a reach reported established past the bound
+// is a graph the producer never finished reading.
+fn reach_is_within_budget(walk: ReachWalk, budget: Int) -> Bool {
+  match walk {
+    WalkOpen { reached: _, frontier: _, reads: reads } => reads <= budget
+    WalkBudgetExhausted { reached: _, unread: _, reads: reads } => reads <= budget
+    WalkEvidenceUnreadable { module_name: _, cause: _, reads: reads } => reads <= budget
+  }
+}
+
+// ============================================================================================
+// THE COMPARISON'S GATES -- WHY THEY LIVE BESIDE THE COMPARISON AND NOT BESIDE THE REPORT.
+// These are the two decisions that make "we compared one review against the full roster's
+// findings" a statement with content: (1) an arm counts only what IT observed under ITS OWN
+// plan revision and subject identity, and every planned call must carry a RESOLVED verdict
+// (approve or request-changes) before a comparison is claimed -- a cannot-judge answer is a
+// located gap, reported, never passed over; (2) the two arms must have reviewed the SAME
+// CANDIDATE, which is every declared input of the review-computation subject equal except the
+// closure the derivation narrowed -- both per-revision reaches included, because an arm that
+// could not open a graph and an arm that did have not observed one candidate. They are exported
+// from the computation module so a claim can hold the comparison to them; the reporting entry
+// point (`roadmap_review_compare_cli`) formats, it does not decide.
+// ============================================================================================
+
+// THE ARM'S OWN OBSERVATION FOR ONE CRITERION, and only its own. An observation counts for an arm only when it
+// carries that arm's plan revision and subject identity -- the pair that minted the round-bound call key its
+// verdict was read from. Anything else is another computation's answer and does not stand in for this one.
+fn comparison_arm_observation(plan: ReviewPlan, observations: List<ReviewObservation>, criterion_key: String) -> Optional<ReviewObservation> {
+  (filter(
+    observations,
+    o => o.call_id == criterion_key
+      && o.plan_revision == plan.revision
+      && o.subject_id == review_subject_id(s: plan.subject),
+  )).first()
+}
+
+// THE ADMITTED-VERDICT GATE, per arm: one located gap per planned call that has no verdict the reviewer
+// admitted and the decoder can read. Empty means the arm is admissible and a comparison may be claimed.
+fn comparison_arm_verdict_gaps(arm: String, plan: ReviewPlan, observations: List<ReviewObservation>) -> List<String> {
+  let gaps = map(
+    plan.calls,
+    call => match comparison_arm_observation(plan: plan, observations: observations, criterion_key: call.id) {
+      Absent => join([arm, "/", call.id, ": no observation carries this arm's plan revision and subject"], "")
+      Present { value: o } => match o.source {
+        ReviewReceiptAbsent => join([arm, "/", call.id, ": no admitted verdict file"], "")
+        ReviewReceiptUnreadable { detail } => join([arm, "/", call.id, ": the verdict file could not be read: ", detail], "")
+        ReviewReceiptPresent { text } => match review_verdict_decode(text: text) {
+          // A SYNTACTICALLY ADMITTED VERDICT IS NOT A RESOLVED ONE. approve and request-changes are the two
+          // resolved arms of this experiment; a cannot-judge answer states that the reviewer could not tell,
+          // which is exactly the standing a comparison may not silently pass on -- its reason is carried
+          // forward as a located gap, so the report says which call could not be judged and by whom, rather
+          // than letting the comparison go green on an unanswered question.
+          ReviewVerdictDecoded { verdict: v } =>
+            match v {
+              ReviewApproved { summary: _ } => ""
+              ReviewChangesRequested { reasons: _ } => ""
+              ReviewCannotJudge { reason: reason } =>
+                join([arm, "/", call.id, ": the reviewer answered cannot_judge, which is not a resolved verdict -- ", reason], "")
+            }
+          ReviewVerdictUndecodable { reason } => join([arm, "/", call.id, ": the verdict does not decode: ", reason], "")
+        }
+      }
+    },
+  )
+  filter(gaps, g => g != "")
+}
+
+// THE CANDIDATE-INPUT GATE, OVER EVERY DECLARED INPUT BUT ONE. The arms may differ ONLY in the closure -- that
+// is the experiment: the derived arm was planned for what the change reaches, the full arm for every declared
+// home. Every other field of the declared-input preimage must be equal, INCLUDING both per-revision reaches:
+// `full_reach_subject` widens the closure and leaves the reaches it was handed, so one arm saying its base read
+// was established while the other says it was refused means the two arms did not observe the same candidate --
+// one of them reached a conclusion about a graph the other could not open, which is the very thing this node
+// refuses to let a roster be narrowed on. A change to base reach alone, or to head reach alone, voids the
+// comparison.
+fn comparison_candidate_input_labels() -> List<String> {
+  ["node", "boundary", "red_control", "acceptance_command", "base", "head", "verification", "base_reach", "head_reach"]
+}
+
+fn comparison_declared_input_field(fields: List<String>, label: String) -> String {
+  match (filter(fields, f => starts_with(s: f, prefix: join([label, "="], "")))).first() {
+    Present { value: f } => f
+    Absent => join(["<no field ", label, ">"], "")
+  }
+}
+
+fn comparison_candidate_input_differences(full: ReviewSubject, derived: ReviewSubject) -> List<String> {
+  let full_fields = review_declared_input_fields(s: full)
+  let derived_fields = review_declared_input_fields(s: derived)
+  filter(
+    map(comparison_candidate_input_labels(), label =>
+      if comparison_declared_input_field(fields: full_fields, label: label) == comparison_declared_input_field(fields: derived_fields, label: label) {
+        ""
+      } else {
+        join([label, ": full=[", comparison_declared_input_field(fields: full_fields, label: label), "] derived=[", comparison_declared_input_field(fields: derived_fields, label: label), "]"], "")
+      }),
+    d => d != "",
+  )
 }
