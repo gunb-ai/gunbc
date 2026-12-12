@@ -1,0 +1,16 @@
+module test.claim.scratch.l1d_rowcount_probe
+
+import std.types { String, Int, Bool, List }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, CompileExpectation,
+  compile_fixture_row_for, census_expected,
+  inline_fixture_module, single_module_fixture
+}
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data double_same_call: String = "module probe_l1d_double_same\nfn probe() -> Int { nosuch_fn_zzz() }\nfn q() -> Int { nosuch_fn_zzz() }\n"
+
+test data hist_double_same_call: CompileFixtureRow =
+  compile_fixture_row_for(fixture: single_module_fixture(source: inline_fixture_module(content: double_same_call)), expectation: census_expected(rows: []))
