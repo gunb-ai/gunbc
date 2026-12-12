@@ -1,0 +1,533 @@
+module test.claim.roadmap.roadmap_served_provenance_witness
+
+// node://served-roadmap-surfaces-say-what-they-read, leaf L1 (provenance).
+//
+// WHAT THESE CLAIMS HOLD. Every served roadmap surface must state the snapshot AGE, the SOURCE it read
+// and the ACCEPTANCE LOG it folded — stated as a typed field, at the read — and the age it states must
+// be the age AT THE READ, while the page body states only what the tick printed when it rendered. The
+// controls below are the ticket's red list for this leaf: a surface served from a snapshot older than
+// the declared freshness says so; the 409 from served_observation_apply_freshness names WHICH law
+// refused (the #17829 finding); a source the tick did not read is a refusal, never an empty field; and
+// a response that cannot state what it read is not served as if it could.
+//
+// NO HOST IS READ. The clock is a supplied instant (ClockUnixMillisRead), the plan is supplied, and the
+// index is a fixture. The one route witness drives the served entry over the srv2 preview instance —
+// never the deployed srv1 instance, whose pin belongs to R3 (gunbc.roadmap.roadmap_serve).
+
+import std.types { String, Int, Bool, List }
+import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
+import extdeps.http.server {
+  ServeResponseHeader, ServeResponseHeaderField, ServeHttpResponse,
+  HttpExtensionFieldNameAdmitted, HttpExtensionFieldNameRefused,
+  application_json_utf8, http_extension_field_name,
+}
+import std.host_text { replace }
+import gunbc.roadmap.roadmap_nesting { roadmap_memberships }
+import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision }
+import extdeps.languages.html { EmitOk, EmitRejected, try_serialize_html_source }
+import extdeps.languages.json.emit { serialize_json }
+import gunbc.live_deploy.belt_cadence { belt_standings_refresh_staleness_horizon }
+import std.measure { second_count }
+import gunbc.roadmap.roadmap_dashboard_instance { srv2_preview_dashboard_instance }
+import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected }
+import gunbc.roadmap.roadmap_model { RoadmapDocument, RoadmapSection }
+import gunbc.roadmap.roadmap_event_log { StandingsUnobserved }
+import gunbc.roadmap.roadmap_launch_admission { launch_host_unobserved_static_render }
+import gunbc.roadmap.roadmap_page {
+  roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet,
+  roadmap_render_source_unrecorded,
+  RoadmapRenderSource, RenderSourceRecorded, RenderSourceUnrecorded,
+  roadmap_render_source_text,
+}
+import gunbc.site.document { site_styles }
+import gunbc.roadmap.roadmap_serve { roadmap_serve_handle_over, StandingsJsonHandler, RoadmapDailyPageHandler, ServedDailyBodyAuthority, DailyBodyRenderedUnderThisPlan }
+import gunbc.auth.request_authentication { IngressUnattested }
+import gunbc.roadmap.roadmap_served_observation {
+  DailyPage, StandingsJson, ProjectionJson,
+  ServedObservationSurface, ServedObservationSnapshot,
+  ServedObservationSource,
+  ServedObservationRead, ServedObservationPresent, ServedObservationAbsent, ServedObservationUnreadable,
+  served_observation_schema,
+  served_observation_index_wire,
+  served_observation_index_of_snapshot,
+  served_observation_decode,
+  served_observation_identity_hex,
+  served_observation_verdict,
+  served_provenance_fields,
+  served_provenance_headers,
+  served_provenance_attach,
+  served_provenance_age_word,
+  served_provenance_age_verdict_word,
+  served_provenance_standing_word,
+  served_provenance_standing_surface_name,
+  ServedProvenanceField, ServedProvenanceMark, ProvenanceMarked, ProvenanceMarkRefused,
+  served_provenance_surface_field,
+  served_provenance_standing_field,
+  served_provenance_observed_at_field,
+  served_provenance_age_field,
+  served_provenance_age_verdict_field,
+  served_provenance_horizon_field,
+  served_provenance_verdict_field,
+  served_provenance_verdict_cause_field,
+  served_provenance_source_head_field,
+  served_provenance_release_identity_field,
+  served_provenance_acceptance_log_field,
+  served_provenance_identity_field,
+  ObservationCurrent, ObservationStale, ObservationStaleByAge, ObservationUnparseable, ObservationFreshnessUnread,
+}
+
+// ── FIXTURES ────────────────────────────────────────────────────────────────────────────────────
+// The instant the tick of this fixture observed, and the source it read. Every one of these is a
+// SUPPLIED value: the claims pin the clock, never read one (gunbc.design_argument::witness_one_interface).
+data fixture_observed_at: String = "2026-12-01T12:00:00Z"
+data fixture_observed_at_secs: Int = 1764590400
+data fixture_source_head: String = "0123456789abcdef0123456789abcdef01234567"
+data fixture_release_identity: String = "7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a"
+data fixture_acceptance_log_head: String = "9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f"
+
+fn fixture_clock_at(secs: Int) -> ClockUnixMillisRead {
+  ClockUnixMillisObserved { millis: secs * 1000 }
+}
+
+fn fixture_clock_refused(reason: String) -> ClockUnixMillisRead {
+  ClockUnixMillisRefused { detail: reason }
+}
+
+fn fixture_source() -> ServedObservationSource {
+  ServedObservationSource {
+    source_head: fixture_source_head,
+    release_identity: fixture_release_identity,
+    acceptance_log_head: fixture_acceptance_log_head,
+    acceptance_log_refusal: "",
+  }
+}
+
+fn fixture_log_refusal_source() -> ServedObservationSource {
+  ServedObservationSource {
+    source_head: fixture_source_head,
+    release_identity: fixture_release_identity,
+    acceptance_log_head: "",
+    acceptance_log_refusal: "head: exit 128: not a git repository",
+  }
+}
+
+fn fixture_snapshot_under(source: ServedObservationSource) -> ServedObservationSnapshot {
+  ServedObservationSnapshot {
+    observed_at: fixture_observed_at,
+    source: source,
+    surfaces: [
+      ServedObservationSurface { kind: DailyPage, status: 200, body: "<!doctype html><html><body>daily</body></html>" },
+      ServedObservationSurface { kind: StandingsJson, status: 200, body: "{\"schema\":\"roadmap-standings/v3\"}" },
+      ServedObservationSurface { kind: ProjectionJson, status: 200, body: "{\"schema\":\"roadmap-work-item-projection/v2\"}" },
+    ],
+  }
+}
+
+fn fixture_read_under(source: ServedObservationSource) -> ServedObservationRead {
+  ServedObservationPresent { index: served_observation_index_of_snapshot(snapshot: fixture_snapshot_under(source: source)) }
+}
+
+fn fixture_read() -> ServedObservationRead {
+  fixture_read_under(source: fixture_source())
+}
+
+fn horizon_secs() -> Int {
+  second_count(s: belt_standings_refresh_staleness_horizon)
+}
+
+// The stated value of one field of one surface's account, by header name.
+fn stated(fields: List<ServedProvenanceField>, name: String) -> String {
+  fold(fields, init: "", f: (acc, field) =>
+    if field.field == name && acc == "" { field.value } else { acc })
+}
+
+fn marked_header_value(mark: ServedProvenanceMark, name: String) -> String {
+  match mark {
+    ProvenanceMarked { headers } =>
+      fold(headers, init: "", f: (acc, h) => match h {
+        ServeResponseHeaderField { name: n, value: v } => if n.label == name && acc == "" { v } else { acc }
+        _ => acc
+      })
+    ProvenanceMarkRefused { reason } => join(["REFUSED: ", reason], "")
+  }
+}
+
+fn fixture_plan() -> RoadmapAuthorityProjection {
+  RoadmapAuthorityProjected {
+    doc: RoadmapDocument {
+      preamble: [],
+      lead_lanes: [],
+      sections: [RoadmapSection { title: "A plan supplied by the caller", elements: [] }],
+    },
+    accepted: [],
+    withheld: [],
+    receipt_mismatched: [],
+  }
+}
+
+// ── THE AGE AT THE READ, ON THE SURFACES ITS STATUS LAW APPLIES TO ────────────────────────────────
+
+// RED CONTROL (the ticket's first): a surface served from a snapshot older than its declared freshness
+// SAYS SO — in the field, not only in the status. The supplied now is one second past the horizon the
+// belt declares, so the applied verdict is stale-by-age, the stated age is that age, and the stated
+// horizon is the value read from gunbc.live_deploy.belt_cadence rather than one this module repeats.
+test fn an_over_age_snapshot_says_so_in_its_own_fields() -> Bool {
+  let read = fixture_read()
+  let now = fixture_clock_at(fixture_observed_at_secs + horizon_secs() + 1)
+  let verdict = served_observation_verdict(read: read, freshness: ObservationCurrent, kind: StandingsJson, now: now)
+  let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: verdict, now: now)
+  (match verdict { ObservationStaleByAge { observed_at: _, horizon: _ } => true _ => false })
+    && stated(fields: fields, name: served_provenance_age_field) == to_string(horizon_secs() + 1)
+    && stated(fields: fields, name: served_provenance_horizon_field) == to_string(horizon_secs())
+    && stated(fields: fields, name: served_provenance_verdict_field) == "stale_by_age"
+    && string_contains(s: stated(fields: fields, name: served_provenance_verdict_cause_field), pattern: "older than the declared freshness horizon")
+    && stated(fields: fields, name: served_provenance_standing_field) == "present"
+}
+
+// POSITIVE CONTROL on the same route: the same bytes read one second after the tick are current, and
+// say so — the fields are not a refusal costume, they answer differently when the facts differ.
+test fn a_snapshot_within_the_horizon_says_current_and_gives_its_age() -> Bool {
+  let read = fixture_read()
+  let now = fixture_clock_at(fixture_observed_at_secs + 1)
+  let verdict = served_observation_verdict(read: read, freshness: ObservationCurrent, kind: StandingsJson, now: now)
+  let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: verdict, now: now)
+  (match verdict { ObservationCurrent => true _ => false })
+    && stated(fields: fields, name: served_provenance_verdict_field) == "present"
+    && stated(fields: fields, name: served_provenance_age_field) == "1"
+    && stated(fields: fields, name: served_provenance_verdict_cause_field) == "none"
+}
+
+// THE PAGE SURFACE STATES THE AGE WITHOUT ITS STATUS LAW CHANGING. `/` answers from the same stored
+// snapshot; the age gate is not part of its status law, so the applied verdict stays current while the
+// age law's OWN stated verdict says the bytes are over age. This is how `/` "says so" — and it is
+// discriminating in both directions: applying the gate to the page would fail the applied-verdict
+// assertion, and stating nothing would fail the age-verdict assertion.
+test fn the_daily_page_states_the_age_without_borrowing_the_admitted_surfaces_status_law() -> Bool {
+  let read = fixture_read()
+  let now = fixture_clock_at(fixture_observed_at_secs + horizon_secs() + 1)
+  let verdict = served_observation_verdict(read: read, freshness: ObservationCurrent, kind: DailyPage, now: now)
+  let fields = served_provenance_fields(read: read, surface: "daily_page", verdict: verdict, now: now)
+  (match verdict { ObservationCurrent => true _ => false })
+    && string_contains(s: stated(fields: fields, name: served_provenance_age_verdict_field), pattern: "stale_by_age")
+    && stated(fields: fields, name: served_provenance_age_field) == to_string(horizon_secs() + 1)
+    && stated(fields: fields, name: served_provenance_horizon_field) == to_string(horizon_secs())
+}
+
+// THE DECLARED HORIZON IS READ FROM ITS AUTHORITY, ON EVERY SURFACE. The field is the value
+// belt_standings_refresh_staleness_horizon declares; a surface that restated its own horizon would
+// drift from the law that judges it, and this assertion is the drift detector.
+test fn the_stated_horizon_is_the_value_belt_cadence_declares() -> Bool {
+  let read = fixture_read()
+  let now = fixture_clock_at(fixture_observed_at_secs)
+  let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: now)
+  stated(fields: fields, name: served_provenance_horizon_field) == to_string(second_count(s: belt_standings_refresh_staleness_horizon))
+}
+
+// ── WHICH LAW ANSWERED (#17829) ───────────────────────────────────────────────────────────────────
+// `/projection.json` answered 409 from served_observation_apply_freshness and the response named
+// neither arm. These two claims are the half of that finding this leaf closes: the answer names the
+// law, and two different laws answer DIFFERENTLY — an operator, or ctrl, can tell "a newer event is
+// recorded" from "observed_at is not a canonical instant" without reading source.
+
+test fn a_stale_by_event_409_names_the_event_it_losts_to() -> Bool {
+  let read = fixture_read()
+  let stale = ObservationStale { observed_at: fixture_observed_at, newest_event_at: "2026-12-01T12:05:00Z" }
+  let fields = served_provenance_fields(read: read, surface: "projection_json", verdict: stale, now: fixture_clock_at(fixture_observed_at_secs))
+  stated(fields: fields, name: served_provenance_verdict_field) == "stale"
+    && string_contains(s: stated(fields: fields, name: served_provenance_verdict_cause_field), pattern: "a newer event is recorded")
+    && string_contains(s: stated(fields: fields, name: served_provenance_verdict_cause_field), pattern: "2026-12-01T12:05:00Z")
+}
+
+// RED CONTROL: the unparseable arm. Same 409 status, different law, different words — a response that
+// collapsed the two would make this claim and the one above agree on the cause, and they must not.
+test fn an_unparseable_observed_at_is_named_apart_from_a_newer_event() -> Bool {
+  let read = fixture_read()
+  let stale = ObservationStale { observed_at: fixture_observed_at, newest_event_at: "2026-12-01T12:05:00Z" }
+  let broken = ObservationUnparseable { observed_at: "yesterday" }
+  let stale_fields = served_provenance_fields(read: read, surface: "projection_json", verdict: stale, now: fixture_clock_at(fixture_observed_at_secs))
+  let broken_fields = served_provenance_fields(read: read, surface: "projection_json", verdict: broken, now: fixture_clock_at(fixture_observed_at_secs))
+  stated(fields: stale_fields, name: served_provenance_verdict_field) != stated(fields: broken_fields, name: served_provenance_verdict_field)
+    && stated(fields: broken_fields, name: served_provenance_verdict_field) == "unparseable"
+    && string_contains(s: stated(fields: broken_fields, name: served_provenance_verdict_cause_field), pattern: "not a canonical RFC 3339 UTC instant")
+    && stated(fields: broken_fields, name: served_provenance_verdict_cause_field) != stated(fields: stale_fields, name: served_provenance_verdict_cause_field)
+}
+
+// An unreadable clock is a refusal, never a silent current: the age law refuses, and it names the clock
+// as the cause. Fail closed with the reason stated (gunbc.design_argument::fail_closed).
+test fn a_refused_clock_refuses_the_age_law_and_says_who_refused() -> Bool {
+  let read = fixture_read()
+  let verdict = served_observation_verdict(read: read, freshness: ObservationCurrent, kind: StandingsJson, now: fixture_clock_refused("clock unix millis reading is not an integer"))
+  (match verdict { ObservationFreshnessUnread { reason } => string_contains(s: reason, pattern: "the refresh-age clock could not be read") _ => false })
+    && string_contains(s: served_provenance_age_verdict_word(read: read, now: fixture_clock_refused("clock unavailable")), pattern: "unread")
+}
+
+// ── THE SOURCE THE TICK READ ──────────────────────────────────────────────────────────────────────
+
+// A present snapshot states the three source facts it was rendered under, verbatim.
+test fn a_present_surface_names_its_source_its_release_and_the_log_it_folded() -> Bool {
+  let read = fixture_read()
+  let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs))
+  stated(fields: fields, name: served_provenance_source_head_field) == fixture_source_head
+    && stated(fields: fields, name: served_provenance_release_identity_field) == fixture_release_identity
+    && stated(fields: fields, name: served_provenance_acceptance_log_field) == fixture_acceptance_log_head
+    && stated(fields: fields, name: served_provenance_identity_field) == served_observation_identity_hex(index: served_observation_index_of_snapshot(snapshot: fixture_snapshot_under(source: fixture_source())))
+}
+
+// The log read refused: the surface states the located refusal rather than a blank. A reader must be
+// able to tell "the log's head is this" from "the fold could not read the log, here is why".
+test fn a_surface_whose_log_read_refused_states_the_refusal_rather_than_a_blank() -> Bool {
+  let read = fixture_read_under(source: fixture_log_refusal_source())
+  let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs))
+  string_contains(s: stated(fields: fields, name: served_provenance_acceptance_log_field), pattern: "unobserved at head: exit 128")
+}
+
+// RED CONTROL: no snapshot, no claims. An absent index states `unrecorded` for every source fact and an
+// unstated verdict — never the value of a snapshot it does not have.
+test fn an_absent_snapshot_states_unrecorded_and_never_a_value() -> Bool {
+  let fields = served_provenance_fields(read: ServedObservationAbsent, surface: "standings_json", verdict: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs))
+  stated(fields: fields, name: served_provenance_standing_field) == "unrecorded"
+    && stated(fields: fields, name: served_provenance_source_head_field) == "unrecorded"
+    && stated(fields: fields, name: served_provenance_release_identity_field) == "unrecorded"
+    && stated(fields: fields, name: served_provenance_acceptance_log_field) == "unrecorded"
+    && string_contains(s: stated(fields: fields, name: served_provenance_verdict_field), pattern: "unstated")
+    && stated(fields: fields, name: served_provenance_age_field) == "unrecorded"
+}
+
+// An unreadable index says what it could not read, in the standing word and in the age word, and still
+// does not name a source.
+test fn an_unreadable_index_carries_its_reason_and_names_no_source() -> Bool {
+  let read = ServedObservationUnreadable { reason: "served observation schema is unknown" }
+  let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs))
+  stated(fields: fields, name: served_provenance_standing_field) == "unreadable"
+    && string_contains(s: stated(fields: fields, name: served_provenance_age_field), pattern: "served observation schema is unknown")
+    && stated(fields: fields, name: served_provenance_source_head_field) == "unrecorded"
+}
+
+// A future-dated observation is not freshness: the age is unlocatable with its reason, and the age law
+// refuses it (the silent-stale hole the age gate exists to close).
+test fn a_future_dated_snapshot_states_its_age_as_unlocatable() -> Bool {
+  let read = fixture_read()
+  let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs - 60))
+  string_contains(s: stated(fields: fields, name: served_provenance_age_field), pattern: "unlocatable")
+    && string_contains(s: served_provenance_age_word(read: read, now_secs: fixture_observed_at_secs - 60), pattern: "dated after the supplied clock")
+}
+
+// ── THE INDEX CANNOT SAY LESS THAN THE SURFACE DOES ───────────────────────────────────────────────
+// The fields a surface states come off the index, so an index that cannot name its source is not
+// servable. These are the decode reds: both facts, or neither, or the whole index is unreadable.
+
+
+// POSITIVE CONTROL: the producer's own bytes, decoded by the reader, keep the source it was written
+// with — the round trip the surface's claims rest on.
+test fn the_source_survives_the_index_wire() -> Bool {
+  let index = served_observation_index_of_snapshot(snapshot: fixture_snapshot_under(source: fixture_source()))
+  match served_observation_decode(raw: served_observation_index_wire(index: index)) {
+    ServedObservationPresent { index: decoded } =>
+      decoded.source.source_head == fixture_source_head
+        && decoded.source.release_identity == fixture_release_identity
+        && decoded.source.acceptance_log_head == fixture_acceptance_log_head
+        && decoded.source.acceptance_log_refusal == ""
+    _ => false
+  }
+}
+
+// RED CONTROL: a source edited after the identity was taken is refused. The identity folds the source
+// members, so an index repainted to name a release it never built does not decode.
+test fn a_forged_source_is_refused_by_the_snapshot_identity() -> Bool {
+  let honest = served_observation_index_wire(index: served_observation_index_of_snapshot(snapshot: fixture_snapshot_under(source: fixture_source())))
+  let forged_wire = replace(honest, from: fixture_source_head, to: "ffffffffffffffffffffffffffffffffffffffff")
+  match served_observation_decode(raw: forged_wire) {
+    ServedObservationUnreadable { reason } => string_contains(s: reason, pattern: "identity does not match")
+    _ => false
+  }
+}
+
+// RED CONTROL: an index spelled without the source members — the v2 wire — is unreadable, not served
+// with an empty source. A surface that cannot say what it read has nothing honest to answer with.
+test fn an_index_that_names_no_source_is_unreadable() -> Bool {
+  let without = join([
+    "{\"schema\":\"", served_observation_schema, "\",",
+    "\"observed_at\":\"", fixture_observed_at, "\",",
+    "\"surfaces\":[],",
+    "\"snapshot_identity\":\"unused\"}",
+  ], "")
+  match served_observation_decode(raw: without) {
+    ServedObservationUnreadable { reason } => string_contains(s: reason, pattern: "source_head is missing")
+    _ => false
+  }
+}
+
+// RED CONTROL: both log members set is a producer claiming a head AND a refusal at once.
+test fn an_index_naming_both_the_log_head_and_its_refusal_is_unreadable() -> Bool {
+  let both = join([
+    "{\"schema\":\"", served_observation_schema, "\",",
+    "\"observed_at\":\"", fixture_observed_at, "\",",
+    "\"source_head\":\"", fixture_source_head, "\",",
+    "\"release_identity\":\"", fixture_release_identity, "\",",
+    "\"acceptance_log_head\":\"", fixture_acceptance_log_head, "\",",
+    "\"acceptance_log_refusal\":\"head: exit 1\",",
+    "\"surfaces\":[],",
+    "\"snapshot_identity\":\"unused\"}",
+  ], "")
+  match served_observation_decode(raw: both) {
+    ServedObservationUnreadable { reason } => string_contains(s: reason, pattern: "names both the acceptance log head")
+    _ => false
+  }
+}
+
+// RED CONTROL: neither set is the same lie from the other side.
+test fn an_index_naming_neither_the_log_head_nor_a_refusal_is_unreadable() -> Bool {
+  let neither = join([
+    "{\"schema\":\"", served_observation_schema, "\",",
+    "\"observed_at\":\"", fixture_observed_at, "\",",
+    "\"source_head\":\"", fixture_source_head, "\",",
+    "\"release_identity\":\"", fixture_release_identity, "\",",
+    "\"acceptance_log_head\":\"\",",
+    "\"acceptance_log_refusal\":\"\",",
+    "\"surfaces\":[],",
+    "\"snapshot_identity\":\"unused\"}",
+  ], "")
+  match served_observation_decode(raw: neither) {
+    ServedObservationUnreadable { reason } => string_contains(s: reason, pattern: "names neither the acceptance log head")
+    _ => false
+  }
+}
+
+// ── THE FIELDS REACH THE WIRE, OR THE SURFACE REFUSES ─────────────────────────────────────────────
+
+// Every name in the set is admitted by the one extension-field gate this program has
+// (gunbc.http_ingress http_extension_field_name), so no framed header is claimed and no typed arm is
+// spelled as a line. This is the positive control for the whole field set.
+test fn every_provenance_field_name_is_admitted_by_the_extension_gate() -> Bool {
+  let names = [
+    served_provenance_surface_field, served_provenance_standing_field, served_provenance_observed_at_field,
+    served_provenance_age_field, served_provenance_age_verdict_field, served_provenance_horizon_field,
+    served_provenance_verdict_field, served_provenance_verdict_cause_field, served_provenance_source_head_field,
+    served_provenance_release_identity_field, served_provenance_acceptance_log_field, served_provenance_identity_field,
+  ]
+  fold(names, init: true, f: (acc, n) =>
+    acc && match http_extension_field_name(label: n) {
+      HttpExtensionFieldNameAdmitted { name } => name.label == n
+      HttpExtensionFieldNameRefused { cause: _ } => false
+    })
+}
+
+// RED CONTROL: a name the gate refuses refuses the WHOLE mark rather than dropping the field and
+// answering as if the account were complete. This is what makes the set closed.
+test fn a_refused_field_name_refuses_the_mark_rather_than_dropping_a_field() -> Bool {
+  let fields = [ServedProvenanceField { field: "Content-Length", value: "12" }]
+  match served_provenance_headers(fields: fields) {
+    ProvenanceMarkRefused { reason } => string_contains(s: reason, pattern: "refused by the extension-field gate")
+    ProvenanceMarked { headers: _ } => false
+  }
+}
+
+// The refusal is a located 503 that names itself, not a silent omission: attach carries the mark's
+// refusal through to a surface an operator can diagnose.
+test fn attaching_a_refused_mark_answers_a_located_503() -> Bool {
+  let r = served_provenance_attach(
+    response: served_provenance_attach_response_fixture(),
+    mark: ProvenanceMarkRefused { reason: "the provenance field name X is refused" })
+  r.status == 503 && string_contains(s: r.body, pattern: "ServedProvenanceRefused")
+}
+
+fn served_provenance_attach_response_fixture() -> ServeHttpResponse {
+  ServeHttpResponse {
+    headers: [],
+    status: 200,
+    content_type: application_json_utf8,
+    body: "{}",
+  }
+}
+
+// The provenance rides the SUCCESS as well: the fields are on the response, and a body the reader
+// already trusts keeps its stored status.
+test fn the_fields_ride_the_served_response_and_keep_its_status() -> Bool {
+  let read = fixture_read()
+  let now = fixture_clock_at(fixture_observed_at_secs + 1)
+  let mark = served_provenance_headers(fields: served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: now))
+  let r = served_provenance_attach(response: served_provenance_attach_response_fixture(), mark: mark)
+  r.status == 200
+    && marked_header_value(mark: mark, name: served_provenance_source_head_field) == fixture_source_head
+    && marked_header_value(mark: mark, name: served_provenance_horizon_field) == to_string(horizon_secs())
+    && count(r.headers) == 12
+}
+
+// A stated value is one line: a located reason carried from a carrier read cannot forge a header, so
+// the fold folds CR, LF and NUL to spaces rather than letting the wire boundary refuse the response.
+test fn a_reason_carrying_newlines_is_stated_as_one_line() -> Bool {
+  let read = ServedObservationUnreadable { reason: "line one\nline two\r\nline three" }
+  let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs))
+  let value = stated(fields: fields, name: served_provenance_age_field)
+  !string_contains(s: value, pattern: "\n") && !string_contains(s: value, pattern: "\r")
+}
+
+// ── THE RENDER-TIME HALF, ON THE PAGE BODY ────────────────────────────────────────────────────────
+// The page states what the TICK printed when it rendered, and nothing more. It is never an age: an age
+// is measured against the reader's clock and lives in the read-time fields. These two claims are the
+// half of the operator's ruling 2026-12-12 that lands on the surface a human opens.
+
+fn daily_page_html(source: RoadmapRenderSource) -> String {
+  match try_serialize_html_source(node: roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet(
+    proj: fixture_plan(),
+    attempts: [],
+    attempts_refused: none,
+    standings: StandingsUnobserved { reason: "witness render: the event carrier is not consulted" },
+    launch: launch_host_unobserved_static_render(),
+    stale_nodes: [],
+    profiles: [],
+    memberships: roadmap_memberships(),
+    stylesheet: site_styles(rules: []),
+    source: source,
+  )) {
+    EmitOk { html } => html
+    EmitRejected { reason } => reason
+  }
+}
+
+test fn the_daily_page_prints_the_ticks_source_and_no_age() -> Bool {
+  let html = daily_page_html(source: RenderSourceRecorded {
+    observed_at: fixture_observed_at,
+    source_head: fixture_source_head,
+    release_identity: fixture_release_identity,
+    acceptance_log: fixture_acceptance_log_head,
+  })
+  string_contains(s: html, pattern: "rendered at 2026-12-01T12:00:00Z")
+    && string_contains(s: html, pattern: fixture_source_head)
+    && string_contains(s: html, pattern: fixture_release_identity)
+    && string_contains(s: html, pattern: fixture_acceptance_log_head)
+    && !string_contains(s: html, pattern: "age:")
+    && !string_contains(s: html, pattern: "seconds old")
+}
+
+// A caller that recorded nothing is VISIBLE on the page rather than silently stamping bytes with
+// identities it never read.
+test fn a_daily_page_rendered_without_a_recorded_source_says_so() -> Bool {
+  let html = daily_page_html(source: roadmap_render_source_unrecorded())
+  string_contains(s: html, pattern: "rendered with no recorded source")
+    && string_contains(s: roadmap_render_source_text(source: RenderSourceUnrecorded { reason: "the caller supplied no render source" }), pattern: "no recorded source")
+}
+
+// ── THE REAL ROUTE ────────────────────────────────────────────────────────────────────────────────
+// The served entry, over the srv2 PREVIEW instance (never the deployed srv1 instance: its pin is R3's).
+// `/standings.json` is answered from stored bytes; whatever the instance has, the answer now carries
+// the account — the field set is present on the real route, with the standing word naming what the
+// instance could read. The semantics of each arm are pinned by the supplied-value claims above.
+test fn the_served_stored_surface_route_carries_the_account() -> Bool {
+  let r = roadmap_serve_handle_over(
+    instance: srv2_preview_dashboard_instance(),
+    plan: fn() { fixture_plan() },
+    daily_body: DailyBodyRenderedUnderThisPlan,
+    method: "GET",
+    path: "/standings.json",
+    body: "",
+    tailscale_identity: "",
+    ingress: IngressUnattested,
+    request_headers: [],
+    release_revision: deploy_witness_release_revision,
+  )
+  fold(r.headers, init: "", f: (acc, h) => if acc == "" { h.name } else { acc }) == served_provenance_standing_field
+    && fold(r.headers, init: false, f: (acc, h) => acc || h.name == served_provenance_source_head_field)
+    && fold(r.headers, init: false, f: (acc, h) => acc || h.name == served_provenance_horizon_field)
+    && fold(r.headers, init: false, f: (acc, h) => acc || h.name == served_provenance_verdict_field)
+}

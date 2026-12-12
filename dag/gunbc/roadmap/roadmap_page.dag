@@ -2819,7 +2819,7 @@ fn issue_detail_page_for(
       roadmap_daily_workspace_page_for_projection_observed_stale(
         proj: proj, attempts: attempts, attempts_refused: attempts_refused,
         standings: standings, launch: launch, stale_nodes: stale_nodes, profiles: profiles,
-      memberships: memberships)
+      memberships: memberships, source: source)
     RoadmapAuthorityProjected { doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } =>
       let nodes = doc_all_nodes(doc: doc)
       let edges = doc_all_edges(doc: doc)
@@ -3095,6 +3095,39 @@ fn daily_workspace_view_of_for_accepted(
     hidden_not_ready: count(rows) - count(shown))
 }
 
+// WHAT THE TICK RECORDED AS THE SOURCE OF THESE BYTES: the render-time half of a served surface's
+// account of itself. The instant is the tick's own observation instant and the identities are the
+// ones the tick read; a page carrying these words states no AGE, because an age is measured against
+// the reader's clock and belongs to the read-time fields (gunbc.roadmap.roadmap_served_observation
+// served_provenance_fields). Presenting a render-time instant as an age would make stored bytes look
+// younger every time they are read (operator ruling 2026-12-12: read time and render time are two
+// facts). `acceptance_log` is the log head the fold read, or the located refusal naming why the head
+// could not be read -- rendered by the authority that reads the log, never invented here.
+type RoadmapRenderSource
+  = RenderSourceRecorded { observed_at: String, source_head: String, release_identity: String, acceptance_log: String }
+  | RenderSourceUnrecorded { reason: String }
+
+// The default every caller that observes nothing supplies. It renders the refusal, so a caller that
+// forgets to pass the tick's source is visible on the page rather than silently stamping bytes with
+// identities it never read.
+fn roadmap_render_source_unrecorded() -> RoadmapRenderSource {
+  RenderSourceUnrecorded { reason: "the caller supplied no render source" }
+}
+
+fn roadmap_render_source_text(source: RoadmapRenderSource) -> String {
+  match source {
+    RenderSourceRecorded { observed_at, source_head, release_identity, acceptance_log } =>
+      join([
+        "rendered at ", observed_at,
+        " from source ", source_head,
+        " under release ", release_identity,
+        "; acceptance log ", acceptance_log,
+      ], "")
+    RenderSourceUnrecorded { reason } =>
+      join(["rendered with no recorded source: ", reason], "")
+  }
+}
+
 fn roadmap_daily_workspace_page_impl_for_accepted(
   doc: RoadmapDocument,
   merged: List<Int>,
@@ -3129,7 +3162,8 @@ fn roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(
   stale_nodes: List<String>,
  profiles: List<PrincipalProfile>,
   memberships: List<RoadmapMembership>,
-  stylesheet: SiteStyles) -> Fragment {
+  stylesheet: SiteStyles,
+  source: RoadmapRenderSource = roadmap_render_source_unrecorded()) -> Fragment {
   let ws = daily_workspace_view_of_for_accepted(
     doc: doc,
     merged: merged,
@@ -3143,7 +3177,7 @@ fn roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(
     profiles: profiles,
       memberships: memberships, include_all: true)
   site_document(title: "gunbc — daily workspace", heading: "workspace", styles: stylesheet, content: [
-    el_attrs("main", [attr(name: "class", value: "daily-workspace"), attr(name: "data-observation-banners", value: "off")], concat(main_prefix, [workspace_markup(ws: ws, edges: doc_all_edges(doc: doc), memberships: memberships)])),
+    el_attrs("main", [attr(name: "class", value: "daily-workspace"), attr(name: "data-observation-banners", value: "off")], concat(main_prefix, [workspace_markup(ws: ws, edges: doc_all_edges(doc: doc), memberships: memberships), el_class("footer", activity_located_reason_class, [ txt(roadmap_render_source_text(source: source)) ]) ])),
     dispatch_client_script()
   ])
 }
@@ -3387,7 +3421,8 @@ fn roadmap_daily_workspace_page_for_projection_observed(
   standings: RoadmapStandings,
   launch: LaunchHostStanding,
  profiles: List<PrincipalProfile>,
-  memberships: List<RoadmapMembership> = roadmap_memberships()) -> Fragment {
+  memberships: List<RoadmapMembership> = roadmap_memberships(),
+  source: RoadmapRenderSource = roadmap_render_source_unrecorded()) -> Fragment {
   roadmap_daily_workspace_page_for_projection_observed_stale(
     proj: proj,
     attempts: attempts,
@@ -3396,7 +3431,8 @@ fn roadmap_daily_workspace_page_for_projection_observed(
     launch: launch,
     stale_nodes: [],
     profiles: profiles,
-      memberships: memberships)
+      memberships: memberships,
+      source: source)
 }
 
 // THE STALE-AWARE ENTRY: the tick's observing authority (gunbc.roadmap.roadmap_served_observation) reads
@@ -3414,10 +3450,12 @@ fn roadmap_daily_workspace_page_for_projection_observed_stale(
   launch: LaunchHostStanding,
   stale_nodes: List<String>,
  profiles: List<PrincipalProfile>,
-  memberships: List<RoadmapMembership> = roadmap_memberships()) -> Fragment {
+  memberships: List<RoadmapMembership> = roadmap_memberships(),
+  source: RoadmapRenderSource = roadmap_render_source_unrecorded()) -> Fragment {
   roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet(
     proj: proj, attempts: attempts, attempts_refused: attempts_refused, standings: standings, launch: launch,
-    stale_nodes: stale_nodes, profiles: profiles, memberships: memberships, stylesheet: roadmap_styles())
+    stale_nodes: stale_nodes, profiles: profiles, memberships: memberships, stylesheet: roadmap_styles(),
+    source: source)
 }
 
 // The supplied-stylesheet seam of the served daily route (the twin of
@@ -3432,7 +3470,8 @@ fn roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet(
   stale_nodes: List<String>,
   profiles: List<PrincipalProfile>,
   memberships: List<RoadmapMembership>,
-  stylesheet: SiteStyles) -> Fragment {
+  stylesheet: SiteStyles,
+  source: RoadmapRenderSource = roadmap_render_source_unrecorded()) -> Fragment {
   match proj {
     RoadmapAuthorityProjectionRefused { detail: detail } =>
       roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(
@@ -3451,7 +3490,8 @@ fn roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet(
         stale_nodes: stale_nodes,
         profiles: profiles,
         memberships: memberships,
-        stylesheet: stylesheet)
+        stylesheet: stylesheet,
+        source: source)
     RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } =>
       roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(
         doc: doc,
@@ -3468,7 +3508,8 @@ fn roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet(
         stale_nodes: stale_nodes,
         profiles: profiles,
         memberships: memberships,
-        stylesheet: stylesheet)
+        stylesheet: stylesheet,
+        source: source)
   }
 }
 
