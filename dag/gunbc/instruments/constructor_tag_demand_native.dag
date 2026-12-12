@@ -1,0 +1,122 @@
+module gunbc.instruments.constructor_tag_demand_native
+
+// THE EMITTED ARM of the constructor-tag demand family (gunbc#17565, manager msg 3d6d1a11
+// controls 1, 2, 3b and 5): each fixture is emitted by the seed -- the v1_rt::DagConstructorTag
+// bound rendered on the bounded generics, the structural impl minted at the concrete
+// instantiation -- compiled by rustc and run, and is held when it returns the answer written
+// here. Bound, impl and comparison answer are one closure: the demand family
+// (v1_fn_constructor_tag_bound_table / v1_constructor_tag_impl_type_names in v1.compiler.emit_rust)
+// is a single identity-keyed population, so a fixture that reached rustc without its impl would
+// refuse with E0277 at the call site (the refusal at the instantiation) and this instrument could
+// not run at all.
+//
+// WHY THE FIXTURES LIVE HERE AND NOT IN a test.fixture MODULE: a cross-module fn call resolves
+// only through an import binding today (full-path call heads are the target of the
+// gunbc.plans.names_without_imports series, not yet its state), and this file adds no import name
+// (import-cut series, gunbc.design_ruling::import_cut_series_exceptions_retired_by_series_end_2026_12_06
+// -- no new debt). Declaring the fixtures in-module keeps the census on identical walking ground:
+// the family scans THIS module's fn bodies and identities, which is exactly the population the
+// emitted text renders.
+//
+// THE CONTROLS (manager msg 3d6d1a11), emitted-crate route for the executed half:
+//   user_bounded_generic_concrete -- control 1: a concrete coproduct into a USER-DEFINED bounded
+//     generic; the impl is earned at the concrete call and rustc built it (this line runs).
+//   forwarding_chain_concrete -- control 2: the same demand through a generic forwarding chain;
+//     the bound propagates hop by hop through resolved identities, the impl is minted once.
+//   foreign_same_spelled_concrete -- control 3b's built-and-run half: needs_tag_decl is a second
+//     declaration SHARING the spelling needs_tag with the bounded one; its body never touches the
+//     discriminant primitive, so it is on no bound row. A name-keyed forwarding lookup could not
+//     tell the two callees apart; under the identity-keyed family the unbounded hop earns neither
+//     bound nor impl, and that this concrete call compiles and answers AT ALL is rustc's witness:
+//     a spurious bound minted without its matching impl would be E0277 at this site.
+//   same_arm_payload_blind / different_arm_false -- control 5: NATIVE true and false, executed;
+//     std.primitives::tag_of earns its bound through the SAME seed rule as the local generics
+//     (its body hands T to the discriminant primitive inside the lambda), and the structural impl
+//     of DemandColor is minted at these concrete instantiations.
+// Controls 3a (same-spelled lexical callee) and 4 (non-coproduct at a bounded generic refuses at
+// the instantiation) are asserted on the EMITTED TEXT by
+// dag/test/claim/emitter_variant_tag_reference_witness, control 4's refusal additionally being
+// rustc's own at the emitted site.
+
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
+
+// THE SUBJECT COPRODUCT for the concrete instantiations below.
+type DemandColor = Red | Blue { name: String } | Green(Int)
+
+// CONTROL 1: a USER-DEFINED bounded generic -- bounded by the same seed rule that bounds
+// std.primitives::tag_of: its body passes T as the operand of a resolved discriminant-primitive
+// call. DemandColor earns its generated impl AT the concrete call in the case list below.
+fn wants_tag<T>(x: T) -> String {
+  std.reflection.discriminant(v: x)
+}
+
+// CONTROL 2: the forwarding chain. inner_tag earns by the seed; middle_tag and outer_tag earn
+// ONLY through the fixpoint reading RESOLVED callee identities -- a wrapper that stays generic
+// earns the bound, never an impl.
+fn inner_tag<U>(u: U) -> String {
+  std.reflection.discriminant(v: u)
+}
+
+fn middle_tag<M>(m: M) -> String {
+  let s = inner_tag(u: m)
+  s
+}
+
+fn outer_tag<Q>(q: Q) -> String {
+  let s = middle_tag(m: q)
+  s
+}
+
+// CONTROL 3b: a SECOND declaration sharing the SPELLING needs_tag with the bounded one above
+// (this family's fn_decl_items name key would collapse the two). Its body never touches the
+// discriminant primitive, so it is on no bound row; needs_tag_hop calling IT earns nothing.
+fn needs_tag<U>(u: U) -> String {
+  "spelled"
+}
+
+fn needs_tag_hop<T>(v: T) -> String {
+  needs_tag(u: v)
+}
+
+// CONTROL 5: the tag comparison executed NATIVE, both answers. same_arm is payload-blind: the
+// same arm with different payloads answers true, a different arm answers false. These fns
+// instantiate std.primitives::tag_of at a concrete coproduct, so their truth is only reachable
+// with the emitted structural impl compiled and running.
+fn same_arm_payload_blind() -> Bool {
+  std.primitives.same_arm(tag: std.primitives.tag_of(v: Blue { name: "b" }), v: Blue { name: "z" })
+}
+
+fn different_arm_false() -> Bool {
+  std.primitives.same_arm(tag: std.primitives.tag_of(v: Red), v: Green(1))
+}
+
+type FixtureCase {
+  name: String
+  observed: Bool
+  expected: Bool
+}
+
+fn fixture_cases() -> List<FixtureCase> {
+  [
+    FixtureCase { name: "user_bounded_generic_concrete", observed: (wants_tag(x: Blue { name: "b" }) == "Blue"), expected: true },
+    FixtureCase { name: "forwarding_chain_concrete", observed: (outer_tag(q: Green(3)) == "Green"), expected: true },
+    FixtureCase { name: "foreign_same_spelled_concrete", observed: (needs_tag_hop(v: Red) == "spelled"), expected: true },
+    FixtureCase { name: "same_arm_payload_blind", observed: same_arm_payload_blind(), expected: true },
+    FixtureCase { name: "different_arm_false", observed: different_arm_false(), expected: false },
+  ]
+}
+
+fn verdict_word(held: Bool) -> String { if held { "held" } else { "not_held" } }
+
+fn bool_word(b: Bool) -> String { if b { "true" } else { "false" } }
+
+fn case_line(c: FixtureCase) -> String {
+  concat("case ", c.name, " ", verdict_word(held: c.observed == c.expected), " observed=", bool_word(b: c.observed), " expected=", bool_word(b: c.expected), "\n")
+}
+
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport {
+  let cases = fixture_cases()
+  let failed = count(filter(cases, c => c.observed != c.expected))
+  let terminal = if failed > 0 { std.compiler_entry.NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their expected answer") } } else { std.compiler_entry.NativeClaimHeld }
+  std.compiler_entry.NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
+}
