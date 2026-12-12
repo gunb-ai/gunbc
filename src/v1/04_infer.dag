@@ -1155,6 +1155,37 @@ fn bare_product_reference_missing_field_diagnostics(scope: InferScope, name: Str
   }
 }
 
+// A BARE TYPE NAME THAT IS NOT A PRODUCT DENOTES NO VALUE. The global-binding arm of ExprVar is
+// reached by a name that is no local, no function and no variant arm, so what it found is a TYPE
+// declaration. A product name there is the zero-field construction judged above; a coproduct
+// (`Bool`, `Shade`), a kernel spelling (`String`, `Int`) or an alias of one names a set of values,
+// not one of them. The checker used to type such a reference AS the type itself and emit nothing,
+// while the interpreter -- which reads values only from data and function declarations -- has no
+// value for it and raised NoSuchVariable at run time: two authorities disagreeing about one name.
+// The live specimen was a string literal: a brace-wrapped `Bool` inside a receipt is an
+// interpolation hole, so the row
+// gunbc.recurring_failure_mode.a_kernel_spelling_imported_from_a_module_that_does_not_export_it
+// typechecked and then stopped every generated_artifact_gate main_wet_one that evaluated its roster.
+// The declaration is read through lookup_type_by_name, the same lookup the product arm uses, so the
+// two arms partition one answer; a lookup that finds nothing refuses rather than admits.
+fn bare_type_reference_constructs_a_product(scope: InferScope, name: String) -> Bool {
+  match lookup_type_by_name(env: scope.type_env, name: name) {
+    Present { value: decl } => decl.connective == Conj
+    Absent => false
+  }
+}
+
+fn type_name_in_value_position_refusal(name: String, span: SourceSpan, scope: InferScope) -> InferResult {
+  InferResult {
+    typed: semantic_expr_error_node(message: concat("type '", name, "' is not a value"), span: span),
+    emissions: infer_emissions_of_diagnostics(diagnostics: [inference_error(
+      message: concat("type '", name, "' is not a value: only a product type's bare name constructs one; inside a string literal a brace before an identifier begins interpolation, so a literal brace is written \\\{"),
+      span: span,
+      module_name: scope.module_name
+    )])
+  }
+}
+
 // Every diagnostic a bare variant VALUE reference owes, in one place: the import-listing
 // check and the field obligation. The four expression sites that mint a
 // VariantValueBinding all call this, so a site cannot get one half without the other.
@@ -11535,6 +11566,8 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                             }
                           } else if binding_names_a_coproduct_arm(binding: gbinding, name: name, scope: scope) {
                             variant_outside_declared_scope_refusal(name: name, span: span, scope: scope)
+                          } else if !bare_type_reference_constructs_a_product(scope: scope, name: name) {
+                            type_name_in_value_position_refusal(name: name, span: span, scope: scope)
                           } else {
                           let binding_kind = infer_var_binding_kind(scope: scope, name: name)
                           InferResult {

@@ -1,0 +1,86 @@
+module test.claim.infer_type_name_value_position_witness
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  row_count,
+  rows_all,
+  single_module_fixture,
+  inline_fixture_module,
+  selector_classes,
+  selector_all_rows,
+  severity_blocking,
+  cmp_at_least,
+  cmp_eq,
+}
+import std.types { String, Bool }
+import std.algebra { string_contains }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.recurring_failure_mode { authored }
+import gunbc.recurring_failure_mode.a_kernel_spelling_imported_from_a_module_that_does_not_export_it {
+  a_kernel_spelling_imported_from_a_module_that_does_not_export_it
+}
+
+// ReadsLiveTree: compile_dag_diagnostic_census walks the live checkout even for an authored
+// source string, as test.claim.declared_type_inhabitance_list_element_witness records.
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// THE SUBJECT IS v1.compiler.infer's global-binding arm of ExprVar: a bare name that is no local,
+// no function and no variant arm resolves to a TYPE declaration there. A product name is the
+// zero-field construction; any other type name -- a coproduct, a kernel spelling -- denotes no value.
+// The checker used to type it as the type itself and say nothing, and the interpreter, which reads
+// values from data and function declarations only, refused it at run time with NoSuchVariable. The
+// spelling that reached main was a string literal: a brace before an identifier opens an
+// interpolation hole, so a receipt quoting Rust's brace-list use syntax around Bool evaluated Bool.
+// Every fixture string below writes a literal brace as a backslash-brace for the same reason.
+data hole_names_a_kernel_type_source: String = "module tnv.entry\nfn tnv_text() -> String { \"a \{Bool} b\" }\n"
+data bare_coproduct_type_source: String = "module tnv.entry\ntype TnvShade = TnvLight | TnvDark\nfn tnv_shade() -> TnvShade { TnvShade }\n"
+data bare_kernel_type_source: String = "module tnv.entry\nfn tnv_flag() -> Bool { Bool }\n"
+
+// The same programs with the type name replaced by what the author meant: an escaped brace, a value
+// in the hole, a variant and a data declaration in value position.
+data hole_escaped_source: String = "module tnv.entry\nfn tnv_text() -> String { \"a \\\{Bool} b\" }\n"
+data hole_names_a_value_source: String = "module tnv.entry\nfn tnv_text(x: String) -> String { \"a \{x} b\" }\n"
+data values_in_value_position_source: String = "module tnv.entry\ntype TnvShade = TnvLight | TnvDark\ndata tnv_default: TnvShade = TnvLight\nfn tnv_shade() -> TnvShade { tnv_default }\nfn tnv_dark() -> TnvShade { TnvDark }\n"
+
+// THE DISCRIMINATING RED, the specimen's own shape: an interpolation hole naming a kernel type.
+// Before this change the fixture compiled with zero diagnostics and evaluating it raised
+// NoSuchVariable { name: "Bool" }.
+test fn an_interpolation_hole_naming_a_type_refuses() -> CompileFixtureRow {
+  row_count(single_module_fixture(inline_fixture_module(hole_names_a_kernel_type_source)), selector_classes(["InternalError"], severity_blocking()), cmp_at_least(), 1)
+}
+
+// The same arm outside a string, for a user coproduct and for a kernel spelling: the refusal is
+// the type name in value position, not anything about interpolation.
+test fn a_bare_coproduct_type_name_in_value_position_refuses() -> CompileFixtureRow {
+  row_count(single_module_fixture(inline_fixture_module(bare_coproduct_type_source)), selector_classes(["InternalError"], severity_blocking()), cmp_at_least(), 1)
+}
+
+test fn a_bare_kernel_type_name_in_value_position_refuses() -> CompileFixtureRow {
+  row_count(single_module_fixture(inline_fixture_module(bare_kernel_type_source)), selector_classes(["InternalError"], severity_blocking()), cmp_at_least(), 1)
+}
+
+// THE POSITIVE CONTROLS. Each differs from a red only where the type name stood, and compiles clean,
+// so the reds are the type name and not the fixture.
+test fn the_escaped_brace_and_a_value_hole_compile_clean() -> CompileFixtureRow {
+  rows_all([
+    row_count(single_module_fixture(inline_fixture_module(hole_escaped_source)), selector_all_rows(), cmp_eq(), 0),
+    row_count(single_module_fixture(inline_fixture_module(hole_names_a_value_source)), selector_all_rows(), cmp_eq(), 0),
+  ])
+}
+
+test fn a_variant_and_a_data_declaration_in_value_position_compile_clean() -> CompileFixtureRow {
+  row_count(single_module_fixture(inline_fixture_module(values_in_value_position_source)), selector_all_rows(), cmp_eq(), 0)
+}
+
+// THE REAL PATH, EVALUATED. The row whose receipt carried the hole is what stopped
+// gunbc.instruments.generated_artifact_gate main_wet_one; this claim evaluates that row through
+// gunbc.recurring_failure_mode authored, the fold gunbc.design_ledgers renders the ledger with, and
+// asserts the brace reaches the rendered text literally. With the hole and the old checker, this
+// claim compiled and its evaluation raised NoSuchVariable; with the hole and this checker, the
+// row's module refuses to compile.
+test fn the_kernel_spelling_row_renders_its_braces_literally() -> Bool {
+  string_contains(
+    s: authored(r: a_kernel_spelling_imported_from_a_module_that_does_not_export_it),
+    pattern: "crate::std_logic::\{Bool};"
+  )
+}
