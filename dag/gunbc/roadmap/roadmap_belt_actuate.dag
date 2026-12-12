@@ -5,8 +5,12 @@ import gunbc.durable_append_log_store { LegacyFramingMismatch, LegacyDuplicateCl
 import gunbc.roadmap.dispatch_worker_unit_confinement { ClaudeCodeProvider, CodexDispatchProvider, CursorDispatchProvider, ReplayDispatchProvider, DispatchCliProvider, dispatch_attempt_private_git_dir, dispatch_worker_git_pointer_files, dispatch_worker_unit_properties_for_plan, dispatch_worktree_path_for_instance, session_process_bounds }
 import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection, roadmap_plan_projection_for_instance }
 import gunbc.roadmap.roadmap_attempt_request_binding {
-  AttemptLaunchRequest, LaunchAutonomous,
+  AttemptLaunchRequest, LaunchAutonomous, LaunchForClaim,
   attempt_request_binding_commit_for_instance, RequestBindingCommitted, RequestBindingCommitRefused,
+  dispatch_declaration_admission_before_staging, DispatchDeclarationAdmitted, DispatchDeclarationRefused,
+}
+import gunbc.roadmap.roadmap_attempt_request_record {
+  AttemptRequestBindingRead,
 }
 import gunbc.roadmap.roadmap_nesting { roadmap_memberships }
 
@@ -26,11 +30,11 @@ import gunbc.roadmap.roadmap_attempt_metering {
   MeteredRole, metered_role_eq, metering_roster_for_attempt, metering_roster_launches, RosterRefused,
   MeteredAttemptsObserved, MeteredAttemptsRefused, metering_attempt_index, metering_attempt_index_admit,
 }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, node_criteria_digest, node_sizing_derivation }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, ClaimGrain, Pathless, node_criteria_digest, node_sizing_derivation }
 import gunbc.roadmap.roadmap_operator_acceptance { roadmap_operator_close_history, roadmap_operator_node_closed, AcceptanceFound, AcceptanceAbsent, ClosedStatusUnreadable }
 import gunbc.roadmap.roadmap_node_terminality { BeltNodeLineageTerminal, LineageOpen, LineageTerminal, LineageRetired, LineageTerminalUnreadable, belt_node_lineage_terminal_read }
 import gunbc.roadmap.roadmap_event_carrier { RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_events_read, CarrierClosed, RoadmapEventsRead, EventsRead, EventsReadRefused }
-import gunbc.roadmap.roadmap_event_log { RoadmapEventEnvelope, RoadmapNodeStanding, roadmap_issue_state, roadmap_standing_is_retired }
+import gunbc.roadmap.roadmap_event_log { RoadmapEventEnvelope, RoadmapNodeStanding, roadmap_issue_state, roadmap_standing_is_retired, ClaimGrainParse, Parsed, Malformed, roadmap_claim_grain_parse }
 import gunbc.roadmap.roadmap_spawner { SpawnFrontier, spawn_frontier, doc_all_nodes }
 import gunbc.roadmap.roadmap_status { line_ticket, node_title }
 import gunbc.roadmap.roadmap_review_role {
@@ -944,9 +948,74 @@ fn belt_exec_steps(
   })
 }
 
+// THE ADMISSION EVERY PRE-STAGING CALLER ASKS, in the two words each caller needs -- and the ONE place the
+// spawn route asks whether a launch may stage what it declares. An AUTOMATIC launch carries the leaf it
+// dispatches (or, on a continuation, declares nothing), and what it may do with that declaration depends on
+// what its ATTEMPT already owes: the authority that decides is
+// gunbc.roadmap.roadmap_attempt_request_binding dispatch_declaration_admission_before_staging, which reads
+// the attempt's own durable binding record and measures an explicit declaration against the claim that
+// record holds, through the carrier's same-command authority. It is asked on BOTH branches of
+// belt_spawn_stage -- the worktree-add and the RESUME -- because the resumed-worker branch skips
+// initialization, and with it the binding commit, so a declaration on a resume would otherwise be judged by
+// nobody (merge review of eac0e6863eb, P1: the readable-binding exemption covered an explicit AtPath, and
+// the resume skipped the check that would have caught it). A LAUNCH FOR A CLAIM carries a claim a human
+// assignment already opened and admitted, and the request holds no grain to judge -- inventing Pathless for
+// it would refuse a launch the assignment earned, so that arm passes through rather than being asked a
+// question the request cannot answer. One law, asked by two callers, never a second one.
+type BeltGrainRefusal { step: String, reason: String }
+
+fn belt_grain_admission_before_staging(
+  instance: HostDashboardInstance,
+  node_id: RoadmapNodeId,
+  attempt_key: String,
+  request: AttemptLaunchRequest,
+  cause: LaunchCause,
+  recorded_at: String,
+) -> BeltGrainRefusal? {
+  match request {
+    LaunchAutonomous { grain } =>
+      match dispatch_declaration_admission_before_staging(
+        instance: instance,
+        node_id: node_id,
+        attempt_key: attempt_key,
+        grain: grain,
+        cause: cause,
+        recorded_at: recorded_at,
+      ) {
+        DispatchDeclarationAdmitted { grain: _ } => none
+        DispatchDeclarationRefused { step: step, reason: reason } => Present { value: BeltGrainRefusal { step: step, reason: reason } }
+      }
+    // A launch for a claim carries a claim a human assignment already opened and admitted, and the request
+    // holds no grain to judge: inventing Pathless for it would refuse a launch the assignment earned.
+    LaunchForClaim { node: _, claim: _ } => none
+  }
+}
+
+// READING THE WORKER EVENT LOG THE HOST ALREADY CREATED. An append-log member is not an in-place record:
+// it is read at its own path, through the same filesystem read every other member of this lane is read
+// with. Readable means ESTABLISHED -- this attempt's stream, where it is, untouched. Unreadable is a
+// refusal, because projecting a file nobody can read as this attempt's stream is the conflation the step
+// exists to prevent. Nothing here deletes, truncates or rewrites the member.
+type AttemptEventsRead
+  = AttemptEventsReadable { content: String }
+  | AttemptEventsUnreadable { detail: String }
+
+fn attempt_events_member_read(path: String) -> AttemptEventsRead {
+  let read = Filesystem.Read(path: path)
+  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    FilesystemReadSucceeded { content } => AttemptEventsReadable { content: content }
+    FilesystemReadRefused { error } => AttemptEventsUnreadable { detail: error }
+  }
+}
+
 type AttemptStateInitialization
   = AttemptStateInitialized
   | AttemptStateInitializationFailed { step: String, detail: String }
+
+// THE WORKER EVENT LOG, asked whether it is this attempt's stream: created now, or established and read back.
+type AttemptEventsDecision
+  = AttemptEventsEstablished
+  | AttemptEventsRefused { detail: String }
 
 // A modeled attempt publishes an immutable evidence prefix before provider launch: after worktree
 // and state-directory creation the serve process writes the attempt key, the alignment binding (the
@@ -957,6 +1026,11 @@ type AttemptStateInitialization
 // current attempt is constructive proof that admission, workspace creation and event-capture
 // initialization preceded launch; the progress route validates the admitted receipt rather than
 // inferring stages from a tmux name.
+// THE STAMP TRAVELS WITH THE SPAWN. `probed_at` is the clock the dispatch was decided at, read once by the
+// route that spawns (belt_actuate_spawn_member, belt_actuate_spawn_for_instance's caller) and carried to the
+// one write that needs a time: the claim the automatic dispatch opens. The spawn already refuses when the
+// clock is unobservable ("an attempt without a stamp would collide with a later one"), so by the time this
+// runs the stamp is an OBSERVED fact, and the claim is stamped with the same instant its attempt was.
 fn belt_attempt_state_initialize_for_instance(
   instance: HostDashboardInstance,
   node: RoadmapNode,
@@ -967,120 +1041,148 @@ fn belt_attempt_state_initialize_for_instance(
   request: AttemptLaunchRequest,
   process_fingerprint: NonEmptyStr,
   executor: DispatchExecutorOrigin,
+  probed_at: String,
 ) -> AttemptStateInitialization {
-  match attempt_state_open(instance: instance, node: node.node as String, attempt_key: attempt_key) {
-    AttemptStateUnready { detail } =>
-      AttemptStateInitializationFailed { step: "attempt-state-directory", detail: detail }
-    AttemptStateReady { store } =>
-      match attempt_state_write(store: store, member: AttemptKeyRecord, content: attempt_key) {
-        FilesystemWriteRefused { path: _, error: e } =>
-          AttemptStateInitializationFailed { step: "attempt-key-write", detail: e }
-        FilesystemWritten { path: _ } =>
-              match attempt_state_write(store: store, member: AttemptAlignmentBinding, content: alignment_binding_text(binding: binding)) {
-                FilesystemWriteRefused { path: _, error: e } =>
-                  AttemptStateInitializationFailed { step: "attempt-alignment-binding-write", detail: e }
-                FilesystemWritten { path: _ } =>
-                  match attempt_state_write(store: store, member: AttemptProcessFingerprint, content: process_fingerprint as String) {
-                    FilesystemWriteRefused { path: _, error: _ } =>
-                      AttemptStateInitializationFailed {
-                        step: "attempt-process-fingerprint-write",
-                        detail: "the spawn's selected process fingerprint could not be recorded in the attempt state",
-                      }
+  // NO ATTEMPT RESOURCE IS STAGED FOR A LAUNCH THAT CANNOT BE ANSWERED (merge review of 415ab108e2d, P1).
+  // Everything below this point is an attempt's own materialization: the attempt-state directory and its key,
+  // alignment, fingerprint, admission and launch records, the worker event log, the validation receipt, the
+  // oracle pin and the spawn origin, and last of all the request binding. A dispatch that declares no leaf a
+  // decomposed item has therefore refuses HERE, at the entry -- not after all of that has been written, which is
+  // what this review found (belt_spawn_stage asks the same admission before it claims and builds a worktree).
+  // Both callers consume the ONE admission (dispatch_declaration_admission_before_staging, which asks the
+  // guard dispatch_grain_admission -> gunbc.roadmap.roadmap_decomposition
+  // roadmap_claimed_grain_admissible, the guard gunbc.roadmap.roadmap_serve's assign route and
+  // gunbc.roadmap.roadmap_event_cli ask, and measures an explicit declaration against the claim the attempt's
+  // own binding record holds); this is a second caller of that law, not a second grain law, and
+  // LaunchForClaim passes it because its claim's grain was admitted when a human assignment opened the claim.
+  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at) {
+    Present { value: refused } =>
+      AttemptStateInitializationFailed { step: refused.step, detail: join(["nothing was staged for this attempt: ", refused.reason], "") }
+    Absent =>
+      match attempt_state_open(instance: instance, node: node.node as String, attempt_key: attempt_key) {
+        AttemptStateUnready { detail } =>
+          AttemptStateInitializationFailed { step: "attempt-state-directory", detail: detail }
+        AttemptStateReady { store } =>
+          match attempt_state_write(store: store, member: AttemptKeyRecord, content: attempt_key) {
+            FilesystemWriteRefused { path: _, error: e } =>
+              AttemptStateInitializationFailed { step: "attempt-key-write", detail: e }
+            FilesystemWritten { path: _ } =>
+                  match attempt_state_write(store: store, member: AttemptAlignmentBinding, content: alignment_binding_text(binding: binding)) {
+                    FilesystemWriteRefused { path: _, error: e } =>
+                      AttemptStateInitializationFailed { step: "attempt-alignment-binding-write", detail: e }
                     FilesystemWritten { path: _ } =>
-                      match attempt_state_write(store: store, member: AttemptEnvironmentAdmission, content: admission_receipt) {
-                        FilesystemWriteRefused { path: _, error: e } =>
-                          AttemptStateInitializationFailed { step: "attempt-admission-write", detail: e }
+                      match attempt_state_write(store: store, member: AttemptProcessFingerprint, content: process_fingerprint as String) {
+                        FilesystemWriteRefused { path: _, error: _ } =>
+                          AttemptStateInitializationFailed {
+                            step: "attempt-process-fingerprint-write",
+                            detail: "the spawn's selected process fingerprint could not be recorded in the attempt state",
+                          }
                         FilesystemWritten { path: _ } =>
-                          match attempt_state_write(store: store, member: AttemptLaunchIdentity, content: serialize_json(v: attempt_launch_record_json(id: launch, attempt_key: attempt_key as NonEmptyStr))) {
+                          match attempt_state_write(store: store, member: AttemptEnvironmentAdmission, content: admission_receipt) {
                             FilesystemWriteRefused { path: _, error: e } =>
-                              AttemptStateInitializationFailed { step: "attempt-launch-write", detail: e }
+                              AttemptStateInitializationFailed { step: "attempt-admission-write", detail: e }
                             FilesystemWritten { path: _ } =>
-                              match attempt_append_log_host_create(
-                                instance: instance,
-                                node: node.node as String,
-                                attempt_key: attempt_key,
-                                member: AttemptWorkerEvents,
-                              ) {
-                                AttemptAppendLogHostUnready { detail: events_detail } =>
-                                  AttemptStateInitializationFailed {
-                                    step: "attempt-events-initialize",
-                                    detail: events_detail,
-                                  }
-                                AttemptAppendLogCreateRefused { detail: events_detail } =>
-                                  AttemptStateInitializationFailed {
-                                    step: "attempt-events-initialize",
-                                    detail: events_detail,
-                                  }
-                                AttemptAppendLogAlreadyExists { path: existing_path } =>
-                                  AttemptStateInitializationFailed {
-                                    step: "attempt-events-initialize",
-                                    detail: "events member already exists at: " + existing_path + " (stale file from a prior attempt, refusing to project it as this attempt's stream)",
-                                  }
-                                AttemptAppendLogHostLegacyRefused { cause: c } =>
-                                  AttemptStateInitializationFailed {
-                                    step: "attempt-events-initialize",
-                                    detail: match c {
-                                      LegacyFramingMismatch { entry: e } => "append-log legacy framing mismatch on entry: " + e
-                                      LegacyDuplicateClaim { entries: es } => "append-log legacy duplicate claim on entries: " + join(es, ", ")
-                                    },
-                                  }
-                                AttemptAppendLogCreated { path: _, created_mode: _ } =>
-                                  match attempt_state_write(
-                                    store: store,
-                                    member: AttemptValidationReceipt,
-                                    content: validation_receipt_json(
-                                      verdict: ValidationNotRun,
-                                      observations: belt_oracle_observations_in_worktree(
-                                        contract: node.execution,
-                                        worktree: dispatch_worktree_path_for_instance(
-                                          instance: instance,
-                                          node_id: node.node,
-                                          attempt_key: attempt_key,
-                                        ),
-                                      ),
-                                    ),
+                              match attempt_state_write(store: store, member: AttemptLaunchIdentity, content: serialize_json(v: attempt_launch_record_json(id: launch, attempt_key: attempt_key as NonEmptyStr))) {
+                                FilesystemWriteRefused { path: _, error: e } =>
+                                  AttemptStateInitializationFailed { step: "attempt-launch-write", detail: e }
+                                FilesystemWritten { path: _ } =>
+                                  // THE WORKER EVENT LOG IS ESTABLISHED STATE, NOT A STEP TO REDO (merge review of
+                                  // 377d61e9f10, P1). An attempt interrupted after its claim append and before its
+                                  // binding commit comes back through this route with its log already present;
+                                  // refusing there made the crash unrecoverable, because the binding -- the only
+                                  // thing still missing -- is written after the log. So an existing member is
+                                  // ESTABLISHED by reading it, never deleted, never overwritten: the file lives in
+                                  // this attempt's own keyed directory, so what is there is this attempt's stream.
+                                  // A member that exists but cannot be read is a refusal, because projecting an
+                                  // unobservable file as this attempt's stream is the conflation the step exists
+                                  // to prevent.
+                                  let events_decision = match attempt_append_log_host_create(
+                                    instance: instance,
+                                    node: node.node as String,
+                                    attempt_key: attempt_key,
+                                    member: AttemptWorkerEvents,
                                   ) {
-                                    FilesystemWriteRefused { path: _, error: _ } =>
-                                      AttemptStateInitializationFailed {
-                                        step: "attempt-validation-receipt-initialize",
-                                        detail: "the not-run validation receipt could not be written beside the attempt; without it a later unreadable receipt is indistinguishable from an absent one, which is the conflation this initialization exists to remove",
+                                    AttemptAppendLogHostUnready { detail: events_detail } =>
+                                      AttemptEventsRefused { detail: events_detail }
+                                    AttemptAppendLogCreateRefused { detail: events_detail } =>
+                                      AttemptEventsRefused { detail: events_detail }
+                                    AttemptAppendLogAlreadyExists { path: existing_path } =>
+                                      match attempt_events_member_read(path: existing_path) {
+                                        AttemptEventsReadable { content: _ } => AttemptEventsEstablished
+                                        AttemptEventsUnreadable { detail } => AttemptEventsRefused {
+                                          detail: join(["the worker event log already exists at ", existing_path, " and could not be read to establish it as this attempt's own stream: ", detail], ""),
+                                        }
                                       }
-                                    FilesystemWritten { path: _ } =>
-                                      match belt_persist_oracle_pin_for_instance(
-                                        instance: instance,
-                                        node: node,
-                                        attempt_key: attempt_key,
-                                        capture: belt_attempt_oracle_pin_capture_for_instance(
-                                          instance: instance,
-                                          node: node,
-                                          attempt_key: attempt_key,
+                                    AttemptAppendLogHostLegacyRefused { cause: c } =>
+                                      AttemptEventsRefused {
+                                        detail: match c {
+                                          LegacyFramingMismatch { entry: e } => "append-log legacy framing mismatch on entry: " + e
+                                          LegacyDuplicateClaim { entries: es } => "append-log legacy duplicate claim on entries: " + join(es, ", ")
+                                        },
+                                      }
+                                    AttemptAppendLogCreated { path: _, created_mode: _ } => AttemptEventsEstablished
+                                  }
+                                  match events_decision {
+                                    AttemptEventsRefused { detail } =>
+                                      AttemptStateInitializationFailed { step: "attempt-events-initialize", detail: detail }
+                                    AttemptEventsEstablished =>
+                                      match attempt_state_write(
+                                        store: store,
+                                        member: AttemptValidationReceipt,
+                                        content: validation_receipt_json(
+                                          verdict: ValidationNotRun,
+                                          observations: belt_oracle_observations_in_worktree(
+                                            contract: node.execution,
+                                            worktree: dispatch_worktree_path_for_instance(
+                                              instance: instance,
+                                              node_id: node.node,
+                                              attempt_key: attempt_key,
+                                            ),
+                                          ),
                                         ),
                                       ) {
-                                        OraclePinPersisted =>
-                                          match belt_persist_spawn_origin_for_instance(
+                                        FilesystemWriteRefused { path: _, error: _ } =>
+                                          AttemptStateInitializationFailed {
+                                            step: "attempt-validation-receipt-initialize",
+                                            detail: "the not-run validation receipt could not be written beside the attempt; without it a later unreadable receipt is indistinguishable from an absent one, which is the conflation this initialization exists to remove",
+                                          }
+                                        FilesystemWritten { path: _ } =>
+                                          match belt_persist_oracle_pin_for_instance(
                                             instance: instance,
                                             node: node,
                                             attempt_key: attempt_key,
-                                            executor: executor,
+                                            capture: belt_attempt_oracle_pin_capture_for_instance(
+                                              instance: instance,
+                                              node: node,
+                                              attempt_key: attempt_key,
+                                            ),
                                           ) {
-                                            SpawnOriginRecorded =>
-                                              match attempt_request_binding_commit_for_instance(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request) {
-                                                RequestBindingCommitted { binding: _ } => AttemptStateInitialized
-                                                RequestBindingCommitRefused { step, detail } =>
+                                            OraclePinPersisted =>
+                                              match belt_persist_spawn_origin_for_instance(
+                                                instance: instance,
+                                                node: node,
+                                                attempt_key: attempt_key,
+                                                executor: executor,
+                                              ) {
+                                                SpawnOriginRecorded =>
+                                                  match attempt_request_binding_commit_for_instance(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at) {
+                                                    RequestBindingCommitted { binding: _ } => AttemptStateInitialized
+                                                    RequestBindingCommitRefused { step, detail } =>
+                                                      AttemptStateInitializationFailed { step: step, detail: detail }
+                                                  }
+                                                SpawnOriginRecordFailed { step, detail } =>
                                                   AttemptStateInitializationFailed { step: step, detail: detail }
                                               }
-                                            SpawnOriginRecordFailed { step, detail } =>
-                                              AttemptStateInitializationFailed { step: step, detail: detail }
-                                          }
-                                        OraclePinSpawnRefused { reason } =>
-                                          AttemptStateInitializationFailed {
-                                            step: "validation-oracle-pin",
-                                            detail: reason,
-                                          }
-                                        OraclePinPersistWriteFailed { detail } =>
-                                          AttemptStateInitializationFailed {
-                                            step: "attempt-oracle-pin-persist",
-                                            detail: detail,
+                                            OraclePinSpawnRefused { reason } =>
+                                              AttemptStateInitializationFailed {
+                                                step: "validation-oracle-pin",
+                                                detail: reason,
+                                              }
+                                            OraclePinPersistWriteFailed { detail } =>
+                                              AttemptStateInitializationFailed {
+                                                step: "attempt-oracle-pin-persist",
+                                                detail: detail,
+                                              }
                                           }
                                       }
                                   }
@@ -1088,7 +1190,7 @@ fn belt_attempt_state_initialize_for_instance(
                           }
                       }
                   }
-              }
+          }
       }
   }
 }
@@ -3397,7 +3499,27 @@ fn belt_actuate_spawn_with_origin(
   let instance = addressing.instance
   let node = addressing.node
   let attempt_key = addressing.attempt_key
-  let resolution = alignment_resolve(
+  // ADMISSION BEFORE ANYTHING IS WRITTEN (merge reviews of 415ab108e2d and eac0e6863eb; the review of
+  // 377d61e9f10 added that validation must not write, and this review added that the RESUME branch judged
+  // nothing at all). Below this point the route builds the spawn plan, takes the session placement, stages
+  // the worktree claim and the worktree, the attempt-state records, the worker event log, the validation
+  // receipt, the oracle pin and the spawn origin. A launch that cannot be answered is refused HERE, with
+  // none of that: not after the placement, and not after the tree, because either leaves a half-written
+  // attempt behind. Both branches of the route -- the run that adds a worktree and the resume that skips
+  // initialization -- sit behind this one check, so a resume is measured too: the RESUMED branch runs no
+  // initialization and so never reaches the binding commit or the carrier's same-command comparison, which
+  // leaves this as the only place an explicit declaration on a resume can be judged at all. A resume that
+  // declares a leaf is measured against the claim its own binding record holds, by the same authority the
+  // launch commit asks (gunbc.roadmap.roadmap_attempt_request_binding
+  // dispatch_declaration_admission_before_staging -- the same grain guard the human assignment routes ask,
+  // gunbc.roadmap.roadmap_decomposition roadmap_claimed_grain_admissible, in its own words, and the same
+  // carrier prior the commit asks): ONE law, a second caller, never a second law. LaunchForClaim carries a
+  // claim a human assignment already opened and admitted, so its grain is not this route's to re-judge.
+  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at) {
+    Present { value: refused } =>
+      SpawnFailed { node_id: node.node as String, step: refused.step, detail: join(["nothing was staged for this launch: ", refused.reason], ""), provider: provider_wire_label, launch: launch }
+    Absent =>
+      let resolution = alignment_resolve(
     node_id: node.node as String,
     turns_elapsed: 1,
     state: alignment_base_cadence_state(),
@@ -3449,19 +3571,20 @@ fn belt_actuate_spawn_with_origin(
         BeltPlacementRefused { detail } =>
           SpawnNotAdmitted { node_id: node.node as String, refusal: LaunchNoPlacementGrant { detail: detail } }
         BeltPlacementNotHeld =>
-          belt_spawn_admitted(prepared: prepared, workdir: workdir, admission_receipt: admission_receipt, provider_wire_label: provider_wire_label, launch: launch, cmds: cmds, binding: binding, placement: none, request: request, process_fingerprint: process_fingerprint, run: run)
+          belt_spawn_admitted(prepared: prepared, workdir: workdir, admission_receipt: admission_receipt, provider_wire_label: provider_wire_label, launch: launch, cmds: cmds, binding: binding, placement: none, request: request, process_fingerprint: process_fingerprint, run: run, probed_at: probed_at)
         BeltPlacementHeld { held } =>
           belt_spawn_release_unless_spawned(
             held: held,
             provider_wire_label: provider_wire_label,
             launch: launch,
-            outcome: belt_spawn_admitted(prepared: prepared, workdir: workdir, admission_receipt: admission_receipt, provider_wire_label: provider_wire_label, launch: launch, cmds: cmds, binding: binding, placement: Present { value: held }, request: request, process_fingerprint: process_fingerprint, run: run),
+            outcome: belt_spawn_admitted(prepared: prepared, workdir: workdir, admission_receipt: admission_receipt, provider_wire_label: provider_wire_label, launch: launch, cmds: cmds, binding: binding, placement: Present { value: held }, request: request, process_fingerprint: process_fingerprint, run: run, probed_at: probed_at),
           )
       }
       }
   }
   }
   }
+    }
 }
 
 // THE PER-ATTEMPT PROOF, run by the SPAWN and nothing else. The grant argv come in the spawn bundle
@@ -3579,6 +3702,7 @@ fn belt_spawn_admitted(
   request: AttemptLaunchRequest,
   process_fingerprint: NonEmptyStr,
   run: DispatchWorkerRun,
+  probed_at: String,
 ) -> BeltSpawnOutcome
   admit_callers: [
     decl_ref(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_actuate_spawn_with_origin"),
@@ -3592,7 +3716,7 @@ fn belt_spawn_admitted(
   match belt_spawn_stage(
     prepared: prepared, workdir: workdir, admission_receipt: admission_receipt,
     provider_wire_label: provider_wire_label, launch: launch, cmds: cmds, binding: binding,
-    request: request, process_fingerprint: process_fingerprint, run: run,
+    request: request, process_fingerprint: process_fingerprint, run: run, probed_at: probed_at,
   ) {
     Present { value: failed } => failed
     Absent =>
@@ -3840,6 +3964,7 @@ fn belt_spawn_stage(
   request: AttemptLaunchRequest,
   process_fingerprint: NonEmptyStr,
   run: DispatchWorkerRun,
+  probed_at: String,
 ) -> BeltSpawnOutcome? {
   let addressing = belt_spawn_addressing(prepared: prepared)
   let instance = addressing.instance
@@ -3854,75 +3979,97 @@ fn belt_spawn_stage(
     DispatchWorkerFirst => true
     DispatchWorkerContinuedFrom { branch: _ } => true
   }
+  // ADMISSION BEFORE ANY ATTEMPT RESOURCE IS STAGED (merge review of 415ab108e2d, P1; extended by the review
+  // of eac0e6863eb, P1). Below this point the route writes the worktree claim and the worktree itself, the
+  // attempt-state records, the worker event log, the validation receipt, the oracle pin and the spawn origin --
+  // and now that a dispatch declares its leaf, an automatic dispatch that declares none when it owes one (the
+  // timer's Pathless on a FRESH attempt), or declares a leaf the item's decomposition never named, is refused
+  // HERE, or it is refused AFTER all of that, which is the half-written attempt the first review found. And
+  // because the RESUME branch below skips initialization -- and with it the binding commit and the carrier's
+  // same-command comparison -- this is the only place a resume's declaration can be judged at all: a resume
+  // that declares a leaf is measured against the claim the attempt's own binding record holds, and refuses
+  // when that claim's command says otherwise. The law is ONE authority
+  // (gunbc.roadmap.roadmap_attempt_request_binding dispatch_declaration_admission_before_staging, which asks
+  // the same grain guard the human assignment routes ask --
+  // gunbc.roadmap.roadmap_decomposition roadmap_claimed_grain_admissible, in its own words -- and the same
+  // carrier prior the launch commit asks): this is a second caller of that one law, not a second law.
+  // LaunchForClaim carries a claim a human assignment already opened and admitted, so its grain is not this
+  // route's to re-judge -- re-asking about a grain the request does not carry would invent a fact. Both
+  // branches below (the run that adds a worktree, and the resume) sit behind this check, so neither stages any
+  // attempt resource for a launch that cannot be answered.
+  // THE GUARD IS NOT HERE (merge review of eac0e6863eb, P1): it runs at the head of
+  // belt_actuate_spawn_with_origin, above the spawn plan, the placement and every attempt resource, so both
+  // branches below are already admitted work and nothing here re-asks it. See the comment there.
   if run_adds_worktree {
-    // The claim step is BY KIND (D3): a FIRST attempt has no prior claim, so it is created write-before-acquire;
-    // a RESTORE (DispatchWorkerContinuedFrom -- the same-key rebuild of a reaped attempt) REOPENS the prior
-    // attempt's own claim on its CAS slot (belt_worktree_claim_for_restore -> worktree_claim_reopen_settled) rather
-    // than a fresh create, which would lose the race to the still-present record and fail the rebuild, orphaning the
-    // tree. Resumed never adds a worktree, so its arm is unreachable here but is named for closed-variant elimination.
-    let claim_written = match run {
-      DispatchWorkerContinuedFrom { branch: _ } => belt_worktree_claim_for_restore(instance: instance, node_id: node.node as String, attempt_key: attempt_key)
-      DispatchWorkerFirst => belt_worktree_claim_before_add(instance: instance, node_id: node.node as String, attempt_key: attempt_key)
-      DispatchWorkerResumed { ordinal: _ } => belt_worktree_claim_before_add(instance: instance, node_id: node.node as String, attempt_key: attempt_key)
-    }
-    match claim_written {
-      WorktreeClaimNotRecorded { detail } => Present { value: SpawnFailed { node_id: node.node as String, step: "worktree-claim", detail: detail, provider: provider_wire_label, launch: launch } }
-      WorktreeClaimRecorded =>
-        match belt_spawn_worktree_steps(
-          instance: instance,
-          worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node.node, attempt_key: attempt_key),
-          cmds: cmds,
-          workdir: workdir,
-        ) {
-          ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
-          ExecStepsOk =>
-            match belt_worker_git_entry_grant_readback(cmds: cmds, workdir: workdir, group: fleet_posix_worker_shared_group_name) {
+        // The claim step is BY KIND (D3): a FIRST attempt has no prior claim, so it is created write-before-acquire;
+        // a RESTORE (DispatchWorkerContinuedFrom -- the same-key rebuild of a reaped attempt) REOPENS the prior
+        // attempt's own claim on its CAS slot (belt_worktree_claim_for_restore -> worktree_claim_reopen_settled) rather
+        // than a fresh create, which would lose the race to the still-present record and fail the rebuild, orphaning the
+        // tree. Resumed never adds a worktree, so its arm is unreachable here but is named for closed-variant elimination.
+        let claim_written = match run {
+          DispatchWorkerContinuedFrom { branch: _ } => belt_worktree_claim_for_restore(instance: instance, node_id: node.node as String, attempt_key: attempt_key)
+          DispatchWorkerFirst => belt_worktree_claim_before_add(instance: instance, node_id: node.node as String, attempt_key: attempt_key)
+          DispatchWorkerResumed { ordinal: _ } => belt_worktree_claim_before_add(instance: instance, node_id: node.node as String, attempt_key: attempt_key)
+        }
+        match claim_written {
+          WorktreeClaimNotRecorded { detail } => Present { value: SpawnFailed { node_id: node.node as String, step: "worktree-claim", detail: detail, provider: provider_wire_label, launch: launch } }
+          WorktreeClaimRecorded =>
+            match belt_spawn_worktree_steps(
+              instance: instance,
+              worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node.node, attempt_key: attempt_key),
+              cmds: cmds,
+              workdir: workdir,
+            ) {
               ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
               ExecStepsOk =>
-                match belt_attempt_worktree_observe(instance: instance, node_id: node.node, attempt_key: attempt_key) {
-                  AttemptWorktreeAbsent { path } =>
-                    Present { value: SpawnFailed { node_id: node.node as String, step: "worktree-establish", detail: join(["git worktree add reported success and no worktree is present at ", path], ""), provider: provider_wire_label, launch: launch } }
-                  AttemptWorktreeUnobserved { path, cause } =>
-                    Present { value: SpawnFailed { node_id: node.node as String, step: "worktree-establish", detail: join(["the worktree at ", path, " could not be observed after git worktree add: ", cause], ""), provider: provider_wire_label, launch: launch } }
-                  AttemptWorktreePresent { path: _ } =>
-                    match belt_worker_traversal_before_spawn(instance: instance, container: cmds.session_container) {
-                      ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
-                      ExecStepsOk =>
-                        match belt_attempt_state_initialize_for_instance(
-                          instance: instance,
-                          node: node,
-                          attempt_key: attempt_key,
-                          admission_receipt: admission_receipt,
-                          launch: launch,
-                          binding: binding,
-                          request: request,
-                          process_fingerprint: process_fingerprint,
-                          executor: prepared_attempt_executor_origin(prepared: prepared),
-                        ) {
-                          AttemptStateInitializationFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
-                          AttemptStateInitialized =>
-                            match belt_exec_steps(
-                              steps: [BeltExecStep { step: "attempt-current-publish", command: cmds.attempt_current_pointer }],
-                              workdir: workdir,
+                match belt_worker_git_entry_grant_readback(cmds: cmds, workdir: workdir, group: fleet_posix_worker_shared_group_name) {
+                  ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
+                  ExecStepsOk =>
+                    match belt_attempt_worktree_observe(instance: instance, node_id: node.node, attempt_key: attempt_key) {
+                      AttemptWorktreeAbsent { path } =>
+                        Present { value: SpawnFailed { node_id: node.node as String, step: "worktree-establish", detail: join(["git worktree add reported success and no worktree is present at ", path], ""), provider: provider_wire_label, launch: launch } }
+                      AttemptWorktreeUnobserved { path, cause } =>
+                        Present { value: SpawnFailed { node_id: node.node as String, step: "worktree-establish", detail: join(["the worktree at ", path, " could not be observed after git worktree add: ", cause], ""), provider: provider_wire_label, launch: launch } }
+                      AttemptWorktreePresent { path: _ } =>
+                        match belt_worker_traversal_before_spawn(instance: instance, container: cmds.session_container) {
+                          ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
+                          ExecStepsOk =>
+                            match belt_attempt_state_initialize_for_instance(
+                              instance: instance,
+                              node: node,
+                              attempt_key: attempt_key,
+                              admission_receipt: admission_receipt,
+                              launch: launch,
+                              binding: binding,
+                              request: request,
+                              process_fingerprint: process_fingerprint,
+                              executor: prepared_attempt_executor_origin(prepared: prepared),
+                              probed_at: probed_at,
                             ) {
-                              ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
-                              ExecStepsOk => none
+                              AttemptStateInitializationFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
+                              AttemptStateInitialized =>
+                                match belt_exec_steps(
+                                  steps: [BeltExecStep { step: "attempt-current-publish", command: cmds.attempt_current_pointer }],
+                                  workdir: workdir,
+                                ) {
+                                  ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
+                                  ExecStepsOk => none
+                                }
                             }
                         }
                     }
                 }
             }
         }
-    }
-  } else {
-    match belt_attempt_worktree_observe(instance: instance, node_id: node.node, attempt_key: attempt_key) {
-      AttemptWorktreePresent { path: _ } => none
-      AttemptWorktreeAbsent { path } =>
-        Present { value: SpawnFailed { node_id: node.node as String, step: "resume-worktree", detail: join(["the session to resume has no worktree at ", path, "; its work is not where the resume would continue it"], ""), provider: provider_wire_label, launch: launch } }
-      AttemptWorktreeUnobserved { path, cause } =>
-        Present { value: SpawnFailed { node_id: node.node as String, step: "resume-worktree", detail: join(["the worktree at ", path, " could not be observed before resuming: ", cause], ""), provider: provider_wire_label, launch: launch } }
-    }
-  }
+      } else {
+        match belt_attempt_worktree_observe(instance: instance, node_id: node.node, attempt_key: attempt_key) {
+          AttemptWorktreePresent { path: _ } => none
+          AttemptWorktreeAbsent { path } =>
+            Present { value: SpawnFailed { node_id: node.node as String, step: "resume-worktree", detail: join(["the session to resume has no worktree at ", path, "; its work is not where the resume would continue it"], ""), provider: provider_wire_label, launch: launch } }
+          AttemptWorktreeUnobserved { path, cause } =>
+            Present { value: SpawnFailed { node_id: node.node as String, step: "resume-worktree", detail: join(["the worktree at ", path, " could not be observed before resuming: ", cause], ""), provider: provider_wire_label, launch: launch } }
+        }
+      }
 }
 
 type BeltTeardownOutcome
@@ -4155,7 +4302,13 @@ fn belt_actuate_spawn_member(instance: HostDashboardInstance, m: DispatchMember,
             node: node,
             probed_at: probed_at as String,
             launch: launch,
-            request: LaunchAutonomous,
+            // THE TIMER DECLARES NO LEAF, so a decomposed item's fresh dispatch fails closed at the grain
+            // guard before any work starts (gunbc.roadmap.roadmap_attempt_request_binding
+            // attempt_request_binding_commit_for_instance, step "dispatch-claim-grain"). That pause is the
+            // ruling, not an accident of this call: the producer that selects the leaf (the brief's belt)
+            // must render its selection into this declaration, and one selection then feeds both the brief
+            // and the claim. A whole-item (undecomposed) item is unaffected: Pathless is its fact.
+            request: LaunchAutonomous { grain: Pathless },
             executor: ExecutorDefault,
           )
         Absent =>
@@ -12724,12 +12877,14 @@ fn belt_launch_host_standing(instance: HostDashboardInstance) -> LaunchHostStand
 fn belt_dispatch_node_for_instance(
   instance: HostDashboardInstance,
   node_id: String,
+  grain: ClaimGrain,
 ) -> BeltSpawnOutcome {
   belt_dispatch_node_staged(
     instance: instance,
     standing: belt_launch_host_standing(instance: instance),
     graph: launch_graph_of_projection(proj: roadmap_plan_projection()),
     node_id: node_id,
+    grain: grain,
   )
 }
 
@@ -12807,13 +12962,19 @@ fn belt_dispatch_node_for_instance_over(
 // admission decides on and mints into the LaunchIdentity, and that cause is what lets this dispatch
 // CONTINUE a lineage whose review requested changes (belt_spawn_route_for_decision) where the timer's
 // wake may not. Its request carries no claim (LaunchAutonomous: no requester), which is a separate
-// fact. The graph is the caller's -- belt_dispatch_node_for_instance supplies the live projection -- so
-// the route's cause is witnessable over a fixture graph without reading the live carrier.
+// fact -- but it carries the LEAF IT DISPATCHES, and that is not optional: the caller declares it in the
+// same three coordinates the assign form takes (gunbc.roadmap.roadmap_event_log roadmap_claim_grain_parse),
+// and an automatic dispatch of a DECOMPOSED item that declares none fails closed at the grain guard
+// inside the launch commit (gunbc.roadmap.roadmap_attempt_request_binding
+// attempt_request_binding_commit_for_instance), naming the guard's own reason. The graph is the caller's --
+// belt_dispatch_node_for_instance supplies the live projection -- so the route's cause is witnessable over
+// a fixture graph without reading the live carrier.
 fn belt_dispatch_node_staged(
   instance: HostDashboardInstance,
   standing: LaunchHostStanding,
   graph: LaunchGraphStanding,
   node_id: String,
+  grain: ClaimGrain,
 ) -> BeltSpawnOutcome {
   belt_dispatch_node_staged_over(
     instance: instance,
@@ -12821,7 +12982,7 @@ fn belt_dispatch_node_staged(
     graph: graph,
     merged: authored_merged_prs(),
     node_id: node_id,
-    request: LaunchAutonomous,
+    request: LaunchAutonomous { grain: grain },
     executor: ExecutorDefault,
     cause: Operator,
   )
@@ -13130,6 +13291,38 @@ fn belt_dispatch_instance_named(id: String) -> HostDashboardInstance? {
   }
 }
 
+data belt_dispatch_leaf_env_var: NonEmptyStr = "GUNBC_BELT_LEAF" as NonEmptyStr
+
+// THE LEAF THE CALLER DECLARES, in the one spelling the CLI takes: three coordinates separated by '/',
+// exactly the three the assign form names leaf_stage, leaf_piece and leaf_member. An ABSENT or empty
+// declaration is not a malformed one: it means "no leaf declared", which this parser answers Pathless and
+// the grain guard then judges -- admitted for an item with no decomposition (Pathless is its fact), refused
+// for a decomposed one (the launch fails closed naming the guard's reason). A MALFORMED declaration is the
+// caller's error and is refused HERE, in the CLI's own words, before anything is admitted or staged: a
+// hand-typed "0/1" is not a declaration of nothing. The index law itself is not re-spelled here -- the
+// three words go to the one parser every Claimed producer uses (gunbc.roadmap.roadmap_event_log
+// roadmap_claim_grain_parse), so the CLI has no private opinion about what a leaf coordinate is.
+fn belt_dispatch_leaf_declaration_parse(node_id: RoadmapNodeId, declaration: String) -> ClaimGrainParse {
+  let words = split(s: trim(s: declaration), delimiter: "/")
+  if declaration == "" || trim(s: declaration) == "" {
+    roadmap_claim_grain_parse(node: node_id, leaf_stage: "", leaf_piece: "", leaf_member: "")
+  } else if count(words) != 3 {
+    Malformed { field: belt_dispatch_leaf_env_var as String, why: join(["expected three coordinates <stage>/<piece>/<member>, got ", to_string(value: count(words)), " -- an undeclared leaf is a dispatch with the variable unset, not a shorter spelling"], "") }
+  } else {
+    match words[0] {
+      Absent => Malformed { field: belt_dispatch_leaf_env_var as String, why: "the first coordinate is missing" }
+      Present { value: stage } => match words[1] {
+        Absent => Malformed { field: belt_dispatch_leaf_env_var as String, why: "the second coordinate is missing" }
+        Present { value: piece } => match words[2] {
+          Absent => Malformed { field: belt_dispatch_leaf_env_var as String, why: "the third coordinate is missing" }
+          Present { value: member } =>
+            roadmap_claim_grain_parse(node: node_id, leaf_stage: stage, leaf_piece: piece, leaf_member: member)
+        }
+      }
+    }
+  }
+}
+
 fn belt_dispatch_node_cli() -> ProcessExit {
   match shell.Env.Get(name: belt_dispatch_env_var).value {
     Absent =>
@@ -13142,11 +13335,26 @@ fn belt_dispatch_node_cli() -> ProcessExit {
           Absent =>
             exit_failure(reason: "belt_dispatch_node_cli: GUNBC_BELT_INSTANCE_ID is unset, empty or names no admitted instance (srv1-live or srv2-deploy) — refusing before anything stages")
           Present { value: instance } =>
-            let r = belt_dispatch_node_for_instance(instance: instance, node_id: v)
-            if belt_dispatch_result_ok(r: r) {
-              ExitSuccess
-            } else {
-              exit_failure(reason: serialize_json(v: belt_spawn_outcome_json(o: r)))
+            // THE LEAF IS DECLARED HERE OR NOWHERE. A malformed declaration is refused before the dispatch is
+            // even attempted; an absent one reaches the launch as Pathless and the guard decides, so the
+            // refusal a caller gets for a decomposed item is the guard's own typed reason and not the CLI's
+            // guess about what the item's decomposition means.
+            match belt_dispatch_leaf_declaration_parse(
+              node_id: v as NonEmptyStr as RoadmapNodeId,
+              declaration: match shell.Env.Get(name: belt_dispatch_leaf_env_var).value {
+                Absent => ""
+                Present { value: declared } => declared
+              },
+            ) {
+              Malformed { field, why } =>
+                exit_failure(reason: join(["belt_dispatch_node_cli: ", field, " is malformed: ", why, " — refusing before anything stages (fail-closed)"], ""))
+              Parsed { grain } =>
+                let r = belt_dispatch_node_for_instance(instance: instance, node_id: v, grain: grain)
+                if belt_dispatch_result_ok(r: r) {
+                  ExitSuccess
+                } else {
+                  exit_failure(reason: serialize_json(v: belt_spawn_outcome_json(o: r)))
+                }
             }
         }
       }
@@ -18780,7 +18988,13 @@ fn belt_operator_order_dispatch_for_instance(instance: HostDashboardInstance, or
             instance: instance,
             plan: fn() { roadmap_plan_projection_for_instance(instance: instance) },
             node_id: order.node_id as String,
-            request: LaunchAutonomous,
+            // THE ORDER NAMES ITS NODE AND NOT ITS LEAF: an order row carries no leaf coordinate
+            // (gunbc.roadmap.roadmap_operator_order OperatorOrderRow), and a leaf the order never named would
+            // be a fabricated fact. So the dispatch declares none, and a decomposed item's order launch fails
+            // closed at the grain guard -- the same pause as the timer's fresh dispatch, for the same reason,
+            // lifted by the same follow-up (the producer that selects the leaf renders its selection into the
+            // declaration; for an order, that means the order row grows the coordinate it already implies).
+            request: LaunchAutonomous { grain: Pathless },
             executor: ExecutorDefault,
             cause: OperatorOrder { order_id: order.order_id },
           ),

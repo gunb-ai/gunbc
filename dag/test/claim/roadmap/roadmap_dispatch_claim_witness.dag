@@ -1,0 +1,1531 @@
+module test.claim.roadmap.roadmap_dispatch_claim_witness
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  THE DISPATCH-CLAIM WITNESS for node://dispatched-claims-close-with-one-terminal-entry, leaf 2.
+//
+//  WHAT IT PINS, AT THE REAL CONSUMER. An automatic roadmap dispatch (an operator's press of dispatch,
+//  the timer's wake, an operator order) carries no claim and no requester, so before this leaf its
+//  attempt bound RequestAutonomous and gunbc.roadmap.roadmap_result_returned settled its result as
+//  ResultReturnNoRequest: work ran and the ledger never learned about it. These claims run the two
+//  entries the dispatch itself runs -- gunbc.roadmap.roadmap_attempt_request_binding
+//  attempt_request_binding_commit_for_instance (the launch-time commit
+//  belt_attempt_state_initialize_for_instance calls before the worker starts) and
+//  gunbc.roadmap.roadmap_result_returned result_return_precheck (the settlement decision
+//  result_return_attempt makes over the attempt's durable binding) -- against a REAL event carrier
+//  stood up by the shared fixture and a REAL create-only request record on disk. Nothing here is a
+//  constructor: every verdict comes from a log the dispatch wrote and a record it committed.
+//
+//  THE RED/GREEN PAIR. A dispatch of a DECOMPOSED item that declares no leaf refuses at the guard
+//  inside the commit and leaves NOTHING behind -- no Claimed on the log, no request record (the launch
+//  fails closed; the ruling is gunbc.design_ruling::automatic_dispatch_declares_the_leaf_it_dispatches_2026_12_11, msg_950950e2).
+//  The same dispatch DECLARED at the item's own leaf opens exactly one Claimed, authored and assigned by
+//  the workflow and answering the launch's cause, and the attempt binds to THAT id -- and the settlement
+//  then asks for its result under that claim instead of calling the silence an outcome. The paired
+//  control plants the pre-change binding (RequestAutonomous) through the same durable route and shows
+//  the settlement answering ResultReturnNoRequest: so the owed verdict above can only come from the
+//  claim, never from the scenario. A replay is pinned twice: through the commit, where the record no longer
+//  answers on its own -- the command is dispatched again and the carrier's same-command check returns the
+//  FIRST claim's id (EventAlreadyPresent) while a differing payload is a conflict the carrier refuses -- and
+//  through the opener with the record absent, where the operation key answers with the first claim's id; the
+//  first of those runs after an unrelated append moved the head. What the merge review of 415ab108e2d found
+//  in this leaf's route, and the controls that pin it, are written out where those controls run.
+//
+//  THE DECOMPOSITION IT LEANS ON (dag/gunbc/roadmap/roadmap_decomposition.dag, node
+//  "emitter-produces-main-rs"): stage 0 holds one leaf, so the decomposition's own spelling of it is
+//  0/0/0; 1/0/0 is well-formed but names no leaf (a FindingsOf family carries no count until produced).
+//  This file re-spells NOTHING of the leaf law: it hands coordinate STRINGS to the one parser
+//  (roadmap_claim_grain_parse) and asserts the typed verdicts the guard (roadmap_claimed_grain_admissible)
+//  and the writer (issue_command_apply) return.
+//
+//  RUN (wet, srv1; the binary built in the tested checkout):
+//    gunbc test //test/claim/roadmap/roadmap_dispatch_claim_witness:all --wet
+//  The pure rows (the principals, the operation identity, the two declaration entries) run hermetically:
+//    gunbc test //test/claim/roadmap/roadmap_dispatch_claim_witness:all
+//  ENROLLMENT: not enrolled in a CI floor lane; the wet rows run through the manual wet recipe, as the
+//  carrier witnesses beside them do (a String row no fold reads would be a claim of coverage nobody
+//  executes -- gunbc.design_argument::consumption).
+// ─────────────────────────────────────────────────────────────────────────────
+
+import std.types { Bool, Int, String, NonEmptyStr, FilePath }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import extdeps.shell
+import gunbc.principal_projection { PrincipalRef, principal_ref_label, principal_ref_parse_label, fabric_workflow_principal }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.roadmap.roadmap_model {
+  RoadmapNodeId, ClaimGrain, Pathless, AtPath, LeafPath,
+  RoadmapNode, RoadmapNodeIdentity, DerivableLine, Dispatchable, PrsMerged,
+}
+import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified }
+import gunbc.roadmap.roadmap_alignment { AlignmentBinding }
+import gunbc.roadmap.roadmap_spawn_mode { LaunchCause, Operator, Timer, OperatorOrder, AutomaticReady }
+import gunbc.dispatch_attempt_launch { DispatchExecutorOrigin, RealExecutorOrigin, SnapshotFreeLaunch, CodexWithoutSnapshot, HarnessWithoutSnapshot }
+import gunbc.dispatch_attempt { DispatchAttempt }
+import extdeps.llm.cli { ReasoningMedium, ProviderAccountDefaultModel }
+import gunbc.roadmap.roadmap_attempt_continuation { Resume }
+import gunbc.roadmap.roadmap_event_log {
+  RoadmapEventEnvelope, RoadmapEventId, EventPrincipal, EventPrincipalAuthenticated, Claimed,
+  RoadmapEventKind, ClaimGrainParse, Parsed, Malformed, roadmap_claim_grain_parse,
+}
+import gunbc.roadmap.roadmap_event_carrier {
+  RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_events_read,
+  EventsRead, EventsReadRefused, CarrierClosed, roadmap_event_wire_text,
+  RoadmapEventAppend, EventAppended, EventAlreadyPresent, EventAppendRefused,
+  roadmap_operation_identity_valid, roadmap_result_authority_of_record, ResultAuthorityEstablished, ResultAuthorityRefused,
+}
+import gunbc.roadmap.roadmap_issue_command { CreateComment, AssignIssue, IssueCommandSubject, issue_command_apply }
+import gunbc.roadmap.roadmap_attempt_state_store {
+  attempt_append_log_host_create, AttemptAppendLogCreated, AttemptAppendLogAlreadyExists,
+  attempt_log_member_text,
+}
+import gunbc.roadmap.roadmap_attempt_request_record {
+  AttemptRequestBinding, RequestClaimBound, RequestAutonomous,
+  AttemptRequestBindingRead, RequestBindingRead, RequestBindingAbsent, RequestBindingUnreadable,
+  AttemptRequestBindingCommit, RequestBindingCommitted, RequestBindingCommitRefused,
+  attempt_request_binding_read_for_instance, attempt_request_binding_create_for_instance,
+}
+import gunbc.roadmap.roadmap_attempt_request_binding {
+  AttemptLaunchRequest, LaunchAutonomous,
+  attempt_request_binding_commit_for_instance,
+  dispatch_claim_open_for_instance, DispatchClaimHeld, DispatchClaimRefused,
+  dispatch_claim_principals, dispatch_claim_return_to, dispatch_claim_operation_identity,
+}
+import gunbc.roadmap.roadmap_result_returned {
+  result_return_precheck, ResultReturnPrecheck, ResultPrecheckSettled, ResultPrecheckOwed,
+  ResultReturnOutcome, ResultReturnNoRequest,
+}
+import gunbc.roadmap.roadmap_attempt_state_store {
+  AttemptDirectoryRoot, attempt_state_directory_text,
+  attempt_state_read_at, AttemptStateMember, AttemptWorkerEvents,
+  attempt_state_listing, AttemptStateListing, AttemptStateListingRead, AttemptStateListingUnreadable,
+  AttemptDirectoryWorker, AttemptDirectoryWire, AttemptDirectoryPublication,
+  AttemptDirectoryVerification, AttemptDirectoryReview, AttemptDirectoryAudit,
+  AttemptKeyRecord, AttemptAlignmentBinding, AttemptProcessFingerprint, AttemptEnvironmentAdmission,
+  AttemptLaunchIdentity, AttemptValidationReceipt, AttemptOracleIdentity, AttemptOracleRevision, AttemptSpawnOrigin,
+  AttemptOraclePinRefused, AttemptRequestBindingFile,
+}
+import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadOutcome, FilesystemReadRefused, FilesystemReadSucceeded, filesystem_read_outcome }
+import gunbc.roadmap.roadmap_belt_actuate {
+  belt_dispatch_leaf_declaration_parse,
+  belt_attempt_state_initialize_for_instance, AttemptStateInitialization, AttemptStateInitialized, AttemptStateInitializationFailed,
+  belt_exec_steps, BeltExecStep, ExecStepsOk, ExecStepFailed,
+  belt_actuate_spawn_exec_modeled, BeltSpawnOutcome, Spawned, SpawnFailed, SpawnNotAdmitted, SpawnLaunchPending,
+}
+import test.claim.roadmap.roadmap_dispatch_actuator_witness { fx_prepared_launch }
+import gunbc.roadmap.roadmap_dispatch_actuator { HostExecArgv, attempt_state_prepare_argvs_for_instance }
+import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worktree_path_for_instance }
+import test.claim.roadmap.roadmap_launch_admission_fixture { launch_fixture_identity }
+import gunbc.roadmap.roadmap_serve { serve_dispatch_claim_declaration, ServeDispatchClaimDeclaration, ServeDispatchLeafDeclared, ServeDispatchLeafMalformed, ServeDispatchLeafRefused }
+import test.claim.roadmap.roadmap_event_carrier_fixture {
+  RoadmapEventCarrierReady, RoadmapEventCarrierRefused, RoadmapEventCarrierScratch,
+  roadmap_event_carrier_provision, roadmap_event_carrier_run_scoped,
+  RoadmapCarrierScopedMintRefused, RoadmapCarrierScopedRan,
+}
+import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
+
+// The witness voice: a named assertion, checked by its own line. DECLARED here, in the module that
+// calls it, because the effect analysis refuses a call whose callee identity it cannot establish.
+fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
+
+// THE ITEM THE DISPATCH DISPATCHES: a real decomposition whose stage 0 holds exactly one leaf, so
+// 0/0/0 is the decomposition's own spelling and Pathless is NOT a fact about it.
+fn item() -> RoadmapNodeId { "emitter-produces-main-rs" as NonEmptyStr as RoadmapNodeId }
+
+// An attempt key in the shape production mints: the 16-hex digest over (node, ordinal) that
+// gunbc.roadmap.roadmap_attempt_key dispatch_attempt_key produces. A witness that invented a key of a
+// different shape would not be testing the identity the dispatch actually derives.
+fn attempt_key() -> String { "9f3c1a7e5b2d8046" }
+
+fn recorded_at() -> String { "2026-12-11T00:00:00Z" }
+
+// THE DECLARED LEAF, through the one parser every Claimed producer uses, so the coordinates this file
+// states are strings and the leaf law stays where it lives.
+fn declared_leaf_grain() -> ClaimGrain {
+  match roadmap_claim_grain_parse(node: item(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0") {
+    Parsed { grain } => grain
+    Malformed { field: _, why: _ } => Pathless
+  }
+}
+
+// A different attempt of the same item: a distinct launch decision, so a distinct key and a distinct claim.
+fn other_attempt_key() -> String { "1d77e0a2c9b54f38" }
+
+// A coordinate that PARSES and is well-formed but names no leaf this item's decomposition holds (its stage
+// 1 is a FindingsOf family with no count until produced). The one differing leaf a same-key replay can be
+// given for THIS item -- its stage 0 holds exactly one leaf, so the payload axis of the carrier's conflict
+// check is pinned by the differing-CAUSE control, where the leaf is the same and admissible.
+fn other_leaf_grain_value() -> ClaimGrain {
+  match roadmap_claim_grain_parse(node: item(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
+    Parsed { grain } => grain
+    Malformed { field: _, why: _ } => Pathless
+  }
+}
+
+fn other_leaf_grain() -> ClaimGrain? {
+  match roadmap_claim_grain_parse(node: item(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
+    Parsed { grain } => Present { value: grain }
+    Malformed { field: _, why: _ } => none
+  }
+}
+
+// ── THE SCENARIO: a real carrier, a real instance, a real attempt directory ─────────────────────
+type DispatchRun {
+  judged: Bool,
+  torn_down: Bool,
+}
+
+// One scratch carrier per claim, provisioned over the fixture instance, with the attempt's state
+// directory already present so a refusal can never be attributed to a missing directory: the scenarios
+// that expect a refusal must refuse for the reason named, not for an absent path.
+fn with_dispatch_scenario(template: String, body: fn(HostDashboardInstance) -> Bool) -> DispatchRun {
+  match roadmap_event_carrier_run_scoped(
+    template: template as NonEmptyStr,
+    body: fn(scratch) { scenario_judgement(body: body, scratch: scratch) }) {
+    RoadmapCarrierScopedMintRefused { detail: d } => {
+      let _unjudged = claim("the scratch carrier could not be minted: " + d, false)
+      DispatchRun { judged: false, torn_down: true }
+    }
+    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
+      DispatchRun { judged: judged, torn_down: torn_down }
+  }
+}
+
+fn scenario_judgement(body: fn(HostDashboardInstance) -> Bool, scratch: RoadmapEventCarrierScratch) -> Bool {
+  let instance: HostDashboardInstance = fabric_fixture_instance(root: scratch.path)
+  match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+    RoadmapEventCarrierRefused { step: step, detail: detail } =>
+      claim("the scratch event carrier could not be stood up at " + step + ": " + detail, false)
+    RoadmapEventCarrierReady { instance: provisioned, layout: _, scratch: _ } =>
+      body(with_attempt_directory(instance: provisioned))
+  }
+}
+
+fn with_attempt_directory(instance: HostDashboardInstance) -> HostDashboardInstance {
+  let _made = shell.Mkdir.Parents(
+    path: attempt_state_directory_text(instance: instance, node_id: item(), attempt_key: attempt_key(), directory: AttemptDirectoryRoot) as FilePath)
+  instance
+}
+
+// THE LOG AS THE NEXT FOLD SEES IT, read through the carrier's own entry.
+type LogSnapshot
+  = Observed { events: Int, ids_joined: String, envelopes: List<RoadmapEventEnvelope> }
+  | Unreadable { step: String, reason: String }
+
+fn read_log(instance: HostDashboardInstance) -> LogSnapshot {
+  match roadmap_events_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance), node: item()) {
+    CarrierClosed { result: EventsRead { node: _, envelopes: envelopes }, close: _ } => Observed {
+      events: count(envelopes),
+      ids_joined: join(map(envelopes, e => e.id as String), "|"),
+      envelopes: envelopes,
+    }
+    CarrierClosed { result: EventsReadRefused { node: _, step: step, reason: reason }, close: _ } =>
+      Unreadable { step: step, reason: reason }
+  }
+}
+
+// How many Claimed entries the log holds. The number the leaf is about: one, and never two.
+fn claimed_count(envelopes: List<RoadmapEventEnvelope>) -> Int {
+  count(filter(xs: envelopes, predicate: fn(e) {
+    match e.event.kind {
+      Claimed { assignee: _, return_to: _, grain: _ } => true
+      _ => false
+    }
+  }))
+}
+
+// The one claim on a log that is supposed to hold exactly one, as a string for the assertion's own words.
+fn first_claimed_grain_words(envelopes: List<RoadmapEventEnvelope>) -> String {
+  match envelopes.first() {
+    Absent => "no event on the log"
+    Present { value: env } => match env.event.kind {
+      Claimed { assignee: _, return_to: _, grain: grain } => match grain {
+        Pathless => "Pathless"
+        AtPath { path } => join([
+          "AtPath ", (path.item as String), " ",
+          to_string(value: path.stage), "/", to_string(value: path.piece), "/", to_string(value: path.member),
+        ], "")
+      }
+      _ => join(["the log's first event is a ", event_kind_word(kind: env.event.kind), ", not a claim"], "")
+    }
+  }
+}
+
+fn event_kind_word(kind: RoadmapEventKind) -> String {
+  match kind {
+    Claimed { assignee: _, return_to: _, grain: _ } => "Claimed"
+    _ => "some other kind"
+  }
+}
+
+// THE PRINCIPAL WORDS the dispatch must declare: the workflow authors and is assigned, and the result
+// answers the cause the launch was admitted under -- in the workflows namespace, one label the wire can
+// read back.
+fn fabric_words() -> String { principal_ref_label(p: fabric_workflow_principal) }
+
+fn cause_words(cause: LaunchCause) -> String {
+  principal_ref_label(p: dispatch_claim_return_to(cause: cause).principal_ref())
+}
+
+// ── THE DISPATCH, AND WHAT IT ANSWERS ───────────────────────────────────────────────────────────
+fn dispatch(instance: HostDashboardInstance, cause: LaunchCause, grain: ClaimGrain, key: String) -> AttemptRequestBindingCommit {
+  attempt_request_binding_commit_for_instance(
+    instance: instance, node_id: item(), attempt_key: key,
+    request: LaunchAutonomous { grain: grain }, cause: cause, recorded_at: recorded_at(),
+  )
+}
+
+// WHAT THE SETTLEMENT SAYS, read the way the pass reads it: the binding from the attempt's own durable
+// record, the log from the carrier -- the two reads result_return_attempt performs before it gathers
+// any evidence. The evidence half (the pane, the outcome) is the sibling leaf's, out of scope here.
+fn settlement(instance: HostDashboardInstance, key: String) -> ResultReturnPrecheck {
+  match read_log(instance: instance) {
+    Observed { events: _, ids_joined: _, envelopes: envelopes } => result_return_precheck(
+      node_id: item() as String,
+      attempt_key: key,
+      binding: attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: key),
+      envelopes: envelopes,
+    )
+    Unreadable { step: step, reason: reason } => claim("the log could not be read (" + step + ": " + reason + ")", false) ?? ResultPrecheckSettled {
+      outcome: ResultReturnNoRequest { node_id: item() as String, attempt_key: key, reason: "the log could not be read" },
+    }
+  }
+}
+
+// ── CLAIM 1 (the red half of the pair, run green on this head): NO DECLARED LEAF, NO LAUNCH ─────
+// An automatic dispatch of a DECOMPOSED item that declares no leaf is refused at the grain guard, and
+// it is refused WITHOUT WRITING ANYTHING: no Claimed on the ledger, no request record for the attempt.
+// Before the change this scenario was the ordinary case -- the launch committed a RequestAutonomous
+// binding, the worker ran, and the ledger stayed empty.
+test fn an_automatic_dispatch_that_declares_no_leaf_fails_closed_and_opens_nothing() -> Bool {
+  let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_no_leaf.XXXXXX", fn(instance) {
+    match dispatch(instance: instance, cause: Operator, grain: Pathless, key: attempt_key()) {
+      RequestBindingCommitRefused { step, detail } =>
+        claim("the launch refused at the grain guard; the step was " + step, step == "dispatch-claim-grain")
+          && claim("the refusal is the guard's own reason, and it says a claim must name a leaf; it said: " + detail,
+               string_contains(s: detail, pattern: "must name a leaf"))
+          && match read_log(instance: instance) {
+               Observed { events: events, ids_joined: _, envelopes: _ } =>
+                 claim("no claim reached the ledger -- the log holds " + to_string(value: events) + " event(s)", events == 0)
+               Unreadable { step: step2, reason: reason2 } =>
+                 claim("the ledger could not be read to prove the refusal wrote nothing (" + step2 + ": " + reason2 + ")", false)
+             }
+          && match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+               RequestBindingAbsent => claim("no request record was written: a launch that could not open its claim left no attempt behind", true)
+               RequestBindingRead { binding: _ } => claim("a request record was written although the claim was refused -- the launch half-committed", false)
+               RequestBindingUnreadable { reason: reason } =>
+                 claim("the request record exists but cannot be read (" + reason + ") -- a refused launch left a corrupt record", false)
+             }
+      RequestBindingCommitted { binding } =>
+        claim("THE LAUNCH COMMITTED AN UNCLAIMED ATTEMPT (" + binding_words(binding: binding) + ") -- a decomposed item dispatched with no declared leaf must fail closed", false)
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// ── CLAIM 2 (the green half): THE DECLARED LEAF OPENS EXACTLY ONE CLAIM, AND THE ATTEMPT BINDS IT ─
+test fn an_automatic_dispatch_that_declares_its_leaf_opens_one_claim_and_binds_its_attempt_to_it() -> Bool {
+  let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_one_claim.XXXXXX", fn(instance) {
+    match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+      RequestBindingCommitted { binding } => match binding {
+        RequestClaimBound { claim: claim_id } => match read_log(instance: instance) {
+          Observed { events: events, ids_joined: ids_joined, envelopes: envelopes } =>
+            claim("the dispatch left exactly one event on the ledger, it left " + to_string(value: events), events == 1)
+              && claim("and that one event is a Claimed", claimed_count(envelopes: envelopes) == 1)
+              && claim("the bound id is the event on the ledger, not an id the launch invented",
+                   string_contains(s: ids_joined, pattern: claim_id as String))
+              && claim("the claim names the leaf the dispatch declared, found: " + first_claimed_grain_words(envelopes: envelopes),
+                   string_contains(s: first_claimed_grain_words(envelopes: envelopes), pattern: "AtPath emitter-produces-main-rs 0/0/0"))
+              && claimed_principal_facts(envelopes: envelopes)
+          Unreadable { step: step, reason: reason } =>
+            claim("the ledger could not be read after the dispatch (" + step + ": " + reason + ")", false)
+        }
+        RequestAutonomous =>
+          claim("THE ATTEMPT bound RequestAutonomous -- an automatic dispatch that declared its leaf must bind the claim it opened", false)
+      }
+      RequestBindingCommitRefused { step, detail } =>
+        claim("the dispatch of the declared leaf 0/0/0 refused at " + step + ": " + detail + " -- the guard admits it", false)
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// THE PRINCIPALS ON THE COMMITTED EVENT, read back off the log: the workflow authored and was assigned,
+// and the result answers the cause -- all three written by the dispatch, none handed in by a caller.
+fn claimed_principal_facts(envelopes: List<RoadmapEventEnvelope>) -> Bool {
+  match envelopes.first() {
+    Absent => claim("the log is empty where the claim should be", false)
+    Present { value: env } => match env.event.kind {
+      Claimed { assignee, return_to, grain: _ } =>
+        claim("the claim was authored by the workflow principal", principal_words(p: env.event.author) == fabric_words())
+          && claim("the claim is assigned to the workflow principal", principal_words(p: assignee) == fabric_words())
+          && claim("the result answers the launch's cause (Operator), found: " + principal_words(p: return_to),
+               principal_words(p: return_to) == "principal:gunbc/workflows/operator")
+      _ => claim("the log's first event is not a claim", false)
+    }
+  }
+}
+
+// ── CLAIM 3: THE REPLAY, AT THE COMMIT, AFTER THE HEAD MOVED ────────────────────────────────────
+// The same dispatch decision reached twice: the second commit answers with the FIRST claim's id and the
+// ledger still holds exactly one Claimed -- even though an unrelated append moved the head in between,
+// which is the shape a retry after an interruption actually has.
+test fn a_replayed_dispatch_opens_no_second_claim_even_after_the_head_moved() -> Bool {
+  let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_replay.XXXXXX", fn(instance) {
+    match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+      RequestBindingCommitted { binding: first_binding } =>
+        match first_binding {
+          RequestClaimBound { claim: first_claim } =>
+            // An unrelated act moves the head: a comment, appended through the same writer with its own
+            // operation key. The dispatch that follows cannot pin the head the first one pinned.
+            match move_the_head(instance: instance) {
+              Absent => claim("the unrelated append that was meant to move the head did not land", false)
+              Present { value: _ } => match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+                RequestBindingCommitted { binding: replay_binding } =>
+                  match replay_binding {
+                    RequestClaimBound { claim: replay_claim } =>
+                      claim("the replay answered with the first claim's own id", (replay_claim as String) == (first_claim as String))
+                        && match read_log(instance: instance) {
+                             Observed { events: events, ids_joined: ids_joined, envelopes: envelopes } =>
+                               claim("the replay opened no second claim: exactly one Claimed remains", claimed_count(envelopes: envelopes) == 1)
+                                 && claim("the log grew only by the unrelated comment, to " + to_string(value: events) + " events", events == 2)
+                                 && claim("and the claim on it is still the first one", string_contains(s: ids_joined, pattern: first_claim as String))
+                             Unreadable { step: step, reason: reason } =>
+                               claim("the ledger could not be read after the replay (" + step + ": " + reason + ")", false)
+                           }
+                    RequestAutonomous => claim("the replay answered as an unclaimed attempt", false)
+                  }
+                RequestBindingCommitRefused { step, detail } =>
+                  claim("the replay refused at " + step + ": " + detail + " -- the durable record was meant to answer it", false)
+              }
+            }
+          RequestAutonomous => claim("the first dispatch bound RequestAutonomous", false)
+        }
+      RequestBindingCommitRefused { step, detail } =>
+        claim("the first dispatch refused at " + step + ": " + detail + " -- the replay cannot be judged without it", false)
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// AN UNRELATED ACT, through the same writer with its own operation key, so the head the dispatch pinned
+// is no longer the head. Absent means it did not land, which makes the scenario's premise false.
+fn move_the_head(instance: HostDashboardInstance) -> RoadmapEventId? {
+  let layout = roadmap_event_carrier_layout_for_instance(instance: instance)
+  let expected = match read_log(instance: instance) {
+    Observed { events: _, ids_joined: _, envelopes: envelopes } => match envelopes.first() {
+      Present { value: env } => Present { value: env.id }
+      Absent => none
+    }
+    Unreadable { step: _, reason: _ } => none
+  }
+  match issue_command_apply(
+    layout: layout,
+    command: CreateComment {
+      subject: IssueCommandSubject { node: item(), author: dispatch_claim_principals(cause: Operator).actor, operation: "witness-unrelated-comment" as NonEmptyStr, expected: expected },
+      body: "an unrelated act, appended to move the head between a dispatch and its replay" as NonEmptyStr,
+    },
+    recorded_at: recorded_at(),
+  ).result {
+    EventAppended { id, published_as: _ } => Present { value: id }
+    _ => none
+  }
+}
+
+// ── CLAIM 4: THE CRASH WINDOW -- REPLAYED WITH NO RECORD, ANSWERED BY THE OPERATION KEY ─────────
+// A dispatch that appended its claim and died before its request record landed must not open a second
+// claim when it is replayed. This drives the opener the commit calls, twice, with no record between the
+// calls: the second answer is the FIRST claim's id, and the ledger still holds one Claimed. (Claim 3
+// covers the replay the durable record answers; it could not see this one, because that short-circuit is
+// what hides the append-level law from it.)
+test fn a_dispatch_replayed_before_its_record_lands_is_answered_with_the_first_claim() -> Bool {
+  let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_crash.XXXXXX", fn(instance) {
+    let principals = dispatch_claim_principals(cause: Timer)
+    match dispatch_claim_open_for_instance(
+      instance: instance, node_id: item(), attempt_key: attempt_key(),
+      grain: declared_leaf_grain(), principals: principals, recorded_at: recorded_at(),
+    ) {
+      DispatchClaimHeld { claim: first_claim, opened: first_opened } =>
+        claim("the first open committed a new claim", first_opened)
+          && match dispatch_claim_open_for_instance(
+               instance: instance, node_id: item(), attempt_key: attempt_key(),
+               grain: declared_leaf_grain(), principals: principals, recorded_at: recorded_at(),
+             ) {
+               DispatchClaimHeld { claim: replay_claim, opened: replay_opened } =>
+                 claim("the replay was answered with the first claim's own id, not a new one", (replay_claim as String) == (first_claim as String))
+                   && claim("and the replay opened nothing new", !replay_opened)
+                   && match attempt_request_binding_create_for_instance(
+                        instance: instance, node_id: item(), attempt_key: attempt_key(),
+                        binding: RequestClaimBound { claim: first_claim },
+                      ) {
+                        RequestBindingCommitted { binding: committed } => match committed {
+                          RequestClaimBound { claim: bound } =>
+                            claim("the attempt binds the one claim the ledger holds", (bound as String) == (first_claim as String))
+                              && match read_log(instance: instance) {
+                                   Observed { events: events, ids_joined: _, envelopes: envelopes } =>
+                                     claim("the ledger holds exactly one event after the crash-window replay", events == 1)
+                                       && claim("and it is the claim", claimed_count(envelopes: envelopes) == 1)
+                                   Unreadable { step: step, reason: reason } =>
+                                     claim("the ledger could not be read (" + step + ": " + reason + ")", false)
+                                 }
+                          RequestAutonomous => claim("the attempt bound RequestAutonomous after a claim was opened", false)
+                        }
+                        RequestBindingCommitRefused { step, detail } =>
+                          claim("the record could not be written after the claim was opened (" + step + ": " + detail + ")", false)
+                      }
+               DispatchClaimRefused { step: step, reason: reason } =>
+                 claim("the replay refused at " + step + ": " + reason + " -- the operation key was meant to answer it", false)
+             }
+      DispatchClaimRefused { step: step, reason: reason } =>
+        claim("the first open refused at " + step + ": " + reason + " -- the crash window cannot be judged without it", false)
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// ── CLAIM 5: THE SETTLEMENT, AT THE REAL CONSUMER ──────────────────────────────────────────────
+// The dispatch above opened a claim and bound the attempt; the settlement pass, reading the attempt's
+// durable record and the committed log, now OWES a result under that claim -- it does not call the
+// silence an outcome. The paired row below plants the pre-change binding to prove which fact moved.
+test fn an_attempt_under_its_dispatch_claim_owes_its_result_under_that_claim() -> Bool {
+  let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_settle_owed.XXXXXX", fn(instance) {
+    match dispatch(instance: instance, cause: Timer, grain: declared_leaf_grain(), key: attempt_key()) {
+      RequestBindingCommitted { binding: RequestClaimBound { claim: claim_id } } =>
+        match settlement(instance: instance, key: attempt_key()) {
+          ResultPrecheckOwed { binding } =>
+            claim("the settlement asks for the result under the claim the dispatch opened",
+                 (binding.claim as String) == (claim_id as String))
+              && claim("and it names THIS attempt", (binding.attempt as String) == attempt_key())
+          ResultPrecheckSettled { outcome } =>
+            claim("THE SETTLEMENT CALLED THE SILENCE AN OUTCOME (" + outcome_words(outcome: outcome) + ") -- a claimed attempt's result is owed", false)
+        }
+      RequestBindingCommitted { binding: RequestAutonomous } =>
+        claim("the dispatch bound RequestAutonomous, so the settlement cannot be judged under a claim", false)
+      RequestBindingCommitRefused { step, detail } =>
+        claim("the dispatch refused at " + step + ": " + detail + " -- the settlement cannot be judged without it", false)
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// THE CONTROL THE PAIR NEEDS: the binding the old code wrote for every automatic dispatch, planted
+// through the same durable create, settles as ResultReturnNoRequest. This is what main does to an
+// automatic dispatch today -- and the row above can only be owed because of the claim.
+test fn an_attempt_with_no_claim_still_settles_as_the_logs_silence() -> Bool {
+  let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_settled_quiet.XXXXXX", fn(instance) {
+    match attempt_request_binding_create_for_instance(
+      instance: instance, node_id: item(), attempt_key: attempt_key(), binding: RequestAutonomous,
+    ) {
+      RequestBindingCommitted { binding: _ } =>
+        match settlement(instance: instance, key: attempt_key()) {
+          ResultPrecheckSettled { outcome } => match outcome {
+            ResultReturnNoRequest { node_id: node_id, attempt_key: key, reason: _ } =>
+              claim("the unclaimed attempt settles quiet, naming itself",
+                   node_id == (item() as String) && key == attempt_key())
+            _ => claim("the unclaimed attempt settled as something else: " + outcome_words(outcome: outcome), false)
+          }
+          ResultPrecheckOwed { binding: _ } =>
+            claim("the unclaimed attempt was OWED a result -- the quiet arm must be what an unclaimed attempt reaches", false)
+        }
+      RequestBindingCommitRefused { step, detail } =>
+        claim("the pre-change binding could not be planted (" + step + ": " + detail + ")", false)
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// THE SAME FACT, AT THE CARRIER'S OWN RESULT AUTHORITY: the bound result append derives the claim from
+// the attempt's record and refuses an autonomous attempt for having none. Read from the same durable
+// record the dispatch wrote -- not a binding handed to the function.
+test fn the_bound_result_authority_is_established_from_the_record_the_dispatch_wrote() -> Bool {
+  let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_result_authority.XXXXXX", fn(instance) {
+    match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+      RequestBindingCommitted { binding: RequestClaimBound { claim: claim_id } } =>
+        match roadmap_result_authority_of_record(
+          node: item(), attempt: attempt_key(),
+          record: attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()),
+        ) {
+          ResultAuthorityEstablished { binding } =>
+            claim("the carrier's bound result append derives the claim from the record the dispatch wrote",
+                 (binding.claim as String) == (claim_id as String))
+          ResultAuthorityRefused { step: step, reason: reason } =>
+            claim("the result authority refused at " + step + ": " + reason + " -- the record names a claim on this issue's log", false)
+        }
+      RequestBindingCommitted { binding: RequestAutonomous } => claim("the dispatch bound RequestAutonomous", false)
+      RequestBindingCommitRefused { step, detail } => claim("the dispatch refused at " + step + ": " + detail, false)
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// ── THE PURE ROWS: the declarations the dispatch path is made of ────────────────────────────────
+
+// WHO THE CLAIM NAMES, for each cause a launch can be admitted under. The workflow authors and is
+// assigned; the result answers the cause, in the workflows namespace -- and the label each cause projects
+// to is one the wire can read back, which is why the subject is the cause's KIND and never its label with
+// an order id in it (a ':' would make the principal unreadable at decode, and an unreadable claim is a
+// claim that never settles).
+test fn the_principals_an_automatic_dispatch_declares_are_its_cause_projected_into_the_workflows_namespace() -> Bool {
+  let operator = dispatch_claim_principals(cause: Operator)
+  let timer = dispatch_claim_principals(cause: Timer)
+  let order = dispatch_claim_principals(cause: OperatorOrder { order_id: "order-2026-12-11-001" as NonEmptyStr })
+  claim("an operator's dispatch answers the operator", principal_words(p: operator.return_to) == "principal:gunbc/workflows/operator")
+    && claim("the timer's dispatch answers the timer", principal_words(p: timer.return_to) == "principal:gunbc/workflows/timer")
+    && claim("an order's dispatch answers the workflow's operator_order cause, named by its kind",
+         principal_words(p: order.return_to) == "principal:gunbc/workflows/operator_order")
+    && claim("the author is the workflow, whoever caused the launch",
+         principal_words(p: operator.actor) == fabric_words()
+           && principal_words(p: timer.actor) == fabric_words()
+           && principal_words(p: order.actor) == fabric_words())
+    && claim("and the assignee is the workflow beside it", principal_words(p: operator.assignee) == fabric_words())
+    && claim("every one of them survives the wire round-trip the log reads back with",
+         round_trips(p: operator.return_to) && round_trips(p: timer.return_to) && round_trips(p: order.return_to))
+}
+
+// The operation identity: one per launch decision, derived from the attempt key alone, and legal to the
+// carrier that keys receipts by it. A second attempt of the same node is a second decision, so a second
+// identity -- and therefore a second claim, which is what the ledger needs to see.
+test fn the_operation_identity_is_one_per_launch_decision_and_carrier_legal() -> Bool {
+  let first = dispatch_claim_operation_identity(attempt_key: attempt_key())
+  let second = dispatch_claim_operation_identity(attempt_key: other_attempt_key())
+  claim("the identity names the operation and the attempt it belongs to", first == "dispatch-claim-" + attempt_key())
+    && claim("a different attempt of the same item is a different launch decision", first != second)
+    && claim("and both are legal operation identities at the carrier that keys receipts by them",
+         roadmap_operation_identity_valid(operation: first) && roadmap_operation_identity_valid(operation: second))
+}
+
+// THE CLI'S DECLARATION: the leaf it is given, in the form the ticket names; nothing given is nothing
+// declared (the guard decides, not the CLI); anything malformed is the caller's error, refused before
+// anything stages -- with the field named, so a hand-typed coordinate can be fixed without a guess.
+test fn the_cli_declares_the_leaf_it_is_given_and_refuses_a_malformed_one() -> Bool {
+  let declared = belt_dispatch_leaf_declaration_parse(node_id: item(), declaration: "0/0/0")
+  let undeclared = belt_dispatch_leaf_declaration_parse(node_id: item(), declaration: "")
+  let short = belt_dispatch_leaf_declaration_parse(node_id: item(), declaration: "0/1")
+  let not_a_number = belt_dispatch_leaf_declaration_parse(node_id: item(), declaration: "0/x/0")
+  match declared {
+    Parsed { grain } => claim("the CLI declares the leaf it was handed",
+         match grain { AtPath { path } => (path.item as String) == (item() as String) _ => false })
+          && match undeclared {
+               Parsed { grain: un } => claim("an unset declaration is NO leaf declared, which is the guard's to judge",
+                    match un { Pathless => true _ => false })
+                 Malformed { field: field, why: _ } => claim("an unset declaration was refused as malformed at " + field, false)
+               }
+          && match short {
+               Malformed { field, why } => claim("a two-coordinate spelling is the caller's error, refused at the CLI naming what it was given (" + field + ": " + why + ")",
+                    string_contains(s: field, pattern: "GUNBC_BELT_LEAF") && string_contains(s: why, pattern: "three coordinates"))
+               Parsed { grain: _ } => claim("a two-coordinate spelling was accepted as a declaration", false)
+             }
+          && match not_a_number {
+               Malformed { field, why } => claim("a non-decimal coordinate is refused by the one parser, naming the field (" + field + ": " + why + ")",
+                    field == "leaf_piece")
+               Parsed { grain: _ } => claim("a non-decimal coordinate was accepted", false)
+             }
+    Malformed { field: field, why: why } => claim("the real leaf 0/0/0 was refused as malformed at " + field + ": " + why, false)
+  }
+}
+
+// THE SERVED ROUTE'S DECLARATION, decided before any dispatch: the guard's reason is the route's refusal,
+// the decomposition's own leaf is admitted, and a blank declaration is the guard's to judge -- so the
+// route cannot launch a leaf nobody declared, and cannot invent one either.
+test fn the_dispatch_route_declares_only_what_the_grain_guard_admits() -> Bool {
+  match serve_dispatch_claim_declaration(node_id: item() as String, leaf_stage: "0", leaf_piece: "0", leaf_member: "0") {
+    ServeDispatchLeafDeclared { grain } => claim("the decomposition's own leaf is declared and admitted",
+         match grain { AtPath { path } => path.piece == 0 _ => false })
+      && match serve_dispatch_claim_declaration(node_id: item() as String, leaf_stage: "", leaf_piece: "", leaf_member: "") {
+           ServeDispatchLeafRefused { reason } => claim("a dispatch that declares no leaf of a decomposed item is refused with the guard's reason: " + reason,
+                string_contains(s: reason, pattern: "must name a leaf"))
+             ServeDispatchLeafDeclared { grain: _ } => claim("a dispatch that declares no leaf of a decomposed item was allowed to launch", false)
+             ServeDispatchLeafMalformed { field: f, why: w } => claim("a blank declaration was refused as malformed at " + f + ": " + w, false)
+           }
+      && match serve_dispatch_claim_declaration(node_id: item() as String, leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
+           ServeDispatchLeafRefused { reason } => claim("a well-formed coordinate the decomposition does not hold is refused: " + reason,
+                string_contains(s: reason, pattern: "not a leaf"))
+             ServeDispatchLeafDeclared { grain: _ } => claim("a path the decomposition does not have was admitted", false)
+             ServeDispatchLeafMalformed { field: f, why: w } => claim("a planted path was refused as malformed at " + f + ": " + w, false)
+           }
+      && match serve_dispatch_claim_declaration(node_id: item() as String, leaf_stage: "a", leaf_piece: "0", leaf_member: "0") {
+           ServeDispatchLeafMalformed { field, why } => claim("a malformed coordinate is the caller's bad request, named by field (" + field + ": " + why + ")",
+                field == "leaf_stage")
+             _ => claim("a malformed coordinate reached the guard instead of the request's own refusal", false)
+           }
+    _ => claim("the decomposition's own leaf 0/0/0 was not admitted by the route's declaration", false)
+  }
+}
+
+// ── WORDS FOR THE ASSERTIONS ─────────────────────────────────────────────────────────────────────
+fn principal_words(p: EventPrincipal) -> String {
+  match p {
+    EventPrincipalAuthenticated { ref: r } => principal_ref_label(p: r)
+    _ => "a legacy principal"
+  }
+}
+
+fn round_trips(p: EventPrincipal) -> Bool {
+  match p {
+    EventPrincipalAuthenticated { ref: r } => match principal_ref_parse_label(s: principal_ref_label(p: r)) {
+      Present { value: back } => (principal_ref_label(p: back) == principal_ref_label(p: r))
+      Absent => false
+    }
+    _ => false
+  }
+}
+
+fn binding_words(binding: AttemptRequestBinding) -> String {
+  match binding {
+    RequestClaimBound { claim } => join(["bound to claim ", claim as String], "")
+    RequestAutonomous => "autonomous: no request, no claim"
+  }
+}
+
+fn outcome_words(outcome: ResultReturnOutcome) -> String {
+  match outcome {
+    ResultReturnNoRequest { node_id, attempt_key: _, reason } => join(["ResultReturnNoRequest(", reason, ")"], "")
+    _ => "another settlement"
+  }
+}
+
+// ── THE CONTROLS THE MERGE REVIEW OF 415ab108e2d ASKED FOR ───────────────────────────────────────
+// Two production defects that review found in this leaf's own route, each pinned where it lived.
+//
+//   P1-1, the binding shortcut. attempt_request_binding_commit_for_instance served ANY readable binding,
+//        so a pre-existing RequestAutonomous record authorized a new unclaimed dispatch, a replay that
+//        declared a DIFFERENT leaf kept the first leaf's claim, and a replay answering a different cause
+//        never met the carrier's same-command check. The commit now routes an existing binding through the
+//        ONE authority that separates a replay of the same command (EventAlreadyPresent) from reuse of an
+//        operation identity under another payload (operation-conflict): gunbc.roadmap.roadmap_event_carrier
+//        roadmap_event_append, reached by dispatching the claim the same command would have opened.
+//        RED AT 415ab108e2d: the different-leaf replay, the different-cause replay, and the autonomous
+//        record authorizing a dispatch. The identical replay and the crash-window recovery were NOT red
+//        there -- they were green by a shortcut that asked nothing of the carrier -- and are pinned because
+//        the fix must not break them; each says which it is.
+//
+//   P1-2, admission after staging. The grain refusal arrived after
+//        belt_attempt_state_initialize_for_instance had already created the attempt-state directory and
+//        written its key, alignment, fingerprint, admission and launch records, the worker event log, the
+//        validation receipt, the oracle pin and the spawn origin -- so the timer's Pathless dispatch left a
+//        half-materialized attempt behind every time. Admission now runs at that route's ENTRY, and again at
+//        belt_spawn_stage's first statement (before it claims and builds the worktree); both consume the one
+//        guard through gunbc.roadmap.roadmap_attempt_request_binding dispatch_grain_admission.
+//        RED AT 415ab108e2d: the resource absence below.
+//
+// THE NODE THE INITIALIZATION ROUTE IS GIVEN: the item itself, with an unspecified execution contract, so
+// the route's own validation and oracle steps read what the node says and nothing is smuggled in beside it.
+fn item_node() -> RoadmapNode {
+  RoadmapNode {
+    identity: "rnfx_RWT4XRCGS4GR90YZXK0Y" as RoadmapNodeIdentity,
+    node: item(),
+    line: DerivableLine { prs: [1], title: "emitter-produces-main-rs", description: "" },
+    carriers: [],
+    dispatch: Dispatchable { repo: "gunbc", acceptance: PrsMerged },
+    execution: ExecutionContractUnspecified,
+    owner: "",
+    parent: none,
+  }
+}
+
+// THE PRODUCTION INITIALIZATION ROUTE -- the entry belt_spawn_stage runs to materialize an attempt, with
+// the arguments the spawn hands it. Only the attempt key, the cause and the DECLARED LEAF vary below.
+fn stage_attempt(instance: HostDashboardInstance, key: String, cause: LaunchCause, grain: ClaimGrain) -> AttemptStateInitialization {
+  belt_attempt_state_initialize_for_instance(
+    instance: instance,
+    node: item_node(),
+    attempt_key: key,
+    admission_receipt: "witness-admission-receipt",
+    launch: launch_fixture_identity(node_id: item() as String, cause: cause, mode: AutomaticReady),
+    binding: AlignmentBinding { attempt_identity: "witness-attempt-" + key, fingerprint: "witness-fingerprint" },
+    request: LaunchAutonomous { grain: grain },
+    process_fingerprint: "witness-process-fingerprint" as NonEmptyStr,
+    executor: RealExecutorOrigin,
+    probed_at: recorded_at(),
+  )
+}
+
+// THE SCENARIO THE STAGING CONTROLS RUN IN: a real carrier, a real worktree WITH an observable HEAD (the
+// prerequisite the route itself demands, so nothing can be blamed on a missing tree), and deliberately NO
+// attempt-state directory -- not the root and none of its subdirectories. That is what makes the absence
+// below falsifiable: the same scenario with a declared leaf is shown to create every one of those records,
+// so a refusal that leaves them absent is the guard's doing and never an unwritable path or a missing tree.
+fn with_stage_ready_scenario(template: String, key: String, body: fn(HostDashboardInstance) -> Bool) -> DispatchRun {
+  match roadmap_event_carrier_run_scoped(
+    template: template as NonEmptyStr,
+    body: fn(scratch) { stage_ready_scenario_judgement(key: key, body: body, scratch: scratch) }) {
+    RoadmapCarrierScopedMintRefused { detail: d } => {
+      let _unjudged = claim("the scratch carrier could not be minted: " + d, false)
+      DispatchRun { judged: false, torn_down: true }
+    }
+    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
+      DispatchRun { judged: judged, torn_down: torn_down }
+  }
+}
+
+fn stage_ready_scenario_judgement(key: String, body: fn(HostDashboardInstance) -> Bool, scratch: RoadmapEventCarrierScratch) -> Bool {
+  let instance: HostDashboardInstance = fabric_fixture_instance(root: scratch.path)
+  match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+    RoadmapEventCarrierRefused { step: step, detail: detail } =>
+      claim("the scratch event carrier could not be stood up at " + step + ": " + detail, false)
+    RoadmapEventCarrierReady { instance: provisioned, layout: _, scratch: _ } =>
+      if stage_worktree_head(instance: provisioned, key: key) { body(provisioned) } else { false }
+  }
+}
+
+// THE WORKTREE THE ROUTE MUST BE ABLE TO OBSERVE, with one commit so `git rev-parse HEAD` answers. Without
+// it the route refuses at its own spawn-base-sha step, and the control would test that step instead of the
+// grain admission the review asked to move in front of all of this.
+fn stage_worktree_head(instance: HostDashboardInstance, key: String) -> Bool {
+  let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: item(), attempt_key: key)
+  let _made = shell.Mkdir.Parents(path: worktree as FilePath)
+  // The tree the actuator provisions with its OWN argvs before it runs the initialization route: the route's
+  // first step lists this directory, so a scenario that omitted it would test that step instead of the one
+  // under test. Provisioning it first also makes the refused dispatch's absence claim the sharp kind -- the
+  // directory is there, and the refused launch left it EMPTY of records.
+  let provision = map(attempt_state_prepare_argvs_for_instance(instance: instance, node_id: item(), attempt_key: key),
+    argv => BeltExecStep { step: "scratch-attempt-state-prepare", command: argv })
+  match belt_exec_steps(steps: concat([
+    BeltExecStep { step: "scratch-worktree-init", command: HostExecArgv { program: "git", args: ["init", "--quiet", worktree] } },
+    BeltExecStep {
+      step: "scratch-worktree-commit",
+      command: HostExecArgv { program: "git", args: [
+        "-C", worktree, "-c", "user.email=witness@gunbc.invalid", "-c", "user.name=witness",
+        "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "--no-verify", "-m", "the attempt's base",
+      ] },
+    },
+  ], provision), workdir: worktree) {
+    ExecStepsOk => true
+    ExecStepFailed { step, detail } => claim("the scratch worktree could not be given an observable HEAD at " + step + ": " + detail, false)
+  }
+}
+
+// ONE RECORD OF THE ATTEMPT, as the route writes it: present with its content, or absent.
+fn attempt_record(instance: HostDashboardInstance, key: String, member: AttemptStateMember) -> String? {
+  match attempt_state_read_at(instance: instance, node: item() as String, attempt_key: key, member: member) {
+    FilesystemReadSucceeded { content } => Present { value: content }
+    FilesystemReadRefused { error: _ } => none
+  }
+}
+
+fn absent_record_claim(what: String, instance: HostDashboardInstance, key: String, member: AttemptStateMember) -> Bool {
+  match attempt_record(instance: instance, key: key, member: member) {
+    Present { value: content } => claim(what + " WAS written for a launch the guard refuses -- content: " + content, false)
+    Absent => claim(what + " was not written", true)
+  }
+}
+
+// EVERY ATTEMPT RESOURCE belt_attempt_state_initialize_for_instance writes, asked whether ANY of it
+// exists: the directory, then each record by name, then the two facts the leaf is about. The worker event
+// log lives inside the directory, so the directory's absence covers it -- named here so the claim says so.
+fn attempt_resources_absent(instance: HostDashboardInstance, key: String) -> Bool {
+  // THE DIRECTORY ITSELF, listed rather than asked whether it is ready: an empty directory would be a
+  // half-materialized attempt too, so the listing's own entries are what settle it. Everything the route
+  // writes -- its records, and the worker event log among them -- lives inside this directory, so its
+  // absence is the strongest form the claim takes.
+  match attempt_state_listing(
+    path: attempt_state_directory_text(instance: instance, node_id: item(), attempt_key: key, directory: AttemptDirectoryRoot) as String,
+    what: "the refused attempt's state directory",
+  ) {
+    AttemptStateListingRead { entries } =>
+      // The directory itself is the actuator's own provisioning, so it is there in both arms; what the refused
+      // launch must NOT have put in it is any record of the attempt. These are the file names the route
+      // writes in this directory, the same three the admitted arm is claimed to have written.
+      claim("the refused launch wrote no attempt record into the provisioned directory, which lists: [" + entries + "]",
+        !string_contains(s: entries, pattern: "attempt-key")
+          && !string_contains(s: entries, pattern: "alignment-binding")
+          && !string_contains(s: entries, pattern: "request-binding"))
+    AttemptStateListingUnreadable { detail } =>
+      claim("the attempt-state directory the actuator provisions is not even there: " + detail, false)
+  }
+    && absent_record_claim("the attempt's key record", instance, key, AttemptKeyRecord)
+    && absent_record_claim("the attempt's alignment binding", instance, key, AttemptAlignmentBinding)
+    && absent_record_claim("the attempt's process fingerprint", instance, key, AttemptProcessFingerprint)
+    && absent_record_claim("the attempt's environment admission", instance, key, AttemptEnvironmentAdmission)
+    && absent_record_claim("the attempt's launch identity", instance, key, AttemptLaunchIdentity)
+    && absent_record_claim("the attempt's validation receipt", instance, key, AttemptValidationReceipt)
+    && absent_record_claim("the attempt's oracle pin (identity)", instance, key, AttemptOracleIdentity)
+    && absent_record_claim("the attempt's oracle pin (revision)", instance, key, AttemptOracleRevision)
+    && absent_record_claim("the attempt's oracle-pin record", instance, key, AttemptOraclePinRefused)
+    && absent_record_claim("the attempt's spawn origin", instance, key, AttemptSpawnOrigin)
+    && absent_record_claim("the attempt's request binding", instance, key, AttemptRequestBindingFile)
+    && match read_log(instance: instance) {
+         Observed { events: events, ids_joined: _, envelopes: envelopes } =>
+           claim("no Claimed reached the ledger; the log holds " + to_string(value: events) + " event(s)", events == 0)
+             && claim("and it holds no claim in particular", claimed_count(envelopes: envelopes) == 0)
+         Unreadable { step: step, reason: reason } =>
+           claim("the ledger could not be read to prove the refusal wrote nothing (" + step + ": " + reason + ")", false)
+       }
+    // The request record itself is the last thing asked of: the reader would answer "indeterminate" for a
+    // record whose directory was never created, which is not a fact about what the dispatch wrote, so the
+    // record file above is the witness that no launch was authorized for an attempt that was never staged.
+}
+
+// ── CONTROL (a): AN IDENTICAL REPLAY, NOW ANSWERED BY THE CARRIER ────────────────────────────────
+// GREEN AT BOTH HEADS, and that is the point: the fix routes the replay through the carrier's same-command
+// check instead of serving the record, and a replay must still open NOTHING. One claim on the log, the
+// record's own id, and not one more event -- the second dispatch appended no receipt and no event.
+test fn an_identical_replay_through_the_commit_is_answered_with_the_original_claim_and_appends_nothing() -> Bool {
+  let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_replay_identical.XXXXXX", fn(instance) {
+    match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+      RequestBindingCommitted { binding: first_binding } => match first_binding {
+        RequestClaimBound { claim: first_claim } =>
+          match match read_log(instance: instance) {
+            Observed { events: before, ids_joined: _, envelopes: _ } => before
+            Unreadable { step: _, reason: _ } => -1
+          } {
+            before => match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+              RequestBindingCommitted { binding: replay_binding } => match replay_binding {
+                RequestClaimBound { claim: replay_claim } =>
+                  claim("the replay answered with the first claim's own id", (replay_claim as String) == (first_claim as String))
+                    && claim("the record still binds that one claim",
+                         match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+                           RequestBindingRead { binding: RequestClaimBound { claim } } => (claim as String) == (first_claim as String)
+                           _ => false
+                         })
+                    && match read_log(instance: instance) {
+                         Observed { events: after, ids_joined: _, envelopes: envelopes } =>
+                           claim("the replay appended nothing at all: the log still holds " + to_string(value: after) + " event(s)", after == before)
+                             && claim("and it is still exactly one Claimed", claimed_count(envelopes: envelopes) == 1)
+                         Unreadable { step: step, reason: reason } =>
+                           claim("the ledger could not be read after the replay (" + step + ": " + reason + ")", false)
+                       }
+                RequestAutonomous => claim("the replay answered as an unclaimed attempt", false)
+              }
+              RequestBindingCommitRefused { step, detail } =>
+                claim("the identical replay refused at " + step + ": " + detail + " -- an identical command must be answered with its own claim", false)
+            }
+          }
+        RequestAutonomous => claim("the first dispatch bound RequestAutonomous", false)
+      }
+      RequestBindingCommitRefused { step, detail } =>
+        claim("the first dispatch refused at " + step + ": " + detail + " -- the replay cannot be judged without it", false)
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// ── CONTROL (b): THE SAME ATTEMPT IDENTITY, A DIFFERENT LEAF DECLARED ─────────────────────────────
+// RED AT 415ab108e2d, where the record answered and the replay kept the FIRST leaf's claim: a dispatch
+// could re-declare which leaf its attempt key works on and be served the binding of the leaf it did not
+// declare. The carrier owns that fact: one operation identity, one command.
+test fn a_replay_declaring_a_different_leaf_under_the_same_attempt_identity_is_refused() -> Bool {
+  let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_replay_other_leaf.XXXXXX", fn(instance) {
+    match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+      RequestBindingCommitted { binding: RequestClaimBound { claim: first_claim } } =>
+        match other_leaf_grain() {
+          Absent => claim("1/0/0 is a well-formed leaf coordinate, so the parser must parse it", false)
+          Present { value: other } => match dispatch(instance: instance, cause: Operator, grain: other, key: attempt_key()) {
+            RequestBindingCommitted { binding: served } =>
+              claim("the same attempt key was served a binding for a DIFFERENT declared leaf (" + binding_words(binding: served) + ") -- the record answered where the carrier must", false)
+            RequestBindingCommitRefused { step, detail } =>
+              // THIS item's stage 0 holds exactly one leaf, so 1/0/0 is a coordinate the decomposition has
+              // never named and the ONE grain guard answers it before the append is asked. Either answer is
+              // the fix: what was broken at 415ab108e2d was being SERVED the first leaf's claim.
+              claim("the replay declaring a leaf the item does not have is refused, never served the first claim; step was " + step,
+                   step == "dispatch-claim-grain" || step == "dispatch-claim-operation-conflict")
+                && claim("and it says so in the guard's or the carrier's own words: " + detail,
+                   string_contains(s: detail, pattern: "not a leaf the item")
+                     || string_contains(s: detail, pattern: "operation identity already belongs to another"))
+                && claim("the first claim is still the only claim on the ledger",
+                   match read_log(instance: instance) {
+                     Observed { events: events, ids_joined: ids_joined, envelopes: envelopes } =>
+                       claimed_count(envelopes: envelopes) == 1 && events == 1 && string_contains(s: ids_joined, pattern: first_claim as String)
+                     Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
+                   })
+                && claim("and the attempt still binds the claim its own first dispatch opened",
+                   match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+                     RequestBindingRead { binding: RequestClaimBound { claim } } => (claim as String) == (first_claim as String)
+                     _ => false
+                   })
+          }
+        }
+      RequestBindingCommitted { binding: other } =>
+        claim("the first dispatch bound " + binding_words(binding: other) + " instead of its claim", false)
+      RequestBindingCommitRefused { step, detail } =>
+        claim("the first dispatch refused at " + step + ": " + detail + " -- the conflict cannot be judged without it", false)
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// ── CONTROL (c): THE SAME ATTEMPT IDENTITY, A DIFFERENT CAUSE ANSWERED ───────────────────────────
+// RED AT 415ab108e2d: the record was served, so an attempt opened by an operator's press could be
+// re-launched under the timer's cause and keep answering the operator -- return_to is a principal, and a
+// principal a replay can rewrite is a principal nobody declared.
+test fn a_replay_answering_a_different_cause_under_the_same_attempt_identity_is_refused() -> Bool {
+  let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_replay_other_cause.XXXXXX", fn(instance) {
+    match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+      RequestBindingCommitted { binding: RequestClaimBound { claim: first_claim } } =>
+        match dispatch(instance: instance, cause: Timer, grain: declared_leaf_grain(), key: attempt_key()) {
+          RequestBindingCommitted { binding: served } =>
+            claim("the same attempt key was served a binding under a DIFFERENT cause (" + binding_words(binding: served) + ") -- return_to must not be rewritable by a replay", false)
+          RequestBindingCommitRefused { step, detail } =>
+            claim("the conflicting replay is refused by the carrier's conflict authority, step was " + step,
+                 step == "dispatch-claim-operation-conflict")
+              && claim("the refusal names the identity it protects: " + detail,
+                 string_contains(s: detail, pattern: "operation identity already belongs to another"))
+              && claim("the claim on the ledger still answers the cause that opened it -- the operator's",
+                 match read_log(instance: instance) {
+                   Observed { events: _, ids_joined: _, envelopes: envelopes } =>
+                     claimed_count(envelopes: envelopes) == 1
+                       && match envelopes.first() {
+                            Present { value: env } => match env.event.kind {
+                              Claimed { assignee: _, return_to: return_to, grain: _ } => principal_words(p: return_to) == "principal:gunbc/workflows/operator"
+                              _ => false
+                            }
+                            Absent => false
+                          }
+                   Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
+                 })
+              && claim("and the attempt still binds the first claim, not a second one",
+                 match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+                   RequestBindingRead { binding: RequestClaimBound { claim } } => (claim as String) == (first_claim as String)
+                   _ => false
+                 })
+        }
+      RequestBindingCommitted { binding: other } =>
+        claim("the first dispatch bound " + binding_words(binding: other) + " instead of its claim", false)
+      RequestBindingCommitRefused { step, detail } =>
+        claim("the first dispatch refused at " + step + ": " + detail, false)
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// ── CONTROL (d): A HISTORICAL AUTONOMOUS RECORD AUTHORIZES NOTHING NEW ──────────────────────────
+// RED AT 415ab108e2d, which read the record and served it: an attempt whose record said RequestAutonomous
+// -- every automatic dispatch before this leaf, and any attempt that ever bound without a claim -- was
+// admitted again with no claim and no claim opened. Keeping what such a record already authorized is one
+// thing; letting it authorize a dispatch that owes a claim of its own is the fabrication this refuses.
+test fn a_historical_autonomous_binding_cannot_authorize_a_new_unclaimed_dispatch() -> Bool {
+  let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_autonomous_replay.XXXXXX", fn(instance) {
+    match attempt_request_binding_create_for_instance(
+      instance: instance, node_id: item(), attempt_key: attempt_key(), binding: RequestAutonomous,
+    ) {
+      RequestBindingCommitted { binding: _ } =>
+        match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+          RequestBindingCommitted { binding: served } =>
+            claim("a dispatch was authorized by a historical autonomous record (" + binding_words(binding: served) + ") -- a readable record is not an admission", false)
+          RequestBindingCommitRefused { step, detail } =>
+            claim("the dispatch is refused by the binding authority, step was " + step, step == "request-binding-authority")
+              && claim("and the refusal says why, in the record's own terms: " + detail,
+                 string_contains(s: detail, pattern: "binds no claim"))
+              && claim("no claim was opened while a dispatch that owed one stood refused",
+                 match read_log(instance: instance) {
+                   Observed { events: events, ids_joined: _, envelopes: envelopes } => events == 0 && claimed_count(envelopes: envelopes) == 0
+                   Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
+                 })
+              && claim("and the attempt's record still says what it said -- the refusal rewrites no history",
+                 match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+                   RequestBindingRead { binding: RequestAutonomous } => true
+                   _ => false
+                 })
+        }
+      RequestBindingCommitRefused { step, detail } =>
+        claim("the historical record could not be planted (" + step + ": " + detail + ")", false)
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// ── CONTROLS (e1..e3): THE REAL SPAWN ROUTE, REFUSED, AND WHAT IT LEFT ─────────────────────────
+// RED AT 415ab108e2d. The same route -- belt_attempt_state_initialize_for_instance, the entry
+// belt_spawn_stage runs to materialize an attempt -- dispatched Pathless at a DECOMPOSED item wrote the
+// attempt-state directory and its records, the worker event log, the validation receipt, the oracle pin and
+// the spawn origin, and refused only at its last step. Three rows, one per fact, all in the SAME scenario
+// shape (a real carrier, a real worktree with an observable HEAD, and deliberately NO attempt-state
+// directory): the refusal, what it left behind, and -- the row that makes the absence evidence -- what the
+// same route writes the moment the dispatch declares the leaf.
+
+test fn a_pathless_dispatch_of_a_decomposed_item_refuses_at_the_grain_guard_before_staging() -> Bool {
+  let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_stage_refused.XXXXXX", attempt_key(), fn(instance) {
+    match stage_attempt(instance: instance, key: attempt_key(), cause: Timer, grain: Pathless) {
+      AttemptStateInitializationFailed { step, detail } =>
+        claim("the production initialization route refuses at the grain guard, step was " + step, step == "dispatch-claim-grain")
+          && claim("and it says nothing was staged: " + detail, string_contains(s: detail, pattern: "nothing was staged"))
+      AttemptStateInitialized =>
+        claim("the route INITIALIZED an attempt for a decomposed item dispatched with no leaf -- the timer's ordinary dispatch staged a half-attempt", false)
+    }
+  })
+  run.judged && run.torn_down
+}
+
+test fn a_refused_automatic_dispatch_leaves_no_attempt_resource_behind_it() -> Bool {
+  let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_stage_absent.XXXXXX", attempt_key(), fn(instance) {
+    match stage_attempt(instance: instance, key: attempt_key(), cause: Timer, grain: Pathless) {
+      AttemptStateInitializationFailed { step: _, detail: _ } => attempt_resources_absent(instance: instance, key: attempt_key())
+      AttemptStateInitialized => claim("a refused dispatch materialized the attempt", false)
+    }
+  })
+  run.judged && run.torn_down
+}
+
+test fn a_declared_leaf_stages_the_whole_attempt_through_the_production_route() -> Bool {
+  let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_stage_staged.XXXXXX", attempt_key(), fn(instance) {
+    match stage_attempt(instance: instance, key: attempt_key(), cause: Timer, grain: declared_leaf_grain()) {
+      AttemptStateInitializationFailed { step, detail } =>
+        claim("the route refused a dispatch that DECLARED the item's own leaf 0/0/0, at " + step + ": " + detail + " -- without this row the absence above would prove nothing", false)
+      AttemptStateInitialized =>
+        claim("with the leaf declared the same route passes the guard and materializes the attempt", true)
+          && attempt_resources_present(instance: instance, key: attempt_key())
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// ── CONTROLS (f1, f2): THE CRASH WINDOW RECOVERED BY THE PRODUCTION ROUTE ──────────────────────
+// GREEN AT BOTH HEADS, pinned because the fix routes recovery through the carrier too. The claim was
+// appended and the process died before its record landed; re-running the FULL production initialization
+// route -- through the worktree-HEAD observation, the attempt-state records, the worker event log, the
+// validation receipt, the oracle pin and the spawn origin, to the binding commit -- must establish the
+// ORIGINAL claim: one Claimed on the ledger, the record binding the id the interrupted attempt appended, no
+// second claim and nothing else appended.
+
+test fn the_production_route_recovers_an_interrupted_claim_commit_with_the_original_claim() -> Bool {
+  let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_stage_recover.XXXXXX", other_attempt_key(), fn(instance) {
+    match crash_window(instance: instance) {
+      Absent => claim("the crash window could not be set up (the claim was never appended, or its record already exists)", false)
+      Present { value: appended } => match worker_log_text(instance: instance) {
+        Absent => claim("the crash window left no worker event log, so it is not the state production re-entry meets", false)
+        Present { value: events_before } => match stage_attempt(instance: instance, key: other_attempt_key(), cause: Timer, grain: declared_leaf_grain()) {
+        AttemptStateInitializationFailed { step, detail } =>
+          claim("the production route refused to recover the attempt at " + step + ": " + detail
+                + " -- an attempt interrupted after its claim append comes back through this route with its worker event log already present", false)
+        AttemptStateInitialized =>
+          claim("the full production route recovered the interrupted commit", true)
+            && claim("and it found the worker event log ESTABLISHED -- neither deleted nor overwritten, the same member it was interrupted with",
+                 match worker_log_text(instance: instance) {
+                   Present { value: events_after } => events_after == events_before
+                   Absent => false
+                 })
+            && claim("and the record it wrote binds the claim the interrupted attempt appended, not a new one",
+               match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: other_attempt_key()) {
+                 RequestBindingRead { binding: RequestClaimBound { claim } } => (claim as String) == (appended as String)
+                 _ => false
+               })
+            && claim("with exactly one Claimed on the ledger and nothing else appended",
+               match read_log(instance: instance) {
+                 Observed { events: events, ids_joined: ids_joined, envelopes: envelopes } =>
+                   claimed_count(envelopes: envelopes) == 1 && events == 1 && string_contains(s: ids_joined, pattern: appended as String)
+                 Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
+               })
+        }
+      }
+    }
+  })
+  run.judged && run.torn_down
+}
+
+test fn the_recovered_attempt_is_fully_materialized_by_the_production_route() -> Bool {
+  let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_stage_recover_materialized.XXXXXX", other_attempt_key(), fn(instance) {
+    match crash_window(instance: instance) {
+      Absent => claim("the crash window could not be set up", false)
+      Present { value: _ } => match stage_attempt(instance: instance, key: other_attempt_key(), cause: Timer, grain: declared_leaf_grain()) {
+        AttemptStateInitializationFailed { step, detail } =>
+          claim("the production route refused the recovery at " + step + ": " + detail, false)
+        AttemptStateInitialized => attempt_resources_present(instance: instance, key: other_attempt_key())
+      }
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// THE CRASH WINDOW ITSELF: the claim is on the ledger, the worker event log is there, and the attempt's
+// record is not -- the state a dispatch interrupted between the append and the binding commit is left in.
+// EVERY piece of it is put there by the authority production itself uses (merge review of 377d61e9f10, P1):
+// the claim goes on through the dispatch-claim authority, and the log is created by the same attempt-state
+// append-log authority the actuator creates it with. Nothing here deletes or rewrites anything. The first
+// version of this helper removed the log the route had already written, which skipped the very state
+// re-entry meets: production answered AttemptAppendLogAlreadyExists before it ever reached the binding, so
+// the recovery these rows claim was never the one the route performs. Its answer is the claim id the
+// interrupted attempt appended, which the recovery must be the one to reuse; none, when the window could
+// not be built as production would leave it.
+fn crash_window(instance: HostDashboardInstance) -> RoadmapEventId? {
+  match dispatch_claim_open_for_instance(
+    instance: instance, node_id: item(), attempt_key: other_attempt_key(),
+    grain: declared_leaf_grain(), principals: dispatch_claim_principals(cause: Timer), recorded_at: recorded_at(),
+  ) {
+    DispatchClaimHeld { claim: appended, opened: opened } =>
+      if !opened {
+        none
+      } else {
+        match attempt_append_log_host_create(
+          instance: instance, node: item() as String, attempt_key: other_attempt_key(), member: AttemptWorkerEvents,
+        ) {
+          AttemptAppendLogCreated { path: _, created_mode: _ } =>
+            // The window is the RECORD file being absent -- and the log being present, which is what made
+            // this crash unrecoverable at 377d61e9f10.
+            match attempt_record(instance: instance, key: other_attempt_key(), member: AttemptRequestBindingFile) {
+              Absent => Present { value: appended }
+              Present { value: _ } => none
+            }
+          _ => none
+        }
+      }
+    DispatchClaimRefused { step: _, reason: _ } => none
+  }
+}
+
+// THE WORKER EVENT LOG, read back through the state authority the route reads it with. The recovery is
+// claimed to ESTABLISH this member, never to create it again: an absent file or changed bytes are the
+// deletion and the overwrite this control exists to refuse.
+fn worker_log_text(instance: HostDashboardInstance) -> String? {
+  let read = Filesystem.Read(
+    path: attempt_log_member_text(
+      instance: instance, node_id: item(), attempt_key: other_attempt_key(), member: AttemptWorkerEvents,
+    ),
+  )
+  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    FilesystemReadSucceeded { content } => Present { value: content }
+    FilesystemReadRefused { error: _ } => none
+  }
+}
+
+// EVERY ATTEMPT RESOURCE THE ROUTE WRITES, asked whether it is THERE -- the converse of the absence
+// function above, and the reason that absence means something: the same scenario, the same instance, the
+// same paths, with the leaf declared, writes all of it. The oracle pin for a node whose execution contract
+// declares no validation is the refused-record the route itself writes, so it is named as what it is.
+fn attempt_resources_present(instance: HostDashboardInstance, key: String) -> Bool {
+  match attempt_state_listing(
+    path: attempt_state_directory_text(instance: instance, node_id: item(), attempt_key: key, directory: AttemptDirectoryRoot) as String,
+    what: "the staged attempt's state directory",
+  ) {
+    AttemptStateListingRead { entries } =>
+      claim("the provisioned directory now carries the attempt's records; it lists: [" + entries + "]",
+        string_contains(s: entries, pattern: "attempt-key")
+          && string_contains(s: entries, pattern: "alignment-binding")
+          && string_contains(s: entries, pattern: "request-binding"))
+    AttemptStateListingUnreadable { detail } =>
+      claim("the attempt-state directory was NOT created even though the route reported the attempt materialized: " + detail, false)
+  }
+    && present_record_claim("the attempt's key record", instance, key, AttemptKeyRecord)
+    && present_record_claim("the attempt's alignment binding", instance, key, AttemptAlignmentBinding)
+    && present_record_claim("the attempt's process fingerprint", instance, key, AttemptProcessFingerprint)
+    && present_record_claim("the attempt's environment admission", instance, key, AttemptEnvironmentAdmission)
+    && present_record_claim("the attempt's launch identity", instance, key, AttemptLaunchIdentity)
+    && present_record_claim("the attempt's validation receipt", instance, key, AttemptValidationReceipt)
+    && present_record_claim("the attempt's oracle-pin record", instance, key, AttemptOraclePinRefused)
+    && present_record_claim("the attempt's spawn origin", instance, key, AttemptSpawnOrigin)
+    && present_record_claim("the attempt's request binding", instance, key, AttemptRequestBindingFile)
+}
+
+fn present_record_claim(what: String, instance: HostDashboardInstance, key: String, member: AttemptStateMember) -> Bool {
+  match attempt_record(instance: instance, key: key, member: member) {
+    Present { value: _ } => claim(what + " was written by the completed route", true)
+    Absent => claim(what + " is MISSING although the route reported the attempt materialized", false)
+  }
+}
+
+// ── CONTROL (f): A VALIDATION THAT WRITES IS NOT A VALIDATION (merge review of 377d61e9f10, P1) ────
+// RED AT 377d61e9f10, where the branch that checks an existing binding handed the record's claim to
+// dispatch_claim_open_for_instance: with no receipt behind it the opener APPENDED a second claim into the
+// ledger and only then refused the binding -- so the check that was supposed to decide whether the dispatch
+// owed a claim had itself written a fact, and a refused dispatch left a claim on the log. The commit now
+// ASKS the operation-identity authority what ran under this dispatch's own operation and writes nothing: the
+// ledger is read before and after the refusal and must not have moved, not by one event and not by one id.
+test fn a_claim_this_dispatch_never_opened_is_refused_without_appending_anything() -> Bool {
+  let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_no_receipt.XXXXXX", fn(instance) {
+    // A HUMAN ASSIGNMENT opens the claim: the issue-command authority, under an operation identity that
+    // belongs to the assignment, not to any dispatch of this attempt key.
+    match issue_command_apply(
+      layout: roadmap_event_carrier_layout_for_instance(instance: instance),
+      command: AssignIssue {
+        subject: IssueCommandSubject {
+          node: item(), author: assignment_principal(),
+          operation: "assign-witness-claim" as NonEmptyStr, expected: none,
+        },
+        assignee: assignment_principal(), return_to: assignment_principal(), grain: declared_leaf_grain(),
+      },
+      recorded_at: recorded_at(),
+    ) {
+      CarrierClosed { result: EventAppended { id: assigned, published_as: _ }, close: _ } =>
+        match attempt_request_binding_create_for_instance(
+          instance: instance,
+          node_id: item(),
+          attempt_key: attempt_key(),
+          binding: RequestClaimBound { claim: assigned },
+        ) {
+          RequestBindingCommitted { binding: _ } => match read_log(instance: instance) {
+            Observed { events: before, ids_joined: ids_before, envelopes: envelopes } =>
+              if claimed_count(envelopes: envelopes) != 1 {
+                claim("the witness could not plant an assigned claim on the ledger", false)
+              } else {
+                match dispatch(instance: instance, cause: Timer, grain: declared_leaf_grain(), key: attempt_key()) {
+                  RequestBindingCommitted { binding: served } =>
+                    claim("a claim this dispatch never opened was served to it as its binding (" + binding_words(binding: served)
+                          + ") -- no receipt of its own operation answered for it", false)
+                  RequestBindingCommitRefused { step, detail } =>
+                    claim("a claim no receipt of this dispatch's operation answers is refused, never adopted (step " + step + ")",
+                         step == "request-binding-authority")
+                      && claim("and the refusal says the operation never ran: " + detail,
+                         string_contains(s: detail, pattern: "no receipt") || string_contains(s: detail, pattern: "never ran"))
+                      && match read_log(instance: instance) {
+                           Observed { events: after, ids_joined: ids_after, envelopes: envelopes_after } =>
+                             claim("the refused validation APPENDED NOTHING: " + to_string(value: before)
+                                   + " event(s) on the ledger before, " + to_string(value: after) + " after",
+                                  after == before && claimed_count(envelopes: envelopes_after) == 1)
+                               && claim("and the same ids are on it as before the check: " + ids_after, ids_before == ids_after)
+                           Unreadable { step: step, reason: reason } =>
+                             claim("the ledger could not be read after the refusal (" + step + ": " + reason + ")", false)
+                         }
+                }
+              }
+            Unreadable { step: step, reason: reason } =>
+              claim("the ledger could not be read after the assignment was planted (" + step + ": " + reason + ")", false)
+          }
+          RequestBindingCommitRefused { step, detail } =>
+            claim("the assigned claim could not be planted in the attempt's record (" + step + ": " + detail + ")", false)
+        }
+      CarrierClosed { result: EventAlreadyPresent { id: _ }, close: _ } =>
+        claim("the assignment the witness plants was already on the ledger", false)
+      CarrierClosed { result: EventAppendRefused { id: _, step: step, reason: reason }, close: _ } =>
+        claim("the assignment the witness plants was refused (" + step + ": " + reason + ")", false)
+    }
+  })
+  run.judged && run.torn_down
+}
+
+fn assignment_principal() -> EventPrincipal {
+  EventPrincipalAuthenticated { ref: PrincipalRef {
+    authority: "google-oidc" as NonEmptyStr,
+    namespace: "accounts" as NonEmptyStr,
+    subject: "keen-badger-866-assignment-witness" as NonEmptyStr,
+  } }
+}
+
+// ── CONTROL (g): THE TIMER RESUMES WHAT IT ALREADY BOUND (merge review of 377d61e9f10, P1) ─────────
+// RED AT 377d61e9f10, where the grain guard was asked of EVERY autonomous launch by shape: the ruling paused
+// FRESH dispatch of a decomposed item that declares no leaf, and the same refusal then fell on the timer
+// RESUMING an attempt it had already bound -- work that was already admitted, with no leaf left to declare.
+// Only fresh dispatch is paused. A continuation consumes its original binding: the guard is asked only of an
+// attempt that carries no binding yet, and what the continuation is served afterwards is the same claim, the
+// same ledger, one claim on it.
+test fn the_timer_resumes_an_established_attempt_under_its_original_binding() -> Bool {
+  let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_timer_resume.XXXXXX", attempt_key(), fn(instance) {
+    match stage_attempt(instance: instance, key: attempt_key(), cause: Operator, grain: declared_leaf_grain()) {
+      AttemptStateInitializationFailed { step, detail } =>
+        claim("the fresh dispatch refused at " + step + ": " + detail + " -- the resume cannot be judged without it", false)
+      AttemptStateInitialized => match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+        RequestBindingRead { binding: RequestClaimBound { claim: bound } } =>
+          match stage_attempt(instance: instance, key: attempt_key(), cause: Timer, grain: Pathless) {
+            AttemptStateInitializationFailed { step, detail } =>
+              claim("the timer's resume of an attempt it already bound was refused at " + step + ": " + detail
+                    + " -- the ruling paused FRESH dispatch of a decomposed item, not the continuation of work already admitted", false)
+            AttemptStateInitialized =>
+              claim("the resume was admitted: a continuation brings no leaf to declare and needs none", true)
+                && claim("and it is served the SAME claim the fresh dispatch opened, not a second one",
+                     match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+                       RequestBindingRead { binding: RequestClaimBound { claim } } => (claim as String) == (bound as String)
+                       RequestBindingRead { binding: other } =>
+                         claim("the resume rewrote the binding to " + binding_words(binding: other), false)
+                       RequestBindingAbsent => claim("the resume left the attempt with no request record", false)
+                       RequestBindingUnreadable { reason } => claim("the request record could not be read after the resume (" + reason + ")", false)
+                     })
+                && claim("and the ledger still holds exactly the one claim the fresh dispatch opened",
+                     match read_log(instance: instance) {
+                       Observed { events: _, ids_joined: _, envelopes: envelopes } => claimed_count(envelopes: envelopes) == 1
+                       Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
+                     })
+          }
+        RequestBindingRead { binding: other } =>
+          claim("the fresh dispatch bound " + binding_words(binding: other) + ", so there is nothing to resume", false)
+        RequestBindingAbsent => claim("the fresh dispatch left no request record to resume", false)
+        RequestBindingUnreadable { reason } => claim("the fresh dispatch's record could not be read (" + reason + ")", false)
+      }
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// ── CONTROLS (g), (h), (i): THE RESUME BRANCH ITSELF (merge review of eac0e6863eb, P1) ──────────
+// WHY THE ROWS ABOVE ARE NOT ENOUGH HERE. Every control above reaches the launch through
+// attempt_request_binding_commit_for_instance -- directly, or through the initialization route -- and the
+// RESUMED-WORKER branch of the spawn runs neither: belt_spawn_stage's resume arm checks only that the
+// worker's tree is where it left it, skipping initialization and with it the binding commit, the prior and
+// the same-command comparison. So the route this head was reviewed at had NO check left on an explicit
+// declaration on a resume: the readable binding record exempted the launch from the grain guard, and the
+// branch skipped the one place a declaration was ever measured. The counterexample the review named -- an
+// attempt bound to leaf A, a resume naming an invalid leaf B -- walked straight through.
+//
+// These three rows drive the route that actually resumes: gunbc.roadmap.roadmap_belt_actuate
+// belt_actuate_spawn_exec_modeled under a Resume decision (the only producer of DispatchWorkerResumed), over
+// an attempt whose record binds the claim its own dispatch opened. They differ ONLY in the grain the resume
+// declares. The guard now runs at the head of the route, above the spawn plan and the session placement
+// (belt_actuate_spawn_with_origin), so the step a row sees IS the discriminator: a refused resume answers
+// at a guard step -- "dispatch-claim-operation-conflict", the carrier's own words -- while an admitted one
+// walks past the guard into the route's own next requirement, the session placement, step "not-admitted".
+// The scenarios provision a worktree and the attempt-state tree, so the placement is the first thing an
+// admitted resume owes that a refused one never reaches; and every row reads the ledger afterwards to say
+// the same thing: exactly the one claim the attempt's own dispatch opened, never a second.
+fn resume_route(instance: HostDashboardInstance, cause: LaunchCause, grain: ClaimGrain, key: String) -> BeltSpawnOutcome {
+  let attempt = DispatchAttempt { instance: instance, node: item_node(), attempt_key: key }
+  let launch = launch_fixture_identity(node_id: item() as String, cause: cause, mode: AutomaticReady)
+  match fx_prepared_launch(
+    requested: attempt,
+    launch: SnapshotFreeLaunch { attempt: attempt, executor: HarnessWithoutSnapshot },
+    effort: ReasoningMedium,
+    model: ProviderAccountDefaultModel,
+  ) {
+    none => SpawnFailed {
+      node_id: item() as String, step: "fixture-preparation",
+      detail: "the fixture launch was not prepared, so the resume cannot be judged at all",
+      provider: "codex", launch: launch,
+    }
+    Present { value: prepared } => belt_actuate_spawn_exec_modeled(
+      probed_at: recorded_at(),
+      workdir: dispatch_worktree_path_for_instance(instance: instance, node_id: item(), attempt_key: key),
+      admission_receipt: "witness-admission-receipt",
+      provider_wire_label: "codex",
+      launch: launch,
+      prepared: prepared,
+      request: LaunchAutonomous { grain: grain },
+      decision: Resume { reason: "the worker is still resumable", attempt_key: key, ordinal: 2, causes: ["witness-resume"] },
+    )
+  }
+}
+
+// THE STEP THE ROUTE ANSWERED AT, in one word, so a row can say WHICH of its checks admitted or refused a
+// resume: "dispatch-claim-operation-conflict" is the carrier's, "dispatch-claim-grain" the guard's,
+// "resume-worktree" the route's own next requirement after an admission.
+fn spawn_step(outcome: BeltSpawnOutcome) -> String {
+  match outcome {
+    SpawnFailed { node_id: _, step: step, detail: _, provider: _, launch: _ } => step
+    Spawned { node_id: _, session_name: _, provider: _, launch: _ } => "spawned"
+    SpawnNotAdmitted { node_id: _, refusal: _ } => "not-admitted"
+    SpawnLaunchPending { node_id: _, session_name: _, provider: _, launch: _, entry: _ } => "launch-pending"
+  }
+}
+
+fn spawn_words(outcome: BeltSpawnOutcome) -> String {
+  match outcome {
+    SpawnFailed { node_id: _, step: step, detail: detail, provider: _, launch: _ } => step + ": " + detail
+    Spawned { node_id: _, session_name: name, provider: _, launch: _ } => "spawned as " + name
+    SpawnNotAdmitted { node_id: _, refusal: _ } => "not admitted"
+    SpawnLaunchPending { node_id: _, session_name: name, provider: _, launch: _, entry: _ } => "launch pending as " + name
+  }
+}
+
+// THE ATTEMPT THE THREE ROWS RESUME: bound, by its own dispatch, to the claim that dispatch opened.
+fn bound_attempt(instance: HostDashboardInstance) -> Bool {
+  match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+    RequestBindingCommitted { binding: RequestClaimBound { claim: _ } } => true
+    RequestBindingCommitted { binding: other } =>
+      claim("the fresh dispatch bound " + binding_words(binding: other) + ", so there is no claim-bound attempt to resume", false)
+    RequestBindingCommitRefused { step, detail } =>
+      claim("the fresh dispatch refused at " + step + ": " + detail + " -- the resume cannot be judged without it", false)
+  }
+}
+
+// CONTROL (g): A RESUME THAT DECLARES A LEAF THE ATTEMPT NEVER OWNED IS REFUSED, at the real route, by the
+// carrier -- and the refusal is the same authority the fresh dispatch's declaration is measured by, so a
+// resume can no longer be admitted by a check the dispatch itself would fail.
+test fn a_resume_declaring_a_leaf_the_attempt_never_owned_is_refused_on_the_real_resume_route() -> Bool {
+  let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_resume_conflict.XXXXXX", attempt_key(), fn(instance) {
+    if !bound_attempt(instance: instance) { false }
+    else {
+      match other_leaf_grain() {
+        Absent => claim("1/0/0 is a well-formed leaf coordinate, so the parser must parse it", false)
+        Present { value: other } =>
+          match resume_route(instance: instance, cause: Timer, grain: other, key: attempt_key()) {
+            outcome =>
+              claim("the resume declaring a leaf this attempt never owned is refused, never admitted (it answered "
+                    + spawn_words(outcome: outcome) + ")", spawn_step(outcome: outcome) == "dispatch-claim-operation-conflict")
+                && claim("and the ledger gained no second claim while it stood refused",
+                     match read_log(instance: instance) {
+                       Observed { events: _, ids_joined: _, envelopes: envelopes } => claimed_count(envelopes: envelopes) == 1
+                       Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
+                     })
+                && claim("and the attempt still binds the claim its own dispatch opened -- the check wrote nothing",
+                     match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+                       RequestBindingRead { binding: RequestClaimBound { claim: _ } } => true
+                       RequestBindingRead { binding: other } =>
+                         claim("the refused resume rewrote the binding to " + binding_words(binding: other), false)
+                       RequestBindingAbsent => claim("the refused resume left the attempt with no request record", false)
+                       RequestBindingUnreadable { reason } => claim("the request record could not be read after the refusal (" + reason + ")", false)
+                     })
+          }
+      }
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// CONTROL (h): A RESUME THAT DECLARES THE LEAF THE ATTEMPT WAS BOUND TO PROCEEDS -- the check is the
+// carrier's conflict, not a blanket ban on declaring; a resume that contradicts nothing is admitted and the
+// route walks on to its own next requirement.
+test fn a_resume_declaring_the_very_leaf_the_attempt_was_bound_to_proceeds_on_the_real_resume_route() -> Bool {
+  let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_resume_same_leaf.XXXXXX", attempt_key(), fn(instance) {
+    if !bound_attempt(instance: instance) { false }
+    else {
+      match resume_route(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+        outcome =>
+          claim("the resume declaring the leaf the attempt was bound to was admitted (it answered "
+                + spawn_words(outcome: outcome) + ")",
+                spawn_step(outcome: outcome) == "not-admitted"
+                  && !string_contains(s: spawn_words(outcome: outcome), pattern: "the operation identity"))
+            && claim("and it was admitted WITHOUT a claim being opened -- one claim, the attempt's own",
+                 match read_log(instance: instance) {
+                   Observed { events: _, ids_joined: _, envelopes: envelopes } => claimed_count(envelopes: envelopes) == 1
+                   Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
+                 })
+      }
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// CONTROL (i): A PATHLESS RESUME OF A BOUND ATTEMPT PROCEEDS on the real route -- the exemption the ruling
+// granted (msg_950950e2) is a CONTINUATION's, and it survives this head's tightening intact: the timer's
+// wake brings no leaf to declare and needs none, on the branch that declares no binding commit at all.
+test fn a_pathless_resume_of_a_bound_attempt_proceeds_on_the_real_resume_route() -> Bool {
+  let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_resume_pathless.XXXXXX", attempt_key(), fn(instance) {
+    if !bound_attempt(instance: instance) { false }
+    else {
+      match resume_route(instance: instance, cause: Timer, grain: Pathless, key: attempt_key()) {
+        outcome =>
+          claim("the timer's pathless resume of an attempt it already bound was admitted (it answered "
+                + spawn_words(outcome: outcome) + ")",
+                spawn_step(outcome: outcome) == "not-admitted"
+                  && !string_contains(s: spawn_words(outcome: outcome), pattern: "the operation identity"))
+            && claim("and the attempt is served the same single claim, never a second one",
+                 match read_log(instance: instance) {
+                   Observed { events: _, ids_joined: _, envelopes: envelopes } => claimed_count(envelopes: envelopes) == 1
+                   Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
+                 })
+      }
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// CONTROL (j): THE SAME LEAF, ANOTHER CAUSE -- the counterexample in its sharpest available form. A leaf is
+// not a bare coordinate: the claim it names was opened under a cause, and that cause is the result's
+// `return_to`. A resume that repeats the attempt's own leaf under ANOTHER cause therefore declares a claim
+// this attempt's operation did not open, and the carrier's same-command test is what says so -- the guard
+// cannot, because the coordinate it sees is one the item's decomposition does have. RED at every revision
+// before this one: 377d61e9f10 asked the guard (which admits an admissible leaf) and the resume branch
+// skipped the binding commit, and eac0e6863eb exempted the launch from the guard by the readable record and
+// skipped the commit too, so in both the declaration was judged by nobody and the launch walked on.
+test fn a_resume_repeating_the_bound_leaf_under_another_cause_is_refused_on_the_real_resume_route() -> Bool {
+  let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_resume_other_cause.XXXXXX", attempt_key(), fn(instance) {
+    if !bound_attempt(instance: instance) { false }
+    else {
+      match resume_route(instance: instance, cause: Timer, grain: declared_leaf_grain(), key: attempt_key()) {
+        outcome =>
+          claim("a resume repeating the bound leaf under the timer's cause after an operator's dispatch is refused (it answered "
+                + spawn_words(outcome: outcome) + ")", spawn_step(outcome: outcome) == "dispatch-claim-operation-conflict")
+            && claim("and the refusal is the carrier's own: " + spawn_words(outcome: outcome),
+                 string_contains(s: spawn_words(outcome: outcome), pattern: "operation identity already belongs to another"))
+            && claim("while the claim on the ledger still answers the cause that opened it",
+                 match read_log(instance: instance) {
+                   Observed { events: _, ids_joined: _, envelopes: envelopes } =>
+                     claimed_count(envelopes: envelopes) == 1
+                       && match envelopes.first() {
+                            Present { value: env } => match env.event.kind {
+                              Claimed { assignee: _, return_to: return_to, grain: _ } => principal_words(p: return_to) == "principal:gunbc/workflows/operator"
+                              _ => false
+                            }
+                            Absent => false
+                          }
+                   Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
+                 })
+      }
+    }
+  })
+  run.judged && run.torn_down
+}
