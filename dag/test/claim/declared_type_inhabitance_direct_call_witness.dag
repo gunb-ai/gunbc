@@ -572,7 +572,7 @@ test fn w_a_branded_product_refinement_at_an_unrelated_product_formal_still_refu
 // `collection_versus_established_identity`, which is why these two arms and the positives below
 // are read together -- an arm that refused every collection would pass both reds and destroy the
 // corpus.
-data list_value_at_record_formal_source: String = "module probe_inhabit_list_at_record\nimport std.types { Int, String, List }\ntype Rec { a: String }\nfn takes_rec(r: Rec) -> Int { 1 }\nfn a_list() -> List<String> { [\"--quiet\"] }\nfn probe() -> Int { takes_rec(r: a_list()) }\n"
+data list_value_at_record_formal_source: String = "module probe_inhabit_list_at_record\nimport std.types { Int, String, List }\ntype Rec { a: String }\nfn takes_rec(r: List<String>) -> Int { 1 }\nfn a_list() -> List<String> { [\"--quiet\"] }\nfn probe() -> Int { takes_rec(r: a_list()) }\n"
 
 test fn w_a_collection_at_a_nominal_product_formal_is_refused() -> CompileFixtureRow {
   row_count(fixture: single_module_fixture(inline_fixture_module(list_value_at_record_formal_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1)
