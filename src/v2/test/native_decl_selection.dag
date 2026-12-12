@@ -200,12 +200,16 @@ fn observation_is_entry_not_found(observation: NativeTestObservation) -> Bool {
 
 // THE ROUTE STOPS AT TYPED (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12). A well-typed
 // test identity now reports its OWN typing success, NativeTestTyped -- not a pass. This is a PRODUCER-level
-// control: it runs the changed native_test_eval_one over a real prepared module, not a hand-built verdict.
+// control: it runs the changed native_test_eval_one over a REAL prepared module (the sibling fixture's
+// lone plain `fn shared_name() -> Bool { true }` -- the same shape as the lane's live controls), not a
+// hand-built verdict. It uses derived_prepared (a self-contained ingest→resolve→infer), NOT the
+// warm-seam collision_prepared, which is only forced during the required floor and would read Absent in
+// a bare hermetic claim.
 test fn the_requested_declaration_is_selected_and_typed() -> Bool {
-  match collision_prepared() {
+  match derived_prepared() {
     Absent => false
     Present { value: prepared } =>
-      let observation = native_test_eval_one(prepared: prepared, declaration: ^real_test)
+      let observation = native_test_eval_one(prepared: prepared, declaration: ^shared_name)
       match observation.verdict {
         NativeTestTyped => true
         _ => false
@@ -214,13 +218,14 @@ test fn the_requested_declaration_is_selected_and_typed() -> Bool {
 }
 
 // THE EXECUTION REQUEST REFUSES, PRODUCER-LEVEL. native_lane_controls asks this route for a runtime
-// true/false; after the cut that request refuses at execution-unavailable (fatal = the owner reason,
-// class tag in the chain) rather than descending into the evaluator. Real prepared module, not a value.
+// true/false by way of native_test_exec_one; after the cut that request refuses at execution-unavailable
+// (fatal = the owner reason, class tag in the chain) rather than descending into the evaluator. Real
+// prepared module (derived_prepared), the same native_test_exec_one native_lane_controls drives.
 test fn the_execution_request_refuses_at_the_cut() -> Bool {
-  match collision_prepared() {
+  match derived_prepared() {
     Absent => false
     Present { value: prepared } =>
-      let observation = native_test_exec_one(prepared: prepared, declaration: ^real_test)
+      let observation = native_test_exec_one(prepared: prepared, declaration: ^shared_name)
       match observation.verdict {
         NativeTestRefused { stage: stage, diagnostics: d } =>
           native_test_stage_eq(a: stage, b: NativeTestStageExecutionUnavailable)
