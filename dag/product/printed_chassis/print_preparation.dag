@@ -4,6 +4,7 @@ import extdeps.languages.json.emit {JsonNull,JsonBool,JsonNumber,JsonString,Json
 import extdeps.shell.exec {ProcessOutputAbsent,ProcessOutputPresent}
 
 import std.bytes {bytes_octets,utf8_encode_bytes}
+import std.content_hash {Sha256Digest}
 import std.types {String,List,Int,NonEmptyStr,Bool,FilePath}
 import product.printing.process_geometry {preserves_print_plane,prototype_support_policy,support_policy_json,support_settings}
 import std.process {ProcessExit,ExitSuccess,exit_failure}
@@ -130,4 +131,14 @@ fn observe_process_batch(projects_json:String,output:String) -> ProcessExit {
  if !starts_with(s:output,prefix:"/") || !shell.Mkdir.Parents(path:output as FilePath).success {return exit_failure(reason:"Observation output must be an absolute writable directory")}
  let cad_runtime=match observe_cad_runtime(tree:host_state_tree()) {CadRuntimeObserved {runtime:c}=>c CadRuntimeRefused {reason:why}=>return exit_failure(reason:why)}
  run_kernel(cad_runtime:cad_runtime,script:concat(output,"/process-reader.py"),call:join(["\nprojects=json.loads(",literal(s:projects_json),")\nassert isinstance(projects,list) and projects and all(isinstance(p,str) and p for p in projects)\nfor project in projects:\n    report=observe_archived_process(project)\n    (pathlib.Path(",literal(s:output),")/(report['project_sha256']+'.process.json')).open('x').write(json.dumps(report,indent=2)+'\\n')\n"],""))
+}
+
+// SEVERAL PREPARED PLATES, ONE JOB (print_preparation_kernel join_plates). Each part is an archive that
+// prepare sliced and read back on its own, named by the digest its readback reported; the join re-hashes
+// each, refuses parts sliced with different settings, and writes the joined archive create-new with a
+// receipt beside it (<output>.join.json) whose project_sha256 is the job's digest.
+type JoinedPart {path:String,digest:Sha256Digest}
+fn join_prepared(runtime:PrintRuntimeReady,parts:List<JoinedPart>,output:String) -> ProcessExit {
+ let listed=serialize_json(v:json_array(elements:map(parts,p=>json_object(members:[json_kv(key:"path",value:json_string(s:p.path)),json_kv(key:"project_sha256",value:json_string(s:p.digest.hex as String))]))))
+ run_kernel(cad_runtime:print_runtime_cad(r:runtime),script:concat(output,".join.py"),call:join(["\njoin_plates(json.loads(",literal(s:listed),"),",literal(s:output),",",literal(s:concat(output,".join.json")),")\n"],""))
 }
