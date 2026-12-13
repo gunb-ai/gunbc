@@ -3737,6 +3737,15 @@ fn interpreted_serve_boot(
         sampling_method,
     )?;
     door.send(requests)?;
+    // RED CONTROL (node://demand-serve-program-image, red r5) -- NEVER MERGE. The stored arm loses the two
+    // readings this leaf owes: its launch-to-ready time and its resting resident set. The two cost claims
+    // (interpreted-serve-restart-cost-launch-to-ready, interpreted-serve-restart-cost-resting-memory) must
+    // say DID-NOT-HOLD on this head, while interpreted-serve-restart-cost-answers-the-same-call and
+    // interpreted-serve-restart-cost-records-neither-resolve-nor-typing keep holding: a restart that reports
+    // no cost is still a restart that answered the same call without walking the closure, and a claim that
+    // stayed green with the reading absent would be a claim about nothing.
+    door.measurements
+        .retain(|row| !row.starts_with("ready_ms=") && !row.starts_with("vm_rss_kib="));
     Ok(door.finish())
 }
 
