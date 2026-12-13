@@ -12,7 +12,7 @@ import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.compute.host_capacity { compute_seat_charge_returned }
 import gunbc.compute.attempt_lifecycle {
   AttemptSlotKeysAbsent, attempt_slot_keys, AttemptSlotKeysListed, AttemptSlotKeysRefused,
-  AttemptRecord, UnitLifecycle, UnitLifecycleUnknown,
+  AttemptRecord, UnitLifecycle, UnitLifecycleUnknown, attempt_record_reference, attempt_record_identity,
   RecoveryTrigger, RecoveryMayTerminate, RecoveryTooEarly, RecoveryUnitNotEnded, RecoveryTerminalRecordMayRelease, recovery_trigger,
   AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable, attempt_slot_read,
 }
@@ -314,9 +314,9 @@ fn session_activation_ensure_pass_at(
         outcomes: map(keys, k =>
           match attempt_slot_read(store: stores.slots.slots, reference: k) {
             AttemptSlotHeld { record: rec, generation: _ } =>
-              match session_attempt_name_of(identity: rec.identity) {
+              match session_attempt_name_of(identity: attempt_record_identity(r: rec)) {
                 Present { value: n } =>
-                  match session_reference_ordinal(reference: rec.reference, node_id: n.node_id, attempt_key: n.attempt_key) {
+                  match session_reference_ordinal(reference: attempt_record_reference(r: rec), node_id: n.node_id, attempt_key: n.attempt_key) {
                     // Converge each held placement under ITS OWN ordinal -- a resumed worker's placement is
                     // activated/collected on its resumed unit name, not the base one. A slot whose reference
                     // is not this identity's own naming is foreign; keep it, touch nothing.

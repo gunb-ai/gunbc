@@ -35,6 +35,16 @@ import std.durable_exclusive_hold {
 import std.durable_fence {
   FenceGenerationStale, fence_identity_verdict, fence_generation_verdict,
 }
+// THE ONE EXECUTION-ATTEMPT RECORD (gunbc#17664, execution-attempt-one-record). The attempt's
+// identity and WHY-IT-EXISTS are no longer re-spelled here as a String `identity` and String
+// `reference`; they are carried by the canonical fabric Attempt over its FabricIdentity pair and its
+// ExecutionAttemptLineage. What stays in this module is the provider-local facet the fabric record
+// deliberately does NOT carry -- the systemd unit the attempt owns, the seat grant, the declared
+// pre-launch window and the owner -- and the lifecycle fold that decides Reserved/Launching/Terminal.
+import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, WorkKey, DemandKey, fabric_identity_key }
+import product.fabric.execution { Attempt, ExecutionAttemptLineage, InitialAttempt, InfrastructureRetry, CapabilityEscalation, RequestedReexecution }
+import product.fabric.demand { ObservationReceiptRef }
+import std.algebra { string_contains }
 
 
 
@@ -204,9 +214,17 @@ fn attempt_owner_wire(o: AttemptOwner) -> String {
 // the charge; the debris sweep (a later slice) is what settles such records.
 data attempt_owner_legacy_why: String = "record predates the recorded owner"
 
+// THE RECORD IS THE FABRIC ATTEMPT PLUS THE PROVIDER FACET THE FABRIC DELIBERATELY OMITS.
+// `attempt` is the canonical product.fabric.execution Attempt: its identity is the FabricIdentity
+// pair (principal, key) and its reason-for-being is the ExecutionAttemptLineage. The duplicated
+// `identity`/`reference` String fields this replaces (gunbc#17664) were a second authority for both
+// -- the slot key and the work identity were re-spelled here, so a retry's cause was checked here and
+// on the fabric record and the two could disagree. They are DELETED. What stays is what only the
+// compute provider knows: the systemd unit the attempt writes (recovery reads it, never derives it),
+// the seat grant, the declared pre-launch window, and the owner. The position in the run is still
+// DERIVED from accepted receipts, never stored.
 type AttemptRecord {
-  identity: String
-  reference: String
+  attempt: Attempt<NonEmptyStr>
   unit: String
   granted: Kibibyte
   opened_at: EpochSecs
@@ -215,10 +233,31 @@ type AttemptRecord {
   owner: AttemptOwner
 }
 
+// A retry arm must cite the observation that classified the loss AND name the attempt it names as its
+// prior. A cause receipt that does not reference the prior is the absorbing "it probably died" -- the
+// classifier that discards the termination reason and makes a real compile error retry forever. It is
+// refused at the open, fail-closed (gunbc.design_argument::fail_closed). A first try and a
+// policy-driven reexecution need no cause; they are not loss claims.
+fn attempt_lineage_cites_its_cause(attempt: Attempt<NonEmptyStr>) -> Bool {
+  match attempt.lineage {
+    InitialAttempt { initiating_demand: _ } => true
+    RequestedReexecution { initiating_demand: _ } => true
+    InfrastructureRetry { prior_attempt: prior, cause_receipt: cause } =>
+      (cause as String) != "" && string_contains(s: cause as String, pattern: fabric_identity_key(id: prior) as String)
+    CapabilityEscalation { prior_attempt: prior, cause_receipt: cause } =>
+      (cause as String) != "" && string_contains(s: cause as String, pattern: fabric_identity_key(id: prior) as String)
+  }
+}
+
 fn attempt_record_json(r: AttemptRecord) -> JsonValue {
   json_object(members: [
-    json_kv(key: "identity", value: json_string(s: r.identity)),
-    json_kv(key: "reference", value: json_string(s: r.reference)),
+    json_kv(key: "principal", value: json_string(s: r.attempt.id.principal as String)),
+    json_kv(key: "identity", value: json_string(s: fabric_identity_key(id: r.attempt.work) as String)),
+    json_kv(key: "reference", value: json_string(s: fabric_identity_key(id: r.attempt.id) as String)),
+    json_kv(key: "lineage_kind", value: json_string(s: match r.attempt.lineage { InitialAttempt { initiating_demand: _ } => "initial"  RequestedReexecution { initiating_demand: _ } => "reexecution"  InfrastructureRetry { prior_attempt: _, cause_receipt: _ } => "infrastructure"  CapabilityEscalation { prior_attempt: _, cause_receipt: _ } => "escalation" })),
+    json_kv(key: "lineage_prior", value: json_string(s: match r.attempt.lineage { InitialAttempt { initiating_demand: _ } => ""  RequestedReexecution { initiating_demand: _ } => ""  InfrastructureRetry { prior_attempt: p, cause_receipt: _ } => fabric_identity_key(id: p) as String  CapabilityEscalation { prior_attempt: p, cause_receipt: _ } => fabric_identity_key(id: p) as String })),
+    json_kv(key: "lineage_cause", value: json_string(s: match r.attempt.lineage { InitialAttempt { initiating_demand: d } => fabric_identity_key(id: d) as String  RequestedReexecution { initiating_demand: d } => fabric_identity_key(id: d) as String  InfrastructureRetry { prior_attempt: _, cause_receipt: c } => c as String  CapabilityEscalation { prior_attempt: _, cause_receipt: c } => c as String })),
+    json_kv(key: "created_at", value: json_string(s: r.attempt.created_at as String)),
     json_kv(key: "unit", value: json_string(s: r.unit)),
     json_kv(key: "granted_kib", value: json_int(n: kibibyte_count(k: r.granted))),
     json_kv(key: "opened_at", value: json_int(n: r.opened_at)),
@@ -236,7 +275,57 @@ fn attempt_record_wire(r: AttemptRecord) -> String {
 }
 
 fn attempt_record_with_state(r: AttemptRecord, state: AttemptState) -> AttemptRecord {
-  AttemptRecord { identity: r.identity, reference: r.reference, unit: r.unit, granted: r.granted, opened_at: r.opened_at, launch_deadline: r.launch_deadline, state: state, owner: r.owner }
+  AttemptRecord { attempt: r.attempt, unit: r.unit, granted: r.granted, opened_at: r.opened_at, launch_deadline: r.launch_deadline, state: state, owner: r.owner }
+}
+
+// THE ONE CONSTRUCTION INTERFACE FOR A PROVIDER FACET ON A CANONICAL ATTEMPT. A first try (Initial)
+// is built here; the retry arms are built by the provider that knows the cause (work_provider's
+// compute_ceiling_retry_lineage). Suppliers supply values at the interface: principal, the work key,
+// the attempt key, and the provider-local facet. The position in the run is still derived, never set.
+fn attempt_record_with_lineage(
+  principal: NonEmptyStr,
+  work_key: NonEmptyStr,
+  attempt_key: NonEmptyStr,
+  lineage: ExecutionAttemptLineage<NonEmptyStr>,
+  unit: String,
+  granted: Kibibyte,
+  opened_at: EpochSecs,
+  launch_deadline: EpochSecs,
+  state: AttemptState,
+  owner: AttemptOwner,
+) -> AttemptRecord {
+  AttemptRecord {
+    attempt: Attempt {
+      id: FabricIdentity { principal: principal, key: attempt_key as ExecutionAttemptKey },
+      work: FabricIdentity { principal: principal, key: work_key as WorkKey },
+      lineage: lineage,
+      created_at: to_string(value: opened_at),
+    },
+    unit: unit,
+    granted: granted,
+    opened_at: opened_at,
+    launch_deadline: launch_deadline,
+    state: state,
+    owner: owner,
+  }
+}
+
+fn attempt_record_initial(
+  principal: NonEmptyStr,
+  work_key: NonEmptyStr,
+  attempt_key: NonEmptyStr,
+  unit: String,
+  granted: Kibibyte,
+  opened_at: EpochSecs,
+  launch_deadline: EpochSecs,
+  state: AttemptState,
+  owner: AttemptOwner,
+) -> AttemptRecord {
+  attempt_record_with_lineage(
+    principal: principal, work_key: work_key, attempt_key: attempt_key,
+    lineage: InitialAttempt { initiating_demand: FabricIdentity { principal: principal, key: work_key as DemandKey } },
+    unit: unit, granted: granted, opened_at: opened_at, launch_deadline: launch_deadline,
+    state: state, owner: owner)
 }
 
 // ── READING THE SLOT, AND UNREADABLE IS NEVER ABSENT ──────────────────────────────────────────
@@ -288,43 +377,98 @@ fn attempt_member_kibibytes(doc: JsonValue, key: String) -> Kibibyte? {
 // A RECORD THAT DOES NOT DECODE IS UNREADABLE, NOT EMPTY, for the same reason the slot is. The
 // state word is reconstructed from the same spelling attempt_state_wire emits, and a word this fold
 // does not know is unreadable rather than defaulted -- a future state must not read as Reserved,
-// because Reserved is the one state a launch may proceed from.
+// because Reserved is the one state a launch may proceed from. The identity members are the
+// canonical fabric Attempt projected onto the wire (principal, work key, attempt key, lineage): the
+// decode RE-ADMITS a FabricIdentity pair and an ExecutionAttemptLineage rather than storing bare
+// strings, so the decoded record carries the same authority the in-memory one does. A lineage arm
+// that does not cite its cause is refused here (see attempt_lineage_cites_its_cause).
+fn attempt_lineage_decode(kind: String, prior: String, cause: String, principal: NonEmptyStr) -> ExecutionAttemptLineage<NonEmptyStr>? {
+  if kind == "initial" {
+    Present { value: InitialAttempt { initiating_demand: FabricIdentity { principal: principal, key: cause as NonEmptyStr } } }
+  } else if kind == "reexecution" {
+    Present { value: RequestedReexecution { initiating_demand: FabricIdentity { principal: principal, key: cause as NonEmptyStr } } }
+  } else if kind == "infrastructure" {
+    if prior == "" || cause == "" { none } else {
+      Present { value: InfrastructureRetry { prior_attempt: FabricIdentity { principal: principal, key: prior as ExecutionAttemptKey }, cause_receipt: cause as ObservationReceiptRef } }
+    }
+  } else if kind == "escalation" {
+    if prior == "" || cause == "" { none } else {
+      Present { value: CapabilityEscalation { prior_attempt: FabricIdentity { principal: principal, key: prior as ExecutionAttemptKey }, cause_receipt: cause as ObservationReceiptRef } }
+    }
+  } else {
+    none
+  }
+}
+
 fn attempt_record_decode(text: String) -> AttemptRecord? {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap: _ } => none
     JsonDocumentParsed { value: doc } =>
-      match attempt_member(doc: doc, key: "identity") {
+      match attempt_member(doc: doc, key: "principal") {
         Absent => none
-        Present { value: identity } =>
-          match attempt_member(doc: doc, key: "reference") {
+        Present { value: principal } =>
+          match attempt_member(doc: doc, key: "identity") {
             Absent => none
-            Present { value: reference } =>
-              match attempt_member(doc: doc, key: "unit") {
+            Present { value: identity } =>
+              match attempt_member(doc: doc, key: "reference") {
                 Absent => none
-                Present { value: unit } =>
-                  match attempt_member_kibibytes(doc: doc, key: "granted_kib") {
+                Present { value: reference } =>
+                  match attempt_member(doc: doc, key: "lineage_kind") {
                     Absent => none
-                    Present { value: granted } =>
-                      match attempt_member_epoch(doc: doc, key: "opened_at") {
+                    Present { value: lineage_kind } =>
+                      match attempt_member(doc: doc, key: "lineage_prior") {
                         Absent => none
-                        Present { value: opened } =>
-                      match attempt_member_epoch(doc: doc, key: "launch_deadline") {
-                        Absent => none
-                        Present { value: deadline } =>
-                          match attempt_member(doc: doc, key: "state") {
+                        Present { value: lineage_prior } =>
+                          match attempt_member(doc: doc, key: "lineage_cause") {
                             Absent => none
-                            Present { value: word } =>
-                              match attempt_owner_decode(doc: doc) {
+                            Present { value: lineage_cause } =>
+                              match attempt_member(doc: doc, key: "created_at") {
                                 Absent => none
-                                Present { value: owner } =>
-                              match attempt_state_decode(word: word, detail: match attempt_member(doc: doc, key: "detail") { Present { value: d } => d  Absent => "" }) {
-                                Absent => none
-                                Present { value: state } =>
-                                  Present { value: AttemptRecord { identity: identity, reference: reference, unit: unit, granted: granted, opened_at: opened, launch_deadline: deadline, state: state, owner: owner } }
-                              }
+                                Present { value: created_at } =>
+                                  match attempt_lineage_decode(kind: lineage_kind, prior: lineage_prior, cause: lineage_cause, principal: principal as NonEmptyStr) {
+                                    Absent => none
+                                    Present { value: lineage } => {
+                                      let attempt = Attempt {
+                                        id: FabricIdentity { principal: principal as NonEmptyStr, key: reference as ExecutionAttemptKey },
+                                        work: FabricIdentity { principal: principal as NonEmptyStr, key: identity as WorkKey },
+                                        lineage: lineage,
+                                        created_at: created_at,
+                                      }
+                                      if !attempt_lineage_cites_its_cause(attempt: attempt) { none } else {
+                                      match attempt_member(doc: doc, key: "unit") {
+                                        Absent => none
+                                        Present { value: unit } =>
+                                          match attempt_member_kibibytes(doc: doc, key: "granted_kib") {
+                                            Absent => none
+                                            Present { value: granted } =>
+                                              match attempt_member_epoch(doc: doc, key: "opened_at") {
+                                                Absent => none
+                                                Present { value: opened } =>
+                                              match attempt_member_epoch(doc: doc, key: "launch_deadline") {
+                                                Absent => none
+                                                Present { value: deadline } =>
+                                                  match attempt_member(doc: doc, key: "state") {
+                                                    Absent => none
+                                                    Present { value: word } =>
+                                                      match attempt_owner_decode(doc: doc) {
+                                                        Absent => none
+                                                        Present { value: owner } =>
+                                                      match attempt_state_decode(word: word, detail: match attempt_member(doc: doc, key: "detail") { Present { value: d } => d  Absent => "" }) {
+                                                        Absent => none
+                                                        Present { value: state } =>
+                                                          Present { value: AttemptRecord { attempt: attempt, unit: unit, granted: granted, opened_at: opened, launch_deadline: deadline, state: state, owner: owner } }
+                                                      }
+                                                      }
+                                                  }
+                                              }
+                                              }
+                                          }
+                                      }
+                                      }
+                                    }
+                                  }
                               }
                           }
-                      }
                       }
                   }
               }
@@ -455,7 +599,8 @@ type AttemptPayloadCodec<P> {
   launch_deadline: fn(P) -> EpochSecs
 }
 
-fn attempt_record_reference(r: AttemptRecord) -> String { r.reference }
+fn attempt_record_reference(r: AttemptRecord) -> String { fabric_identity_key(id: r.attempt.id) as String }
+fn attempt_record_identity(r: AttemptRecord) -> String { fabric_identity_key(id: r.attempt.work) as String }
 fn attempt_record_state(r: AttemptRecord) -> AttemptState { r.state }
 fn attempt_record_opened_at(r: AttemptRecord) -> EpochSecs { r.opened_at }
 fn attempt_record_launch_deadline(r: AttemptRecord) -> EpochSecs { r.launch_deadline }

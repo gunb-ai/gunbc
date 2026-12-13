@@ -25,6 +25,7 @@ import gunbc.compute.host_capacity { TermSeconds,
 }
 import gunbc.compute.attempt_lifecycle {
   AttemptRecord, AttemptState, AttemptReserved, AttemptOwner, DispatchOwned,
+  attempt_record_initial, attempt_record_reference, attempt_record_with_state,
 }
 import gunbc.compute.work_provider_local {
   compute_reservation_reference, compute_open_attempt_minted, AttemptGate, AttemptGateReady, AttemptGateRefused, compute_open_retry_attempt,
@@ -107,16 +108,18 @@ fn made(path: String) -> Bool {
 }
 
 fn record_of(reference: String, state: AttemptState, owner: AttemptOwner) -> AttemptRecord {
-  AttemptRecord {
-    identity: "feedfacefeedface",
-    reference: reference,
+  let base = attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr,
+    work_key: "feedfacefeedface" as NonEmptyStr,
+    attempt_key: reference as NonEmptyStr,
     unit: join(["gunbc-compute-feedfacefeedface-", reference], ""),
     granted: kibibyte(count: granted_kib),
     opened_at: 1800,
     launch_deadline: 2000,
-    state: state,
+    state: AttemptReserved,
     owner: owner,
-  }
+  )
+  attempt_record_with_state(r: base, state: state)
 }
 
 fn dispatch_owner() -> AttemptOwner {
@@ -331,7 +334,7 @@ fn a_ceiling_retry_inherits_the_recorded_owner_and_is_refused_without_one_cell(r
 
 fn minted_reference(root: String, key: String) -> String {
   match compute_open_attempt_minted(instance: instance_at(root: root), identity: "feedfacefeedface", granted: kibibyte(count: granted_kib), owner: DispatchOwned { node_id: "node-a", attempt_key: key }, ordinal: 1) {
-    AttemptGateReady { record: r, generation: _ } => r.reference as String
+    AttemptGateReady { record: r, generation: _ } => attempt_record_reference(r: r) as String
     AttemptGateRefused { detail: _ } => ""
   }
 }

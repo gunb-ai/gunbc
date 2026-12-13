@@ -15,6 +15,9 @@ import extdeps.filesystem.filesystem_io {
 import std.types { Bool, Int, NonEmptyStr, String, FilePath }
 import std.algebra { trim }
 import std.measure { kibibyte, kibibyte_count }
+import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, WorkKey }
+import product.fabric.execution { ExecutionAttemptLineage, InfrastructureRetry }
+import product.fabric.demand { ObservationReceiptRef }
 import std.durable_compare_and_set { CasGeneration, cas_generation_count, cas_generation_first }
 import gunbc.compute.work_provider_local {
   compute_shared_os_isolation, ComputeLayout, ComputeStore, ComputeMaterialization, ComputeRecomputed, compute_open_attempt, compute_refused_after_open, NoComputeDependency, ComputeMemoized,
@@ -57,6 +60,7 @@ import gunbc.compute.attempt_lifecycle {
   AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
   attempt_open, attempt_begin_launch, attempt_terminate, attempt_transition_advanced, attempt_transition_wire,
   attempt_state_wire, attempt_record_wire, attempt_record_decode, compute_pre_launch_ceiling_seconds,
+  attempt_record_initial, attempt_record_reference, attempt_record_identity, attempt_record_with_lineage,
   UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedFailure, UnitTerminatedCauseUnknown,
   UnitStillRunning, UnitLifecycleUnknown, unit_lifecycle_ended, unit_lifecycle_wire,
   RecoveryTrigger, RecoveryMayTerminate, RecoveryTooEarly, RecoveryUnitNotEnded, RecoveryTerminalRecordMayRelease,
@@ -72,15 +76,16 @@ fn fresh_root() -> String {
 }
 
 fn record_for(reference: String) -> AttemptRecord {
-  AttemptRecord {
-    identity: "abcdef0123456789",
-    reference: reference,
+  attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr,
+    work_key: "abcdef0123456789" as NonEmptyStr,
+    attempt_key: reference as NonEmptyStr,
     unit: join(["gunbc-compute-abcdef0123456789-", reference], ""),
     granted: kibibyte(count: 27262976),
     opened_at: 1800,
     launch_deadline: 2000,
     state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
-  }
+  )
 }
 
 fn generation_of(r: AttemptSlotReading) -> Int {
@@ -174,11 +179,11 @@ fn a_terminal_transition_refuses_a_launch_that_had_not_spawned_yet_cell(root: No
   Present { value: slots } => {
   let record = record_for(reference: "attempt-terminate-first")
   let opened = attempt_open(store: slots, record: record)
-  let after_open = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
-  let terminated = attempt_terminate(store: slots, reference: record.reference as NonEmptyStr, expected: generation_of(r: after_open), verdict: AttemptRecovered, detail: "the producer never launched")
-  let after_terminal = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
-  let late_launch = attempt_begin_launch(store: slots, reference: record.reference as NonEmptyStr, expected: generation_of(r: after_open))
-  let final_read = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
+  let after_open = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let terminated = attempt_terminate(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: after_open), verdict: AttemptRecovered, detail: "the producer never launched")
+  let after_terminal = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let late_launch = attempt_begin_launch(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: after_open))
+  let final_read = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
   attempt_transition_advanced(t: opened)
     && generation_of(r: after_open) == 1
     && state_word_of(r: after_open) == "reserved"
@@ -211,11 +216,11 @@ fn a_launch_that_won_refuses_a_recovery_arriving_behind_it_cell(root: NonEmptySt
   Present { value: slots } => {
   let record = record_for(reference: "attempt-launch-first")
   let opened = attempt_open(store: slots, record: record)
-  let after_open = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
-  let launched = attempt_begin_launch(store: slots, reference: record.reference as NonEmptyStr, expected: generation_of(r: after_open))
-  let after_launch = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
-  let late_recovery = attempt_terminate(store: slots, reference: record.reference as NonEmptyStr, expected: generation_of(r: after_open), verdict: AttemptRecovered, detail: "arrived after the launch")
-  let final_read = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
+  let after_open = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let launched = attempt_begin_launch(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: after_open))
+  let after_launch = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let late_recovery = attempt_terminate(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: after_open), verdict: AttemptRecovered, detail: "arrived after the launch")
+  let final_read = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
   attempt_transition_advanced(t: opened)
     && attempt_transition_advanced(t: launched)
     && state_word_of(r: after_launch) == "launching"
@@ -243,14 +248,14 @@ fn the_unit_binding_is_read_back_from_the_record_the_attempt_wrote_cell(root: No
   Present { value: slots } => {
   let record = record_for(reference: "attempt-binding")
   let opened = attempt_open(store: slots, record: record)
-  let read_back = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
+  let read_back = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
   let recovered = held_record(r: read_back)
   attempt_transition_advanced(t: opened)
     && recovered.unit == record.unit
-    && recovered.identity == record.identity
-    && recovered.reference == record.reference
+    && attempt_record_identity(r: recovered) == attempt_record_identity(r: record)
+    && attempt_record_reference(r: recovered) == attempt_record_reference(r: record)
     && kibibyte_count(k: recovered.granted) == 27262976
-    && recovered.unit != record.identity
+    && recovered.unit != attempt_record_identity(r: record)
   }
   }
 }
@@ -271,7 +276,7 @@ fn begin_launch_refuses_a_record_whose_reference_is_not_the_slot_key_cell(root: 
   Present { value: slots } => {
   let planted = Filesystem.Write(
     path: join([flat_dir(root: root), "/attempt-mismatch.1"], ""),
-    content: "{\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-other\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
+    content: "{\"principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-other\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
   let t = attempt_begin_launch(store: slots, reference: "attempt-mismatch" as NonEmptyStr, expected: cas_generation_first())
   planted.success
     && (match t {
@@ -300,21 +305,21 @@ fn settling_records_why_and_does_not_erase_what_it_settled_cell(root: NonEmptySt
   Present { value: slots } => {
   let record = record_for(reference: "attempt-history")
   let opened = attempt_open(store: slots, record: record)
-  let g1 = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
-  let launched = attempt_begin_launch(store: slots, reference: record.reference as NonEmptyStr, expected: generation_of(r: g1))
-  let g2 = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
-  let settled = attempt_terminate(store: slots, reference: record.reference as NonEmptyStr, expected: generation_of(r: g2), verdict: AttemptWorkEnded { ending: WorkEndedFailed }, detail: "unit terminated-failure, exit 101")
-  let g3 = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
+  let g1 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let launched = attempt_begin_launch(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: g1))
+  let g2 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let settled = attempt_terminate(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: g2), verdict: AttemptWorkEnded { ending: WorkEndedFailed }, detail: "unit terminated-failure, exit 101")
+  let g3 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
   let terminal = held_record(r: g3)
   attempt_transition_advanced(t: opened) && attempt_transition_advanced(t: launched) && attempt_transition_advanced(t: settled)
     && generation_of(r: g1) == 1 && generation_of(r: g2) == 2 && generation_of(r: g3) == 3
     && kibibyte_count(k: held_record(r: g2).granted) == 27262976
     && held_record(r: g2).unit == record.unit
     && (match terminal.state { AttemptTerminal { verdict: v, detail: d } => attempt_verdict_wire(v: v) == "failed" && string_contains(s: d, pattern: "exit 101")  AttemptReserved => false  AttemptLaunching => false })
-    && Filesystem.Read(path: join([flat_dir(root: root as String), "/", record.reference, ".1"], "")).success
-    && Filesystem.Read(path: join([flat_dir(root: root as String), "/", record.reference, ".2"], "")).success
-    && string_contains(s: Filesystem.Read(path: join([flat_dir(root: root as String), "/", record.reference, ".1"], "")).content, pattern: "reserved")
-    && string_contains(s: Filesystem.Read(path: join([flat_dir(root: root as String), "/", record.reference, ".2"], "")).content, pattern: "launching")
+    && Filesystem.Read(path: join([flat_dir(root: root as String), "/", attempt_record_reference(r: record), ".1"], "")).success
+    && Filesystem.Read(path: join([flat_dir(root: root as String), "/", attempt_record_reference(r: record), ".2"], "")).success
+    && string_contains(s: Filesystem.Read(path: join([flat_dir(root: root as String), "/", attempt_record_reference(r: record), ".1"], "")).content, pattern: "reserved")
+    && string_contains(s: Filesystem.Read(path: join([flat_dir(root: root as String), "/", attempt_record_reference(r: record), ".2"], "")).content, pattern: "launching")
   }
   }
 }
@@ -357,16 +362,12 @@ test fn recovery_cannot_fire_inside_the_window_the_producer_declared() -> Bool {
 // the one that matters because it is what a lost launcher, an unreadable manager and a missing
 // cgroup all look like.
 test fn a_launched_attempt_is_recovered_only_on_an_ended_unit() -> Bool {
-  let launched = AttemptRecord {
-    identity: "abcdef0123456789", reference: "attempt-launched",
-    unit: "gunbc-compute-abcdef0123456789-attempt-launched", granted: kibibyte(count: 27262976),
-    opened_at: 1800, launch_deadline: 2000, state: AttemptLaunching, owner: DirectInvocation { why: "wet witness" },
-  }
-  let terminal = AttemptRecord {
-    identity: "abcdef0123456789", reference: "attempt-done",
-    unit: "gunbc-compute-abcdef0123456789-attempt-done", granted: kibibyte(count: 27262976),
-    opened_at: 1800, launch_deadline: 2000, state: AttemptTerminal { verdict: AttemptWorkEnded { ending: WorkEndedSucceeded }, detail: "done" }, owner: DirectInvocation { why: "wet witness" },
-  }
+  let launched = attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr, work_key: "abcdef0123456789" as NonEmptyStr, attempt_key: "attempt-launched" as NonEmptyStr, unit: "gunbc-compute-abcdef0123456789-attempt-launched", granted: kibibyte(count: 27262976), opened_at: 1800, launch_deadline: 2000, state: AttemptLaunching, owner: DirectInvocation { why: "wet witness" },
+  )
+  let terminal = attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr, work_key: "abcdef0123456789" as NonEmptyStr, attempt_key: "attempt-done" as NonEmptyStr, unit: "gunbc-compute-abcdef0123456789-attempt-done", granted: kibibyte(count: 27262976), opened_at: 1800, launch_deadline: 2000, state: AttemptTerminal { verdict: AttemptWorkEnded { ending: WorkEndedSucceeded }, detail: "done" }, owner: DirectInvocation { why: "wet witness" },
+  )
   recovery_trigger_fires(t: recovery_trigger(record: launched, lifecycle: UnitTerminatedSuccess { detail: "exit 0" }, now: 9999))
     && recovery_trigger_fires(t: recovery_trigger(record: launched, lifecycle: UnitTerminatedFailure { detail: "exit 101" }, now: 9999))
     && recovery_trigger_fires(t: recovery_trigger(record: launched, lifecycle: UnitTerminatedCauseUnknown { detail: "LoadState=not-found" }, now: 9999))
@@ -394,9 +395,9 @@ fn an_undecodable_slot_is_unreadable_and_never_absent_cell(root: NonEmptyStr) ->
   let planted = Filesystem.Write(path: join([flat_dir(root: root as String), "/", reference, ".1"], ""), content: "this is not a json document at all")
   let reading = attempt_slot_read(store: slots, reference: reference as NonEmptyStr)
   let absent_reading = attempt_slot_read(store: slots, reference: "attempt-never-written" as NonEmptyStr)
-  let negative_instant = attempt_record_decode(text: "{\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-negative\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":-5,\"launch_deadline\":100,\"state\":\"reserved\"}")
-  let negative_grant = attempt_record_decode(text: "{\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-negative\",\"unit\":\"u\",\"granted_kib\":-1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
-  let well_formed = attempt_record_decode(text: "{\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-fine\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
+  let negative_instant = attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-negative\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"-5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":-5,\"launch_deadline\":100,\"state\":\"reserved\"}")
+  let negative_grant = attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-negative\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":-1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
+  let well_formed = attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-fine\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
   planted.success
     && (match reading { AttemptSlotUnreadable { detail: d } => string_contains(s: d, pattern: "cannot decode")  AttemptSlotHeld { record: _, generation: _ } => false  AttemptSlotAbsent => false })
     && (match absent_reading { AttemptSlotAbsent => true  AttemptSlotHeld { record: _, generation: _ } => false  AttemptSlotUnreadable { detail: _ } => false })
@@ -407,15 +408,44 @@ fn an_undecodable_slot_is_unreadable_and_never_absent_cell(root: NonEmptyStr) ->
   }
 }
 
+// RED CONTROL (gunbc#17664, execution-attempt-one-record): A RETRY THAT DOES NOT CITE ITS CAUSE
+// RECEIPT IS REFUSED. The real writer (gunbc.compute.work_provider_local compute_ceiling_retry_lineage)
+// always names the prior in its cause receipt, so the citing arm round-trips through the real wire.
+// The red arm hands the SAME reader a cause receipt that does not name the prior -- the absorbing
+// "it probably died" classifier -- and the reader must refuse it, so a retry could never be recorded
+// on a cause that discards why the first try died. Disabling the citation guard in
+// attempt_lifecycle.dag is what makes the nonciting arm decode (the discriminating red).
+test fn an_infrastructure_retry_that_does_not_cite_its_cause_is_refused() -> Bool {
+  let prior_key = "attempt-prior"
+  let prior_id = FabricIdentity { principal: "witness-principal" as NonEmptyStr, key: prior_key as ExecutionAttemptKey }
+  let citing = attempt_record_with_lineage(
+    principal: "witness-principal" as NonEmptyStr, work_key: "work-1" as NonEmptyStr, attempt_key: "attempt-retry" as NonEmptyStr,
+    lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join([prior_key, "#oom-kill"], "") as ObservationReceiptRef },
+    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
+  )
+  let nonciting = attempt_record_with_lineage(
+    principal: "witness-principal" as NonEmptyStr, work_key: "work-1" as NonEmptyStr, attempt_key: "attempt-retry" as NonEmptyStr,
+    lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: "it-probably-died" as ObservationReceiptRef },
+    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
+  )
+  match attempt_record_decode(text: attempt_record_wire(r: citing)) {
+    Present { value: _ } =>
+      match attempt_record_decode(text: attempt_record_wire(r: nonciting)) {
+        Absent => true
+        Present { value: _ } => false
+      }
+    Absent => false
+  }
+}
+
 fn terminal_record_text(verdict_word: String) -> String {
-  join(["{\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-verdict\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"terminal:", verdict_word, "\",\"detail\":\"why\"}"], "")
+  join(["{\"principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-verdict\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"terminal:", verdict_word, "\",\"detail\":\"why\"}"], "")
 }
 
 fn verdict_round_trips(v: AttemptVerdict) -> Bool {
-  let written = attempt_record_wire(r: AttemptRecord {
-    identity: "abcdef0123456789", reference: "attempt-verdict", unit: "u", granted: kibibyte(count: 1),
-    opened_at: 5, launch_deadline: 100, state: AttemptTerminal { verdict: v, detail: "why" }, owner: DirectInvocation { why: "wet witness" },
-  })
+  let written = attempt_record_wire(r: attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr, work_key: "abcdef0123456789" as NonEmptyStr, attempt_key: "attempt-verdict" as NonEmptyStr, unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptTerminal { verdict: v, detail: "why" }, owner: DirectInvocation { why: "wet witness" },
+  ))
   match attempt_record_decode(text: written) {
     Present { value: r } =>
       match r.state {
@@ -467,22 +497,19 @@ fn an_over_long_pre_launch_declaration_refuses_at_open_and_is_not_clamped_cell(r
   Absent => false
   Present { value: slots } => {
   let base = record_for(reference: "attempt-greedy")
-  let greedy = AttemptRecord {
-    identity: base.identity, reference: base.reference, unit: base.unit, granted: base.granted,
-    opened_at: 1800, launch_deadline: 1800 + compute_pre_launch_ceiling_seconds + 1, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
-  }
-  let at_ceiling = AttemptRecord {
-    identity: base.identity, reference: "attempt-at-ceiling", unit: base.unit, granted: base.granted,
-    opened_at: 1800, launch_deadline: 1800 + compute_pre_launch_ceiling_seconds, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
-  }
-  let backwards = AttemptRecord {
-    identity: base.identity, reference: "attempt-backwards", unit: base.unit, granted: base.granted,
-    opened_at: 1800, launch_deadline: 1799, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
-  }
+  let greedy = attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr, work_key: attempt_record_identity(r: base) as NonEmptyStr, attempt_key: attempt_record_reference(r: base) as NonEmptyStr, unit: base.unit, granted: base.granted, opened_at: 1800, launch_deadline: 1800 + compute_pre_launch_ceiling_seconds + 1, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
+  )
+  let at_ceiling = attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr, work_key: attempt_record_identity(r: base) as NonEmptyStr, attempt_key: "attempt-at-ceiling" as NonEmptyStr, unit: base.unit, granted: base.granted, opened_at: 1800, launch_deadline: 1800 + compute_pre_launch_ceiling_seconds, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
+  )
+  let backwards = attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr, work_key: attempt_record_identity(r: base) as NonEmptyStr, attempt_key: "attempt-backwards" as NonEmptyStr, unit: base.unit, granted: base.granted, opened_at: 1800, launch_deadline: 1799, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
+  )
   let refused = attempt_open(store: slots, record: greedy)
   let admitted = attempt_open(store: slots, record: at_ceiling)
   let closed_window = attempt_open(store: slots, record: backwards)
-  let greedy_slot = attempt_slot_read(store: slots, reference: greedy.reference as NonEmptyStr)
+  let greedy_slot = attempt_slot_read(store: slots, reference: attempt_record_reference(r: greedy) as NonEmptyStr)
   !attempt_transition_advanced(t: refused)
     && attempt_transition_advanced(t: admitted)
     && !attempt_transition_advanced(t: closed_window)
@@ -1047,11 +1074,11 @@ fn a_settled_attempt_refuses_a_second_terminal_on_the_payload_route_cell(root: N
   Present { value: slots } => {
   let record = record_for(reference: "attempt-terminal-final")
   let opened = attempt_open(store: slots, record: record)
-  let g1 = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
-  let first = attempt_terminate(store: slots, reference: record.reference as NonEmptyStr, expected: generation_of(r: g1), verdict: AttemptRecovered, detail: "settled once")
-  let g2 = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
-  let rewrite = attempt_terminate(store: slots, reference: record.reference as NonEmptyStr, expected: generation_of(r: g2), verdict: AttemptWorkEnded { ending: WorkEndedFailed }, detail: "a later rewrite")
-  let g3 = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
+  let g1 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let first = attempt_terminate(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: g1), verdict: AttemptRecovered, detail: "settled once")
+  let g2 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let rewrite = attempt_terminate(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: g2), verdict: AttemptWorkEnded { ending: WorkEndedFailed }, detail: "a later rewrite")
+  let g3 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
   attempt_transition_advanced(t: opened) && attempt_transition_advanced(t: first)
     && (match rewrite { AttemptTransitionRefused { detail: _ } => true _ => false })
     && state_word_of(r: g3) == "terminal:recovered"

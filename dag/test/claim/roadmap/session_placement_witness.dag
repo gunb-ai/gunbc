@@ -16,6 +16,7 @@ import std.materialization_store_grant { WitnessScratchRoot }
 import gunbc.compute.attempt_lifecycle {
   DirectInvocation,
   AttemptRecord, AttemptReserved, AttemptLaunching, AttemptTerminal, AttemptRecovered,
+  attempt_record_with_state,
   AttemptSlotReading, AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable, attempt_slot_read,
   attempt_open, attempt_begin_launch, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
   UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedCauseUnknown, UnitStillRunning, UnitLifecycleUnknown,
@@ -262,7 +263,7 @@ fn releases(d: SessionSettleDecision) -> Bool {
 }
 
 fn launching(rec: AttemptRecord) -> AttemptRecord {
-  AttemptRecord { identity: rec.identity, reference: rec.reference, unit: rec.unit, granted: rec.granted, opened_at: rec.opened_at, launch_deadline: rec.launch_deadline, state: AttemptLaunching, owner: rec.owner }
+  attempt_record_with_state(r: rec, state: AttemptLaunching)
 }
 
 // THE DECISION: Reserved frees only after its declared window, Launching only when the unit has
@@ -726,7 +727,7 @@ test fn the_durable_admission_gate_refuses_a_non_system_unit_and_proceeds_for_a_
 // ("spawn did not complete"), a release receipt bound to the grant, no record -- and the reader called it started.
 // These claims run the production observation fold over planted readings and the production start-standing read.
 fn closed(rec: AttemptRecord) -> AttemptRecord {
-  AttemptRecord { identity: rec.identity, reference: rec.reference, unit: rec.unit, granted: rec.granted, opened_at: rec.opened_at, launch_deadline: rec.launch_deadline, state: AttemptTerminal { verdict: AttemptRecovered, detail: "spawn did not complete" }, owner: rec.owner }
+  attempt_record_with_state(r: rec, state: AttemptTerminal { verdict: AttemptRecovered, detail: "spawn did not complete" })
 }
 
 fn spawn_release() -> FilesystemFileObservation {

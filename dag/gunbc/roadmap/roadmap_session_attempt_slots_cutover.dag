@@ -19,7 +19,7 @@ import gunbc.durable_cas_file_store {
 import gunbc.compute.attempt_lifecycle {
   AttemptSlotKeysAbsent, attempt_slot_keys, AttemptSlotKeysListed, AttemptSlotKeysRefused,
   attempt_slot_read, AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable,
-  attempt_record_state, AttemptState,
+  attempt_record_state, attempt_record_identity, AttemptState,
 }
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_dashboard_lab_id }
 import gunbc.roadmap.roadmap_session_attempt_slots_root {
@@ -616,12 +616,12 @@ fn attempt_slots_carry_one(source: SlotStore, target: SlotStore, reference: NonE
         // happened, whatever state each side is in. Different attempt -> nothing here may choose between
         // them, so the carry refuses and names both identities.
         AttemptSlotHeld { record: target_record, generation: _ } =>
-          if target_record.identity == source_record.identity {
+          if attempt_record_identity(r: target_record) == attempt_record_identity(r: source_record) {
             AttemptSlotsCarryAlreadyCarried { reference: reference }
           } else {
             AttemptSlotsCarryRefused {
               reference: reference,
-              detail: join(["the current store holds a DIFFERENT attempt under this reference: it binds ", target_record.identity, " and the old root binds ", source_record.identity, "; one reference with two attempts is decided by the operator, not by a carry"], ""),
+              detail: join(["the current store holds a DIFFERENT attempt under this reference: it binds ", attempt_record_identity(r: target_record), " and the old root binds ", attempt_record_identity(r: source_record), "; one reference with two attempts is decided by the operator, not by a carry"], ""),
             }
           }
         // The seat is occupied by bytes the CURRENT store cannot decode. Reading that as "no slot here" and
@@ -645,7 +645,7 @@ fn attempt_slots_carry_one(source: SlotStore, target: SlotStore, reference: NonE
                       // that decides the read: same attempt means the carry has already happened.
                       match attempt_slot_read(store: target, reference: reference) {
                         AttemptSlotHeld { record: raced, generation: _ } =>
-                          if raced.identity == source_record.identity {
+                          if attempt_record_identity(r: raced) == attempt_record_identity(r: source_record) {
                             AttemptSlotsCarryAlreadyCarried { reference: reference }
                           } else {
                             AttemptSlotsCarryRefused { reference: reference, detail: "another attempt occupies this reference in the current store" }

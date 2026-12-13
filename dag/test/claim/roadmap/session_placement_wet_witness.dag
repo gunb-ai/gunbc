@@ -55,6 +55,7 @@ import gunbc.compute.work_class_grant { WorkClassAgentSession, GrantAtCeiling, C
 import gunbc.compute.work_provider_local { compute_layout, compute_unit_properties }
 import gunbc.compute.attempt_lifecycle {
   AttemptRecord, AttemptReserved, AttemptLaunching, AttemptTerminal,
+  attempt_record_reference, attempt_record_identity,
   AttemptSlotReading, AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable, attempt_slot_read,
     attempt_open, attempt_begin_launch, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
     attempt_slot_keys, AttemptSlotKeysListed, attempt_terminate, AttemptRecovered,
@@ -211,7 +212,7 @@ fn launched_without_a_ledger_seat(dir: String) -> Bool {
     Present { value: slots } =>
       match attempt_open(store: slots, record: rec) {
         AttemptAdvanced { state: _, generation: g1 } =>
-          match attempt_begin_launch(store: slots, reference: rec.reference as NonEmptyStr, expected: g1) {
+          match attempt_begin_launch(store: slots, reference: attempt_record_reference(r: rec) as NonEmptyStr, expected: g1) {
             AttemptAdvanced { state: _, generation: _ } => true
             AttemptLostRace { expected: _, observed: _ } => false
             AttemptTransitionRefused { detail: _ } => false
@@ -436,7 +437,7 @@ fn launched_ok(dir: String, rec: AttemptRecord) -> Bool {
     Present { value: slots } =>
       match attempt_open(store: slots, record: rec) {
         AttemptAdvanced { state: _, generation: g } =>
-          match attempt_begin_launch(store: slots, reference: rec.reference as NonEmptyStr, expected: g) {
+          match attempt_begin_launch(store: slots, reference: attempt_record_reference(r: rec) as NonEmptyStr, expected: g) {
             AttemptAdvanced { state: _, generation: _ } => true
             AttemptLostRace { expected: _, observed: _ } => false
             AttemptTransitionRefused { detail: _ } => false
@@ -616,7 +617,7 @@ fn launched_with_real_seat(dir: String) -> SessionPlacementGrant? {
         Present { value: slots } =>
           match attempt_open(store: slots, record: rec) {
             AttemptAdvanced { state: _, generation: g1 } =>
-              match attempt_begin_launch(store: slots, reference: rec.reference as NonEmptyStr, expected: g1) {
+              match attempt_begin_launch(store: slots, reference: attempt_record_reference(r: rec) as NonEmptyStr, expected: g1) {
                 AttemptAdvanced { state: _, generation: _ } => Present { value: real_grant(dir: dir, lease: lease, slot: rec, generation: g1) }
                 AttemptLostRace { expected: _, observed: _ } => none
                 AttemptTransitionRefused { detail: _ } => none
@@ -727,7 +728,7 @@ fn launched_with_unexpired_deadline(dir: String) -> Bool {
         Present { value: slots } =>
           match attempt_open(store: slots, record: rec) {
             AttemptAdvanced { state: _, generation: g1 } =>
-              match attempt_begin_launch(store: slots, reference: rec.reference as NonEmptyStr, expected: g1) {
+              match attempt_begin_launch(store: slots, reference: attempt_record_reference(r: rec) as NonEmptyStr, expected: g1) {
                 AttemptAdvanced { state: _, generation: _ } => true
                 AttemptLostRace { expected: _, observed: _ } => false
                 AttemptTransitionRefused { detail: _ } => false
@@ -1451,7 +1452,7 @@ test fn the_carry_refuses_to_overwrite_a_different_attempt_under_the_same_refere
         // Untouched: still the current store's attempt, still Launching, still opened at 500.
         AttemptSlotHeld { record, generation: _ } =>
           (record.opened_at == 500)
-          && (record.identity == session_attempt_identity(node_id: node_b, attempt_key: key_b))
+          && (attempt_record_identity(r: record) == session_attempt_identity(node_id: node_b, attempt_key: key_b))
           && match record.state { AttemptLaunching => true  _ => false }
         AttemptSlotAbsent => false
         AttemptSlotUnreadable { detail: _ } => false
