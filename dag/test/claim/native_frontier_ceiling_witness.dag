@@ -14,15 +14,22 @@ import extdeps.bazel.target_pattern { SubtreeTargets, TargetPattern }
 // claim route (they live in the addressable test.claim universe), so the rule is RUN, not only specified --
 // src/v2/test/claim carriers would get no executed verdict on this route after the cut.
 //
-// WHY THESE THREE: without the clamp, control 1 (a no-row member, whose BaselineAgreed default the cut makes
+// WHY THESE FIVE: without the clamp, control 1 (a no-row member, whose BaselineAgreed default the cut makes
 // unreachable) reds as accept-to-refuse-undispositioned and control 2 (a stale Refused@Eval row) reds as a
 // stage regression -- a standing red on every member for a cause no lane change can move. The clamp makes
 // both HOLD. Control 3 proves the clamp does NOT swallow a genuine fall: a member expected at the ceiling but
-// observed refusing below typed (at prepare) still reds. The restoration trigger is the same capability as the
+// observed refusing below typed (at prepare) still reds. Control 4 is the regression NEAREST the ceiling --
+// the fall from typed to a bare entry refusal -- which the ExecutionUnavailable/Entry rank tie could hide;
+// the ladder is repaired (ExecutionUnavailable ranked strictly above Entry, strictly below Eval) so the fall
+// is caught by RANK rather than relying only on the cause comparison. Control 5 is the same tie's other side:
+// a member that PROGRESSES from an entry refusal to the cut (typed, then refused@ExecutionUnavailable) must
+// read as FrontierAdvanced, not as an undispositioned cause change -- under the tie it compared equal by rank
+// and false-reded, punishing a real improvement. The restoration trigger is the same capability as the
 // live-pair drop gunbc.rung_drop::native_lane_live_pair_expected_red.
 
 import v2.compiler.native_test_vocabulary {
-  NativeTestStage, NativeTestStagePrepare, NativeTestStageEval, NativeTestStageExecutionUnavailable,
+  NativeTestStage, NativeTestStagePrepare, NativeTestStageEntry, NativeTestStageEval,
+  NativeTestStageExecutionUnavailable,
   NativeRouteTestIdentity
 }
 import v2.workflow.v2_native_route {
@@ -99,6 +106,17 @@ fn is_lost(v: NativeFrontierVerdict) -> Bool {
   }
 }
 
+fn is_advanced(v: NativeFrontierVerdict) -> Bool {
+  match v {
+    FrontierAdvanced { advanced: _, proposal: _ } => true
+    FrontierHeld => false
+    FrontierLost { findings: _ } => false
+    FrontierGrewByOwnedCorrectnessFlip { flips: _, advanced: _, proposal: _ } => false
+    FrontierUnminted { proposal: _ } => false
+    FrontierNotAMeasurement { reasons: _ } => false
+  }
+}
+
 // CONTROL 1 (GREEN under the clamp): a member with NO debt row -- its BaselineAgreed default is unreachable
 // after the cut -- is expected at the ceiling and HOLDS when the run reads typed-then-refused at
 // ExecutionUnavailable with the owner reason. Without the clamp this is an accept-to-refuse-undispositioned red.
@@ -124,5 +142,33 @@ test fn a_member_refusing_below_typed_still_reds() -> Bool {
   is_lost(judge(
     standing: minted(universe: [subject], rows: [], dispositions: []),
     readings: [refused_at(identity: subject, stage: NativeTestStagePrepare, cause: entry_cause)]
+  ))
+}
+
+// CONTROL 4 (the regression NEAREST the ceiling -- the fall from typed to a bare entry refusal -- is caught,
+// NOT masked by the stage ladder). A member expected at the ceiling (no row, so the cut's BaselineAgreed
+// default is clamped to Refused@ExecutionUnavailable) but observed refusing at ENTRY with an entry cause must
+// be FrontierLost. This is the case the ExecutionUnavailable/Entry rank tie could hide: if the two ranks were
+// EQUAL the run would compare equal by rank and the only thing separating it from a hold is the cause
+// comparison (native_cause_transition_findings -> CauseTransitionUndispositioned), so the ladder is repaired
+// (ExecutionUnavailable ranked strictly above Entry, strictly below Eval) so the fall is caught by RANK.
+test fn a_member_expected_at_the_ceiling_that_refuses_at_entry_reds() -> Bool {
+  is_lost(judge(
+    standing: minted(universe: [subject], rows: [], dispositions: []),
+    readings: [refused_at(identity: subject, stage: NativeTestStageEntry, cause: entry_cause)]
+  ))
+}
+
+// CONTROL 5 (genuine progress from an entry refusal to the cut reads as ADVANCED, not as an undispositioned
+// cause change). A member whose baseline row is Refused@Entry and whose run now TYPES and refuses at the
+// ceiling is FrontierAdvanced. Under the old tie (ExecutionUnavailable == Entry rank) this compared equal by
+// rank, fell to the cause comparison, found the cause had changed (entry cause -> owner cause) with no
+// registered NativeCauseTransitionRow, and reded as CauseTransitionUndispositioned -- a false regression that
+// would PUNISH a real improvement and invite reverting it. Ranking ExecutionUnavailable strictly above Entry
+// makes the progress a rank advance, admitted by the rank comparison.
+test fn a_member_progressing_from_entry_to_the_cut_is_advanced() -> Bool {
+  is_advanced(judge(
+    standing: minted(universe: [subject], rows: [debt_row(identity: subject, stage: NativeTestStageEntry, cause: entry_cause)], dispositions: []),
+    readings: [refused_at(identity: subject, stage: NativeTestStageExecutionUnavailable, cause: owner_cause)]
   ))
 }
