@@ -1,0 +1,175 @@
+module test.claim.host.host_resident_reservations_witness
+
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.types { Bool, Int, List, NonEmptyStr, String }
+import std.measure { byte_size, byte_size_count }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2 }
+import gunbc.ci.ci_fleet { srv2_offer }
+import gunbc.host.host_memory_carrier { HostFixedOverhead, HostFixedOverheadMeasured, HostFixedOverheadAllowance, HostFixedOverheadUnmeasured }
+import gunbc.host.host_memory_observation {
+  CgroupMemoryPeakRead, HostResidentReservation, ResidentReservationAuthored, ResidentReservationAwaitingRuling,
+  srv2_resident_reservations, host_fixed_overhead_of_resident_reservations,
+  gunbc_ci_host_fixed_overhead_for, srv2_resident_read_at, srv2_resident_read_account,
+}
+import gunbc.runner.runner_slot_allocation { HostWidthFacts, host_width_facts }
+import gunbc.session_reservation_policy { ReservationBytes }
+import gunbc.ci.ci_runner_placement {
+  host_sessions_cpu_standing_given, HostSessionsCpuDerived, HostSessionsCpuRefused,
+  HostAllocationOversubscribedOnHost, FixedOverheadUnavailable,
+}
+import gunbc.fabric.fabric_control_plane_charge { fabric_control_plane_placement }
+
+// Every claim is a function of declared rows; nothing reads the live tree.
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn allowance_bytes(o: HostFixedOverhead) -> Int {
+  match o {
+    HostFixedOverheadAllowance { bytes: b, reason: _ } => byte_size_count(b: b)
+    HostFixedOverheadMeasured { bytes: _, provenance: _ } => 0 - 1
+    HostFixedOverheadUnmeasured { reason: _ } => 0 - 1
+  }
+}
+
+fn unmeasured_reason(o: HostFixedOverhead) -> String {
+  match o {
+    HostFixedOverheadUnmeasured { reason: r } => r as String
+    HostFixedOverheadMeasured { bytes: _, provenance: _ } => ""
+    HostFixedOverheadAllowance { bytes: _, reason: _ } => ""
+  }
+}
+
+fn is_unmeasured(o: HostFixedOverhead) -> Bool {
+  unmeasured_reason(o: o) != ""
+}
+
+// srv2's rows as committed, with each reservation replaced by an authored value: the peaks, members and
+// cgroups are the production rows', so only the policy term is supplied.
+fn srv2_rows_authored(user: Int, system: Int) -> List<HostResidentReservation> {
+  map(srv2_resident_reservations, r => HostResidentReservation {
+    resident: r.resident,
+    cgroup: r.cgroup,
+    reservation: ResidentReservationAuthored {
+      bytes: byte_size(if (r.cgroup as String) == "/user.slice" { user } else { system }),
+      ruling: "fixture" as NonEmptyStr,
+    },
+    peak: r.peak,
+    members: r.members,
+  })
+}
+
+// srv2's OVERHEAD REFUSES UNTIL THE OPERATOR AUTHORS ITS RESERVATIONS, read through the production
+// lookup: both rows await a ruling, so there is no number, and the refusal names that cause rather than a
+// partition defect. srv1 still carries its 16 GiB legacy allowance.
+test fn srv2_overhead_refuses_until_the_operator_authors_its_reservations() -> Bool {
+  let r = unmeasured_reason(o: gunbc_ci_host_fixed_overhead_for(host: operator_host_srv2))
+  string_contains(s: r, pattern: "awaits the operator's ruling")
+    && string_contains(s: r, pattern: "/user.slice")
+    && string_contains(s: r, pattern: "/system.slice")
+    && allowance_bytes(o: gunbc_ci_host_fixed_overhead_for(host: operator_host_srv1)) == 17179869184
+}
+
+// AN AUTHORED RESERVATION IS CHARGED AT ITS LIMIT, NOT AT ITS PEAK. With srv2's rows authored at
+// 48 GiB and 24 GiB the overhead is exactly 72 GiB, an Allowance (policy, not observation), and not the
+// 142965428224 their peaks sum to. One row still awaiting its ruling refuses the whole set.
+test fn authored_reservations_are_charged_at_their_limits_not_their_peaks() -> Bool {
+  let authored = host_fixed_overhead_of_resident_reservations(rows: srv2_rows_authored(user: 51539607552, system: 25769803776))
+  allowance_bytes(o: authored) == 77309411328
+    && allowance_bytes(o: authored) != 142965428224
+    && is_unmeasured(o: host_fixed_overhead_of_resident_reservations(rows: concat(
+      filter(srv2_rows_authored(user: 51539607552, system: 25769803776), r => (r.cgroup as String) == "/user.slice"),
+      filter(srv2_resident_reservations, r => (r.cgroup as String) == "/system.slice"),
+    )))
+}
+
+fn reserved_at(cgroup: NonEmptyStr, bytes: Int) -> HostResidentReservation {
+  HostResidentReservation {
+    resident: "fixture" as NonEmptyStr,
+    cgroup: cgroup,
+    reservation: ResidentReservationAuthored { bytes: byte_size(bytes), ruling: "fixture" as NonEmptyStr },
+    peak: CgroupMemoryPeakRead { cgroup: cgroup, peak: byte_size(bytes), epoch: "fixture" as NonEmptyStr, read_at: srv2_resident_read_at, account: srv2_resident_read_account },
+    members: [],
+  }
+}
+
+fn peak_read(cgroup: NonEmptyStr, peak: Int) -> CgroupMemoryPeakRead {
+  CgroupMemoryPeakRead { cgroup: cgroup, peak: byte_size(peak), epoch: "fixture" as NonEmptyStr, read_at: srv2_resident_read_at, account: srv2_resident_read_account }
+}
+
+// ONE PROCESS IS CHARGED ONCE. Over srv2's rows authored, each of these makes the set produce no number:
+// reserving the session dashboard beside the /user.slice that contains it, reserving the sessions slice
+// (which the session reservation already charges), a member outside its reservation, and a peak read of a
+// cgroup other than the reserved one. The authored set itself produces a number, and so does a pair whose
+// names share a prefix but not a hierarchy edge.
+test fn a_resident_reserved_twice_leaves_the_overhead_unmeasured() -> Bool {
+  let base = srv2_rows_authored(user: 51539607552, system: 25769803776)
+  !is_unmeasured(o: host_fixed_overhead_of_resident_reservations(rows: base))
+    && is_unmeasured(o: host_fixed_overhead_of_resident_reservations(
+      rows: concat(base, [reserved_at(cgroup: "/user.slice/user-1000.slice/user@1000.service/app.slice/session-dashboard.service" as NonEmptyStr, bytes: 13826019328)]),
+    ))
+    && is_unmeasured(o: host_fixed_overhead_of_resident_reservations(
+      rows: concat(base, [reserved_at(cgroup: "/sessions.slice" as NonEmptyStr, bytes: 55835049984)]),
+    ))
+    && is_unmeasured(o: host_fixed_overhead_of_resident_reservations(
+      rows: [HostResidentReservation {
+        resident: "fixture" as NonEmptyStr,
+        cgroup: "/system.slice" as NonEmptyStr,
+        reservation: ResidentReservationAuthored { bytes: byte_size(25769803776), ruling: "fixture" as NonEmptyStr },
+        peak: peak_read(cgroup: "/system.slice" as NonEmptyStr, peak: 24853299200),
+        members: [peak_read(cgroup: "/user.slice/x.service" as NonEmptyStr, peak: 1)],
+      }],
+    ))
+    && is_unmeasured(o: host_fixed_overhead_of_resident_reservations(
+      rows: [HostResidentReservation {
+        resident: "fixture" as NonEmptyStr,
+        cgroup: "/system.slice" as NonEmptyStr,
+        reservation: ResidentReservationAuthored { bytes: byte_size(25769803776), ruling: "fixture" as NonEmptyStr },
+        peak: peak_read(cgroup: "/system.slice/containerd.service" as NonEmptyStr, peak: 15984771072),
+        members: [],
+      }],
+    ))
+    && !is_unmeasured(o: host_fixed_overhead_of_resident_reservations(
+      rows: [reserved_at(cgroup: "/user.slice" as NonEmptyStr, bytes: 1), reserved_at(cgroup: "/user.slice-other" as NonEmptyStr, bytes: 1)],
+    ))
+}
+
+fn srv2_facts_with(session_bytes: Int, overhead: HostFixedOverhead) -> HostWidthFacts {
+  let f = host_width_facts(host: operator_host_srv2)
+  HostWidthFacts {
+    host: f.host,
+    cpu: f.cpu,
+    usable_ram: f.usable_ram,
+    fixed_overhead: overhead,
+    session: ReservationBytes { bytes: byte_size(session_bytes) },
+    control_plane: f.control_plane,
+    served_deployment: f.served_deployment,
+    disk: f.disk,
+    authored_slots: f.authored_slots,
+  }
+}
+
+// THE SESSIONS' CPU SHARE ON srv2 WAITS ON THE RESERVATIONS, AND THE AUTHORED ROWS REACH IT. With the
+// committed rows the partition refuses on the unavailable overhead (not on a memory deficit) even for a
+// zero-byte sessions slice. With the rows authored at 48 and 24 GiB, a 40 GiB sessions slice conserves and
+// derives a share, while 64 GiB oversubscribes the host: 48 + 24 + 64 GiB plus the oomd floor exceed
+// srv2's usable RAM.
+test fn srv2_sessions_cpu_share_waits_on_the_authored_reservations() -> Bool {
+  let authored = host_fixed_overhead_of_resident_reservations(rows: srv2_rows_authored(user: 51539607552, system: 25769803776))
+  (match host_sessions_cpu_standing_given(offer: srv2_offer, facts: srv2_facts_with(session_bytes: 0, overhead: gunbc_ci_host_fixed_overhead_for(host: operator_host_srv2)), control_plane_placement: fabric_control_plane_placement) {
+    HostSessionsCpuRefused { refusal: r } => match r.cause {
+      FixedOverheadUnavailable { cause: _ } => true
+      _ => false
+    }
+    HostSessionsCpuDerived { threads: _ } => false
+  })
+    && (match host_sessions_cpu_standing_given(offer: srv2_offer, facts: srv2_facts_with(session_bytes: 42949672960, overhead: authored), control_plane_placement: fabric_control_plane_placement) {
+      HostSessionsCpuDerived { threads: _ } => true
+      HostSessionsCpuRefused { refusal: _ } => false
+    })
+    && (match host_sessions_cpu_standing_given(offer: srv2_offer, facts: srv2_facts_with(session_bytes: 68719476736, overhead: authored), control_plane_placement: fabric_control_plane_placement) {
+      HostSessionsCpuRefused { refusal: r } => match r.cause {
+        HostAllocationOversubscribedOnHost { cause: _ } => true
+        _ => false
+      }
+      HostSessionsCpuDerived { threads: _ } => false
+    })
+}

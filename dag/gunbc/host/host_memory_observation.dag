@@ -191,26 +191,32 @@ data gunbc_ci_srv14_host_fixed_overhead: HostFixedOverhead = HostFixedOverheadMe
 
 data gunbc_ci_legacy_host_fixed_overhead: HostFixedOverhead = HostFixedOverheadAllowance {
   bytes: byte_size(17179869184),
-  reason: "srv1 carries hand-built deployments the corpus does not model — the session dashboard instance (gunbc.build_cache.build_cache_instance session_cache_instance), its sccache server, and the residue of the pre-subsumption install path. 16 GiB is the operator's standing allowance for those unmodeled residents (ruling 2026-08-05), carried forward unchanged from the fleet-wide row it replaces so this change moves no number on srv1. srv2 carried the same allowance until 2026-12-13, when its residents were measured instead (gunbc_ci_srv2_host_fixed_overhead). It is an ALLOWANCE and not a measurement: no observation produced it, and the same MemAvailable receipt that bounds srv3 does not exist for srv1/srv2 because their slots were already capped when the governor stopped reading meminfo. Dissolves when those deployments are modeled — at which point their residents become budget rows and the allowance becomes whatever is left over, if anything.",
+  reason: "srv1 carries hand-built deployments the corpus does not model — the session dashboard instance (gunbc.build_cache.build_cache_instance session_cache_instance), its sccache server, and the residue of the pre-subsumption install path. 16 GiB is the operator's standing allowance for those unmodeled residents (ruling 2026-08-05), carried forward unchanged from the fleet-wide row it replaces so this change moves no number on srv1. srv2 carried the same allowance until 2026-12-13, when its residents became authored reservations instead (srv2_resident_reservations, gunbc_ci_srv2_host_fixed_overhead). It is an ALLOWANCE and not a measurement: no observation produced it, and the same MemAvailable receipt that bounds srv3 does not exist for srv1/srv2 because their slots were already capped when the governor stopped reading meminfo. Dissolves when those deployments are modeled — at which point their residents become budget rows and the allowance becomes whatever is left over, if anything.",
 }
 
-// srv2'S RESIDENTS ARE CHARGED BY MEASUREMENT, NOT BY THE LEGACY ALLOWANCE (operator ruling 2026-12-13,
-// "fix the model first"). The 16 GiB allowance named the session dashboard and its sccache; a local read
-// on srv2 found the residents it was standing in for are far larger -- the agent and claim workloads
-// in user.slice and the containerd/docker daemons in system.slice -- so the allowance was a number
-// below the demand it claimed to cover.
+// srv2'S RESIDENTS ARE CHARGED BY AUTHORED RESERVATION, NOT BY THE LEGACY ALLOWANCE AND NOT BY THEIR
+// PEAKS (operator rulings 2026-12-13: "fix the model first", then "model the split as a policy"). The
+// 16 GiB allowance named the session dashboard and its sccache, while a local read on srv2 found the
+// residents far larger: the agent and claim workloads in user.slice, the containerd/docker daemons in
+// system.slice. Charging their summed lifetime peaks instead overstated demand, because the peaks were
+// not simultaneous, and it turned a partition decision into an arithmetic one. So each charged cgroup
+// carries a RESERVATION THE OPERATOR AUTHORS AND THE HOST ENFORCES AS ITS LIMIT, and the model's charge
+// equals what the kernel will hold the cgroup to. The measured peak stays beside the row as typed
+// evidence of what the limit would clip, never as the charge and never as a floor: unlike the session
+// allowance (gunbc.session_reservation_policy admit_sizing), a limit below the observed peak is the
+// policy choice itself, not a contradiction.
 //
-// A CHARGE IS ONE cgroup's memory.peak, so a process is charged at most once: cgroup v2 places each
-// process in exactly one cgroup, and the charges are required to be pairwise disjoint subtrees, none of
-// them the sessions slice (charged by gunbc.session_reservation_policy) or inside it. A named resident
-// that lives INSIDE a charged cgroup is a member: its own peak is carried as evidence of what the
-// charge covers, and it is charged through its parent rather than beside it. A set that breaks any of
-// these does not produce a smaller or larger number; it produces no number (HostFixedOverheadUnmeasured).
+// A RESERVATION IS ONE cgroup, so a process is charged at most once: cgroup v2 places each process in
+// exactly one cgroup, and the reserved cgroups are required to be pairwise disjoint subtrees, none of them
+// the sessions slice (charged by gunbc.session_reservation_policy) or inside it. A named resident that
+// lives INSIDE a reserved cgroup is a member: its own peak is evidence of what the reservation covers,
+// and it is charged through its parent rather than beside it. A set that breaks any of these produces no
+// number (HostFixedOverheadUnmeasured).
 //
-// WHAT THE SUM IS AND IS NOT. Each charge is a lifetime peak (memory.peak since the cgroup was
-// created), and the peaks of different cgroups need not have been simultaneous, so their sum is an upper
-// bound on the residents' concurrent demand, not a reading of it. It does NOT cover kernel memory that
-// is charged to no cgroup; that term is unmeasured here and is not added.
+// UNTIL THE OPERATOR PICKS, A ROW IS AWAITING ITS RULING AND THE OVERHEAD REFUSES. There is no default:
+// a placeholder number would be charged as though it were enforced. The authored total is an
+// HostFixedOverheadAllowance, the existing policy arm, because no observation produced it. Kernel
+// memory charged to no cgroup is outside every reservation and is not added.
 type CgroupMemoryPeakRead {
   cgroup: NonEmptyStr
   peak: ByteSize
@@ -219,9 +225,15 @@ type CgroupMemoryPeakRead {
   account: NonEmptyStr
 }
 
-type HostResidentCharge {
+type ResidentReservation
+  = ResidentReservationAuthored { bytes: ByteSize, ruling: NonEmptyStr }
+  | ResidentReservationAwaitingRuling { cause: NonEmptyStr }
+
+type HostResidentReservation {
   resident: NonEmptyStr
-  read: CgroupMemoryPeakRead
+  cgroup: NonEmptyStr
+  reservation: ResidentReservation
+  peak: CgroupMemoryPeakRead
   members: List<CgroupMemoryPeakRead>
 }
 
@@ -237,40 +249,69 @@ fn sessions_slice_cgroup() -> NonEmptyStr {
   concat("/", gunbc_oomd_sessions_slice as String) as NonEmptyStr
 }
 
-// One violation sentence per pair of overlapping charges, per charge overlapping the sessions slice,
-// and per member that is not strictly inside its charge or peaks above it. The pairwise check folds
-// each charge against the ones before it, so every unordered pair is compared exactly once.
-fn resident_charge_set_violations(charges: List<HostResidentCharge>) -> List<String> {
-  let pairs = fold(charges, init: ResidentChargeScan { seen: [], violations: [] }, f: (acc, c) => ResidentChargeScan {
-    seen: concat(acc.seen, [c]),
-    violations: concat(acc.violations, map(filter(acc.seen, e => cgroups_overlap(a: e.read.cgroup, b: c.read.cgroup)), e =>
-      join(["charges ", e.read.cgroup as String, " and ", c.read.cgroup as String, " overlap, so a process in both would be charged twice"], ""))),
+// One violation sentence per pair of overlapping reservations, per reservation overlapping the sessions
+// slice, per peak read that is not of its reserved cgroup, and per member that is not strictly inside its
+// reservation or peaks above the reserved cgroup's own peak. The pairwise check folds each row against
+// the ones before it, so every unordered pair is compared exactly once.
+fn resident_reservation_set_violations(rows: List<HostResidentReservation>) -> List<String> {
+  let pairs = fold(rows, init: ResidentReservationScan { seen: [], violations: [] }, f: (acc, r) => ResidentReservationScan {
+    seen: concat(acc.seen, [r]),
+    violations: concat(acc.violations, map(filter(acc.seen, e => cgroups_overlap(a: e.cgroup, b: r.cgroup)), e =>
+      join(["reservations ", e.cgroup as String, " and ", r.cgroup as String, " overlap, so a process in both would be charged twice"], ""))),
   })
-  let sessions = map(filter(charges, c => cgroups_overlap(a: c.read.cgroup, b: sessions_slice_cgroup())), c =>
-    join(["charge ", c.read.cgroup as String, " overlaps the sessions slice, which the session reservation charges"], ""))
-  let members = flat_map(charges, c => concat(
-    map(filter(c.members, m => !cgroup_is_within(inner: m.cgroup, outer: c.read.cgroup) || (m.cgroup as String) == (c.read.cgroup as String)), m =>
-      join(["member ", m.cgroup as String, " is not strictly inside its charge ", c.read.cgroup as String], "")),
-    map(filter(c.members, m => byte_size_count(b: m.peak) > byte_size_count(b: c.read.peak)), m =>
-      join(["member ", m.cgroup as String, " peaks above its charge ", c.read.cgroup as String, ", so the reads are not of one hierarchy"], ""))))
-  concat(concat(pairs.violations, sessions), members)
+  let sessions = map(filter(rows, r => cgroups_overlap(a: r.cgroup, b: sessions_slice_cgroup())), r =>
+    join(["reservation ", r.cgroup as String, " overlaps the sessions slice, which the session reservation charges"], ""))
+  let reads = map(filter(rows, r => (r.peak.cgroup as String) != (r.cgroup as String)), r =>
+    join(["the peak beside reservation ", r.cgroup as String, " is a read of ", r.peak.cgroup as String, ", not of the reserved cgroup"], ""))
+  let members = flat_map(rows, r => concat(
+    map(filter(r.members, m => !cgroup_is_within(inner: m.cgroup, outer: r.cgroup) || (m.cgroup as String) == (r.cgroup as String)), m =>
+      join(["member ", m.cgroup as String, " is not strictly inside its reservation ", r.cgroup as String], "")),
+    map(filter(r.members, m => byte_size_count(b: m.peak) > byte_size_count(b: r.peak.peak)), m =>
+      join(["member ", m.cgroup as String, " peaks above its reserved cgroup ", r.cgroup as String, ", so the reads are not of one hierarchy"], ""))))
+  concat(concat(concat(pairs.violations, sessions), reads), members)
 }
 
-type ResidentChargeScan {
-  seen: List<HostResidentCharge>
+type ResidentReservationScan {
+  seen: List<HostResidentReservation>
   violations: List<String>
 }
 
-fn host_fixed_overhead_of_resident_charges(charges: List<HostResidentCharge>, provenance: NonEmptyStr) -> HostFixedOverhead {
-  let violations = resident_charge_set_violations(charges: charges)
-  if charges.length() == 0 {
-    HostFixedOverheadUnmeasured { reason: "the resident charge set is empty, which measures nothing rather than a host with no residents" as NonEmptyStr }
+fn resident_reservation_awaiting(r: HostResidentReservation) -> List<String> {
+  match r.reservation {
+    ResidentReservationAuthored { bytes: _, ruling: _ } => []
+    ResidentReservationAwaitingRuling { cause: why } => [join([r.cgroup as String, ": ", why as String], "")]
+  }
+}
+
+fn resident_reservation_bytes(r: HostResidentReservation) -> ByteSize {
+  match r.reservation {
+    ResidentReservationAuthored { bytes: b, ruling: _ } => b
+    ResidentReservationAwaitingRuling { cause: _ } => byte_size(0)
+  }
+}
+
+fn resident_reservation_ruling(r: HostResidentReservation) -> String {
+  match r.reservation {
+    ResidentReservationAuthored { bytes: _, ruling: why } => join([r.cgroup as String, ": ", why as String], "")
+    ResidentReservationAwaitingRuling { cause: _ } => ""
+  }
+}
+
+// The byte sum is reached only when every row is authored, so the zero the awaiting arm of
+// resident_reservation_bytes returns is never part of a charged total.
+fn host_fixed_overhead_of_resident_reservations(rows: List<HostResidentReservation>) -> HostFixedOverhead {
+  let violations = resident_reservation_set_violations(rows: rows)
+  let awaiting = flat_map(rows, r => resident_reservation_awaiting(r: r))
+  if rows.length() == 0 {
+    HostFixedOverheadUnmeasured { reason: "the resident reservation set is empty, which reserves nothing rather than a host with no residents" as NonEmptyStr }
   } else if violations.length() > 0 {
-    HostFixedOverheadUnmeasured { reason: join(["the resident charges do not partition the host's cgroups: ", join(violations, "; ")], "") as NonEmptyStr }
+    HostFixedOverheadUnmeasured { reason: join(["the resident reservations do not partition the host's cgroups: ", join(violations, "; ")], "") as NonEmptyStr }
+  } else if awaiting.length() > 0 {
+    HostFixedOverheadUnmeasured { reason: join(["a resident reservation awaits the operator's ruling, so the host's overhead has no authored value and none is assumed: ", join(awaiting, "; ")], "") as NonEmptyStr }
   } else {
-    HostFixedOverheadMeasured {
-      bytes: fold(charges, init: byte_size(0), f: (acc, c) => measure_add(a: acc, b: c.read.peak)),
-      provenance: provenance,
+    HostFixedOverheadAllowance {
+      bytes: fold(rows, init: byte_size(0), f: (acc, r) => measure_add(a: acc, b: resident_reservation_bytes(r: r))),
+      reason: join(["the sum of the host's authored resident reservations, each enforced as its cgroup's limit: ", join(map(rows, r => resident_reservation_ruling(r: r)), "; ")], "") as NonEmptyStr,
     }
   }
 }
@@ -279,10 +320,14 @@ data srv2_resident_read_account: NonEmptyStr = "local read on srv2 by session br
 
 data srv2_resident_read_at: NonEmptyStr = "2026-12-13T02:20:23Z"
 
-data srv2_resident_charges: List<HostResidentCharge> = [
-  HostResidentCharge {
+data srv2_resident_reservations: List<HostResidentReservation> = [
+  HostResidentReservation {
     resident: "user workloads: the agent sessions' tmux scopes, claim and build runs, and the session dashboard" as NonEmptyStr,
-    read: CgroupMemoryPeakRead {
+    cgroup: "/user.slice" as NonEmptyStr,
+    reservation: ResidentReservationAwaitingRuling {
+      cause: "the operator picks the user.slice limit from the 2026-12-13 candidate table (40 to 80 GiB); no default is carried. The live limit is a hand set-property MemoryMax=110G on user-1000.slice (2026-11-30), which no route owns" as NonEmptyStr,
+    },
+    peak: CgroupMemoryPeakRead {
       cgroup: "/user.slice" as NonEmptyStr,
       peak: byte_size(118112129024),
       epoch: "created 2026-12-02T21:25:04Z, boot 2026-12-02T21:24:47Z; user-1000.slice carries MemoryMax 118111600640 and this peak sits at it, so it is censored at that cap" as NonEmptyStr,
@@ -306,9 +351,13 @@ data srv2_resident_charges: List<HostResidentCharge> = [
       },
     ],
   },
-  HostResidentCharge {
-    resident: "system services: the containerd and docker daemons, journald, tailscaled and the rest of system.slice" as NonEmptyStr,
-    read: CgroupMemoryPeakRead {
+  HostResidentReservation {
+    resident: "system services: the containerd and docker daemons, cron's jobs, journald, tailscaled and the rest of system.slice" as NonEmptyStr,
+    cgroup: "/system.slice" as NonEmptyStr,
+    reservation: ResidentReservationAwaitingRuling {
+      cause: "the operator picks the system.slice reservation; the proposal beside the 2026-12-13 candidate table is 24 GiB, the smallest whole GiB above this peak; no default is carried" as NonEmptyStr,
+    },
+    peak: CgroupMemoryPeakRead {
       cgroup: "/system.slice" as NonEmptyStr,
       peak: byte_size(24853299200),
       epoch: "created 2026-12-02T21:25:04Z, boot 2026-12-02T21:24:47Z" as NonEmptyStr,
@@ -334,10 +383,7 @@ data srv2_resident_charges: List<HostResidentCharge> = [
   },
 ]
 
-data gunbc_ci_srv2_host_fixed_overhead: HostFixedOverhead = host_fixed_overhead_of_resident_charges(
-  charges: srv2_resident_charges,
-  provenance: "srv2: the sum of the memory.peak of its resident cgroups outside sessions.slice (srv2_resident_charges, read 2026-12-13T02:20:23Z): /user.slice 118112129024 + /system.slice 24853299200. Lifetime peaks of different cgroups, so an upper bound on concurrent demand; kernel memory charged to no cgroup is not included." as NonEmptyStr,
-)
+data gunbc_ci_srv2_host_fixed_overhead: HostFixedOverhead = host_fixed_overhead_of_resident_reservations(rows: srv2_resident_reservations)
 
 // THE UNKNOWN ARM REFUSES, and the first draft of this function did not — it ended in a bare else
 // returning the managed measurement, so a host nobody had classified would silently inherit srv3's

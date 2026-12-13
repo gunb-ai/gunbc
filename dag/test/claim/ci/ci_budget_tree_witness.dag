@@ -6,7 +6,6 @@ import gunbc.ci.ci_runner_placement { resolve_session_slice }
 import gunbc.ci.ci_runner_target { FleetSelfHosted, ci_runner_target_ram_speed_budget }
 import gunbc.ci.ci_budget_tree {
   srv1_budget_tree,
-  srv2_budget_tree,
   srv3_budget_tree,
   srv1_gha_runner_pool_budget,
   srv1_dashboard_session_pool_budget,
@@ -23,7 +22,7 @@ import gunbc.ci.ci_budget_tree {
   witness_floor_budget_equals_selected_target_budget,
 }
 import product.budget_tree { budget_child_named, node_conserves }
-import gunbc.ci.ci_fleet { srv1_offer, srv2_offer, srv3_offer, srv4_offer }
+import gunbc.ci.ci_fleet { srv1_offer, srv3_offer, srv4_offer }
 import gunbc.ci.ci_floor_measurement { gunbc_ci_runner_cgroup_memory_cap, gunbc_ci_runner_slot_memory_max_live }
 import gunbc.fleet.fleet_host_budget { gunbc_per_runner_memory_cap }
 import std.measure { byte_size, byte_size_count }
@@ -46,14 +45,14 @@ fn oversized_slice() -> Int {
   byte_size_count(b: host_allocatable_bytes(offer: srv1_offer)) + 1
 }
 
-// srv2's TREE NO LONGER CONSERVES, AND THAT IS THE FINDING RATHER THAN A FIXTURE DEFECT (operator
-// ruling 2026-12-13). Its overhead is now its residents' measured peaks
-// (gunbc.host.host_memory_observation gunbc_ci_srv2_host_fixed_overhead), which exceed srv2's usable
-// RAM on their own, so the overhead claim alone over-commits the host's appropriation. The 16 GiB
-// allowance it replaced made the tree conserve by charging less than the residents use.
+// srv2 IS NOT ASSERTED HERE UNTIL ITS RESIDENT RESERVATIONS ARE AUTHORED (operator ruling 2026-12-13,
+// "model the split as a policy"). Its overhead refuses until the operator picks the user.slice and
+// system.slice reservations (gunbc.host.host_memory_observation srv2_resident_reservations), and this
+// tree's host_overhead_bytes reads that refusal as zero bytes, so srv2's tree would conserve on an
+// overhead nobody authored. The placement route refuses it instead (FixedOverheadUnavailable,
+// test.claim.host.host_resident_reservations_witness).
 test fn witness_live_trees_conserve() -> Bool {
   node_conserves(node: srv1_budget_tree)
-    && !node_conserves(node: srv2_budget_tree)
     && node_conserves(node: srv3_budget_tree)
 }
 
@@ -99,27 +98,6 @@ test fn witness_three_way_conservation_live() -> Bool {
   let gha = byte_size_count(b: srv1_gha_runner_pool_budget())
   let dash = byte_size_count(b: srv1_dashboard_session_pool_budget())
   overhead + gha + dash <= byte_size_count(b: srv1_host_ram())
-}
-
-// srv1 AND srv2 NO LONGER SHARE AN OVERHEAD (operator ruling 2026-12-13): srv1 keeps the legacy
-// allowance and srv2 is charged its residents' measured peaks, which exceed its usable RAM. So srv2 has
-// nothing allocatable and its runner pool at any session slice is zero, while srv1's pool at the same
-// slice is still its RAM less the allowance and the slice. The symmetry this claim once asserted (pools
-// differing by exactly the RAM gap) held only while both hosts carried the same allowance.
-test fn witness_srv2_has_nothing_allocatable_beside_srv1s_pool() -> Bool {
-  let s1 = host_budget_tree_at(name: "srv1", offer: srv1_offer, session_slice: byte_size(fitting_slice()))
-  let s2 = host_budget_tree_at(name: "srv2", offer: srv2_offer, session_slice: byte_size(fitting_slice()))
-  let p1 = match budget_tree_gha_runner_pool_node(tree: s1) {
-    BudgetChildFound { node: n } => byte_size_count(b: n.appropriation.ceiling)
-    BudgetChildMissing => 0
-  }
-  let p2 = match budget_tree_gha_runner_pool_node(tree: s2) {
-    BudgetChildFound { node: n } => byte_size_count(b: n.appropriation.ceiling)
-    BudgetChildMissing => 0 - 1
-  }
-  byte_size_count(b: host_allocatable_bytes(offer: srv2_offer)) == 0
-    && p2 == 0
-    && p1 == byte_size_count(b: host_ram_of(offer: srv1_offer)) - byte_size_count(b: host_overhead_bytes(offer: srv1_offer)) - fitting_slice()
 }
 
 test fn witness_two_pools_present() -> Bool {
@@ -197,13 +175,13 @@ test fn witness_srv3_outbudgets_srv1_by_exactly_the_overhead_gap() -> Bool {
   p3 > p1 && p3 > 0 && (p3 - p1) == gap + ram_gap && gap > 0
 }
 
-// srv2 LEFT THE LEGACY CLASS ON 2026-12-13: its overhead is its measured residents, larger than the
-// allowance srv1 keeps, so only the managed pair still shares one figure.
-test fn witness_managed_hosts_share_one_overhead_and_srv2_is_charged_its_residents() -> Bool {
+// srv2 LEFT THE LEGACY CLASS ON 2026-12-13: its overhead is its authored resident reservations, which
+// await the operator's ruling, so only srv1 keeps the 16 GiB allowance and the managed pair still shares
+// one figure.
+test fn witness_managed_hosts_share_one_overhead_and_srv1_keeps_the_legacy_allowance() -> Bool {
   let legacy1 = byte_size_count(b: host_overhead_bytes(offer: srv1_offer))
-  let measured2 = byte_size_count(b: host_overhead_bytes(offer: srv2_offer))
   let managed3 = byte_size_count(b: host_overhead_bytes(offer: srv3_offer))
   let managed4 = byte_size_count(b: host_overhead_bytes(offer: srv4_offer))
-  legacy1 == 17179869184 && measured2 > legacy1 && managed3 == managed4 && legacy1 > managed3
+  legacy1 == 17179869184 && managed3 == managed4 && legacy1 > managed3
 }
 
