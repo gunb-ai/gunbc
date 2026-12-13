@@ -14,14 +14,14 @@ module test.claim.compute.restricted_compile_build_reuse_wet_witness
 
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem, FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemInvalidData }
-import std.types { Bool, String, NonEmptyStr, List }
+import std.types { Bool, String, NonEmptyStr, List, FilePath }
 import std.cache_interface { ReplaceExisting, LeastRecentlyUsed }
 import std.measure { byte_size }
-import std.materialization_provider { ArtifactRequest, CompilerBuildRequest, AddressedRequest, AddressedRequestAdmission, RequestAddressed, RequestAddressRefused, addressed_request_with_supplied_digest, request_key }
+import std.materialization_provider { ArtifactRequest, CompilerBuildRequest, ComputeWorkRequest, AddressedRequest, AddressedRequestAdmission, RequestAddressed, RequestAddressRefused, addressed_request_with_supplied_digest, request_key }
 import std.materialization_object { StoreCommitSettled }
 import std.materialization_store_grant { WitnessScratchRoot }
 import std.cache_identity { compute_work_artifact_kind }
-import std.fabric_blob { fabric_blob_reading_path, read_staged_fabric_blob, FabricBlobRead, FabricBlobReadRefused }
+import std.fabric_blob { fabric_blob_reading_path, read_staged_fabric_blob, FabricBlobRead, FabricBlobReadRefused, FabricBlobReadingOutcome }
 import std.optional { Present, Absent }
 import std.algebra { zip_map }
 import std.content_hash { Sha256Digest, sha256_hex_digest, sha256_hex_of_text, serialize_content_hash, sha256_digest_wire_form }
@@ -33,12 +33,17 @@ import extdeps.git.object_store { git_object_id_from_untagged_hex }
 import gunbc.compute.work_request {
   WorkSucceeded, DependencyNotSucceeded, CompileEntry, GunbcDriver, WorkSubject, GitTreeProvenance,
   work_default_build, work_outcome_wire, work_outcome_wire_beside, work_build_slice_source,
+  WorkRefusedByInfrastructure, WorkInfrastructureRefusal, StoreUnavailable, UnitMemoryGrantExceeded, UnitEndingUnclassifiable, ClaimModuleNotRun,
+  AdmittedToolchain, WorkToolchainRequirement, work_toolchain_observed, work_toolchain_admitted,
 }
+import gunbc.compute.remote_build { RemoteClaimModule, remote_build_claim_module_operation }
+import gunbc.compute.restricted_compile_units { restricted_compile_limit_maximums, restricted_compile_claim_trace_line }
 import gunbc.fabric.fabric_source_snapshot { DeclaredRootsComposition }
 import gunbc.compute.work_provider_local {
   ComputeStore, compute_work_binary_output, compute_store_open, ComputeStoreOpened, ComputeStoreOpenRefused, compute_store_read_decide, compute_dependency_decide,
   ComputeStoreAbsent, ComputeStoreRefused, ComputeStoreNotConsulted, ComputeStoreServed,
   ComputeDependencyRefused, ComputeDependencyResolved, NoComputeDependency, VerifiedBuildBinaries, compute_dependency_build_isolation,
+  ProvideResult, ProvideFresh, ProvideAttached, provide_result_document, compute_shared_os_isolation,
 }
 import gunbc.compute.restricted_compile_source { restricted_compile_build_slice_members }
 import gunbc.compute.restricted_compile_serve {
@@ -46,6 +51,10 @@ import gunbc.compute.restricted_compile_serve {
   restricted_compile_store_payloads, restricted_compile_build_members, RestrictedCompileBinaryUse,
   RestrictedCompileBuildIdentity, RestrictedBuildIdentityDerived, RestrictedBuildSliceMemberNotText, RestrictedBuildSliceMemberUnreadable, RestrictedBuildIdentityRefused,
   restricted_compile_build_identity, restricted_compile_build_identity_of, restricted_compile_slice_member_read, restricted_compile_slice_member_stop,
+  restricted_compile_operation_settled, restricted_compile_binary_consumption, RestrictedCompileBuilt, RestrictedCompileBuildSettled, RestrictedClaimsSettled,
+  RestrictedCompileBuildFailed, RestrictedCompileBuildRefusedAtStart,
+  RestrictedCompileRun, RestrictedCompileEntryRun, RestrictedClaimRunSet, RestrictedClaimRunMember,
+  RestrictedCompileAnswer, RestrictedCompileAnswered, RestrictedCompileNoResult, restricted_unit_ending_of_markers, RestrictedUnitEndingRead, RestrictedUnitEndingUnread,
 }
 
 fn refused_as_dependency(d: RestrictedCompileBuildDependency, identity: String) -> Bool {
@@ -329,6 +338,200 @@ test fn a_corrupted_stored_binary_refuses_and_is_never_rebuilt_by_real_execution
           && refused_as_dependency(d: after, identity: identity)
           && !builds(d: after)
       }
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root_path)
+  staged.success && held
+}
+
+// ── EVERY SETTLEMENT NAMES THE BINARY IT WAS HANDED (guard three) ───────────────────────────────────
+//
+// The subject is ONE interface, gunbc.compute.restricted_compile_serve restricted_compile_operation_settled: how the
+// operation unit's answer is settled once the binary is known. The binary is a store reading minted the one way a
+// FabricBlobReading can be (read_staged_fabric_blob over a staged file), so its SHA-256 is the bytes' own; the answer
+// and its ending are supplied at the interface, spelled as the serving side's own marker reader decodes them. The route
+// is asserted, not only the verdict: each claim also requires the infrastructure cause its ending has always carried,
+// so a document that named the binary under some other refusal is not this claim's.
+
+fn fixture_toolchain() -> AdmittedToolchain {
+  let observed = work_toolchain_observed(
+    rustc_verbose: "rustc fixture" as NonEmptyStr, target_triple: "fixture-triple" as NonEmptyStr, cargo_version: "cargo fixture" as NonEmptyStr,
+    cache_release: "sccache fixture" as NonEmptyStr, provider_revision: match git_object_id_from_untagged_hex(hex: "2222222222222222222222222222222222222222") { Present { value: oid } => oid  Absent => "2222222222222222222222222222222222222222" },
+  )
+  work_toolchain_admitted(requirement: WorkToolchainRequirement { target_triple: "fixture-triple" as NonEmptyStr, rustc_release_prefix: "rust" as NonEmptyStr }, observed: observed)
+}
+
+fn settled_subject() -> WorkSubject {
+  let tree = match git_object_id_from_untagged_hex(hex: "1111111111111111111111111111111111111111") { Present { value: oid } => oid  Absent => "1111111111111111111111111111111111111111" }
+  WorkSubject { manifest: manifest_of(hex: "5555555555555555555555555555555555555555555555555555555555555555"), provenance: GitTreeProvenance { tree: tree } }
+}
+
+fn handed_binary(reading: FabricBlobReadingOutcome) -> RestrictedCompileBinaryUse? {
+  match reading {
+    FabricBlobReadRefused { fault: _ } => none
+    FabricBlobRead { reading: r } => Present { value: RestrictedCompileBinaryUse { identity: "fixture-build", gunbc: r, launched: true } }
+  }
+}
+
+fn compile_run() -> RestrictedCompileRun {
+  let op = CompileEntry { entry: "dag/x.dag" }
+  RestrictedCompileEntryRun {
+    entry: "dag/x.dag" as FilePath,
+    subject: settled_subject(),
+    op: op,
+    identity: "fixture-compile",
+    request: ComputeWorkRequest { subject: settled_subject(), operation: op, toolchain: fixture_toolchain(), isolation: compute_shared_os_isolation },
+  }
+}
+
+fn claim_member(entry: String, function: String, label: String, identity: String) -> RestrictedClaimRunMember {
+  RestrictedClaimRunMember {
+    entry: entry,
+    op: remote_build_claim_module_operation(claim_module: RemoteClaimModule { entry: entry as FilePath, functions: [function as NonEmptyStr] }),
+    identity: identity,
+    labels: [label],
+  }
+}
+
+fn claim_members() -> List<RestrictedClaimRunMember> {
+  [
+    claim_member(entry: "dag/test/claim/a_witness.dag", function: "f", label: "//test/claim/a_witness:f", identity: "identity-a"),
+    claim_member(entry: "dag/test/claim/b_witness.dag", function: "g", label: "//test/claim/b_witness:g", identity: "identity-b"),
+  ]
+}
+
+fn claim_run() -> RestrictedClaimRunSet {
+  RestrictedClaimRunSet { subject: settled_subject(), toolchain: fixture_toolchain(), identity: "fixture-claim-run", members: claim_members(), attached: [] }
+}
+
+// The answer the operation unit gave, ended as the three markers say (decoded by the serving side's own reader).
+fn answered(body: String, service_result: String, exit_code: String, exit_status: String) -> RestrictedCompileAnswer {
+  match restricted_unit_ending_of_markers(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
+    RestrictedUnitEndingUnread { reason } => RestrictedCompileNoResult { reason: reason }
+    RestrictedUnitEndingRead { ending } => RestrictedCompileAnswered { invocation: "fixture-invocation", body: body, ending: ending }
+  }
+}
+
+// Each module's settled result, in order: one for a compile, one per module for a claim run, none for an ending that
+// carries no document.
+fn settled_results(b: RestrictedCompileBuilt) -> List<ProvideResult> {
+  match b.ending {
+    RestrictedCompileBuildSettled { result } => [result]
+    RestrictedClaimsSettled { modules, output: _ } => map(modules, m => m.result)
+    RestrictedCompileBuildFailed { document: _, output: _ } => []
+    RestrictedCompileBuildRefusedAtStart { step: _, detail: _ } => []
+  }
+}
+
+fn refusal_of(r: ProvideResult) -> WorkInfrastructureRefusal? {
+  match r {
+    ProvideFresh { outcome, document: _, host_record: _ } => match outcome { WorkRefusedByInfrastructure { identity: _, cause } => Present { value: cause }  _ => none }
+    ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => none
+  }
+}
+
+// The build members exactly as a stored success carries them (restricted_compile_build_members).
+fn names_the_binary(r: ProvideResult, b: RestrictedCompileBinaryUse) -> Bool {
+  string_contains(s: provide_result_document(r: r), pattern: join(["\"build\": {\"identity\": \"", b.identity, "\", \"gunbc_sha256\": \"", b.gunbc.digest.hex as String, "\"}"], ""))
+}
+
+fn store_unavailable(c: WorkInfrastructureRefusal?) -> Bool {
+  match c { Present { value: x } => match x { StoreUnavailable { detail: _ } => true  _ => false }  Absent => false }
+}
+
+fn grant_exceeded(c: WorkInfrastructureRefusal?) -> Bool {
+  match c { Present { value: x } => match x { UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => true  _ => false }  Absent => false }
+}
+
+fn unclassifiable(c: WorkInfrastructureRefusal?) -> Bool {
+  match c { Present { value: x } => match x { UnitEndingUnclassifiable { exit_code: _, cause: _ } => true  _ => false }  Absent => false }
+}
+
+fn not_run(c: WorkInfrastructureRefusal?) -> Bool {
+  match c { Present { value: x } => match x { ClaimModuleNotRun { killed_entry } => killed_entry == "dag/test/claim/a_witness.dag"  _ => false }  Absent => false }
+}
+
+// (a) A SUCCESS THE STORE WOULD NOT KEEP STILL NAMES THE BINARY, BY REAL EXECUTION: the compiler ran, so the refusal it is
+// answered with is under the build that ran it. The commit is the route's own, to a real store whose compute_work family
+// cannot hold the record. CONTROL: the result is the work refused by infrastructure as StoreUnavailable (the
+// classification a refused commit has always had), the consumption record says it was not stored with the store's own
+// commit refusal (the record does not fit the family budget), and the binary's line leads it. RED: the refusal document written without the build members -- the defect this claim was written for.
+test fn a_success_whose_commit_is_refused_names_the_binary_by_real_execution() -> Bool {
+  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_settled.XXXXXX").path
+  let staged_path = join([root_path, "/build.gunbc"], "")
+  let staged = Filesystem.WriteCreateNew(path: staged_path, content: "gunbc-bytes")
+  let reading = read_staged_fabric_blob(path: staged_path as NonEmptyStr)
+  let store = ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: [LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: compute_work_artifact_kind, budget: byte_size(count: 1) }] }
+  let held = match handed_binary(reading: reading) {
+    Absent => false
+    Present { value: binary } => {
+      let built = restricted_compile_operation_settled(run: compile_run(), binary: binary, reading: answered(body: "compiled\n", service_result: "success", exit_code: "exited", exit_status: "0"), transfer_exit: 0, unit: none, log: "compiled\n", unchanged: true, limits: restricted_compile_limit_maximums(), store: store)
+      match settled_results(b: built) |> first {
+        Absent => false
+        Present { value: r } =>
+          store_unavailable(c: refusal_of(r: r))
+            && names_the_binary(r: r, b: binary)
+            && starts_with(s: built.consumption, prefix: concat(restricted_compile_binary_consumption(binary: binary), "; invocation fixture-invocation ended "))
+            && string_contains(s: built.consumption, pattern: "; not stored: the record (")
+            && string_contains(s: built.consumption, pattern: " bytes) exceeds the family budget (1 bytes)")
+      }
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root_path)
+  staged.success && held
+}
+
+// (b) A UNIT KILLED AT ITS MEMORY LIMIT, OR AN ANSWER THAT IS NO RESULT, STILL NAMES THE BINARY. CONTROL: the kill is the
+// grant exceeded and the unreadable answer is an unclassifiable ending, as they always were, each under the binary's
+// members; the kill's consumption keeps the binary's line, the invocation and its ending before why there is no result,
+// and the unreadable answer's keeps the binary's line. RED: either settled through the generic infrastructure refusal
+// with nothing known of the binary -- no build members, and a consumption record that begins "no result".
+test fn a_killed_or_unread_operation_names_the_binary_by_real_execution() -> Bool {
+  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_settled.XXXXXX").path
+  let staged_path = join([root_path, "/build.gunbc"], "")
+  let staged = Filesystem.WriteCreateNew(path: staged_path, content: "gunbc-bytes")
+  let reading = read_staged_fabric_blob(path: staged_path as NonEmptyStr)
+  let store = ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: [] }
+  let held = match handed_binary(reading: reading) {
+    Absent => false
+    Present { value: binary } => {
+      let used = restricted_compile_binary_consumption(binary: binary)
+      let killed = restricted_compile_operation_settled(run: compile_run(), binary: binary, reading: answered(body: "compiling\n", service_result: "oom-kill", exit_code: "killed", exit_status: "TERM"), transfer_exit: 0, unit: none, log: "", unchanged: true, limits: restricted_compile_limit_maximums(), store: store)
+      let unread = restricted_compile_operation_settled(run: compile_run(), binary: binary, reading: RestrictedCompileNoResult { reason: "the answer file could not be read" }, transfer_exit: 1, unit: none, log: "", unchanged: true, limits: restricted_compile_limit_maximums(), store: store)
+      (match settled_results(b: killed) |> first { Present { value: r } => grant_exceeded(c: refusal_of(r: r)) && names_the_binary(r: r, b: binary)  Absent => false })
+        && starts_with(s: killed.consumption, prefix: concat(used, "; invocation fixture-invocation ended oom-kill "))
+        && string_contains(s: killed.consumption, pattern: "; no result: the unit ended oom-kill")
+        && (match settled_results(b: unread) |> first { Present { value: r } => unclassifiable(c: refusal_of(r: r)) && names_the_binary(r: r, b: binary)  Absent => false })
+        && unread.consumption == concat(used, "; no result: the answer file could not be read")
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root_path)
+  staged.success && held
+}
+
+// (c) A CLAIM MODULE KILLED AT THE MEMORY LIMIT, AND ONE THAT NEVER RAN, EACH NAME THE BINARY IN THEIR OWN ANSWER, as the
+// run's record does. The run is cut short in its first module: its trace line is the answer's last, so that module is
+// the one killed and the second never started (restricted_claim_run_cut_short). CONTROL: the killed module is the grant
+// exceeded and the other is not run because of it, as they always were; each module's own document carries the build
+// members, and the run's consumption keeps the binary's line and the kill. RED: a module's own answer without the build
+// members while the run's record keeps them -- the attribution lost exactly where a client reads it.
+test fn a_killed_claim_module_names_the_binary_in_its_own_answer_by_real_execution() -> Bool {
+  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_settled.XXXXXX").path
+  let staged_path = join([root_path, "/build.gunbc"], "")
+  let staged = Filesystem.WriteCreateNew(path: staged_path, content: "gunbc-bytes")
+  let reading = read_staged_fabric_blob(path: staged_path as NonEmptyStr)
+  let store = ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: [] }
+  let first_labels = match claim_members() |> first { Present { value: m } => m.labels  Absent => [] }
+  let held = match handed_binary(reading: reading) {
+    Absent => false
+    Present { value: binary } => {
+      let built = restricted_compile_operation_settled(run: claim_run(), binary: binary, reading: answered(body: concat(restricted_compile_claim_trace_line(labels: first_labels), "\n"), service_result: "oom-kill", exit_code: "killed", exit_status: "TERM"), transfer_exit: 0, unit: none, log: "", unchanged: true, limits: restricted_compile_limit_maximums(), store: store)
+      let results = settled_results(b: built)
+      count(results) == 2
+        && (match results |> first { Present { value: r } => grant_exceeded(c: refusal_of(r: r)) && names_the_binary(r: r, b: binary)  Absent => false })
+        && (match results |> skip(n: 1) |> first { Present { value: r } => not_run(c: refusal_of(r: r)) && names_the_binary(r: r, b: binary)  Absent => false })
+        && starts_with(s: built.consumption, prefix: concat(restricted_compile_binary_consumption(binary: binary), "; invocation fixture-invocation ended oom-kill "))
+        && string_contains(s: built.consumption, pattern: "; killed at the memory limit while running dag/test/claim/a_witness.dag")
     }
   }
   let removed = shell.Remove.RecursiveForce(path: root_path)
