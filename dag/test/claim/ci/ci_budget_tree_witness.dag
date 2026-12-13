@@ -46,9 +46,14 @@ fn oversized_slice() -> Int {
   byte_size_count(b: host_allocatable_bytes(offer: srv1_offer)) + 1
 }
 
+// srv2's TREE NO LONGER CONSERVES, AND THAT IS THE FINDING RATHER THAN A FIXTURE DEFECT (operator
+// ruling 2026-12-13). Its overhead is now its residents' measured peaks
+// (gunbc.host.host_memory_observation gunbc_ci_srv2_host_fixed_overhead), which exceed srv2's usable
+// RAM on their own, so the overhead claim alone over-commits the host's appropriation. The 16 GiB
+// allowance it replaced made the tree conserve by charging less than the residents use.
 test fn witness_live_trees_conserve() -> Bool {
   node_conserves(node: srv1_budget_tree)
-    && node_conserves(node: srv2_budget_tree)
+    && !node_conserves(node: srv2_budget_tree)
     && node_conserves(node: srv3_budget_tree)
 }
 
@@ -96,12 +101,12 @@ test fn witness_three_way_conservation_live() -> Bool {
   overhead + gha + dash <= byte_size_count(b: srv1_host_ram())
 }
 
-// srv1 AND srv2 SHARE ONE OVERHEAD (the legacy allowance; witness_managed_hosts_share_one_overhead_
-// and_legacy_hosts_share_another) BUT NOT ONE AMOUNT OF RAM: srv1 was rebuilt to 8 x 64 GiB on
-// 2026-08-22 and srv2 was not, and the trees read OS-usable RAM per host since #11625. So equal pools
-// stopped being true; what symmetry still means is that the two pools differ by EXACTLY the RAM
-// difference -- same overhead, same slice, nothing else charged differently.
-test fn witness_srv2_symmetric_to_srv1() -> Bool {
+// srv1 AND srv2 NO LONGER SHARE AN OVERHEAD (operator ruling 2026-12-13): srv1 keeps the legacy
+// allowance and srv2 is charged its residents' measured peaks, which exceed its usable RAM. So srv2 has
+// nothing allocatable and its runner pool at any session slice is zero, while srv1's pool at the same
+// slice is still its RAM less the allowance and the slice. The symmetry this claim once asserted (pools
+// differing by exactly the RAM gap) held only while both hosts carried the same allowance.
+test fn witness_srv2_has_nothing_allocatable_beside_srv1s_pool() -> Bool {
   let s1 = host_budget_tree_at(name: "srv1", offer: srv1_offer, session_slice: byte_size(fitting_slice()))
   let s2 = host_budget_tree_at(name: "srv2", offer: srv2_offer, session_slice: byte_size(fitting_slice()))
   let p1 = match budget_tree_gha_runner_pool_node(tree: s1) {
@@ -110,10 +115,11 @@ test fn witness_srv2_symmetric_to_srv1() -> Bool {
   }
   let p2 = match budget_tree_gha_runner_pool_node(tree: s2) {
     BudgetChildFound { node: n } => byte_size_count(b: n.appropriation.ceiling)
-    BudgetChildMissing => 0
+    BudgetChildMissing => 0 - 1
   }
-  let ram_gap = byte_size_count(b: host_ram_of(offer: srv1_offer)) - byte_size_count(b: host_ram_of(offer: srv2_offer))
-  p2 > 0 && (p1 - p2) == ram_gap
+  byte_size_count(b: host_allocatable_bytes(offer: srv2_offer)) == 0
+    && p2 == 0
+    && p1 == byte_size_count(b: host_ram_of(offer: srv1_offer)) - byte_size_count(b: host_overhead_bytes(offer: srv1_offer)) - fitting_slice()
 }
 
 test fn witness_two_pools_present() -> Bool {
@@ -191,11 +197,13 @@ test fn witness_srv3_outbudgets_srv1_by_exactly_the_overhead_gap() -> Bool {
   p3 > p1 && p3 > 0 && (p3 - p1) == gap + ram_gap && gap > 0
 }
 
-test fn witness_managed_hosts_share_one_overhead_and_legacy_hosts_share_another() -> Bool {
+// srv2 LEFT THE LEGACY CLASS ON 2026-12-13: its overhead is its measured residents, larger than the
+// allowance srv1 keeps, so only the managed pair still shares one figure.
+test fn witness_managed_hosts_share_one_overhead_and_srv2_is_charged_its_residents() -> Bool {
   let legacy1 = byte_size_count(b: host_overhead_bytes(offer: srv1_offer))
-  let legacy2 = byte_size_count(b: host_overhead_bytes(offer: srv2_offer))
+  let measured2 = byte_size_count(b: host_overhead_bytes(offer: srv2_offer))
   let managed3 = byte_size_count(b: host_overhead_bytes(offer: srv3_offer))
   let managed4 = byte_size_count(b: host_overhead_bytes(offer: srv4_offer))
-  legacy1 == legacy2 && managed3 == managed4 && legacy1 > managed3
+  legacy1 == 17179869184 && measured2 > legacy1 && managed3 == managed4 && legacy1 > managed3
 }
 
