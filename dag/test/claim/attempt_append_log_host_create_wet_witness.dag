@@ -10,6 +10,7 @@ module test.claim.attempt_append_log_host_create_wet_witness
 // (AlreadyExists), never an overwrite. Business key only -- the path is derived from the sealed instance, never
 // supplied by the caller.
 
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { Bool, Int, NonEmptyStr, String, FilePath }
 import std.optional { Present, Absent }
 import extdeps.shell
@@ -17,7 +18,7 @@ import extdeps.access.posix { FileMode, PermissionBits, file_mode_octal }
 import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.roadmap.roadmap_spawn_mode { roadmap_belt_production_spawn_mode }
-import gunbc.roadmap.roadmap_dashboard_instance {
+import gunbc.roadmap.roadmap_dashboard_instance { DeclaredStore
   HostDashboardInstance, DashboardExistingRepo, isolated_dashboard_instance, isolated_dashboard_instance_admitting,
   DashboardActuating, DashboardLocalProvision, dashboard_home_provision_parent_root,
   fleet_admitted_revision_source, WorkerIsServiceUser, WorkerDedicatedAccount,
@@ -48,6 +49,7 @@ fn instance_service_at(root: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: "appendlog-wet" as NonEmptyStr),
     instance_id: "appendlog-wet" as NonEmptyStr,
+    stage: Dev,
     layout: srv1_host_layout(),
     root: root as FilePath,
     serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
@@ -62,6 +64,7 @@ fn instance_dedicated_at(root: String) -> HostDashboardInstance {
   isolated_dashboard_instance_admitting(
     deployment: deployment_id(name: "appendlog-wet" as NonEmptyStr),
     instance_id: "appendlog-wet" as NonEmptyStr,
+    stage: Dev,
     layout: srv1_host_layout(),
     root: root as FilePath,
     serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
@@ -75,7 +78,8 @@ fn instance_dedicated_at(root: String) -> HostDashboardInstance {
     worker: WorkerDedicatedAccount,
     provision_parent_root: dashboard_home_provision_parent_root,
     belt_max_concurrent: belt_max_concurrent_default,
-    belt_spawn_mode: roadmap_belt_production_spawn_mode,
+    belt_spawn_mode_override: Present { value: roadmap_belt_production_spawn_mode },
+    materialization_store_root: DeclaredStore { root: none },
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
   )
 }
