@@ -1,8 +1,8 @@
 module test.claim.serving.demand_serve_program_image_parity_wet_witness
 
 import std.types { Int, String, List }
-import std.algebra { length }
-import std.host_text { chars }
+import std.algebra { length, string_contains }
+import std.host_text { chars, starts_with }
 import gunbc.instruments.interpreted_serve_parity_probe {
   interpreted_serve_probe_announcement_prefix,
   interpreted_serve_probe_announcement_suffix,
@@ -15,6 +15,11 @@ import gunbc.instruments.interpreted_serve_parity_probe {
   // than copied by hand: an arm that answered fewer routes than it was sent is refused, and it can only be
   // refused if the fixture knows how many there are.
   interpreted_serve_probe_requests_for_entry,
+  // THE READINESS GATE AND THE IDLE WAIT, read from the same reader the real arm asks: a canned reading that
+  // named a gate of its own would be a second route, and the two cost claims would be judged against a route
+  // no door ever waited at.
+  interpreted_serve_probe_ready_route_for_entry,
+  interpreted_serve_probe_idle_wait_ms,
 }
 
 // THE WITNESS FOR THE REAL-ROUTE PARITY INSTRUMENT (roadmap node://demand-serve-program-image, leaf
@@ -130,6 +135,22 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
     // these are positive controls on the exception, and the report line is what shows the reader accepted
     // the difference knowingly rather than not seeing it.
     0
+  } else if fixture == "cost-held-records" || fixture == "cost-held-launch-to-ready" || fixture == "cost-held-resting-memory" || fixture == "cost-held-answers-without-readings" {
+    // THE POSITIVE CONTROLS OF THE FOUR RESTART-COST CLAIMS: every reading present, valid, and taken the
+    // same way in both arms, the receipts carrying the reuse rows AND the rows the reuse route actually paid.
+    0
+  } else if fixture == "cost-red-launch-to-ready-ms-removed" || fixture == "cost-red-launch-to-ready-sha-short" || fixture == "cost-red-resting-memory-sampling-twice" {
+    // A READING THE CLAIM CANNOT READ. The cost cases are claims about a measurement, so an arm whose ready
+    // time was never taken, whose binary is not identified by 64 digits, or whose sampling method is printed
+    // twice (two methods on one boot) is SUBJECT-UNREACHED: there is no measurement to report, and a claim
+    // that stayed green on such an arm would be a claim about nothing.
+    2
+  } else if fixture == "cost-red-launch-to-ready-route-other" || fixture == "cost-red-records-lookup-row-removed" || fixture == "cost-red-records-lookup-row-twice" || fixture == "cost-red-records-load-ms-unreadable" || fixture == "cost-red-records-reuse-receipt-reports-resolving" {
+    // A READING OR A RECEIPT THAT SAYS SOMETHING ELSE. One arm timed at a route that answers before the
+    // evaluator; a restart receipt missing the row that proves it started a stored product, printing it twice,
+    // printing its load with no count, or carrying the reuse markers AND the rows saying the closure was
+    // walked anyway. Each is a verdict of DID-NOT-HOLD the claim must state, not a green.
+    1
   } else {
     2
   }
@@ -152,6 +173,11 @@ fn canned_arm_note(entry: String, fixture: String) -> String {
     "answered 409 from the fresh start"
   } else if fixture == "freshness-409-stored" {
     "answered 409 from the stored product"
+  } else if starts_with(text: fixture, prefix: "cost-held-") {
+    // The cost claims are only witnessed if the reader PRINTED what it read. The sentence naming each arm's
+    // readings is what separates an instrument that measured the run from one that assumed it, so every held
+    // cost stem requires it.
+    "readings of the stored product"
   } else {
     ""
   }
@@ -366,7 +392,21 @@ fn canned_receipt_lines(entry: String, fixture: String, arm: String) -> List<Str
     "R [pre-entry] phase=resolve_entry_graph_inclusive ms=612004 files=1781",
     "R [pre-entry] phase=closure_typecheck ms=40311 functions=21604",
   ]
-  if arm == "1" {
+  if starts_with(text: fixture, prefix: "cost-") {
+    // THE COST STEMS: the same rows a real door of that arm prints, and no others. The fresh start commits the
+    // entry and records the resolve it paid; the restart carries the reuse rows AND the two rows the reuse
+    // route actually paid. One stem corrupts one of them -- see cost_receipt_rows.
+    if arm == "1" {
+      concat([announce, store_miss, store_commit], cost_receipt_rows(fixture: fixture, arm: "1"))
+    } else {
+      let base = if fixture == "cost-red-records-reuse-receipt-reports-resolving" {
+        concat([announce], concat(reuse_facts, resolve_rows))
+      } else {
+        concat([announce], reuse_facts)
+      }
+      concat(base, cost_receipt_rows(fixture: fixture, arm: "2"))
+    }
+  } else if arm == "1" {
     if fixture == "red-no-commit-line" {
       [announce, store_miss]
     } else {
@@ -378,6 +418,146 @@ fn canned_receipt_lines(entry: String, fixture: String, arm: String) -> List<Str
     concat([announce], concat(reuse_facts, resolve_rows))
   } else {
     concat([announce], reuse_facts)
+  }
+}
+
+// THE [pre-entry] ROWS A COST STEM'S BOOT CARRIES, in the shapes `gunbc run` writes them
+// (src/v1/stage0/src/cli_run.rs: the resolve arm's inclusive phase rows and the reuse arm's
+// stored_program_lookup / stored_program_load rows, each with `process_cpu` at the sampling point). The fresh
+// arm pays the resolve and the typecheck; the restart arm pays the lookup and the load and NEITHER of the
+// resolve rows -- that asymmetry is the claim, and these stems break it one row at a time. A row the stem
+// removes is absent from the list entirely (not blanked), because the fault the reader must catch is a receipt
+// that never carried it.
+fn cost_receipt_rows(fixture: String, arm: String) -> List<String> {
+  if arm == "1" {
+    concat(
+      [
+        "R [pre-entry] phase=resolve_entry_graph_inclusive ms=612004 files=1781",
+        "R [pre-entry] phase=closure_typecheck ms=40311 functions=21604",
+      ],
+      [cost_cpu_row(arm: "1")],
+    )
+  } else {
+    if fixture == "cost-red-records-lookup-row-removed" {
+      ["R [pre-entry] phase=stored_program_load ms=1622", cost_cpu_row(arm: "2")]
+    } else if fixture == "cost-red-records-lookup-row-twice" {
+      [
+        "R [pre-entry] phase=stored_program_lookup ms=17512",
+        "R [pre-entry] phase=stored_program_lookup ms=17512",
+        "R [pre-entry] phase=stored_program_load ms=1622",
+        cost_cpu_row(arm: "2"),
+      ]
+    } else if fixture == "cost-red-records-load-ms-unreadable" {
+      [
+        "R [pre-entry] phase=stored_program_lookup ms=17512",
+        "R [pre-entry] phase=stored_program_load ms=fast",
+        cost_cpu_row(arm: "2"),
+      ]
+    } else {
+      [
+        "R [pre-entry] phase=stored_program_lookup ms=17512",
+        "R [pre-entry] phase=stored_program_load ms=1622",
+        cost_cpu_row(arm: "2"),
+      ]
+    }
+  }
+}
+
+// THE CPU ROW, taken at the same sampling point in both arms. The numbers are a fresh resolve's and a reuse's
+// own: nothing here claims which is smaller -- no claim on this leaf orders them.
+fn cost_cpu_row(arm: String) -> String {
+  if arm == "1" {
+    "R [pre-entry] process_cpu user_ms=256827 sys_ms=4441 max_rss_kib=5335724"
+  } else {
+    "R [pre-entry] process_cpu user_ms=21311 sys_ms=812 max_rss_kib=5906892"
+  }
+}
+
+// THE CANNED READINGS, one row per name the receipt owes (gunbc.instruments.interpreted_serve_parity_probe
+// interpreted_serve_probe_measurement_keys): the revision, the door's binary by its 64 digits, the store the
+// two arms shared, the readiness gate and the status it answered, the launch-to-ready time, the idle wait, and
+// the resident set. `sampling_method` is NOT written here -- the instrument stamps it, so no stem can describe
+// a sample nobody took -- and a stem that prints one of its own is the duplicate-sampling red. The two arms
+// differ the way two boots differ, and every break below removes or corrupts ONE row, so the label that must
+// refuse for it refuses for that row alone.
+fn canned_arm_measurements(entry: String, fixture: String, arm: String) -> List<String> {
+  let rows = [
+    "revision=" + interpreted_serve_probe_release_revision(),
+    "door_binary_sha256=" + canned_door_sha(fixture: fixture, arm: arm),
+    "door_store=/tmp/gunbc-interpreted-serve-canned/door/store",
+    "ready_route=" + canned_ready_route(entry: entry, fixture: fixture, arm: arm),
+    "ready_status=200",
+    canned_ready_ms_row(fixture: fixture, arm: arm),
+    "idle_wait_ms=" + to_string(value: interpreted_serve_probe_idle_wait_ms()),
+    canned_vm_rss_row(fixture: fixture, arm: arm),
+    canned_extra_measurement_row(fixture: fixture, arm: arm),
+  ]
+  // A row a stem removes is absent, not blank: the fault the reader must catch is an arm that never carried
+  // it, and an empty row would be a different fault (a row printed with no value) on its own red.
+  rows |> filter(row => string_contains(s: row, pattern: "="))
+}
+
+fn canned_door_sha(fixture: String, arm: String) -> String {
+  if fixture == "cost-red-launch-to-ready-sha-short" {
+    if arm == "2" {
+      // The same digest with its last digit lost: 63 characters, which is not the length of a sha256, so the
+      // bytes the restart ran are no longer identified.
+      "0f3c1a7db2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e"
+    } else {
+      "0f3c1a7db2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4"
+    }
+  } else {
+    "0f3c1a7db2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4"
+  }
+}
+
+fn canned_ready_route(entry: String, fixture: String, arm: String) -> String {
+  if fixture == "cost-red-launch-to-ready-route-other" {
+    if arm == "2" {
+      // The pre-evaluator health route, timed on the restart arm only. The reader's gate is the route whose
+      // body the program's own fold renders; timing a boot at this one would report the bind and call it the
+      // program, which is the error this leaf exists not to make.
+      "/healthz"
+    } else {
+      interpreted_serve_probe_ready_route_for_entry(entry: entry)
+    }
+  } else {
+    interpreted_serve_probe_ready_route_for_entry(entry: entry)
+  }
+}
+
+fn canned_ready_ms_row(fixture: String, arm: String) -> String {
+  if arm == "2" && (fixture == "cost-red-launch-to-ready-ms-removed" || fixture == "cost-held-answers-without-readings") {
+    ""
+  } else {
+    if arm == "1" {
+      "ready_ms=212000"
+    } else {
+      "ready_ms=1450"
+    }
+  }
+}
+
+fn canned_vm_rss_row(fixture: String, arm: String) -> String {
+  if fixture == "cost-held-answers-without-readings" && arm == "2" {
+    ""
+  } else {
+    if arm == "1" {
+      "vm_rss_kib=7260016"
+    } else {
+      "vm_rss_kib=5906892"
+    }
+  }
+}
+
+// THE ONE ROW SOME STEMS PRINT TWICE. The instrument stamps its own sampling sentence after these rows, so a
+// stem that spells one of its own leaves the receipt naming two methods for one boot -- which is the fault,
+// and is why the method is not a stem's to write.
+fn canned_extra_measurement_row(fixture: String, arm: String) -> String {
+  if fixture == "cost-red-resting-memory-sampling-twice" && arm == "2" {
+    "sampling_method=by a second method nobody named"
+  } else {
+    ""
   }
 }
 

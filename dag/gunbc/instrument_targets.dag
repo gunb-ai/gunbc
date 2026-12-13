@@ -367,6 +367,7 @@ fn interpreted_serve_parity_roadmap_binding() -> TargetBinding {
         reader: "dag/gunbc/instruments/interpreted_serve_parity_probe.dag"
         admit_deadline: millisecond(count: 1800000)
       }
+      case: "parity"
     }
   }
 }
@@ -384,8 +385,173 @@ fn interpreted_serve_parity_seam_binding() -> TargetBinding {
         // pretend the wait is short.
         admit_deadline: millisecond(count: 900000)
       }
+      case: "parity"
     }
   }
+}
+
+// THE RESTART-COST INSTRUMENTS (node://demand-serve-program-image, R5, handback item "restart time and
+// resting memory before and after"). FOUR LABELS, ONE DOOR BOOT ROUTE: each names the same entry and the
+// same two boots as the parity instrument, and a different READER -- the case below is what selects the
+// reader, and the reader is what decides what a named claim asserts. There is no second spawn route and no
+// second measurement route: the door is started by `interpreted_serve_boot`, which is the only place a door
+// is launched, and the two readings it takes there (launch to the first EVALUATED answer, and the resident
+// set at rest) are the quantities this row owes. `/healthz` cannot be the readiness gate -- the ingress
+// answers it from rendered bytes before the evaluator is entered (gunbc.roadmap.roadmap_ingress
+// roadmap_ingress_answering_healthz_before_evaluation) -- so the gate is the route whose body the program's
+// own fold renders, named by the reader. Each label boots its own pair, so run them one at a time: two
+// pairs contending for CPU would make the readings report contention instead of the route. Run by name, not
+// a merge gate, each with its own scope and a binary built from the head:
+// `gunbc test //gunbc/instruments:interpreted-serve-restart-cost-records-neither-resolve-nor-typing`
+// `gunbc test //gunbc/instruments:interpreted-serve-restart-cost-launch-to-ready`
+// `gunbc test //gunbc/instruments:interpreted-serve-restart-cost-resting-memory`
+// `gunbc test //gunbc/instruments:interpreted-serve-restart-cost-answers-the-same-call`
+fn interpreted_serve_restart_cost_records_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "interpreted-serve-restart-cost-records-neither-resolve-nor-typing" } }
+}
+
+fn interpreted_serve_restart_cost_ready_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "interpreted-serve-restart-cost-launch-to-ready" } }
+}
+
+fn interpreted_serve_restart_cost_memory_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "interpreted-serve-restart-cost-resting-memory" } }
+}
+
+fn interpreted_serve_restart_cost_answers_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "interpreted-serve-restart-cost-answers-the-same-call" } }
+}
+
+// THE FOUR CASES, spelled once here and matched once by the reader's judge. A case the reader does not
+// answer is a refusal, so a new label cannot arrive silently with no claim behind it.
+fn interpreted_serve_restart_cost_cases() -> List<String> {
+  [
+    "records-neither-resolve-nor-typing",
+    "launch-to-ready",
+    "resting-memory",
+    "answers-the-same-call",
+  ]
+}
+
+fn interpreted_serve_restart_cost_binding(target: Label, case: String) -> TargetBinding {
+  TargetBinding {
+    target: target
+    producer: InterpretedServeProgramProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      probe: InterpretedServeProbe {
+        reader: "dag/gunbc/instruments/interpreted_serve_restart_cost_probe.dag"
+        // The same boot budget the parity instrument gives this door: the readiness gate is bounded by the
+        // boot's own admission deadline, so the reuse arm's long wait before it binds is inside a bound that
+        // is already stated, and not inside a fresh number this leaf invented.
+        admit_deadline: millisecond(count: 1800000)
+      }
+      case: case
+    }
+  }
+}
+
+// THE CANNED STEMS OF THE SAME FOUR CLAIMS. A working instrument cannot show that its answer DISCRIMINATES,
+// and no real-server run can: a door that restarts correctly never shows its own red. So each claim above has
+// canned bytes of the two boots, in the shapes the real boots carry, fed through the SAME reader the real arm
+// uses -- chosen by (entry, case), never by a second judge. Each stem breaks exactly one thing and its name
+// says which; `canned_arm_expectation` in
+// test.claim.serving.demand_serve_program_image_parity_wet_witness is the verdict it must earn. None of them
+// spawns a door, so they are cheap, and they are what makes the four labels above falsifiable before a door
+// is booted: a reading removed, a reading printed twice, a count that is not a count, a route that is not the
+// evaluated one, and a restart receipt that carries the resolve rows -- each must make its own claim refuse,
+// while the parity claim keeps holding with those same readings missing (the separation red r5 must show on
+// the real door).
+fn interpreted_serve_restart_cost_stem_binding(name: String, case: String) -> TargetBinding {
+  TargetBinding {
+    target: Label {
+      package: instruments_package()
+      target: TargetName { name: concat("interpreted-serve-restart-cost-", name) }
+    }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: concat("cost-", name)
+      case: case
+    }
+  }
+}
+
+fn interpreted_serve_restart_cost_stem_bindings() -> List<TargetBinding> {
+  [
+    // THE POSITIVE CONTROLS: every reading present and valid, and each claim answers 0 -- the receipt claim,
+    // both cost claims, and the parity claim with the cost readings taken away from the restart arm.
+    interpreted_serve_restart_cost_stem_binding(
+      name: "held-records",
+      case: "records-neither-resolve-nor-typing",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "held-launch-to-ready",
+      case: "launch-to-ready",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "held-resting-memory",
+      case: "resting-memory",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "held-answers-without-readings",
+      case: "answers-the-same-call",
+    ),
+    // THE COST CLAIMS REFUSE A READING THEY CANNOT READ (the manager's parser controls, run canned rather
+    // than by editing a real door's log).
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-launch-to-ready-ms-removed",
+      case: "launch-to-ready",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-launch-to-ready-sha-short",
+      case: "launch-to-ready",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-launch-to-ready-route-other",
+      case: "launch-to-ready",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-resting-memory-sampling-twice",
+      case: "resting-memory",
+    ),
+    // THE RECEIPT CLAIM REFUSES A RECEIPT THAT IS NOT THE RESTART'S OWN.
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-records-lookup-row-removed",
+      case: "records-neither-resolve-nor-typing",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-records-lookup-row-twice",
+      case: "records-neither-resolve-nor-typing",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-records-load-ms-unreadable",
+      case: "records-neither-resolve-nor-typing",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-records-reuse-receipt-reports-resolving",
+      case: "records-neither-resolve-nor-typing",
+    ),
+  ]
+}
+
+fn interpreted_serve_restart_cost_bindings() -> List<TargetBinding> {
+  [
+    interpreted_serve_restart_cost_binding(
+      target: interpreted_serve_restart_cost_records_label(),
+      case: "records-neither-resolve-nor-typing",
+    ),
+    interpreted_serve_restart_cost_binding(
+      target: interpreted_serve_restart_cost_ready_label(),
+      case: "launch-to-ready",
+    ),
+    interpreted_serve_restart_cost_binding(
+      target: interpreted_serve_restart_cost_memory_label(),
+      case: "resting-memory",
+    ),
+    interpreted_serve_restart_cost_binding(
+      target: interpreted_serve_restart_cost_answers_label(),
+      case: "answers-the-same-call",
+    ),
+  ]
 }
 
 // THE INTERPRETED-SERVE PARITY WITNESS (held): canned bytes of the two boots fed through the
@@ -398,6 +564,7 @@ fn interpreted_serve_parity_held_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "held"
+      case: "parity"
     }
   }
 }
@@ -412,6 +579,7 @@ fn interpreted_serve_parity_red_status_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-status"
+      case: "parity"
     }
   }
 }
@@ -426,6 +594,7 @@ fn interpreted_serve_parity_red_body_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-body"
+      case: "parity"
     }
   }
 }
@@ -440,6 +609,7 @@ fn interpreted_serve_parity_red_no_reuse_line_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-no-reuse-line"
+      case: "parity"
     }
   }
 }
@@ -454,6 +624,7 @@ fn interpreted_serve_parity_red_no_commit_line_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-no-commit-line"
+      case: "parity"
     }
   }
 }
@@ -468,6 +639,7 @@ fn interpreted_serve_parity_red_boot_exit_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-boot-exit"
+      case: "parity"
     }
   }
 }
@@ -485,6 +657,7 @@ fn interpreted_serve_parity_freshness_fresh_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "freshness-409-fresh"
+      case: "parity"
     }
   }
 }
@@ -497,6 +670,7 @@ fn interpreted_serve_parity_freshness_stored_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "freshness-409-stored"
+      case: "parity"
     }
   }
 }
@@ -510,6 +684,7 @@ fn interpreted_serve_parity_red_freshness_503_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-freshness-503"
+      case: "parity"
     }
   }
 }
@@ -524,6 +699,7 @@ fn interpreted_serve_parity_red_freshness_410_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-freshness-410"
+      case: "parity"
     }
   }
 }
@@ -541,6 +717,7 @@ fn interpreted_serve_parity_clock_only_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "clock-only-differs"
+      case: "parity"
     }
   }
 }
@@ -556,6 +733,7 @@ fn interpreted_serve_parity_red_instance_other_member_binding() -> TargetBinding
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-instance-other-member"
+      case: "parity"
     }
   }
 }
@@ -574,6 +752,7 @@ fn interpreted_serve_parity_red_clock_prefixed_member_binding() -> TargetBinding
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-clock-prefixed-member"
+      case: "parity"
     }
   }
 }
@@ -584,6 +763,7 @@ fn interpreted_serve_parity_red_clock_wrong_parent_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-clock-wrong-parent"
+      case: "parity"
     }
   }
 }
@@ -594,6 +774,7 @@ fn interpreted_serve_parity_red_clock_other_route_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-clock-other-route"
+      case: "parity"
     }
   }
 }
@@ -609,6 +790,7 @@ fn interpreted_serve_parity_red_freshness_other_route_binding() -> TargetBinding
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-freshness-other-route"
+      case: "parity"
     }
   }
 }
@@ -623,6 +805,7 @@ fn interpreted_serve_parity_red_reuse_receipt_reports_resolving_binding() -> Tar
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-reuse-receipt-reports-resolving"
+      case: "parity"
     }
   }
 }
@@ -638,6 +821,7 @@ fn interpreted_serve_parity_red_transport_truncated_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-transport-truncated"
+      case: "parity"
     }
   }
 }
@@ -750,29 +934,30 @@ fn native_serve_probe_for_entry(entry: String) -> NativeServeProbe? {
   )
 }
 
-// WHAT THE HOST READS OFF AN INTERPRETED-SERVE PARITY ROW: the reader module and the boot budget.
-// These are the ONLY two facts the host loads by itself -- from this module, the same home the native
-// instrument reads -- before it loads the reader and asks IT for everything else. A row whose entry
-// this instrument does not arm is the host's refusal, never a default. Both are projections of the
-// probe row the binding holds (gunbc.interpreted_serve_parity_probe_plan), so the numbers live once.
-fn interpreted_serve_probe_for_entry(entry: String) -> InterpretedServeProbe? {
+// WHAT THE HOST READS OFF AN INTERPRETED-SERVE ROW: the reader module and the boot budget. These are
+// the ONLY two facts the host loads by itself -- from this module, the same home the native instrument
+// reads -- before it loads the reader and asks IT for everything else. A row whose entry AND case this
+// instrument does not arm is the host's refusal, never a default and never the other case's reader. Both
+// are projections of the probe row the binding holds (gunbc.interpreted_serve_parity_probe_plan), so the
+// numbers live once.
+fn interpreted_serve_probe_for_entry_and_case(entry: String, case: String) -> InterpretedServeProbe? {
   fold(instrument_bindings(), init: optional_absent(), f: (acc, b) =>
     match acc {
       Present { value: p } => optional_present(value: p)
-      Absent => interpreted_serve_probe_if_entry(producer: b.producer, want: entry)
+      Absent => interpreted_serve_probe_if_entry_and_case(producer: b.producer, want: entry, want_case: case)
     }
   )
 }
 
-fn interpreted_serve_probe_reader_for_entry(entry: String) -> String? {
-  match interpreted_serve_probe_for_entry(entry: entry) {
+fn interpreted_serve_probe_reader_for_entry(entry: String, case: String) -> String? {
+  match interpreted_serve_probe_for_entry_and_case(entry: entry, case: case) {
     Absent => optional_absent()
     Present { value: p } => optional_present(value: p.reader)
   }
 }
 
-fn interpreted_serve_probe_admit_deadline_ms_for_entry(entry: String) -> Int? {
-  match interpreted_serve_probe_for_entry(entry: entry) {
+fn interpreted_serve_probe_admit_deadline_ms_for_entry(entry: String, case: String) -> Int? {
+  match interpreted_serve_probe_for_entry_and_case(entry: entry, case: case) {
     Absent => optional_absent()
     Present { value: p } => optional_present(value: nat_to_int(n: millisecond_count(m: p.admit_deadline)))
   }
@@ -1436,7 +1621,10 @@ fn instrument_targets() -> List<Label> {
 }
 
 fn instrument_bindings() -> List<TargetBinding> {
-  [
+  concat(
+    interpreted_serve_restart_cost_bindings(),
+    interpreted_serve_restart_cost_stem_bindings(),
+    [
     heads_reading_differential_binding(),
     self_host_binding(), v2_native_cli_binding(), v2_native_frontier_binding(),
     typed_graph_exclusive_bytes_binding(), typed_graph_exclusive_bytes_floor_subject_binding(),
@@ -1449,7 +1637,8 @@ fn instrument_bindings() -> List<TargetBinding> {
     native_crypto_vectors_binding(), native_app_attest_binding(), dag_emit_real_grammar_round_trips_binding(),
     native_materialization_store_closure_binding(),
     native_emission_controls_binding(), fleet_convergence_verdict_route_binding(), native_allocation_observation_binding(), value_position_block_nests_binding(), roster_import_sweep_native_binding(), revision_request_native_binding(), native_serve_binding(), native_serve_device_crypto_binding(), native_serve_roadmap_binding(), interpreted_serve_parity_roadmap_binding(), interpreted_serve_parity_seam_binding(), interpreted_serve_parity_held_binding(), interpreted_serve_parity_red_status_binding(), interpreted_serve_parity_red_body_binding(), interpreted_serve_parity_red_no_reuse_line_binding(), interpreted_serve_parity_red_no_commit_line_binding(), interpreted_serve_parity_red_boot_exit_binding(), interpreted_serve_parity_freshness_fresh_binding(), interpreted_serve_parity_freshness_stored_binding(), interpreted_serve_parity_red_freshness_503_binding(), interpreted_serve_parity_red_freshness_410_binding(), interpreted_serve_parity_clock_only_binding(), interpreted_serve_parity_red_instance_other_member_binding(), interpreted_serve_parity_red_clock_prefixed_member_binding(), interpreted_serve_parity_red_clock_wrong_parent_binding(), interpreted_serve_parity_red_clock_other_route_binding(), interpreted_serve_parity_red_freshness_other_route_binding(), interpreted_serve_parity_red_reuse_receipt_reports_resolving_binding(), interpreted_serve_parity_red_transport_truncated_binding(), native_serve_startup_refusal_binding(), native_serve_startup_slow_binding(), native_serve_startup_overrun_binding(), native_serve_unix_binding(), brand_mark_assets_binding(), router_proxy_falsifier_binding(), serving_benchmark_run_binding()
-  ]
+    ],
+  )
 }
 
 fn native_claim_child_deadline_for_entry(entry: String) -> Optional<Millisecond> {
