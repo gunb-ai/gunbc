@@ -67,8 +67,21 @@ fn fx_serve_clock_source() -> String {
 // ROUTE: the deleted seed helper `compile_fixture` drove the multi-module fold directly; the port
 // hands the same bytes to the tested runner realization through a hermetic manifest (family B).
 fn fx_run(entry_path: String, entry_source: String, peers: List<RunnerFixtureModule>) -> RunnerFixtureManifest {
+  // Driver-style entries (cli/claim) import CompilerEntryDriver from nefx.entry_driver; ingress-style
+  // entries (serve) import it from std.compiler_entry. The runner route enforces type-sharing agreement,
+  // so a manifest carries exactly ONE CompilerEntryDriver declaration: driver-style manifests drop the
+  // std/compiler_entry stub, ingress-style manifests omit the nefx/entry_driver module.
+  let is_driver = entry_path == "nefx/cli.dag" || entry_path == "nefx/claim.dag"
+  let stubs = match is_driver {
+    true => filter(nipw_stub_sources(), m => m.path != "std/compiler_entry.dag")
+    false => nipw_stub_sources()
+  }
+  let head = match is_driver {
+    true => [inline_fixture_module_at(path: "nefx/entry_driver.dag", content: fx_entry_driver_source), inline_fixture_module_at(path: entry_path, content: entry_source)]
+    false => [inline_fixture_module_at(path: entry_path, content: entry_source)]
+  }
   manifest_fixture(
-    modules: concat(concat([inline_fixture_module_at(path: "nefx/entry_driver.dag", content: fx_entry_driver_source), inline_fixture_module_at(path: entry_path, content: entry_source)], nipw_stub_sources()), peers),
+    modules: concat(concat(head, stubs), peers),
     entry: entry_path
   )
 }
