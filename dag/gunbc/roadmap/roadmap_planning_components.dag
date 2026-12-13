@@ -63,12 +63,15 @@ fn component_bar_part(state: String, n: Int) -> List<Fragment> {
 fn component_cell(n: Int) -> Fragment {
   el_attrs("span",[attr(name:"class",value:"planning-component-cell"),attr(name:"data-zero",value:if n==0 { "yes" } else { "no" })],[txt(to_string(n))])
 }
+fn component_ready_cell(n: Int) -> Fragment {
+  el_attrs("span",[attr(name:"class",value:"planning-component-cell"),attr(name:"data-zero",value:if n==0 { "yes" } else { "no" }),attr(name:"data-ready",value:if n==0 { "no" } else { "yes" })],[txt(to_string(n))])
+}
 fn component_cells(label: String, t: ComponentTally) -> List<Fragment> { [
   el_class("span","planning-component-name",[txt(label)]),
   el_attrs("span",[attr(name:"class",value:"planning-component-bar"),attr(name:"aria-hidden",value:"true")],
     concat(component_bar_part(state:"finished",n:t.finished),concat(component_bar_part(state:"underway",n:t.underway),
       concat(component_bar_part(state:"ready",n:t.ready),component_bar_part(state:"waiting",n:t.waiting))))),
-  component_cell(n:t.finished), component_cell(n:t.underway), component_cell(n:t.ready+t.waiting), component_cell(n:t.ready),
+  component_cell(n:t.finished), component_cell(n:t.underway), component_cell(n:t.ready+t.waiting), component_ready_cell(n:t.ready),
 ] }
 fn component_summary(label: String, t: ComponentTally) -> Fragment {
   el_class("summary","planning-component-row",component_cells(label:label,t:t))
@@ -157,8 +160,8 @@ fn planning_component_overview(graph: PlanningGraph) -> Fragment {
   let rows = filter(graph.issues,n=>n.placement.closes=="")
   el_attrs("section",[attr(name:"id",value:"planning-components"),attr(name:"class",value:"planning-components")],concat([
     el("h3",[txt("All work by component")]),
-    el_class("p","planning-subtle",[txt("Work is grouped by the module it cites. Ready means the dispatch frontier would hand it out now.")]),
-    el_class("p","planning-legend",[el_class("span","planning-legend-done",[txt("Done")]),el_class("span","planning-legend-progress",[txt("In progress")]),
+    el_class("p","planning-subtle",[txt("Work is grouped by the module it cites. Ready means the dispatch frontier would hand it out now and nobody has taken it.")]),
+    el_class("p","planning-legend",[el_class("span","planning-legend-done",[txt("Done")]),el_class("span","planning-legend-progress",[txt("In progress")]),el_class("span","planning-legend-ready",[txt("Ready, not staffed")]),
       el_class("span","planning-legend-attempt",[txt("Remaining")])]),
     component_summary_line(t:component_tally(rows:rows)),
   ],concat(component_ready_list(rows:rows,graph:graph),[component_tree(rows:rows,graph:graph)])))
@@ -186,7 +189,9 @@ fn component_rules() -> List<BuildRule> { [
   planning_rule(".planning-component-bar [data-state=finished], .planning-component-issues li[data-state=finished]::before", [decl(Background,"var(--meter-success, #21865b)"),planning_svg_property("border-color","var(--meter-success, #21865b)")]),
   planning_rule(".planning-component-bar [data-state=underway], .planning-component-issues li[data-state=underway]::before", [decl(Background,"var(--issue-action)"),planning_svg_property("border-color","var(--issue-action)")]),
   planning_rule(".planning-component-issues li[data-state=underway]::before", [decl(BorderRadius,"0"),planning_svg_property("transform","rotate(45deg)")]),
-  planning_rule(".planning-component-bar [data-state=ready], .planning-component-bar [data-state=waiting]", [decl(Background,"var(--issue-border)")]),
+  planning_rule(".planning-component-bar [data-state=ready], .planning-component-issues li[data-state=ready]::before, .planning-components .planning-legend .planning-legend-ready::before", [decl(Background,"var(--boundary)"),planning_svg_property("border-color","var(--boundary)")]),
+  planning_rule(".planning-component-bar [data-state=waiting]", [decl(Background,"var(--issue-border)")]),
+  planning_rule(".planning-component-cell[data-ready=yes]", [decl(Color,"var(--boundary)"),decl(FontWeight,"600")]),
   planning_rule(".planning-components li[data-state=finished] a", [decl(Color,"var(--issue-text-dim)")]),
   planning_rule(".planning-component-note", [decl(Display,"block"),decl(Margin,"0 0 0 17px"),decl(Color,"var(--issue-text-dim)"),decl(FontSize,"12px")]),
 ] }
