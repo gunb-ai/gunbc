@@ -1,21 +1,7 @@
 module test.claim.sk11_witness_arm_payload_use_site
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  CompileDiagnosticCensusRow,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-  census_count_at_key,
-  compile_dag_diagnostic_census
-}
-import std.types { String, Bool, Int, List }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 // THE WITNESS ARM PAYLOAD IS BOUND FROM THE SCRUTINEE'S USE-SITE TYPE ARGUMENTS, NOT FROM THE
 // DECLARATION'S PARAMETER. The imported-producer shape (a producer whose return annotation is a
@@ -46,17 +32,17 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // (the widening sighting is recorded on
 // gunbc.recurring_failure_mode.declared_type_wall_keyed_on_the_value_being_a_kernel).
 
-fn census_rows_of(source: String) -> List<CompileDiagnosticCensusRow> {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => rows
-    CensusNotRunnable { cause: c } => []
+fn census_rows_of(source: String) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
+  match gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(source) {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => rows
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: c } => []
   }
 }
 
-fn blocking_rows_of(source: String) -> List<CompileDiagnosticCensusRow> {
-  match compile_dag_diagnostic_census(source: source) {
-    CensusObserved { rows: rows } => rows |> filter(r => r.blocking)
-    CensusNotRunnable { cause: _ } => []
+fn blocking_rows_of(source: String) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
+  match gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(source: source) {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => rows |> filter(r => r.blocking)
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => []
   }
 }
 
@@ -67,11 +53,11 @@ fn blocking_count_at(source: String, class_name: String, subject: String) -> Int
 }
 
 fn blocking_class_count(source: String, class_name: String) -> Int {
-  census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: census_rows_of(source), wanted: class_name)))
+  gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_blocking_rows(rows: gunbc.compile_diagnostic_census.census_rows_of_class(rows: census_rows_of(source), wanted: class_name)))
 }
 
 fn blocking_total(source: String) -> Int {
-  census_total_count(rows: census_blocking_rows(rows: census_rows_of(source)))
+  gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_blocking_rows(rows: census_rows_of(source)))
 }
 
 fn no_blocking_at_probe_keys(source: String) -> Bool {

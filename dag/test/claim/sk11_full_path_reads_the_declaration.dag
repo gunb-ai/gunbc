@@ -1,21 +1,7 @@
 module test.claim.sk11_full_path_reads_the_declaration
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  CompileDiagnosticCensusRow,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-  census_count_at_key,
-  compile_dag_diagnostic_census
-}
-import std.types { String, Bool, Int, List }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 // THE FULL PATH READS THE DECLARATION, AND NOTHING ELSE ANSWERS A PATH. Enrolled controls for
 // gunbc.roadmap::full-path-direct-read and gunbc.roadmap::v1-one-type-checker (first slices,
@@ -33,23 +19,23 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // would refuse the compile the corpus itself depends on. REFUSAL ROWS assert exact
 // (class, subject) keys, summed counts (gunbc.compile_diagnostic_census, COUNTS ARE SUMMED).
 
-fn census_rows_of(source: String) -> List<CompileDiagnosticCensusRow> {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => rows
-    CensusNotRunnable { cause: c } => []
+fn census_rows_of(source: String) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
+  match gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(source) {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => rows
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: c } => []
   }
 }
 
 fn blocking_total(source: String) -> Int {
-  census_total_count(rows: census_blocking_rows(rows: census_rows_of(source)))
+  gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_blocking_rows(rows: census_rows_of(source)))
 }
 
 fn blocking_count_at(source: String, class_name: String, subject: String) -> Int {
-  census_count_at_key(rows: census_rows_of(source), diagnostic_class: class_name, subject_name: subject, blocking: true)
+  gunbc.compile_diagnostic_census.census_count_at_key(rows: census_rows_of(source), diagnostic_class: class_name, subject_name: subject, blocking: true)
 }
 
 fn blocking_class_count(source: String, class_name: String) -> Int {
-  census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: census_rows_of(source), wanted: class_name)))
+  gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_blocking_rows(rows: gunbc.compile_diagnostic_census.census_rows_of_class(rows: census_rows_of(source), wanted: class_name)))
 }
 
 // THE F1 PAIR: std.algebra.list_head by FULL PATH, no import. On main the arms refused
