@@ -1090,6 +1090,31 @@ fn bounded_union_unseen(
 // THE ONE BOUNDED WALKER: same step function (closure_step_for_module_minted through the keyed door),
 // same head-then-skip(1) queue consumption as import_closure_bfs_walk, same insertion orders, same
 // refusal lists; only the membership authority differs.
+// ROUTE PROBE (manager msg_c8757e47): TAIL self-recursive counter, one env (k). If the
+// route that evaluates this instrument keeps an interpreted frame per call (stage0
+// v1_interpreter CALL_DEPTH_LIMIT=100_000, no tail reuse), depth n=100_001 must refuse with
+// the interpreter's own call-depth variant and RSS must scale with the live frame count;
+// if the route is the emitted native lowering (05_emit_rust loop form, TCO witness
+// v1.tests.claim.tco_tail_call_assigns_every_loop_slot_witness), both depths return true with
+// flat RSS. Discriminates the two routes by EXECUTION.
+fn rdpr_tail_probe(k: Int) -> Bool {
+  if k > 0 { rdpr_tail_probe(k - 1) } else { true }
+}
+
+fn rdpr_tail_probe_under_limit() -> Bool {
+  let _a = mark(field: "rdpr_tail_probe", value: "depth_99999_start")
+  let ok_under = rdpr_tail_probe(99999)
+  let _b = mark(field: "rdpr_tail_probe", value: "depth_99999_done")
+  ok_under
+}
+
+fn rdpr_tail_probe_over_limit() -> Bool {
+  let _a = mark(field: "rdpr_tail_probe", value: "depth_100001_start")
+  let ok_over = rdpr_tail_probe(100001)
+  let _b = mark(field: "rdpr_tail_probe", value: "depth_100001_done")
+  ok_over
+}
+
 fn bounded_drain(
   reached: List<String>,
   queue: List<String>,
