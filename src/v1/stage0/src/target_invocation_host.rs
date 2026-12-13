@@ -3109,10 +3109,15 @@ struct InterpretedServeStage {
 }
 
 impl InterpretedServeStage {
-    /// TAKE THE DIRECTORY BY CREATING IT EXCLUSIVELY. A name already in use is a refusal from a call that
-    /// acquired nothing, so the caller holds no claim on whatever that other directory contains.
+    /// THE PRE-FIX SHAPE OF THE STAGING BLOCK, restored on this probe branch only: the create's failure and
+    /// the later failures shared one handler, and that handler removed the directory whether or not this
+    /// invocation had created it. `staging_refuses_a_name_that_exists_and_leaves_the_other_directory_alone`
+    /// is the control that tells the two apart; it fails here and holds at the head.
     fn take(dir: std::path::PathBuf) -> Result<Self, std::io::Error> {
-        std::fs::DirBuilder::new().create(&dir)?;
+        if let Err(cause) = std::fs::DirBuilder::new().create(&dir) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return Err(cause);
+        }
         Ok(Self { dir })
     }
 
