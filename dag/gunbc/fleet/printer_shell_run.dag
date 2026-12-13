@@ -23,6 +23,9 @@ import gunbc.fleet.printer_workflow_run { printer_operation }
 //   sudo -u ghrunner env PRINTER_OPERATION=converge PRINTER_TARGET=printer-01 PRINTER_REQUEST_ID=<id> \
 //     PRINTER_ROOT=<root> PRINTER_PLATE=<plate>[,<plate>...] PRINTER_RECIPE=<recipe> PRINTER_SOURCE_REVISION=<commit of the plate plan> \
 //     gunbc run --entry dag/gunbc/fleet/printer_shell_run.dag --function run
+// A pass that files the bed-clear card also needs GUNBC_APPROVAL_SUBMISSION_MAC_KEY_FILE (gunbc.auth.approval_keyring_pins
+// approval_submission_mac_key_path_env; on srv1 the broker's keyring copy under /etc/gunbc-roadmap) and RUNNER_TEMP (a
+// directory the principal owns, for the submission body); without them the start refuses before anything is filed.
 // PRINTER_OPERATION is observe or converge; observe needs only PRINTER_TARGET. A converge over an unrecorded request prepares and records; over a recorded
 // request it files the approval card and, on approval, starts exactly what the card named.
 //
