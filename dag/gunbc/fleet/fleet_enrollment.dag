@@ -100,11 +100,13 @@ fn converge_apply_mode_label(m: ConvergeApplyMode) -> String {
 //
 // A REPORT IS NOT AN ADMITTANCE, and the reason is not the missing credential -- it is the address. The
 // fleet can be told a host's keys are in place while no read has logged in, and this fleet was told exactly
-// that about host-e2d4b7 on 2026-11-16. That report puts the unit's ssh answer at 192.168.1.236 -- an address
-// the model holds only as a dated lease observation of this unit (gunbc.fleet.fleet_intent_network
-// ::ken_host_lan_endpoint; it was srv9's endpoint row until srv9 was sold and retired), and nothing read says
-// WHICH machine answers there. This arm sits in
-// front of sudo-bearing recovery effects (gunbc.runner.runner_connectivity_recovery::
+// that about host-e2d4b7 on 2026-11-16. That report put the unit's ssh answer at 192.168.1.236 -- an address
+// the model then held only as a dated lease observation of this unit (it was srv9's endpoint row until srv9 was
+// sold and retired), and nothing read said WHICH machine answers there. Operator decision D4 (2026-12-11)
+// superseded the address: reach goes by ken's tailnet name and pinned host key
+// (gunbc.fleet.fleet_host_key_enrollment::fleet_host_key_enrollments), which answer that by construction, and
+// the lease row is deleted -- but the anchor is a ROUTE, not a read, so it does not mint the admission either.
+// This arm sits in front of sudo-bearing recovery effects (gunbc.runner.runner_connectivity_recovery::
 // host_reach_admission_for_fleet_host). An effect admitted on the report could therefore land on a DIFFERENT
 // machine than the row names -- which is the failure fail_closed refuses, not a caution. So
 // HostKeyLoginAdmitted is minted only by a read that returns host-authored output.
@@ -264,9 +266,10 @@ data fleet_enrollments: List<HostEnrollmentIntent> = concat([
   // console from srv4's PXE edge on 2026-11-15. This row is where the converge, and not a person, takes
   // the machine over: every fleet population -- the standup phase matrix, the runner population, capacity
   // control, session residency -- is derived from this roster, so the alternative to writing it here is
-  // remembering the box by hand. Its ROLE is the operator's decision (both participations), not an
-  // inference from the fact that it has GPUs. The backing is the owned-BMC route: the machine is ours and
-  // its BMC is how it is controlled, and its unit comes from the one physical-binding admission like every
+  // remembering the box by hand. Its ROLE is the operator's decision, not an inference from the fact that it
+  // has GPUs: serving only (operator decision D3, 2026-12-11), so it runs no CI runner and is never among the
+  // runner executors -- the same footing as dan. It was enrolled for both participations until that decision.
+  // The backing is the owned-BMC route: the machine is ours and its BMC is how it is controlled, and its unit comes from the one physical-binding admission like every
   // owned row, so it is Absent until `dmidecode -t baseboard` yields a serial -- the hand install never read
   // one. Reach is REFUSED, on the same convention srv3 and srv4 carry: no read in this repository has
   // established host-key login at this host, and a report -- even the operator's -- does not open a
@@ -276,11 +279,10 @@ data fleet_enrollments: List<HostEnrollmentIntent> = concat([
   // account (the operator's and fleet-automation's already there, node-orch's added), ubuntu with
   // passwordless sudo, ssh answering at 192.168.1.236 -- is carried as data where it was reported and where
   // it collides: the intake rows in gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation (whose
-  // address standing cites gunbc.fleet.fleet_intent_network::ken_host_lan_endpoint, a dated observation that
-  // reserves nothing), and the open register row
+  // address standing is now superseded by this host's tailnet anchor, operator decision D4), and the open register row
   // gunbc.integration_concern::h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat, which names
   // the ONE dispatch that would ground the report: a fleet-converge read as the fleet-automation principal,
-  // returning host-authored output and a receipt, together with the lease/ARP read that says who holds .236.
+  // returning host-authored output and a receipt (the lease/ARP read it once named beside that is superseded, D4).
   // Until that receipt exists the gate stays shut -- an effect aimed at this host on the strength of a report
   // could be applied at srv9. What was true when this row was first written (2026-11-15: publickey refused
   // for briansrls, ubuntu, gunbc and admin; no roster seeded; host key unconfirmed) stays
@@ -296,7 +298,7 @@ data fleet_enrollments: List<HostEnrollmentIntent> = concat([
   // unit sits in the capacity plan (gunbc.design_argument::single_authority). What IS recorded is the pending join,
   // which is a decision and not a membership: gunbc.integration_concern::
   // h11ssl_unit3_build_pool_join_is_held_pending_its_ledger_home, pointing at that same carve authority.
-  HostEnrollmentIntent { host: operator_host_e2d4b7, participation: both_participation_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_e2d4b7) },
+  HostEnrollmentIntent { host: operator_host_e2d4b7, participation: inference_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_e2d4b7) },
     apply_mode: ExistingHostQuiescentReload,
     reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason },
     run_scoped_federation: NoRunScopedFederation },

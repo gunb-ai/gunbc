@@ -204,30 +204,16 @@ data srv3_host_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
 // model-level claim that .236 belongs to a sold host. Procurement and inventory containment of the sold unit
 // stays the serving lane's, as that drop records.
 //
-// KEN (H11SSL unit3, host-e2d4b7) AT THE SAME ADDRESS -- A DATED LEASE OBSERVATION, NOT A RESERVATION.
-// Three sightings, none of them a router reservation, all pinned in
-// gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation: srv1's neighbour table paired the install
-// NIC ac:1f:6b:e6:75:eb with .236 in state STALE; the LAN spelling the operator calls the box by,
-// h11-new.mynetworksettings.com, answered with .236 from this container at 2026-11-16T00:53:00Z and ssh
-// answers there; and the operator's report of 2026-11-16 puts this unit's ssh answer at that address. This
-// row does NOT confirm the address and does not discharge the owed reads: the lease table read naming which
-// MAC holds .236, an in-band address read on the installed OS, and a host key confirmed from this unit's own
-// console are still owed, and are carried as the read_obligation on
-// #gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation::supermicro_h11ssl_unit3_install_nic_address_standing.
-// It is a lease, so it is dynamic: nothing durable may bind to it, and reach for this host anchors on its
-// tailnet name once the fleet join lands. Nothing acts on it today -- ken has no HostPrimaryNetworkDesired
-// row (gunbc.host.host_primary_network), is not a harness replica (gunbc.harness.harness_wire), the runner
-// deploy path names only srv14 (gunbc.runner.runner_host_deploy), and its enrollment keeps HostKeyLoginRefused
-// (gunbc.fleet.fleet_enrollment), so no sudo-bearing effect can be aimed at this address from the model.
-// Writing it is honest only because srv9's row above is gone in the same change: two hosts on one address is
-// exactly the drift the retirement prevents.
-data ken_host_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
-  label: "ken-host-lan",
-  subject: EndpointHost { host: operator_host_e2d4b7 },
-  address: "192.168.1.236",
-  role: HostOperatingSystem,
-  locality: Lan,
-}
+// KEN (H11SSL unit3, host-e2d4b7) HAS NO AUTHORED LAN ADDRESS (deleted 2026-12-12, operator decision D4: the tailnet
+// name plus the pinned host-key fingerprint supersedes the address). The row that stood here was a dated LEASE
+// OBSERVATION, never a reservation, and it was written to be dropped once ken's tailnet anchor landed ("reach for
+// this host anchors on its tailnet name once the fleet join lands"). That anchor is now on main:
+// #gunbc.fleet.fleet_host_key_enrollment::fleet_host_key_enrollments carries ken at
+// fleet_tailnet_name(machine: fleet_machine_ken) with his pinned key, and every read of ken goes there. No
+// consumer read the lease -- ken has no HostPrimaryNetworkDesired row and no first-contact LAN key -- so
+// host_lan_address answers Absent for him, which its consumers already read as "unjudged", never as an address.
+// The intake row's address standing records the supersession
+// (#gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation::supermicro_h11ssl_unit3_install_nic_address_standing).
 
 // THE OTHER THREE GROUP B SLOTS FOLLOW srv9, ABOVE, FOR THE SAME REASON AND ON THE SAME RULING.
 // #gunbc.spark.dgx_procurement::dgx_spark_group_b_sale_2026_10_10 is the operator's ruling of 2026-10-10:
@@ -324,7 +310,6 @@ data fleet_intent_network: NetworkTopology = NetworkTopology {
     srv2_host_lan_endpoint,
     srv3_host_lan_endpoint,
     srv14_host_lan_endpoint,
-    ken_host_lan_endpoint,
     srv1_bmc_endpoint,
     srv2_bmc_endpoint,
     srv3_bmc_endpoint,
