@@ -15,9 +15,11 @@ import std.attempt_workspace_identity {
   workspace_key_spelling, workspace_writer_of, WorkspaceWriterAdmitted, WorkspaceWriterGenerationRefused,
   workspace_writer_of_generation, workspace_writer_key, workspace_writer_fence, workspace_writer_generation,
   workspace_fence_admits_successor,
+  WorkspaceInvocation, workspace_invocation_name, workspace_invocation_key, WorkspaceCandidate, workspace_candidate_key,
+  workspace_candidate_revision,
 }
 import std.nat { nat_sub, NatDifference, NatSubtrahendExceedsMinuend }
-import std.fabric_blob { FabricBlobAddress, fabric_blob_object_name }
+import std.fabric_blob { FabricBlobAddress, fabric_blob_object_name, fabric_blob_address_eq }
 import std.content_hash { sha256_hex_digest }
 import std.coercion { unicode_scalar_unfold, unicode_scalar_fold }
 import std.fabric_storage {
@@ -26,7 +28,7 @@ import std.fabric_storage {
   FabricHeadReading, FabricHeadAbsent, FabricHeadAt, fabric_object_ref_eq,
   FabricHeadAdvance, FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
   FabricStorageFault, fabric_object_ref_of,
-  fabric_object_verified, FabricObjectVerified, FabricObjectVerificationFailed,
+  fabric_object_verified, FabricObjectVerified, FabricObjectVerificationFailed, FabricObjectCorrupt,
 }
 
 // THE CHECKPOINTED WORKSPACE: ONE PERSISTENT SURFACE ON A KEYED IDENTITY, COMMITTED BY REVISION,
@@ -107,8 +109,8 @@ import std.fabric_storage {
 // `workspace_plan_object` and advances that head -- and that instrument's writer is MINTED from a run
 // identity (workspace_instrument_writer: subject `<stage>-<run>`, the one declared slot
 // "checkpoint-worker"), so every object it ever wrote is a stage-0/stage-1 RUN'S OWN artifact under a
-// run-named attempt. gunbc.instruments.workspace_entry_decode_scaling builds the same object in memory and
-// reaches no store (its only host call is a monotonic reading), and the blob plane writes a DIFFERENT
+// run-named attempt. gunbc.instruments.workspace_entry_decode_scaling builds the same object in memory
+// and publishes no workspace heads or entries to the store, and the blob plane writes a DIFFERENT
 // key family -- content-addressed chunk/source keys
 // (gunbc.fabric.fabric_blob_r2 fabric_workspace_chunk_key, fabric_workspace_source_key) whose names carry no
 // encoding to migrate. So any old head or entry bytes that exist are run-owned instrument residue, and
@@ -474,6 +476,267 @@ fn workspace_stored_entry_of(asked: FabricObjectRef, content: FabricObject, deco
 
 fn workspace_stored_entry_ref(stored: WorkspaceStoredEntry) -> FabricObjectRef { stored.ref }
 fn workspace_stored_entry_entry(stored: WorkspaceStoredEntry) -> WorkspaceHeadEntry { stored.entry }
+
+// =================== THE THREE SEPARATE OUTCOMES (S5 leaf L2, node attempt-workspace-keyed-and-fenced) ===================
+//
+// The node's headline is that three things a dead worker leaves behind are NOT one fact wearing three
+// names: its FILES are recoverable, its INVOCATION stands interrupted, and its CANDIDATE was not
+// published. Each is read at the store, through the store's own reading, and none is inferred from
+// another. `workspace_recovery_of` answers what the head points at and never mentions a candidate;
+// `workspace_invocation_standing` asks the head AND the invocation's own finalize receipt, and it is
+// the RECEIPT's absence -- read at `workspace_finalize_receipt_name`, a name derived from the
+// INVOCATION -- that makes a standing Interrupted. Never a missing candidate, never a missing file,
+// and never the absence of a process one could see.
+//
+// WHY THEY CANNOT COLLAPSE. A reader who derives publication from recovery reports a dead worker's
+// half-finished run as shipped work. A reader who derives interruption from absent files reports an
+// invocation that never started as one that died mid-write. Both are refused by construction here:
+// `StandingInterrupted` has no field that can hold a candidate, and `StandingRunning` is the arm for
+// the case where NOTHING was observed to have ended.
+
+// WHAT THE STORE ANSWERED ABOUT ONE WORKSPACE HEAD, in the order the two reads must be taken: the
+// head first, and then the object the head NAMED (there is nothing to ask for when the head is absent
+// and nothing to pair when the read faulted, so those arms carry no content). One reading is the only
+// input the recovery takes, so a recovery cannot be authored by a caller who never read a store.
+type WorkspaceStoreReading
+  = ReadingHeadAbsent
+  | ReadingHeadFault { fault: FabricStorageFault }
+  | ReadingBodyAbsent { target: FabricObjectRef, fault: FabricStorageFault }
+  | ReadingBodyFault { target: FabricObjectRef, fault: FabricStorageFault }
+  | ReadingBodyHere { target: FabricObjectRef, content: FabricObject }
+
+// WHY `ReadingBodyAbsent` IS ITS OWN ARM AND NOT A FAULT. A head that names an object the object
+// store cannot return is a different fact from a store that failed to answer: the first is a
+// workspace whose committed manifest is gone (nothing to recover, and the head lies), the second is a
+// store that may answer correctly on the next read. Collapsing them would let a transient fault read
+// as a lost workspace, which is the failure mode this node's contract exists to prevent.
+
+// WHAT ONE WORKSPACE'S HEAD YIELDS TO A READER, on its own and apart from any invocation. There is
+// NO candidate field anywhere in here: recovery is files, and files only.
+type WorkspaceRecovery
+  = WorkspaceRecovered { stored: WorkspaceStoredEntry }
+  | WorkspaceNothingCommitted
+  | WorkspaceUnreadable { cause: WorkspaceRecoveryCause }
+
+// The cause NAMES which read failed, so a caller cannot read an outage as an empty workspace or an
+// empty workspace as an outage: `WorkspaceNothingCommitted` is produced by exactly one arm above, the
+// one where the store answered absence for the head itself.
+type WorkspaceRecoveryCause
+  = RecoveryHeadFault { fault: FabricStorageFault }
+  | RecoveryObjectAbsent { target: FabricObjectRef, fault: FabricStorageFault }
+  | RecoveryObjectFault { target: FabricObjectRef, fault: FabricStorageFault }
+  | RecoveryBytesCorrupt { fault: FabricStorageFault }
+  | RecoveryEntryNotWhatItsBytesEncode { ref: FabricObjectRef }
+
+// THE RECOVERY. It decodes through THIS module's decoder and admits through `workspace_stored_entry_of`,
+// which re-encodes the decoded entry and compares it against the bytes the store returned -- so a
+// recovery is never a trust in what a reader hoped the head pointed at, and a revision that came back
+// under a ref it does not encode is `RecoveryEntryNotWhatItsBytesEncode`, not a recovered file.
+fn workspace_recovery_of(reading: WorkspaceStoreReading) -> WorkspaceRecovery {
+  match reading {
+    ReadingHeadAbsent => WorkspaceNothingCommitted
+    ReadingHeadFault { fault: f } => WorkspaceUnreadable { cause: RecoveryHeadFault { fault: f } }
+    ReadingBodyAbsent { target: t, fault: f } => WorkspaceUnreadable { cause: RecoveryObjectAbsent { target: t, fault: f } }
+    ReadingBodyFault { target: t, fault: f } => WorkspaceUnreadable { cause: RecoveryObjectFault { target: t, fault: f } }
+    ReadingBodyHere { target: t, content: c } =>
+      match workspace_head_entry_decode(object: c) {
+        Absent =>
+          WorkspaceUnreadable {
+            cause: RecoveryBytesCorrupt {
+              fault: FabricObjectCorrupt { object: t, detail: "the head names an object whose bytes are no workspace entry" as NonEmptyStr },
+            }
+          }
+        Present { value: decoded } =>
+          match workspace_stored_entry_of(asked: t, content: c, decoded: decoded) {
+            WorkspaceStoredEntryAdmitted { stored: s } => WorkspaceRecovered { stored: s }
+            WorkspaceStoredBytesCorrupt { fault: f } => WorkspaceUnreadable { cause: RecoveryBytesCorrupt { fault: f } }
+            WorkspaceStoredEntryMismatch { ref: r } => WorkspaceUnreadable { cause: RecoveryEntryNotWhatItsBytesEncode { ref: r } }
+          }
+      }
+  }
+}
+
+// THE CANDIDATE'S NAME AT THE STORE. The candidate carries its own key, so it has no route into
+// another workspace's namespace, and its revision is part of the name: two candidates naming two
+// revisions are two names, never one overwritten slot. Leaf L2 READS this name's absence; leaf L3 owns
+// the operation that writes a candidate here, and only from a committed revision, an Ended standing
+// and an admitted writer.
+fn workspace_candidate_name(candidate: WorkspaceCandidate) -> NonEmptyStr {
+  join(
+    [
+      "workspace.",
+      (workspace_key_spelling(key: workspace_candidate_key(candidate: candidate)) as String),
+      ".candidate.",
+      (workspace_candidate_revision(candidate: candidate) as String),
+    ],
+    ""
+  ) as NonEmptyStr
+}
+
+// THE FINALIZE RECEIPT'S NAME: the INVOCATION's own name, with its own suffix. Keyed on the
+// INVOCATION -- not on the workspace, not on the key -- which is what keeps two invocations of
+// identical source from sharing one ending: each asks a name the other cannot answer for. Leaf L2
+// reads this name's ABSENCE as the RECEIPT-SIDE fact of a three-fact judgment: `StandingInterrupted`
+// stands only when the recovered entry belongs to the invocation's workspace identity, this reading
+// is `FinalizeReceiptAbsent`, AND the caller supplies `InvocationEndingEstablished` (a
+// caller-observed completion of the invocation -- its type carries no proof of who observed what).
+// Absence here, alone, is silence about the ending, never an interruption; leaf L3 owns the
+// operation that writes this name.
+fn workspace_finalize_receipt_name(invocation: WorkspaceInvocation) -> NonEmptyStr {
+  join([workspace_invocation_name(invocation: invocation) as String, ".finalized"], "") as NonEmptyStr
+}
+
+// WHAT THE STORE SAID AT ONE INVOCATION'S FINALIZE NAME. `FinalizeReceiptAbsent` is the reading the
+// store gives when nothing was ever written there -- the RECEIPT-SIDE fact the ending judgment needs,
+// and nothing more: on its own it is silence about whether the invocation ever ended, and standing
+// additionally requires a recovered entry belonging to the invocation's workspace identity and a
+// caller-supplied `InvocationEndingEstablished`. It is NOT inferred from the head, from a candidate,
+// or from any process being alive or dead: no live process is examined anywhere in this leaf, and the
+// word "killed" in the ticket's first slice names an invocation that ends without finalizing -- not
+// an OS process kill.
+type WorkspaceFinalizeReceipt
+  = FinalizeReceiptPresent { candidate: WorkspaceCandidate }
+  | FinalizeReceiptAbsent
+  | FinalizeReceiptFault { fault: FabricStorageFault }
+
+// WHERE A RUN STOPPED, read off the recovered entry alone: a committed revision, or a fence published
+// with no content behind it.
+type InterruptionPoint
+  = AfterCommittedRevision { revision: FabricObjectRef }
+  | AfterFenceOnly
+  | BeforeAnyCommit
+
+fn interruption_point_of(stored: WorkspaceStoredEntry) -> InterruptionPoint {
+  match workspace_stored_entry_entry(stored: stored) {
+    WorkspaceRevision { writer: _, parent: _, entries: _ } => AfterCommittedRevision { revision: workspace_stored_entry_ref(stored: stored) }
+    WorkspaceFence { writer: _, parent: _ } => AfterFenceOnly
+  }
+}
+
+// THE STANDING: three outcomes, three arms, and no arm carries another's payload. `StandingEnded`
+// carries a candidate because it is the ONLY arm that may; `StandingInterrupted` carries the recovered
+// entry (the files exist) and where the run stopped, and has no place a candidate could be put.
+type WorkspaceInvocationStanding
+  = StandingRunning { invocation: WorkspaceInvocation }
+  | StandingEnded { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate, recovered: WorkspaceStoredEntry }
+  | StandingInterrupted { invocation: WorkspaceInvocation, recovered: WorkspaceStoredEntry, at: InterruptionPoint }
+  | StandingEndedWithoutCommitment { invocation: WorkspaceInvocation }
+
+// WHAT KEEPS A STANDING FROM BEING REPORTED AT ALL -- the arm that refuses to guess. A store fault is
+// never read as `StandingRunning`, and a receipt naming a candidate over a workspace with nothing
+// committed is never read as `StandingInterrupted` with a hole where the files should be. A caller
+// that gets `StandingUnobserved` has learned the store did not answer, which is not an invitation to
+// pick a standing.
+type StandingUnobservedCause
+  = StandingRecoveryUnreadable { cause: WorkspaceRecoveryCause }
+  | StandingReceiptUnreadable { fault: FabricStorageFault }
+  | StandingReceiptWithoutCommit { candidate: WorkspaceCandidate }
+  | StandingLifecycleUnestablished
+  | StandingRecoveryOfForeignWorkspace { foreign_key: NonEmptyStr }
+
+// THE END OBSERVATION -- A FACT ABOUT THIS INVOCATION, NOT ABOUT THE WORKSPACE. The finalize receipt
+// is the only STORE fact that ends an invocation; nothing else in the store can, and neither can an
+// absence. An absent receipt is silence, not evidence of termination; an absent head is silence, not
+// evidence of a run. Where no observation establishes that this invocation ran, or ended, the
+// lifecycle stays UNOBSERVED -- a caller that receives it has learned the store cannot answer for
+// this invocation, which is not an invitation to pick a standing. Who watched the invocation is the
+// one who supplies this: the run's own completion (or killing) by the party that holds it, a lease
+// supervisor's verdict where one exists. Nothing in L2 mints it from a head or a receipt.
+type WorkspaceInvocationEnding
+  = InvocationEndingEstablished
+  | InvocationEndingRunning
+  | InvocationEndingUnestablished
+
+type WorkspaceStandingVerdict
+  = StandingObserved { standing: WorkspaceInvocationStanding }
+  | StandingUnobserved { invocation: WorkspaceInvocation, cause: StandingUnobservedCause }
+
+// THE STANDING DERIVATION, and the whole of it: two readings in, one verdict out. The head says
+// whether there is anything to recover; the invocation's OWN receipt name says whether it ended. Both
+// readings are the store's, and this function reaches no store -- which is what lets the same function
+// be driven by a supplied value in a pure claim and by a real file-backed fabric store in a wet one,
+// with no second route beside the modeled one.
+fn workspace_invocation_standing(
+  invocation: WorkspaceInvocation,
+  recovery: WorkspaceRecovery,
+  receipt: WorkspaceFinalizeReceipt,
+  ending: WorkspaceInvocationEnding
+) -> WorkspaceStandingVerdict {
+  match recovery {
+    WorkspaceUnreadable { cause: c } => StandingUnobserved { invocation: invocation, cause: StandingRecoveryUnreadable { cause: c } }
+    WorkspaceNothingCommitted =>
+      match receipt {
+        FinalizeReceiptAbsent =>
+          match ending {
+            InvocationEndingRunning => StandingObserved { standing: StandingRunning { invocation: invocation } }
+            InvocationEndingEstablished =>
+              StandingObserved { standing: StandingEndedWithoutCommitment { invocation: invocation } }
+            InvocationEndingUnestablished =>
+              StandingUnobserved { invocation: invocation, cause: StandingLifecycleUnestablished }
+          }
+        FinalizeReceiptPresent { candidate: c } => StandingUnobserved { invocation: invocation, cause: StandingReceiptWithoutCommit { candidate: c } }
+        FinalizeReceiptFault { fault: f } => StandingUnobserved { invocation: invocation, cause: StandingReceiptUnreadable { fault: f } }
+      }
+    WorkspaceRecovered { stored: s } =>
+      if workspace_key_spelling(key: workspace_invocation_key(invocation: invocation)) != workspace_key_spelling(key: workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: s))) {
+        // THE RECOVERY BELONGS TO ANOTHER WORKSPACE. A valid, correctly hashed entry from workspace B
+        // is never workspace A's recovery, whatever the store answered: the identity check is on the
+        // ENTRY, not on the fetch, because a head can be made to name any object and content-address
+        // verification only proves the object is internally correct. The foreign key's own spelling is
+        // named so the caller can see WHAT was refused, without the refusal being an observation of B.
+        StandingUnobserved { invocation: invocation, cause: StandingRecoveryOfForeignWorkspace { foreign_key: workspace_key_spelling(key: workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: s))) } }
+      } else {
+        match receipt {
+          FinalizeReceiptPresent { candidate: c } =>
+            StandingObserved { standing: StandingEnded { invocation: invocation, candidate: c, recovered: s } }
+          FinalizeReceiptAbsent =>
+            match ending {
+              InvocationEndingEstablished =>
+                StandingObserved { standing: StandingInterrupted { invocation: invocation, recovered: s, at: interruption_point_of(stored: s) } }
+              InvocationEndingRunning => StandingObserved { standing: StandingRunning { invocation: invocation } }
+              InvocationEndingUnestablished =>
+                StandingUnobserved { invocation: invocation, cause: StandingLifecycleUnestablished }
+            }
+          FinalizeReceiptFault { fault: f } => StandingUnobserved { invocation: invocation, cause: StandingReceiptUnreadable { fault: f } }
+        }
+      }
+  }
+}
+
+// THE FILE RECOVERY, AS A VERDICT OVER SUPPLIED BYTES. The reader carries the chunk bytes it fetched
+// under the entry's own address (the file transport of the chunk plane re-digests what it read and
+// refuses bytes that do not answer to the name -- gunbc.fabric.fabric_storage_file_blobs); this
+// function is the second wall: the bytes recovered for an entry are the bytes THIS ENTRY named, and
+// bytes under any other address -- or no bytes at all -- recover nothing. Recovery is keyed, never
+// merely handy.
+// NOT sole_constructor: the reader mints this carrier from the bytes its store answered, exactly as
+// a caller mints a FabricBlobAddress from a digest it holds. The wall is workspace_file_recovery_of --
+// what the carrier cannot do is BYPASS that verdict, because the verdict, not the carrier, decides
+// whether these bytes are this entry's file.
+type WorkspaceChunkReading {
+  address: FabricBlobAddress
+  content: NonEmptyStr
+}
+
+type WorkspaceFileUnavailableCause
+  = ChunkNotSupplied
+  | ChunkAddressMismatch { named: FabricBlobAddress, asked: FabricBlobAddress }
+
+type WorkspaceFileRecovery
+  = WorkspaceFileBytes { path: NonEmptyStr, content: NonEmptyStr }
+  | WorkspaceFileUnavailable { path: NonEmptyStr, cause: WorkspaceFileUnavailableCause }
+
+fn workspace_file_recovery_of(entry: WorkspaceEntry, chunk: WorkspaceChunkReading?) -> WorkspaceFileRecovery {
+  match chunk {
+    Absent => WorkspaceFileUnavailable { path: entry.path, cause: ChunkNotSupplied }
+    Present { value: c } =>
+      if fabric_blob_address_eq(a: c.address, b: entry.chunk) {
+        WorkspaceFileBytes { path: entry.path, content: c.content }
+      } else {
+        WorkspaceFileUnavailable { path: entry.path, cause: ChunkAddressMismatch { named: c.address, asked: entry.chunk } }
+      }
+  }
+}
 
 // WHAT A WRITER ASKS THE HEAD FOR, DERIVED FROM ONE FACT. The entry's parent link and the head
 // expectation are the same fact -- the stored entry the change builds on -- so both are derived from
