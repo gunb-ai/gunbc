@@ -1,0 +1,413 @@
+// THROWAWAY RED-ARM PROBE (session sunny-boar-309, adhoc node adhoc-e5a0c39f-d10) — NEVER MERGE.
+//
+// Roadmap node `heal-fixed-point-check` (gunbc.plans.demand_engine_program done-when (7), ruling
+// gunbc.design_ruling::heal_is_a_fixed_point_check_written_in_dag_2026_12_03) was merged with three of
+// its `red_control` arms never EXECUTED. This module runs those arms against the check's own rules in
+// `dag/gunbc/heal_check.dag`, adding no production code and changing no rule: every assertion below is
+// about what `heal_check` already answers, reached through `heal_check`'s own functions
+// (`heal_population_findings`, `heal_artifact_findings`, `heal_check_outcome_in`, `heal_hand_findings`,
+// `heal_outcome_report`, `heal_finding_line`, `heal_finding_repairable`).
+//
+// HOW EACH ARM IS RUN (from the repository root of this throwaway branch, whose `target/release/gunbc`
+// is the binary named in the receipt):
+//
+//   target/release/gunbc run --source-root dag --source-root src/v2 \
+//     --entry dag/gunbc/heal_red_probe.dag --function probe_b_roster
+//   target/release/gunbc run --source-root dag --source-root src/v2 \
+//     --entry dag/gunbc/heal_red_probe.dag --function probe_b_artifacts --arg mode=clean
+//   target/release/gunbc run --source-root dag --source-root src/v2 \
+//     --entry dag/gunbc/heal_red_probe.dag --function probe_b_artifacts --arg mode=gone --arg product=<path>
+//   target/release/gunbc run --source-root dag --source-root src/v2 \
+//     --entry dag/gunbc/heal_red_probe.dag --function probe_c_not_emittable --arg work= --arg fabricate=yes
+//   target/release/gunbc run --source-root dag --source-root src/v2 \
+//     --entry dag/gunbc/heal_red_probe.dag --function probe_d_normal_form --arg name=<hand>.rs --arg mode=normalform
+//   target/release/gunbc run --source-root dag --source-root src/v2 \
+//     --entry dag/gunbc/heal_red_probe.dag --function probe_d_normal_form --arg name=<hand>.rs --arg mode=control
+//
+// A ProcessExit carries no stdout, so each probe prints its whole report through the refusal reason and
+// exits 1 by construction; exit 0 means every check in that probe PASSED.
+module gunbc.heal_red_probe
+
+import std.types { String, Bool, List }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import std.host_text { starts_with }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.heal_check {
+  HealFinding,
+  HealNotEmittable,
+  HealChecked,
+  HealPartitionModules,
+  HealReadAbsent,
+  HealReadBytes,
+  heal_artifact_findings,
+  heal_check_outcome_in,
+  heal_finding_line,
+  heal_finding_repairable,
+  heal_hand_findings,
+  heal_join_path,
+  heal_list_has,
+  heal_lines,
+  heal_outcome_report,
+  heal_population_findings,
+  heal_read,
+  heal_run,
+  heal_run_succeeded,
+  heal_stage0_mirror_directory,
+}
+import gunbc.rust_emitted_edge { rust_module_emit_filename }
+import gunbc.generated_artifact { artifact_path }
+import gunbc.seed_build_artifact_emit { seed_build_productions }
+import v2.compiler.self_host.seed_retention_frontier { seed_retention_frontier_top_level_src_basenames }
+import v2.compiler.self_host.stage0_crate_layout {
+  emitter_produced_divergent_stage0_files,
+  hand_maintained_stage0_filenames,
+}
+import gunbc.gunbc_cli_command { gunbc_stage0_command }
+
+// ---- Probe plumbing ------------------------------------------------------------------------------
+
+fn finding_lines(findings: List<HealFinding>) -> List<String> {
+  map(findings, f => heal_finding_line(f: f))
+}
+
+fn first_is(lines: List<String>, wanted: String) -> Bool {
+  count(filter(lines, l => l == wanted)) == 1
+}
+
+// A check row: "PASS <name>" or "FAIL <name> - <detail>". The probe exits 0 only with no FAIL row.
+fn verdict(name: String, held: Bool, detail: String) -> String {
+  if held {
+    concat("PASS ", name)
+  } else {
+    join(["FAIL ", name, " - ", detail], "")
+  }
+}
+
+// A run that passes is silent, because `ProcessExit` carries no stdout. That is the right semantics for a
+// verdict, but it makes a receipt of silence: a reader cannot see WHICH checks held. So the same probe can
+// be asked to hand its whole report to the reader: create the marker file `heal-probe-report-yes` (content
+// `yes`) in the working directory and the probe exits 1 with the report as its reason EVEN WHEN every row
+// held, prefixed so the record cannot be confused with a refusal. The verdict is then the rows themselves:
+// no `FAIL` row means every check held. The marker's absence leaves the original semantics untouched.
+fn report_requested() -> Bool {
+  match heal_read(path: "heal-probe-report-yes") {
+    HealReadAbsent { cause: _ } => false
+    HealReadBytes { content: c } => c == "yes"
+  }
+}
+
+fn verdicts_exit(title: String, rows: List<String>, context: List<String>) -> ProcessExit {
+  let failed = count(filter(rows, r => starts_with(text: r, prefix: "FAIL")))
+  let body = join(concat(concat([title, " verdicts:"], context), concat([""], rows)), "\n")
+  if failed > 0 {
+    ExitFailure { code: 1, reason: body }
+  } else if report_requested() {
+    ExitFailure { code: 1, reason: concat("ALL ROWS HELD (report mode: exit 1 carries the report, it is not a refusal)\n", body) }
+  } else {
+    ExitSuccess {}
+  }
+}
+
+// ---- ARM (b): the roster fails on a deleted required product and on an unexpected extra one ------
+//
+// The node's `red_control`: "a required mirror or seed-build artifact deleted fails the roster, and an
+// unexpected one fails it". The population join in `heal_population_findings` IS the roster check: it
+// compares the committed generated population against what the candidate's own compiler emitted, and
+// every difference is a `HealFinding` - a Drifted answer that names the product. Three rigged rosters
+// are compared against one control: the healthy one, the one with a REQUIRED product deleted from the
+// tree (still emitted), and the one with an EXTRA product committed that nothing emits.
+
+fn probe_b_roster() -> ProcessExit {
+  let mod_name = "gunbc.heal_probe.partition_module"
+  let declared = concat(rust_module_emit_filename(module_name: mod_name), ".rs")
+  let extra = "probe_unexpected_product.rs"
+  let partition = HealPartitionModules { modules: [mod_name] }
+  let retained = seed_retention_frontier_top_level_src_basenames()
+  let healthy = heal_population_findings(committed: [declared], emitted: [declared], partition: partition)
+  let deleted = heal_population_findings(committed: [], emitted: [declared], partition: partition)
+  let unexpected = heal_population_findings(committed: [], emitted: [extra], partition: partition)
+  let extra_committed = heal_population_findings(committed: [extra], emitted: [], partition: partition)
+  let healthy_lines = finding_lines(findings: healthy)
+  let deleted_lines = finding_lines(findings: deleted)
+  let unexpected_lines = finding_lines(findings: unexpected)
+  let extra_lines = finding_lines(findings: extra_committed)
+  let deleted_expected = join(["MirrorAdmitted ", declared, " <- ", mod_name], "")
+  let unexpected_prefix = join(["EmittedNotCommitted ", extra], "")
+  // The check's wording, MEASURED in batch4: an unexpected committed extra is CommittedNotEmitted.
+  let extra_prefix = join(["CommittedNotEmitted ", extra], "")
+  let repairable_of_deleted = map(deleted, f => heal_finding_repairable(f: f))
+  let repairable_of_extra = map(extra_committed, f => heal_finding_repairable(f: f))
+  let context = [
+    join(["  declared partition module: ", mod_name, " -> required product ", declared], ""),
+    join(["  unexpected committed extra: ", extra, "  (in seed retention frontier: ",
+          to_string(value: heal_list_has(xs: retained, x: extra)), ")"], ""),
+    join(["  control roster lines: [", join(healthy_lines, " | "), "]"], ""),
+    join(["  deleted-required roster lines: [", join(deleted_lines, " | "), "]"], ""),
+    join(["  unexpected-emitted roster lines: [", join(unexpected_lines, " | "), "]"], ""),
+    join(["  extra-committed roster lines: [", join(extra_lines, " | "), "]"], ""),
+  ]
+  let rows = [
+    verdict(name: "the healthy roster passes (so every failure below is attributable to the difference, not to the probe)",
+            held: count(healthy_lines) == 0,
+            detail: join(["expected no finding, got [", join(healthy_lines, " | "), "]"], "")),
+    verdict(name: "a deleted required product fails the roster",
+            held: count(deleted_lines) == 1,
+            detail: join(["expected exactly one finding, got [", join(deleted_lines, " | "), "]"], "")),
+    verdict(name: "the deleted required product is admitted as the mirror its partition declares",
+            held: count(deleted_lines) == 1 && first_is(lines: deleted_lines, wanted: deleted_expected),
+            detail: join(["expected ", deleted_expected, " among [", join(deleted_lines, " | "), "]"], "")),
+    verdict(name: "a deleted required product's failure is one a write may repair",
+            held: count(deleted_lines) == 1 && count(filter(repairable_of_deleted, r => !r)) == 0,
+            detail: "the finding was not repairable, so a deletion could only be laundered or destroyed"),
+    verdict(name: "an unexpected emitted product that no partition row declares fails the roster",
+            held: count(unexpected_lines) == 1
+                    && count(filter(unexpected_lines, l => starts_with(text: l, prefix: unexpected_prefix))) == 1,
+            detail: join(["expected one line prefixed ", unexpected_prefix, " among [", join(unexpected_lines, " | "), "]"], "")),
+    verdict(name: "an unexpected committed extra product fails the roster",
+            held: count(extra_lines) == 1
+                    && count(filter(extra_lines, l => starts_with(text: l, prefix: extra_prefix))) == 1,
+            detail: join(["expected one line prefixed ", extra_prefix, " among [", join(extra_lines, " | "), "]"], "")),
+    verdict(name: "an unexpected committed extra is NOT repairable by a write (it needs an author)",
+            held: count(extra_lines) == 1 && count(filter(repairable_of_extra, r => r)) == 0,
+            detail: "installing or deleting for it would launder or destroy something"),
+    verdict(name: "the extra name is not in the seed retention frontier (so its absence from the emission is not excused)",
+            held: !heal_list_has(xs: retained, x: extra),
+            detail: "the frontier excuses it; pick another name"),
+  ]
+  verdicts_exit(title: "ARM (b) roster: deleted required product and unexpected extra product",
+                rows: rows, context: context)
+}
+
+// ---- ARM (b), the seed-build artifact half: a deleted artifact fails the roster -------------------
+//
+// `heal_artifact_findings` runs each seed-build artifact's producer and compares its bytes with the
+// tree's; a product the tree no longer carries is `ArtifactDrifted`, never silence. Run `mode=clean` on
+// the untouched tree (no finding: the population is at its fixed point) and `mode=gone --arg product=<path>`
+// in a checkout where that one artifact file has been deleted: the answer must name exactly that path.
+
+fn probe_b_artifacts(mode: String, product: String) -> ProcessExit {
+  let findings = heal_artifact_findings()
+  let lines = finding_lines(findings: findings)
+  let rendered = join(lines, "\n  ")
+  let paths = map(seed_build_productions(), p => artifact_path(a: p.artifact))
+  let context = [
+    join(["  seed-build artifact roster (", to_string(value: count(paths)), " products): ", join(paths, " ")], ""),
+    join(["  findings: [", rendered, "]"], ""),
+    join(["  mode=", mode, "  product=", product], ""),
+  ]
+  if mode == "clean" {
+    verdicts_exit(title: "ARM (b) artifacts: an untouched seed-build population is at its fixed point",
+                  rows: [verdict(name: "no artifact finding on the untouched tree",
+                                 held: count(lines) == 0,
+                                 detail: join(["expected none, got [", rendered, "]"], ""))],
+                  context: context)
+  } else {
+    let expected = join(["ArtifactDrifted ", product], "")
+    verdicts_exit(title: "ARM (b) artifacts: a deleted required artifact fails the roster",
+                  rows: [
+                    verdict(name: "the deleted artifact is named, and nothing else",
+                            held: count(lines) == 1 && first_is(lines: lines, wanted: expected),
+                            detail: join(["expected exactly [", expected, "], got [", rendered, "]"], "")),
+                    verdict(name: "a deleted artifact is a finding, never silence (the roster did not pass)",
+                            held: count(lines) > 0,
+                            detail: "the check answered as if nothing were missing"),
+                  ],
+                  context: context)
+  }
+}
+
+// ---- ARM (c): a failed emission child is NotEmittable, never FixedPoint ---------------------------
+//
+// The node's `red_control`: "an unbuildable compiler (or a failed emission child) is NotEmittable, never
+// FixedPoint". `heal_check_outcome_in` runs the emission as a CHILD (`gunbc_stage0_command(operation:
+// "emit-generated", ...)` - the repository's own release binary at target/release/gunbc, per
+// gunbc.gunbc_cli_command) and answers `HealNotEmittable` before ANY comparison when that child fails; a
+// `HealChecked` with no findings is the only spelling of FixedPoint. So the arm is instantiated exactly:
+// run the check's own decision over a work area in a tree whose release binary is absent (the child
+// cannot run), and compare against the SAME call in the same tree with the binary present. Nothing is
+// fabricated and nothing on a real PR is touched: the two runs differ only in whether `target/release/gunbc`
+// exists in this throwaway probe worktree, and the population of the tree is untouched by the arm.
+
+fn release_binary_present() -> Bool {
+  // Presence is a LISTING question. `Filesystem.Read` answers success for any readable regular file
+  // (batch4 measured: the control row still failed with the symlink removed... and a placeholder file
+  // would satisfy it), so the entry must be there under its own name. `entries` is the host's
+  // newline-delimited String; `heal_lines` is the module's own fold over it.
+  // The listing is a RESULT, never a default: a directory that cannot be looked at is reported as absent
+  // here, which is the honest answer for a control that asks "can the emission child be spawned at all".
+  let listing = Filesystem.List(path: "target/release")
+  if !listing.success { false } else { heal_list_has(xs: heal_lines(text: listing.entries), x: "gunbc") }
+}
+
+fn probe_c_not_emittable(work: String) -> ProcessExit {
+  let present = release_binary_present()
+  let outcome = heal_check_outcome_in(work: work)
+  let report = heal_outcome_report(outcome: outcome)
+  let cause = match outcome {
+    HealNotEmittable { cause: c } => c
+    HealChecked { work: _, mirrors: _, artifacts: _, findings: _ } => ""
+  }
+  let context = [
+    join(["  work area given by the harness: ", work], ""),
+    join(["  the emission child's program (target/release/gunbc) present in this tree: ",
+          to_string(value: present)], ""),
+    join(["  the check's answer: ", report], ""),
+  ]
+  let rows = [
+    verdict(name: "the emission child's program is absent, so the child cannot run",
+            held: !present,
+            detail: "target/release/gunbc exists here, so this run is not the failing-child arm; run probe_c_control instead"),
+    verdict(name: "a candidate whose emission child fails answers NotEmittable",
+            held: starts_with(text: report, prefix: "heal-check: NotEmittable"),
+            detail: join(["expected the report to begin 'heal-check: NotEmittable', got: ", report], "")),
+    verdict(name: "the cause names the emission child rather than a finding",
+            held: starts_with(text: cause, prefix: "the candidate's compiler did not emit"),
+            detail: join(["expected the NotEmittable cause to name the emission child, got: ", report], "")),
+    verdict(name: "it is never FixedPoint, and not a Drifted verdict either",
+            held: !starts_with(text: report, prefix: "heal-check: FixedPoint")
+                  && !starts_with(text: report, prefix: "heal-check: Drifted"),
+            detail: join(["the check answered as a check over a candidate that cannot emit: ", report], "")),
+  ]
+  verdicts_exit(title: "ARM (c) a failed emission child is NotEmittable, never FixedPoint",
+                rows: rows, context: context)
+}
+
+// THE CONTROL FOR (c): the same call, in the same tree, with the emission child present. If the answer
+// here were ALSO NotEmittable, the arm above would be vacuous - it would be measuring the work area or
+// the probe, not the child's failure.
+fn probe_c_control(work: String) -> ProcessExit {
+  let present = release_binary_present()
+  let outcome = heal_check_outcome_in(work: work)
+  let report = heal_outcome_report(outcome: outcome)
+  let context = [
+    join(["  work area given by the harness: ", work], ""),
+    join(["  the emission child's program (target/release/gunbc) present in this tree: ",
+          to_string(value: present)], ""),
+    join(["  the check's answer: ", report], ""),
+  ]
+  let rows = [
+    verdict(name: "the emission child's program is present, so the child can run",
+            held: present,
+            detail: "target/release/gunbc is missing here; this is not the control"),
+    verdict(name: "with a child that runs, the check answers as a check, never NotEmittable",
+            held: !starts_with(text: report, prefix: "heal-check: NotEmittable"),
+            detail: join(["NotEmittable with a working child: the failing-child arm above would be vacuous: ", report], "")),
+    verdict(name: "the answer is one of the two check verdicts",
+            held: starts_with(text: report, prefix: "heal-check: Drifted")
+                  || starts_with(text: report, prefix: "heal-check: FixedPoint"),
+            detail: join(["expected Drifted or FixedPoint, got: ", report], "")),
+  ]
+  verdicts_exit(title: "ARM (c) CONTROL the same check answers as a check when the emission child runs",
+                rows: rows, context: context)
+}
+
+// ---- ARM (d): a formatter-non-idempotent specimen compares under the admitted normal form ---------
+//
+// The node's `red_control`: "a formatter-non-idempotent specimen compares under the admitted normal
+// form". `heal_hand_findings` compares a hand-maintained file the emitter also produces by normalizing
+// the COMMITTED side through the seed's normalizer (`gunbc stage0 normalize-rust`, the bounded rustfmt
+// fixed point) and comparing THAT against the emitted bytes - never by raw bytes. The specimen is a real
+// hand-maintained stage0 file, committed on this throwaway branch in a form the formatter has to work on;
+// the bytes the emitter produces for it are kept at `dag/gunbc/heal_probe_emitted/<name>` (copied out of a
+// real emission, not authored here). `mode=normalform` must produce no finding for it although its raw
+// bytes differ; `mode=decoy` reads an emitted copy that differs in CONTENT (the rig's `<name>.decoy`,
+// staged by the harness) and must produce exactly `HandMaintainedUndeclaredDivergence` for it - so the
+// pass above cannot be silence.
+
+fn read_or_empty(path: String) -> String {
+  match heal_read(path: path) {
+    HealReadAbsent { cause: _ } => ""
+    HealReadBytes { content: c } => c
+  }
+}
+
+// ONE SPAWN, TAKEN FROM THE CHECK ITSELF: `gunbc stage0 normalize-rust <src> <dst>`, the seed's bounded
+// normalizer. It is used here only to MEASURE the specimen's fixed point (does one pass change it, does a
+// second); the arm's verdict comes from `heal_hand_findings`, which runs the same operation itself.
+fn normalize_into(src: String, dst: String) -> Bool {
+  let run = heal_run(command: gunbc_stage0_command(operation: "normalize-rust", operands: [src, dst]))
+  heal_run_succeeded(run: run)
+}
+
+fn probe_d_normal_form(name: String, mode: String, rig: String, real_rig: String, work: String) -> ProcessExit {
+  let hand = hand_maintained_stage0_filenames()
+  let declared = emitter_produced_divergent_stage0_files()
+  if name == "PRINT" {
+    ExitFailure {
+      code: 1,
+      reason: join(["hand_maintained_stage0_filenames():", join(hand, " "), "",
+                    "emitter_produced_divergent_stage0_files():", join(declared, " ")], "\n")
+    }
+  } else {
+    let committed_path = heal_join_path(dir: heal_stage0_mirror_directory, name: name)
+    // ALWAYS `rig/name`: that is the only path `heal_hand_findings` reads for the emitted side. An
+    // earlier round wrote the decoy to `rig/name.decoy`, which the check never opened - the decoy then
+    // compared the REAL emitted copy and the non-vacuity control was vacuous. The decoy now lives in
+    // its own rig directory, and its difference is measured against the real rig.
+    let emitted_side = heal_join_path(dir: rig, name: name)
+    let real_emitted_side = heal_join_path(dir: real_rig, name: name)
+    // The check's own comparison, with the normalizer it admits: it writes its normal form of the
+    // committed side into the work area as `committed-<name>` and compares THAT to the emitted bytes.
+    let findings = heal_hand_findings(emitted: [name], emitted_src: rig, work: work)
+    let lines = finding_lines(findings: findings)
+    let mine = filter(lines, l => starts_with(text: l, prefix: join(["HandMaintainedUndeclaredDivergence ", name], "")))
+    let unverifiable = filter(lines, l => starts_with(text: l, prefix: join(["HandMaintainedUnverifiable ", name], "")))
+    let raw_committed = read_or_empty(path: committed_path)
+    let raw_emitted = read_or_empty(path: emitted_side)
+    // The formatter's fixed point, measured rather than assumed: two bounded passes over the committed
+    // specimen, so the record can say whether the normalizer changed anything and whether it is idempotent
+    // on this specimen.
+    let pass1 = heal_join_path(dir: work, name: join(["pass1-", name], ""))
+    let pass2 = heal_join_path(dir: work, name: join(["pass2-", name], ""))
+    let normal1_ok = normalize_into(src: committed_path, dst: pass1)
+    let normal2_ok = normalize_into(src: pass1, dst: pass2)
+    let first_pass = read_or_empty(path: pass1)
+    let second_pass = read_or_empty(path: pass2)
+    let check_normalized = read_or_empty(path: heal_join_path(dir: work, name: join(["committed-", name], "")))
+    let context = [
+      join(["  specimen: ", committed_path, "  emitted side: ", emitted_side, "  work area: ", work, "  mode=", mode], ""),
+      join(["  hand-maintained: ", to_string(value: heal_list_has(xs: hand, x: name)),
+            "  declared divergent: ", to_string(value: heal_list_has(xs: declared, x: name))], ""),
+      join(["  bytes: committed raw ", to_string(value: count(raw_committed)),
+            ", emitted side ", to_string(value: count(raw_emitted)),
+            ", after one formatter pass ", to_string(value: count(first_pass)),
+            ", after two ", to_string(value: count(second_pass))], ""),
+      join(["  the bounded normalizer CHANGED the specimen (pass 1 differs from the committed bytes): ",
+            to_string(value: first_pass != raw_committed),
+            "; it is NON-IDEMPOTENT on this specimen (pass 1 differs from pass 2): ",
+            to_string(value: first_pass != second_pass),
+            "  (both passes spawned: ", to_string(value: normal1_ok), ", ", to_string(value: normal2_ok), ")"], ""),
+      join(["  heal_hand_findings lines: [", join(lines, " | "), "]"], ""),
+    ]
+    let rows = if mode == "decoy" {
+      [
+        verdict(name: "the decoy's emitted copy differs from the real one in CONTENT, not layout",
+                held: count(raw_emitted) > 0 && raw_emitted != read_or_empty(path: real_emitted_side),
+                detail: "the decoy is not a content difference; the control below would be vacuous"),
+        verdict(name: "a CONTENT difference IS caught: exactly HandMaintainedUndeclaredDivergence for the specimen",
+                held: count(mine) == 1 && count(unverifiable) == 0,
+                detail: join(["expected exactly one line naming ", name, " among [", join(lines, " | "), "]"], "")),
+      ]
+    } else {
+      [
+        verdict(name: "the specimen is hand-maintained and not a declared divergence",
+                held: heal_list_has(xs: hand, x: name) && !heal_list_has(xs: declared, x: name),
+                detail: "the arm speaks of an undeclared divergence; run --arg name=PRINT to see the two lists"),
+        verdict(name: "both sides are readable",
+                held: count(raw_committed) > 0 && count(raw_emitted) > 0,
+                detail: "a side did not read; the comparison was not made"),
+        verdict(name: "the committed specimen is NOT in normal form (so a raw comparison would have differed)",
+                held: raw_committed != raw_emitted && first_pass != raw_committed,
+                detail: "the committed bytes already equal the emitted bytes or their own normal form; the arm is vacuous"),
+        verdict(name: "the check's own normalizer ran on the specimen and left a non-empty fixed point",
+                held: count(check_normalized) > 0,
+                detail: "the check did not normalize the committed side, so the comparison was not made under the admitted normal form"),
+        verdict(name: "a formatting-only difference is NOT a finding: it compared under the admitted normal form",
+                held: count(mine) == 0 && count(unverifiable) == 0 && check_normalized == raw_emitted,
+                detail: join(["expected no finding for ", name, " and normal-form equality, among [", join(lines, " | "), "]"], "")),
+      ]
+    }
+    verdicts_exit(title: "ARM (d) a formatter-non-idempotent specimen compares under the admitted normal form",
+                  rows: rows, context: context)
+  }
+}
