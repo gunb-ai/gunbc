@@ -3,9 +3,19 @@ module test.claim.approval_google_enrolment_witness
 import std.decl_ref { decl_ref }
 import extdeps.filesystem.filesystem_io
 import std.types { String, NonEmptyStr, Timestamp, List, Int }
+import std.algebra { list_append }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus, CensusObserved, CensusNotRunnable, census_count_at_key }
-import extdeps.apple.app_attest { AppAttestProduction, AttestationVerification, attestation_verification_from_implementation }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  single_module_fixture,
+  tree_file_fixture_module,
+  selector_located,
+  severity_blocking,
+  cmp_eq,
+  cmp_at_least,
+  rows_all,
+  row_count, measure_occurrences }import extdeps.apple.app_attest { AppAttestProduction, AttestationVerification, attestation_verification_from_implementation }
 import extdeps.crypto.signature { VerifyingKey, EcdsaP256Sha256, Sec1Uncompressed }
 import extdeps.auth.jwt { JwtStringOrUri, NumericDateWholeSeconds, JwtBareString, JwtAudience, JwtAudienceSingle, JwtAudienceMultiple }
 import extdeps.auth.oidc {
@@ -344,19 +354,21 @@ test fn the_production_roster_refuses_an_address_it_does_not_name() -> Bool {
 // tries to mint an approver; the refusal is keyed by the callee's name (a class-only count would be a
 // property of the whole closure). The GREEN half is every claim above, calling through the admitted
 // fixtures.
-fn keyed_refusals(source: String, callee: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_count_at_key(rows: rows, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: callee, blocking: true)
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
 data forged_approver_source: String = "module probe_forged_google_approver\nimport std.types { NonEmptyStr }\nimport extdeps.auth.jwt { JwtUriString, JwtBareString, JwtAudienceSingle, NumericDateWholeSeconds }\nimport extdeps.auth.oidc { OidcIdTokenClaims, OidcStandardClaims, OidcHostedDomain, OidcIdTokenSignatureVerified, JsonWebKeyRef }\nimport extdeps.crypto.signature { VerifyingKey, EcdsaP256Sha256, Sec1Uncompressed }\nimport gunbc.auth.approval_device_wire { MobileIos }\nimport gunbc.auth.approval_google_enrolment { GoogleEnrolmentKeys, GoogleApproverAdmission, admit_google_approver }\nfn forged() -> GoogleApproverAdmission {\n  admit_google_approver(claims: OidcIdTokenClaims { issuer: JwtUriString { value: \"https://accounts.google.com\" as NonEmptyStr, scheme: \"https\" as NonEmptyStr }, subject: JwtBareString { value: \"forger\" as NonEmptyStr }, audience: JwtAudienceSingle { value: JwtBareString { value: \"433089409875-p2dbfd5ug7f0svkm2dpec1uh9pk09bq6.apps.googleusercontent.com\" as NonEmptyStr } }, expires_at: NumericDateWholeSeconds { seconds: 2000 }, issued_at: NumericDateWholeSeconds { seconds: 1000 }, auth_time: none, nonce: none, acr: none, amr: none, azp: none, session_id: none, hosted_domain: Present { value: OidcHostedDomain { domain: \"gunb.ai\" as NonEmptyStr } }, standard: OidcStandardClaims { email: Present { value: \"brian@gunb.ai\" }, email_verified: Present { value: true }, name: none, picture: none } }, signature: OidcIdTokenSignatureVerified { key: JsonWebKeyRef { issuer: JwtUriString { value: \"https://accounts.google.com\" as NonEmptyStr, scheme: \"https\" as NonEmptyStr }, key_id: \"forged\" as NonEmptyStr } }, keys: GoogleEnrolmentKeys { platform: MobileIos, decision_key: VerifyingKey { suite: EcdsaP256Sha256, encoding: Sec1Uncompressed, point_b64url: \"BFORGED\" }, attest_key_id: \"forged\" }, observed_at: NumericDateWholeSeconds { seconds: 1500 })\n}\n"
 
 data forged_roster_fold_source: String = "module probe_forged_google_roster\nimport std.types { NonEmptyStr }\nimport extdeps.auth.jwt { NumericDateWholeSeconds }\nimport extdeps.auth.oidc { OidcIdTokenClaims, OidcIdTokenSignature }\nimport gunbc.auth.approval_google_enrolment { GoogleEnrolmentKeys, GoogleApproverAdmission, admit_google_approver_on_roster }\nfn forged(c: OidcIdTokenClaims, s: OidcIdTokenSignature, k: GoogleEnrolmentKeys) -> GoogleApproverAdmission {\n  admit_google_approver_on_roster(roster: [\"forger@gunb.ai\" as NonEmptyStr], claims: c, signature: s, keys: k, observed_at: NumericDateWholeSeconds { seconds: 1 })\n}\n"
 
-test fn an_unadmitted_caller_holding_a_verified_signature_cannot_mint_an_approver() -> Bool {
-  keyed_refusals(source: forged_approver_source, callee: "admit_google_approver") >= 1
+fn sealed_refusal_at(source: String, callee: String) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: callee, severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1,
+  , measure_occurrences())
+}
+
+test fn an_unadmitted_caller_holding_a_verified_signature_cannot_mint_an_approver() -> CompileFixtureRow {
+  sealed_refusal_at(source: forged_approver_source, callee: "admit_google_approver")
 }
 
 data laundered_deputy_source: String = "module probe_laundered_google_deputy\nimport std.types { NonEmptyStr }\nimport extdeps.auth.jwt { JwtBareString, JwtAudienceSingle }\nimport extdeps.crypto.signature { VerifyingKey, EcdsaP256Sha256, Sec1Uncompressed }\nimport gunbc.auth.approval_google_enrolment { GoogleEnrolmentAdmission, GoogleApproverAdmission, SubjectPinCreatedForPresented, GoogleEnrolmentAbsent }\nimport test.claim.approval_google_enrolment_witness { enrol, fresh, first_write, again, fx_approver_admission, fx_production_approver_admission, claims_as, key_a }\nfn via_enrol() -> GoogleEnrolmentAdmission {\n  enrol(claims: claims_as(email: \"operator@gunb.ai\" as NonEmptyStr, subject: \"forger\" as NonEmptyStr, signed_for: key_a), submitted: key_a, attested_for: key_a, pin: SubjectPinCreatedForPresented, slot: GoogleEnrolmentAbsent)\n}\nfn via_fresh() -> GoogleEnrolmentAdmission {\n  fresh(claims: claims_as(email: \"operator@gunb.ai\" as NonEmptyStr, subject: \"forger\" as NonEmptyStr, signed_for: key_a), k: key_a)\n}\nfn via_first_write() -> GoogleEnrolmentAdmission {\n  first_write()\n}\nfn via_again() -> GoogleEnrolmentAdmission {\n  again(slot: GoogleEnrolmentAbsent)\n}\nfn via_approver() -> GoogleApproverAdmission {\n  fx_approver_admission(claims: claims_as(email: \"operator@gunb.ai\" as NonEmptyStr, subject: \"forger\" as NonEmptyStr, signed_for: key_a), submitted: key_a)\n}\nfn via_production_approver() -> GoogleApproverAdmission {\n  fx_production_approver_admission(claims: claims_as(email: \"operator@gunb.ai\" as NonEmptyStr, subject: \"forger\" as NonEmptyStr, signed_for: key_a), submitted: key_a)\n}\n"
@@ -365,20 +377,24 @@ data sealed_deputies: List<String> = ["enrol", "fresh", "first_write", "again", 
 
 // THE DEPUTY RED: an outside module calling any witness deputy (not the protected fold) is refused,
 // keyed by that deputy's own name.
-test fn an_outside_module_cannot_launder_an_enrolment_through_a_witness_deputy() -> Bool {
-  all(sealed_deputies, d => keyed_refusals(source: laundered_deputy_source, callee: d) >= 1)
+test fn an_outside_module_cannot_launder_an_enrolment_through_a_witness_deputy() -> CompileFixtureRow {
+  rows_all(map(xs: sealed_deputies, f: d => sealed_refusal_at(source: laundered_deputy_source, callee: d)))
 }
 
-test fn an_unadmitted_caller_cannot_supply_its_own_roster() -> Bool {
-  keyed_refusals(source: forged_roster_fold_source, callee: "admit_google_approver_on_roster") >= 1
+test fn an_unadmitted_caller_cannot_supply_its_own_roster() -> CompileFixtureRow {
+  sealed_refusal_at(source: forged_roster_fold_source, callee: "admit_google_approver_on_roster")
 }
 
 // THE GREEN HALF OF THE SEALS: this witness module's own source compiles with no admission refusal on
 // either fold or on any deputy, so the REDs above are the seals and not a broken closure; every
 // claim above running true is the named callers still resolving and executing.
-test fn the_admitted_fixtures_resolve_under_the_seals() -> Bool {
-  let own = filesystem_read(path: "dag/test/claim/approval_google_enrolment_witness.dag").content
-  keyed_refusals(source: own, callee: "admit_google_approver") == 0
-    && keyed_refusals(source: own, callee: "admit_google_approver_on_roster") == 0
-    && all(sealed_deputies, d => keyed_refusals(source: own, callee: d) == 0)
+test fn the_admitted_fixtures_resolve_under_the_seals() -> CompileFixtureRow {
+  let own = single_module_fixture(tree_file_fixture_module(read_from: "dag/test/claim/approval_google_enrolment_witness.dag"))
+  rows_all(list_append(
+    left: [
+      row_count(fixture: own, selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_google_approver", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure_occurrences()),
+      row_count(fixture: own, selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_google_approver_on_roster", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure_occurrences()),
+    ],
+    right: map(xs: sealed_deputies, f: d => row_count(fixture: own, selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: d, severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure_occurrences())),
+  ))
 }
