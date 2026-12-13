@@ -1,6 +1,6 @@
 module std.checkpointed_workspace
 
-import std.types { String, NonEmptyStr, Int, Bool, List }
+import std.types { String, NonEmptyStr, Int, Bool, List, path_segment_is_safe }
 import std.optional { Present, Absent }
 import std.algebra { Cons, Empty }
 import std.measure { ByteSize, byte_size, measure_count, Nanosecond, nanosecond, nanosecond_count, ObservationInstant, InstantOrder, InstantBefore, InstantSame, InstantAfter, InstantIncomparable, compare_instants }
@@ -1487,5 +1487,260 @@ fn workspace_finalize_receipt_decode(object: FabricObject) -> WorkspaceCandidate
           }
       }
     Cons { head: _, tail: _ } => none
+  }
+}
+
+
+// =================== THE CONTAINMENT INPUTS AT WORKSPACE START (S5 leaf L4, node attempt-workspace-keyed-and-fenced) ===================
+//
+// A WORKSPACE REFUSES TO START, rather than truncating, sanitizing or shadowing, when what it DECLARED
+// for itself reaches where it may not: the operator's HOME (a root or a mount that carries /home/,
+// /root or /Users/ anywhere in its text -- the credential material that lives there is not this
+// workspace's to mount) or a CONTROL-PLANE STORE (a mount or a credential that NAMES one: the store's
+// own name in a mount or a credential is the fact to refuse, not a detail to normalize away).
+//
+// ONE LAW FOR A SEGMENT. Each mount segment passes std.types path_segment_is_safe -- the same law
+// every branded id in this repository passes; containment adds the whole-path shape (absolute,
+// '/'-separated, no empty segment, no trailing '/') and the REACH checks, and re-judges nothing else.
+//
+// WHY THE CONTROL-PLANE NAMES ARRIVE AS INPUTS WHILE THE LAW STAYS HERE. Which stores exist is fleet
+// data -- gunbc.cloudflare.r2_origin's allocation table is the single source (its FabricWorkspace row
+// carries `gunbai-fabric-workspace`), and this std module does not reach up into it. WHAT REACHES ARE
+// REFUSED is this module's law and is decided nowhere else: the caller supplies what the stores are
+// CALLED, never what is allowed. And because a root or mount that reaches the home is REFUSED, never
+// shadowed, there is no configuration that lets a workspace mount the operator out of its own way.
+//
+// THE HANDBACK OF THIS LEAF IS EXACTLY THESE INPUTS: the declared root, the declared mounts, the
+// declared credential NAMES (never secrets -- secrets do not pass through this module at all), the
+// control-plane names, and the verdict type that keeps each refusal's REASON distinct. A refused start
+// whose reason is wrong misdirects the operator who has to fix the declaration, so the reason and the
+// reaching text are part of the shape, not a string.
+
+type WorkspaceDeclaredRoot sole_constructor { path: NonEmptyStr }
+type WorkspaceDeclaredMount sole_constructor { text: NonEmptyStr }
+type WorkspaceDeclaredCredential sole_constructor { name: NonEmptyStr }
+
+type MountTextCause
+  = MountTextEmpty
+  | MountTextNotAbsolute
+  | MountTextEmptySegment
+  | MountTextUnsafeSegment
+
+type WorkspaceDeclaredMountDerivation
+  = WorkspaceMountAdmitted { mount: WorkspaceDeclaredMount }
+  | WorkspaceMountRefused { text: String, cause: MountTextCause }
+
+type WorkspaceDeclaredRootDerivation
+  = WorkspaceRootAdmitted { root: WorkspaceDeclaredRoot }
+  | WorkspaceRootRefused { text: String, cause: MountTextCause }
+
+type WorkspaceDeclaredCredentialDerivation
+  = WorkspaceCredentialAdmitted { credential: WorkspaceDeclaredCredential }
+  | WorkspaceCredentialRefused { text: String, cause: MountTextCause }
+
+// THE PATH SHAPE, read as code points the same way this module's decoder reads a body. Absolute,
+// segments between single '/', every segment through path_segment_is_safe (which already refuses "",
+// ".", "..", '/', '\', CR, LF and NUL -- containment adds nothing to that list).
+fn mount_text_cause(text: String) -> MountTextCause? {
+  if text == "" {
+    Present { value: MountTextEmpty }
+  } else if !string_starts_with_code_points(s: text, prefix: "/") {
+    Present { value: MountTextNotAbsolute }
+  } else {
+    match unicode_scalar_unfold(s: text) {
+      Empty => none
+      Cons { head: _, tail: rest } =>
+        match mount_segment_scan(cps: rest, segment: [], after_slash: false) {
+          Present { value: c } => Present { value: c }
+          Absent => none
+        }
+    }
+  }
+}
+
+fn mount_segment_scan(cps: List<Int>, segment: List<Int>, after_slash: Bool) -> MountTextCause? {
+  match cps {
+    Empty =>
+      if after_slash {
+        Present { value: MountTextEmptySegment }
+      } else {
+        mount_segment_close(segment: segment)
+      }
+    Cons { head: c, tail: t } =>
+      if c == code_point(c: "/") {
+        if after_slash {
+          Present { value: MountTextEmptySegment }
+        } else {
+          match mount_segment_close(segment: segment) {
+            Present { value: bad } => Present { value: bad }
+            Absent => mount_segment_scan(cps: t, segment: [], after_slash: true)
+          }
+        }
+      } else {
+        mount_segment_scan(cps: t, segment: Cons { head: c, tail: segment }, after_slash: false)
+      }
+  }
+}
+
+fn mount_segment_close(segment: List<Int>) -> MountTextCause? {
+  let text = unicode_scalar_fold(xs: segment)
+  if path_segment_is_safe(raw: text) {
+    none
+  } else {
+    Present { value: MountTextUnsafeSegment }
+  }
+}
+
+// PREFIX AS CODE POINTS -- the one prefix test this leaf needs, written the way this module reads
+// text elsewhere (List<Int> from unicode_scalar_unfold, compared scalar by scalar).
+fn string_starts_with_code_points(s: String, prefix: String) -> Bool {
+  starts_with_walk(more: unicode_scalar_unfold(s: s), pre: unicode_scalar_unfold(s: prefix))
+}
+
+fn starts_with_walk(more: List<Int>, pre: List<Int>) -> Bool {
+  match pre {
+    Empty => true
+    Cons { head: p, tail: pt } =>
+      match more {
+        Empty => false
+        Cons { head: c, tail: ct } => c == p && starts_with_walk(more: ct, pre: pt)
+      }
+  }
+}
+
+fn workspace_declared_root_of(path: String) -> WorkspaceDeclaredRootDerivation {
+  match mount_text_cause(text: path) {
+    Present { value: c } => WorkspaceRootRefused { text: path, cause: c }
+    Absent => WorkspaceRootAdmitted { root: WorkspaceDeclaredRoot { path: path as NonEmptyStr } }
+  }
+}
+
+fn workspace_declared_mount_of(text: String) -> WorkspaceDeclaredMountDerivation {
+  match mount_text_cause(text: text) {
+    Present { value: c } => WorkspaceMountRefused { text: text, cause: c }
+    Absent => WorkspaceMountAdmitted { mount: WorkspaceDeclaredMount { text: text as NonEmptyStr } }
+  }
+}
+
+// A credential is a NAME that could be filed -- one safe segment, never a path, never a secret. That
+// it also must not NAME a control-plane store is the start law, because which stores exist is fleet
+// data supplied at start.
+fn workspace_declared_credential_of(name: String) -> WorkspaceDeclaredCredentialDerivation {
+  if path_segment_is_safe(raw: name) {
+    WorkspaceCredentialAdmitted { credential: WorkspaceDeclaredCredential { name: name as NonEmptyStr } }
+  } else {
+    WorkspaceCredentialRefused { text: name, cause: MountTextUnsafeSegment }
+  }
+}
+
+type WorkspaceStartDecision
+  = WorkspaceStartAdmitted { containment: WorkspaceContainment }
+  | WorkspaceStartRefusedRoot { text: NonEmptyStr, cause: MountTextCause }
+  | WorkspaceStartRefusedMount { text: NonEmptyStr, cause: MountTextCause }
+  | WorkspaceStartRefusedHome { reaching: NonEmptyStr }
+  | WorkspaceStartRefusedControlPlane { reaching: NonEmptyStr, named: NonEmptyStr }
+  | WorkspaceStartRefusedOutsideRoot { mount: NonEmptyStr, root: NonEmptyStr }
+
+fn workspace_start_admitted_containment(decision: WorkspaceStartDecision) -> WorkspaceContainment? {
+  match decision {
+    WorkspaceStartAdmitted { containment: c } => Present { value: c }
+    WorkspaceStartRefusedRoot { text: _, cause: _ } => none
+    WorkspaceStartRefusedMount { text: _, cause: _ } => none
+    WorkspaceStartRefusedHome { reaching: _ } => none
+    WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => none
+    WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => none
+  }
+}
+
+// WHAT AN ADMITTED START HOLDS: the one root, and the mounts and credentials EXACTLY as declared --
+// never a sanitized copy, because a start that rewrote the declaration silently is a second answer.
+type WorkspaceContainment sole_constructor {
+  root: WorkspaceDeclaredRoot
+  mounts: List<WorkspaceDeclaredMount>
+  credentials: List<WorkspaceDeclaredCredential>
+}
+
+fn workspace_containment_root(containment: WorkspaceContainment) -> WorkspaceDeclaredRoot { containment.root }
+fn workspace_containment_mounts(containment: WorkspaceContainment) -> List<WorkspaceDeclaredMount> { containment.mounts }
+fn workspace_containment_credentials(containment: WorkspaceContainment) -> List<WorkspaceDeclaredCredential> { containment.credentials }
+fn workspace_declared_root_path(root: WorkspaceDeclaredRoot) -> NonEmptyStr { root.path }
+fn workspace_declared_mount_text(mount: WorkspaceDeclaredMount) -> NonEmptyStr { mount.text }
+fn workspace_declared_credential_name(credential: WorkspaceDeclaredCredential) -> NonEmptyStr { credential.name }
+
+// THE START LAW, in the order the reasons are TOLD (the order is part of the law): text before reach
+// (a text that cannot even be a mount reaches nothing yet); the root's own reach before any mount's
+// (a start filed inside the operator's home is refused at the fact that makes it so); and for each
+// mount, home before control plane before outside-root -- a mount that reaches the operator's home is
+// told THAT, not "outside your root", because the operator fixes the reach, not the filing. Every
+// refusal names the reaching text, so a refused start points at the declaration to fix.
+fn workspace_start_contains(
+  root: WorkspaceDeclaredRoot,
+  mounts: List<WorkspaceDeclaredMount>,
+  credentials: List<WorkspaceDeclaredCredential>,
+  control_plane_names: List<NonEmptyStr>
+) -> WorkspaceStartDecision {
+  let root_text = workspace_declared_root_path(root: root)
+  match home_reach(text: root_text) {
+    Present { value: _ } => WorkspaceStartRefusedHome { reaching: root_text }
+    Absent =>
+      match first_mount_reach(mounts: mounts, root: root_text, names: control_plane_names) {
+        Present { value: reached } => reached
+        Absent =>
+          match first_credential_reach(credentials: credentials, names: control_plane_names) {
+            Present { value: refused } => refused
+            Absent => WorkspaceStartAdmitted {
+              containment: WorkspaceContainment { root: root, mounts: mounts, credentials: credentials },
+            }
+          }
+      }
+  }
+}
+
+fn home_reach(text: NonEmptyStr) -> Bool? {
+  if string_contains(s: text as String, pattern: "/home/") || string_contains(s: text as String, pattern: "/root") || string_contains(s: text as String, pattern: "/Users/") {
+    Present { value: true }
+  } else {
+    none
+  }
+}
+
+fn control_plane_reach(text: NonEmptyStr, names: List<NonEmptyStr>) -> NonEmptyStr? {
+  match names {
+    Empty => none
+    Cons { head: n, tail: t } =>
+      if string_contains(s: text as String, pattern: n as String) { Present { value: n } } else { control_plane_reach(text: text, names: t) }
+  }
+}
+
+fn first_mount_reach(mounts: List<WorkspaceDeclaredMount>, root: NonEmptyStr, names: List<NonEmptyStr>) -> WorkspaceStartDecision? {
+  match mounts {
+    Empty => none
+    Cons { head: m, tail: t } =>
+      let text = workspace_declared_mount_text(mount: m)
+      match home_reach(text: text) {
+        Present { value: _ } => Present { value: WorkspaceStartRefusedHome { reaching: text } }
+        Absent =>
+          match control_plane_reach(text: text, names: names) {
+            Present { value: n } => Present { value: WorkspaceStartRefusedControlPlane { reaching: text, named: n } }
+            Absent =>
+              if string_starts_with_code_points(s: text as String, prefix: join([root as String, "/"], "")) {
+                first_mount_reach(mounts: t, root: root, names: names)
+              } else {
+                Present { value: WorkspaceStartRefusedOutsideRoot { mount: text, root: root } }
+              }
+          }
+      }
+  }
+}
+
+fn first_credential_reach(credentials: List<WorkspaceDeclaredCredential>, names: List<NonEmptyStr>) -> WorkspaceStartDecision? {
+  match credentials {
+    Empty => none
+    Cons { head: c, tail: t } =>
+      let name = workspace_declared_credential_name(credential: c)
+      match control_plane_reach(text: name, names: names) {
+        Present { value: n } => Present { value: WorkspaceStartRefusedControlPlane { reaching: name, named: n } }
+        Absent => first_credential_reach(credentials: t, names: names)
+      }
   }
 }
