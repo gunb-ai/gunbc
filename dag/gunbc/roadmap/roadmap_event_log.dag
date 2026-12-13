@@ -2767,8 +2767,7 @@ type ClaimHistoryUnestablishedReason
 // check runs BEFORE its head count, which is what catches the contiguous-suffix-with-a-missing-
 // ancestor case that a tip-count-and-walked-count comparison alone can let through.
 fn claim_history_admission(envs: List<RoadmapEventEnvelope>) -> ClaimHistoryUnestablishedReason? {
-  // MUTATION: the standing is computed over an EMPTY history, so the admission never refuses.
-  let standing = roadmap_node_standing(envs: filter(envs, e => false))
+  let standing = roadmap_node_standing(envs: envs)
   match standing {
     NodeForked { heads } => Present { value: ClaimHistoryForked { heads: heads } }
     NodeHistoryIncomplete { missing_parents } => Present { value: ClaimHistoryMissingAncestors { missing_parents: missing_parents } }
@@ -2790,27 +2789,27 @@ fn claim_settlement(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> 
       Absent => ClaimHistoryUnestablished { reason: ClaimHistoryUnorderable {} }
       Present { value: chain } =>
         match (filter(chain, e => (e.id as String) == (claim as String))).first() {
-          Absent => claim_answer_on_chain(chain: chain, after_idx: 0, claim: claim)
+          Absent => ClaimHistoryUnestablished { reason: ClaimHistoryNoSuchEntry { entry: claim } }
           Present { value: entry } => match entry.event.kind {
             Claimed { assignee: _, return_to: _, grain: _ } =>
               match find_index(envs: chain, id: claim) {
                 Absent => ClaimHistoryUnestablished { reason: ClaimHistoryNoSuchEntry { entry: claim } }
                 Present { value: idx } => claim_answer_on_chain(chain: chain, after_idx: idx + 1, claim: claim)
               }
-            Progress { note: _ } => claim_answer_on_chain(chain: chain, after_idx: 0, claim: claim)
-            Released => claim_answer_on_chain(chain: chain, after_idx: 0, claim: claim)
-            Blocked { reason: _ } => claim_answer_on_chain(chain: chain, after_idx: 0, claim: claim)
-            HandedBack { reason: _ } => claim_answer_on_chain(chain: chain, after_idx: 0, claim: claim)
-            Retired { reason: _ } => claim_answer_on_chain(chain: chain, after_idx: 0, claim: claim)
-            ResultReturned { attempt: _, claim: _, outcome: _ } => claim_answer_on_chain(chain: chain, after_idx: 0, claim: claim)
-            AcceptanceRecordedEvent { receipt: _, evidence: _ } => claim_answer_on_chain(chain: chain, after_idx: 0, claim: claim)
-            AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => claim_answer_on_chain(chain: chain, after_idx: 0, claim: claim)
-            ReceiptReferenced { obligation: _, address: _, verdict: _ } => claim_answer_on_chain(chain: chain, after_idx: 0, claim: claim)
-            RedTreeRecorded { observation: _ } => claim_answer_on_chain(chain: chain, after_idx: 0, claim: claim)
-            PullRequestMergedEvent { merge: _ } => claim_answer_on_chain(chain: chain, after_idx: 0, claim: claim)
-            CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => claim_answer_on_chain(chain: chain, after_idx: 0, claim: claim)
-            CommentEdited { comment: _, body: _ } => claim_answer_on_chain(chain: chain, after_idx: 0, claim: claim)
-            CommentDeleted { comment: _ } => claim_answer_on_chain(chain: chain, after_idx: 0, claim: claim)
+            Progress { note: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            Released => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            Blocked { reason: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            HandedBack { reason: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            Retired { reason: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            ResultReturned { attempt: _, claim: _, outcome: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            AcceptanceRecordedEvent { receipt: _, evidence: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            ReceiptReferenced { obligation: _, address: _, verdict: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            RedTreeRecorded { observation: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            PullRequestMergedEvent { merge: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            CommentEdited { comment: _, body: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            CommentDeleted { comment: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
           }
         }
     }
@@ -2824,7 +2823,7 @@ fn claim_settlement(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> 
 // stopped by any intervening Claimed (a re-claim superseded the original).
 fn claim_answer_on_chain(chain: List<RoadmapEventEnvelope>, after_idx: Int, claim: RoadmapEventId) -> ClaimSettlement {
   let after = chain.skip(n: after_idx)
-  match first_result_naming(envs: after, claim: claim) {
+  match first_result_naming(envs: listing, claim: claim) {
     Present { value: e } => ClaimSettledByResult { by: e.id }
     Absent => match find_first_terminal_closing(envs: after) {
       Present { value: e } =>
