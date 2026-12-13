@@ -8,7 +8,9 @@ import std.nat { Nat, nat_cata }
 import std.host_text { chars, replace, starts_with, string_split_on, substring }
 import std.bytes { bytes_octets, utf8_encode_bytes }
 import std.checked_arithmetic { checked_int_to_nat }
-import gunbc.live_deploy.spec { deployment_serve_source_roots }
+import gunbc.live_deploy.serve_entry {
+  deployment_serve_source_roots, roadmap_serve_entry_file, roadmap_ingress_function,
+}
 import gunbc.roadmap.roadmap_serve { roadmap_serve_route_specs, RoadmapServeHandler }
 import gunbc.auth.approval_broker_serve { ApprovalBrokerHandler }
 import extdeps.http.server { ServedRouteSpec }
@@ -26,11 +28,12 @@ import extdeps.ietf.http_semantics { HttpMethod, GET, POST, PUT, PATCH, DELETE, 
 // The restart-skip fact is carried by the receipts (the reuse lines below), not assumed.
 
 // THE INSTRUMENTED ENTRIES, in one place: the door program files, beside the admit function each
-// binding names and the handler the door serves. These are the same names the deployment units carry
-// (gunbc.live_deploy.spec roadmap_serve_entry_file, roadmap_ingress_function; the seam door names the
-// handlers it will serve in its own `serve_seam_ingress_served_handlers` list).
+// binding names and the handler the door serves. The roadmap door's entry file and binding constructor are
+// NOT restated here -- they are the deployment's own rows, read from gunbc.live_deploy.serve_entry, so the
+// door this instrument boots cannot drift from the door the units start. The seam door's names are its own
+// fixture's facts (test.fixture.serve_seam_ingress carries the served-handler row it serves).
 fn interpreted_serve_parity_roadmap_entry() -> String {
-  "dag/gunbc/roadmap/roadmap_ingress.dag"
+  roadmap_serve_entry_file as String
 }
 
 // THE SEAM DOOR: the smallest specimen of the runtime-named-handler class (test.fixture.serve_seam_ingress
@@ -46,7 +49,7 @@ fn interpreted_serve_parity_seam_entry() -> String {
 // serve_seam_ingress for the seam.
 fn interpreted_serve_probe_admit_fn_for_entry(entry: String) -> String {
   if entry == interpreted_serve_parity_roadmap_entry() {
-    "roadmap_ingress"
+    roadmap_ingress_function as String
   } else {
     "serve_seam_ingress"
   }

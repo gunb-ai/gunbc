@@ -1,5 +1,6 @@
 module gunbc.live_deploy.spec
 import gunbc.owned_directory { ForeignOwnershipRefuses }
+import gunbc.live_deploy.serve_entry { roadmap_serve_entry_file }
 
 import std.dissolution { DissolutionCondition, retires_dissolution, unbound_dissolution }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
@@ -435,17 +436,13 @@ fn dashboard_serve_wall_limit() -> EvaluationLimit {
 // fact about WHICH SERVER this config describes, so it sits beside serve_function, which is the
 // other half of the same fact.
 
-// THE SERVE ROUTE'S SOURCE ROOTS, relative to the deployed tree. The emitted ExecStart passes them to
-// `gunbc run`, and the pre-swap admission compiles the serve entry under the same roots, so both read
-// this one value rather than each spelling the flags.
-data deployment_serve_source_roots: List<String> = ["dag", "src/v2"]
-
-// THE SERVE ENTRY IS THE HANDLER'S DEPLOYMENT BINDING (gunbc.http_ingress), not the handler's own
-// module: serving is declared by the binding, which imports the handler, so the unit's `gunbc run
-// --entry` loads the binding and its closure carries the handler. serve_function stays the handler
-// the binding is asked to serve; the binding constructor each entry declares is named beside it.
-data roadmap_serve_entry_file: NonEmptyStr = "dag/gunbc/roadmap/roadmap_ingress.dag"
-data roadmap_ingress_function: NonEmptyStr = "roadmap_ingress"
+// WHERE THE SERVE DOOR'S OWN THREE FACTS LIVE: gunbc.live_deploy.serve_entry -- the roots `gunbc run`
+// is passed, the entry file the binding is admitted from, and that binding's ingress function. They read
+// as a door's own facts and are owned there, so a consumer that needs only them (the pre-swap admission,
+// the parity instrument, a claim witness) does not have to read this module's roster, host and fleet web.
+// They are imported from there where they are used and are NOT re-exported here: one home, no alias.
+// `serve_function` stays here, because which handler a config asks to serve is a fact about WHICH SERVER
+// that config describes, not about the door's sources.
 
 data approval_broker_serve_entry_file: NonEmptyStr = "dag/gunbc/auth/approval_broker_ingress.dag"
 data approval_broker_ingress_function: NonEmptyStr = "approval_broker_ingress"
