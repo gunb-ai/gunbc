@@ -212,11 +212,23 @@ test fn the_producer_reads_base_as_well_as_head_so_a_removed_import_still_keeps_
     ChangedFileRead { path: "dag/gunbc/witness_probe/change.dag", read: true, source: head_source },
     ReachedModuleRead { module_name: "std.types", path: "dag/std/types.dag", read: true, source: "module std.types\n" },
   ])
+  let evidence = belt_window_evidence(workspace_root: real_candidate_repository, worktree: dir, git: "git", base_sha: base, head_sha: head)
   base != ""
     && head != ""
     && !string_contains(s: head_source, pattern: "std.temporal_effect")
     && dependency_closure_is_decided(closure: closure)
     && keeps_key(closure: closure, key: leasing_key())
+    // THE BASE SIDE'S OWN REACH NAMES THE DELETED DEPENDENCY. The union surviving is not the
+    // control -- a pool edge or the other side can carry it; a base read served from the head
+    // tree cannot name it in the base's OWN reach, no matter what the union still shows.
+    && (match evidence.base {
+         ReachEstablished { revision: _, modules: ms, reads: _ } => any(ms, m => m == "std.temporal_effect")
+         ReachUnestablished { revision: _, cause: _, reads: _ } => false
+       })
+    && (match evidence.head {
+         ReachEstablished { revision: _, modules: ms, reads: _ } => !any(ms, m => m == "std.temporal_effect")
+         ReachUnestablished { revision: _, cause: _, reads: _ } => false
+       })
     && dependency_closure_is_decided(closure: head_only)
     && !keeps_key(closure: head_only, key: leasing_key())
 }
