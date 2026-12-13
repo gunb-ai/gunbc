@@ -13,7 +13,22 @@ import gunbc.list_membership_operation_gap {
   list_membership_gap_outside_index_count,
   list_membership_gap_sites
 }
-import std.decl_ref { DeclarationRef, decl_ref }
+import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref }
+import gunbc.doc_graph_roots {
+  HandAuthoredDocBindsBuilt,
+  HandAuthoredDocBindsDuplicateKey,
+  hand_authored_doc_binds_population,
+  hand_authored_production_doc_declaration_refs
+}
+import v2.compiler.lexical_scope { module_root_declaration_bindings }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, declaration_authored_kind, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.lens.module_graph { ModuleDeclarationFact }
+import v2.std.decl_index { DataItem, DeclFact, ItemKind }
+import v2.std.node { Atom, Node, Symbol, TypeNode, symbol_intern_lexeme, symbol_lexeme }
+import std.occurrence_identity { OccurrenceSynthetic }
+import v2.std.decl_ref_resolution_host { cited_declaration_ref_refusal_count }
+import v2.std.diagnostic { Accepted, Rejected }
 import v2.lens.roster_registry {
   roster_registry_declaration_refs
 }
@@ -40,4 +55,118 @@ test fn instance_gap_outside_index_population_is_counted() -> Bool {
     && list_membership_gap_outside_index_count() == 2
     && length(xs: list_membership_gap_citable_sites()) + list_membership_gap_outside_index_count()
          == length(xs: list_membership_gap_sites)
+}
+
+// THE TWO RESOLVE ROWS, PORTED OFF THE DELETED HOST DECLARATION CENSUS (gunbc #17517 /
+// 3839fd3e9b7^, ledger rows 131/133). What they asserted: every DeclarationRef the hand-authored
+// doc-graph binds project resolves on the resolution pool — no citation silently renamed. They died
+// with cited_declaration_ref_refusal_count_live because that host built the pool by WALKING the
+// corpus. The five-arm resolution law (v2.std.decl_ref_resolution_host
+// resolve_declaration_ref_over) is pure and stays; only the FEED is replaced. The port reads every
+// cited home through v2.compiler.module_file_read.home_module_read — the keyed read that since
+// #17623 refuses a file whose header names another module — ONE read per home inside the module's
+// single inhabitance claim, and builds DeclFact/ModuleDeclarationFact rows from what that read
+// returns, with declaration kind conserved by v2.compiler.module_file_read
+// declaration_authored_kind (crisp-eagle-287's reader; no kind is minted from shape anywhere).
+// An unread home is NOT absence: its refs then resolve ModuleAbsent and the refusal count is
+// nonzero, so the claim fails closed rather than crediting an empty population.
+
+fn symbol_of(text: String) -> Symbol {
+  symbol_intern_lexeme(lexeme: text)
+}
+
+data CarrierRefKeyedFeed {
+  facts: List<DeclFact>,
+  modules: List<ModuleDeclarationFact>,
+  unread: List<String>,
+}
+
+data CarrierRefHomeFeed {
+  facts: List<DeclFact>,
+  modules: List<ModuleDeclarationFact>,
+  unread: List<String>,
+}
+
+fn carrier_ref_cited_homes(refs: List<DeclarationRef>) -> List<String> {
+  fold(refs, init: [], f: fn(acc, r) {
+    if any(xs: acc, predicate: fn(h) { h == r.module_path }) {
+      acc
+    } else {
+      concat(acc, [r.module_path])
+    }
+  })
+}
+
+fn carrier_ref_home_feed(home: String) -> CarrierRefHomeFeed {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => CarrierRefHomeFeed { facts: [], modules: [], unread: [home] }
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleUnread { home: h, file: _, cause: _ } => CarrierRefHomeFeed { facts: [], modules: [], unread: [h] }
+        HomeModuleParsed { home: h, file: f, root: root, imported: _, bindings: _ } =>
+          CarrierRefHomeFeed {
+            facts: fold(module_root_declaration_bindings(root: root), init: [], f2: fn(acc, b) {
+              let n = symbol_lexeme(sym: b.name)
+              concat(acc, [DeclFact {
+                qualified_name: concat(h, ".", n),
+                name: n,
+                kind: declaration_authored_kind(declaration: b.declaration),
+                node: b.declaration,
+                rel_path: f,
+              }])
+            }),
+            modules: [ModuleDeclarationFact { module: h, path: f }],
+            unread: []
+          }
+      }
+  }
+}
+
+fn carrier_ref_keyed_feed(homes: List<String>) -> CarrierRefKeyedFeed {
+  fold(homes, init: CarrierRefKeyedFeed { facts: [], modules: [], unread: [] }, f: fn(acc, h) {
+    let r = carrier_ref_home_feed(home: h)
+    CarrierRefKeyedFeed {
+      facts: concat(acc.facts, r.facts),
+      modules: concat(acc.modules, r.modules),
+      unread: concat(acc.unread, r.unread),
+    }
+  })
+}
+
+// THE INHABITANCE CLAIM (row 131): the real doc-graph population, the real keyed reads, the five-arm
+// law. Duplicate bind keys refuse as before; an unread cited home refuses; any refused citation
+// refuses. Absence of an answer is never an answer.
+test fn carrier_ref_hand_authored_binds_all_resolve() -> Bool {
+  match hand_authored_doc_binds_population() {
+    HandAuthoredDocBindsDuplicateKey { key: _, first: _, duplicate: _ } => false
+    HandAuthoredDocBindsBuilt { binds: _ } => {
+      let refs = hand_authored_production_doc_declaration_refs()
+      let feed = carrier_ref_keyed_feed(homes: carrier_ref_cited_homes(refs: refs))
+      length(xs: feed.unread) == 0
+        && length(xs: feed.facts) > 0
+        && cited_declaration_ref_refusal_count(refs: refs, facts: feed.facts, modules: feed.modules) == 0
+    }
+  }
+}
+
+// ROW 133, the no-read sibling: the SAME law over SUPPLIED rows shaped exactly like the keyed
+// read's output — a resolving population returns zero refusals, and the two refusal arms (a citation
+// whose declaration is gone, a citation whose module is gone) each register — so the inhabitance
+// claim's green cannot come from a counter that accepts everything.
+test fn doc_graph_works_refs_all_resolve() -> Bool {
+  let home = "v2.std.decl_index"
+  let good_ref = DeclarationRef { module_path: home, decl_name: "DeclFact", field: WholeDeclaration }
+  let gone_ref = DeclarationRef { module_path: home, decl_name: "DeclFactNoLongerAuthoredZZZ", field: WholeDeclaration }
+  let gone_module_ref = DeclarationRef { module_path: "v2.std.decl_indexNoSuchModuleZZZ", decl_name: "DeclFact", field: WholeDeclaration }
+  let facts = [DeclFact {
+    qualified_name: "v2.std.decl_index.DeclFact",
+    name: "DeclFact",
+    kind: DataItem,
+    node: Node { kind: TypeNode { connective: Atom { identity: symbol_of(text: "DeclFactPlaceholder") } }, children: [], occurrence_id: OccurrenceSynthetic },
+    rel_path: "src/v2/std/decl_index.dag",
+  }]
+  let modules = [ModuleDeclarationFact { module: home, path: "src/v2/std/decl_index.dag" }]
+  cited_declaration_ref_refusal_count(refs: [good_ref], facts: facts, modules: modules) == 0
+    && cited_declaration_ref_refusal_count(refs: [gone_ref], facts: facts, modules: modules) == 1
+    && cited_declaration_ref_refusal_count(refs: [gone_module_ref], facts: facts, modules: modules) == 1
 }
