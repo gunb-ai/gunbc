@@ -1,0 +1,792 @@
+// THE SILENT CLAIM'S CONTROLS (node dispatched-claims-close-with-one-terminal-entry, stage 2, leaf 2,
+// work item node://dispatched-claims-close-with-one-terminal-entry; plan gunbc.plans.findings_reach_a_replan).
+//
+// WHAT THIS WITNESS PINS, AND HOW EACH ROW READS.
+// Every row builds a real event log — real RoadmapEvents with computed content-derived ids, parent-linked into one
+// causal chain, sealed through `roadmap_event_envelope` — and reads it back IN MEMORY from the built envelopes: no
+// durable append, no process, no host. No verdict is hand-supplied: the standing comes from `silent_claim_standing`,
+// which reads settlement ONLY through the claim-ledger law (`claim_is_open` / `claim_settlement`), and the
+// escalation is routed by the classifier (`meets_replan_criterion`) itself. Every arm is asserted as the EXACT
+// variant with the claim id beside it — never through a helper that accepts several arms.
+//
+// THE DEADLINE IS NOT INVENTED HERE. The declared deadline is the grain's working-day prior — `piece_member_days`
+// for an at-path claim, `stages_leaf_days` for an item-wide one (gunbc.roadmap.roadmap_decomposition, the same
+// authority `schedule_leaves` prices a leaf with) — read against the same working-day calendar (Monday..Friday);
+// the exhaustion is `prior_exhausted`, the one place that comparison is written (the pin pricing in
+// gunbc.roadmap.roadmap_schedule_from_now reads the same fn). A claim whose plan prices no days is NOT silently
+// inside its deadline: it is reported with its own cause.
+//
+// THE CONSUMERS ARE REAL. Control (a) is proved twice over: at the READ level (the standing and the classifier's
+// verdict) and at the SERVED surface — `roadmap_projection_row_read` / `roadmap_projection_document_for_read`, the
+// standing/balance view the ctrl Roadmap Timeline reads — where the row's `claims` list carries the silent standing,
+// its key, its declared and elapsed days and the classifier's verdict. An open claim past its deadline is never a
+// silent absence in what the node serves.
+//
+// WHAT THIS WITNESS DOES NOT CLAIM: that the replan is decided (out of scope — the classifier only reports the
+// source), that the escalation is ROUTED anywhere (the escalations-route-to-the-replan work item), the balance
+// projection and re-claim refusal (the sibling stage-2 leaf), or the session dashboard.
+//
+// THE RED: committed at red-control/roadmap-silent-claim. There the ONLY break is in production —
+// `silent_claim_standing` hands back the within-deadline arm for a silent claim (the read reporting no escalation)
+// — and these SAME committed rows go DID-NOT-HOLD, same binary, byte-identical witness.
+
+module test.claim.roadmap.roadmap_silent_claim_witness
+
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.optional { Present, Absent, Optional }
+import std.algebra { string_contains }
+import std.decl_ref { decl_ref }
+import std.checked_arithmetic { checked_int_to_nat }
+import extdeps.languages.json.emit { serialize_json }
+import extdeps.units.iso8601_calendar { Iso8601CivilDate }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, Pathless }
+import gunbc.roadmap.roadmap_authority { nid }
+import gunbc.principal_projection { PrincipalRef }
+import gunbc.roadmap.roadmap_belt { BeltCapacity }
+import gunbc.roadmap.roadmap_event_log {
+  RoadmapEvent, RoadmapEventKind, RoadmapEventEnvelope, RoadmapEventId, RoadmapStandings, StandingsObserved,
+  Claimed, Released, Retired, Progress, ResultReturned, AttemptResultOutcome, ResultPublished,
+  ClaimGrain, AtPath, roadmap_event_envelope, roadmap_event_id, claim_is_open, claim_settlement,
+  ClaimSettlement, ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement,
+  ClaimHistoryUnestablishedReason, ClaimHistoryForked, ClaimHistoryMissingAncestors, ClaimHistoryNoSuchEntry,
+  ClaimStanding, ClaimSilentPastDeadline, ClaimOpenWithinDeadline, ClaimNotOpen, ClaimDeadlineUndeclared,
+  ClaimStandingUnestablished, ClaimDayAfterRead, ClaimDeadlineUndeclaredCause,
+  UndeclaredClaimedLeafPricesNoDays, UndeclaredItemPricesNoDays, UndeclaredNoItemPlan,
+  ReplanEscalation, FromWorkerSubmission, FromSupervisorVerdict, FromGoalAudit, FromAttemptBudget, FromDisprovedPremise, FromClaimStanding,
+  ReplanCriterion, MeetsReplanCriterion, DoesNotMeetReplanCriterion, ReplanCriterionUnhandled, ReplanCriterionCause,
+  SilentClaimPastDeclaredDeadline, ClaimOpenWithinDeclaredDeadline, ClaimAlreadySettledAtTheRead,
+  ClaimDeclaredDeadlineUndeclared, ClaimHistoryUnestablishedIsNotAVerdict, ClaimRecordedAfterTheRead,
+  meets_replan_criterion, claim_standing_id, claim_standing_key,
+  roadmap_event_decode, RoadmapEventDecoded, RoadmapEventUndecodable, ClaimClosedByAcceptance,
+}
+import test.claim.roadmap.roadmap_claim_settlement_witness { pinned_claim_bytes, pinned_acceptance_bytes }
+import gunbc.roadmap.roadmap_silent_claim {
+  silent_claim_standing, silent_claim_escalation, silent_claim_standings_of_item,
+  claim_declared_working_days, claim_elapsed_working_days,
+}
+import gunbc.roadmap.roadmap_work_item_projection {
+  ProjectionRow, ProjectionRowResult, ProjectionRowBuilt, ProjectionClaimStanding,
+  roadmap_projection_row_read, roadmap_projection_document_for_read,
+}
+
+// ─── fixtures ─────────────────────────────────────────────────────────────────
+
+// An AUTHENTICATED principal — the v3 wire form the producers write. The from-now projection read spells every
+// claimed line to the wire and reads it back, and a bare legacy email is refused as unreadable.
+fn auth(subject: String) -> EventPrincipal {
+  EventPrincipalAuthenticated {
+    ref: PrincipalRef {
+      authority: "google-oidc" as NonEmptyStr,
+      namespace: "accounts" as NonEmptyStr,
+      subject: subject as NonEmptyStr,
+    }
+  }
+}
+
+// A node with a REAL decomposition and a real binding: its stage-0 piece holds ONE leaf of 5 working days, and its
+// item-wide plan prices NOTHING (a later stage holds an unprobed findings family). So an at-path declared deadline,
+// an at-path UNDECLARED cause and an item-wide UNDECLARED cause are all read off the published plan — none of them
+// hand-written here.
+fn real_item() -> RoadmapNodeId { nid(s: "namespace-reference-derived-closure") }
+
+// A node with a real decomposition of three leaves of 3 days: the item-wide DECLARED deadline, 9 working days.
+fn priced_item() -> RoadmapNodeId { nid(s: "replan-criterion-and-decision-modeled") }
+
+// A node with no decomposition at all: no plan, so no deadline is declared anywhere for its grain.
+fn unpriced_item() -> RoadmapNodeId { nid(s: "no-such-silent-claim-node") }
+
+fn day(y: Int, m: Int, d: Int) -> Iso8601CivilDate { Iso8601CivilDate { year: y, month: m, day: d } }
+
+fn grain_at(node: RoadmapNodeId, stage: Int, piece: Int, member: Int) -> ClaimGrain {
+  AtPath { path: LeafPath { item: node, stage: stage, piece: piece, member: member } }
+}
+
+// A CLAIM AS THE LOG HOLDS IT: a real event with a computed id, parent-linked to its predecessor when one is given.
+fn claim_ev(node: RoadmapNodeId, grain: ClaimGrain, parent: Optional<RoadmapEventId>, at: String) -> RoadmapEventEnvelope {
+  roadmap_event_envelope(e: RoadmapEvent {
+    node: node, author: auth("alice"), parent: parent, kind: Claimed { assignee: auth("alice"), return_to: auth("bob"), grain: grain },
+    recorded_at: at,
+  })
+}
+
+fn ev(node: RoadmapNodeId, kind: RoadmapEventKind, parent: Optional<RoadmapEventId>, at: String) -> RoadmapEventEnvelope {
+  roadmap_event_envelope(e: RoadmapEvent {
+    node: node, author: auth("fabric"), parent: parent, kind: kind, recorded_at: at,
+  })
+}
+
+// The read every row runs: the standing the claim ledger law's own verdict decides, at a dated read.
+fn read_standing(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, read_on: Iso8601CivilDate) -> ClaimStanding {
+  silent_claim_standing(envs: envs, claim: claim, read_on: read_on)
+}
+
+// THE CLASSIFIER'S OWN ANSWER on the claim's escalation source: the typed source is minted from the same log,
+// the same claim and the same read, and routed by `meets_replan_criterion` -- this witness never hand-picks a verdict.
+fn verdict_of(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, read_on: Iso8601CivilDate) -> ReplanCriterion {
+  meets_replan_criterion(source: silent_claim_escalation(envs: envs, claim: claim, read_on: read_on))
+}
+
+// EVERY ARM OF THE TYPED SOURCE, spelled out: the classifier is reached through FromClaimStanding and no other.
+fn unhandled_escalation_arms() -> Bool {
+  match silent_claim_escalation(envs: [] as List<RoadmapEventEnvelope>, claim: "0000000000000000" as RoadmapEventId, read_on: day(2026, 12, 21)) {
+    FromClaimStanding { standing: _ } => true
+    FromWorkerSubmission { readiness: _ } => false
+    FromSupervisorVerdict { verdict: _ } => false
+    FromGoalAudit { standing: _ } => false
+    FromAttemptBudget => false
+    FromDisprovedPremise => false
+  }
+}
+
+// ─── CONTROL (a): AN OPEN CLAIM PAST ITS DECLARED DEADLINE REPORTS THE ESCALATION ──
+// The claim is open by the law's own read; the declared deadline is the leaf's 5 working days; 10 working days have
+// elapsed. The standing is the silent arm carrying the claim id and both counts; the escalation it raises is the
+// typed claim-standing escalation carrying that standing; the classifier answers with the exact cause.
+
+test fn a_claim_open_past_its_declared_deadline_reports_the_escalation() -> Bool {
+  let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
+  let note = ev(node: real_item(), kind: Progress { note: "still on it" as NonEmptyStr }, parent: Present { value: claim.id }, at: "2026-12-09T09:00:00Z")
+  let envs = [claim, note]
+  let standing = read_standing(envs: envs, claim: claim.id, read_on: day(2026, 12, 21))
+  (match standing {
+    ClaimSilentPastDeadline { claim: got, claimed_on: claimed_on, read_on: read_on, declared_working_days: declared, elapsed_working_days: elapsed } =>
+      ((got) == (claim.id))
+        && ((claimed_on) == (day(2026, 12, 7)))
+        && ((read_on) == (day(2026, 12, 21)))
+        && ((declared) == (5))
+        && ((elapsed) == (10))
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+    ClaimNotOpen { claim: _, settlement: _ } => false
+    ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+    ClaimStandingUnestablished { claim: _, reason: _ } => false
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+  })
+    && ((claim_standing_key(standing: standing)) == ("silent_past_declared_deadline" as NonEmptyStr))
+    && ((claim_standing_id(standing: standing)) == (claim.id))
+    && ((claim_declared_working_days(standing: standing)) == (Present { value: 5 }))
+    && ((claim_elapsed_working_days(standing: standing)) == (Present { value: 10 }))
+    && (match silent_claim_escalation(envs: envs, claim: claim.id, read_on: day(2026, 12, 21)) {
+         FromClaimStanding { standing: reported } => ((reported) == (standing))
+         FromWorkerSubmission { readiness: _ } => false
+         FromSupervisorVerdict { verdict: _ } => false
+         FromGoalAudit { standing: _ } => false
+         FromAttemptBudget => false
+         FromDisprovedPremise => false
+       })
+    && (match verdict_of(envs: envs, claim: claim.id, read_on: day(2026, 12, 21)) {
+         MeetsReplanCriterion { cause: SilentClaimPastDeclaredDeadline } => true
+         MeetsReplanCriterion { cause: _ } => false
+         ReplanCriterionUnhandled { trigger: _ } => false
+         DoesNotMeetReplanCriterion { cause: _ } => false
+       })
+}
+
+// AT THE BOUND IT PASSES: five working days elapsed against a declared five — the claimed leaf alone no longer fits
+// the days left, so the escalation is reported at the bound, not only beyond it.
+test fn the_escalation_is_reported_at_the_declared_bound_it_passes() -> Bool {
+  let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
+  match read_standing(envs: [claim], claim: claim.id, read_on: day(2026, 12, 14)) {
+    ClaimSilentPastDeadline { claim: got, claimed_on: claimed_on, read_on: read_on, declared_working_days: declared, elapsed_working_days: elapsed } =>
+      ((got) == (claim.id))
+        && ((claimed_on) == (day(2026, 12, 7)))
+        && ((read_on) == (day(2026, 12, 14)))
+        && ((declared) == (5))
+        && ((elapsed) == (5))
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+    ClaimNotOpen { claim: _, settlement: _ } => false
+    ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+    ClaimStandingUnestablished { claim: _, reason: _ } => false
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+  }
+}
+
+// CONTROL (a) AT THE SERVED CONSUMER. The same silent claim, read through the served standing/balance view: the
+// row's `claims` list carries the standing with its key, its declared and elapsed days and the classifier's verdict,
+// and the served document carries them on the wire — so a silent claim is never a silent absence in what is served.
+test fn the_silent_claim_reaches_the_served_row_and_document() -> Bool {
+  match checked_int_to_nat(n: 1) {
+    Absent => false
+    Present { value: findings } => {
+      let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-11-17T09:00:00Z")
+      let doc = roadmap_projection_document_for_read(
+        nodes: [real_item()], read_on_date: day(2026, 11, 24), workers: BeltCapacity { max_concurrent: 4 },
+        findings_count: findings, standings: open_standings(), envs: [claim])
+      match roadmap_projection_row_read(
+        node: real_item(), read_date: day(2026, 11, 24), workers: BeltCapacity { max_concurrent: 4 },
+        findings_count: findings, standings: open_standings(), envs: [claim]) {
+        ProjectionRowBuilt { row: row, day_priors: _ } =>
+          ((count(row.claims)) == (1))
+          && match row.claims.first() {
+            Present { value: ProjectionClaimStanding { claim: c, standing_key: key, declared_working_days: declared, elapsed_working_days: elapsed, replan_criterion: criterion } } =>
+              ((c) == (claim.id))
+                && ((key) == ("silent_past_declared_deadline" as NonEmptyStr))
+                && ((declared) == (Present { value: 5 }))
+                && ((elapsed) == (Present { value: 5 }))
+                && ((criterion) == ("meets_replan_criterion" as NonEmptyStr))
+                && string_contains(s: serialize_json(v: doc), pattern: "silent_past_declared_deadline")
+                && string_contains(s: serialize_json(v: doc), pattern: "meets_replan_criterion")
+            Absent => false
+          }
+        ProjectionRowRefused { refusal: _ } => false
+      }
+    }
+  }
+}
+
+// THE SERVED VIEW SHOWS A CLOSED CLAIM AS CLOSED, not as a silent one, and never drops it: the same read with the
+// claim's release on the chain.
+test fn the_served_row_reports_a_closed_claim_as_not_open() -> Bool {
+  match checked_int_to_nat(n: 1) {
+    Absent => false
+    Present { value: findings } => {
+      let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-11-17T09:00:00Z")
+      let rel = ev(node: real_item(), kind: Released, parent: Present { value: claim.id }, at: "2026-11-18T09:00:00Z")
+      match roadmap_projection_row_read(
+        node: real_item(), read_date: day(2026, 11, 24), workers: BeltCapacity { max_concurrent: 4 },
+        findings_count: findings, standings: open_standings(), envs: [claim, rel]) {
+        ProjectionRowBuilt { row: row, day_priors: _ } =>
+          ((count(row.claims)) == (1))
+          && match row.claims.first() {
+            Present { value: ProjectionClaimStanding { claim: c, standing_key: key, declared_working_days: declared, elapsed_working_days: elapsed, replan_criterion: criterion } } =>
+              ((c) == (claim.id))
+                && ((key) == ("not_open" as NonEmptyStr))
+                && match declared { Absent => true Present { value: _ } => false }
+                && match elapsed { Absent => true Present { value: _ } => false }
+                && ((criterion) == ("does_not_meet_replan_criterion" as NonEmptyStr))
+            Absent => false
+          }
+        ProjectionRowRefused { refusal: _ } => false
+      }
+    }
+  }
+}
+
+// ─── CONTROL (b): AN OPEN CLAIM WITHIN ITS DEADLINE REPORTS NONE ─────────────
+// Two working days of a declared five on the same claim, the same read path: no escalation, and the classifier
+// answers the within cause — not silence, and not the silent arm.
+
+test fn a_claim_open_within_its_deadline_reports_none() -> Bool {
+  let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
+  let standing = read_standing(envs: [claim], claim: claim.id, read_on: day(2026, 12, 9))
+  (match standing {
+    ClaimOpenWithinDeadline { claim: got, claimed_on: claimed_on, read_on: read_on, declared_working_days: declared, remaining_working_days: remaining } =>
+      ((got) == (claim.id))
+        && ((claimed_on) == (day(2026, 12, 7)))
+        && ((read_on) == (day(2026, 12, 9)))
+        && ((declared) == (5))
+        && ((remaining) == (3))
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+    ClaimNotOpen { claim: _, settlement: _ } => false
+    ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+    ClaimStandingUnestablished { claim: _, reason: _ } => false
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+  })
+    && ((claim_standing_key(standing: standing)) == ("open_within_declared_deadline" as NonEmptyStr))
+    && ((claim_declared_working_days(standing: standing)) == (Present { value: 5 }))
+    && ((claim_elapsed_working_days(standing: standing)) == (Present { value: 2 }))
+    && (match verdict_of(envs: [claim], claim: claim.id, read_on: day(2026, 12, 9)) {
+         DoesNotMeetReplanCriterion { cause: ClaimOpenWithinDeclaredDeadline } => true
+         DoesNotMeetReplanCriterion { cause: _ } => false
+         ReplanCriterionUnhandled { trigger: _ } => false
+         MeetsReplanCriterion { cause: _ } => false
+       })
+}
+
+// ─── CONTROL (c): A SETTLED OR CLOSED CLAIM PAST THE DEADLINE REPORTS NONE ───
+// The terminal entry is appended to the same causal chain, and the standing carries the law's OWN verdict — this
+// read never re-derives settlement, it hands the law's answer back.
+
+test fn a_claim_settled_by_its_result_past_the_deadline_reports_none() -> Bool {
+  let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
+  let result = ev(
+    node: real_item(),
+    kind: ResultReturned {
+      attempt: "attempt-silent-1" as NonEmptyStr, claim: claim.id,
+      outcome: ResultPublished { pr: "https://github.com/gunb-ai/gunbc/pull/18000" as NonEmptyStr, head: "abcdef1234567890" as NonEmptyStr },
+    },
+    parent: Present { value: claim.id }, at: "2026-12-09T09:00:00Z")
+  let envs = [claim, result]
+  let standing = read_standing(envs: envs, claim: claim.id, read_on: day(2026, 12, 21))
+  (match standing {
+    ClaimNotOpen { claim: got, settlement: settlement } =>
+      ((got) == (claim.id))
+        && ((settlement) == (ClaimSettledByResult { by: result.id }))
+        && ((settlement) == (claim_settlement(envs: envs, claim: claim.id)))
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+    ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+    ClaimStandingUnestablished { claim: _, reason: _ } => false
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+  })
+    && ((claim_standing_key(standing: standing)) == ("not_open" as NonEmptyStr))
+    && (match verdict_of(envs: envs, claim: claim.id, read_on: day(2026, 12, 21)) {
+         DoesNotMeetReplanCriterion { cause: ClaimAlreadySettledAtTheRead } => true
+         DoesNotMeetReplanCriterion { cause: _ } => false
+         ReplanCriterionUnhandled { trigger: _ } => false
+         MeetsReplanCriterion { cause: _ } => false
+       })
+}
+
+test fn a_claim_closed_by_release_past_the_deadline_reports_none() -> Bool {
+  let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
+  let rel = ev(node: real_item(), kind: Released, parent: Present { value: claim.id }, at: "2026-12-10T09:00:00Z")
+  let standing = read_standing(envs: [claim, rel], claim: claim.id, read_on: day(2026, 12, 21))
+  (match standing {
+    ClaimNotOpen { claim: got, settlement: settlement } =>
+      ((got) == (claim.id)) && ((settlement) == (ClaimClosedByRelease { by: rel.id }))
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+    ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+    ClaimStandingUnestablished { claim: _, reason: _ } => false
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+  })
+    && (match verdict_of(envs: [claim, rel], claim: claim.id, read_on: day(2026, 12, 21)) {
+         DoesNotMeetReplanCriterion { cause: ClaimAlreadySettledAtTheRead } => true
+         DoesNotMeetReplanCriterion { cause: _ } => false
+         ReplanCriterionUnhandled { trigger: _ } => false
+         MeetsReplanCriterion { cause: _ } => false
+       })
+}
+
+test fn a_claim_closed_by_retirement_past_the_deadline_reports_none() -> Bool {
+  let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
+  let ret = ev(node: real_item(), kind: Retired { reason: "retired by the operator" as NonEmptyStr }, parent: Present { value: claim.id }, at: "2026-12-10T09:00:00Z")
+  match read_standing(envs: [claim, ret], claim: claim.id, read_on: day(2026, 12, 21)) {
+    ClaimNotOpen { claim: got, settlement: settlement } =>
+      ((got) == (claim.id)) && ((settlement) == (ClaimClosedByRetirement { by: ret.id }))
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+    ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+    ClaimStandingUnestablished { claim: _, reason: _ } => false
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+  }
+}
+
+// ─── CONTROL (d): AN UNESTABLISHED HISTORY REPORTS UNESTABLISHED ─────────────
+// Never as overdue, never as fine, never counted open or closed. The reason the standing carries IS the claim
+// ledger law's own reason — the read never re-derives it, and an open-looking claim with an unorderable history is
+// not reported silent just because no terminal entry is visible.
+
+test fn a_forked_claim_history_reports_unestablished() -> Bool {
+  let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
+  let rel = ev(node: real_item(), kind: Released, parent: Present { value: claim.id }, at: "2026-12-10T09:00:00Z")
+  let prog = ev(node: real_item(), kind: Progress { note: "a second branch of the same claim" as NonEmptyStr }, parent: Present { value: claim.id }, at: "2026-12-10T09:30:00Z")
+  let envs = [claim, rel, prog]
+  let standing = read_standing(envs: envs, claim: claim.id, read_on: day(2026, 12, 21))
+  (match standing {
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+    ClaimStandingUnestablished { claim: got, reason: reason } =>
+      ((got) == (claim.id))
+        && ((reason) == (ClaimHistoryForked { heads: [rel.id, prog.id] }))
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+    ClaimNotOpen { claim: _, settlement: _ } => false
+    ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+  })
+    && match claim_is_open(envs: envs, claim: claim.id) { Absent => true Present { value: _ } => false }
+    && ((claim_standing_key(standing: standing)) == ("history_unestablished" as NonEmptyStr))
+    && (match verdict_of(envs: envs, claim: claim.id, read_on: day(2026, 12, 21)) {
+         DoesNotMeetReplanCriterion { cause: ClaimHistoryUnestablishedIsNotAVerdict } => true
+         DoesNotMeetReplanCriterion { cause: _ } => false
+         ReplanCriterionUnhandled { trigger: _ } => false
+         MeetsReplanCriterion { cause: _ } => false
+       })
+}
+
+// A SURVIVING SUFFIX WITH A MISSING ANCESTOR is unestablished too: the standing reports the law's own cause rather
+// than choosing the silent arm because the log holds a Claimed with no terminal entry in it.
+test fn a_claim_history_with_a_missing_ancestor_reports_unestablished() -> Bool {
+  let orphan = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Present { value: "0000000000000000" as RoadmapEventId }, at: "2026-12-07T09:00:00Z")
+  match read_standing(envs: [orphan], claim: orphan.id, read_on: day(2026, 12, 21)) {
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+    ClaimStandingUnestablished { claim: got, reason: reason } =>
+      ((got) == (orphan.id))
+        && (match reason {
+             ClaimHistoryMissingAncestors { missing_parents: missing } => ((missing) == (["0000000000000000" as RoadmapEventId]))
+             ClaimHistoryForked { heads: _ } => false
+             ClaimHistoryNoSuchEntry { entry: _ } => false
+             ClaimHistoryEntryNotClaimed { entry: _ } => false
+             ClaimHistoryEntryNotClaimed { entry: _ } => false
+             ClaimHistoryUnorderable {} => false
+           })
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+    ClaimNotOpen { claim: _, settlement: _ } => false
+    ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+  }
+}
+
+// NO CLAIM ENTRY AT ALL for the item is still a report, with the law's own cause: an absence in the log is a
+// refusal, not a verdict of "fine".
+test fn a_history_with_no_claim_entry_reports_unestablished() -> Bool {
+  let note = ev(node: real_item(), kind: Progress { note: "no claim was ever opened" as NonEmptyStr }, parent: Absent, at: "2026-12-09T09:00:00Z")
+  match read_standing(envs: [note], claim: note.id, read_on: day(2026, 12, 21)) {
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+    ClaimStandingUnestablished { claim: got, reason: reason } =>
+      ((got) == (note.id)) && ((reason) == (ClaimHistoryEntryNotClaimed { entry: note.id }))
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+    ClaimNotOpen { claim: _, settlement: _ } => false
+    ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+  }
+}
+
+// ─── CONTROL (e): NO DECLARED DEADLINE IS REPORTED DISTINCTLY, NOT AS WITHIN ─
+// The claim is open by the law; the published plan prices no days for the grain it names. The standing is neither
+// within nor silent — it names its own cause, and the classifier answers with its own cause.
+
+test fn a_claim_whose_claimed_leaf_prices_no_days_is_reported_distinctly() -> Bool {
+  // stage 0, piece 0, member 1 does not exist in the published plan: the grain prices no days.
+  let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 1), parent: Absent, at: "2026-12-07T09:00:00Z")
+  let standing = read_standing(envs: [claim], claim: claim.id, read_on: day(2026, 12, 21))
+  (match standing {
+    ClaimDeadlineUndeclared { claim: got, cause: cause } =>
+      ((got) == (claim.id))
+        && ((cause) == (UndeclaredClaimedLeafPricesNoDays { leaf: LeafPath { item: real_item(), stage: 0, piece: 0, member: 1 } }))
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+    ClaimNotOpen { claim: _, settlement: _ } => false
+    ClaimStandingUnestablished { claim: _, reason: _ } => false
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+  })
+    && ((claim_standing_key(standing: standing)) == ("declared_deadline_undeclared" as NonEmptyStr))
+    && match claim_declared_working_days(standing: standing) { Absent => true Present { value: _ } => false }
+    && match claim_elapsed_working_days(standing: standing) { Absent => true Present { value: _ } => false }
+    && (match verdict_of(envs: [claim], claim: claim.id, read_on: day(2026, 12, 21)) {
+         DoesNotMeetReplanCriterion { cause: ClaimDeclaredDeadlineUndeclared } => true
+         DoesNotMeetReplanCriterion { cause: _ } => false
+         ReplanCriterionUnhandled { trigger: _ } => false
+         MeetsReplanCriterion { cause: _ } => false
+       })
+}
+
+// NO PLAN AT ALL is its own cause: not "this leaf prices no days", and not "inside a deadline".
+test fn a_claim_on_an_item_with_no_plan_is_reported_distinctly() -> Bool {
+  let claim = claim_ev(node: unpriced_item(), grain: grain_at(node: unpriced_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
+  let standing = read_standing(envs: [claim], claim: claim.id, read_on: day(2026, 12, 21))
+  (match standing {
+    ClaimDeadlineUndeclared { claim: got, cause: cause } =>
+      ((got) == (claim.id))
+        && (match cause {
+             UndeclaredNoItemPlan { item: item, rows: rows } =>
+               ((item) == (unpriced_item())) && ((rows) == (0))
+             UndeclaredClaimedLeafPricesNoDays { leaf: _ } => false
+             UndeclaredItemPricesNoDays { item: _ } => false
+           })
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+    ClaimNotOpen { claim: _, settlement: _ } => false
+    ClaimStandingUnestablished { claim: _, reason: _ } => false
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+  })
+    && (match verdict_of(envs: [claim], claim: claim.id, read_on: day(2026, 12, 21)) {
+         DoesNotMeetReplanCriterion { cause: ClaimDeclaredDeadlineUndeclared } => true
+         DoesNotMeetReplanCriterion { cause: _ } => false
+         ReplanCriterionUnhandled { trigger: _ } => false
+         MeetsReplanCriterion { cause: _ } => false
+       })
+}
+
+// AN ITEM-WIDE CLAIM ON AN ITEM WHOSE PLAN PRICES NOTHING is its own cause: the grain names no leaf and the item
+// plan prices no days, so no deadline was declared — which is not the same as being inside one.
+test fn an_item_wide_claim_on_an_unpriced_plan_is_reported_distinctly() -> Bool {
+  let claim = claim_ev(node: real_item(), grain: Pathless, parent: Absent, at: "2026-12-07T09:00:00Z")
+  match read_standing(envs: [claim], claim: claim.id, read_on: day(2026, 12, 21)) {
+    ClaimDeadlineUndeclared { claim: got, cause: cause } =>
+      ((got) == (claim.id)) && ((cause) == (UndeclaredItemPricesNoDays { item: real_item() }))
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+    ClaimNotOpen { claim: _, settlement: _ } => false
+    ClaimStandingUnestablished { claim: _, reason: _ } => false
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+  }
+}
+
+// ─── THE ITEM-WIDE DECLARED DEADLINE, AND THE BOUND BETWEEN THE TWO READS ────
+// One open claim, read either side of the bound its item plan declares (three leaves of 3 days = 9 working days):
+// inside it reports none, past it reports the escalation. The same claim, the same log, only the read date differs.
+
+test fn an_item_wide_claim_takes_its_deadline_from_the_item_plan() -> Bool {
+  let claim = claim_ev(node: priced_item(), grain: Pathless, parent: Absent, at: "2026-12-07T09:00:00Z")
+  let inside = read_standing(envs: [claim], claim: claim.id, read_on: day(2026, 12, 16))
+  let past = read_standing(envs: [claim], claim: claim.id, read_on: day(2026, 12, 21))
+  (match inside {
+    ClaimOpenWithinDeadline { claim: got, claimed_on: claimed_on, read_on: read_on, declared_working_days: declared, remaining_working_days: remaining } =>
+      ((got) == (claim.id))
+        && ((claimed_on) == (day(2026, 12, 7)))
+        && ((read_on) == (day(2026, 12, 16)))
+        && ((declared) == (9))
+        && ((remaining) == (2))
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+    ClaimNotOpen { claim: _, settlement: _ } => false
+    ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+    ClaimStandingUnestablished { claim: _, reason: _ } => false
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+  })
+    && (match past {
+         ClaimSilentPastDeadline { claim: got, claimed_on: claimed_on, read_on: read_on, declared_working_days: declared, elapsed_working_days: elapsed } =>
+           ((got) == (claim.id))
+             && ((claimed_on) == (day(2026, 12, 7)))
+             && ((read_on) == (day(2026, 12, 21)))
+             && ((declared) == (9))
+             && ((elapsed) == (10))
+         ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+         ClaimNotOpen { claim: _, settlement: _ } => false
+         ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+         ClaimStandingUnestablished { claim: _, reason: _ } => false
+         ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+         ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+       })
+    && (match verdict_of(envs: [claim], claim: claim.id, read_on: day(2026, 12, 16)) {
+         DoesNotMeetReplanCriterion { cause: ClaimOpenWithinDeclaredDeadline } => true
+         DoesNotMeetReplanCriterion { cause: _ } => false
+         ReplanCriterionUnhandled { trigger: _ } => false
+         MeetsReplanCriterion { cause: _ } => false
+       })
+    && (match verdict_of(envs: [claim], claim: claim.id, read_on: day(2026, 12, 21)) {
+         MeetsReplanCriterion { cause: SilentClaimPastDeclaredDeadline } => true
+         MeetsReplanCriterion { cause: _ } => false
+         ReplanCriterionUnhandled { trigger: _ } => false
+         DoesNotMeetReplanCriterion { cause: _ } => false
+       })
+}
+
+// ─── THE WHOLE LOG IN HAND ─────────────────────────────────────────────────────────────────────
+//
+// A reader that holds EVERY item's events at once -- the shape the served projection walks, and the shape any
+// log-wide sweep is handed -- must still get the escalation. The claim ledger law admits ONE causal chain from
+// the envelopes it is given; a unit that passed the whole log to it would watch every claim on every node come
+// back ClaimHistoryUnestablished, and a silent worker would be reported as nothing but a ledger that could not
+// make up its mind. That is the silent absence this node exists to close, so it is tested as a control: the two
+// chains below are interleaved on purpose, and each claim is still measured against its OWN item's declared
+// plan -- 5 working days for the at-path leaf, 9 for the item-wide plan -- never against a number that leaked
+// across the boundary.
+
+test fn the_escalation_survives_a_log_that_holds_every_item() -> Bool {
+  let leaf_claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
+  let item_claim = claim_ev(node: priced_item(), grain: Pathless, parent: Absent, at: "2026-12-07T09:00:00Z")
+  let whole_log = [leaf_claim, item_claim]
+  let leaf_standing = read_standing(envs: whole_log, claim: leaf_claim.id, read_on: day(2026, 12, 21))
+  let item_standing = read_standing(envs: whole_log, claim: item_claim.id, read_on: day(2026, 12, 21))
+  (match leaf_standing {
+    ClaimSilentPastDeadline { claim: got, claimed_on: claimed_on, read_on: read_on, declared_working_days: declared, elapsed_working_days: elapsed } =>
+      ((got) == (leaf_claim.id))
+        && ((claimed_on) == (day(2026, 12, 7)))
+        && ((read_on) == (day(2026, 12, 21)))
+        && ((declared) == (5))
+        && ((elapsed) == (10))
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+    ClaimNotOpen { claim: _, settlement: _ } => false
+    ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+    ClaimStandingUnestablished { claim: _, reason: _ } => false
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+  })
+    && (match item_standing {
+         ClaimSilentPastDeadline { claim: got, claimed_on: claimed_on, read_on: read_on, declared_working_days: declared, elapsed_working_days: elapsed } =>
+           ((got) == (item_claim.id))
+             && ((claimed_on) == (day(2026, 12, 7)))
+             && ((read_on) == (day(2026, 12, 21)))
+             && ((declared) == (9))
+             && ((elapsed) == (10))
+         ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+         ClaimNotOpen { claim: _, settlement: _ } => false
+         ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+         ClaimStandingUnestablished { claim: _, reason: _ } => false
+         ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+         ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+       })
+    && (match verdict_of(envs: whole_log, claim: leaf_claim.id, read_on: day(2026, 12, 21)) {
+         MeetsReplanCriterion { cause: SilentClaimPastDeclaredDeadline } => true
+         MeetsReplanCriterion { cause: _ } => false
+         DoesNotMeetReplanCriterion { cause: _ } => false
+         ReplanCriterionUnhandled { trigger: _ } => false
+       })
+    && (match verdict_of(envs: whole_log, claim: item_claim.id, read_on: day(2026, 12, 21)) {
+         MeetsReplanCriterion { cause: SilentClaimPastDeclaredDeadline } => true
+         MeetsReplanCriterion { cause: _ } => false
+         DoesNotMeetReplanCriterion { cause: _ } => false
+         ReplanCriterionUnhandled { trigger: _ } => false
+       })
+    // The listing over the SAME whole log answers for the one item it was asked about, and no other item's
+    // claim walks in wearing its verdict.
+    && ((count(silent_claim_standings_of_item(envs: whole_log, item: real_item(), read_on: day(2026, 12, 21)))) == (1))
+    && ((count(silent_claim_standings_of_item(envs: whole_log, item: priced_item(), read_on: day(2026, 12, 21)))) == (1))
+}
+
+// A CLAIM RECORDED AFTER THE DAY IT IS READ ON is its own report: not a negative elapsed time, not a verdict.
+test fn a_claim_recorded_after_the_read_is_reported_distinctly() -> Bool {
+  let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-11-24T09:00:00Z")
+  let standing = read_standing(envs: [claim], claim: claim.id, read_on: day(2026, 11, 17))
+  (match standing {
+    ClaimDayAfterRead { claim: got, claimed_on: claimed_on, read_on: read_on } =>
+      ((got) == (claim.id))
+        && ((claimed_on) == (day(2026, 11, 24)))
+        && ((read_on) == (day(2026, 11, 17)))
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+    ClaimNotOpen { claim: _, settlement: _ } => false
+    ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+    ClaimStandingUnestablished { claim: _, reason: _ } => false
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+  })
+    && (match verdict_of(envs: [claim], claim: claim.id, read_on: day(2026, 11, 17)) {
+         DoesNotMeetReplanCriterion { cause: ClaimRecordedAfterTheRead } => true
+         DoesNotMeetReplanCriterion { cause: _ } => false
+         ReplanCriterionUnhandled { trigger: _ } => false
+         MeetsReplanCriterion { cause: _ } => false
+       })
+}
+
+// NOTHING THE LOG LISTS IS FILTERED OUT OF THE ITEM'S OWN READING: every claim gets a standing — the silent one and
+// the closed one both, in the order the log lists them — so a claim past its deadline cannot be lost by being
+// reported as nothing.
+test fn every_claim_the_log_lists_for_the_item_gets_a_standing() -> Bool {
+  let first_claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
+  let rel = ev(node: real_item(), kind: Released, parent: Present { value: first_claim.id }, at: "2026-12-08T09:00:00Z")
+  let second_claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Present { value: rel.id }, at: "2026-12-09T09:00:00Z")
+  let standings = silent_claim_standings_of_item(envs: [first_claim, rel, second_claim], item: real_item(), read_on: day(2026, 12, 21))
+  ((count(standings)) == (2))
+    && match standings.first() {
+         Present { value: older } => match older {
+           ClaimNotOpen { claim: got, settlement: closed } =>
+             ((got) == (first_claim.id)) && ((closed) == (ClaimClosedByRelease { by: rel.id }))
+           ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+           ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+           ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+           ClaimStandingUnestablished { claim: _, reason: _ } => false
+           ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+           ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+         }
+         Absent => false
+       }
+    && match standings.last() {
+         Present { value: newer } => match newer {
+           ClaimSilentPastDeadline { claim: got, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => ((got) == (second_claim.id))
+           ClaimNotOpen { claim: _, settlement: _ } => false
+           ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+           ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+           ClaimStandingUnestablished { claim: _, reason: _ } => false
+           ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+           ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+         }
+         Absent => false
+       }
+}
+
+// THE SEVENTH ARM, SO NO STANDING IS NAMELESS. A claim whose recorded_at is not the whole-second UTC instant its
+// producers write started no day, so no deadline can be measured on it: that is reported about THAT claim, with the
+// unreadable stamp carried out — not as "within", and not as a verdict on every other claim on the item.
+test fn a_claim_whose_clock_cannot_be_read_is_reported_distinctly() -> Bool {
+  let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07 09:00")
+  let standing = read_standing(envs: [claim], claim: claim.id, read_on: day(2026, 12, 21))
+  (match standing {
+    ClaimClockUnreadable { claim: got, recorded_at: recorded_at } =>
+      ((got) == (claim.id)) && ((recorded_at) == ("2026-12-07 09:00"))
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+    ClaimNotOpen { claim: _, settlement: _ } => false
+    ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+    ClaimStandingUnestablished { claim: _, reason: _ } => false
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+  })
+    && (match verdict_of(envs: [claim], claim: claim.id, read_on: day(2026, 12, 21)) {
+         DoesNotMeetReplanCriterion { cause: ClaimClockUnreadableIsNotAVerdict } => true
+         DoesNotMeetReplanCriterion { cause: _ } => false
+         ReplanCriterionUnhandled { trigger: _ } => false
+         MeetsReplanCriterion { cause: _ } => false
+       })
+}
+
+// ─── THE REAL BYTES, PINNED TO THE LOG COMMIT ────────────────────────────────
+// The two verbatim events of events/shell-dag-codex-app-server-trip-script at log commit
+// 4aca93df61af7bb3fa78ccf15ad7279baf3d1670 — a Claimed taken up on 2026-11-04 and the AcceptanceRecordedEvent
+// that closed it on 2026-12-06 — imported from the witness that pins them (one home for the bytes, never a
+// copy that can drift), decoded through the log's own decoder and read by THIS leaf's read. The claim's item
+// declares no decomposition at all, so the honest answer about an open claim with no declared deadline is the
+// undeclared cause with its own reason: the read invents no prior for a plan that never declared one, and it
+// never answers "within" — which is exactly the fold the node's fifth control forbids.
+
+test fn the_pinned_history_reports_no_declared_deadline_rather_than_within() -> Bool {
+  match roadmap_event_decode(text: pinned_claim_bytes()) {
+    RoadmapEventUndecodable { reason: _ } => false
+    RoadmapEventDecoded { envelope: claim_env } =>
+      ((claim_env.id as String) == "ceecbdd885ce6c27")
+        && (match claim_is_open(envs: [claim_env], claim: claim_env.id) {
+             Present { value: open } => open
+             Absent => false
+           })
+        && (match silent_claim_standing(envs: [claim_env], claim: claim_env.id, read_on: day(2026, 11, 20)) {
+             ClaimDeadlineUndeclared { claim: got, cause: cause } =>
+               ((got) == (claim_env.id))
+                 && (match cause {
+                      UndeclaredNoItemPlan { item: item, rows: rows } =>
+                        ((item as String) == "shell-dag-codex-app-server-trip-script") && ((rows) == (0))
+                      UndeclaredClaimedLeafPricesNoDays { leaf: _ } => false
+                      UndeclaredItemPricesNoDays { item: _ } => false
+                    })
+             ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+             ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+             ClaimNotOpen { claim: _, settlement: _ } => false
+             ClaimStandingUnestablished { claim: _, reason: _ } => false
+             ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+             ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+           })
+        && (match verdict_of(envs: [claim_env], claim: claim_env.id, read_on: day(2026, 11, 20)) {
+             DoesNotMeetReplanCriterion { cause: ClaimDeclaredDeadlineUndeclared } => true
+             DoesNotMeetReplanCriterion { cause: _ } => false
+             MeetsReplanCriterion { cause: _ } => false
+             ReplanCriterionUnhandled { trigger: _ } => false
+           })
+  }
+}
+
+// THE SAME REAL CLAIM ONCE THE OPERATOR ACCEPTED IT: not open, carrying the law's own answer — and the answer
+// does not depend on which way the two events are listed, because the law orders them causally. A historical
+// claim closed by an acceptance 32 days after it was taken up is reported closed at this read, never silent.
+test fn the_pinned_accepted_history_reports_the_claim_not_open() -> Bool {
+  match roadmap_event_decode(text: pinned_claim_bytes()) {
+    RoadmapEventUndecodable { reason: _ } => false
+    RoadmapEventDecoded { envelope: claim_env } =>
+      match roadmap_event_decode(text: pinned_acceptance_bytes()) {
+        RoadmapEventUndecodable { reason: _ } => false
+        RoadmapEventDecoded { envelope: acceptance_env } =>
+          ((acceptance_env.id as String) == "084a64b7bfdae746")
+            && (match silent_claim_standing(envs: [claim_env, acceptance_env], claim: claim_env.id, read_on: day(2026, 12, 20)) {
+                 ClaimNotOpen { claim: got, settlement: settlement } =>
+                   ((got) == (claim_env.id)) && ((settlement) == (ClaimClosedByAcceptance { by: acceptance_env.id }))
+                 ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+                 ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+                 ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+                 ClaimStandingUnestablished { claim: _, reason: _ } => false
+                 ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+                 ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+               })
+            && (match silent_claim_standing(envs: [acceptance_env, claim_env], claim: claim_env.id, read_on: day(2026, 12, 20)) {
+                 ClaimNotOpen { claim: got, settlement: settlement } =>
+                   ((got) == (claim_env.id)) && ((settlement) == (ClaimClosedByAcceptance { by: acceptance_env.id }))
+                 ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+                 ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+                 ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+                 ClaimStandingUnestablished { claim: _, reason: _ } => false
+                 ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+                 ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+               })
+      }
+  }
+}
+
+fn open_standings() -> RoadmapStandings { StandingsObserved { rows: [] } }
