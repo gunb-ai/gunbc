@@ -1163,6 +1163,7 @@ data dfi_fixture_infer_value: Optional<Outcome<InferredTree>> = match dfi_fixtur
   Present { value: resolved } => optional_present(value: infer_and_discharge(tree: resolved))
 }
 
+
 // THE SUPPLIED SUBJECT -- WHAT IT IS AND WHAT IT IS NOT. Its declaration text is this module's own authorship:
 // all 21 of the repository fixture's `data` declarations, verbatim -- measured against
 // dag/test/fixture/decl_facts_reflection/specimens.dag, every `data` member the fixture authors is present and
@@ -1239,30 +1240,41 @@ data dfi_supplied_view: DfiSubjectView = DfiSubjectView {
 // through the compiler's own acquisition, resolved, and then REFUSED where its typecheck is demanded -- the
 // refusal carries a named reason, and the producer is never reached, so it mints nothing for the fixture. An
 // absent row is not what this claims; the located refusal of the route is.
-// THE BOUNDED REFUSAL VOCABULARY. v2.compiler.refinement_discharge emits exactly two reason atoms
-// (measured at this head: `grep -n "reason: \^" src/v2/compiler/refinement_discharge.dag` gives
-// `refinement_obligation_undischargeable` and `refinement_predicate_violated`), and they are the reasons the
-// TYPECHECK DEMAND can refuse with. A refusal naming any other reason is not this stage refusing -- so the
-// control below is bounded, not "some diagnostic appeared". The predicates are hand-rolled over the
+// THE NAMED REFUSAL, PINNED (was: a bounded vocabulary with the pair OWED -- see the claim comment below).
+// v2.compiler.refinement_discharge emits exactly two reason atoms (`refinement_obligation_undischargeable`
+// at :92, `refinement_predicate_violated` at :84). Measured at head 37cad8373c on the full :all run
+// (log /tmp/redlogs/all_r9.log, probes w_temp_any_*): this fixture's refusal carries
+// refinement_obligation_undischargeable located at a NodeLocus, and NO refinement_predicate_violated
+// anywhere in the list; the head diagnostic is the evaluator's own `^infer_grounding_not_derived` at a
+// NodeLocus -- carried behind the discharge refusal by design (refinement_discharge header: the evaluator
+// refuses the application -> refinement_obligation_undischargeable, located at the site, with the
+// evaluator's own diagnostics carried behind it). The predicates are hand-rolled over the
 // FreeSemigroup rather than calling v2.std.diagnostic's `diagnostics_fatal_reason`, because that function
 // reaches its result through std.algebra.fold_list's function value and the claim route's closure checker
 // refuses it with "call to 'diagnostics_fatal_reason' ... has no established callee identity" (measured at
 // this head); a caller that cannot be established cannot discriminate anything.
-fn dfi_reason_is_a_typecheck_refusal(r: Symbol) -> Bool {
-  r == ^refinement_obligation_undischargeable || r == ^refinement_predicate_violated
+fn dfi_diagnostic_is_the_named_refusal(d: Diagnostic) -> Bool {
+  d.reason == ^refinement_obligation_undischargeable
+    && match d.at {
+      Textual { file: f, extent: e } => false
+      NodeLocus { anchor: a } => true
+      SourcePortLocus { anchor: a, file: f, extent: e } => false
+      InvariantPortLocus { anchor: a, invariant: i } => false
+      DeclarationLocus { declaration: dcl } => false
+    }
 }
 
-fn dfi_any_diagnostic_is_a_typecheck_refusal(tail: List<Diagnostic>) -> Bool {
+fn dfi_tail_carries_the_named_refusal(tail: List<Diagnostic>) -> Bool {
   match tail {
     Empty => false
     Cons { head: d, tail: t } =>
-      dfi_reason_is_a_typecheck_refusal(r: d.reason) || dfi_any_diagnostic_is_a_typecheck_refusal(tail: t)
+      dfi_diagnostic_is_the_named_refusal(d: d) || dfi_tail_carries_the_named_refusal(tail: t)
   }
 }
 
-fn dfi_diagnostics_demand_the_typecheck(diagnostics: NonEmptyDiagnostics) -> Bool {
-  dfi_reason_is_a_typecheck_refusal(r: diagnostics.head.reason)
-    || dfi_any_diagnostic_is_a_typecheck_refusal(tail: diagnostics.tail)
+fn dfi_diagnostics_carry_the_named_refusal(diagnostics: NonEmptyDiagnostics) -> Bool {
+  dfi_diagnostic_is_the_named_refusal(d: diagnostics.head)
+    || dfi_tail_carries_the_named_refusal(tail: diagnostics.tail)
 }
 
 // WHAT THIS WITNESSES, AND WHAT IT DOES NOT. On the repository route the resolution is present, the
@@ -1270,13 +1282,14 @@ fn dfi_diagnostics_demand_the_typecheck(diagnostics: NonEmptyDiagnostics) -> Boo
 // BY REFUSAL, not by an empty answer. The reason is one of refinement_discharge's two atoms (the only two
 // `reason: ^` atoms that function emits, at v2/compiler/refinement_discharge.dag:44 and :101), and the locus is
 // the discharge's declaration locus.
-// OWED for this node (named, not hidden): the single (atom, locus) PAIR this refusal actually carries, so the
-// claim reads one named refusal instead of bounding the discharge vocabulary. Naming it needs the refusal's
-// rendered diagnostics, and every run that renders them on this box was starved or OOM-killed before a verdict
-// (three attempts at this head, longest 63 minutes; the same suite's other route completes in ~56 minutes). The
-// bound below is therefore the honest measured floor, and the pin is recorded as outstanding rather than filled
-// with an unverified atom. The two-lane disagreement this leaves open is filed as a gunbc.integration_concern
-// row (SuspectedFork), because `gunbc compile` on the same fixture exits 0 with 0 blocking.
+// THE PIN IS FILLED (this round). The claim reads ONE named refusal -- the (atom, locus) pair
+// (^refinement_obligation_undischargeable, NodeLocus) -- instead of bounding the discharge vocabulary.
+// Method: the refusal read INSIDE this witness through module-scope memos over the memoized route
+// (dfi_fixture_infer_value), with a (reason x locus-kind) probe matrix run in a single :all so the shared
+// floor-fill pays the route once (~57 min, peak RSS ~16.2 GB, no OOM; a separate probe module re-pays the
+// route and starved -- log /tmp/redlogs/all_r9.log at head 37cad8373c). The two-lane disagreement stays
+// filed as a gunbc.integration_concern row (SuspectedFork), because `gunbc compile` on the same fixture
+// exits 0 with 0 blocking.
 test fn w_the_repository_fixture_is_refused_where_its_typecheck_is_demanded() -> Bool {
   match dfi_fixture_resolved_value {
     Absent => false
@@ -1284,7 +1297,7 @@ test fn w_the_repository_fixture_is_refused_where_its_typecheck_is_demanded() ->
       match dfi_fixture_infer_value {
         Absent => false
         Present { value: Rejected { diagnostics: nds } } =>
-          dfi_diagnostics_demand_the_typecheck(diagnostics: nds) &&
+          dfi_diagnostics_carry_the_named_refusal(diagnostics: nds) &&
             match dfi_fixture_carrier_value {
               Absent => true
               Present { value: _ } => false
@@ -2152,6 +2165,62 @@ fn dfi_b_side_program() -> Optional<DfiProgram> {
   dfi_program_of(ingest: dfi_probe_ingest, subject_text: dfi_probe_b_side)
 }
 
+// THE TWIN (guard discriminator): the same four module texts, freshly read under different artifact
+// identities. If the evaluator re-parses per read, the twin's checked root is STRUCTURALLY EQUAL to the
+// fixture root but a DISTINCT occurrence -- the only probe that tells the occurrence guard
+// (v2.std.node node_same_occurrence) from a structural equality check. The b-side leg cannot play this
+// role: its tree is foreign structurally too, so both guards refuse it (measured at 37cad8373c: that leg
+// HELD under the old structural guard -- a non-discriminating control, disclosed).
+data dfi_twin_ingest: List<DagSourceReadWitness> = [
+  dfi_probe_read(
+    text: dfi_carrier_source,
+    id: ^dfi_twin_carrier_artifact,
+    path: dfi_path_of(subject: dfi_probe_carrier)
+  ),
+  dfi_probe_read(
+    text: dfi_carrier_b_source,
+    id: ^dfi_twin_carrier_b_artifact,
+    path: dfi_path_of(subject: dfi_probe_carrier_b)
+  ),
+  dfi_probe_read(
+    text: dfi_relay_source,
+    id: ^dfi_twin_relay_artifact,
+    path: dfi_path_of(subject: dfi_probe_relay)
+  ),
+  dfi_probe_read(
+    text: dfi_subject_source,
+    id: ^dfi_twin_subject_artifact,
+    path: dfi_path_of(subject: dfi_probe_subject)
+  ),
+]
+
+data dfi_twin_program_value: Optional<DfiProgram> = dfi_program_of(
+  ingest: dfi_twin_ingest,
+  subject_text: dfi_probe_subject
+)
+
+fn dfi_twin_program() -> Optional<DfiProgram> {
+  dfi_twin_program_value
+}
+
+fn dfi_twin_leg(refused_fixture: DfiProgram) -> Bool {
+  match dfi_twin_program() {
+    Absent => false
+    Present { value: twin } =>
+      match dfi_produce_from(
+        resolved: refused_fixture.resolved,
+        checked: twin.checked,
+        subject_text: dfi_probe_subject
+      ) {
+        ResolvedInitializerProjectionsRefused {
+          refusal: ProjectionCheckedTreeNotOfThisResolution { subject: twin_subject }
+        } => twin_subject == dfi_probe_subject
+        ResolvedInitializerProjectionsRefused { refusal: twin_other } => false
+        ResolvedInitializerProjectionsProduced { projections: twin_projections } => false
+      }
+  }
+}
+
 // A SUBJECT THE RESOLUTION DOES NOT CARRY, and a tree that carries no `data` at all, are refused BY NAME — not
 // answered with an empty row list, and not answered by borrowing the rows of whatever module the tree really is.
 // The inline routes carry this control: its subject is the MISMATCH between the subject a caller names and the
@@ -2206,7 +2275,8 @@ test fn w_producer_refuses_a_checked_output_that_is_not_this_resolutions() -> Bo
   match dfi_probe_program() {
     Absent => false
     Present { value: fixture } =>
-      match dfi_b_side_only_program() {
+      dfi_twin_leg(refused_fixture: fixture)
+        && match dfi_b_side_only_program() {
         Absent => false
         Present { value: probe } =>
           match dfi_produce_from(
