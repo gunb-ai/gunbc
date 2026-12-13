@@ -1,6 +1,7 @@
 module test.claim.if_join_pool_binding_witness
 
 import extdeps.filesystem.filesystem_io { Filesystem }
+import std.error_primitives { pure_dag_seam_unreachable_string }
 import std.types { String, Bool }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
@@ -44,9 +45,14 @@ data if_join_with_collision_path: String = "fixtures/if_join_pool_binding/closur
 data if_join_without_collision_path: String = "fixtures/if_join_pool_binding/closure_without_collision.dag"
 
 
+// Only a SUCCESSFUL read supplies fixture bytes. The deleted builtin refused when the read
+// reported success=false; Filesystem.Read answers success:false with empty content, so the
+// success channel must be consumed: a failed read reaches the runner as an eval refusal through
+// the standard seam-unreachable absurd string (the claim surfaces as could-not-observe), never
+// as an empty specimen silently compiled.
 fn if_join_text(path: String) -> String {
   let read = Filesystem.Read(path: path)
-  read.content
+  if read.success { read.content } else { pure_dag_seam_unreachable_string() }
 }
 
 fn if_join_module(path: String) -> RunnerFixtureModule {
