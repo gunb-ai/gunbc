@@ -18,7 +18,7 @@ module test.claim.roadmap.roadmap_serve_readiness_witness
 
 import std.types { String, Int, Bool, HttpStatus }
 import std.measure { second_count }
-import std.content_hash { Fnv1a64Structural }
+import std.content_hash { Fnv1a64Structural, Fnv1a64StructuralDigestHex }
 import std.optional { Present, Absent }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import extdeps.http.server {
@@ -34,7 +34,6 @@ import gunbc.roadmap.roadmap_dashboard_instance { srv2_preview_dashboard_instanc
 import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused }
 import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
 import gunbc.roadmap.roadmap_site_surface_types { HealthzAnsweredUnhealthy, HealthzProbeRefused }
-import gunbc.roadmap.roadmap_site_surface_observe { roadmap_site_tree_surface_bundle }
 import gunbc.roadmap.roadmap_serve {
   roadmap_serve_handle_over, roadmap_serve_route_table_build,
   RoadmapServeHandler, RoadmapServeReadinessHandler, HealthzHandler, DailyBodyRenderedUnderThisPlan,
@@ -148,8 +147,18 @@ fn fixture_revision() -> String {
   deploy_witness_release_revision as String
 }
 
+// THE SURFACE IDENTITY IS SUPPLIED, NOT RENDERED. The tree's real bundle digest is a fact of the SERVE
+// side, produced by gunbc.roadmap.roadmap_site_surface_observe roadmap_site_tree_surface_bundle inside the
+// handler; a claim that asked for it here would push the whole site surface through the interpreter on
+// every one of these labels to learn nothing about the comparison gate, which is what these claims are
+// about (gunbc.design_argument::witness_one_interface). Both sides of every comparison below take THIS
+// constant, so an answer naming any other digest is still a stranger's answer: the claim discriminates on
+// the comparison, not on the render. That the serve states the tree's real digest is the route family's
+// fact and is stated as owed in the PR body, not supplied away here.
+data fixture_surface_digest_hex: Fnv1a64StructuralDigestHex = "0a1b2c3d4e5f6071"
+
 fn fixture_surface_identity() -> String {
-  roadmap_site_tree_surface_bundle().bundle_identity.digest as String
+  fixture_surface_digest_hex as String
 }
 
 fn fixture_answering() -> RoadmapServeAnsweringIdentity {
@@ -160,7 +169,7 @@ fn fixture_answering() -> RoadmapServeAnsweringIdentity {
 }
 
 fn fixture_surface_bundle_identity() -> Fnv1a64Structural {
-  roadmap_site_tree_surface_bundle().bundle_identity
+  Fnv1a64Structural { digest: fixture_surface_digest_hex }
 }
 
 fn ready_evidence_fixture() -> RoadmapServeReadyEvidence {
@@ -775,9 +784,9 @@ test fn a_negative_answer_quoting_no_detail_is_unreadable() -> Bool {
 // Ready does not outvote the surfaces: a deploy that landed while the surfaces were not ready would be
 // the outage the ticket names, judged as success.
 test fn a_pending_answer_makes_the_deploy_pending_and_keeps_the_serves_words() -> Bool {
-  let release = Ready { evidence: ServiceReadyEvidence { body: "the release fingerprint answered" } }
+  let released = Ready { evidence: ServiceReadyEvidence { body: "the release fingerprint answered" } }
   let readied = service_readiness_with_served_roadmap_readiness(
-    release: release,
+    fingerprint: released,
     reply: fn() { ServeReadinessReplyPending { answering: fixture_answering(), arm: "bytes_over_age", detail: "older than the declared horizon" } },
     expected_revision: deploy_witness_release_revision,
     expected_surface_identity: fixture_surface_bundle_identity())
@@ -793,9 +802,9 @@ test fn a_pending_answer_makes_the_deploy_pending_and_keeps_the_serves_words() -
 // A REFUSED ANSWER MAKES THE DEPLOY REFUSE, NOT WAIT. This is the ticket's control read from the
 // deploy's side: a refused projection stops the poll instead of burning the bound.
 test fn a_refused_answer_makes_the_deploy_refuse_not_pending() -> Bool {
-  let release = Ready { evidence: ServiceReadyEvidence { body: "the release fingerprint answered" } }
+  let released = Ready { evidence: ServiceReadyEvidence { body: "the release fingerprint answered" } }
   let readied = service_readiness_with_served_roadmap_readiness(
-    release: release,
+    fingerprint: released,
     reply: fn() { ServeReadinessReplyRefused { answering: fixture_answering(), arm: "projection_refused", detail: "the authority refused" } },
     expected_revision: deploy_witness_release_revision,
     expected_surface_identity: fixture_surface_bundle_identity())
@@ -810,9 +819,9 @@ test fn a_refused_answer_makes_the_deploy_refuse_not_pending() -> Bool {
 // THE POSITIVE CONTROL OF THE DEPLOY LEG: the release that is the release, holding the surface it
 // carries, answers ready from current bytes — and stays Ready.
 test fn a_ready_answer_from_the_answering_release_and_surface_stays_ready() -> Bool {
-  let release = Ready { evidence: ServiceReadyEvidence { body: "the release fingerprint answered" } }
+  let released = Ready { evidence: ServiceReadyEvidence { body: "the release fingerprint answered" } }
   let readied = service_readiness_with_served_roadmap_readiness(
-    release: release,
+    fingerprint: released,
     reply: fn() { ServeReadinessReplyReady { answering: fixture_answering(), evidence: ready_evidence_fixture() } },
     expected_revision: deploy_witness_release_revision,
     expected_surface_identity: fixture_surface_bundle_identity())
@@ -828,16 +837,16 @@ test fn a_ready_answer_from_the_answering_release_and_surface_stays_ready() -> B
 // the same way, which is why they are one claim; and the same fold that catches them says nothing
 // against the answering release.
 test fn a_ready_answer_from_a_stranger_is_pending_not_ready() -> Bool {
-  let release = Ready { evidence: ServiceReadyEvidence { body: "the release fingerprint answered" } }
+  let released = Ready { evidence: ServiceReadyEvidence { body: "the release fingerprint answered" } }
   let stranger_revision = service_readiness_with_served_roadmap_readiness(
-    release: release,
+    fingerprint: released,
     reply: fn() { ServeReadinessReplyReady {
       answering: RoadmapServeAnsweringIdentity { revision: "ffffffffffffffffffffffffffffffffffffffff", surface_bundle_identity: fixture_surface_identity() },
       evidence: ready_evidence_fixture() } },
     expected_revision: deploy_witness_release_revision,
     expected_surface_identity: fixture_surface_bundle_identity())
   let stranger_surface = service_readiness_with_served_roadmap_readiness(
-    release: release,
+    fingerprint: released,
     reply: fn() { ServeReadinessReplyReady {
       answering: RoadmapServeAnsweringIdentity { revision: fixture_revision(), surface_bundle_identity: "0000000000000000" },
       evidence: ready_evidence_fixture() } },
@@ -866,14 +875,14 @@ test fn a_ready_answer_from_a_stranger_is_pending_not_ready() -> Bool {
 // THE POLL IS NOT CHARGED FOR A PROBE WHOSE ANSWER CANNOT MATTER. A release already Pending on its own
 // fingerprint returns its own verdict and the thunk is not consulted: the reply this claim supplies
 // would have changed the verdict had it been read.
-test fn a_release_that_is_not_ready_itself_never_asks_the_serve() -> Bool {
-  let release = Pending { cause: ServiceProbeUnanswered { detail: "the fingerprint probe did not answer" } }
+test fn a_fingerprint_that_is_not_ready_itself_never_asks_the_serve() -> Bool {
+  let released = Pending { cause: ServiceProbeUnanswered { detail: "the fingerprint probe did not answer" } }
   let asked = service_readiness_with_served_roadmap_readiness(
-    release: release,
+    fingerprint: released,
     reply: fn() { ServeReadinessReplyRefused { answering: fixture_answering(), arm: "projection_refused", detail: "an answer that would have changed the verdict" } },
     expected_revision: deploy_witness_release_revision,
     expected_surface_identity: fixture_surface_bundle_identity())
-  service_readiness_reason(r: asked) == service_readiness_reason(r: release)
+  service_readiness_reason(r: asked) == service_readiness_reason(r: released)
     && !string_contains(s: service_readiness_reason(r: asked), pattern: "an answer that would have changed the verdict")
 }
 
@@ -881,9 +890,9 @@ test fn a_release_that_is_not_ready_itself_never_asks_the_serve() -> Bool {
 // route belongs to the release being deployed, so "the port answered healthz and refused readyz" names
 // a broken release; polling it would hide that behind a timeout.
 test fn a_transport_refused_answer_refuses_and_says_the_route_is_the_releases() -> Bool {
-  let release = Ready { evidence: ServiceReadyEvidence { body: "the release fingerprint answered" } }
+  let released = Ready { evidence: ServiceReadyEvidence { body: "the release fingerprint answered" } }
   let readied = service_readiness_with_served_roadmap_readiness(
-    release: release,
+    fingerprint: released,
     reply: fn() { ServeReadinessReplyTransportRefused { detail: "curl: exit 7 connection refused" } },
     expected_revision: deploy_witness_release_revision,
     expected_surface_identity: fixture_surface_bundle_identity())
