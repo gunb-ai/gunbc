@@ -1,0 +1,62 @@
+module gunbc.integration_concern.parse_verdict_receipt_reuse_is_gated_on_compiler_identity_so_build_slice_prs_full_walk
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap }
+
+// RAISED BY WORK ITEM node://fn-arrow-skeleton-is-compiler-output (2026-12-13), on gunb-ai/gunbc#17820,
+// while reasoning about two v2-bootstrap cutoffs (manager request msg_21f3da3d; filing directed by
+// msg_b546cab8). OBSERVATIONS ONLY -- no fix proposed here, no CI configuration examined.
+//
+// THE MECHANISM, cited by line. The parse-population walk reuses a stored Accepted receipt only when
+// BOTH the module's own content digest matches AND the compiler identity that stamped the receipt
+// matches the compiler performing the reuse: v2.cli.parse_verdict_reuse lines 59-61 ('a receipt may
+// enter the digest recording only when its compiler matches the compiler performing the reuse'), with
+// the per-receipt miss typed as MissIdentityMismatch at v2.cli.population_verbs line 390, and the
+// content key being the module's OWN source digest at v2.cli.population_verbs line 432
+// (source_digest = content_hash_atom(member.content)). Fan-in therefore does not propagate staleness;
+// IDENTITY does. A pull request whose diff touches the build slice (sources compiled into the gunbc
+// binary itself -- e.g. src/v2/compiler/**, src/v2/std/**) changes the stamping compiler identity
+// (v2-bootstrap at gunb-ai/gunbc#17820 carried slice sha256:3e875d09968c1d973969ad751ecd3846aeb4cc2ddc491076c7d627c409075b55
+// against main's sha256:c382723c02ae..., locally measured), so EVERY restored receipt from the nearest
+// published ancestor misses on identity and the walk parses the full population (~11k modules) from
+// scratch, regardless of diff size.
+//
+// THE SIGHTINGS: the v2-bootstrap check on gunb-ai/gunbc#17820 was cut off at the 90-minute job limit
+// twice -- a54f705a728 ran 04:28-05:58Z and b846f1f11ca ran 07:24-08:55Z -- both stops inside the step
+// 'Walk parse-population reusing the nearest published ancestor's receipts'; main's own run over the
+// same window took 71 minutes (identity match, reuse effective). The rerun of the second cutoff
+// (run 49081620845) was started at load ~17. Concurrency cancellations are excluded from this account
+// (a54f705a728's second attempt was a real concurrency cancel and is not counted).
+data parse_verdict_receipt_reuse_is_gated_on_compiler_identity_so_build_slice_prs_full_walk: IntegrationConcern = IntegrationConcern {
+  identity: "parse_verdict_receipt_reuse_is_gated_on_compiler_identity_so_build_slice_prs_full_walk",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v2.cli.parse_verdict_reuse", decl_name: "parse_verdict_standing"),
+    requirement: "A pull request that changes the build slice still has to get its parse verdicts recorded within the fixed CI budget. With reuse gated per receipt on the stamping compiler identity (v2.cli.parse_verdict_reuse:59-61; MissIdentityMismatch at v2.cli.population_verbs:390), every such PR full-walks the ~11k-module population against a 90-minute step budget that main's reused walk (~71 minutes, load-dependent) already nearly consumes. The gap: no route records or consumes receipts stamped by the PR's own compiler identity, so the very PRs that most need incremental parse results are guaranteed none.",
+    standing: RequirementEstablished {
+      by: CitesDeclaration { declaration: decl_ref(module_path: "v2.cli.population_verbs", decl_name: "population_parse_standing") }
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v2.cli.parse_verdict_reuse", decl_name: "parse_verdict_standing"),
+    tail: [
+      decl_ref(module_path: "v2.cli.population_verbs", decl_name: "population_parse_standing"),
+      decl_ref(module_path: "v2.cli.population_verbs", decl_name: "population_parse_accepted"),
+    ],
+  },
+  question: "Which budget model serves build-slice-changing PRs: is a 90-minute walk step sized for the reused-main walk only (making every compiler-touching PR dependent on quiet-window runs), or is the intended design that a PR run may publish and reuse receipts stamped by its OWN compiler identity after a first full attempt? OBSERVATION ONLY here -- no CI configuration was examined and no fix is proposed; triage must decide, with the operator's standing no-budget-increase ruling on the table.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "b846f1f11ca",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v2.cli.parse_verdict_reuse", decl_name: "parse_verdict_standing") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v2.cli.population_verbs", decl_name: "population_parse_standing") },
+        ],
+      },
+      account: "Found by eager-wren-249 on gunb-ai/gunbc#17820 while reasoning about v2-bootstrap cutoffs at the manager's request. Two cutoffs (a54f705a728 04:28-05:58Z, b846f1f11ca 07:24-08:55Z, both inside 'Walk parse-population reusing the nearest published ancestor's receipts') against main's 71-minute same-window run; the PR's build-slice identity (sha256:3e875d09968c...) differs from main's (sha256:c382723c02ae...), locally measured, so per-receipt identity gating turns reuse into a full population parse. Run 49081620845 (manager rerun of the b846f1f11ca cutoff, started at load ~17) is the live data point.",
+    },
+    tail: [],
+  },
+  disposition: Open,
+}
