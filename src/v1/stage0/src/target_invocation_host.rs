@@ -8573,4 +8573,51 @@ mod interpreted_serve_lifecycle_tests {
         );
         let _ = std::fs::remove_dir_all(&parent);
     }
+
+    /// A STARTED DOOR THAT WAS NEVER FINISHED STILL HAS TO BE CLOSED. The instrument's refusals between the
+    /// first boot and the second used to return with the child handle dropped and the door still listening:
+    /// the refusal was paid for by an orphan this run started. So the control starts a door, lets go of it
+    /// the way an early refusal does -- without `finish` -- and requires the process to be gone.
+    #[test]
+    fn a_door_dropped_before_it_is_finished_is_killed_and_reaped() {
+        let prefix = "[gunbc] interpreted-serve-parity: the door bound on ";
+        let suffix = " under the armed contract";
+        let script = format!(
+            "printf '{prefix}8099 handler=dispatch rev=control budgets=none{suffix}\\n' >&2; sleep 30"
+        );
+        let door = match interpreted_serve_door_start(
+            std::path::Path::new("/bin/sh"),
+            &["-c".to_string(), script],
+            10_000,
+            prefix,
+            suffix,
+        ) {
+            Ok(door) => door,
+            Err(cause) => panic!("the control's door did not start: {}", cause.message),
+        };
+        let pid = door
+            .child
+            .as_ref()
+            .expect("a started door owns its child")
+            .id();
+        let proc = format!("/proc/{pid}");
+        assert!(
+            std::path::Path::new(&proc).exists(),
+            "the control's door is not running, so it cannot show anything about closing one"
+        );
+
+        // THE WAY OUT AN EARLY REFUSAL TAKES: the handle is simply let go, with no `finish` anywhere near it.
+        drop(door);
+
+        // A bounded wait, because killing is asynchronous: the process is gone shortly after SIGKILL, and
+        // never comes back. No pid is reused inside these milliseconds by anything this test started.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::path::Path::new(&proc).exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(
+            !std::path::Path::new(&proc).exists(),
+            "the door this run started outlived the run that let go of it: pid {pid} is still there"
+        );
+    }
 }
