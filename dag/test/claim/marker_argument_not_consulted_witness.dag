@@ -2,13 +2,20 @@ module test.claim.marker_argument_not_consulted_witness
 
 import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count
+import gunbc.instruments.multi_module_compile_fixture {
+  measure_occurrences,
+  CompileFixtureRow,
+  census_relation_count_delta,
+  cmp_eq,
+  delta_cmp_eq,
+  inline_fixture_module,
+  row_census_pair,
+  row_count,
+  rows_all,
+  selector_all_blocking,
+  selector_classes,
+  severity_blocking,
+  single_module_fixture,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -95,82 +102,60 @@ data marker_arms: List<MarkerArm> = [
   }
 ]
 
-// A NEGATIVE COUNT IS THE COULD-NOT-MEASURE ARM AND NEVER A ZERO: folding an unrunnable probe to 0
-// would make a broken harness read as an accepted source, which is the top-as-answer conflation
-// gunbc.design_argument::fail_closed forbids. Every expectation below is non-negative, so an unrunnable probe reds.
+// THE SELECTION KEY IS THE ARM NAME, AND THE SOURCE STAYS IN THE TABLE. The runner route reads each
+// arm's fixture through this lookup, so there is ONE representation of every probe source: renaming
+// or deleting an arm makes the lookup empty and the claim reports UNOBSERVED, which is never an
+// admitted read.
 
-// ONE COMPILE PER ARM, READ TWICE. The targeted-class count and the blocking total are two reads
-// of ONE census over the same source, so the census is demanded once and both readings are carried
-// out of the same match (gunbc.design_argument::demand_before_materialization: carry at the least common ancestor, never re-demand the
-// same fact from the same producer). Review 66391 found the earlier form compiling every arm twice
-// and the baseline once per accepting arm.
-type ArmMeasure {
-  targeted: Int
-  total: Int
+fn arm_source(wanted: String) -> String {
+  fold(filter(marker_arms, a => a.name == wanted), init: "",
+       f: fn(acc, a) { if acc == "" { a.source } else { acc } })
 }
 
-fn measure_arm(a: MarkerArm) -> ArmMeasure {
-  match compile_dag_diagnostic_census(a.source) {
-    CensusObserved { rows: rows } => {
-      let blocking = census_blocking_rows(rows: rows)
-      ArmMeasure {
-        targeted: census_total_count(rows: census_rows_of_class(rows: blocking, wanted: a.expect_class)),
-        total: census_total_count(rows: blocking)
-      }
-    }
-    CensusNotRunnable { cause: _ } => ArmMeasure { targeted: 0 - 1, total: 0 - 1 }
-  }
+fn arm_expect_class(wanted: String) -> String {
+  fold(filter(marker_arms, a => a.name == wanted), init: "",
+       f: fn(acc, a) { if acc == "" { a.expect_class } else { acc } })
 }
 
-// COUNT THE INTENDED CLASS, AND DELIBERATELY NOT THE TOTAL. gunbc.compile_diagnostic_census states
-// that the row set is the WHOLE COMPILE's, so a bare "blocking >= 1" would let ANY refusal carry an
-// arm. brand_nominal_identity_witness_test answers that by also requiring targeted == total, which is
-// exact and is the stronger form -- ITS fixtures reach that bar because they are built from String
-// alone and drag in no closure. These fixtures need Int, and the closure that arrives with it
-// contributes blocking rows this fixture does not author and cannot suppress: measured, the intended
-// TypeMismatch count is exactly 1 while the total blocking count is not. Asserting targeted == total
-// here would red on rows belonging to somebody else's module.
-//
-// WHAT THE NARROWER FORM STILL CATCHES, which is the whole question: if the nominal check regressed,
-// the count on a refusing arm drops to 0 and the arm reds; if structural marker enforcement ever
-// lands, the count on the accepting arm rises to 1 and THAT arm reds. Both directions of the property
-// remain falsifiable. What is given up is only the guarantee that nothing ELSE refuses in the same
-// fixture, which is not this property's subject.
-//
-// EVERY ARM NAMES THE SAME CLASS, INCLUDING THE ACCEPTING ONE, AND THAT IS THE POINT RATHER THAN A
-// REDUNDANCY. An accepting arm's expectation is not "no class" -- it is ZERO ROWS OF THE CLASS THIS
-// PROPERTY EMITS, which expect_class states exactly. An empty-string sentinel there would be a field
-// no reader consults, and the fold would have to route around it; then editing expect_class on that
-// arm would change nothing while the realization went on ignoring it, which is the validation-standing
-// -where-construction-was-available tell in gunbc.design_argument::fail_closed. One fold, read on both branches.
-// THE ACCEPTING ARMS NEED A MATCHED BASELINE, NOT JUST A ZERO. Asserting "zero TypeMismatch rows"
-// passes whenever the fixture is refused EARLIER BY ANOTHER DIAGNOSTIC CLASS, because then argument
-// compatibility is never reached and no TypeMismatch is ever emitted. The arm would stay green while
-// the inline acceptance this witness claims had stopped holding -- a green produced by the thing not
-// happening, which is the exact shape gunbc.design_argument::fail_closed calls specification-without-execution.
-//
-// inline_identical IS THE BASELINE AND IS NOT REDUNDANT WITH inline_distinct. The two fixtures are
-// byte-identical except that the baseline's two markers MATCH, so it is genuinely well typed. They
-// share the same module, the same imports and therefore the SAME BACKGROUND blocking rows -- the ones
-// the Int closure contributes and this fixture does not author. Requiring their TOTALS to be EQUAL
-// cancels that background exactly: equality says inline_distinct introduced NO refusal of its own.
-// If the fixture ever starts failing for an unrelated reason, its total exceeds the baseline's and
-// the arm reds instead of passing on a vacuous zero.
-fn arm_agrees(a: MarkerArm, baseline_total: Int) -> Bool {
-  let m = measure_arm(a: a)
-  if a.expect_blocking {
-    m.targeted == 1
-  } else {
-    m.targeted == 0 && m.total == baseline_total
-  }
+// ONE RUNNER ROW PER ARM. A refusing arm must carry EXACTLY one blocking row of its declared class
+// (the original asserted targeted == 1, so the comparator stays cmp_eq at 1 -- never relaxed to
+// at_least); an accepting arm must carry ZERO rows of that class. The blocking total is not asserted
+// per arm because these fixtures import Int and the closure it drags in contributes background
+// blocking rows the fixture does not author; what cancels that background exactly is the pair below:
+// the accepting arm's blocking total must EQUAL the matched baseline's (the original's
+// m.total == baseline_total), expressed as a count delta of zero over all blocking rows.
+// An unrunnable fixture reports UNOBSERVED -- never an admitted read, never a silent zero.
+
+fn refusing_arm_row(wanted: String) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: arm_source(wanted: wanted))),
+    selector: selector_classes(classes: [arm_expect_class(wanted: wanted)], severity: severity_blocking()),
+    cmp: cmp_eq(),
+    k: 1,
+  measure: measure_occurrences())
 }
 
-// The baseline's own total, seeded to the could-not-measure value so a missing or renamed baseline
-// reds every accepting arm rather than silently comparing against nothing. Measured ONCE per test
-// and passed down, not re-derived inside each accepting arm.
-fn inline_baseline_blocking_total() -> Int {
-  fold(filter(marker_arms, a => a.name == "inline_identical"), init: 0 - 1,
-       f: fn(acc, a) { measure_arm(a: a).total })
+fn accepting_arm_row(wanted: String) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: arm_source(wanted: wanted))),
+    selector: selector_classes(classes: [arm_expect_class(wanted: wanted)], severity: severity_blocking()),
+    cmp: cmp_eq(),
+    k: 0,
+  measure: measure_occurrences())
+}
+
+// THE MATCHED BASELINE PAIR. inline_identical is byte-identical to inline_distinct except that its
+// markers MATCH, so it is genuinely well typed and carries the same background blocking rows.
+// Requiring the two blocking totals to be EQUAL says inline_distinct introduced no refusal of its
+// own; if it ever starts failing for an unrelated reason its total exceeds the baseline's and the
+// arm reds instead of passing on a vacuous zero.
+fn matched_baseline_row() -> CompileFixtureRow {
+  row_census_pair(
+    fixture: single_module_fixture(source: inline_fixture_module(content: arm_source(wanted: "inline_distinct"))),
+    source_b: arm_source(wanted: "inline_identical"),
+    relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_eq(), k: 0,
+  measure: measure_occurrences())
+  )
 }
 
 test fn m_all_four_arms_are_enrolled() -> Bool {
@@ -180,27 +165,21 @@ test fn m_all_four_arms_are_enrolled() -> Bool {
   total == 4 && refusing == 2 && accepting == 2 && refusing + accepting == total
 }
 
-test fn m_every_arm_behaves_as_declared() -> Bool {
-  let baseline = inline_baseline_blocking_total()
-  marker_arms |> all(a => arm_agrees(a: a, baseline_total: baseline))
-}
-
-// SELECT EXACTLY ONE ARM, AND RED WHEN THE SELECTION IS EMPTY. A by-name filter folded with `all`
-// is vacuously TRUE over an empty list, so a rename, a typo or a deleted arm would make the headline
-// property below permanently green while asserting nothing -- acceptance as the FAILURE MODE of the
-// lookup, which is the same shape as the expect_class sentinel this witness removed two commits ago
-// and is satisfiable by editing the declaration while the realization lies (gunbc.design_argument::fail_closed). The
-// count conjunct makes the empty selection RED instead, so a rename reddens here rather than
-// quietly retiring the property. Requiring exactly one also catches a duplicated arm name, where
-// `all` would silently range over two fixtures and report on neither in particular.
-fn exactly_one_arm_agrees(wanted: String, baseline_total: Int) -> Bool {
-  let selected = filter(marker_arms, a => a.name == wanted)
-  count(selected) == 1 && all(selected, a => arm_agrees(a: a, baseline_total: baseline_total))
+test fn m_every_arm_behaves_as_declared() -> CompileFixtureRow {
+  rows_all([
+    refusing_arm_row(wanted: "named_distinct"),
+    refusing_arm_row(wanted: "named_identical"),
+    accepting_arm_row(wanted: "inline_identical"),
+    accepting_arm_row(wanted: "inline_distinct"),
+    matched_baseline_row(),
+  ])
 }
 
 // NAMES ARE THE SELECTION KEY, SO THEIR UNIQUENESS IS PART OF THE WALL, not hygiene. The sibling
 // brand_nominal_identity_witness_test carries this test for the same reason and this file dropped it
-// when it was adapted.
+// when it was adapted. With every arm now selected BY NAME, these two roster guards are what make a
+// rename, a typo or a duplicated arm loud: the by-name rows below can only agree while the roster is
+// exactly these four.
 fn arm_names() -> List<String> {
   map(marker_arms, a => a.name)
 }
@@ -213,8 +192,13 @@ test fn m_arm_names_are_pairwise_distinct() -> Bool {
 // would green the identical-marker half while the inline half reddened elsewhere in the report, and
 // a reader consulting either alone would draw the opposite conclusion from the one the pair
 // supports. Joined, the only way to pass is for the line to sit exactly where these fixtures put it.
-test fn m_equality_reads_the_name_and_not_the_marker() -> Bool {
-  let baseline = inline_baseline_blocking_total()
-  exactly_one_arm_agrees(wanted: "named_identical", baseline_total: baseline)
-    && exactly_one_arm_agrees(wanted: "inline_distinct", baseline_total: baseline)
+// The original's exactly-one selection guard is carried here by the by-name rows plus the two roster
+// guards above: with names pairwise distinct and the roster exactly four, each by-name row reads
+// exactly one arm.
+test fn m_equality_reads_the_name_and_not_the_marker() -> CompileFixtureRow {
+  rows_all([
+    refusing_arm_row(wanted: "named_identical"),
+    accepting_arm_row(wanted: "inline_distinct"),
+    matched_baseline_row(),
+  ])
 }
