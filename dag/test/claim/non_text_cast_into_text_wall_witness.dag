@@ -1,19 +1,19 @@
 module test.claim.non_text_cast_into_text_wall_witness
 
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_located, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least }
+import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_located, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least, measure_occurrences }
 import std.types { String, Bool, Int }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 // The non-text wall refuses with an InternalError BLOCKING row whose subject names the cast the
 // author wrote; an accepted cast leaves the module with zero blocking rows.
 fn blocking_nonzero(source: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 fn clean(source: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 fn refusals_at_rows(source: String, subject: String, k: Int) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: "InternalError", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: "InternalError", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_occurrences())
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree

@@ -2,7 +2,7 @@ module test.claim.type_ref_hit_ne_bind_measure_witness
 
 import std.dissolution { dissolution_description }
 
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_located, severity_blocking, cmp_eq, cmp_at_least }
+import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_located, severity_blocking, cmp_eq, cmp_at_least, measure_occurrences }
 import gunbc.type_ref_hit_ne_bind_measure.authority {
   type_ref_hit_ne_bind_measure_charter_note,
   type_ref_measure_binding_authority_note,
@@ -18,13 +18,13 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 
 fn unresolved_nonzero(source: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_classes(classes: ["UnresolvedType"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_classes(classes: ["UnresolvedType"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 fn unresolved_clean(source: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_classes(classes: ["UnresolvedType"], severity: severity_blocking()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_classes(classes: ["UnresolvedType"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 fn keyed_rows(source: String, diagnostic_class: String, subject: String, k: Int) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_occurrences())
 }
 
 data row1_own_import_source: String = "module type_ref_row1\nimport std.content_hash { ContentHash }\nfn f(x: ContentHash) -> ContentHash { x }\n"
