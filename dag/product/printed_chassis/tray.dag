@@ -8,7 +8,7 @@ import product.printed_chassis.board_seat {SeatWindow,seat_posts,seat_windows,se
 import product.printed_chassis.tray_panel_features {panel_seam_um,rail_foot_width_um,rail_foot_inset_um,rail_foot_height_um,rail_wall_width_um,rail_wall_offset_um,handle_center_from_edge_um,handle_depth_um,handle_support_center_from_edge_um,handle_support_depth_um,rear_socket_inset_um}
 import product.printed_chassis.cassette_layout {CassetteLayout,current_layout,TrayPrintProcess,a1_mini_tray_process,TrayPolicyReading,TrayPolicyKnown,TrayPolicyRecipeWithoutBrim,process_print_policy,TrayPrintPolicy,partition_layout,TrayPartition,TrayCell,TrayEdge,AcrossColumns,AcrossRows,TrayPartitionKnown,TrayPartitionInvalid,TrayPartitionNeedsOutline}
 import product.printed_chassis.bed_partition {single_piece_capacity}
-import product.printed_chassis.puzzle_join {JoinSize,JoinSmall,JoinMedium,JoinLarge,smaller_sizes,step_down,JoinCode,JoinLock,PlainSeat,SplitSnap,SteppedUndercut,join_dimensions,join_size_name,join_lock_name,DonorPressedDown,ReceiverLoweredOver,lock_insertion,join_protrusion,join_clearance,socket_radius,min_gap_pitches,SeamRun,RunAlongZ,RunAlongX,Connection,TabSpan,TabPlacement,TabsPlaced,TabsDoNotFit,TabsOnlyBesideAnOpening,place_pair,span_without,longest,tab_adds,tab_cuts,socket_cuts,connections_exclude}
+import product.printed_chassis.puzzle_join {JoinSize,JoinSmall,JoinMedium,JoinLarge,smaller_sizes,step_down,JoinCode,JoinLock,PlainSeat,SplitSnap,SteppedUndercut,join_dimensions,join_size_name,join_lock_name,DonorPressedDown,ReceiverLoweredOver,lock_insertion,join_protrusion,join_clearance,socket_radius,min_gap_pitches,SeamRun,RunAlongZ,RunAlongX,Connection,TabSpan,TabPlacement,TabsPlaced,TabsDoNotFit,TabsOnlyBesideAnOpening,place_pair,span_without,longest,tab_adds,socket_cuts,connections_exclude}
 
 // THE CASSETTE TRAY, REALIZED FROM THE DERIVED PARTITION (roadmap printed-tray-realized-from-derived-partition;
 // gunbc-private docs/plans/2026-11-21-join-standard-brief.md). r08 listed four panels P1-P4 by hand and held each
@@ -232,12 +232,11 @@ fn piece_part(pc:TrayPiece,p:TrayPartition,l:CassetteLayout,cs:List<Connection>)
  let received=filter(cs,c=>c.receiver==pc.id)
  let plate=block(w:pc.x_hi-pc.x_lo,h:um(m: panel_t),d:pc.z_hi-pc.z_lo,x:0,y:plate_center_y(),z:0)
  let tabs=flat_map(donated,c=>tab_adds(c:c,y_lo:plate_bottom_y(),y_hi:plate_top_y(),cx:cx,cz:cz))
- let slits=flat_map(donated,c=>tab_cuts(c:c,y_lo:plate_bottom_y(),y_hi:plate_top_y(),cx:cx,cz:cz))
  let sockets=flat_map(received,c=>socket_cuts(c:c,y_lo:plate_bottom_y(),y_hi:plate_top_y(),cx:cx,cz:cz))
  let joins=join(map(concat(donated,received),c=>join([c.id," (",join_size_name(size:c.size),", ",join_lock_name(lock:c.lock),")"],"")),", ")
  part(id:pc.id,name:concat("Tray piece ",pc.id),kind:Printed,scope:Cassette,
   adds:concat([plate],concat(rail_features(pc:pc,p:p),concat(handle_features(pc:pc,p:p,l:l,cx:cx,cz:cz),concat(post_features(pc:pc,cx:cx,cz:cz),tabs)))),
-  cuts:concat(sockets,concat(slits,concat(vent_features(pc:pc,cx:cx,cz:cz),concat(dock_features(pc:pc,l:l,cx:cx,cz:cz),window_features(pc:pc,cx:cx,cz:cz))))),
+  cuts:concat(sockets,concat(vent_features(pc:pc,cx:cx,cz:cz),concat(dock_features(pc:pc,l:l,cx:cx,cz:cz),window_features(pc:pc,cx:cx,cz:cz)))),
   x:cx,y:0,z:cz,ex:sign(v:cx)*65000,ey:12000,ez:sign(v:cz)*55000,plane:LayOnXZ,
   notes:concat("Generated from the derived partition: one body per bed cell, printed flat without support. Board posts with locating nubs at the confirmed holes; the CPU socket backplate stands over an open window. Joins, printed puzzle tabs with no hardware: ",if joins=="" {"none, the whole tray is one body."} else {concat(joins,". The lock styles are a trial; tab size and clearance are proposals for the coupon to settle.")}))
 }

@@ -3,7 +3,7 @@ import std.types {Int,List,Bool,String}
 import std.optional {Present,Absent}
 import std.measure {Micrometer,micrometer,micrometer_count}
 import std.euclidean_geometry {Axis3Y}
-import product.printed_chassis.assembly_geometry {Primitive,block,round}
+import product.printed_chassis.assembly_geometry {Primitive,ProfileVertex,block,round,prism,quarter_arc}
 import product.printed_chassis.tray_panel_features {panel_seam_um}
 
 // ONE CONSTRUCTION FOR EVERY PRINTED-TO-PRINTED JOIN (operator, 2026-11-21; gunbc-private
@@ -103,22 +103,29 @@ fn tab_adds(c:Connection,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> List<Primitive> {
   PlainSeat=>[seam_round(run:c.run,n:h,a:a,diameter:dia,y_lo:y_lo,y_hi:y_hi,cx:cx,cz:cz)]
   SplitSnap=>{
    let r=um(m: split_snap_ridge_height)/2
-   [seam_round(run:c.run,n:h,a:a,diameter:dia,y_lo:y_lo,y_hi:y_hi,cx:cx,cz:cz),seam_round(run:c.run,n:h,a:a,diameter:dia+2*um(m: split_snap_catch),y_lo:mid-r,y_hi:mid+r,cx:cx,cz:cz)]
+   [split_head(run:c.run,n:h,a:a,radius:dia/2,notch_from:dia/4,y_lo:y_lo,y_hi:y_hi,cx:cx,cz:cz),split_head(run:c.run,n:h,a:a,radius:dia/2+um(m: split_snap_catch),notch_from:dia/4,y_lo:mid-r,y_hi:mid+r,cx:cx,cz:cz)]
   }
   SteppedUndercut=>[seam_round(run:c.run,n:h,a:a,diameter:dia+2*um(m: stepped_undercut_step),y_lo:y_lo,y_hi:mid,cx:cx,cz:cz),seam_round(run:c.run,n:h,a:a,diameter:dia,y_lo:mid,y_hi:y_hi,cx:cx,cz:cz)]
  }))
 }
-// The split snap's slit, cut from the donor: it runs from a quarter of the way into the head to past its far
-// edge, the full height, so the head's two halves can close on it during insertion.
-fn tab_cuts(c:Connection,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> List<Primitive> {
- let d=join_dimensions(size: c.size)
- let h=head_center(d: d)
- let dia=um(m: d.head_diameter)
- let s=um(m: split_snap_slit)
- match c.lock {
-  SplitSnap=>map(c.tabs,a=>seam_block(run:c.run,n_lo:h-dia/4,n_hi:h+dia/2+um(m: split_snap_catch)+1000,a_lo:a-s/2,a_hi:a+s/2,y_lo:y_lo-1000,y_hi:y_hi+1000,cx:cx,cz:cz))
-  PlainSeat=>[]
-  SteppedUndercut=>[]
+// THE SPLIT SNAP'S HEAD, as the printed shape itself: the round head with the slit as a notch, running from a
+// quarter of the way into the head (notch_from before its centre) out through its far edge, the full height, so
+// the two halves close on it during insertion. Drawing the notch into the outline, rather than cutting a slit
+// from a round head, keeps the part's declared extent equal to what prints: the slit takes the tip of the
+// round, and a cut that trims a part's extent is refused by the CAD check (dry run of the r09 tray on srv1,
+// 2026-12-13: P1 printed 0.043 mm shorter than modeled). The outline is the 64-point circle of
+// assembly_geometry quarter_arc, inside the true circle by at most its chord sag (8 um at 6.6 mm), so the head
+// stays inside its socket. Coordinates are (n, a) about the head's centre, n toward the receiver.
+fn split_head(run:SeamRun,n:Int,a:Int,radius:Int,notch_from:Int,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> Primitive {
+ let w=um(m: split_snap_slit)/2
+ let circle=flat_map([0,1,2,3],q=>map(filter(enumerate(quarter_arc(cu:0,cv:0,r:radius,q:q)),e=>e.first<16),e=>e.second))
+ let kept=filter(circle,p=>!(p.u>0-notch_from && p.v<w && p.v>0-w))
+ let first_kept=match kept.first() {Present {value:p}=>p.u Absent=>0}
+ let last_kept=match reverse(kept).first() {Present {value:p}=>p.u Absent=>0}
+ let local=concat([ProfileVertex {u:first_kept,v:w}],concat(kept,[ProfileVertex {u:last_kept,v:0-w},ProfileVertex {u:0-notch_from,v:0-w},ProfileVertex {u:0-notch_from,v:w}]))
+ match run {
+  RunAlongZ {x:s}=>prism(outline:map(local,p=>ProfileVertex {u:s+n+p.u-cx,v:a+p.v-cz}),axis:Axis3Y,length:y_hi-y_lo,x:0,y:(y_lo+y_hi)/2,z:0)
+  RunAlongX {z:s}=>prism(outline:reverse(map(local,p=>ProfileVertex {u:a+p.v-cx,v:s+n+p.u-cz})),axis:Axis3Y,length:y_hi-y_lo,x:0,y:(y_lo+y_hi)/2,z:0)
  }
 }
 // THE SOCKET, cut from the receiver: the tab grown by the clearance on every face, running 1 mm past the plate
