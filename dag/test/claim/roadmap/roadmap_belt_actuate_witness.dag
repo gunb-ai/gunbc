@@ -36,6 +36,7 @@ import gunbc.roadmap.roadmap_review_function { review_report_absent }
 import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessAbsent, WorkerProcessExited, WorkerProcessRunning, WorkerProcessSignaled, WorkerProcessUnobserved }
 import std.types { String, Int, List, Bool }
 import gunbc.roadmap.roadmap_model {
+  Pathless,
   RoadmapNodeId,
   RoadmapNode,
   RoadmapNodeIdentity,
@@ -1741,6 +1742,11 @@ test fn observe_only_instance_refuses_dispatch_and_stop() -> Bool {
   let dispatched = belt_dispatch_node_for_instance(
     instance: preview,
     node_id: "declaration-identity-switchover",
+    // The row judges the instance's actuating permission, not the claim: an undeclared leaf is what the
+    // CLI carries when it declares none (GUNBC_BELT_LEAF unset), and the refusal under test comes before
+    // any leaf law is reached. What a declared leaf opens is pinned by
+    // //test/claim/roadmap/roadmap_dispatch_claim_witness.
+    grain: Pathless,
   )
   let stopped = belt_stop_node_for_instance(
     instance: preview,
@@ -2603,7 +2609,10 @@ fn staged_post_over_canary(graph: LaunchGraphStanding, standing: LaunchHostStand
     graph: graph,
     merged: [],
     node_id: node_id,
-    request: LaunchAutonomous,
+    // The route a dispatch takes reads no grain: which claim a launch opens (and whether the guard admits
+    // the leaf it declared) is gunbc.roadmap.roadmap_attempt_request_binding's decision at staging, pinned
+    // by //test/claim/roadmap/roadmap_dispatch_claim_witness. These rows judge the route.
+    request: LaunchAutonomous { grain: Pathless },
     executor: ExecutorDefault,
     cause: Operator,
   )
@@ -2924,6 +2933,11 @@ test fn the_operator_cli_dispatch_continues_an_ended_lineage() -> Bool {
     standing: launch_fixture_standing_clear(mode: Paused),
     graph: launch_fixture_canary_graph(),
     node_id: roadmap_launch_canary_parent_node_id() as String,
+    // The CLI path's own undeclared declaration (GUNBC_BELT_LEAF unset): this row judges the CAUSE gate,
+    // which refuses before staging, and the canary parent carries no decomposition, so a Pathless claim
+    // would be admitted there. The leaf law itself is pinned by
+    // //test/claim/roadmap/roadmap_dispatch_claim_witness.
+    grain: Pathless,
   ) {
     SpawnNotAdmitted { node_id: _, refusal: LaunchCauseNotPermitted { cause, mode: _ } } =>
       (match cause { Operator => true  _ => false })
@@ -2960,7 +2974,8 @@ test fn the_spawn_fold_refuses_the_timers_continue_at_the_gate() -> Bool {
         provider_wire_label: "codex",
         launch: LaunchIdentity { node_id: ex.node_id, cause: Timer, mode: ex.mode, instance_id: ex.instance_id, revision: ex.revision },
         prepared: prepared,
-        request: LaunchAutonomous,
+        // A route decision never reads the grain; see staged_post_over_canary above.
+        request: LaunchAutonomous { grain: Pathless },
         decision: NextAttempt { reason: "review requested changes", from_branch: "roadmap/belt-continue-node/a1" },
       ) {
         SpawnFailed { node_id, step, detail: _, provider: _, launch } =>
