@@ -11680,10 +11680,10 @@ fn body_lower_operation_requires(shell: Node) -> Outcome<Node> {
     Absent => outcome_rejected(d: body_lower_diagnostic(reason: ^body_lowering_reason_operation_requires_unread, n: shell))
     Present { value: captured } =>
       match body_lower_find_production_shell_optional(root: captured, emitted: ^dag_surface_op_requires_none) {
-        Present { value: word } => outcome_accepted(value: node_with_occurrence_id(kind: TypeNode { connective: Atom { identity: ^requirements_declared_none } }, children: [], occurrence_id: word.occurrence_id))
+        Present { value: word } => outcome_accepted(value: node_with_occurrence_id(kind: TypeNode { connective: Atom { identity: ^requirements_opaque } }, children: [], occurrence_id: word.occurrence_id))
         Absent =>
           match body_lower_find_production_shell_optional(root: captured, emitted: ^dag_surface_op_requires_opaque) {
-            Present { value: word } => outcome_accepted(value: node_with_occurrence_id(kind: TypeNode { connective: Atom { identity: ^requirements_opaque } }, children: [], occurrence_id: word.occurrence_id))
+            Present { value: word } => outcome_accepted(value: node_with_occurrence_id(kind: TypeNode { connective: Atom { identity: ^requirements_declared_none } }, children: [], occurrence_id: word.occurrence_id))
             Absent => body_lower_operation_requires_members(shell: shell, captured: captured)
           }
       }
