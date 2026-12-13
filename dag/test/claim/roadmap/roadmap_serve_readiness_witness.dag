@@ -13,8 +13,9 @@ module test.claim.roadmap.roadmap_serve_readiness_witness
 // NO HOST IS READ BY THE PROBE CLAIMS. plan, read, freshness and the clock instant are all SUPPLIED
 // (gunbc.design_argument::witness_one_interface), so every arm — absent, unusable, stale by event,
 // over age, unparseable, refused clock, refused projection — is driven without a disk or a clock in
-// sight. The boundary is exercised only by the two route claims, which drive the served entry on the
-// srv2 preview instance, never the deployed srv1 instance (whose pin belongs to R3).
+// sight; nothing in this module reads a disk, a clock or a host, and nothing in it pays for a render.
+// The route itself is claimed once, over a claim-made root, by
+// test.claim.roadmap.roadmap_serve_readiness_route_wet_witness — see the note at the foot of this file.
 
 import std.types { String, Int, Bool, HttpStatus }
 import std.measure { second_count }
@@ -22,7 +23,7 @@ import std.content_hash { Fnv1a64Structural, Fnv1a64StructuralDigestHex }
 import std.optional { Present, Absent }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import extdeps.http.server {
-  ServeWireHeader, ServedRouteTable,
+  ServedRouteTable,
   SelectedDynamic, SelectedStatic, MethodNotAllowed, NoRouteMatched, serve_select_route,
   ServedRouteTableBuilt, ServedRouteTableBuildRefused,
 }
@@ -30,15 +31,13 @@ import extdeps.ietf.http_semantics { HttpMethod, GET }
 import gunbc.readiness { Ready, Pending, Refused }
 import gunbc.running_release_identity { running_release_revision_key, running_release_surface_identity_key }
 import gunbc.live_deploy.belt_cadence { belt_standings_refresh_staleness_horizon }
-import gunbc.roadmap.roadmap_dashboard_instance { srv2_preview_dashboard_instance }
 import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused }
 import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
 import gunbc.roadmap.roadmap_site_surface_types { HealthzAnsweredUnhealthy, HealthzProbeRefused }
 import gunbc.roadmap.roadmap_serve {
-  roadmap_serve_handle_over, roadmap_serve_route_table_build,
-  RoadmapServeHandler, RoadmapServeReadinessHandler, HealthzHandler, DailyBodyRenderedUnderThisPlan,
+  roadmap_serve_route_table_build,
+  RoadmapServeHandler, RoadmapServeReadinessHandler, HealthzHandler,
 }
-import gunbc.auth.request_authentication { IngressUnattested }
 import gunbc.live_deploy.readiness {
   ServiceReadyEvidence, ServiceProbeUnanswered,
   service_readiness_reason,
@@ -199,26 +198,6 @@ fn ready_readiness() -> RoadmapServeReadiness {
   )
 }
 
-// THE CLOSED ARM VOCABULARY: total over the two coproducts plus Ready's one word. An arm added on
-// either side without a word here — or a word the render does not emit — fails the route claim that
-// checks every served answer against this list.
-fn readiness_arm_vocabulary() -> List<String> {
-  [
-    "bytes_current",
-    "bytes_absent",
-    "bytes_unusable",
-    "bytes_stale_by_event",
-    "bytes_over_age",
-    "observed_at_unparseable",
-    "projection_refused",
-    "age_law_refused",
-  ]
-}
-
-fn vocabulary_admits(word: String) -> Bool {
-  any(readiness_arm_vocabulary(), w => w == word)
-}
-
 // The words of a decoded reply, so a claim states what it expects instead of matching an arm shape
 // twice. An unreadable reply has no word and no arm, which is itself the assertion several claims make.
 fn reply_word(reply: RoadmapServeReadinessReply) -> String {
@@ -231,22 +210,8 @@ fn reply_word(reply: RoadmapServeReadinessReply) -> String {
   }
 }
 
-fn reply_arm(reply: RoadmapServeReadinessReply) -> String {
-  match reply {
-    ServeReadinessReplyReady { answering: _, evidence: _ } => "bytes_current"
-    ServeReadinessReplyPending { answering: _, arm: a, detail: _ } => a
-    ServeReadinessReplyRefused { answering: _, arm: a, detail: _ } => a
-    ServeReadinessReplyUnreadable { reason: _ } => ""
-    ServeReadinessReplyTransportRefused { detail: _ } => ""
-  }
-}
-
 fn reply_reason(reply: RoadmapServeReadinessReply) -> String {
   served_readiness_reply_reason(reply: reply)
-}
-
-fn wire_header_value(headers: List<ServeWireHeader>, name: String) -> String {
-  fold(headers, init: "", f: (acc, h) => if acc == "" && h.name == name { h.value } else { acc })
 }
 
 // ── THE BODIES THE DECODE READS, BUILT MEMBER BY MEMBER ──────────────────────────────────────────
@@ -948,49 +913,13 @@ test fn the_readyz_route_is_selected_by_the_one_table_and_healthz_keeps_its_own(
     && count(table.routes) > 0
 }
 
-// THE INHABITANCE CLAIM, ON THE REAL ROUTE. Driving the served entry: the answer carries a closed arm
-// word, its status is the status that arm maps to, its body decodes under the contract, and the L1
-// provenance account names this surface. And the ticket's control on the route itself: an entry given a
-// REFUSED projection answers 503 quoting `projection_refused` — it does not answer ready.
-// The instance is the srv2 preview, never the deployed srv1 instance.
-test fn the_served_readyz_route_answers_the_typed_probe_and_a_refused_plan_refuses_it() -> Bool {
-  let answered = roadmap_serve_handle_over(
-    instance: srv2_preview_dashboard_instance(),
-    plan: fn() { fixture_plan() },
-    daily_body: DailyBodyRenderedUnderThisPlan,
-    method: "GET",
-    path: roadmap_serve_readiness_path as String,
-    body: "",
-    tailscale_identity: "",
-    ingress: IngressUnattested,
-    request_headers: [],
-    release_revision: deploy_witness_release_revision,
-  )
-  let refused = roadmap_serve_handle_over(
-    instance: srv2_preview_dashboard_instance(),
-    plan: fn() { fixture_refused_plan("the acceptance log is not readable: exit 128") },
-    daily_body: DailyBodyRenderedUnderThisPlan,
-    method: "GET",
-    path: roadmap_serve_readiness_path as String,
-    body: "",
-    tailscale_identity: "",
-    ingress: IngressUnattested,
-    request_headers: [],
-    release_revision: deploy_witness_release_revision,
-  )
-  let reply = roadmap_serve_readiness_of_body(body: answered.body)
-  let refused_reply = roadmap_serve_readiness_of_body(body: refused.body)
-  let surface_stated = wire_header_value(headers: answered.headers, name: "X-Gunbc-Snapshot-Surface")
-  let refused_is_the_projection_refusal = match refused_reply {
-    ServeReadinessReplyRefused { answering: _, arm: arm, detail: d } =>
-      arm == "projection_refused"
-        && string_contains(s: d, pattern: "exit 128")
-        && refused.status == 503
-    _ => false
-  }
-  vocabulary_admits(word: reply_arm(reply: reply))
-    && (answered.status == 200) == (reply_word(reply: reply) == served_readiness_ready_word)
-    && surface_stated == served_readiness_surface_name
-    && string_contains(s: answered.body, pattern: served_readiness_schema)
-    && refused_is_the_projection_refusal
-}
+// THE ROUTE'S OWN INHABITANCE CLAIM IS ELSEWHERE, AND ON PURPOSE. What the real entry answers — the
+// typed probe on the wire, and the refused projection refused at the route rather than answered ready —
+// is claimed by test.claim.roadmap.roadmap_serve_readiness_route_wet_witness
+// the_served_readyz_route_states_the_trees_own_bundle_identity_and_a_refused_plan_refuses_it, which runs
+// the route over a claim-made root. It lives there because the handler states the answering identity by
+// RENDERING the tree's bundle (roadmap_site_tree_surface_bundle), and this witness's law is that no claim
+// of it touches a host or pays a render: thirty claims over supplied values and the modelled route table,
+// and no fact claimed twice (gunbc.design_argument::witness_one_interface). That claim also carries
+// the item this witness deliberately does not supply away: the reply's surface_bundle_identity compared
+// with the tree's own fold, not with a constant.
