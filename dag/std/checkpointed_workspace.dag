@@ -214,7 +214,17 @@ fn workspace_head_entry_object(entry: WorkspaceHeadEntry) -> FabricObject {
 // cost). Length prefixes count CODE POINTS, matching length() in workspace_head_entry_object, and
 // every number (a length, a generation, a size) is read by parse_int over its own collected digits.
 // The cost control re-runs by name: gunbc.instruments.workspace_entry_decode_scaling decode_scaling.
-type WorkspaceBodyKind = WorkspaceBodyRevision | WorkspaceBodyFence
+type WorkspaceBodyKind = WorkspaceBodyRevision | WorkspaceBodyFence | WorkspaceBodyLegacyRevision | WorkspaceBodyLegacyFence
+
+// RED ONLY: the deleted old spelling, accepted again.
+fn workspace_body_kind_is_legacy(kind: WorkspaceBodyKind) -> Bool {
+  match kind {
+    WorkspaceBodyRevision => false
+    WorkspaceBodyFence => false
+    WorkspaceBodyLegacyRevision => true
+    WorkspaceBodyLegacyFence => true
+  }
+}
 
 type WorkspaceBodyPhase
   = BodyKindLiteral { rest: List<Int> }
@@ -246,7 +256,23 @@ type WorkspaceBodyScan {
 fn workspace_body_kind_literal(kind: WorkspaceBodyKind) -> String {
   match kind {
     WorkspaceBodyRevision => "workspace.revision;"
+    WorkspaceBodyLegacyRevision => "workspace.revision;"
     WorkspaceBodyFence => "workspace.fence;"
+    WorkspaceBodyLegacyFence => "workspace.fence;"
+  }
+}
+
+// RED ONLY: after the key text the old spelling asked for ";epoch=", not ";g".
+fn workspace_body_after_key_text(scan: WorkspaceBodyScan, key: String) -> WorkspaceBodyScan {
+  WorkspaceBodyScan {
+    kind: scan.kind,
+    phase: BodyGenerationLiteral { rest: unicode_scalar_unfold(s: if workspace_body_kind_is_legacy(kind: scan.kind) { ";epoch=" } else { ";g" }) },
+    field: [],
+    key: key,
+    generation: scan.generation,
+    path: scan.path,
+    chunk: scan.chunk,
+    entries: scan.entries,
   }
 }
 
@@ -292,7 +318,16 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
     BodyMalformed => scan
     BodyComplete => workspace_body_malformed(scan: scan)
     BodyKindLiteral { rest: rest } => workspace_body_literal_step(scan: scan, rest: rest, c: c, more: r => BodyKindLiteral { rest: r }, next_phase: BodyKeyTag)
-    BodyKeyTag => if c == code_point(c: "K") { workspace_body_to(scan: scan, phase: BodyKeyLength, field: []) } else { workspace_body_malformed(scan: scan) }
+    BodyKeyTag =>
+      if c == code_point(c: "K") && !workspace_body_kind_is_legacy(kind: scan.kind) {
+        workspace_body_to(scan: scan, phase: BodyKeyLength, field: [])
+      } else {
+        if c == code_point(c: "W") && workspace_body_kind_is_legacy(kind: scan.kind) {
+          workspace_body_to(scan: scan, phase: BodyKeyLength, field: [])
+        } else {
+          workspace_body_malformed(scan: scan)
+        }
+      }
     BodyKeyLength =>
       if c == code_point(c: ":") { workspace_body_length_closed(scan: scan, text: n => BodyKeyText { remaining: n }) } else { workspace_body_to(scan: scan, phase: BodyKeyLength, field: Cons { head: c, tail: scan.field }) }
     BodyKeyText { remaining: r } => {
@@ -300,7 +335,7 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
       if r > 1 {
         workspace_body_to(scan: scan, phase: BodyKeyText { remaining: r - 1 }, field: field)
       } else {
-        WorkspaceBodyScan { kind: scan.kind, phase: BodyGenerationLiteral { rest: unicode_scalar_unfold(s: ";g") }, field: [], key: workspace_body_field_text(field: field), generation: scan.generation, path: scan.path, chunk: scan.chunk, entries: scan.entries }
+        workspace_body_after_key_text(scan: scan, key: workspace_body_field_text(field: field))
       }
     }
     BodyGenerationLiteral { rest: rest } => workspace_body_literal_step(scan: scan, rest: rest, c: c, more: r => BodyGenerationLiteral { rest: r }, next_phase: BodyGenerationDigits)
@@ -311,7 +346,7 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
         match parse_int(s: workspace_body_field_text(field: scan.field)) {
           Absent => workspace_body_malformed(scan: scan)
           Present { value: e } =>
-            WorkspaceBodyScan { kind: scan.kind, phase: match scan.kind { WorkspaceBodyRevision => BodyEntryStart  WorkspaceBodyFence => BodyComplete }, field: [], key: scan.key, generation: e, path: scan.path, chunk: scan.chunk, entries: scan.entries }
+            WorkspaceBodyScan { kind: scan.kind, phase: match scan.kind { WorkspaceBodyRevision => BodyEntryStart  WorkspaceBodyLegacyRevision => BodyEntryStart  WorkspaceBodyFence => BodyComplete  WorkspaceBodyLegacyFence => BodyComplete }, field: [], key: scan.key, generation: e, path: scan.path, chunk: scan.chunk, entries: scan.entries }
         }
       }
     BodyEntryStart => if c == code_point(c: "F") { workspace_body_to(scan: scan, phase: BodyPathLength, field: []) } else { workspace_body_malformed(scan: scan) }
@@ -362,8 +397,8 @@ fn workspace_body_scan(cps: List<Int>, kind: WorkspaceBodyKind) -> WorkspaceBody
   let start = WorkspaceBodyScan { kind: kind, phase: BodyKindLiteral { rest: unicode_scalar_unfold(s: workspace_body_kind_literal(kind: kind)) }, field: [], key: "", generation: 0, path: "", chunk: none, entries: [] }
   let done = fold(cps, init: start, f: (scan, c) => workspace_body_step(scan: scan, c: c))
   match done.phase {
-    BodyEntryStart => match kind { WorkspaceBodyRevision => Present { value: done }  WorkspaceBodyFence => none }
-    BodyComplete => match kind { WorkspaceBodyFence => Present { value: done }  WorkspaceBodyRevision => none }
+    BodyEntryStart => match kind { WorkspaceBodyRevision => Present { value: done }  WorkspaceBodyLegacyRevision => Present { value: done }  WorkspaceBodyFence => none  WorkspaceBodyLegacyFence => none }
+    BodyComplete => match kind { WorkspaceBodyFence => Present { value: done }  WorkspaceBodyLegacyFence => Present { value: done }  WorkspaceBodyRevision => none  WorkspaceBodyLegacyRevision => none }
     BodyKindLiteral { rest: _ } => none
     BodyKeyTag => none
     BodyKeyLength => none
@@ -404,7 +439,23 @@ fn workspace_head_entry_decode(object: FabricObject) -> WorkspaceHeadEntry? {
           }
         Absent =>
           match workspace_body_scan(cps: cps, kind: WorkspaceBodyFence) {
-            Absent => none
+            Absent =>
+              match workspace_body_scan(cps: cps, kind: WorkspaceBodyLegacyRevision) {
+                Present { value: r } =>
+                  match workspace_body_writer(scan: r) {
+                    Absent => none
+                    Present { value: w } => Present { value: WorkspaceRevision { writer: w, parent: link, entries: reverse(r.entries) } }
+                  }
+                Absent =>
+                  match workspace_body_scan(cps: cps, kind: WorkspaceBodyLegacyFence) {
+                    Absent => none
+                    Present { value: f } =>
+                      match workspace_body_writer(scan: f) {
+                        Absent => none
+                        Present { value: w } => Present { value: WorkspaceFence { writer: w, parent: link } }
+                      }
+                  }
+              }
             Present { value: f } =>
               match workspace_body_writer(scan: f) {
                 Absent => none
@@ -424,6 +475,23 @@ fn workspace_head_entry_decode(object: FabricObject) -> WorkspaceHeadEntry? {
 // would have refused, and the refusal is one law asked twice (at the mint, at the read) rather than a
 // decoder with opinions of its own.
 fn workspace_body_writer(scan: WorkspaceBodyScan) -> WorkspaceWriter? {
+  if workspace_body_kind_is_legacy(kind: scan.kind) {
+    // RED ONLY: the old spelling carried NO SLOT at all; a reader that admits it must invent one.
+    match workspace_attempt_of(subject: scan.key) {
+      WorkspaceAttemptRefused { subject: _, cause: _ } => none
+      WorkspaceAttemptAdmitted { attempt: a } =>
+        match workspace_key_of(attempt: a, slot: "worker") {
+          WorkspaceKeyRefused { slot: _, cause: _ } => none
+          WorkspaceKeyAdmitted { key: k } =>
+            match workspace_writer_of(key: k, generation: scan.generation) {
+              WorkspaceWriterSubjectRefused { subject: _, cause: _ } => none
+              WorkspaceWriterSlotRefused { slot: _, cause: _ } => none
+              WorkspaceWriterGenerationRefused { generation: _ } => none
+              WorkspaceWriterAdmitted { writer: w } => Present { value: w }
+            }
+        }
+    }
+  } else {
   match workspace_key_split(spelling: scan.key) {
     Absent => none
     Present { value: parts } =>
@@ -441,6 +509,7 @@ fn workspace_body_writer(scan: WorkspaceBodyScan) -> WorkspaceWriter? {
               }
           }
       }
+  }
   }
 }
 
