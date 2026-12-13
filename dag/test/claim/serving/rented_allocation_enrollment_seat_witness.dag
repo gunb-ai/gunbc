@@ -10,6 +10,8 @@ import std.optional { Present, Absent }
 import product.fabric.flex_vast_shadow { flex_vast_offer_key_of_id }
 import product.fabric.identity { FabricIdentity }
 import product.fabric.supply { SupplierOffer }
+import product.fabric.provider_route { ProviderRoute, ProviderRegionRead, ProviderRouteObserved, ProviderRouteRegionUnobserved }
+import product.supplier.vast_ai { vast_ai_route }
 import std.decl_ref { DeclarationRef, decl_ref }
 import std.measure { byte_size_count, hardware_thread_count_value }
 import std.decimal { ExactDecimal }
@@ -53,19 +55,27 @@ import test.claim.serving.rented_instance_offer_witness { i_instance }
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn s_offer() -> SupplierOffer<NonEmptyStr> {
+  s_offer_routed(route: i_instance(gpus: 1).route)
+}
+
+fn s_offer_routed(route: ProviderRoute) -> SupplierOffer<NonEmptyStr> {
   let o = i_instance(gpus: 1)
   SupplierOffer {
     id: FabricIdentity { principal: o.id.principal, key: flex_vast_offer_key_of_id(id: 4242) },
-    executor: o.executor, route: o.route, shape: o.shape, capabilities: o.capabilities, trust_domain: o.trust_domain,
+    executor: o.executor, route: route, shape: o.shape, capabilities: o.capabilities, trust_domain: o.trust_domain,
     isolation: o.isolation, quantity_bound: o.quantity_bound, ready_at: o.ready_at, quote: o.quote,
     billing_quantum: o.billing_quantum, evidence: o.evidence,
   }
 }
 
 fn s_read_allocation() -> RentedServingAllocation {
+  s_read_allocation_offering(offer: s_offer())
+}
+
+fn s_read_allocation_offering(offer: SupplierOffer<NonEmptyStr>) -> RentedServingAllocation {
   let base = a_allocation(route: a_tunnel(target_port: 8000))
   RentedServingAllocation {
-    identity: base.identity, origin: base.origin, contract: RentedContractRead { offer: s_offer() },
+    identity: base.identity, origin: base.origin, contract: RentedContractRead { offer: offer },
     card: base.card, end: base.end, engine: base.engine, artifact: base.artifact, host: base.host, route: base.route,
   }
 }
@@ -145,15 +155,41 @@ test fn the_derived_intent_is_inference_participation_over_a_provider_guest_with
 // THE RENTED-ALLOCATION ROW IS ONE OF THE SIX ADMITTED BEFORE RECEIPTS
 // (gunbc.design_ruling::reach_admission_carries_its_evidence_operator_ruled_2026_12_13), and the gate admits the intent
 // this derivation produces because its guest route names Vast.ai -- the green half of the closure whose red is
-// test.claim.fleet.fleet_enrollment_policy_witness::a_seventh_row_on_the_pre_receipt_arm_refuses.
-test fn the_derived_intent_is_admitted_as_the_rented_allocation_pre_receipt_row() -> Bool {
-  match s_derive(standings: s_documented_standings(), acquisition: Absent) {
+// test.claim.fleet.fleet_enrollment_policy_witness::a_seventh_row_on_the_pre_receipt_arm_refuses. The offer's route is
+// the one product.supplier.vast_ai::vast_ai_route binds for a read region, the route a real Vast offer carries
+// (bind_vast_ai_offer); the shared fixture offer above carries another provider's route, which the gate refuses, and
+// that is the second half: the same derivation over a non-Vast route is NOT covered by the rented-allocation row.
+data observed_region: NonEmptyStr = "observed-region-for-this-witness"
+
+fn s_derive_routed(route: ProviderRoute) -> RentedHostEnrollmentDerivation {
+  rented_allocation_host_enrollment(a: s_read_allocation_offering(offer: s_offer_routed(route: route)), host: s_host(arch: "amd64"), host_decl: s_host_decl(), standings: s_documented_standings(), acquisition: Absent)
+}
+
+fn s_derived_intent_admitted(r: RentedHostEnrollmentDerivation) -> Bool {
+  match r {
     RentedHostEnrollmentDerived { allocation: _, intent: i } =>
       match reach_admission_for_enrollment(intent: i) {
         HostReachAdmitted => true
         HostReachRefused { host: _, reason: _ } => false
       }
     RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
+  }
+}
+
+fn s_derived(r: RentedHostEnrollmentDerivation) -> Bool {
+  match r {
+    RentedHostEnrollmentDerived { allocation: _, intent: _ } => true
+    RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
+  }
+}
+
+test fn the_derived_intent_is_admitted_as_the_rented_allocation_pre_receipt_row() -> Bool {
+  match vast_ai_route(region: ProviderRegionRead { region: decl_ref(module_path: "test.claim.serving.rented_allocation_enrollment_seat_witness", decl_name: "observed_region") }) {
+    ProviderRouteRegionUnobserved { obligation: _ } => false
+    ProviderRouteObserved { route: vast } =>
+      s_derived_intent_admitted(r: s_derive_routed(route: vast))
+        && s_derived(r: s_derive(standings: s_documented_standings(), acquisition: Absent))
+        && s_derived_intent_admitted(r: s_derive(standings: s_documented_standings(), acquisition: Absent)) == false
   }
 }
 
