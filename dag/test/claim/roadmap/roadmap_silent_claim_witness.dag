@@ -414,8 +414,10 @@ test fn a_fork_on_one_item_is_still_unestablished_when_another_item_shares_the_l
   let whole_log = [other_claim, claim, other_rel, prog, rel]
   let standing = read_standing(envs: whole_log, claim: claim.id, read_on: day(2026, 12, 21))
   (match standing {
+    // the tips come out in the order the log was read (roadmap_event_tips filters the envelopes as they
+    // stand), and this log presents the progress branch first — both heads are pinned by id either way.
     ClaimStandingUnestablished { claim: got, reason: reason } =>
-      ((got) == (claim.id)) && ((reason) == (ClaimHistoryForked { heads: [rel.id, prog.id] }))
+      ((got) == (claim.id)) && ((reason) == (ClaimHistoryForked { heads: [prog.id, rel.id] }))
     ClaimClockUnreadable { claim: _, recorded_at: _ } => false
     ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
     ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
