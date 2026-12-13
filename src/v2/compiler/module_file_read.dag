@@ -373,10 +373,12 @@ fn module_file_presence_acquired(
         ModuleFileRead { path: path, declared_module: module_name, imports: [] }
       } else if !is_empty(xs: acquisition)
         && contains(xs: acquisition_directories(acquisition: acquisition), item: parent_directory_of(path: path), eq: string_eq) {
+        // RED r19: the enumerated-absent answer is withheld -- absence is stated
+        // but NOT established, so the fold must refuse, never conclude exclusion.
         ModuleFileAbsent {
           path: path,
-          established: true,
-          cause: concat("not acquired under ", concat(parent_directory_of(path: path), ": the acquisition enumerated this directory and holds no such file"))
+          established: false,
+          cause: concat("RED r19: absence under ", concat(parent_directory_of(path: path), " is not established"))
         }
       } else {
         match presence {
