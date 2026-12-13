@@ -1,0 +1,215 @@
+module test.claim.host.host_held_state_collector_scratch_wet_witness
+
+// THE SCRATCH-ROOT HALF OF THE WET COLLECTOR CONTROLS, ENROLLED IN THE REQUIRED FLOOR. These are the five wet
+// claims of node://host-held-state-has-declared-retention that run ONLY under a directory the claim itself mints
+// with mktemp (`/tmp/gunbc-host-held-state-wet-<label>.XXXXXX`): every entry is created here, listed here, aged by
+// the run's declared instant and removed here, and the root is gone when the claim returns. Nothing in this module
+// reads an instance's declared root or the real event-snapshot root in /tmp, no claim here EFFECTS on a unit
+// manager, and the only class whose removal runs at all is the exit spool's done stage.
+//
+// WHY THESE FIVE ARE A MODULE OF THEIR OWN: SCOPE, NOT COST. What bounds them is what they may TOUCH -- each mints
+// its own root with mktemp, acts on nothing outside it, and removes it before it returns, so an unattended run of one
+// of these cannot damage host state. That is a different property from being cheap, and the enrolment does not rest
+// on being cheap: it rests on the operator's ruling msg_b86d6a46 of 2026-12-13, recorded as gunbc.design_ruling::
+// host_held_state_retention_figures_and_scratch_enrolment_2026_12_13.
+//
+// WHAT WAS MEASURED, with the host and the commit named so a reader can tell a measurement from a bound. On srv1 at
+// 7801694b6028f9c7f1cf9713a3792dea67a0c39d, one label per invocation in its own scope with --wet, the five cost 272,
+// 2041, 2156, 2539 and 2875 eval_steps (the table is in the PR thread at
+// https://github.com/gunb-ai/gunbc/pull/17925#issuecomment-7661611947); the same run at d254320913ae09601c8fb77cc6a124331098ccba
+// gives 273, 2048, 2163, 2546 and 2882. Those are figures from runs, not a ceiling these claims guarantee: a claim's cost is a property of the run and the host as
+// much as of the claim, which is exactly why the six claims that list a root the HOST holds are not enrolled and are
+// carried as MANUAL RECEIPTS instead -- four of those six measured OVER the carrier's standard
+// max_eval_steps_per_claim on a host with a real root to list (88729 to 117244 eval_steps at 7801694b602, in the same
+// srv1 table), and no cap on released entries bounds the work of listing the whole root.
+//
+// WHY A MODULE OF THEIR OWN AT ALL: the required floor enrols at MODULE grain -- one exact module name per row
+// (gunbc.v2.workflow.required_floor required_gate_authored_modules, and the roster grows by operator ruling) -- so a
+// row naming the sibling module would have enrolled those six along with these five. Separating them is what lets the
+// five be admitted without admitting the six.
+//
+// ENROLLED, NOT EXECUTED. The row places this module in the required floor's selected subject and NO LANE EXECUTES
+// THAT SUBJECT: required-path execution remains withdrawn under gunbc.rung_drop v1_required_lanes_withdrawn, and wet
+// claims have no CI wet lane, so the row selects the module and claims no floor verdict. Each of the five is green
+// by execution in the per-label runs cited on the change that enrolled them, never transcribed here.
+//
+// THE FIXTURES ARE NOT COPIED. The record names, the minted root, the removal checkers and the aged instant live in
+// the sibling module, which still holds the six real-root labels, and are imported -- one home for a fixture. A
+// reader who wants the wet collector controls whole reads both modules; a reader who wants to know what may run
+// unattended on a host reads this one.
+
+import std.types { Bool, String, FilePath }
+import std.algebra { string_contains }
+import std.optional { Present, Absent }
+import extdeps.shell
+import gunbc.persistent_instance_roots { ExitSpoolDoneStage, host_held_state_collection_max_entries_per_run }
+import gunbc.host.host_held_state_collector {
+  HostHeldStatePass, HostHeldStatePassRan, HostHeldStatePassRefused,
+  HostHeldStateAction, HostStateReleaseAction, HostStateCapAction, HostStateKeepAction, HostStateUnreadableAction,
+  HostStateDryRun, HostStateApply, host_held_state_drain,
+}
+import test.claim.host.host_held_state_collector_wet_witness {
+  wet_future_run_days,
+  wet_invocation_released,
+  wet_invocation_kept,
+  wet_invocation_sibling_a,
+  wet_invocation_sibling_b,
+  wet_invocation_dry_a,
+  wet_invocation_dry_b,
+  wet_record_name,
+  wet_scratch,
+  wet_done_dir,
+  wet_make_record,
+  wet_exists,
+  wet_action_at,
+  wet_remove_scratch,
+  wet_instant_ahead_of_the_clock,
+  wet_actions,
+  wet_pass_ran,
+  wet_release_effect_ran_on,
+  wet_release_effect_says_dry_run_on,
+  wet_kept,
+  wet_reported_unreadable,
+}
+
+// ── CONTROL 2, ON THE REAL ROUTE: AN ENTRY PAST ITS RETENTION IS COLLECTED AND REPORTED ─────────
+//
+// The report says one release whose effect RAN, and the entry is gone when the claim looks for it -- looked for
+// by a route that is not the collector's own listing, so the claim cannot be satisfied by the same call the
+// removal used.
+test fn a_record_past_its_retention_is_removed_and_reported() -> Bool {
+  let scratch = wet_scratch(label: "released")
+  let name = wet_record_name(invocation: wet_invocation_released)
+  let made = wet_make_record(scratch: scratch, name: name)
+  let pass = host_held_state_drain(
+    class: ExitSpoolDoneStage,
+    instance_root: scratch,
+    now: wet_instant_ahead_of_the_clock(days: wet_future_run_days),
+    mode: HostStateApply,
+    allowance: host_held_state_collection_max_entries_per_run,
+  )
+  let actions = wet_actions(pass: pass)
+  let ran = made && wet_pass_ran(pass: pass)
+    && count(actions) == 1
+    && wet_release_effect_ran_on(action: wet_action_at(actions: actions, index: 0), name: name)
+  let gone = !wet_exists(scratch: scratch, name: name)
+  let cleaned = wet_remove_scratch(scratch: scratch)
+  ran && gone && cleaned
+}
+
+// ── CONTROL 1, ON THE REAL ROUTE: AN ENTRY INSIDE ITS RETENTION IS KEPT ─────────────────────────
+//
+// The same drain, the same class, the same apply mode, the entry the claim just made: at the host's own instant
+// nothing is released, the action is a KEEP that names the retention, and the directory is still there. This is
+// the positive control that keeps the removal route honest -- a collector that removed everything would pass the
+// claim above and fail this one.
+test fn a_record_inside_its_retention_is_kept_and_left_in_place() -> Bool {
+  let scratch = wet_scratch(label: "kept")
+  let name = wet_record_name(invocation: wet_invocation_kept)
+  let made = wet_make_record(scratch: scratch, name: name)
+  let pass = host_held_state_drain(
+    class: ExitSpoolDoneStage,
+    instance_root: scratch,
+    now: wet_instant_ahead_of_the_clock(days: 0),
+    mode: HostStateApply,
+    allowance: host_held_state_collection_max_entries_per_run,
+  )
+  let actions = wet_actions(pass: pass)
+  let kept = made && wet_pass_ran(pass: pass)
+    && count(actions) == 1
+    && (match actions.first() {
+         Present { value: only } => wet_kept(action: only, name: name)
+         Absent => false
+       })
+  let still_there = wet_exists(scratch: scratch, name: name)
+  let cleaned = wet_remove_scratch(scratch: scratch)
+  kept && still_there && cleaned
+}
+
+// ── A REMOVAL TAKES THE PATH ITS RETENTION RELEASED, AND NOTHING BESIDE IT ─────────────────────
+//
+// The entry is a DIRECTORY, so "removed" could silently mean far more than the one entry: this is where a
+// collector that removed the whole done directory, or swept its neighbours, would be caught. Two records the
+// retention releases, and a third name the screen refuses (it is not an exit record at all, so no age is ever
+// read for it and it must survive): after an apply run the two released directories are gone, the refused name
+// is still there, and the done directory itself is still there to hold it.
+test fn the_run_removes_only_the_records_its_retention_released() -> Bool {
+  let scratch = wet_scratch(label: "siblings")
+  let released_a = wet_record_name(invocation: wet_invocation_sibling_a)
+  let released_b = wet_record_name(invocation: wet_invocation_sibling_b)
+  let foreign = "not-a-record"
+  let made = wet_make_record(scratch: scratch, name: released_a)
+    && wet_make_record(scratch: scratch, name: released_b)
+    && wet_make_record(scratch: scratch, name: foreign)
+  let pass = host_held_state_drain(
+    class: ExitSpoolDoneStage,
+    instance_root: scratch,
+    now: wet_instant_ahead_of_the_clock(days: wet_future_run_days),
+    mode: HostStateApply,
+    allowance: host_held_state_collection_max_entries_per_run,
+  )
+  let actions = wet_actions(pass: pass)
+  let both_released = made && wet_pass_ran(pass: pass) && count(actions) == 3
+    && any(actions, a => wet_release_effect_ran_on(action: a, name: released_a))
+    && any(actions, a => wet_release_effect_ran_on(action: a, name: released_b))
+    && any(actions, a => wet_reported_unreadable(action: a, name: foreign, phrase: "not an admissible exit-spool entry name"))
+  let gone = !wet_exists(scratch: scratch, name: released_a) && !wet_exists(scratch: scratch, name: released_b)
+  let foreign_survives = wet_exists(scratch: scratch, name: foreign)
+  let done_dir_survives = shell.Test.IsDirectory(path: wet_done_dir(scratch: scratch) as FilePath).is_directory
+  let cleaned = wet_remove_scratch(scratch: scratch)
+  both_released && gone && foreign_survives && done_dir_survives && cleaned
+}
+
+// ── AN UNREADABLE ROOT REFUSES THE PASS WITHOUT TOUCHING IT ─────────────────────────────────────
+//
+// A root that cannot be listed is not an empty root: the pass is REFUSED with the listing's own words, and no
+// action is produced for anything. This is what a mistyped instance root does -- nothing is removed from a
+// directory the collector could not read.
+test fn a_root_that_cannot_be_listed_refuses_the_pass_and_acts_on_nothing() -> Bool {
+  let scratch = wet_scratch(label: "nolist")
+  let pass = host_held_state_drain(
+    class: ExitSpoolDoneStage,
+    instance_root: scratch,
+    now: wet_instant_ahead_of_the_clock(days: wet_future_run_days),
+    mode: HostStateApply,
+    allowance: host_held_state_collection_max_entries_per_run,
+  )
+  let refused = match pass {
+    HostHeldStatePassRefused { class: c, detail } => c == ExitSpoolDoneStage && string_contains(s: detail, pattern: "could not be listed")
+    HostHeldStatePassRan { class: _, mode: _, actions: _ } => false
+  }
+  let cleaned = wet_remove_scratch(scratch: scratch)
+  refused && cleaned
+}
+
+// ── A DRY RUN OVER A REAL ROOT REMOVES NOTHING ─────────────────────────────────────────────────
+//
+// The property the first srv1 pass depends on. Same root, same entries, same instant, dry run: every release
+// reaches the report with its effect NOT ATTEMPTED and its words say "dry run", and both directories are still
+// on disk afterwards. If a dry run ever grows a route to the removal, this claim fails on the host rather than
+// in a report.
+test fn a_dry_run_over_a_real_root_removes_nothing() -> Bool {
+  let scratch = wet_scratch(label: "dryrun")
+  let name_a = wet_record_name(invocation: wet_invocation_dry_a)
+  let name_b = wet_record_name(invocation: wet_invocation_dry_b)
+  let made = wet_make_record(scratch: scratch, name: name_a) && wet_make_record(scratch: scratch, name: name_b)
+  let pass = host_held_state_drain(
+    class: ExitSpoolDoneStage,
+    instance_root: scratch,
+    now: wet_instant_ahead_of_the_clock(days: wet_future_run_days),
+    mode: HostStateDryRun,
+    allowance: host_held_state_collection_max_entries_per_run,
+  )
+  let actions = wet_actions(pass: pass)
+  let would_remove = made && wet_pass_ran(pass: pass) && count(actions) == 2
+    && all(actions, a => match a {
+         HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => true
+         HostStateKeepAction { entry: _, reason: _ } => false
+         HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+         HostStateUnreadableAction { entry: _, reason: _ } => false
+       })
+    && all(actions, a => wet_release_effect_says_dry_run_on(action: a, name: name_a) || wet_release_effect_says_dry_run_on(action: a, name: name_b))
+  let both_still_there = wet_exists(scratch: scratch, name: name_a) && wet_exists(scratch: scratch, name: name_b)
+  let cleaned = wet_remove_scratch(scratch: scratch)
+  would_remove && both_still_there && cleaned
+}
