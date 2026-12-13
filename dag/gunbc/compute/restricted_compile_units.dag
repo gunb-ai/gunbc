@@ -178,10 +178,17 @@ fn restricted_compile_tree_receipt_member() -> String { release_locus_tree_recei
 // The free-disk admission reads both (gunbc.compute.restricted_compile_serve restricted_compile_disk_admission).
 data restricted_compile_unit_temporary_roots: List<String> = ["/tmp", "/var/tmp"]
 
-fn restricted_compile_target_dir() -> String { concat(restricted_compile_scratch_dir as String, "/target") }
-fn restricted_compile_cargo_home() -> String { concat(restricted_compile_scratch_dir as String, "/cargo-home") }
+// THE BUILD'S WRITABLE PATHS, EACH UNDER ONE SCRATCH DIRECTORY. Inside the unit the scratch is the temporary
+// account's private /var/tmp; the setup's serve binary build (gunbc.compute.restricted_compile_setup
+// restricted_compile_serve_binary_build) names a scratch the service account owns, and its built binary is at the
+// same place under it.
+fn restricted_compile_target_dir_under(scratch: String) -> String { concat(scratch, "/target") }
+fn restricted_compile_cargo_home_under(scratch: String) -> String { concat(scratch, "/cargo-home") }
+fn restricted_compile_built_gunbc_under(scratch: String) -> String { concat(restricted_compile_target_dir_under(scratch: scratch), "/release/gunbc") }
+fn restricted_compile_target_dir() -> String { restricted_compile_target_dir_under(scratch: restricted_compile_scratch_dir as String) }
+fn restricted_compile_cargo_home() -> String { restricted_compile_cargo_home_under(scratch: restricted_compile_scratch_dir as String) }
 fn restricted_compile_output_dir() -> String { concat(restricted_compile_scratch_dir as String, "/out") }
-fn restricted_compile_built_gunbc() -> String { concat(restricted_compile_target_dir(), "/release/gunbc") }
+fn restricted_compile_built_gunbc() -> String { restricted_compile_built_gunbc_under(scratch: restricted_compile_scratch_dir as String) }
 
 // THE IDENTITY VARIABLE THE SEED'S build.rs READS INSTEAD OF ASKING GIT (the unpacked tree has no .git).
 data restricted_compile_tree_identity_variable: NonEmptyStr = "GUNBC_MATERIALIZED_TREE_IDENTITY"
@@ -569,19 +576,28 @@ fn restricted_compile_start_step_names() -> List<String> {
 // it is passed on cargo's command line. Cargo runs in the unpacked tree, so without the flag it would take the
 // count from that tree's `.cargo/config.toml` (`[build] jobs`). The command line outranks every config file, so
 // no submitted tree changes how parallel the build is.
-fn restricted_compile_main_commands(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> List<List<String>> {
-  let cargo_build = concat(
-    skip(xs: argv_words(command: cargo_build_release_bin_offline_command(package: "v1-compiler", bin: "gunbc")), n: 1),
-    cargo_build_jobs_flag(count: hardware_thread_count_value(t: limits.cpu) as Int),
+//
+// THE BUILD ITSELF IS ONE INVOCATION (restricted_compile_bundle_cargo_build): the bundle's cargo with the bundle's
+// config, building the seed's binary locked and offline at the unit's CPU bound. The setup's serve binary build on a
+// host whose architecture has no other producer runs the same invocation (gunbc.compute.restricted_compile_setup
+// restricted_compile_serve_binary_build), so the binary a request builds and the binary that serves it are one
+// command with one toolchain.
+fn restricted_compile_bundle_cargo_build(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> List<String> {
+  concat(
+    [restricted_compile_bundle_cargo(bundle: bundle), "--config", restricted_compile_bundle_cargo_config(bundle: bundle)],
+    concat(
+      skip(xs: argv_words(command: cargo_build_release_bin_offline_command(package: "v1-compiler", bin: "gunbc")), n: 1),
+      cargo_build_jobs_flag(count: hardware_thread_count_value(t: limits.cpu) as Int),
+    ),
   )
+}
+
+fn restricted_compile_main_commands(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> List<List<String>> {
   [
     concat([restricted_compile_printenv_program as String], printenv_arguments(names: [restricted_compile_start_marker_variable])),
     concat([restricted_compile_xargs_program as String], xargs_each_nul_item_replaced_arguments(
       items_file: restricted_compile_identity_file(),
-      command: concat(
-        [restricted_compile_env_program as String, xargs_replace_token, restricted_compile_bundle_cargo(bundle: bundle), "--config", restricted_compile_bundle_cargo_config(bundle: bundle)],
-        cargo_build,
-      ),
+      command: concat([restricted_compile_env_program as String, xargs_replace_token], restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits)),
     )),
     concat([restricted_compile_xargs_program as String], xargs_nul_items_appended_unless_empty_arguments(
       items_file: restricted_compile_path_file(),
@@ -749,21 +765,31 @@ fn restricted_compile_sandbox(bundle: RestrictedCompileBundle, platform: Restric
   ])
 }
 
-fn restricted_compile_environment_assignments(bundle: RestrictedCompileBundle, platform: RestrictedCompileBundlePlatform) -> List<String> {
+// THE BUILD'S ENVIRONMENT OVER ONE SCRATCH DIRECTORY: the bundle's programs first on the path, home, temporary
+// files, cargo's home and target under the scratch, the bundle's rustc, and the host's C compiler as cc and as the
+// linker for the bundle's own triple. The unit's scratch is restricted_compile_scratch_dir; the setup's serve binary
+// build supplies the service account's own (gunbc.compute.restricted_compile_setup
+// restricted_compile_serve_binary_build).
+fn restricted_compile_build_environment(bundle: RestrictedCompileBundle, platform: RestrictedCompileBundlePlatform, scratch: String) -> List<String> {
   [
     join(["PATH=", restricted_compile_bundle_root(bundle: bundle), "/rust/bin:/usr/bin"], ""),
-    concat("HOME=", restricted_compile_scratch_dir as String),
-    concat("TMPDIR=", restricted_compile_scratch_dir as String),
-    concat("CARGO_HOME=", restricted_compile_cargo_home()),
-    concat("CARGO_TARGET_DIR=", restricted_compile_target_dir()),
+    concat("HOME=", scratch),
+    concat("TMPDIR=", scratch),
+    concat("CARGO_HOME=", restricted_compile_cargo_home_under(scratch: scratch)),
+    concat("CARGO_TARGET_DIR=", restricted_compile_target_dir_under(scratch: scratch)),
     concat("RUSTC=", restricted_compile_bundle_rustc(bundle: bundle)),
     concat("CC=", restricted_compile_cc_program as String),
     // The linker for the bundle's own triple, named the way cargo reads it.
     join([cargo_config_target_linker_env_name(rust_target: platform.rust_target) as String, "=", restricted_compile_cc_program as String], ""),
+  ]
+}
+
+fn restricted_compile_environment_assignments(bundle: RestrictedCompileBundle, platform: RestrictedCompileBundlePlatform) -> List<String> {
+  concat(restricted_compile_build_environment(bundle: bundle, platform: platform, scratch: restricted_compile_scratch_dir as String), [
     // The compiler's workspace is the unpacked tree, named by the receipt the archive carries
     // (restricted_compile_tree_receipt_member).
     join([gunbc_workspace_root_env_name, "=", restricted_compile_unpack_dir as String], ""),
-  ]
+  ])
 }
 
 // Reached only after every line rendered (restricted_compile_service_unit checks first); the Absent arm
