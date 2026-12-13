@@ -8,7 +8,8 @@ import std.content_hash { sha256_hex_digest }
 import std.fabric_blob {
   FabricBlobAddress, FabricBlobReading, fabric_blob_address_eq, fabric_blob_object_name, fabric_blob_reading_digest, fabric_blob_reading_size, fabric_blob_fits,
 }
-import gunbc.fabric.fabric_blob_placement { fabric_workspace_chunk_key, fabric_workspace_object_bound }
+import gunbc.fabric.fabric_blob_placement { fabric_workspace_chunk_key, fabric_workspace_chunk_prefix, fabric_workspace_object_bound }
+import extdeps.shell
 import extdeps.crypto.hash { sha256sum_line_digest }
 import extdeps.crypto.hash
 import extdeps.tools.coreutils_stat
@@ -94,8 +95,18 @@ fn fabric_blob_file_put(root: NonEmptyStr, address: FabricBlobAddress, reading: 
   } else if !fabric_blob_fits(size: fabric_blob_reading_size(reading: reading), bound: fabric_workspace_object_bound()) {
     FabricBlobFilePutRefused { address: address, cause: "the reading exceeds the workspace chunk bound" }
   } else {
-    let path = fabric_chunk_file_path(root: root, address: address)
-    let w = Filesystem.WriteCreateNew(path: path as FilePath, content: content as String)
+    // THE AREA BOOTSTRAPS ITSELF. In production the chunks' area is the R2 bucket's prefix, which
+    // needs no directory; over a file-backed root the area is the placement policy's own prefix
+    // beneath that root. No deployed instance declares it as a managed directory (the chunks do not
+    // live on any host's disk), so the transport makes the area before its create-new -- the same
+    // rows a fixture walks with `Mkdir.Parents`, derived from fabric_workspace_chunk_prefix itself,
+    // never a second name for the same plane.
+    let dir = join([root as String, "/", fabric_workspace_chunk_prefix as String], "") as NonEmptyStr
+    if !shell.Mkdir.Parents(path: dir).success {
+      FabricBlobFilePutRefused { address: address, cause: "the chunks' area could not be made beneath the store's root" }
+    } else {
+      let path = fabric_chunk_file_path(root: root, address: address)
+      let w = Filesystem.WriteCreateNew(path: path as FilePath, content: content as String)
     let created = filesystem_create_new(path: w.path, success: w.success, error: w.error, error_kind: w.error_kind)
     match created {
       FilesystemCreated { path: p } =>
@@ -122,6 +133,7 @@ fn fabric_blob_file_put(root: NonEmptyStr, address: FabricBlobAddress, reading: 
         FabricBlobFilePutRefused { address: address, cause: concat("chunk publication refused: ", filesystem_failure_kind_name(kind: k)) as NonEmptyStr }
       FilesystemCreateKindUnrecognized { path: _, observed: o, error: _ } =>
         FabricBlobFilePutRefused { address: address, cause: concat("chunk publication failure kind unrecognized: ", o) as NonEmptyStr }
+    }
     }
   }
 }
