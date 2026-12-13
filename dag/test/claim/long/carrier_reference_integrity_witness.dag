@@ -78,7 +78,9 @@ import v2.compiler.module_file_read {
   declaration_authored_kind,
   home_module_read,
 }
+import v2.compiler.parse { PreparedGrammar }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.tokenize { PreparedLexRules }
 import v2.lens.module_graph { ModuleDeclarationFact }
 import v2.std.decl_index { DeclFact, FnItem }
 import v2.std.decl_ref_resolution_host {
@@ -150,45 +152,43 @@ fn is_resolved(ref: DeclarationRef, facts: List<DeclFact>, modules: List<ModuleD
 // one also goes RED.
 // ================================================================================================
 
-type CarrierHomeFeed {
-  ok: Bool,
-  facts: List<DeclFact>,
-  modules: List<ModuleDeclarationFact>,
-  unread: List<String>,
-}
-
-fn carrier_home_feed(home: String, cited: List<String>) -> CarrierHomeFeed {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => CarrierHomeFeed { ok: false, facts: [], modules: [], unread: [home] }
-    Accepted { value: prepared, diagnostics: _ } =>
-      match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleUnread { home: h, file: _, cause: _ } => CarrierHomeFeed { ok: false, facts: [], modules: [], unread: [h] }
-        HomeModuleParsed { home: h, file: f, root: root, imported: _, bindings: _ } =>
-          CarrierHomeFeed {
-            ok: true,
-            facts: fold(module_root_declaration_bindings(root: root), init: [], f2: fn(acc, b) {
-              let n = symbol_lexeme(sym: b.name)
-              if any(xs: cited, predicate: fn(c) { c == n }) {
-                concat(acc, [DeclFact {
-                  qualified_name: concat(h, ".", n),
-                  name: n,
-                  kind: declaration_authored_kind(declaration: b.declaration),
-                  // SYNTHETIC node, not b.declaration: the five-arm resolution for WholeDeclaration
-                  // citations reads name/kind identity, never the AST (the supplied twins in this
-                  // module prove the predicate tolerates synthetic nodes), and retaining the parsed
-                  // subtree per cited declaration across a ~35-home fold exhausts memory (measured:
-                  // the first whole-union attempt was OOM-Killed at 37 minutes).
-                  node: carrier_node_of(lexeme: n),
-                  rel_path: f,
-                }])
-              } else {
-                acc
-              }
-            }),
-            modules: [ModuleDeclarationFact { module: h, path: f }],
-            unread: [],
-          }
-      }
+// PER-HOME RESOLUTION, BOUNDED BY ONE HOME AT A TIME. A ref can only ever be resolved by its own
+// home's feed (resolve_declaration_ref matches the module row and the name), so the fold resolves
+// each home's refs against only that home's rows and carries a Bool — no global fact/module list is
+// accumulated across ~35 homes (the first whole-union attempt accumulated every parsed subtree and
+// facts and was OOM-Killed twice past the 24 GB cgroup cap; UNOBSERVED, not verdicts). THE FRONT-END
+// PREPARATION IS HOISTED OUT OF THE FOLD: one dag_prepared_grammar / dag_prepared_lex for the whole
+// claim, exactly as gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run
+// requires — each keyed read then costs a read plus parse, not a re-preparation of the grammar.
+fn carrier_home_resolves(
+  h: String,
+  refs_for_h: List<DeclarationRef>,
+  prepared: PreparedGrammar,
+  lex: PreparedLexRules
+) -> Bool {
+  match home_module_read(home: h, prepared: prepared, lex: lex) {
+    HomeModuleUnread { home: _, file: _, cause: _ } => false
+    HomeModuleParsed { home: hh, file: f, root: root, imported: _, bindings: _ } => {
+      let facts = fold(module_root_declaration_bindings(root: root), init: [], f2: fn(acc, b) {
+        let n = symbol_lexeme(sym: b.name)
+        if any(xs: refs_for_h, predicate: fn(r) { r.decl_name == n }) {
+          concat(acc, [DeclFact {
+            qualified_name: concat(hh, ".", n),
+            name: n,
+            kind: declaration_authored_kind(declaration: b.declaration),
+            // SYNTHETIC node, not b.declaration: WholeDeclaration resolution reads name/kind
+            // identity, never the AST — the supplied twins in this module prove the predicate
+            // accepts synthetic rows.
+            node: carrier_node_of(lexeme: n),
+            rel_path: f,
+          }])
+        } else {
+          acc
+        }
+      })
+      let modules = [ModuleDeclarationFact { module: hh, path: f }]
+      carrier_ref_all_resolve(refs: refs_for_h, facts: facts, modules: modules, refused: [])
+    }
   }
 }
 
@@ -273,23 +273,16 @@ test fn carrier_ref_hand_authored_binds_all_resolve() -> Bool {
           false => false
           true => {
         let homes = carrier_distinct_homes(refs: readable)
-        let feed = fold(homes, init: CarrierHomeFeed { ok: true, facts: [], modules: [], unread: [] }, f: fn(acc, h) {
-          let cited = fold(readable, init: [], f3: fn(a2, r2) {
-            if r2.module_path == h {
-              if any(xs: a2, predicate: fn(x) { x == r2.decl_name }) { a2 } else { concat(a2, [r2.decl_name]) }
-            } else {
-              a2
-            }
-          })
-          let r = carrier_home_feed(home: h, cited: cited)
-          CarrierHomeFeed {
-            ok: acc.ok && length(xs: r.unread) == 0,
-            facts: concat(acc.facts, r.facts),
-            modules: concat(acc.modules, r.modules),
-            unread: concat(acc.unread, r.unread),
+        match dag_prepared_grammar() {
+          Rejected { diagnostics: _ } => false
+          Accepted { value: prepared, diagnostics: _ } => {
+            let lex = dag_prepared_lex()
+            fold(homes, init: true, f: fn(acc, h) {
+              let refs_for_h = filter(readable, r => r.module_path == h)
+              acc && carrier_home_resolves(h: h, refs_for_h: refs_for_h, prepared: prepared, lex: lex)
+            })
           }
-        })
-        feed.ok && carrier_ref_all_resolve(refs: readable, facts: feed.facts, modules: feed.modules, refused: [])
+        }
           }
         }
       }
