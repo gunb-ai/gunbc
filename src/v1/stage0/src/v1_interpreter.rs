@@ -14449,6 +14449,20 @@ fn eval_call_unshared(
         return result;
     }
 
+    // TAIL FRAME REUSE: a tail call whose resolved declaration IS the innermost frame-loop
+    // activation records its arguments there and returns a placeholder; the activation's loop
+    // re-enters the body. This check sits ABOVE the memo and pure tiers on purpose: a tail self
+    // call of a looping activation must reach the loop no matter which tier would otherwise have
+    // served it -- the tiers answer a CALL, the loop continues an ACTIVATION. (A tail call that is
+    // not a self-call of the innermost activation -- other fn, non-tail, no capture -- dispatches
+    // exactly as before, through every tier unchanged.)
+    if tail_here {
+        let ident = TailIdent::Fn(Rc::as_ptr(&fn_node) as usize);
+        if tail_capture_matches_last(ident) {
+            tail_capture_record_last(TailArgs::Named(args));
+            return Ok(Value::Unit);
+        }
+    }
     if let Some(key) = allocation_keyed_memo_key(&fn_node, &func_name, &args) {
         if let Some(v) = allocation_keyed_memo_get(ctx, &key) {
             return Ok(v);
@@ -14459,17 +14473,6 @@ fn eval_call_unshared(
     }
     if fn_node.uses.is_empty() {
         return eval_pure_named_call(ctx, node, &fn_node, &func_name, &args, env);
-    }
-    // TAIL FRAME REUSE: a tail call whose resolved declaration IS the innermost frame-loop
-    // activation records its arguments there and returns a placeholder; the activation's loop
-    // re-enters the body. Anything else (other fn, non-tail, no capture) dispatches exactly
-    // as before.
-    if tail_here {
-        let ident = TailIdent::Fn(Rc::as_ptr(&fn_node) as usize);
-        if tail_capture_matches_last(ident) {
-            tail_capture_record_last(TailArgs::Named(args));
-            return Ok(Value::Unit);
-        }
     }
     call_function(ctx, &fn_node, &args, env)
 }
