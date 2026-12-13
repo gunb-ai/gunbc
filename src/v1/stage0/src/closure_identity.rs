@@ -118,8 +118,8 @@ pub fn compiler_identity_from_causes(
     census_key_field(&mut hash, COMPILER_IDENTITY_TAG.as_bytes());
     match cause {
         CompilerIdentityCause::ReadSet { read_set_identity } => {
-            census_key_field(&mut hash, READ_SET_AXIS);
             census_key_field(&mut hash, read_set_identity.as_bytes());
+            census_key_field(&mut hash, READ_SET_AXIS);
         }
         CompilerIdentityCause::WholeSourceSubject {
             source_subject_identity,
