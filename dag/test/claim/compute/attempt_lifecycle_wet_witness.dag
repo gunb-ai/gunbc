@@ -912,7 +912,8 @@ fn reuse_path_absent(path: String) -> Bool {
 }
 
 fn reuse_served_without_production(root_path: String) -> Bool {
-  let instance = instance_at(root: root_path)
+  let red_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_attach_red.XXXXXX").path
+  let instance = instance_at(root: red_root)
   let subject = fixture_subject(tree: reuse_tree())
   let toolchain = fixture_toolchain(rustc: "rustc fixture")
   let work_dir = compute_layout_in(instance: instance, store_root: DurableHostVolume, identity_hex: compute_work_identity(subject: subject, op: work_default_build(), toolchain: toolchain, isolation: compute_shared_os_isolation)).work_dir
@@ -920,7 +921,8 @@ fn reuse_served_without_production(root_path: String) -> Bool {
   let before = reuse_path_absent(path: work_dir)
   let provided = compute_provide_leaf(store: reuse_store(root_path: root_path), instance: instance, owner: DirectInvocation { why: "wet witness" }, commit: "fixture-commit", subject: subject, op: work_default_build(), toolchain: toolchain, dependency: NoComputeDependency, isolation: compute_shared_os_isolation)
   let after = reuse_path_absent(path: work_dir)
-  under_own_root && before && after
+  let red_cleaned = shell.Remove.RecursiveForce(path: red_root)
+  under_own_root && before && after && red_cleaned.success
     && (match provided {
       ProvideAttached { identity, ending, document, host_record } => identity == "fixture-identity" && ending == "succeeded" && string_contains(s: document, pattern: "fixture-identity") && (match host_record { HostRecordWritten => true  _ => false })
       ProvideFresh { outcome: _, document: _, host_record: _ } => false
