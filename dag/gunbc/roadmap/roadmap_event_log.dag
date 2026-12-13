@@ -2859,7 +2859,13 @@ fn first_result_naming(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) 
     Present { value: e } =>
       match e.event.kind {
         ResultReturned { attempt: _, claim: c, outcome: _ } =>
-          if (c as String) == (claim as String) { Present { value: e } }
+          if (c as String) == (claim as String) {
+            // MUTATION C3: prefer a LATER match -- the law reports the last settler, not the first.
+            match first_result_naming(envs: envs.skip(n: 1), claim: claim) {
+              Present { value: later } => Present { value: later }
+              Absent => Present { value: e }
+            }
+          }
           else { first_result_naming(envs: envs.skip(n: 1), claim: claim) }
         Claimed { assignee: _, return_to: _, grain: _ } => first_result_naming(envs: envs.skip(n: 1), claim: claim)
         Released => first_result_naming(envs: envs.skip(n: 1), claim: claim)
