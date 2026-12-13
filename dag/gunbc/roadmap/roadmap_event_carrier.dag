@@ -979,16 +979,22 @@ fn roadmap_events_read_all(layout: RoadmapEventCarrierLayout) -> CarrierClosed<R
   }
 }
 
-// ONE admitted snapshot read for the PROJECTION: standings AND the full envelope set from the SAME private
-// snapshot. A projection row carries standing, events, acceptance evidence and the in-flight set together; if
-// they are read from two separate snapshots a release landing between the reads yields a row that shows a
-// claim, a release event AND no held leaf -- three facts about three different heads glued into one row. One
-// snapshot makes them all the one head. Both loads use the very same _private entry points the standalone
-// readers use (roadmap_standings_read_private, roadmap_events_read_all_private) -- no second fold, no second
-// authority (single_authority); only the snapshot OPENING is shared here. The caller releases the snapshot
-// through the returned thunk exactly once, exactly as the two standalone readers do.
+// ONE admitted snapshot read for a SURFACE THAT PROJECTS the log: the fold's head WITH its standings
+// rows, AND the full envelope set, all off the SAME private snapshot. A projection row carries standing,
+// events, acceptance evidence and the in-flight set together; if they are read from two separate
+// snapshots a release landing between the reads yields a row that shows a claim, a release event AND no
+// held leaf -- three facts about three different heads glued into one row. One snapshot makes them all
+// the one head, and carrying the head ALONGSIDE the rows is what lets a served surface name the head its
+// own bytes were folded at: the served roadmap surfaces stamp the bytes they render with this read's head
+// (gunbc.plans.served_roadmap_surfaces_say_what_they_read), so a surface that opened a snapshot of its
+// own could name a head its bytes do not come from (the side-chat verdict on gunb-ai/gunbc#17910,
+// finding 1). The standings load is the very same _private fold the standalone at-head reader uses
+// (roadmap_standings_at_head_read_private, which is roadmap_standings_read_private after the ensure, the
+// sync and the rev-parse) and the events load is roadmap_events_read_all_private -- no second fold, no
+// second authority (single_authority); only the snapshot OPENING is shared here. The caller releases the
+// snapshot through the returned thunk exactly once, exactly as the two standalone readers do.
 type CarrierProjectionRead {
-  standings: RoadmapStandings
+  at_head: RoadmapStandingsAtHead
   events: RoadmapAllEventsRead
 }
 
@@ -996,14 +1002,14 @@ fn roadmap_projection_read_one_snapshot(layout: RoadmapEventCarrierLayout) -> Ca
   match roadmap_event_private_snapshot(layout: layout) {
     CarrierSnapshotRefused { reason } => CarrierClosed {
       result: CarrierProjectionRead {
-        standings: StandingsUnobserved { reason: reason },
+        at_head: StandingsAtHeadUnobserved { step: "snapshot", reason: reason },
         events: AllEventsReadRefused { step: "snapshot", reason: reason },
       },
       close: SnapshotNotOpened,
     }
     CarrierSnapshotReady { layout: private } => CarrierClosed {
       result: CarrierProjectionRead {
-        standings: roadmap_standings_read_private(layout: private),
+        at_head: roadmap_standings_at_head_read_private(layout: private),
         events: roadmap_events_read_all_private(layout: private),
       },
       close: roadmap_event_snapshot_close(layout: private),

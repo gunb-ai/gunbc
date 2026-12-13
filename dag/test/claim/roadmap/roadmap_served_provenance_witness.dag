@@ -11,7 +11,7 @@ module test.claim.roadmap.roadmap_served_provenance_witness
 // a response that cannot state what it read is not served as if it could.
 //
 // NO HOST IS READ HERE. The clock is a supplied instant (ClockUnixMillisRead), the plan is supplied, and
-// the index is a fixture: these twenty-two claims discriminate at one interface each, per
+// the index is a fixture: these twenty-six claims discriminate at one interface each, per
 // gunbc.design_argument::witness_one_interface. THE ROUTE ITSELF is claimed once, by
 // test.claim.roadmap.roadmap_served_provenance_route_wet_witness, which is WET because the served route
 // reads the stored snapshot directory (a Filesystem.List the hermetic boundary refuses, as it must) and
@@ -19,8 +19,17 @@ module test.claim.roadmap.roadmap_served_provenance_witness
 // this module deliberately holds no second version of it: two claims of one fact, one of them supplied,
 // is how a route goes unclaimed while its module looks covered.
 
-import std.types { String, Int, Bool, List }
+import std.types { String, Int, Bool, List, NonEmptyStr }
+import extdeps.languages.json.emit { serialize_json }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
+import extdeps.git.object_store { git_object_id_from_untagged_hex }
+import std.content_hash { Fnv1a64Structural }
+import gunbc.roadmap.roadmap_standings_document { ServedReleaseIdentity }
+import gunbc.roadmap.roadmap_event_log { StandingsObserved, StandingsUnobserved }
+import gunbc.roadmap.roadmap_event_carrier {
+  CarrierProjectionRead, RoadmapStandingsAtHead, StandingsAtHead, StandingsAtHeadUnobserved,
+  RoadmapAllEventsRead, AllEventsRead, AllEventsReadRefused,
+}
 import extdeps.http.server {
   ServeResponseHeaderField, ServeHttpResponse, ServeWireHeader,
   application_json_utf8,
@@ -53,6 +62,9 @@ import gunbc.roadmap.roadmap_served_observation {
   served_provenance_attach,
   served_provenance_age_word,
   served_provenance_age_verdict_word,
+  ServedObservationAccount, served_observation_account_of,
+  served_observation_source_of, served_standings_of_head_read,
+  served_observation_render_source, served_observation_standing_json_value,
   ServedProvenanceField, ServedProvenanceMark, ProvenanceMarked, ProvenanceMarkRefused,
   served_provenance_surface_field,
   served_provenance_standing_field,
@@ -257,9 +269,26 @@ test fn an_unparseable_observed_at_is_named_apart_from_a_newer_event() -> Bool {
 // as the cause. Fail closed with the reason stated (gunbc.design_argument::fail_closed).
 test fn a_refused_clock_refuses_the_age_law_and_says_who_refused() -> Bool {
   let read = fixture_read()
-  let verdict = served_observation_verdict(read: read, freshness: ObservationCurrent, kind: StandingsJson, now: fixture_clock_refused("clock unix millis reading is not an integer"))
+  let detail = "clock unix millis reading is not an integer"
+  let refused = fixture_clock_refused(detail)
+  let verdict = served_observation_verdict(read: read, freshness: ObservationCurrent, kind: StandingsJson, now: refused)
+  let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: refused)
+  let stated_age = stated(fields: fields, name: served_provenance_age_field)
+  // THE SAME WORD IN BOTH FORMS: ONE formatter (served_provenance_age_word) answers the marked headers
+  // AND /observation.json, so the two can never disagree about whether a clock was read.
+  let json_text = serialize_json(v: served_observation_standing_json_value(read: read, freshness: ObservationCurrent, now: refused))
   (match verdict { ObservationFreshnessUnread { reason } => string_contains(s: reason, pattern: "the refresh-age clock could not be read") _ => false })
     && string_contains(s: served_provenance_age_verdict_word(read: read, now: fixture_clock_refused("clock unavailable")), pattern: "unread")
+    // THE STATED AGE FIELD, not only the verdict word (the gunb-ai/gunbc#17910 side-chat verdict,
+    // finding 3). The age is computed only from an OBSERVED instant, and the refusal keeps the refuser's
+    // own detail. Before this, ClockUnixMillisRefused became the instant 0 and the age field told the
+    // reader the observation was "dated after the supplied clock" -- a reading that never happened
+    // presented as a measurement, while a snapshot dated at the epoch could have acquired the numeric
+    // age 0.
+    && stated_age == join(["unlocatable: the refresh-age clock refused the reading: ", detail], "")
+    && string_contains(s: json_text, pattern: "unlocatable: the refresh-age clock refused the reading: clock unix millis reading is not an integer")
+    && !string_contains(s: stated_age, pattern: "dated after the supplied clock")
+    && !string_contains(s: json_text, pattern: "dated after the supplied clock")
 }
 
 // ── THE SOURCE THE TICK READ ──────────────────────────────────────────────────────────────────────
@@ -310,7 +339,7 @@ test fn a_future_dated_snapshot_states_its_age_as_unlocatable() -> Bool {
   let read = fixture_read()
   let fields = served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs - 60))
   string_contains(s: stated(fields: fields, name: served_provenance_age_field), pattern: "unlocatable")
-    && string_contains(s: served_provenance_age_word(read: read, now_secs: fixture_observed_at_secs - 60), pattern: "dated after the supplied clock")
+    && string_contains(s: served_provenance_age_word(read: read, now: fixture_clock_at(fixture_observed_at_secs - 60)), pattern: "dated after the supplied clock")
 }
 
 // ── THE INDEX CANNOT SAY LESS THAN THE SURFACE DOES ───────────────────────────────────────────────
@@ -355,6 +384,110 @@ test fn an_index_that_names_no_source_is_unreadable() -> Bool {
   match served_observation_decode(raw: without) {
     ServedObservationUnreadable { reason } => string_contains(s: reason, pattern: "source_head is missing")
     _ => false
+  }
+}
+
+// RED CONTROL (the gunb-ai/gunbc#17910 side-chat verdict, finding 2): TWO ADMITTED SOURCE RECORDS, ONE
+// IDENTITY. With the identity text a "|" join of four free strings, the pair the verdict names printed
+// the same text and so hashed to the same snapshot_identity, while the record each names is different:
+// the release identity swallowed part of the refusal (or the refusal swallowed part of the release
+// identity), and nothing in the members says which. Both records pass admission -- the release identity
+// is non-empty and exactly one of the log head and its refusal is set -- so the reader had to accept one
+// identity standing for two accounts. Length-framed members make the text a function of the members
+// alone, and each record stays verifiable against its OWN members.
+test fn two_admitted_sources_that_only_move_a_delimiter_do_not_share_one_identity() -> Bool {
+  let source_a = ServedObservationSource {
+    source_head: fixture_source_head,
+    release_identity: fixture_release_identity,
+    acceptance_log_head: "",
+    acceptance_log_refusal: "read: alpha||omega",
+  }
+  let source_b = ServedObservationSource {
+    source_head: fixture_source_head,
+    release_identity: join([fixture_release_identity, "||read: alpha"], ""),
+    acceptance_log_head: "",
+    acceptance_log_refusal: "omega",
+  }
+  let index_a = served_observation_index_of_snapshot(snapshot: fixture_snapshot_under(source: source_a))
+  let index_b = served_observation_index_of_snapshot(snapshot: fixture_snapshot_under(source: source_b))
+  // The pair, stated here so the control cannot drift away from the records it is about.
+  source_a.acceptance_log_refusal == "read: alpha||omega"
+    && source_b.release_identity == join([fixture_release_identity, "||read: alpha"], "")
+    && source_b.acceptance_log_refusal == "omega"
+    && served_observation_identity_hex(index: index_a) != served_observation_identity_hex(index: index_b)
+    // ... and neither is merely unreadable: each still verifies against its own members.
+    && (match served_observation_decode(raw: served_observation_index_wire(index: index_a)) {
+         ServedObservationPresent { index: d } => d.source.acceptance_log_refusal == "read: alpha||omega"
+           && d.source.release_identity == fixture_release_identity
+         _ => false
+       })
+    && (match served_observation_decode(raw: served_observation_index_wire(index: index_b)) {
+         ServedObservationPresent { index: d } => d.source.acceptance_log_refusal == "omega"
+           && d.source.release_identity == join([fixture_release_identity, "||read: alpha"], "")
+         _ => false
+       })
+}
+
+// RED CONTROL (the gunb-ai/gunbc#17910 side-chat verdict, finding 1): TWO READS THAT DISAGREE MUST NOT
+// LEAVE A SURFACE CARRYING THE OTHER READ'S ACCOUNT. The tick recorded the acceptance-log head of ONE
+// read while the daily page, the issue-query rows and the projection opened snapshots of their own: the
+// first read observed H1, a release landed, a surface's own read observed H2 (or refused), and the bytes
+// served carried H1 -- an account of bytes the surface never read. Every one of those facts now comes
+// out of served_observation_account_of, from ONE read value, so the record beside the bytes, the
+// standings the surfaces render and the envelopes the projection folds can only ever agree about which
+// read they came from. The two reads supplied here disagree ON PURPOSE: a head against a refusal.
+test fn two_disagreeing_reads_never_leave_a_surface_carrying_the_others_account() -> Bool {
+  match git_object_id_from_untagged_hex(hex: fixture_source_head) {
+    Absent => false
+    Present { value: oid } => {
+      let identity = ServedReleaseIdentity { revision: oid, surface: Fnv1a64Structural { digest: fixture_release_identity as NonEmptyStr } }
+      let head_h2 = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2" as NonEmptyStr
+      let refusal = "rev-parse HEAD answered nothing"
+      let read_h2 = CarrierProjectionRead {
+        at_head: StandingsAtHead { head: head_h2, rows: [] },
+        events: AllEventsRead { envelopes: [] },
+      }
+      let read_refused = CarrierProjectionRead {
+        at_head: StandingsAtHeadUnobserved { step: "head", reason: refusal },
+        events: AllEventsReadRefused { step: "head", reason: refusal },
+      }
+      let observed = served_observation_account_of(identity: identity, read: read_h2)
+      let refused_account = served_observation_account_of(identity: identity, read: read_refused)
+      // THE READ THAT OBSERVED: the record beside the bytes names the head those rows came from and
+      // states no refusal, and the standings and envelopes handed to the surfaces are that same read's.
+      observed.source.acceptance_log_head == head_h2 as String
+        && observed.source.acceptance_log_refusal == ""
+        && observed.source.source_head == fixture_source_head
+        && (match observed.standings { StandingsObserved { rows } => count(rows) == 0  _ => false })
+        && (match observed.events { AllEventsRead { envelopes } => count(envelopes) == 0  _ => false })
+      // THE READ THAT REFUSED: every member says the SAME refusal, with the step that failed. No member
+      // may stand while another refuses, and no head is named that nobody read.
+        && refused_account.source.acceptance_log_head == ""
+        && refused_account.source.acceptance_log_refusal == join(["head: ", refusal], "")
+        && (match refused_account.standings {
+             StandingsUnobserved { reason } => reason == join(["head: ", refusal], "")
+             _ => false
+           })
+        && (match refused_account.events {
+             AllEventsReadRefused { step, reason } => step == "head" && reason == refusal
+             _ => false
+           })
+      // AND THE ACCOUNT THE PAGE PRINTS IS THE ACCOUNT BESIDE THE BYTES: the render-time stamp the daily
+      // footer prints names the head of the read its standings came from, and the refused account states
+      // its refusal instead -- never the other read's words.
+        && (match served_observation_render_source(observed_at: fixture_observed_at, source: observed.source) {
+             RenderSourceRecorded { acceptance_log } =>
+               string_contains(s: acceptance_log, pattern: head_h2 as String)
+                 && !string_contains(s: acceptance_log, pattern: refusal)
+             _ => false
+           })
+        && (match served_observation_render_source(observed_at: fixture_observed_at, source: refused_account.source) {
+             RenderSourceRecorded { acceptance_log } =>
+               string_contains(s: acceptance_log, pattern: refusal)
+                 && !string_contains(s: acceptance_log, pattern: head_h2 as String)
+             _ => false
+           })
+    }
   }
 }
 
