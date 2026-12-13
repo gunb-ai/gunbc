@@ -1,6 +1,7 @@
 module gunbc.live_deploy.release_locus
 
 import std.types { String, List, NonEmptyStr, CommitSha, Bool }
+import std.algebra { length, list_init }
 import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name, release_locus_tree_receipt_revision_key, release_locus_tree_receipt_digest_key }
 import gunbc.ci.ci_release_bins { gunbc_release_bin_name, approval_device_crypto_serve_release_bin_name }
 
@@ -117,6 +118,57 @@ fn observe_release_tree_receipt(success: Bool, body: String, error: NonEmptyStr)
     } else {
       TreeReceiptObserved { revision: rev as NonEmptyStr, installed_digest: dig as NonEmptyStr }
     }
+  }
+}
+
+type ReleaseRecordReport
+  = ReleaseRecordMatched { source_revision: String, artifact_digest: String }
+  | ReleaseRecordMalformed { cause: String }
+  | ReleaseRecordUnreadable { cause: String }
+
+data release_record_standing_matched: String = "matched"
+data release_record_standing_malformed: String = "malformed"
+data release_record_standing_unreadable: String = "unreadable"
+
+fn release_record_report_of(read: ReleaseTreeReceiptRead) -> ReleaseRecordReport {
+  match read {
+    TreeReceiptObserved { revision: r, installed_digest: d } =>
+      ReleaseRecordMatched { source_revision: r as String, artifact_digest: d as String }
+    TreeReceiptMalformed { detail: d } => ReleaseRecordMalformed { cause: d as String }
+    TreeReceiptUnreadable { detail: d } => ReleaseRecordUnreadable { cause: d as String }
+  }
+}
+
+fn release_record_report_standing(report: ReleaseRecordReport) -> String {
+  match report {
+    ReleaseRecordMatched { source_revision: _, artifact_digest: _ } => release_record_standing_matched
+    ReleaseRecordMalformed { cause: _ } => release_record_standing_malformed
+    ReleaseRecordUnreadable { cause: _ } => release_record_standing_unreadable
+  }
+}
+
+fn release_record_report_source_revision(report: ReleaseRecordReport) -> String {
+  match report {
+    ReleaseRecordMatched { source_revision: r, artifact_digest: _ } => r
+    ReleaseRecordMalformed { cause: _ } => ""
+    ReleaseRecordUnreadable { cause: _ } => ""
+  }
+}
+
+fn release_record_report_artifact_digest(report: ReleaseRecordReport) -> String {
+  match report {
+    ReleaseRecordMatched { source_revision: _, artifact_digest: d } => d
+    ReleaseRecordMalformed { cause: _ } => ""
+    ReleaseRecordUnreadable { cause: _ } => ""
+  }
+}
+
+fn release_record_sibling_dir(serve_binary: String) -> String {
+  let parts = split(s: serve_binary, delimiter: "/")
+  if length(xs: parts) <= 1 {
+    ""
+  } else {
+    join(list_init(xs: parts), "/")
   }
 }
 

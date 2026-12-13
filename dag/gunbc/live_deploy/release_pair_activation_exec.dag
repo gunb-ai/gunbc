@@ -102,7 +102,7 @@ import gunbc.live_deploy.release_pair_activation {
 import gunbc.live_deploy.release_pair_delivery { pair_invocation_selection }
 import gunbc.live_deploy.deployment_execution_lease { deployment_execution_lease_path_identity_command }
 import gunbc.live_deploy.release_locus { release_locus_dir }
-import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_body }
+import gunbc.cli_run_workspace_root_scaffold { ReleaseReceiptMint, release_locus_tree_receipt_mint }
 import std.content_hash { lower_hex_64 }
 import std.algebra { list_at_optional }
 import std.host_text { string_split_on, trim }
@@ -430,21 +430,27 @@ fn exec_write_receipt_new(
     PlacementDone {}
   } else {
     let destination = release_locus_tree_receipt_path(root: base_root, revision: RevisionBoundAtEmission { revision: head })
-    let body = release_locus_tree_receipt_body(revision_hex: head as String, installed_digest: expected_digest as String)
-    let w = Filesystem.WriteCreateNew(path: destination, content: body)
-    match filesystem_create_new(
-      path: destination, success: w.success, error: w.error, error_kind: w.error_kind,
-    ) {
-      FilesystemCreated { path: _ } => PlacementDone {}
-      FilesystemCreateTargetOccupied { path: _ } => {
-        let reread = Filesystem.Read(path: destination)
-        if reread.success && reread.content == body {
-          PlacementDone {}
-        } else {
-          PlacementContinuationRefused { cause: "the tree receipt appeared mid-tick with content other than the admitted receipt — refusing rather than adopting a foreign receipt (fail-closed)" as NonEmptyStr }
+    let mint = release_locus_tree_receipt_mint(revision_hex: head as String, installed_digest: expected_digest as String, metadata_digest: "")
+    match mint {
+      ReleaseReceiptMintRefused { cause } =>
+        PlacementContinuationRefused { cause: join(["the tree receipt mint refused the pair it was handed: ", cause], "") as NonEmptyStr }
+      ReleaseReceiptMinted { body } => {
+        let w = Filesystem.WriteCreateNew(path: destination, content: body)
+        match filesystem_create_new(
+          path: destination, success: w.success, error: w.error, error_kind: w.error_kind,
+        ) {
+          FilesystemCreated { path: _ } => PlacementDone {}
+          FilesystemCreateTargetOccupied { path: _ } => {
+            let reread = Filesystem.Read(path: destination)
+            if reread.success && reread.content == body {
+              PlacementDone {}
+            } else {
+              PlacementContinuationRefused { cause: "the tree receipt appeared mid-tick with content other than the admitted receipt — refusing rather than adopting a foreign receipt (fail-closed)" as NonEmptyStr }
+            }
+          }
+          _ => PlacementContinuationRefused { cause: "the tree receipt could not be created (fail-closed)" as NonEmptyStr }
         }
       }
-      _ => PlacementContinuationRefused { cause: "the tree receipt could not be created (fail-closed)" as NonEmptyStr }
     }
   }
 }

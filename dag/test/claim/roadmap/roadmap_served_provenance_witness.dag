@@ -1,10 +1,12 @@
 module test.claim.roadmap.roadmap_served_provenance_witness
 
+
 import std.types { String, Int, Bool, List, NonEmptyStr }
 import extdeps.languages.json.emit { serialize_json }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import extdeps.git.object_store { git_object_id_from_untagged_hex }
 import std.content_hash { Fnv1a64Structural }
+import gunbc.live_deploy.release_locus { ReleaseRecordMatched }
 import gunbc.roadmap.roadmap_standings_document { ServedReleaseIdentity }
 import gunbc.roadmap.roadmap_event_log { StandingsObserved, StandingsUnobserved }
 import gunbc.roadmap.roadmap_event_carrier {
@@ -82,6 +84,9 @@ fn fixture_source() -> ServedObservationSource {
     release_identity: fixture_release_identity,
     acceptance_log_head: fixture_acceptance_log_head,
     acceptance_log_refusal: "",
+    release_record_standing: "matched",
+    release_record_source: fixture_source_head,
+    release_record_artifact: fixture_release_identity,
   }
 }
 
@@ -91,6 +96,9 @@ fn fixture_log_refusal_source() -> ServedObservationSource {
     release_identity: fixture_release_identity,
     acceptance_log_head: "",
     acceptance_log_refusal: "head: exit 128: not a git repository",
+    release_record_standing: "matched",
+    release_record_source: fixture_source_head,
+    release_record_artifact: fixture_release_identity,
   }
 }
 
@@ -151,6 +159,7 @@ fn fixture_plan() -> RoadmapAuthorityProjection {
   }
 }
 
+
 test fn an_over_age_snapshot_says_so_in_its_own_fields() -> Bool {
   let read = fixture_read()
   let now = fixture_clock_at(fixture_observed_at_secs + horizon_secs() + 1)
@@ -193,6 +202,7 @@ test fn the_stated_horizon_is_the_value_belt_cadence_declares() -> Bool {
   stated(fields: fields, name: served_provenance_horizon_field) == to_string(second_count(s: belt_standings_refresh_staleness_horizon))
 }
 
+
 test fn a_stale_by_event_409_names_the_event_it_losts_to() -> Bool {
   let read = fixture_read()
   let stale = ObservationStale { observed_at: fixture_observed_at, newest_event_at: "2026-12-01T12:05:00Z" }
@@ -229,6 +239,7 @@ test fn a_refused_clock_refuses_the_age_law_and_says_who_refused() -> Bool {
     && !string_contains(s: stated_age, pattern: "dated after the supplied clock")
     && !string_contains(s: json_text, pattern: "dated after the supplied clock")
 }
+
 
 test fn a_present_surface_names_its_source_its_release_and_the_log_it_folded() -> Bool {
   let read = fixture_read()
@@ -271,6 +282,7 @@ test fn a_future_dated_snapshot_states_its_age_as_unlocatable() -> Bool {
 }
 
 
+
 test fn the_source_survives_the_index_wire() -> Bool {
   let index = served_observation_index_of_snapshot(snapshot: fixture_snapshot_under(source: fixture_source()))
   match served_observation_decode(raw: served_observation_index_wire(index: index)) {
@@ -311,12 +323,18 @@ test fn two_admitted_sources_that_only_move_a_delimiter_do_not_share_one_identit
     release_identity: fixture_release_identity,
     acceptance_log_head: "",
     acceptance_log_refusal: "read: alpha||omega",
+    release_record_standing: "matched",
+    release_record_source: fixture_source_head,
+    release_record_artifact: fixture_release_identity,
   }
   let source_b = ServedObservationSource {
     source_head: fixture_source_head,
     release_identity: join([fixture_release_identity, "||read: alpha"], ""),
     acceptance_log_head: "",
     acceptance_log_refusal: "omega",
+    release_record_standing: "matched",
+    release_record_source: fixture_source_head,
+    release_record_artifact: fixture_release_identity,
   }
   let index_a = served_observation_index_of_snapshot(snapshot: fixture_snapshot_under(source: source_a))
   let index_b = served_observation_index_of_snapshot(snapshot: fixture_snapshot_under(source: source_b))
@@ -351,8 +369,8 @@ test fn two_disagreeing_reads_never_leave_a_surface_carrying_the_others_account(
         at_head: StandingsAtHeadUnobserved { step: "head", reason: refusal },
         events: AllEventsReadRefused { step: "head", reason: refusal },
       }
-      let observed = served_observation_account_of(identity: identity, read: read_h2)
-      let refused_account = served_observation_account_of(identity: identity, read: read_refused)
+      let observed = served_observation_account_of(identity: identity, read: read_h2, record: ReleaseRecordMatched { source_revision: fixture_source_head, artifact_digest: fixture_release_identity })
+      let refused_account = served_observation_account_of(identity: identity, read: read_refused, record: ReleaseRecordMatched { source_revision: fixture_source_head, artifact_digest: fixture_release_identity })
       observed.source.acceptance_log_head == head_h2 as String
         && observed.source.acceptance_log_refusal == ""
         && observed.source.source_head == fixture_source_head
@@ -418,6 +436,7 @@ test fn an_index_naming_neither_the_log_head_nor_a_refusal_is_unreadable() -> Bo
   }
 }
 
+
 test fn the_provenance_field_set_is_the_declared_twelve_in_order() -> Bool {
   let fields = served_provenance_fields(
     read: fixture_read(),
@@ -479,6 +498,7 @@ test fn a_reason_carrying_newlines_is_stated_as_one_line() -> Bool {
   !string_contains(s: value, pattern: "\n") && !string_contains(s: value, pattern: "\r")
 }
 
+
 fn daily_page_footer_html(source: RoadmapRenderSource) -> String {
   match try_serialize_html_source(node: roadmap_daily_workspace_footer(source: source)) {
     EmitOk { html } => html
@@ -506,3 +526,4 @@ test fn a_daily_page_rendered_without_a_recorded_source_says_so() -> Bool {
   string_contains(s: html, pattern: "rendered with no recorded source")
     && string_contains(s: roadmap_render_source_text(source: RenderSourceUnrecorded { reason: "the caller supplied no render source" }), pattern: "no recorded source")
 }
+

@@ -13,8 +13,9 @@ import extdeps.git.object_store {
   git_decode_ls_tree_recursive_z, git_path_octets, git_object_id_wire_hex,
 }
 import extdeps.tools.tar { TarVerboseMember, tar_verbose_member_of_line }
-import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_body }
+import gunbc.cli_run_workspace_root_scaffold { ReleaseReceiptMint, release_locus_tree_receipt_mint }
 import gunbc.compute.restricted_compile_units { restricted_compile_request_dir_member, restricted_compile_identity_member, restricted_compile_path_member, restricted_compile_claims_member, restricted_compile_tree_identity_variable, restricted_compile_tree_receipt_member }
+
 
 fn restricted_compile_path_octet_admitted(o: UInt8) -> Bool {
   let v = o as Int
@@ -55,6 +56,7 @@ fn restricted_compile_link_is_excepted(path: NonEmptyStr, oid: GitObjectId) -> B
   any(restricted_compile_link_exception_paths, p => p == path)
     && git_object_id_wire_hex(oid: oid) == restricted_compile_link_exception_blob
 }
+
 
 type RestrictedCompileSourceFile {
   path: NonEmptyStr
@@ -150,8 +152,8 @@ fn restricted_compile_path_file_text(entry: NonEmptyStr) -> String {
   concat(entry as String, "\u{0}")
 }
 
-fn restricted_compile_tree_receipt_text(commit_hex: NonEmptyStr, build_manifest_hex: NonEmptyStr) -> String {
-  release_locus_tree_receipt_body(revision_hex: commit_hex as String, installed_digest: concat("sha256:", build_manifest_hex as String))
+fn restricted_compile_tree_receipt_text(commit_hex: NonEmptyStr, build_manifest_hex: NonEmptyStr) -> ReleaseReceiptMint {
+  release_locus_tree_receipt_mint(revision_hex: commit_hex as String, installed_digest: concat("sha256:", build_manifest_hex as String), metadata_digest: "")
 }
 
 type RestrictedCompileArchiveCheck
