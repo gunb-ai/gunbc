@@ -55,7 +55,8 @@ import gunbc.host.host_held_state_collector {
   HostStateEffect, HostStateEffectRan, HostStateEffectRefused, HostStateEffectNotAttempted,
   HostStateCollectionMode, HostStateDryRun, HostStateApply,
   host_held_state_drain, host_held_state_snapshot_drain, host_held_state_snapshot_root,
-  HostHeldStateDryRunOutcome, HostHeldStateDryRunWritten, HostHeldStateDryRunRefused, host_held_state_dry_run_report,
+  HostHeldStateDryRunOutcome, HostHeldStateDryRunWritten, HostHeldStateDryRunRefused,
+  host_held_state_dry_run_outcome,
   HostHeldStatePrincipal, HostHeldStateAccountAttribution, HostHeldStateAccountMatched, HostHeldStateAccountMismatched, HostHeldStateAccountUnreadable,
   host_held_state_running_principal, host_held_state_account_attribution,
 }
@@ -470,7 +471,7 @@ test fn the_snapshot_pass_lists_the_real_root_and_removes_nothing() -> Bool {
 // with the instance's own id and the run's instant.
 
 test fn the_dry_run_entry_writes_its_report_and_removes_nothing() -> Bool {
-  match host_held_state_dry_run_report(instance: macbook_local_dashboard_instance().instance_id as String) {
+  match host_held_state_dry_run_outcome(instance: macbook_local_dashboard_instance().instance_id as String) {
     HostHeldStateDryRunRefused { reason: _ } => false
     HostHeldStateDryRunWritten { report_path, ran } => {
       let readback = Filesystem.Read(path: report_path as FilePath)
@@ -513,7 +514,7 @@ test fn the_dry_run_report_attributes_the_census_by_the_running_account() -> Boo
     HostHeldStateAccountMismatched { principal: _, declared: _ } => true
     HostHeldStateAccountUnreadable { reason: _ } => true
   }
-  match host_held_state_dry_run_report(instance: macbook_local_dashboard_instance().instance_id as String) {
+  match host_held_state_dry_run_outcome(instance: macbook_local_dashboard_instance().instance_id as String) {
     HostHeldStateDryRunRefused { reason: _ } => false
     HostHeldStateDryRunWritten { report_path, ran: _ } => {
       let readback = Filesystem.Read(path: report_path as FilePath)
@@ -531,8 +532,11 @@ test fn the_dry_run_report_attributes_the_census_by_the_running_account() -> Boo
 
 // THE REFUSAL AT THE ROUTE'S OWN DOOR: a name the declarations do not make is refused, and no report is written
 // for it -- the entry has no path argument to fall back to, so an unknown name cannot become a tour of the host.
+// This claims the OUTCOME half; the ENTRY is claimed for its exit mapping in
+// test.claim.host.host_held_state_retention_witness and evidenced on the run route by execution, because the
+// claim route asks a claim a Bool and never asks an entry what the host will accept from it.
 test fn the_dry_run_entry_refuses_a_name_no_declaration_makes() -> Bool {
-  match host_held_state_dry_run_report(instance: "not-a-declared-instance") {
+  match host_held_state_dry_run_outcome(instance: "not-a-declared-instance") {
     HostHeldStateDryRunWritten { report_path: _, ran: _ } => false
     HostHeldStateDryRunRefused { reason } => string_contains(s: reason, pattern: "no declared instance is named")
   }

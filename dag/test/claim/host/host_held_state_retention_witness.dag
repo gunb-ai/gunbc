@@ -26,6 +26,7 @@ import std.optional { Present, Absent }
 import std.measure { second }
 import std.integer { nat_to_int }
 import std.nat { nat_range_inclusive }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import gunbc.persistent_instance_roots {
   ExitSpoolDoneStage, FailedAttemptUnit, HostHeldStateRetention,
   host_held_state_retention, host_held_state_uncollected_reason,
@@ -54,6 +55,8 @@ import gunbc.host.host_held_state_collector {
   host_held_state_account_attribution, host_held_state_attributed_unit_section,
   HostHeldStateRouteGate, HostHeldStateRouteMayAskUserManager, HostHeldStateRouteRefused,
   host_held_state_unit_route_gate,
+  HostHeldStateDryRunOutcome, HostHeldStateDryRunWritten, HostHeldStateDryRunRefused,
+  host_held_state_dry_run_exit,
 }
 import gunbc.roadmap.roadmap_event_carrier { roadmap_event_snapshot_stem }
 import gunbc.roadmap.roadmap_attempt_exit_spool {
@@ -999,4 +1002,62 @@ test fn the_uncollected_classes_are_declared_with_their_reasons() -> Bool {
     && string_contains(s: host_held_state_uncollected_reason(class: ComputeSeatPartitionedExitSpoolDone), pattern: "compute seat")
     && string_contains(s: host_held_state_uncollected_reason(class: ExitSpoolRefusedStage), pattern: "the drain refused and already reported")
     && string_contains(s: host_held_state_uncollected_reason(class: ExitSpoolWithheldStage), pattern: "neither done nor refused")
+}
+
+
+// THE ENTRY'S EXIT MAPPING. The run route (`gunbc run --entry ... --function ...`) maps ONLY a ProcessExit to an
+// exit status: an entry returning any other type is refused by the host before the verdict reaches a terminal.
+// That was found by running the entry on its own route at 3de918cb4a5, where the dry-run entry returned its
+// outcome value and the route printed "error: function `host_held_state_dry_run_report` returned
+// `HostHeldStateDryRunOutcome`, not `ProcessExit`... status: refused" and exited 2 after writing the report -- and
+// the whole wet dry-run set stayed green over it, because a claim is asked a Bool and is never asked what the
+// ENTRY's host will accept from it. So the mapping the entry is made of is claimed here, over supplied outcomes,
+// and the route itself is evidenced by execution on the dev host.
+
+fn rw_exit_is_success(exit: ProcessExit) -> Bool {
+  match exit {
+    ExitSuccess => true
+    ExitFailure { code: _, reason: _ } => false
+  }
+}
+
+fn rw_exit_reason(exit: ProcessExit) -> String {
+  match exit {
+    ExitSuccess => ""
+    ExitFailure { code: _, reason: r } => r
+  }
+}
+
+// THE POSITIVE: a report written by a run that actually ran is the document an operator approves against, and
+// the entry's verdict is success. Fails if the success arm ever stops being success.
+test fn the_dry_run_entry_reports_success_for_a_written_report_from_a_run_that_ran() -> Bool {
+  rw_exit_is_success(exit: host_held_state_dry_run_exit(outcome: HostHeldStateDryRunWritten {
+    report_path: "/tmp/gunbc-host-held-state-dry-run-srv1-live-1797000000.report",
+    ran: true,
+  }))
+}
+
+// A REFUSAL IS A FAILURE THAT CARRIES ITS REASON. The refusal reason must survive to the exit, not flatten to a
+// bare non-zero: the operator reads it to learn the route never read the host at all. Fails on a mapping that
+// answers success, and on one that drops the reason.
+test fn the_dry_run_entry_maps_a_refusal_to_a_failure_that_carries_the_reason() -> Bool {
+  let verdict = host_held_state_dry_run_exit(outcome: HostHeldStateDryRunRefused {
+    reason: "no declared instance is named srv1-typo; this route reads only the roots a declared instance declares",
+  })
+  !rw_exit_is_success(exit: verdict)
+    && string_contains(s: rw_exit_reason(exit: verdict), pattern: "no declared instance is named srv1-typo")
+}
+
+// A WRITTEN REPORT FROM A REFUSED RUN IS NOT A SUCCESS. The file exists, but it names a class UNOBSERVED, and it
+// is the document an operator would approve an srv1 removal against -- so the exit must say the run did not
+// observe what it was asked to. THIS IS THE ARM THE LEAF-C RED INVERTS.
+test fn the_dry_run_entry_maps_a_written_report_from_a_refused_run_to_a_failure() -> Bool {
+  let verdict = host_held_state_dry_run_exit(outcome: HostHeldStateDryRunWritten {
+    report_path: "/tmp/gunbc-host-held-state-dry-run-srv1-live-1797000001.report",
+    ran: false,
+  })
+  !rw_exit_is_success(exit: verdict)
+    && string_contains(s: rw_exit_reason(exit: verdict),
+         pattern: "gunbc-host-held-state-dry-run-srv1-live-1797000001.report")
+    && string_contains(s: rw_exit_reason(exit: verdict), pattern: "UNOBSERVED")
 }

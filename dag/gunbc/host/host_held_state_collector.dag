@@ -63,6 +63,7 @@ module gunbc.host.host_held_state_collector
 // report would name a defect that the report itself caused.
 
 import std.types { String, Bool, List, NonEmptyStr, Int, FilePath, EpochSecs, checked_int_to_epoch_secs }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
 import std.algebra { trim }
 import std.integer { nat_to_int }
 import std.measure { second_count }
@@ -1284,10 +1285,11 @@ fn host_held_state_done_stage_text(instance_root: String) -> String {
   }
 }
 
-// THE ENTRY THE OPERATOR RUNS. One argument, a declared instance name; no path in, no path out except the
-// minted report file; dry run in both spool classes and the snapshot class; the failed-unit class read but
-// never reset.
-fn host_held_state_dry_run_report(instance: String) -> HostHeldStateDryRunOutcome {
+// THE OUTCOME HALF OF THE ENTRY: everything the run reads, decides and writes, as a value the claims can
+// inspect. The operator does NOT run this; the operator runs host_held_state_dry_run_report below, which maps
+// this outcome to the exit code the route demands. Splitting it this way keeps one route (the entry calls this
+// and nothing else does the work) while leaving the disposition readable to a claim.
+fn host_held_state_dry_run_outcome(instance: String) -> HostHeldStateDryRunOutcome {
   match host_held_state_declared_instance(name: instance) {
     Absent => HostHeldStateDryRunRefused {
       reason: join(["no declared instance is named ", instance,
@@ -1342,4 +1344,41 @@ fn host_held_state_dry_run_report(instance: String) -> HostHeldStateDryRunOutcom
       }
     }
   }
+}
+
+// THE MAPPING, AS A FUNCTION OF ITS OWN SO IT CAN BE CLAIMED WITHOUT RUNNING THE ENTRY. A written report whose
+// run was refused is NOT a success: the file exists, but it names a class unobserved, and the document an
+// operator approves an srv1 removal against is incomplete. A refusal is a failure carrying its reason, so the
+// reason survives to the terminal's exit rather than flattening to a bare non-zero.
+fn host_held_state_dry_run_exit(outcome: HostHeldStateDryRunOutcome) -> ProcessExit {
+  match outcome {
+    HostHeldStateDryRunWritten { report_path: _, ran: true } => ExitSuccess
+    HostHeldStateDryRunWritten { report_path: path, ran: false } => exit_failure(reason: join(
+      ["the report was written at ", path,
+        " but the run itself was refused: it names a class UNOBSERVED, so it is not a document to approve a",
+        " removal against until the refusal is resolved"], ""))
+    HostHeldStateDryRunRefused { reason: why } => exit_failure(reason: why)
+  }
+}
+
+// THE ENTRY THE OPERATOR RUNS. One argument, a declared instance name; no path in, no path out except the
+// minted report file; dry run in both spool classes and the snapshot class; the failed-unit class read but
+// never reset.
+//
+// IT RETURNS ProcessExit BECAUSE THE RUN ROUTE MAPS NO OTHER VERDICT. Found by running the entry on its own
+// route, not by reading it: at 3de918cb4a5 this command --
+//   gunbc run --source-root dag --source-root src/v2 \
+//     --entry dag/gunbc/host/host_held_state_collector.dag \
+//     --function host_held_state_dry_run_report --arg instance=macbook-local
+// wrote its report and then printed, verbatim:
+//   error: function `host_held_state_dry_run_report` returned `HostHeldStateDryRunOutcome`, not `ProcessExit`.
+//     cause: the host maps a run's verdict to an exit code, and only ProcessExit carries one. Wrap the result
+//     in ExitSuccess / ExitFailure.
+//     status: refused — printing the value and exiting 0 would report success for a run whose outcome is unknown.
+// and exited 2. A claim cannot catch that: the claim route asks a claim a Bool and never asks the ENTRY what the
+// host will accept from it, so the whole wet dry-run set stayed green over an entry its own route refused. This
+// module's controls therefore claim the mapping (host_held_state_dry_run_exit) and the route is evidenced by
+// execution, on the dev host -- the same command above, which must exit 0 with a report it names.
+fn host_held_state_dry_run_report(instance: String) -> ProcessExit {
+  host_held_state_dry_run_exit(outcome: host_held_state_dry_run_outcome(instance: instance))
 }
