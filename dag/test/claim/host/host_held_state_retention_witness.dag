@@ -427,16 +427,36 @@ test fn the_per_run_bound_is_counted_once_for_the_whole_run_not_once_per_class()
 // NO CLASS MAY EXCEED THE RUN'S FIGURE EITHER, AND THE RUN MAY NOT EXCEED IT BY ACCIDENT OF COUNTING. A class's
 // own declared figure and the run's figure are the same number today; the bound that bites is the smaller, so a
 // later revision that raises one figure without the other cannot silently widen the run.
+// BOTH SIDES OF THE min ARE EXERCISED, AND NEITHER LEG IS CREDITED FOR THE OTHER.
+// LEG ONE (tight allowance): the run's remaining allowance is the smaller bound, so the class's own larger figure
+// must not let it through. LEG TWO (small class figure): the class figure is the smaller bound while the run's
+// allowance is ample, so an implementation that used the allowance ALONE would release every eligible entry here
+// and this leg goes red. One leg alone cannot tell min(class, allowance) from "allowance alone": with only the
+// tight leg, the class figure never binds, which is why both are required in this one control.
 test fn the_smaller_of_the_class_figure_and_the_run_allowance_is_the_bound_that_bites() -> Bool {
-  let policy = short_policy(bound: 200)
   let entries = map(nat_range_inclusive(lo: 0, hi: 9), n =>
     readable(name: join(["past-", to_string(value: nat_to_int(n: n))], ""), age_seconds: 10 + nat_to_int(n: n)))
-  let tight = host_held_state_release_plan_within(readings: entries, now: run_instant(), policy: policy, allowance: 3)
-  let loose = host_held_state_release_plan_within(readings: entries, now: run_instant(), policy: policy, allowance: 500)
-  count(filter(tight, a => match a { HostStateReleaseAction { entry: _ } => true _ => false })) == 3
-    && count(filter(tight, a => match a { HostStateCapAction { entry: _ } => true _ => false })) == 7
-    && count(filter(loose, a => match a { HostStateReleaseAction { entry: _ } => true _ => false })) == 10
-    && count(filter(loose, a => match a { HostStateCapAction { entry: _ } => true _ => false })) == 0
+  // LEG ONE: the class figure is 200 and the allowance is 3 -- the allowance bites.
+  let run_side = short_policy(bound: 200)
+  let tight = host_held_state_release_plan_within(readings: entries, now: run_instant(), policy: run_side, allowance: 3)
+  let tight_released = count(filter(tight, a => match a { HostStateReleaseAction { entry: _ } => true _ => false }))
+  let tight_caps = count(filter(tight, a => match a { HostStateCapAction { entry: _ } => true _ => false }))
+  // LEG TWO: the class figure is 4 and the allowance is 500 -- only min() can keep six entries uncollected.
+  let class_size = 4
+  let class_side = short_policy(bound: class_size)
+  let wide = host_held_state_release_plan_within(readings: entries, now: run_instant(), policy: class_side, allowance: 500)
+  let wide_released = count(filter(wide, a => match a { HostStateReleaseAction { entry: _ } => true _ => false }))
+  let wide_caps = filter(wide, a => match a { HostStateCapAction { entry: _ } => true _ => false })
+  tight_released == 3
+    && tight_caps == 7
+    && wide_released == class_size
+    && count(wide_caps) == 10 - class_size
+    && all(wide_caps, c => match c {
+         HostStateCapAction { entry: _, age_seconds, reason: _ } => age_seconds >= 10
+         HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => false
+         HostStateKeepAction { entry: _, reason: _ } => false
+         HostStateUnreadableAction { entry: _, reason: _ } => false
+       })
 }
 
 // ── THE FAILED-UNIT CENSUS IS ATTRIBUTED ONLY TO THE ACCOUNT WHOSE MANAGER WAS READ ─────────────

@@ -1013,18 +1013,27 @@ fn collect_host_held_state(instance_root: String, mode: HostStateCollectionMode)
 //
 // WHICH ACCOUNT, stated in the report and read from the model rather than assumed. Each instance declares the
 // owner of its directories (HostDashboardInstance::directory_owner), and the instance's attempt-exit-spool and
-// its records belong to that account; the roadmap event-snapshot root is /tmp, whose entries the SERVING
-// instance's account creates 0700, so another account can list the name but cannot read the worktree -- which
-// lands in the report as an unreadable entry, the refusal, not a collection. The failed-unit half is sharper
-// and the report says it: `systemctl --user` reaches the user manager of the account RUNNING this entry, so if
-// that is not the instance's account, the listing names some other principal's units and the class is reported
-// UNOBSERVED for the instance rather than observed for the wrong one.
+// its records belong to that account. The roadmap event-snapshot root is /tmp, and each worktree there belongs to
+// the account whose serve created it -- a different running account does NOT make those entries unreadable as a
+// class: the age this collector decides on is the entry's own `stat -c %Y`, which the modeled route reads on the
+// entry itself. An entry reaches the report as unreadable only when one of the route's own reads fails FOR THAT
+// ENTRY (the stat fails, or the re-stat before the effect disagrees with the deciding stat), and the report names
+// that entry by entry as `REPORTED, NOT REMOVED -- <reason>`; a name outside the private shape the carrier
+// declares is screened out with its own reason, not reported as unreadable. Attribution is a different question
+// and it is narrower: `systemctl --user` reaches the user manager of the account RUNNING this entry, so if that is
+// not the instance's declared owner, the listing names some other principal's units and the FAILED-UNIT class is
+// reported UNOBSERVED for the instance rather than observed for the wrong one. Snapshot entries are never
+// attributed by that comparison; they are read by name and disposed of by their own age and shape.
 
 data host_held_state_dry_run_heading: String =
   "host-held-state DRY RUN: no entry was removed and no unit's failed standing was reset by this run"
 
-data host_held_state_figures_are_proposed: String =
-  "retention figures applied (PROPOSED, NOT RULED -- they are a policy proposal pending the operator's ruling):"
+// THE FIGURES ARE THE OPERATOR'S, NOT THE COLLECTOR'S PROPOSAL ANY MORE. Operator decision msg_b86d6a46 of
+// 2026-12-13 adopted them; the row records which figures, the five enrolled scratch-root labels, and the
+// qualification that travels with the snapshot figure. A report states the ruling it applied, so a reader holding a
+// report can check it against the row rather than against a session's memory.
+data host_held_state_figures_are_ruled: String =
+  "retention figures applied (RULED by gunbc.design_ruling::host_held_state_retention_figures_and_scratch_enrolment_2026_12_13 -- operator decision msg_b86d6a46 of 2026-12-13):"
 
 // The report carries what a run would have removed, so it is written 0600 and only ever CREATED: an existing
 // path is refused rather than overwritten, because the document an operator approves against must not be
@@ -1248,7 +1257,7 @@ fn host_held_state_listed_unit_section(listing: HostHeldStateUnitListing, admitt
 
 fn host_held_state_figures_line() -> String {
   join(
-    [host_held_state_figures_are_proposed,
+    [host_held_state_figures_are_ruled,
      " exit-spool done stage ", to_string(value: nat_to_int(n: host_held_state_exit_spool_done_retention_days)), " days;",
      " failed attempt units ", to_string(value: nat_to_int(n: host_held_state_failed_attempt_unit_retention_days)), " days;",
      " roadmap event-snapshot worktrees ", to_string(value: nat_to_int(n: host_held_state_roadmap_event_snapshot_retention_days)), " day;",
@@ -1272,7 +1281,9 @@ fn host_held_state_snapshot_figure_qualification() -> String {
       " that carries no fleet-leg deadline of its own (gunbc.fleet.fleet_known_hosts_anchor:1333-1341: non-fleet dispatches pass no",
       " deadline at all). So the serve-path bound (dashboard_serve_wall_limit) says nothing about how long a CLI-opened snapshot",
       " stays in use, and nothing here OBSERVES a snapshot being read: the figure rests on the retention premise alone -- that a",
-      " snapshot older than the figure is no longer in use -- and it is offered as proposed, not ruled.",
+      " snapshot older than the figure is no longer in use. The operator adopted the figure WITH this qualification on",
+      " the record (gunbc.design_ruling::host_held_state_retention_figures_and_scratch_enrolment_2026_12_13); it was",
+      " never adopted as a bound on a snapshot still being read, because nothing here could state such a bound.",
     ],
     "",
   )
