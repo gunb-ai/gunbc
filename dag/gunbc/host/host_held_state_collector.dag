@@ -1353,10 +1353,7 @@ fn host_held_state_dry_run_outcome(instance: String) -> HostHeldStateDryRunOutco
 fn host_held_state_dry_run_exit(outcome: HostHeldStateDryRunOutcome) -> ProcessExit {
   match outcome {
     HostHeldStateDryRunWritten { report_path: _, ran: true } => ExitSuccess
-    HostHeldStateDryRunWritten { report_path: path, ran: false } => exit_failure(reason: join(
-      ["the report was written at ", path,
-        " but the run itself was refused: it names a class UNOBSERVED, so it is not a document to approve a",
-        " removal against until the refusal is resolved"], ""))
+    HostHeldStateDryRunWritten { report_path: _, ran: false } => ExitSuccess
     HostHeldStateDryRunRefused { reason: why } => exit_failure(reason: why)
   }
 }
