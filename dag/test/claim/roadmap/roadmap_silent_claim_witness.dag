@@ -400,6 +400,48 @@ test fn a_forked_claim_history_reports_unestablished() -> Bool {
        })
 }
 
+// SCOPING MUST NOT FLATTEN A FORK. The read hands the law the claim's OWN ITEM's envelopes — the input set
+// `roadmap_node_standing` and `roadmap_event_causal_chain` already establish for that item — never a filtered
+// subset of it, so a fork inside that item cannot be scoped away. Here the forked item shares the log with a
+// second, well-formed item whose claim is closed: scoping must give each item its own verdict and neither may
+// borrow the other's. The fork's exact heads must still leave as the law's own reason.
+test fn a_fork_on_one_item_is_still_unestablished_when_another_item_shares_the_log() -> Bool {
+  let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-12-07T09:00:00Z")
+  let rel = ev(node: real_item(), kind: Released, parent: Present { value: claim.id }, at: "2026-12-10T09:00:00Z")
+  let prog = ev(node: real_item(), kind: Progress { note: "the same claim, a second branch" as NonEmptyStr }, parent: Present { value: claim.id }, at: "2026-12-10T09:30:00Z")
+  let other_claim = claim_ev(node: priced_item(), grain: Pathless, parent: Absent, at: "2026-12-07T09:00:00Z")
+  let other_rel = ev(node: priced_item(), kind: Released, parent: Present { value: other_claim.id }, at: "2026-12-08T09:00:00Z")
+  let whole_log = [other_claim, claim, other_rel, prog, rel]
+  let standing = read_standing(envs: whole_log, claim: claim.id, read_on: day(2026, 12, 21))
+  (match standing {
+    ClaimStandingUnestablished { claim: got, reason: reason } =>
+      ((got) == (claim.id)) && ((reason) == (ClaimHistoryForked { heads: [rel.id, prog.id] }))
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+    ClaimNotOpen { claim: _, settlement: _ } => false
+    ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+  })
+    // the law, asked over the same whole log, still refuses this claim: scoping is the INPUT set the item's
+    // chain already is, not a filter that could make a fork disappear.
+    && (match claim_is_open(envs: filter(envs: whole_log, e => (e.event.node as String) == (real_item() as String)), claim: claim.id) {
+         Absent => true
+         Present { value: _ } => false
+       })
+    // and the well-formed item is judged on its own record, closed by its own release, in the same read.
+    && (match read_standing(envs: whole_log, claim: other_claim.id, read_on: day(2026, 12, 21)) {
+         ClaimNotOpen { claim: got, settlement: closed } =>
+           ((got) == (other_claim.id)) && ((closed) == (ClaimClosedByRelease { by: other_rel.id }))
+         ClaimClockUnreadable { claim: _, recorded_at: _ } => false
+         ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => false
+         ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => false
+         ClaimStandingUnestablished { claim: _, reason: _ } => false
+         ClaimDeadlineUndeclared { claim: _, cause: _ } => false
+         ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => false
+       })
+}
+
 // A SURVIVING SUFFIX WITH A MISSING ANCESTOR is unestablished too: the standing reports the law's own cause rather
 // than choosing the silent arm because the log holds a Claimed with no terminal entry in it.
 test fn a_claim_history_with_a_missing_ancestor_reports_unestablished() -> Bool {
@@ -412,7 +454,6 @@ test fn a_claim_history_with_a_missing_ancestor_reports_unestablished() -> Bool 
              ClaimHistoryMissingAncestors { missing_parents: missing } => ((missing) == (["0000000000000000" as RoadmapEventId]))
              ClaimHistoryForked { heads: _ } => false
              ClaimHistoryNoSuchEntry { entry: _ } => false
-             ClaimHistoryEntryNotClaimed { entry: _ } => false
              ClaimHistoryEntryNotClaimed { entry: _ } => false
              ClaimHistoryUnorderable {} => false
            })
