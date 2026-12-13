@@ -5,7 +5,8 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, RunnerFixtureManifest,
   inline_fixture_module_at, manifest_fixture, row_completed_emission,
-  row_count, selector_classes, severity_either, cmp_at_least, measure_occurrences
+  row_count, selector_classes, selector_all_rows, severity_either, cmp_at_least, cmp_eq,
+  rows_all, measure_occurrences, measure_rows
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -71,8 +72,14 @@ fn pas_run(join_source: String) -> RunnerFixtureManifest {
   )
 }
 
+// The original positives required zero DIAGNOSTICS of ANY severity on the Completed arm, not
+// merely completed emission (which tolerates advisories): completed emission PLUS the all-rows
+// histogram pinned at zero (round-3 review).
 fn pas_completed_clean(fixture: RunnerFixtureManifest) -> CompileFixtureRow {
-  row_completed_emission(fixture)
+  rows_all([
+    row_completed_emission(fixture),
+    row_count(fixture: fixture, selector: selector_all_rows(), cmp: cmp_eq(), k: 0, measure: measure_rows()),
+  ])
 }
 
 fn pas_join_refused(fixture: RunnerFixtureManifest) -> CompileFixtureRow {

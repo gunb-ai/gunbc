@@ -86,10 +86,12 @@ fn nipw_program_source(module_path: String, imports: String, handler_uses: Strin
 
 // ROUTE: the deleted seed helper `compile_fixture` drove the multi-module fold directly; the port
 // hands the same bytes to the tested runner realization through a hermetic manifest (family B).
-// The refused-naming arms read the census at (class, subject) exactly (selector_located): the seed
-// filtered class rows by CONTAINS on the subject and required exactly one blocking match plus the
-// Refused outcome; the markers below are the full subject names, so exact key + Eq 1 is the same
-// predicate, and a blocking row of that class exists only on a refused compile. The admitted arms
+// The refused-naming arms restore the seed's predicate verbatim (round-3 review): the seed
+// filtered NativeIngressProgramRefused rows by CONTAINS on the subject and required exactly one
+// blocking match plus the Refused outcome. The port expresses that as row_count over
+// selector_filtered(class_is("NativeIngressProgramRefused"), subject_contains(marker),
+// severity_blocking()) at Eq 1, measure_rows() -- row cardinality, other rows allowed -- and the
+// markers below are the seed's ORIGINAL marker strings. The admitted arms
 // assert the completed-emission bracket (zero diagnostics + emitted files), the seed's Completed
 // arm with the two class counts at zero.
 fn nipw_run(entry_source: String, peers: List<RunnerFixtureModule>) -> RunnerFixtureManifest {
@@ -103,8 +105,10 @@ fn nipw_run(entry_source: String, peers: List<RunnerFixtureModule>) -> RunnerFix
 // NativeIngressProgramRefused ROW whose subject_name CONTAINED the marker, other rows allowed. The
 // first port pinned the whole histogram instead; this restores the seed's filtered-row cardinality:
 // row_count over selector_filtered(class_is(class), subject_contains(marker), blocking) at Eq 1 with
-// measure_rows() -- row cardinality, one row per (class, subject), other rows and further classes do
-// not participate. Markers are seed phrases kept inside the compiler's 80-character subject clip.
+// measure_rows() -- row cardinality, other rows and further classes do not participate. No
+// 80-character clip applies: NativeIngressProgramRefused subjects carry the FULL joined reasons
+// (src/v2/compile_clean.rs ~477; cli_run.rs ~4090), so the original multi-clause markers below are
+// matchable verbatim.
 fn nipw_refused_naming(fixture: RunnerFixtureManifest, subject: String) -> CompileFixtureRow {
   row_count(
     fixture: fixture,
@@ -157,19 +161,19 @@ test fn a_pure_handler_whose_startup_alone_demands_an_admitted_effect_is_admitte
 
 test fn a_program_reference_to_an_undeclared_descriptor_refuses() -> CompileFixtureRow {
   nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: "", driver_program: nipw_program_ref(), ingress: nipw_ingress, handler: nipw_default_handler(), extra: "", imports: ""), peers: []),
-    subject: "nipw.serve.program: the program reference names nipw.serve.program"
+    subject: "the program reference names nipw.serve.program, which is not declared"
   )
 }
 
 test fn a_program_reference_to_a_module_outside_the_closure_refuses() -> CompileFixtureRow {
   nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: nipw_default_descriptor(module_path: "nipw.serve"), driver_program: nipw_ref(module_path: "nipw.elsewhere", decl_name: "program"), ingress: nipw_ingress, handler: nipw_default_handler(), extra: "", imports: ""), peers: []),
-    subject: "nipw.elsewhere.program: the program reference names nipw.elsewhere.program"
+    subject: "whose module nipw.elsewhere is not in the emitted closure"
   )
 }
 
 test fn a_program_reference_to_a_field_rather_than_the_whole_declaration_refuses() -> CompileFixtureRow {
   nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: nipw_default_descriptor(module_path: "nipw.serve"), driver_program: "DeclarationRef \{ module_path: \"nipw.serve\", decl_name: \"program\", field: NamedField \{ field_name: \"handler\" \} \}", ingress: nipw_ingress, handler: nipw_default_handler(), extra: "", imports: ""), peers: []),
-    subject: "nipw.serve compiler_pipeline_entry: the program reference names"
+    subject: "not the whole declaration"
   )
 }
 
@@ -184,8 +188,13 @@ test fn a_program_reference_to_a_field_rather_than_the_whole_declaration_refuses
 // special-cases both names), so the manifest refuses with SharedTypeSharingDisagreement
 // (subject = the homonym name) BEFORE the admission under test runs. Executed observation at
 // head: first_blocking_class=SharedTypeSharingDisagreement subject=HttpIngressAdmission.
-// The seed fold never reached the emit pass, so the claim held there. This is a runner-route
-// capability gap, not a verdict to substitute: DISPOSITION = L1 drop member naming the
+// CAUSE, CORRECTED (round-3 review): at 0221b30e996 the seed route DID reach emission
+// (compile_dag_multi_module_fixture drives emit_resolved_for_target_counting) and the claim HELD
+// there; the EMITTER changed between the before and after revisions -- shared_type_consistency_diagnostics
+// (the name-keyed shared-leaf pass) is new. The refusal is therefore attributable to that emitter
+// change, not to the route migration: on the pre-change emitter the same fixture emitted without
+// disagreement. On the current emitter this is a capability gap, not a verdict to substitute:
+// DISPOSITION = L1 drop member naming the
 // capability 'runner-route same-name lookalike over name-keyed emitter shared leaves
 // (HttpIngressAdmission, NativeIngressProgram)'. Verdict history: HELD at 0221b30e996
 // (seed route), not expressible on the runner route.
@@ -195,7 +204,7 @@ test fn a_program_reference_to_a_field_rather_than_the_whole_declaration_refuses
 test fn a_binding_reference_naming_the_descriptor_itself_refuses_as_the_wrong_kind() -> CompileFixtureRow {
   let descriptor = nipw_descriptor(module_path: "nipw.serve", binding: nipw_ref(module_path: "nipw.serve", decl_name: "program"), handler: nipw_ref(module_path: "nipw.serve", decl_name: "handle"), startup: "Absent")
   nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: descriptor, driver_program: nipw_program_ref(), ingress: nipw_ingress, handler: nipw_default_handler(), extra: "", imports: ""), peers: []),
-    subject: "nipw.serve.program: the binding constructor names nipw.serve.program"
+    subject: "the binding constructor names nipw.serve.program, which is not a function"
   )
 }
 
@@ -209,8 +218,13 @@ test fn a_binding_reference_naming_the_descriptor_itself_refuses_as_the_wrong_ki
 // special-cases both names), so the manifest refuses with SharedTypeSharingDisagreement
 // (subject = the homonym name) BEFORE the admission under test runs. Executed observation at
 // head: first_blocking_class=SharedTypeSharingDisagreement subject=HttpIngressAdmission.
-// The seed fold never reached the emit pass, so the claim held there. This is a runner-route
-// capability gap, not a verdict to substitute: DISPOSITION = L1 drop member naming the
+// CAUSE, CORRECTED (round-3 review): at 0221b30e996 the seed route DID reach emission
+// (compile_dag_multi_module_fixture drives emit_resolved_for_target_counting) and the claim HELD
+// there; the EMITTER changed between the before and after revisions -- shared_type_consistency_diagnostics
+// (the name-keyed shared-leaf pass) is new. The refusal is therefore attributable to that emitter
+// change, not to the route migration: on the pre-change emitter the same fixture emitted without
+// disagreement. On the current emitter this is a capability gap, not a verdict to substitute:
+// DISPOSITION = L1 drop member naming the
 // capability 'runner-route same-name lookalike over name-keyed emitter shared leaves
 // (HttpIngressAdmission, NativeIngressProgram)'. Verdict history: HELD at 0221b30e996
 // (seed route), not expressible on the runner route.
@@ -219,14 +233,14 @@ test fn a_binding_reference_naming_the_descriptor_itself_refuses_as_the_wrong_ki
 test fn an_effectful_binding_constructor_refuses() -> CompileFixtureRow {
   let ingress = "fn ingress(handler: String, listener: String, cpu_limit_ms: Int) -> HttpIngressAdmission \{\n  let r = Clock.Now()\n  HttpIngressRefused \{ reason: r.timestamp \}\n\}\n"
   nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: nipw_default_descriptor(module_path: "nipw.serve"), driver_program: nipw_program_ref(), ingress: ingress, handler: nipw_default_handler(), extra: "", imports: "import extdeps.clock \{ Clock \}\n"), peers: [inline_fixture_module_at(path: "extdeps/clock.dag", content: nipw_clock_source)]),
-    subject: "nipw.serve.program: the binding constructor demands effects"
+    subject: "the binding constructor demands effects"
   )
 }
 
 test fn a_constructor_argument_argv_cannot_supply_refuses() -> CompileFixtureRow {
   let ingress = "fn ingress(handler: String, listener: String, verbose: Bool) -> HttpIngressAdmission \{\n  HttpIngressRefused \{ reason: listener \}\n\}\n"
   nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: nipw_default_descriptor(module_path: "nipw.serve"), driver_program: nipw_program_ref(), ingress: ingress, handler: nipw_default_handler(), extra: "", imports: ""), peers: []),
-    subject: "nipw.serve.program: binding constructor argument verbose is Bool"
+    subject: "binding constructor argument verbose is Bool"
   )
 }
 
@@ -241,7 +255,7 @@ test fn a_handler_whose_request_parameters_are_not_the_legacy_set_composes_with_
 test fn a_handler_request_parameter_whose_type_no_fact_carries_refuses() -> CompileFixtureRow {
   let handler = "fn handle(method: String, path: String, attempt: Int) -> ServeWireResponse \{\n  ServeWireResponse \{ status: attempt, body: path \}\n\}\n"
   nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: nipw_default_descriptor(module_path: "nipw.serve"), driver_program: nipw_program_ref(), ingress: nipw_ingress, handler: handler, extra: "", imports: ""), peers: []),
-    subject: "nipw.serve.program: handler parameter attempt is Int"
+    subject: "handler parameter attempt is Int; a request fact is text"
   )
 }
 
@@ -251,6 +265,6 @@ test fn a_startup_whose_payload_is_not_the_handlers_trailing_parameter_refuses()
   let handler = "fn handle(method: String, path: String, body: String, tailscale_identity: String, authorization: String, release_revision: String, n: Int) -> ServeWireResponse \{\n  ServeWireResponse \{ status: n, body: path \}\n\}\n"
   let boot = "fn boot(executable_octets: List<Int>) -> NativeServeStartup<String> \{\n  NativeServeStartupPassed \{ line: \"ok\", value: \"ok\" \}\n\}\n"
   nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: descriptor, driver_program: nipw_program_ref(), ingress: nipw_ingress, handler: handler, extra: boot, imports: ""), peers: []),
-    subject: "nipw.serve.program: the handler's trailing parameter is Int"
+    subject: "the handler's trailing parameter is Int but the startup passes String"
   )
 }
