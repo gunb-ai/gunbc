@@ -60,7 +60,8 @@ data if_join_without_collision_path: String = "fixtures/if_join_pool_binding/clo
 // fixture supplier: a failed read injects a GUARANTEED-BLOCKING sentinel declaration (an
 // unresolved return type) instead of bytes. The manifest then refuses at compile, so
 // `row_completed_emission` fails and the claim reads DID-NOT-HOLD -- a refusal naming itself
-// through the failed row, never a green earned on empty content. The readability witness
+// through the failed row, never a green earned on empty content. For the two compile claims a
+// DNH from failed acquisition is not a compiler-defect signal; it indicts the acquisition lane. The readability witness
 // below goes red on the same event and localizes the cause.
 fn if_join_text(path: String) -> String {
   let read = Filesystem.Read(path: path)
@@ -96,13 +97,25 @@ fn if_join_without_collision_manifest() -> RunnerFixtureManifest {
   )
 }
 
+// THE FAILED-ACQUISITION GATE (round-3 review): this claim reads each of the FOUR files
+// directly and consumes Filesystem.Read.success, so a failed read cannot keep it HELD on the
+// supplier's sentinel bytes (the sentinel is non-empty; a bare length check would pass).
+// A DNH from failed acquisition is not a compiler-defect signal -- it names the acquisition
+// lane, and the two compile claims below carry their sentinel for that reason. The literal
+// paths mirror the `if_join_*_path` constants above; the failed-closure-read red control
+// breaks one of THESE literals, reaching this claim's success gate while the manifests (which
+// read through the constants) stay green.
 test fn the_fixture_modules_are_readable() -> Bool {
-  string_length(s: if_join_text(path: if_join_declaring_path)) > 0
-    && string_length(s: if_join_text(path: if_join_colliding_path)) > 0
-    && string_length(s: if_join_text(path: if_join_with_collision_path)) > 0
-    && string_length(s: if_join_text(path: if_join_without_collision_path)) > 0
-    && string_contains(s: if_join_text(path: if_join_declaring_path), pattern: "type PoolSpecimenShape")
-    && string_contains(s: if_join_text(path: if_join_colliding_path), pattern: "type PoolSpecimenSquare")
+  let declaring = Filesystem.Read(path: "fixtures/if_join_pool_binding/declaring_module.dag")
+  let colliding = Filesystem.Read(path: "fixtures/if_join_pool_binding/colliding_module.dag")
+  let with_collision = Filesystem.Read(path: "fixtures/if_join_pool_binding/closure_with_collision.dag")
+  let without_collision = Filesystem.Read(path: "fixtures/if_join_pool_binding/closure_without_collision.dag")
+  declaring.success
+    && colliding.success
+    && with_collision.success
+    && without_collision.success
+    && string_contains(s: declaring.content, pattern: "type PoolSpecimenShape")
+    && string_contains(s: colliding.content, pattern: "type PoolSpecimenSquare")
 }
 
 // Zero DIAGNOSTICS of ANY severity (the original count(diagnostics) == 0), not merely zero
