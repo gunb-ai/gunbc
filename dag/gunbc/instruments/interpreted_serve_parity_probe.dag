@@ -1482,17 +1482,43 @@ fn first_difference(b1: String, b2: String) -> Int {
   }
 }
 
-fn byte_offset(body: String, at: Int) -> Int {
-  match bounded_window(body: body, from: 0, to: at) {
-    Absent => no_byte_offset()
-    Present { value: prefix } => scalar_int(bytes_octets(b: utf8_encode_bytes(s: prefix)) |> length)
+// THE FIRST OCTET THE TWO BODIES DISAGREE ON, counted in the encoding the door wrote: both texts go through
+// std.bytes utf8_encode_bytes and the two octet lists are compared element by element. This is deliberately
+// NOT the octet at which the first differing CHARACTER starts, which is what a prefix length would give:
+// an `e` with an acute accent and an `e` with a circumflex share their leading octet, so a difference that lives
+// inside one non-ascii scalar begins at the SECOND octet of that scalar, and a reader searching the raw
+// exchange for the byte where the two answers part company needs that number. Where one body is the other
+// with octets added on the end, the two agree as far as the shorter one goes and disagree at its end. -1 says
+// the octet streams are equal, which can only mean the caller refused for some other reason.
+fn first_differing_octet(b1: String, b2: String) -> Int {
+  let left = bytes_octets(b: utf8_encode_bytes(s: b1))
+  let right = bytes_octets(b: utf8_encode_bytes(s: b2))
+  let n1 = scalar_int(length(left))
+  let n2 = scalar_int(length(right))
+  let scan = fold(left, init: DiffScan { index: 0, found: False, at: 0 }, f: (acc, octet) =>
+    if acc.found {
+      acc
+    } else if acc.index >= n2 {
+      acc
+    } else {
+      match list_at_optional(xs: right, index: acc.index) {
+        Absent => DiffScan { index: acc.index + 1, found: True, at: acc.index }
+        Present { value: other } =>
+          if octet == other {
+            DiffScan { index: acc.index + 1, found: False, at: 0 }
+          } else {
+            DiffScan { index: acc.index + 1, found: True, at: acc.index }
+          }
+      }
+    }
+  )
+  if scan.found {
+    scan.at
+  } else if n1 != n2 {
+    n1
+  } else {
+    -1
   }
-}
-
-// THE OFFSET OF A POSITION THAT IS NOT ONE, spelled rather than a bare literal, so the sentence above can
-// say "byte -1" and the reader knows it means no offset.
-fn no_byte_offset() -> Int {
-  -1
 }
 
 // ABOUT 80 SCALARS AROUND A POSITION. The clamping is substring's own, stated in its declaration (an
@@ -1516,15 +1542,16 @@ fn bounded_window(body: String, from: Int, to: Int) -> Optional<String> {
   }
 }
 
-// WHAT THE READER POINTS AT WHEN IT REFUSES ON A BODY: THE BYTE OFFSET the two texts part company at --
-// the ruling on the first srv1 diagnosis round asked for a byte offset, because that is what a reader of
-// the raw exchange will search for -- with the character position beside it and a window of each text
-// around it. The two counts are not the same number when a body carries a non-ascii scalar, so both are
-// printed rather than one standing in for the other: the offset is the octet count of the first body's
-// prefix up to the difference (std.bytes utf8_encode_bytes over the same prefix std.host_text substring
-// cuts, so the offset is measured in the encoding the door actually wrote), and the character position is
-// the one std.host_text char_at and substring count. An equality here can only mean the caller refused for
-// another reason, and the sentence says so instead of printing a position that does not exist.
+// WHAT THE READER POINTS AT WHEN IT REFUSES ON A BODY: THE OCTET the two exchanges part company at -- the
+// ruling on the first srv1 diagnosis round asked for a byte offset, because that is what a reader of the raw
+// exchange will search for -- with the character position beside it and a window of each text around it. The
+// two counts are not the same number when a body carries a non-ascii scalar, so both are printed, and each is
+// named for what it is: the octet is the FIRST OCTET THE TWO ENCODINGS DIFFER ON, taken from the two whole
+// bodies through std.bytes utf8_encode_bytes (the side chat's 2026-12-13 ruling: a prefix length points at the
+// start of the differing CHARACTER, which for two non-ascii characters that share a leading octet is not where
+// the octets start to disagree), and the character position is the one std.host_text char_at and substring
+// count. An equality here can only mean the caller refused for another reason, and the sentence says so
+// instead of printing a position that does not exist.
 fn disagreement_locus(b1: String, b2: String) -> String {
   let at = first_difference(b1: b1, b2: b2)
   if at < 0 {
@@ -1532,8 +1559,8 @@ fn disagreement_locus(b1: String, b2: String) -> String {
   } else {
     join(
       [
-        "first difference at byte ",
-        to_string(value: byte_offset(body: b1, at: at)),
+        "first difference at octet ",
+        to_string(value: first_differing_octet(b1: b1, b2: b2)),
         " (character ",
         to_string(value: at),
         " of ",
