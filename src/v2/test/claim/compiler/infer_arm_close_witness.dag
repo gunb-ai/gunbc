@@ -6,7 +6,7 @@ import v2.compiler.name_resolve { Admission, ResolutionSubject }
 import v2.compiler.program_assembly { assemble_program_from_ingest }
 import v2.compiler.source_authority { DagSourceReadWitness }
 import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { Cons, Empty }
+import std.algebra {Cons,Empty}
 import v2.std.cross_tree.import_model { V2Tree }
 import v2.std.artifact { Artifact, SourceFile }
 import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason, diagnostics_has_reason, Some }
@@ -36,10 +36,10 @@ fn ers_witness(src: String, artifact: Artifact) -> DagSourceReadWitness {
 fn ers_assemble(body: String) -> Outcome<ResolvedTree> {
   assemble_program_from_ingest(
     ingest: [
-      ers_witness(src: concat("module p\n\nimport std.optional { Absent, Optional, Present }\nimport v2.std.collection { List }\nimport std.algebra { collection_concat_shape }\n\n", body), artifact: ers_artifact),
+      ers_witness(src: std.algebra.concat("module p\n\nimport std.optional { Absent, Optional, Present }\nimport v2.std.collection { List }\n\n\n", body), artifact: ers_artifact),
       ers_witness(src: osd_std_optional(), artifact: ers_std_artifact),
       ers_witness(src: "module v2.std.collection\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = std.algebra.FreeMonoid<T>\n", artifact: ers_collection_artifact),
-      ers_witness(src: "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn collection_concat_shape() -> Int { 0 }\n", artifact: ers_algebra_artifact)
+      ers_witness(src: "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn std.algebra.concat -> Int { 0 }\n", artifact: ers_algebra_artifact)
     ],
     admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
     lm: dag_language_model()
@@ -55,11 +55,11 @@ fn ers_assemble(body: String) -> Outcome<ResolvedTree> {
 fn ers_id2() -> String { "fn id2<T>(a: T?, b: T?) -> T? { a }\n\n" }
 fn ers_row() -> String { "type Row {\n  f: Int?\n}\n\ntype Cell {\n  c: Int?\n}\n\n" }
 
-fn ers_f() -> Outcome<ResolvedTree> { ers_assemble(body: concat(ers_id2(), "fn f() -> Int? { id2(Absent, Absent) }\n")) }
-fn ers_h() -> Outcome<ResolvedTree> { ers_assemble(body: concat(ers_id2(), "fn h<U>() -> U? { id2(Absent, Absent) }\n")) }
-fn ers_let_annotated() -> Outcome<ResolvedTree> { ers_assemble(body: concat(ers_id2(), "fn a() -> Int? {\n  let x: Int? = id2(Absent, Absent)\n  x\n}\n")) }
-fn ers_g() -> Outcome<ResolvedTree> { ers_assemble(body: concat(ers_id2(), "fn g() -> Int? {\n  let x = id2(Absent, Absent)\n  x\n}\n")) }
-fn ers_k() -> Outcome<ResolvedTree> { ers_assemble(body: concat(ers_row(), concat(ers_id2(), "fn keep<T>(a: T, b: T?) -> T? { b }\n\nfn k(c: Cell) -> Row? { keep(c, Absent) }\n"))) }
+fn ers_f() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(ers_id2(), "fn f() -> Int? { id2(Absent, Absent) }\n")) }
+fn ers_h() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(ers_id2(), "fn h<U>() -> U? { id2(Absent, Absent) }\n")) }
+fn ers_let_annotated() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(ers_id2(), "fn a() -> Int? {\n  let x: Int? = id2(Absent, Absent)\n  x\n}\n")) }
+fn ers_g() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(ers_id2(), "fn g() -> Int? {\n  let x = id2(Absent, Absent)\n  x\n}\n")) }
+fn ers_k() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(ers_row(), std.algebra.concat(ers_id2(), "fn keep<T>(a: T, b: T?) -> T? { b }\n\nfn k(c: Cell) -> Row? { keep(c, Absent) }\n"))) }
 fn ers_plain() -> Outcome<ResolvedTree> { ers_assemble(body: "fn plain() -> Int? { 1 }\n") }
 fn ers_planted() -> Outcome<ResolvedTree> { ers_assemble(body: "fn bad() -> Bool { 1 }\n") }
 
@@ -97,7 +97,7 @@ fn ers_error_count(o: Outcome<ResolvedTree>) -> Int {
 }
 
 
-fn ers_pick() -> Outcome<ResolvedTree> { ers_assemble(body: concat(ers_row(), "fn pick<T>(a: T) -> T { a }\n\nfn kp(c: Cell) -> Row { pick(c) }\n")) }
+fn ers_pick() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(ers_row(), "fn pick<T>(a: T) -> T { a }\n\nfn kp(c: Cell) -> Row { pick(c) }\n")) }
 
 fn rb_b1() -> Outcome<ResolvedTree> { ers_assemble(body: "fn t() -> Int? {\n  let x = if true { Present { value: 1 } } else { Absent }\n  x\n}\n") }
 test fn rb_b1_infer_accepts() -> Bool { ers_infer_accepted(o: rb_b1()) }
@@ -300,16 +300,16 @@ test fn rb_k4_foreign_constructor_at_the_declared_position_refuses_with_the_decl
 // Each refusal asserts its exact fatal reason and has its accepting positive beside it.
 fn rc_fold() -> String { "type Fold<R> {\n  init: fn(Int) -> R\n  is_done: fn(R) -> Bool\n}\n\nfn run<R>(a: Fold<R>) -> Bool { true }\n\n" }
 fn rc_row() -> String { "type Row {\n  f: Int?\n}\n\nfn cat<T>(a: List<T>, b: List<T>) -> List<T> { a }\n\nfn takes(xs: List<Int?>) -> Bool { true }\n\nfn one(x: Int?) -> Bool { true }\n\n" }
-fn rc1() -> Outcome<ResolvedTree> { ers_assemble(body: concat(rc_fold(), "fn c() -> Bool { run(Fold { init: fn(n) { n + 1 }, is_done: fn(s) { s > 3 } }) }\n")) }
-fn rc2() -> Outcome<ResolvedTree> { ers_assemble(body: concat(rc_fold(), "fn c() -> Bool { run(Fold { init: fn(n) { n + 1 }, is_done: fn(s) { s && true } }) }\n")) }
+fn rc1() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(rc_fold(), "fn c() -> Bool { run(Fold { init: fn(n) { n + 1 }, is_done: fn(s) { s > 3 } }) }\n")) }
+fn rc2() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(rc_fold(), "fn c() -> Bool { run(Fold { init: fn(n) { n + 1 }, is_done: fn(s) { s && true } }) }\n")) }
 test fn rc1_sibling_lambda_field_takes_instance_accepts() -> Bool { ers_infer_accepted(o: rc1()) }
 test fn rc2_sibling_lambda_field_wrong_instance_refuses() -> Bool { ers_fatal_is(o: rc2(), reason: ^infer_transform_operand_type_mismatch) }
-fn rc3() -> Outcome<ResolvedTree> { ers_assemble(body: concat(rc_row(), "fn r() -> Row { Row { f: Absent } }\n")) }
-fn rc4() -> Outcome<ResolvedTree> { ers_assemble(body: concat(rc_row(), "fn r() -> List<Row> { cat([Row { f: Absent }], []) }\n")) }
-fn rc5() -> Outcome<ResolvedTree> { ers_assemble(body: concat(rc_row(), "fn r() -> Bool { takes([Absent]) }\n")) }
-fn rc6() -> Outcome<ResolvedTree> { ers_assemble(body: concat(rc_row(), "fn r() -> Bool { takes([]) }\n")) }
-fn rc7() -> Outcome<ResolvedTree> { ers_assemble(body: concat(rc_row(), "fn r() -> Bool { one(Absent) }\n")) }
-fn rc8() -> Outcome<ResolvedTree> { ers_assemble(body: concat(rc_row(), "fn r() -> Bool { one(1) }\n")) }
+fn rc3() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(rc_row(), "fn r() -> Row { Row { f: Absent } }\n")) }
+fn rc4() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(rc_row(), "fn r() -> List<Row> { cat([Row { f: Absent }], []) }\n")) }
+fn rc5() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(rc_row(), "fn r() -> Bool { takes([Absent]) }\n")) }
+fn rc6() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(rc_row(), "fn r() -> Bool { takes([]) }\n")) }
+fn rc7() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(rc_row(), "fn r() -> Bool { one(Absent) }\n")) }
+fn rc8() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(rc_row(), "fn r() -> Bool { one(1) }\n")) }
 test fn rc3_record_field_absent_accepts() -> Bool { ers_infer_accepted(o: rc3()) }
 test fn rc4_concat_of_row_with_absent_field_accepts() -> Bool { ers_infer_accepted(o: rc4()) }
 test fn rc5_declared_formal_list_absent_accepts() -> Bool { ers_infer_accepted(o: rc5()) }
@@ -317,18 +317,25 @@ test fn rc6_declared_formal_empty_list_accepts() -> Bool { ers_infer_accepted(o:
 test fn rc7_declared_formal_absent_accepts() -> Bool { ers_infer_accepted(o: rc7()) }
 test fn rc8_declared_formal_bare_literal_refuses() -> Bool { ers_fatal_is(o: rc8(), reason: ^infer_literal_at_optional_is_not_present) }
 fn rc_box() -> String { "type Box<T> {\n  items: List<T>\n}\n\n" }
-fn rc9() -> Outcome<ResolvedTree> { ers_assemble(body: concat(rc_box(), "fn r() -> Box<Int> { Box { items: [] } }\n")) }
-fn rc10() -> Outcome<ResolvedTree> { ers_assemble(body: concat(rc_box(), "fn r() -> Box<Int> { Box { items: [1] } }\n")) }
-fn rc11() -> Outcome<ResolvedTree> { ers_assemble(body: concat(rc_box(), "fn r() -> Box<Int> { Box { items: [true] } }\n")) }
-fn rc12() -> Outcome<ResolvedTree> { ers_assemble(body: concat(rc_box(), "fn r() -> Bool { let b = Box { items: [] }\n true }\n")) }
+fn rc9() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(rc_box(), "fn r() -> Box<Int> { Box { items: [] } }\n")) }
+fn rc10() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(rc_box(), "fn r() -> Box<Int> { Box { items: [1] } }\n")) }
+fn rc11() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(rc_box(), "fn r() -> Box<Int> { Box { items: [true] } }\n")) }
+fn rc12() -> Outcome<ResolvedTree> { ers_assemble(body: std.algebra.concat(rc_box(), "fn r() -> Bool { let b = Box { items: [] }\n true }\n")) }
 test fn rc9_record_construct_empty_list_takes_expected_instance_accepts() -> Bool { ers_infer_accepted(o: rc9()) }
 test fn rc10_record_construct_matching_list_accepts() -> Bool { ers_infer_accepted(o: rc10()) }
 test fn rc11_record_construct_wrong_element_refuses() -> Bool { ers_fatal_is(o: rc11(), reason: ^record_field_value_does_not_inhabit) }
 test fn rc12_record_construct_empty_list_without_expected_refuses() -> Bool { ers_fatal_is(o: rc12(), reason: ^infer_unsolved_constructor_type_variable) }
-fn rc13() -> Outcome<ResolvedTree> { ers_assemble(body: "fn r() -> List<Int> { collection_concat_shape([], []) }\n") }
-fn rc14() -> Outcome<ResolvedTree> { ers_assemble(body: "fn r() -> Bool { let x = collection_concat_shape([], [])\n true }\n") }
+fn rc13() -> Outcome<ResolvedTree> { ers_assemble(body: "fn r() -> List<Int> { std.algebra.concat([], []) }\n") }
+fn rc14() -> Outcome<ResolvedTree> { ers_assemble(body: "fn r() -> Bool { let x = std.algebra.concat([], [])\n true }\n") }
 test fn rc13_roster_call_empty_lists_take_expected_instance_accepts() -> Bool { ers_infer_accepted(o: rc13()) }
 test fn rc14_roster_call_empty_lists_without_expected_refuses() -> Bool { ers_fatal_is(o: rc14(), reason: ^infer_unsolved_constructor_type_variable) }
+
+// A QUALIFIED ROSTER CALL WITH THE WRONG ARITY REFUSES, LOCATED (manager ruling b, msg_bf8d84ea): the
+// row's signature is the call's contract -- three positionals at the two-parameter concat row answer
+// the positional-surplus refusal at the application, never a silent accept and never the callable
+// fn's body (a resolved roster head is typed and lowered by the row).
+fn rc15() -> Outcome<ResolvedTree> { ers_assemble(body: "fn r() -> List<Int> { std.algebra.concat([], [], []) }\n") }
+test fn rc15_roster_call_wrong_arity_refuses_located() -> Bool { ers_fatal_is(o: rc15(), reason: ^application_positional_surplus) }
 
 // HELD-ARM CLOSE CONTROLS: the two shapes measured to mint and close an InferHeldArm (an argument position and a record field), so acceptance
 // is acceptance THROUGH infer_close_held_root_closed after the arm carries its own open type (InferHeldArm.open_type).

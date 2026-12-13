@@ -28,38 +28,7 @@ import v2.std.diagnostic {
   outcome_accepted,
   outcome_rejected
 }
-import std.algebra {
-  AlgebraFieldTemplate,
-  Cons,
-  Empty,
-  collection_all_shape,
-  collection_any_shape,
-  collection_filter_shape,
-  collection_concat_shape,
-  collection_count_shape,
-  collection_fold_shape,
-  collection_map_shape,
-  contains,
-  template_accumulator_position,
-  template_receiver_position,
-  template_step_position,
-  fold_list,
-  length,
-  list_snoc_item,
-  AlgebraTypeTemplate,
-  AlgebraTypeVariable,
-  CallableOf,
-  ContainerOf,
-  NamedTemplate,
-  OptionalOf,
-  ReceiverElement,
-  ReceiverKey,
-  ReceiverSelf,
-  ReceiverValue,
-  TupleOf,
-  WitnessOf,
-  list_at_optional
-}
+import std.algebra {AlgebraFieldTemplate,Cons,Empty,all_roster_signature,any_roster_signature,concat_roster_signature,filter_roster_signature,fold_roster_signature,length_roster_signature,map_roster_signature,contains,template_accumulator_position,template_receiver_position,template_step_position,fold_list,length,list_snoc_item,AlgebraTypeTemplate,AlgebraTypeVariable,CallableOf,ContainerOf,NamedTemplate,OptionalOf,ReceiverElement,ReceiverKey,ReceiverSelf,ReceiverValue,TupleOf,WitnessOf,list_at_optional}
 import v2.std.compilers.body_lowering { lower_bind }
 import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
 
@@ -96,7 +65,7 @@ import v2.std.node { NotADeclaration, positional_child_target_nodes,
 import v2.std.anonymous_binder { fresh_fold_carrier }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import v2.std.node_query { DeclaredField, declared_field_from_edge, find_named_child }
-import v2.std.qualified_name { QualifiedName, declaration_reference_node, declaration_reference_path_optional, qualified_name_from_dotted_string, qualified_name_snoc, qualified_name_to_dotted_string, declaration_denotation_of_type }
+import v2.std.qualified_name { QualifiedName, declaration_reference_node, declaration_reference_path_optional, qualified_name_from_dotted_string, qualified_name_from_node, qualified_name_snoc, qualified_name_to_dotted_string, declaration_denotation_of_type }
 import v2.std.arrow_signature { ArrowParameterOrderAbsent, ArrowParameterOrderDeclared, ArrowParameterOrderMalformed, anonymous_signature_arrow, arrow_declared_parameter_order }
 import v2.std.type_binder { type_param_names, type_params_edge, type_binder_set_children }
 import std.occurrence_identity { OccurrenceSynthetic }
@@ -104,7 +73,7 @@ import v2.std.algebra_structure_signature { free_monoid_structure_node }
 import std.roster_frontier { FrontierRow, PathSubject }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-data fold_lowering_note: String = "The un-forked forward lowering for fold — the first slice of the general body producer that replaces both the removed cost-shape fork and the hand-rolled MVP shapes. A surface fold has NO dedicated grammar production; it parses as an ordinary call (a ^dag_surface_primary_expr whose head ident, after the StampLexeme grammar fix, carries its NAME as an atom identity), so its lowering is a SEMANTIC desugaring keyed on the CALLEE identity (gunbc.design_argument::closed_grounded_substrate: fold/recursion is sugar over Loop), never a lexeme scan. The input is the fold-call surface subtree — the primary_expr captured child, a sequence(head_ident, call_suffix) — read the homogeneous way cost_coverage locates fn bodies and the qualified-name parser reads sequence heads: fold_call_head_symbol reads the sequence-left head projection (the callee ^fold); fold_call_lowering reads the collection, init and step from their declared slots (named, else at the position std.algebra collection_fold_shape declares), and fold_recurrence_encoding builds the full fold encoding Bind { acc := init, Loop { step, domain, carrier, bound, realized: head } } (gunbc.plans.for_while_loop_sugar §2.3), bounded by the fold-iteration measure ^dag_surface_fold_iteration_measure (registered Strict in v2.std.cardinality.measure_descent_fact_registry, so loop_multiplicity derives its termination). Fail-closed twice: a call whose head is not ^fold refuses with ^fold_lowering_not_a_fold_call, and a fold call carrying no fn-literal iteration body refuses with ^fold_lowering_shape_invalid — never fabricates a loop. Verified end-to-end on real source (v2.test.claim.complexity.fold_lowering): fold(xs, init: 0, f: fn(acc, x) { acc }) lowers to an encoding whose Loop terminates; v2.test.claim.fold_encoding pins each operand at its authored occurrence. This unit is the same desugaring the whole-tree body producer will run on every located fold call once corpus resolution/walking is affordable; the caller supplies the located call subtree."
+data fold_lowering_note: String = "The un-forked forward lowering for fold — the first slice of the general body producer that replaces both the removed cost-shape fork and the hand-rolled MVP shapes. A surface fold has NO dedicated grammar production; it parses as an ordinary call (a ^dag_surface_primary_expr whose head ident, after the StampLexeme grammar fix, carries its NAME as an atom identity), so its lowering is a SEMANTIC desugaring keyed on the CALLEE identity (gunbc.design_argument::closed_grounded_substrate: fold/recursion is sugar over Loop), never a lexeme scan. The input is the fold-call surface subtree — the primary_expr captured child, a sequence(head_ident, call_suffix) — read the homogeneous way cost_coverage locates fn bodies and the qualified-name parser reads sequence heads: fold_call_head_symbol reads the sequence-left head projection (the callee ^fold); fold_call_lowering reads the collection, init and step from their declared slots (named, else at the position std.algebra fold_roster_signature declares), and fold_recurrence_encoding builds the full fold encoding Bind { acc := init, Loop { step, domain, carrier, bound, realized: head } } (gunbc.plans.for_while_loop_sugar §2.3), bounded by the fold-iteration measure ^dag_surface_fold_iteration_measure (registered Strict in v2.std.cardinality.measure_descent_fact_registry, so loop_multiplicity derives its termination). Fail-closed twice: a call whose head is not ^fold refuses with ^fold_lowering_not_a_fold_call, and a fold call carrying no fn-literal iteration body refuses with ^fold_lowering_shape_invalid — never fabricates a loop. Verified end-to-end on real source (v2.test.claim.complexity.fold_lowering): fold(xs, init: 0, f: fn(acc, x) { acc }) lowers to an encoding whose Loop terminates; v2.test.claim.fold_encoding pins each operand at its authored occurrence. This unit is the same desugaring the whole-tree body producer will run on every located fold call once corpus resolution/walking is affordable; the caller supplies the located call subtree."
 
 fn fold_iteration_measure_atom() -> Node {
   node_synthetic(
@@ -127,6 +96,74 @@ fn fold_call_head_symbol(fold_call: Node) -> Optional<Symbol> {
   match fold_call_head_node(fold_call: fold_call) {
     Present { value: head } => node_atom_identity_optional(node: head)
     Absent => optional_absent()
+  }
+}
+
+// THE CALLEE'S RESOLVED DECLARATION PATH, when the head is a reference the author qualified
+// (`std.algebra.all(xs, p)`). WHAT THE CALLEE IS, NOT HOW IT WAS WRITTEN: the read is the reference's
+// resolved path, and no arm of the qualified admission compares a leaf spelling -- the import-cut ruling
+// bars a binder keyed on spelling (gunbc.design_ruling::import_cut_series_exceptions_retired_by_series_end_2026_12_06).
+// Absent for a bare head, which carries an atom identity and no path.
+fn fold_call_head_declaration_path(fold_call: Node) -> Optional<String> {
+  match fold_call_head_node(fold_call: fold_call) {
+    Absent => optional_absent()
+    Present { value: head } =>
+      match declaration_reference_path_optional(node: head) {
+        Present { value: path } => optional_present(value: qualified_name_to_dotted_string(qn: path))
+        Absent =>
+          // THE AUTHORED SPINE. Lowering runs before resolve, so a qualified head carries no mark yet;
+          // the spine's own segments are the path. The read is still the dotted declaration path, never
+          // the leaf: a one-segment spine is a bare head and answers through the symbol route.
+          match qualified_name_from_node(root: head) {
+            Accepted { value: qn } =>
+              if count(qn) >= 2 {
+                optional_present(value: qualified_name_to_dotted_string(qn: qn))
+              } else {
+                optional_absent()
+              }
+            Rejected { diagnostics: _ } => optional_absent()
+          }
+      }
+  }
+}
+
+// THE FOLD-FAMILY REALIZATION A RESOLVED PATH NAMES, keyed on the roster row's DECLARING IDENTITY. Only the
+// rows realized as a fold Loop answer: a primitive-call row is a call, not a recurrence, and a path that
+// names no row is not the family at all.
+fn fold_family_roster_realization_at_path(path: String) -> Optional<FoldRealization> {
+  match collection_roster_row_at_path(path: path) {
+    Absent => optional_absent()
+    Present { value: r } =>
+      match r.form {
+        RosterFreeMonoidPrimitiveCall => optional_absent()
+        RosterAuthoredStep =>
+          optional_present(value: FoldRealizesRosterOperation {
+            template: r.template,
+            row: r.row,
+            slots: collection_fold_slots(t: r.template, form: r.form)
+          })
+        RosterCallbackStep { realization: _ } =>
+          optional_present(value: FoldRealizesRosterOperation {
+            template: r.template,
+            row: r.row,
+            slots: collection_fold_slots(t: r.template, form: r.form)
+          })
+      }
+  }
+}
+
+// WHAT THE CALLEE OF A CALL REALIZES, by whichever identity the author supplied: a bare head by its symbol
+// (the route the admitted bare roster head takes, unchanged), or a qualified head by the declaration path it
+// resolved to. One question, one answer, two admissible keys -- and a call whose callee answers neither is
+// not a fold-family call.
+fn fold_call_realization_optional(fold_call: Node) -> Optional<FoldRealization> {
+  match fold_call_head_symbol(fold_call: fold_call) {
+    Present { value: head } => fold_family_realization(head: head)
+    Absent =>
+      match fold_call_head_declaration_path(fold_call: fold_call) {
+        Present { value: path } => fold_family_roster_realization_at_path(path: path)
+        Absent => optional_absent()
+      }
   }
 }
 
@@ -342,19 +379,43 @@ fn collection_roster_row(t: AlgebraFieldTemplate, decl_name: String, form: Colle
 // classifying a head is a symbol comparison. fold_family_realization runs at every call site body
 // lowering meets, and building templates and comparing lexemes there was a per-call-site cost on the
 // native route's context phase (gunbc#12550 census).
-data collection_concat_shape_roster_row: CollectionRosterRow = collection_roster_row(t: collection_concat_shape(), decl_name: "collection_concat_shape", form: RosterFreeMonoidPrimitiveCall)
+data collection_concat_roster_row: CollectionRosterRow = collection_roster_row(t: concat_roster_signature, decl_name: "concat", form: RosterFreeMonoidPrimitiveCall)
 
+// THE SIGNATURE DECLARATION A ROW IS TYPED BY, beside the callable it declares: the row's declaring
+// identity is the operation's callable fn (std.algebra.<decl_name>); its signature is the template
+// declared at std.algebra.<decl_name>_roster_signature. One naming convention, stated at ONE site,
+// read by the visibility door (v2.compiler.resolve collection_roster_template_visible) -- rows and
+// templates are the two sibling declarations of one operation, and no other code restates either name
+// (gunbc.design_argument::single_authority).
+fn collection_roster_template_declaration_ref(r: CollectionRosterRow) -> DeclarationRef {
+  DeclarationRef { module_path: r.row.module_path, decl_name: r.row.decl_name + "_roster_signature", field: WholeDeclaration }
+}
+
+// THE ONE ROSTER, DERIVED FROM THE OPERATIONS IT ADMITS. Each row's declaring identity is the
+// operation's CALLABLE declaration at its OWN path (std.algebra.fold, std.algebra.map, std.algebra.all,
+// std.algebra.filter, std.algebra.any, std.algebra.concat), so a fully qualified path resolves to a
+// callable identity -- the restoration trigger of gunbc.rung_drop
+// collection_roster_bare_heads_admitted_until_named_identities_are_qualified -- and each row's signature
+// is that operation's *_roster_signature template, declared beside the callable in std.algebra. Callable
+// and signature are the two sibling declarations of ONE operation, never one name carrying both meanings
+// (gunbc.design_argument::single_authority). The roster adds nothing to them: no head spelling, position
+// or signature is restated here. The size row is the one row whose template and identity carry different
+// spellings, and both are std.algebra's: its declaring identity is the one
+// size authority `length` (import-cut ruling decision A1 -- there is no std.algebra.count), and
+// std.algebra.length_roster_signature states the signature the head is typed by, whose stated Int result stays under
+// its own drop gunbc.rung_drop collection_count_result_stated_int_until_declared_results_are_judged, trigger
+// unchanged and moving with the row.
 data collection_roster_rows: List<CollectionRosterRow> = [
-  collection_roster_row(t: collection_fold_shape(), decl_name: "collection_fold_shape", form: RosterAuthoredStep),
-  collection_roster_row(t: collection_map_shape(), decl_name: "collection_map_shape", form: RosterCallbackStep { realization: CallbackMapsToCons }),
-  collection_roster_row(t: collection_all_shape(), decl_name: "collection_all_shape", form: RosterCallbackStep { realization: CallbackAllByAnd }),
-  collection_roster_row(t: collection_filter_shape(), decl_name: "collection_filter_shape", form: RosterCallbackStep { realization: CallbackFiltersByCondition }),
-  collection_roster_row(t: collection_any_shape(), decl_name: "collection_any_shape", form: RosterCallbackStep { realization: CallbackAnyByOr }),
-  collection_concat_shape_roster_row,
-  collection_roster_row(t: collection_count_shape(), decl_name: "collection_count_shape", form: RosterFreeMonoidPrimitiveCall)
+  collection_roster_row(t: fold_roster_signature, decl_name: "fold", form: RosterAuthoredStep),
+  collection_roster_row(t: map_roster_signature, decl_name: "map", form: RosterCallbackStep { realization: CallbackMapsToCons }),
+  collection_roster_row(t: all_roster_signature, decl_name: "all", form: RosterCallbackStep { realization: CallbackAllByAnd }),
+  collection_roster_row(t: filter_roster_signature, decl_name: "filter", form: RosterCallbackStep { realization: CallbackFiltersByCondition }),
+  collection_roster_row(t: any_roster_signature, decl_name: "any", form: RosterCallbackStep { realization: CallbackAnyByOr }),
+  collection_concat_roster_row,
+  collection_roster_row(t: length_roster_signature, decl_name: "length", form: RosterFreeMonoidPrimitiveCall)
 ]
 
-data collection_fold_head: Symbol = symbol_intern_lexeme(lexeme: collection_fold_shape().name)
+data collection_fold_head: Symbol = symbol_intern_lexeme(lexeme: fold_roster_signature.name)
 
 fn collection_roster_row_optional(head: Symbol) -> Optional<CollectionRosterRow> {
   fold_list(xs: collection_roster_rows, empty: optional_absent(), cons: fn(acc, r) {
@@ -365,12 +426,40 @@ fn collection_roster_row_optional(head: Symbol) -> Optional<CollectionRosterRow>
   })
 }
 
+// WHETHER A RESOLVED DECLARATION PATH IS A ROSTER ROW'S DECLARING PATH, by the row's own identity.
+// THE KEY IS THE PATH, NEVER A LEAF SPELLING: a call whose callee resolves to one of these paths IS the
+// operation the row realizes, whether the author spelled it qualified (`std.algebra.all(xs, p)`) or bare
+// through an import. This is the read the qualified admission runs on; the import-cut ruling bars any
+// binder keyed on how the head is spelled (gunbc.design_ruling::import_cut_series_exceptions_retired_by_series_end_2026_12_06).
+fn collection_roster_row_at_path(path: String) -> Optional<CollectionRosterRow> {
+  fold_list(xs: collection_roster_rows, empty: optional_absent(), cons: fn(acc, r) {
+    match acc {
+      Present { value: _ } => acc
+      Absent =>
+        if r.row.module_path + "." + r.row.decl_name == path { optional_present(value: r) } else { acc }
+    }
+  })
+}
+
+// THE BARE-RUNG'S KEY SET, DERIVED FROM THE ROSTER. The heads the seven-row rung admits are exactly the rows
+// this module declares, module path included so a same-named declaration elsewhere is not the row -- there is no
+// second list of the seven anywhere (gunbc.design_argument::single_authority), so the rung deletes with its trigger and nothing
+// can drift between the two. An eighth template spelling that is not a roster row (std.algebra
+// collection_flat_map_shape is a template row v2 never realizes) answers Absent here and refuses there; `first`
+// is likewise not a row (its home is std.algebra::list_head), it is a primitive-contract name.
+fn collection_roster_row_is_admitted_bare(row: DeclarationRef) -> Bool {
+  match collection_roster_row_at_path(path: row.module_path + "." + row.decl_name) {
+    Absent => false
+    Present { value: _ } => true
+  }
+}
+
 // THE CONCAT ROW'S DECLARING PATH, derived from that named roster row. A generated operator carries
 // this identity as a marked declaration_reference_node; it is never a bare atom of the declaration name.
-fn collection_concat_shape_declaration_path() -> QualifiedName {
+fn collection_concat_declaration_path() -> QualifiedName {
   qualified_name_snoc(
-    qn: qualified_name_from_dotted_string(dotted: collection_concat_shape_roster_row.row.module_path),
-    segment: symbol_intern_lexeme(lexeme: collection_concat_shape_roster_row.row.decl_name)
+    qn: qualified_name_from_dotted_string(dotted: collection_concat_roster_row.row.module_path),
+    segment: symbol_intern_lexeme(lexeme: collection_concat_roster_row.row.decl_name)
   )
 }
 
@@ -1685,22 +1774,17 @@ fn fold_call_lowering_piped(fold_call: Node, receiver: Node) -> FoldCallLowering
 }
 
 fn fold_call_lowering_from(fold_call: Node, source: FoldCollectionSource) -> FoldCallLowering {
-  match fold_call_head_symbol(fold_call: fold_call) {
+  match fold_call_realization_optional(fold_call: fold_call) {
     Absent =>
       FoldCallNotAFold { diagnostic: fold_lowering_not_a_fold_call_diagnostic(n: fold_call) }
-    Present { value: head } =>
-      match fold_family_realization(head: head) {
-        Absent =>
+    Present { value: realization } =>
+      let slots = fold_slots_for_source(slots: fold_realization_slots(r: realization), source: source)
+      match fold_realization_form(r: realization) {
+        RosterAuthoredStep => fold_call_lowering_of(fold_call: fold_call, slots: slots, source: source)
+        RosterCallbackStep { realization: callback } =>
+          fold_call_callback_lowering_of(fold_call: fold_call, slots: slots, source: source, realization: callback)
+        RosterFreeMonoidPrimitiveCall =>
           FoldCallNotAFold { diagnostic: fold_lowering_not_a_fold_call_diagnostic(n: fold_call) }
-        Present { value: realization } =>
-          let slots = fold_slots_for_source(slots: fold_realization_slots(r: realization), source: source)
-          match fold_realization_form(r: realization) {
-            RosterAuthoredStep => fold_call_lowering_of(fold_call: fold_call, slots: slots, source: source)
-            RosterCallbackStep { realization: callback } =>
-              fold_call_callback_lowering_of(fold_call: fold_call, slots: slots, source: source, realization: callback)
-            RosterFreeMonoidPrimitiveCall =>
-              FoldCallNotAFold { diagnostic: fold_lowering_not_a_fold_call_diagnostic(n: fold_call) }
-          }
       }
   }
 }
