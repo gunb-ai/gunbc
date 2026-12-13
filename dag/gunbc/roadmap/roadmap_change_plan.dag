@@ -1,0 +1,56 @@
+module gunbc.roadmap.roadmap_change_plan
+
+import std.types { String, Bool, List, Set }
+import gunbc.roadmap.roadmap_standings_document { RoadmapStandingsDocumentRow }
+
+// A roadmap change is a move from one set of work subjects to another. Its consequences are the
+// records in the event log that still hold work on a subject the new set does not contain. This
+// module only computes that list. It writes nothing and refuses nothing: it is the plan half of a
+// plan-then-apply convergence, and applying (releasing a hold, closing an attempt) is a separate
+// authorized effect that does not exist yet.
+
+type ConsequenceCause
+  = RemovedByThisChange
+  | DerivedCheckLapsed { parent: String }
+  | AbsentBeforeThisChange
+
+type ChangeConsequence { node: String, standing_key: String, cause: ConsequenceCause }
+
+data closing_check_suffix: String = "-closing-contract"
+
+fn subject_set(ids: List<String>) -> Set<String> {
+  fold(ids, init: empty_set(), f: (acc, id) => set_insert(acc, id))
+}
+
+// Open is the absence of a record. Retired and accepted are terminal: nothing is held and nobody
+// is waiting, so a vanished subject leaves nothing to settle.
+fn standing_holds_work(standing_key: String) -> Bool {
+  standing_key != "open" && standing_key != "retired" && standing_key != "accepted"
+}
+
+fn consequence_cause(node: String, before: Set<String>, after: Set<String>) -> ConsequenceCause {
+  let parent = if ends_with(s: node, suffix: closing_check_suffix) {
+    substring(s: node, start: 0, end: string_length(s: node) - string_length(s: closing_check_suffix))
+  } else { "" }
+  if parent != "" && set_contains(after, parent) { DerivedCheckLapsed { parent: parent } }
+  else { if set_contains(before, node) { RemovedByThisChange } else { AbsentBeforeThisChange } }
+}
+
+// `before` and `after` are the ids of every subject that exists on each side: declared nodes and
+// the checks derived from them. With `before` empty this reads the current state: every hold the
+// present roadmap does not explain.
+fn roadmap_change_consequences(before: List<String>, after: List<String>, records: List<RoadmapStandingsDocumentRow>) -> List<ChangeConsequence> {
+  let was = subject_set(ids: before)
+  let now = subject_set(ids: after)
+  flat_map(records, r => if set_contains(now, r.node) || !standing_holds_work(standing_key: r.standing_key) { [] } else {
+    [ChangeConsequence { node: r.node, standing_key: r.standing_key, cause: consequence_cause(node: r.node, before: was, after: now) }]
+  })
+}
+
+fn consequence_cause_text(cause: ConsequenceCause) -> String {
+  match cause {
+    RemovedByThisChange => "this change removes it from the roadmap"
+    DerivedCheckLapsed { parent: p } => concat(concat("the roadmap no longer derives a closing check for ", p), ", which is still declared")
+    AbsentBeforeThisChange => "it is not in the roadmap"
+  }
+}

@@ -9,6 +9,7 @@ import gunbc.roadmap.roadmap_planning_style { planning_rule, planning_svg_proper
 import gunbc.roadmap.roadmap_planning_graph { PlanningGraph, PlanningIssue }
 import gunbc.roadmap.roadmap_planning_projects { planning_issue_link, planning_progress_key }
 import gunbc.roadmap.roadmap_program_view { program_parent_ids_index }
+import gunbc.roadmap.roadmap_change_plan { ChangeConsequence, consequence_cause_text }
 
 // Everything on this view is read from three declared facts: the module a node cites, the project
 // its parent chain places it under, and its prerequisites. Nothing here is positioned by hand.
@@ -155,16 +156,26 @@ fn component_ready_list(rows: List<PlanningIssue>, graph: PlanningGraph) -> List
 }
 
 
+fn component_unexplained(rows: List<ChangeConsequence>) -> List<Fragment> {
+  if count(rows)==0 { [] } else { [
+    el_class("details","planning-component",[
+      el_class("summary","planning-component-row",[el_class("span","planning-component-name",[txt(concat("Held, but the work no longer exists · ",to_string(count(rows))))])]),
+      el_class("p","planning-subtle",[txt("The event log still holds each of these for someone, and the roadmap has no such node. They are not counted above.")]),
+      el_class("ul","planning-component-issues",map(rows,c=>el("li",[txt(c.node),
+        el_class("small","planning-component-note",[txt(concat(concat(c.standing_key," · "),consequence_cause_text(cause:c.cause)))])]))),
+    ]),
+  ] }
+}
 // Closing checks are counted with the node they verify, so they are not rows here.
 fn planning_component_overview(graph: PlanningGraph) -> Fragment {
-  let rows = filter(graph.issues,n=>n.placement.closes=="")
+  let rows = filter(graph.issues,n=>n.placement.closes=="" && set_contains(graph.subjects,n.id))
   el_attrs("section",[attr(name:"id",value:"planning-components"),attr(name:"class",value:"planning-components")],concat([
     el("h3",[txt("All work by component")]),
     el_class("p","planning-subtle",[txt("Work is grouped by the module it cites. Ready means the dispatch frontier would hand it out now and nobody has taken it.")]),
     el_class("p","planning-legend",[el_class("span","planning-legend-done",[txt("Done")]),el_class("span","planning-legend-progress",[txt("In progress")]),el_class("span","planning-legend-ready",[txt("Ready, not staffed")]),
       el_class("span","planning-legend-attempt",[txt("Remaining")])]),
     component_summary_line(t:component_tally(rows:rows)),
-  ],concat(component_ready_list(rows:rows,graph:graph),[component_tree(rows:rows,graph:graph)])))
+  ],concat(component_ready_list(rows:rows,graph:graph),concat([component_tree(rows:rows,graph:graph)],component_unexplained(rows:graph.unexplained)))))
 }
 
 fn component_rules() -> List<BuildRule> { [

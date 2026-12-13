@@ -1,0 +1,38 @@
+module test.claim.roadmap.roadmap_change_plan_witness
+
+import std.types { String, Bool, List }
+import gunbc.roadmap.roadmap_standings_document { RoadmapStandingsDocumentRow }
+import gunbc.roadmap.roadmap_change_plan { ChangeConsequence, RemovedByThisChange, DerivedCheckLapsed, AbsentBeforeThisChange, roadmap_change_consequences }
+
+fn record(node: String, standing_key: String) -> RoadmapStandingsDocumentRow {
+  RoadmapStandingsDocumentRow { node: node, standing_key: standing_key, declared: false, issue_page: false, acceptance_refusal: none }
+}
+
+fn fixture_records() -> List<RoadmapStandingsDocumentRow> { [
+  record(node: "kept", standing_key: "claimed"),
+  record(node: "dropped", standing_key: "in_progress"),
+  record(node: "kept-closing-contract", standing_key: "claimed"),
+  record(node: "long-gone", standing_key: "blocked"),
+  record(node: "dropped-and-accepted", standing_key: "accepted"),
+  record(node: "dropped-and-retired", standing_key: "retired"),
+] }
+
+fn fixture_consequences() -> List<ChangeConsequence> {
+  roadmap_change_consequences(before: ["kept", "dropped", "kept-closing-contract", "dropped-and-accepted", "dropped-and-retired"], after: ["kept"], records: fixture_records())
+}
+
+test fn a_hold_on_a_removed_node_is_a_consequence_of_the_change() -> Bool {
+  any(fixture_consequences(), c => c.node == "dropped" && c.standing_key == "in_progress" && match c.cause { RemovedByThisChange => true DerivedCheckLapsed { parent: _ } => false AbsentBeforeThisChange => false })
+}
+
+test fn a_hold_on_a_lapsed_closing_check_names_its_surviving_parent() -> Bool {
+  any(fixture_consequences(), c => c.node == "kept-closing-contract" && match c.cause { DerivedCheckLapsed { parent: p } => p == "kept" RemovedByThisChange => false AbsentBeforeThisChange => false })
+}
+
+test fn a_hold_on_a_node_absent_on_both_sides_is_not_blamed_on_the_change() -> Bool {
+  any(fixture_consequences(), c => c.node == "long-gone" && match c.cause { AbsentBeforeThisChange => true RemovedByThisChange => false DerivedCheckLapsed { parent: _ } => false })
+}
+
+test fn surviving_nodes_and_terminal_records_are_not_consequences() -> Bool {
+  count(fixture_consequences()) == 3 && !any(fixture_consequences(), c => c.node == "kept" || c.node == "dropped-and-accepted" || c.node == "dropped-and-retired")
+}

@@ -9,6 +9,7 @@ import gunbc.roadmap.roadmap_intention_binding { IntentionBinding, bindings_by_n
 import gunbc.roadmap.roadmap_planning_direction { PlanningPlacement, planning_placement }
 import gunbc.roadmap.roadmap_planning_sessions { PlanningSession, PlanningSessionRoster, PlanningSessionsUnavailable, planning_sessions_for_node }
 import gunbc.roadmap.roadmap_standings_document { RoadmapStandingsDocumentRow }
+import gunbc.roadmap.roadmap_change_plan { ChangeConsequence, subject_set, roadmap_change_consequences }
 import gunbc.roadmap.roadmap_presentation { row_headline }
 import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress }
 import gunbc.roadmap.roadmap_workflow_stage { workflow_segment_kind_label, workflow_segment_state_key }
@@ -57,7 +58,7 @@ fn planning_component(carriers: List<Pointer>) -> String {
 type PlanningLinks { seen: Set<String>, parents: Map<String, List<String>>, adjacent: Map<String, List<String>>, count: Int }
 type PlanningComponents { visited: Set<String>, groups: List<List<String>> }
 type PlanningGoal { id: String, title: String }
-type PlanningGraph { goals: List<PlanningGoal>, issues: List<PlanningIssue>, by_id: Map<String, PlanningIssue>, links: PlanningLinks, depths: Map<String, Int>, groups: List<List<String>>, session_roster: PlanningSessionRoster }
+type PlanningGraph { goals: List<PlanningGoal>, issues: List<PlanningIssue>, by_id: Map<String, PlanningIssue>, links: PlanningLinks, depths: Map<String, Int>, groups: List<List<String>>, session_roster: PlanningSessionRoster, subjects: Set<String>, unexplained: List<ChangeConsequence> }
 
 fn planning_append(index: Map<String, List<String>>, key: String, value: String) -> Map<String, List<String>> {
   map_insert(index, key, concat(program_parent_ids_index(index: index, node: key), [value]))
@@ -122,5 +123,6 @@ fn planning_graph(standings: List<RoadmapStandingsDocumentRow>, nodes: List<Road
       program_int_max(a: m, b: 1 + program_depth_lookup_map(depths: acc, id: p)))
     map_insert(acc, id, depth)
   })
-  PlanningGraph { goals:goals, issues: issues, by_id: fold(issues, init: empty_map(), f: (acc, n) => map_insert(acc, n.id, n)), links: links, depths: depths, groups: planning_components(ids: ids, adjacent: links.adjacent), session_roster:session_roster }
+  let subject_ids = map(nodes, n => n.node as String)
+  PlanningGraph { goals:goals, issues: issues, by_id: fold(issues, init: empty_map(), f: (acc, n) => map_insert(acc, n.id, n)), links: links, depths: depths, groups: planning_components(ids: ids, adjacent: links.adjacent), session_roster:session_roster, subjects: subject_set(ids: subject_ids), unexplained: roadmap_change_consequences(before: [], after: subject_ids, records: standings) }
 }
