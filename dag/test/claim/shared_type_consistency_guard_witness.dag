@@ -6,15 +6,22 @@ module test.claim.shared_type_consistency_guard_witness
 
 // Rc-identity follow-up (roadmap node emitted-container-heads-take-full-paths).
 //
-// THE GUARD CELLS. The (1b) consistency guard, computed in build_shared_types, reads EVERY declarer's
-// identity answer (the ONE marking rule, maybe_mark_shared_type) for every leaf with declarers: a leaf
-// with both a marked and an unmarked declarer is refused located (class SharedTypeSharingDisagreement,
-// declarers named in the message); the (B) arm compares the identity route against a residual-served
-// shared leaf. THE PAIR (manager msg_88fb0df5): a foreign homonym whose marking AGREES with std's
-// renders identically and builds (w_homonym_foreign_value_ops_emit_own_representation); one whose
-// marking DIFFERS -- a foreign constant, all-scalar record literally named DeclarationRef beside the
-// marked std.decl_ref one -- is REFUSED, located, naming both declarers (w_homonym_marking_differs_...),
-// never silently taking the partner's Rc; its twin (single unmarked declarer) renders bare. The
+// THE GUARD CELLS. The (1b) consistency guard, computed in build_shared_types, compares ONE declaration
+// at a time: it refuses, located (class SharedTypeSharingDisagreement), the leaf whose ONE declaration is
+// served shared by one rendering route and bare by the other -- the residual set serving a spelling that
+// declaration's own identity answer declines (the mint/membership-drift class, the (B) arm below). What it
+// NO LONGER refuses is a leaf whose TWO declarations answer differently: two declarations are two facts,
+// each answered once by its own shape, and type identity keys on the declaration a position resolves to,
+// never on the leaf spelling (gunbc.roadmap.roadmap::emitted-shared-types-key-on-declaration-identity,
+// operator decision msg_18da8df0, gunbc.design_argument::closed_grounded_substrate). The
+// declaration-identity cells at the bottom of this file hold both halves of that change. THE PAIR (manager msg_88fb0df5, restated for the declaration key by
+// msg_18da8df0): a foreign homonym whose marking AGREES with std's renders identically and builds
+// (w_homonym_foreign_value_ops_emit_own_representation); one whose marking DIFFERS -- a foreign constant,
+// all-scalar record literally named DeclarationRef beside the marked std.decl_ref one -- EMITS EACH BY ITS
+// OWN DECLARATION (w_homonym_marking_differs_emits_by_declaration_not_by_leaf): neither takes the
+// partner's Rc, and no SharedTypeSharingDisagreement row is minted for a difference between two
+// declarations. Under the leaf key that same closure was refused whole; its twin (single unmarked
+// declarer) renders bare, unchanged. The
 // collection-spelled Set cells exercise the same rule on the forced-collection population; whether the
 // lone constant Set refuses depends on std.types' Set roster row carrying a marked summary -- the gate
 // run reports the exact message and location for whichever the corpus is. Executed over the gate binary.
@@ -63,28 +70,43 @@ test fn w_shared_type_consistency_guard_allows_consistent_leaf() -> Bool {
 }
 
 // THE ROUTE PAIR: WHICH ROUTE OWNS THIS REFUSAL. One isolated three-module subject (no corpus pool):
-// fx.route.cause_owner declares `Cause` as a coproduct with a payload arm (the marking rule marks it
-// shared), fx.route.cause_policy declares an unrelated unit-only `Cause` (unmarked), and fx.route.entry
-// reaches both through functions that each consume only their own module's `Cause`. That is the shape
-// that broke fleet-converge approval_broker_dark_install on main cc8d1d185d9: two DISTINCT declarations
-// of one leaf, representation-disagreeing only under Rust's Rc sharing.
-//   - The Rust emission of the subject IS refused, and only by this class: Rust value sites still read
-//     the leaf-keyed residual, so the two declarations would render Rc at one site and bare at another.
+// fx.route.set_owner declares `Set` -- ONE declaration, a constant all-scalar record the marking rule
+// declines -- and fx.route.set_policy and fx.route.entry consume that module's functions, so the closure
+// has exactly one declaration of the spelling and reaches it through two modules.
+//   - The Rust emission of the subject IS refused, and only by this class: `Set` is a forced-collection
+//     carrier spelling, so the residual route serves it Rc while its own declaration's identity answer
+//     declines (shared_leaf_route_divergent: a summary-bearing identity absent from identity_shared) --
+//     ONE declaration rendered two ways, which is what the (1b) guard is for.
 //   - The resolution route -- the one `gunbc run` and the claim route take -- ACCEPTS it: no route that
 //     never renders Rc may be refused for how Rc would be rendered. Before the guard moved into
 //     v1.compiler.emit_rust emit_rust_selected this row was red (ClaimScopeCompileRefused carrying
 //     SharedTypeSharingDisagreement), which is the discriminating red; the Rust row is its paired
 //     control that the refusal still exists where its subject does.
-data route_cause_owner_source: String = "module fx.route.cause_owner\n\ntype Cause = Unowned | Duplicate \{ n: Int \}\n\nfn owner_cause() -> Cause \{\n  Duplicate \{ n: 2 \}\n\}\n\nfn owner_rank() -> Int \{\n  match owner_cause() \{\n    Unowned => 1\n    Duplicate \{ n: k \} => k\n  \}\n\}\n"
-data route_cause_policy_source: String = "module fx.route.cause_policy\n\ntype Cause = OutsideOwnership | NeverTorn\n\nfn policy_cause() -> Cause \{\n  OutsideOwnership\n\}\n\nfn policy_rank() -> Int \{\n  match policy_cause() \{\n    OutsideOwnership => 3\n    NeverTorn => 4\n  \}\n\}\n"
-data route_entry_source: String = "module fx.route.entry\n\nimport fx.route.cause_owner \{ owner_rank \}\nimport fx.route.cause_policy \{ policy_rank \}\n\nfn total() -> Int \{\n  owner_rank() + policy_rank()\n\}\n"
+//
+// WHY THE SUBJECT CHANGED (this is #17932's cell, its subject restated by
+// gunbc.roadmap.roadmap::emitted-shared-types-key-on-declaration-identity, operator decision
+// msg_18da8df0). It was two modules declaring TWO unrelated `Cause` types -- one a payload coproduct the
+// marking rule marks, one unit-only it declines -- reached through functions that each consumed only
+// their own module's `Cause`, the shape that broke fleet-converge approval_broker_dark_install on main
+// cc8d1d185d9 (its corpus siblings: TeardownRefusalCause, ServingTopology, EntryKind). That subject is no
+// longer a disagreement at all: two declarations are two facts, each answered once by its own shape
+// (gunbc.design_argument::closed_grounded_substrate), and the emitter now renders each by its own
+// declaration -- w_two_declarations_of_one_leaf_closure_compiles_clean below is that subject, green.
+// Keeping the old subject here would have asked this cell to refuse the very emission the fix exists to
+// allow; the cell's AUTHORITY is unchanged (only the Rust realization refuses, and only this class), so
+// what moved is the subject, to the surviving single-declaration two-route class. #17932 stays credited:
+// it moved the refusal to the realization that owns the representation, and that move is what lets
+// resolution and `gunbc run` admit both of these subjects.
+data route_set_owner_source: String = "module fx.route.set_owner\n\ntype Set \{ card: Int \}\n\nfn owner_rank() -> Int \{\n  1\n\}\n"
+data route_set_policy_source: String = "module fx.route.set_policy\n\nimport fx.route.set_owner \{ owner_rank \}\n\nfn policy_rank() -> Int \{\n  owner_rank() + 1\n\}\n"
+data route_entry_source: String = "module fx.route.entry\n\nimport fx.route.set_policy \{ policy_rank \}\n\nfn total() -> Int \{\n  policy_rank() + 1\n\}\n"
 
 fn route_paths() -> List<String> {
-  ["fx/route/cause_owner.dag", "fx/route/cause_policy.dag", "fx/route/entry.dag"]
+  ["fx/route/set_owner.dag", "fx/route/set_policy.dag", "fx/route/entry.dag"]
 }
 
 fn route_contents() -> List<String> {
-  [route_cause_owner_source, route_cause_policy_source, route_entry_source]
+  [route_set_owner_source, route_set_policy_source, route_entry_source]
 }
 
 // Every blocking row is this class, and there is at least one: a refusal for some OTHER cause cannot
@@ -103,7 +125,11 @@ test fn w_route_rust_emission_refuses_the_representation_disagreement() -> Bool 
   }
 }
 
-test fn w_route_resolution_admits_two_declarations_of_one_leaf() -> Bool {
+// Its mate: the resolution route admits the very subject the Rust realization refuses. (Its former name
+// said two_declarations_of_one_leaf, because that was the subject; under the declaration key that subject
+// is admitted by BOTH routes, which w_two_declarations_of_one_leaf_closure_compiles_clean and
+// w_homonym_marking_differs_emits_by_declaration_not_by_leaf hold directly.)
+test fn w_route_resolution_admits_the_subject_rust_refuses() -> Bool {
   gunbc.instruments.multi_module_compile_fixture.claim_scope_was_accepted(
     gunbc.instruments.multi_module_compile_fixture.claim_scope_dag_multi_module_fixture(route_paths(), route_contents(), "fx.route.entry")
   )
@@ -131,21 +157,21 @@ test data w_homonym_std_value_ops_emit_shared: gunbc.instruments.multi_module_co
 test data w_homonym_foreign_value_ops_emit_own_representation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_foreign_source)), "src/fx_homonym_foreign_value_ops.rs", ["pub struct DeclarationRef", "Rc<DeclarationRef>"], [])
 
-// MARKING-DIFFERS cell (manager msg_88fb0df5): a foreign, constant, all-scalar record literally named
-// DeclarationRef beside the imported (marked) std.decl_ref.DeclarationRef. One declarer marked, one
-// not: the residual leaf answer and the identity answer could not both hold at value and type sites
-// (Option B keeps value sites on the leaf), so the (1b) guard refuses the leaf, located, naming both
-// declarers -- it never silently takes std's Rc.
-// The std declaration enters through its constructor function, not by importing its name: importing
-// `DeclarationRef` beside a local `DeclarationRef` is refused ImportShadowedByLocalDefinition at
-// resolution (and the field read then fails on the local record), which is a different subject from the
-// one this cell names -- two declarations of one leaf, each referenced as itself.
+// MARKING-DIFFERS cell, RESTATED (operator decision msg_18da8df0,
+// gunbc.roadmap.roadmap::emitted-shared-types-key-on-declaration-identity): a foreign, constant,
+// all-scalar record literally named DeclarationRef beside the imported (marked)
+// std.decl_ref.DeclarationRef is TWO declarations, each answered once by its own shape -- not one
+// declaration answered twice. Under the leaf key this closure was REFUSED whole, the shape that made
+// #17857's activation witness unobservable; under the declaration key nothing refuses, and the foreign
+// module's bare spellings bind its OWN declaration (its own declaration shadows the import at that
+// spelling), so it renders its own plain record. Non-vacuity: the Set cell above shows a located refusal
+// IS reported when one exists, and w_shared_type_guard_still_refuses_one_declaration_two_answers shows
+// the carrier still refuses the ONE-declaration-two-answers shape this guard exists for.
 data homonym_const_clash_source: String = "module fx.homonym.const_clash\nimport std.decl_ref \{ decl_ref \}\nimport std.types \{ Int, String \}\n\ntype DeclarationRef \{ count: Int, rank: Int \}\n\nfn std_name() -> String \{ decl_ref(module_path: \"m\", decl_name: \"d\").decl_name \}\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ count: 1, rank: 2 \} \}\n"
 
-test fn w_homonym_marking_differs_is_refused_naming_declarers() -> Bool {
-  let census = gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(homonym_const_clash_source)
-  (blocking_rows_at(census, "SharedTypeSharingDisagreement", "DeclarationRef") |> count) >= 1
-    && blocking_rows_are_only_sharing_disagreement(census: census)
+test fn w_homonym_marking_differs_emits_by_declaration_not_by_leaf() -> Bool {
+  let rows = blocking_rows_at(gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(homonym_const_clash_source), "SharedTypeSharingDisagreement", "DeclarationRef")
+  (rows |> count) == 0
 }
 
 // Its TWIN: the same constant foreign homonym compiled WITHOUT the std import has one unmarked
@@ -302,3 +328,54 @@ test data w_foreign_variant_own_constructor_emits: gunbc.instruments.multi_modul
     "Maybe::FxPresent",
     "Maybe::FxAbsent"
   ], ["Some(", "Option::None"])
+
+// THE CLOSURE HALF OF THE PAIR. The same shape as the index above, AUTHORED AS A CLOSURE the tested
+// emitter compiles and renders: two modules declaring `Placement`, one the record the marking rule marks
+// and one the unit-only coproduct it declines. Before the fix this closure was refused whole -- every
+// claim in it unobservable, which is the harm #17857 reported -- so the rows below are the red_control
+// gunbc.roadmap.roadmap::emitted-shared-types-key-on-declaration-identity names: each declaration emits
+// by ITS OWN declaration (the marked one renders its Rc carriers, the unmarked one renders its own bare
+// arms) and nothing refuses. An emitted-file row can only hold on a compile that produced that file, so
+// the refusal and the absence of both rows are the same fact.
+data xdecl_unmarked_source: String = "module fx.xdecl.unmarked\ntype Placement = North | South | East | West\nfn turn() -> Placement \{ North \}\nfn is_north(p: Placement) -> Bool \{\n  match p \{\n    North => true\n    South => false\n    East => false\n    West => false\n  \}\n\}\n"
+// The entry module IMPORTS the peer, so both declarations sit in ONE closure -- without the
+// edge the peer is not in the closure at all and the cell would prove nothing. Its own Placement
+// is a record with a non-scalar field (marked by the rule); the peer\u2019s is a unit-only
+// coproduct (declined). The bare spellings here bind this module\u2019s declaration, not the peer\u2019s.
+data xdecl_marked_source: String = "module fx.xdecl.marked\nimport fx.xdecl.unmarked \{ turn, is_north \}\n\ntype LaneTag \{ name: String \}\ntype Placement \{ key: String, tag: LaneTag \}\nfn build() -> Placement \{ Placement \{ key: \"k\", tag: LaneTag \{ name: \"l\" \} \} \}\nfn read_tag(p: Placement) -> String \{ p.tag.name \}\nfn peer_turn_is_north() -> Bool \{ is_north(turn()) \}\n"
+
+fn xdecl_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/xdecl/marked.dag", xdecl_marked_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/xdecl/unmarked.dag", xdecl_unmarked_source)
+  ], "fx/xdecl/marked.dag")
+}
+
+// THE CLOSURE COMPILES AT ALL. Before the fix this manifest was REFUSED whole -- SharedTypeSharingDisagreement
+// on `Placement`, every claim in the closure unobservable, which is the harm #17857 reported. Zero
+// diagnostics of any severity is the green half; it is not vacuous because the Set cell above shows a
+// blocking row IS reported when the corpus holds one, and the hermetic pair
+// test.claim.shared_type_marking_key_witness shows the carrier still refuses the shape it
+// exists to refuse.
+test data w_two_declarations_of_one_leaf_closure_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(xdecl_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0)
+
+// WHICH CODE THESE TWO FIXTURE CELLS EXECUTE, so a pre-heal run is not misread as a broken fix. A
+// multi-module fixture emits through the host instrument -- the CHECKOUT BINARY's own emitter, which is
+// the compiled-in stage0 mirror src/v1/stage0/src/v1/05_emit_rust.rs -- not through this checkout's
+// src/v1/*.dag. Against a binary built before `heal_repair` reinstalled the mirrors (docs/runbooks/
+// stage0-regeneration.md) these two cells fail on a tree whose .dag is already declaration-keyed. The
+// pre-heal evidence for the .dag decision is test.claim.shared_type_marking_key_witness, whose cells
+// INTERPRET build_shared_types from source (--source-root src/v1); after heal, and only then, the two
+// verdicts must agree, and that agreement is part of the fixed-point evidence.
+
+// WHY THERE IS NO PER-FILE EMITTED-TEXT ROW HERE, and where that half of the pair lives instead: the
+// hermetic manifest acquisition renders NOTHING (gunbc.instruments.multi_module_compile_fixture's own
+// acquisition note; the host refuses a read of an unrendered path rather than answer "emitted nothing"),
+// so an emitted-bytes assertion cannot be written over a two-module closure at all. The emitted-shape
+// half of the pair is therefore carried where emission IS observable: the activation witness closure
+// dag/test/claim/live_deploy/release_pair_activation_exec_witness.dag, which emits and runs the corpus
+// homonym pairs, and the carrier cells test.claim.shared_type_marking_key_witness, which ask the
+// production marking producer what it decides on a two-declaration index. The name key itself is not kept
+// in production (manager msg_59d53ada); its half of the pair is the probe commit on the red-control branch
+// emitter/shared-types-key-on-declaration-identity-red-probe, parented on this head.

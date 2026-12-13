@@ -1,0 +1,232 @@
+module test.claim.shared_type_marking_key_witness
+
+// THE CARRIER HALF OF THE DECLARATION-IDENTITY MARKING PAIR, beside the guard witness it pairs with. gunbc.roadmap.roadmap::emitted-shared-types-key-on-declaration-identity
+// (operator decision msg_18da8df0, the escalation behind the Staff emitter fix) re-keys the marking that
+// decides which carriers are Rc-wrapped; these cells ask the PRODUCTION carrier -- v1.compiler.emit_rust
+// build_shared_types, the one marking producer the emitter consults -- what it decides on two indexes that
+// a name key answers wrongly.
+//
+// WHY THE RED SIDE IS NOT A FUNCTION HERE. The superseded name key is not kept as a production declaration
+// whose only reader is a test: a second answer standing beside the real one is the dangling case
+// consumption forbids (manager msg_59d53ada). Its half of the pair is a PROBE COMMIT on the red-control
+// branch -- one production-only commit, parented on the green head, restoring `any_served_shared &&
+// any_served_bare` over a leaf's declarers in build_shared_types and re-adding this file's two comparison
+// cells. On that commit these subjects go red: the two-`Placement` closure is refused, the homonym is
+// refused, and the carrier answers ["Placement"] where the green head answers [].
+//
+// HOW THESE WERE RUN, stated so a reader does not mistake the route: locally, as
+// `gunbc test --source-root dag --source-root src/v2 --source-root src/v1
+// //test/claim/shared_type_marking_key_witness:all` on the checkout's own binary. Direct
+// execution is evidence the assertions HOLD, never evidence that CI runs them: the cells import
+// v1.compiler.emit_rust and v1.compiler.infer_emit_info, so the invocation carries --source-root src/v1 the
+// same way the other emitter-carrier witnesses under dag/test/claim do -- by_ref_bridge_argument_declared_
+// carrier_witness and its neighbours import the same modules. The guard
+// witness reaches the same decision through the host fixture instrument instead; its forced-collection `Set`
+// refusal cell is the positive control that a located refusal IS reported when the corpus holds one.
+
+import v1.compiler.infer_emit_info {
+  TypeSummary,
+  TypeSummaryIndex,
+  StructRepr,
+  EnumRepr,
+  SharedTypes,
+  TypeDeclIndex,
+  empty_type_summary_index,
+  type_summary_index_insert,
+  type_decl_identity,
+  empty_type_decl_index
+}
+import v1.compiler.emit_rust { build_shared_types }
+import v1.compiler.artifact { RenderTarget, Rust }
+import v1.std.core { FieldSummary, StoredField, PlainValue }
+import std.algebra { empty_map, map_insert }
+
+// ONE INDEX, TWO DECLARATIONS OF ONE LEAF, read from the corpus pair the fix retires: `Placement` as
+// dag/std/realization.dag:99 authors it (a unit-only coproduct, which the ONE marking rule declines) beside
+// `Placement` as dag/gunbc/roadmap/roadmap_placement.dag:59 authors it (a record carrying a non-scalar
+// field, which the rule marks). Two declarations, one spelling, one index -- the input that made a whole
+// witness closure unobservable, because the leaf-keyed (1b) set compared these two and called the
+// difference a disagreement.
+
+fn placement_identity(module: String) -> String {
+  type_decl_identity(owner_module: module, decl_name: "Placement")
+}
+
+// dag/std/realization.dag:99's Placement: a unit-only coproduct, declined by the marking rule.
+fn unmarked_placement_summary(key: String) -> TypeSummary {
+  TypeSummary {
+    name: "Placement",
+    key: key,
+    repr: EnumRepr { unit_only: true },
+    field_summaries: empty_map(),
+    field_type_map: empty_map(),
+    field_import_surface_names: [],
+    variant_name_set: map_insert(m: empty_map(), key: "Placed", value: true),
+    generic_param_names: [],
+    has_fn_fields: false
+  }
+}
+
+// dag/gunbc/roadmap/roadmap_placement.dag:59's Placement: a record whose one field type is not a DAG value
+// type, so is_type_constant declines it and the marking rule marks it.
+fn marked_placement_summary(key: String) -> TypeSummary {
+  TypeSummary {
+    name: "Placement",
+    key: key,
+    repr: StructRepr,
+    field_summaries: map_insert(m: empty_map(), key: "lane", value: FieldSummary { access_style: StoredField, value_shape: PlainValue }),
+    field_type_map: map_insert(m: empty_map(), key: "lane", value: "RoadmapLane"),
+    field_import_surface_names: [],
+    variant_name_set: empty_map(),
+    generic_param_names: [],
+    has_fn_fields: false
+  }
+}
+
+// The two declarations, side by side under one leaf.
+fn cross_declaration_type_summaries() -> TypeSummaryIndex {
+  type_summary_index_insert(
+    index: type_summary_index_insert(
+      index: empty_type_summary_index(),
+      key: placement_identity("std.realization"),
+      leaf: "Placement",
+      summary: unmarked_placement_summary(placement_identity("std.realization"))
+    ),
+    key: placement_identity("gunbc.roadmap.roadmap_placement"),
+    leaf: "Placement",
+    summary: marked_placement_summary(placement_identity("gunbc.roadmap.roadmap_placement"))
+  )
+}
+
+fn cross_declaration_carrier() -> SharedTypes {
+  build_shared_types(
+    type_summaries: cross_declaration_type_summaries(),
+    recursive_type_set: empty_set(),
+    target: Rust,
+    type_decl_items: empty_type_decl_index()
+  )
+}
+
+// EACH DECLARATION IS MARKED BY ITS OWN SHAPE, and nothing is refused for the leaf. The residual spelling
+// answer declines `Placement` too -- shared_by_every_declarer will not call one spelling shared while one
+// of its declarations answers unshared -- which is why no SharedTypeSharingDisagreement can be minted here:
+// shared_type_consistency_diagnostics mints one refusal per entry of inconsistent_leaves, so an empty set
+// is the closure emitting. RED on the probe commit, where the leaf's two declarers are compared.
+test fn w_two_declarations_of_one_leaf_are_marked_by_declaration_not_by_name() -> Bool {
+  let built = cross_declaration_carrier()
+  built.inconsistent_leaves == []
+    && set_contains(built.identity_shared, placement_identity("gunbc.roadmap.roadmap_placement"))
+    && !set_contains(built.identity_shared, placement_identity("std.realization"))
+    && !set_contains(built.leaf_shared, "Placement")
+}
+
+// THE GUARD STILL REFUSES THE ONE DISAGREEMENT A DECLARATION-IDENTITY MODEL CAN PRODUCE: ONE declaration
+// answered shared on one route and bare on the other. A foreign record literally named `Set` (all-scalar, so
+// the marking rule declines it) is forced-shared by the collection leaf, so the residual route serves its
+// spelling shared while its OWN declaration answers unshared through the identity route -- the E0308 class
+// the guard exists for, still refused. A leaf with ONE declarer has no second declaration to compare it
+// with, so this is the shape the name key could not tell apart from an innocent homonym.
+fn constant_set_identity() -> String {
+  type_decl_identity(owner_module: "fx.guard_red", decl_name: "Set")
+}
+
+fn constant_set_type_summaries() -> TypeSummaryIndex {
+  type_summary_index_insert(
+    index: empty_type_summary_index(),
+    key: constant_set_identity(),
+    leaf: "Set",
+    summary: TypeSummary {
+      name: "Set",
+      key: constant_set_identity(),
+      repr: StructRepr,
+      field_summaries: map_insert(m: empty_map(), key: "card", value: FieldSummary { access_style: StoredField, value_shape: PlainValue }),
+      field_type_map: map_insert(m: empty_map(), key: "card", value: "Int"),
+      field_import_surface_names: [],
+      variant_name_set: empty_map(),
+      generic_param_names: [],
+      has_fn_fields: false
+    }
+  )
+}
+
+// The routed resolver's own index, restricted to the fact this cell needs: that the leaf `Set` HAS a
+// declaration identity. by_identity holds the item Node, which no read of the guard consults.
+fn constant_set_decl_index() -> TypeDeclIndex {
+  let base = empty_type_decl_index()
+  TypeDeclIndex {
+    by_identity: base.by_identity,
+    identity_by_declaring_span: base.identity_by_declaring_span,
+    leaf_owners: base.leaf_owners,
+    identities_by_leaf: map_insert(m: base.identities_by_leaf, key: "Set", value: [constant_set_identity()]),
+    qualified_names: base.qualified_names
+  }
+}
+
+test fn w_shared_type_guard_still_refuses_one_declaration_two_answers() -> Bool {
+  build_shared_types(
+    type_summaries: constant_set_type_summaries(),
+    recursive_type_set: empty_set(),
+    target: Rust,
+    type_decl_items: constant_set_decl_index()
+  ).inconsistent_leaves == ["Set"]
+}
+
+// THE DROP IS NOT A MISSED DIVERGENCE, and this pair pins why (the review from royal-ibex-569 asked whether
+// the leaf fold's `else { acc }` arm hides a leaf whose only declarer has no summary -- scratch
+// 3e353b303d2 on main 6b596ec1f0c, whose probe reported `inconsistent_leaves == []`). It does drop it, and
+// the drop is correct, for two reasons these cells hold separately. (1) Such a leaf is in the residual set
+// ONLY as a forced kernel spelling, where the Rc is the right answer: the agreement gate contributes
+// nothing when no summary exists, so the only membership left is `build_shared_types`' forced-collection
+// insertion (List/Map/Set/..., the kernel-spelling population the gate-break ruling authorized). Refusing
+// it -- the patch under discussion inserts unconditionally in that arm -- would mint
+// SharedTypeSharingDisagreement on every closure that mentions a `List`, which is the false-positive class
+// this whole fix retires, and the class royal-ibex-569's own note (1) warns the reader census must never
+// create. (2) It is not a REPRESENTATION OWNER, so there is no second answer to disagree with:
+// `representation_keys` is folded over `type_summary_values` alone, so a declaration the index carries no
+// summary for can never enter it, and the guard's identity arm (`identity in representation_keys and not
+// in identity_shared`) is not merely untested on such a leaf -- it is inapplicable. The identity route asks
+// the declaration; with no declaration summary there is no identity route, so there is one route, and one
+// route cannot serve two answers.
+
+// TYPED EMPTIES, spelled as helpers because the literal alone has no type to check against: the index
+// wants a `List String` of declaration identities under the leaf, and the carrier wants an empty
+// representation-owner set.
+fn no_declarers() -> List<String> { [] }
+
+fn no_representation_owners() -> Set<String> { empty_set() }
+
+fn unsummaried_forced_leaf_index() -> TypeSummaryIndex {
+  TypeSummaryIndex {
+    by_key: empty_map(),
+    keys_by_leaf: map_insert(m: empty_map(), key: "Set", value: no_declarers())
+  }
+}
+
+fn unsummaried_forced_leaf_carrier() -> SharedTypes {
+  build_shared_types(
+    type_summaries: unsummaried_forced_leaf_index(),
+    recursive_type_set: empty_set(),
+    target: Rust,
+    type_decl_items: empty_type_decl_index()
+  )
+}
+
+// (1) THE KERNEL SPELLING IS SERVED SHARED AND MUST NOT BE REFUSED. The residual route does answer Rc for
+// it (the forced-collection insertion, not the agreement gate), and the guard stays silent -- the fail-open
+// side of the guard, pinned so a later census cannot convert this capability gap into a resolution
+// regression by refusing undeclared leaves.
+test fn w_kernel_forced_spelling_with_no_declaration_is_served_shared_and_not_refused() -> Bool {
+  let built = unsummaried_forced_leaf_carrier()
+  set_contains(built.leaf_shared, "Set")
+    && built.inconsistent_leaves == []
+}
+
+// (2) AND IT IS NOBODY'S REPRESENTATION. With no summary the carrier reports no representation owner at
+// all, which is why the identity arm cannot be the route that misses it: there is no identity to serve
+// bare. `inconsistent_leaves` is empty here for the SAME reason the guard is silent in the cell above, not
+// for a reason a patch to the fold's else arm could repair.
+test fn w_an_unsummaried_declaration_owns_no_representation() -> Bool {
+  let built = unsummaried_forced_leaf_carrier()
+  built.representation_keys == no_representation_owners()
+    && !set_contains(built.identity_shared, type_decl_identity(owner_module: "fx.unsummaried", decl_name: "Set"))
+}
