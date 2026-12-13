@@ -2210,20 +2210,54 @@ fn dag_grammar_caret_symbol_expr() -> GrammarExpr {
   )
 }
 
+// THE CARET APPLICATION (`^( expr )`). This is the compiler-minted discriminant sugar: seq(`^`, `(`, expr, `)`),
+// the v2 sibling of the seed's src/v1/02_parse.dag parse_caret_expr paren branch. The seed lowers it to the
+// canonical qualified call `std.reflection.discriminant(expr)` built from the ONE primitive-projection row
+// (std.primitive_projection.primitive_projection_row_for_primitive(primitive_discriminant).declaration);
+// v2.compiler.body_lowering_fold.body_lower_caret_application_optional lowers THIS node to the same qualified
+// reference, so v2 and the seed produce one shape from one fact. It is a pass-through Choice sibling of
+// dag_grammar_caret_symbol_expr, NOT a refactor of it: the `^Tag` node is untouched (condition 2, the emit
+// round trip). The two arms overlap only on `^`; their 2-token first sets — `(^, ident)` vs `(^, `(`)` — are
+// disjoint, so the ambiguity checker drops the single-token overlap row (ordered_backtrack_row /
+// lookahead_alternatives_overlap); the inner expression is dag_grammar_expr_expr, the same general expression
+// the seed's parse_expr reads, so both trees accept the identical operand form.
+fn dag_grammar_caret_application_expr() -> GrammarExpr {
+  dag_grammar_sequence(
+    left: dag_grammar_terminal(token_class: ^dag_token_caret),
+    right: dag_grammar_sequence(
+      left: dag_grammar_terminal(token_class: ^dag_token_lparen),
+      right: dag_grammar_sequence(
+        left: dag_grammar_expr_expr(),
+        right: dag_grammar_terminal(token_class: ^dag_token_rparen)
+      )
+    )
+  )
+}
+
+// ONE CARET SURFACE: the symbol `^name` or the application `^( expr )`, chosen by the token after `^`
+// (`{ident}` vs `{lparen}`, disjoint first sets). Choice passes the accepted arm's node through unchanged,
+// so a `^Tag` reaches the lowering exactly as dag_grammar_caret_symbol_expr alone produced it.
+fn dag_grammar_caret_expr() -> GrammarExpr {
+  dag_grammar_choice(
+    left: dag_grammar_caret_symbol_expr(),
+    right: dag_grammar_nonterminal(production: ^dag_production_caret_application_expr)
+  )
+}
+
 fn dag_grammar_primary_expr_core() -> GrammarExpr {
   dag_grammar_primary_expr_core_with_suffix(suffix: dag_grammar_primary_ident_suffix_expr())
 }
 
 fn dag_grammar_condition_primary_expr_expr() -> GrammarExpr {
   dag_grammar_choice(
-    left: dag_grammar_caret_symbol_expr(),
+    left: dag_grammar_caret_expr(),
     right: dag_grammar_primary_expr_core_with_suffix(suffix: dag_grammar_condition_ident_suffix_expr())
   )
 }
 
 fn dag_grammar_primary_expr_expr() -> GrammarExpr {
   dag_grammar_choice(
-    left: dag_grammar_caret_symbol_expr(),
+    left: dag_grammar_caret_expr(),
     right: dag_grammar_primary_expr_core()
   )
 }
@@ -4219,6 +4253,17 @@ fn dag_grammar_root() -> GrammarRoot {
     expression: dag_grammar_primary_expr_expr(),
     emitted: ^dag_surface_primary_expr
   )
+  // THE CARET APPLICATION is its OWN registered production with its OWN emitted surface tag, distinct from the
+  // ubiquitous ^dag_surface_primary_expr. The production boundary keeps its `(` expr `)` from being collapsed
+  // as a generic paren group by the bottom-up fold, so v2.compiler.body_lowering_fold can recognize `^( expr )`
+  // and lower it to the qualified std.reflection.discriminant call (one carrier: the projection row), immune to a
+  // same-spelled local. It is referenced by both the value and condition primary (v2.extdeps.languages.dag
+  // dag_grammar_caret_expr), so v2 and the seed (src/v1/02_parse.dag parse_caret_expr) produce one shape.
+  let caret_application = dag_grammar_production(
+    name: ^dag_production_caret_application_expr,
+    expression: dag_grammar_caret_application_expr(),
+    emitted: ^dag_surface_caret_application_expr
+  )
   let condition_expr = dag_grammar_production(
     name: ^dag_production_condition_expr,
     expression: dag_grammar_condition_expr_expr(),
@@ -4416,6 +4461,7 @@ fn dag_grammar_root() -> GrammarRoot {
       unary_expr,
       postfix_expr,
       primary_expr,
+      caret_application,
       condition_expr,
       condition_binary_expr,
       condition_unary_expr,

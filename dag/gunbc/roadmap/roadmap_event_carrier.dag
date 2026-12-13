@@ -919,24 +919,33 @@ type RoadmapStandingsAtHead
   = StandingsAtHead { head: NonEmptyStr, rows: List<NodeStandingRow> }
   | StandingsAtHeadUnobserved { step: String, reason: String }
 
+// THE AT-HEAD FOLD OVER A WORKTREE THE CALLER HAS ALREADY ENSURED AND SYNCED: the log commit from
+// `rev-parse HEAD`, then the standings off the SAME worktree, in that order and with no further fetch.
+// Extracted so the standalone reader below and the combined projection read run ONE implementation of
+// this fold rather than each carrying a copy (gunbc.design_argument::single_authority): the head and the
+// rows that are the head OF can only come from one code path, and the caller alone decides whether the
+// worktree was synchronized once for both members or once for this member alone.
+fn roadmap_standings_at_head_read_synced(layout: RoadmapEventCarrierLayout) -> RoadmapStandingsAtHead {
+  match carrier_exec(layout: layout, workdir: layout.worktree as String, args: ["rev-parse", "HEAD"]) {
+    CarrierExecFailed { exit_code, stderr } => StandingsAtHeadUnobserved { step: "head", reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
+    CarrierExecOk { stdout } =>
+      if trim(stdout) == "" { StandingsAtHeadUnobserved { step: "head", reason: "rev-parse HEAD answered nothing" } }
+      else {
+        match roadmap_standings_read_synced(layout: layout) {
+          StandingsUnobserved { reason } => StandingsAtHeadUnobserved { step: "fold", reason: reason }
+          StandingsObserved { rows } => StandingsAtHead { head: trim(stdout) as NonEmptyStr, rows: rows }
+        }
+      }
+  }
+}
+
 fn roadmap_standings_at_head_read_private(layout: RoadmapEventCarrierLayout) -> RoadmapStandingsAtHead {
   match roadmap_event_carrier_ensure(layout: layout) {
     CarrierEnsureRefused { step, reason } => StandingsAtHeadUnobserved { step: join(["ensure/", step], ""), reason: reason }
     CarrierReady =>
       match roadmap_event_carrier_sync(layout: layout) {
         CarrierEnsureRefused { step, reason } => StandingsAtHeadUnobserved { step: join(["sync/", step], ""), reason: reason }
-        CarrierReady =>
-          match carrier_exec(layout: layout, workdir: layout.worktree as String, args: ["rev-parse", "HEAD"]) {
-            CarrierExecFailed { exit_code, stderr } => StandingsAtHeadUnobserved { step: "head", reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
-            CarrierExecOk { stdout } =>
-              if trim(stdout) == "" { StandingsAtHeadUnobserved { step: "head", reason: "rev-parse HEAD answered nothing" } }
-              else {
-                match roadmap_standings_read_synced(layout: layout) {
-                  StandingsUnobserved { reason } => StandingsAtHeadUnobserved { step: "fold", reason: reason }
-                  StandingsObserved { rows } => StandingsAtHead { head: trim(stdout) as NonEmptyStr, rows: rows }
-                }
-              }
-          }
+        CarrierReady => roadmap_standings_at_head_read_synced(layout: layout)
       }
   }
 }
@@ -1063,33 +1072,73 @@ fn roadmap_events_read_all(layout: RoadmapEventCarrierLayout) -> CarrierClosed<R
   }
 }
 
-// ONE admitted snapshot read for the PROJECTION: standings AND the full envelope set from the SAME private
-// snapshot. A projection row carries standing, events, acceptance evidence and the in-flight set together; if
-// they are read from two separate snapshots a release landing between the reads yields a row that shows a
-// claim, a release event AND no held leaf -- three facts about three different heads glued into one row. One
-// snapshot makes them all the one head. Both loads use the very same _private entry points the standalone
-// readers use (roadmap_standings_read_private, roadmap_events_read_all_private) -- no second fold, no second
-// authority (single_authority); only the snapshot OPENING is shared here. The caller releases the snapshot
-// through the returned thunk exactly once, exactly as the two standalone readers do.
+// ONE admitted snapshot read for a SURFACE THAT PROJECTS the log: the fold's head WITH its standings
+// rows, AND the full envelope set, all off the SAME private snapshot. A projection row carries standing,
+// events, acceptance evidence and the in-flight set together; if they are read from two separate
+// snapshots a release landing between the reads yields a row that shows a claim, a release event AND no
+// held leaf -- three facts about three different heads glued into one row. One snapshot makes them all
+// the one head, and carrying the head ALONGSIDE the rows is what lets a served surface name the head its
+// own bytes were folded at: the served roadmap surfaces stamp the bytes they render with this read's head
+// (gunbc.plans.served_roadmap_surfaces_say_what_they_read), so a surface that opened a snapshot of its
+// own could name a head its bytes do not come from (the side-chat verdict on gunb-ai/gunbc#17910,
+// finding 1). The standings load is the very same _private fold the standalone at-head reader uses
+// the fold and the events are the SAME two synced readers the standalone paths use, and they are run
+// after ONE synchronization -- see roadmap_projection_read_synced. No second fold, no second authority
+// (single_authority); what is shared here is the snapshot opening AND the single synchronization. The
+// caller releases the snapshot through the returned thunk exactly once, exactly as the two standalone
+// readers do.
 type CarrierProjectionRead {
-  standings: RoadmapStandings
+  at_head: RoadmapStandingsAtHead
   events: RoadmapAllEventsRead
+}
+
+// THE ONE SYNC, THEN BOTH MEMBERS OFF IT. Each member's standalone private reader (the at-head reader and
+// roadmap_events_read_all_private) ENSURES AND SYNCS for itself -- fetch, then hard reset to FETCH_HEAD --
+// and a read that composed the two as they stand would therefore synchronize the same private repository
+// TWICE, once per member. Between two synchronizations a permitted writer may publish: the first fetch and
+// reset leave the worktree at H1, the writer advances the remote to H2, and the second synchronization
+// moves the worktree under the fold that is still reading. The result is one CarrierProjectionRead whose
+// head and standings describe H1 while its envelopes describe H2 -- three facts about three heads glued
+// into one row, which is exactly the mixed account the served surfaces then stamp their bytes with (the
+// side-chat verdict on gunb-ai/gunbc#17910, finding 1, second round: the first repair moved the mixing
+// upstream of the surfaces, and this closes it at the carrier).
+//
+// So the synchronization happens ONCE here, and both members are read through the readers that do not
+// synchronize again. A refusal stays located and PARTIAL where the failure is partial: an ensure or a sync
+// refusal names both members, because neither could be read at all, while a head the fold refused beside an
+// envelope set that read cleanly is reported as the two facts they are -- there is no all-or-nothing rule
+// here, and none is added downstream (gunbc.roadmap.roadmap_served_observation ServedObservationAccount).
+fn roadmap_projection_read_synced(layout: RoadmapEventCarrierLayout) -> CarrierProjectionRead {
+  match roadmap_event_carrier_ensure(layout: layout) {
+    CarrierEnsureRefused { step, reason } => CarrierProjectionRead {
+      at_head: StandingsAtHeadUnobserved { step: join(["ensure/", step], ""), reason: reason },
+      events: AllEventsReadRefused { step: join(["ensure/", step], ""), reason: reason },
+    }
+    CarrierReady =>
+      match roadmap_event_carrier_sync(layout: layout) {
+        CarrierEnsureRefused { step, reason } => CarrierProjectionRead {
+          at_head: StandingsAtHeadUnobserved { step: join(["sync/", step], ""), reason: reason },
+          events: AllEventsReadRefused { step: join(["sync/", step], ""), reason: reason },
+        }
+        CarrierReady => CarrierProjectionRead {
+          at_head: roadmap_standings_at_head_read_synced(layout: layout),
+          events: roadmap_events_read_all_synced(layout: layout),
+        }
+      }
+  }
 }
 
 fn roadmap_projection_read_one_snapshot(layout: RoadmapEventCarrierLayout) -> CarrierClosed<CarrierProjectionRead> {
   match roadmap_event_private_snapshot(layout: layout) {
     CarrierSnapshotRefused { reason } => CarrierClosed {
       result: CarrierProjectionRead {
-        standings: StandingsUnobserved { reason: reason },
+        at_head: StandingsAtHeadUnobserved { step: "snapshot", reason: reason },
         events: AllEventsReadRefused { step: "snapshot", reason: reason },
       },
       close: SnapshotNotOpened,
     }
     CarrierSnapshotReady { layout: private } => CarrierClosed {
-      result: CarrierProjectionRead {
-        standings: roadmap_standings_read_private(layout: private),
-        events: roadmap_events_read_all_private(layout: private),
-      },
+      result: roadmap_projection_read_synced(layout: private),
       close: roadmap_event_snapshot_close(layout: private),
     }
   }
