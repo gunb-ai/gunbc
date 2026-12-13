@@ -1,0 +1,543 @@
+module test.claim.host.host_held_state_collector_wet_witness
+
+// THE COLLECTOR, ON A HOST, OVER A ROOT THE CLAIM MADE. This is the wet sibling of
+// test.claim.host.host_held_state_retention_witness: there the readings are supplied and the decision is what
+// runs; here the entries exist, the listing is a real listing, the modification time comes from a real `stat`,
+// and the removal is the real removal. The three controls are the same three properties, and each one is only
+// worth having if it is executed against bytes rather than against a value: an entry inside its retention is
+// KEPT, an entry past its retention is COLLECTED AND REPORTED, and an entry the host will not state is REPORTED
+// AND NEVER REMOVED.
+//
+// THE ROOTS EACH RUN READS, STATED RUN BY RUN. The controls that REMOVE run under a directory this file minted
+// with mktemp (`/tmp/gunbc-host-held-state-wet-<label>.XXXXXX`), never under an instance root, never under the
+// lab, never under a deployed release. Two families do NOT run under an owned root, and say so at their
+// headings: the leaf-D census claims list the REAL snapshot root the carrier names (they run in HostStateDryRun,
+// read a listing, and mint their own outside-shape foreigner with mktemp so their verdict never depends on what
+// other processes left in /tmp), and the leaf-C claims run the operator's dry-run ENTRY against a DECLARED
+// instance, which reads that instance's declared roots and writes one report file this claim then removes. Only
+// the DONE-STAGE class runs its removal here at all: the failed-unit class's effect is
+// `systemctl --user reset-failed`, and NO CLAIM IN THIS FILE EFFECTS ON A UNIT
+// MANAGER -- that class's decision is claimed purely (the manager's reading is supplied), and its effect is
+// reached only by a run the operator approves. One claim touches a unit manager at all, the dry-run entry's, and
+// what it does is READ: `systemctl --user list-units` on this running account's own manager, through the modeled
+// list the collector already uses for its report, and `whoami` on the same account so the census is attributed
+// only when that account is the instance's declared owner. A read of one's own manager's list removes nothing,
+// resets nothing and reloads nothing; it is what lets that report name the failed-unit class observed rather
+// than invented.
+//
+// WHY NO FIXTURE BACKDATES A MODIFICATION TIME. A past-dated entry would need `touch -d`, a second host program
+// modeled only to make a fixture lie about its age. The same discrimination comes from the other side, at no
+// cost and with no new external: the entries are created now, and the run's INSTANT is handed to the drain as
+// the argument the real run reads off the clock. An entry made now is, at an instant forty days later, forty
+// days old, which is what its row's retention releases. The stat still runs against the real file, so the
+// reading it produces is real; only the "now" it is compared against is chosen.
+//
+// WHAT THIS FILE CANNOT MAKE UNREADABLE, AND WHY IT SAYS SO. `stat -c %Y --` is an lstat: it states a dangling
+// symbolic link's OWN modification time, so hanging a link at nothing does not produce "the host will not state
+// this entry" -- a first draft of this file tried it, and the link was read, aged and released like any other
+// entry. A single-threaded claim cannot make the modeled listing hand over a name its own `stat` then refuses,
+// so the stat-refusal half of the third control is carried where the reading is injected
+// (host_held_state_retention_witness::an_unreadable_entry_is_reported_and_never_removed, discriminated by
+// red-control/host-held-state-a), and what is claimed HERE, on the root the collector actually reads, is the half
+// the real host does answer for: an entry it will not ADMIT is reported and no effect is issued against it, and
+// every name it does release is one the carrier declares its own.
+
+import std.types { Bool, String, FilePath, NonEmptyStr, Int, EpochSecs, checked_int_to_epoch_secs }
+import std.algebra { string_contains }
+import std.optional { Present, Absent }
+import extdeps.shell
+import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
+import gunbc.persistent_instance_roots { ExitSpoolDoneStage, host_held_state_collection_max_entries_per_run }
+import gunbc.roadmap.roadmap_event_carrier { roadmap_event_snapshot_path_is_private }
+import gunbc.host.host_held_state_collector {
+  HostHeldStatePass, HostHeldStatePassRan, HostHeldStatePassRefused,
+  HostHeldStateAction, HostStateReleaseAction, HostStateCapAction, HostStateKeepAction, HostStateUnreadableAction,
+  HostStateEffect, HostStateEffectRan, HostStateEffectRefused, HostStateEffectNotAttempted,
+  HostStateCollectionMode, HostStateDryRun, HostStateApply,
+  host_held_state_drain, host_held_state_snapshot_drain, host_held_state_snapshot_root,
+  HostHeldStateDryRunOutcome, HostHeldStateDryRunWritten, HostHeldStateDryRunRefused,
+  host_held_state_dry_run_outcome,
+  HostHeldStatePrincipal, HostHeldStateAccountAttribution, HostHeldStateAccountMatched, HostHeldStateAccountMismatched, HostHeldStateAccountUnreadable,
+  host_held_state_running_principal, host_held_state_account_attribution,
+}
+import gunbc.roadmap.roadmap_dashboard_instance { macbook_local_dashboard_instance }
+import extdeps.posix.identity { posix_owner_names_text }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import std.filesystem { path_basename }
+
+// THE FIXTURES. One exit record of THIS instance's attempt, spelled the way the stop hook spells it: the record
+// is a DIRECTORY whose name is the whole record (gunbc.roadmap.roadmap_attempt_exit_spool: "There is no file to
+// write -- the directory's NAME is the record"), which is why "removed" here means a directory and its contents
+// are gone while its neighbour's are not.
+data wet_node_id: String = "roadmap-authority"
+data wet_attempt_key: String = "a1b2c3d4"
+data wet_future_run_days: Int = 40
+
+// EACH RECORD'S OWN INVOCATION ID, 32 hex, exactly as the manager mints one: the invocation id in the name is
+// what keeps every record distinct (gunbc.roadmap.roadmap_attempt_exit_spool), so two fixtures never merge into
+// one record and no two claims can disturb each other's entries.
+data wet_invocation_released: String = "0123456789abcdef0123456789abcdef"
+data wet_invocation_kept: String = "1123456789abcdef0123456789abcdef"
+data wet_invocation_sibling_a: String = "3123456789abcdef0123456789abcdef"
+data wet_invocation_sibling_b: String = "4123456789abcdef0123456789abcdef"
+data wet_invocation_dry_a: String = "5123456789abcdef0123456789abcdef"
+data wet_invocation_dry_b: String = "6123456789abcdef0123456789abcdef"
+
+fn wet_record_name(invocation: String) -> String {
+  join([wet_node_id, "+", wet_attempt_key, "+worker+", invocation, "+exit-code+exited+1"], "")
+}
+
+fn wet_scratch(label: String) -> String {
+  shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc-host-held-state-wet-", label, ".XXXXXX"], "")).path
+}
+
+fn wet_done_dir(scratch: String) -> String {
+  join([scratch, "/attempt-exit-spool/done"], "")
+}
+
+fn wet_entry_path(scratch: String, name: String) -> String {
+  join([wet_done_dir(scratch), "/", name], "")
+}
+
+fn wet_make_record(scratch: String, name: String) -> Bool {
+  shell.Mkdir.Parents(path: wet_entry_path(scratch: scratch, name: name) as FilePath).success
+}
+
+fn wet_exists(scratch: String, name: String) -> Bool {
+  shell.Test.IsDirectory(path: wet_entry_path(scratch: scratch, name: name) as FilePath).is_directory
+}
+
+// THE ACTION AT A POSITION, WITHOUT A DEFAULT THAT COULD MASK A MISSING ONE. An absent action is a claim
+// failure, spelled as one, rather than a fabricated action of some kind.
+fn wet_action_at(actions: List<HostHeldStateAction>, index: Int) -> HostHeldStateAction {
+  match actions |> skip(n: index) |> first() {
+    Present { value: a } => a
+    Absent => HostStateKeepAction { entry: "", reason: "the report carried no action at this position" }
+  }
+}
+
+fn wet_remove_scratch(scratch: String) -> Bool {
+  shell.Remove.RecursiveForce(path: scratch as FilePath).success
+}
+
+// THE INSTANT A RUN IS DRIVEN AT, ahead of the host's own clock by a declared number of days. The cast back to
+// the refined carrier is the sanctioned checked route, never a cast of a computed value.
+fn wet_instant_ahead_of_the_clock(days: Int) -> EpochSecs {
+  match now_epoch_seconds() {
+    Absent => 0
+    Present { value: now } =>
+      match checked_int_to_epoch_secs(n: (now as Int) + days * 86400) {
+        Present { value: later } => later
+        Absent => now
+      }
+  }
+}
+
+fn wet_actions(pass: HostHeldStatePass) -> List<HostHeldStateAction> {
+  match pass {
+    HostHeldStatePassRan { class: _, mode: _, actions } => actions
+    HostHeldStatePassRefused { class: _, detail: _ } => []
+  }
+}
+
+fn wet_pass_ran(pass: HostHeldStatePass) -> Bool {
+  match pass { HostHeldStatePassRan { class: _, mode: _, actions: _ } => true HostHeldStatePassRefused { class: _, detail: _ } => false }
+}
+
+fn wet_release_effect_ran_on(action: HostHeldStateAction, name: String) -> Bool {
+  match action {
+    HostStateReleaseAction { entry, age_seconds: _, effect } =>
+      entry == name && match effect {
+        HostStateEffectRan => true
+        HostStateEffectNotAttempted { because: _ } => false
+        HostStateEffectRefused { cause: _ } => false
+      }
+    HostStateKeepAction { entry: _, reason: _ } => false
+    HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+    HostStateUnreadableAction { entry: _, reason: _ } => false
+  }
+}
+
+fn wet_release_effect_says_dry_run_on(action: HostHeldStateAction, name: String) -> Bool {
+  match action {
+    HostStateReleaseAction { entry, age_seconds: _, effect } =>
+      entry == name && match effect {
+        HostStateEffectNotAttempted { because } => string_contains(s: because, pattern: "this run is a dry run")
+        HostStateEffectRan => false
+        HostStateEffectRefused { cause: _ } => false
+      }
+    HostStateKeepAction { entry: _, reason: _ } => false
+    HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+    HostStateUnreadableAction { entry: _, reason: _ } => false
+  }
+}
+
+fn wet_kept(action: HostHeldStateAction, name: String) -> Bool {
+  match action {
+    HostStateKeepAction { entry, reason } =>
+      entry == name && string_contains(s: reason, pattern: "inside its retention")
+    HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => false
+    HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+    HostStateUnreadableAction { entry: _, reason: _ } => false
+  }
+}
+
+// THE ACTION THAT REPORTS AN ENTRY AND REMOVES NOTHING, named by the reason the host owes for it. The phrase is
+// an argument because two different refusals are claimed here and each must be named by its own words: a `stat`
+// that will not state an entry's age ("could not be read"), and a name the spool's own decoder refuses ("not an
+// admissible exit-spool entry name"). Matching one phrase for both would let either refusal stand in for the
+// other, which is the thing this file must not do.
+fn wet_reported_unreadable(action: HostHeldStateAction, name: String, phrase: String) -> Bool {
+  match action {
+    HostStateUnreadableAction { entry, reason } => entry == name && string_contains(s: reason, pattern: phrase)
+    HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => false
+    HostStateKeepAction { entry: _, reason: _ } => false
+    HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+  }
+}
+
+fn wet_no_effect_ran(actions: List<HostHeldStateAction>) -> Bool {
+  all(actions, a => match a {
+    HostStateReleaseAction { entry: _, age_seconds: _, effect } => match effect {
+      HostStateEffectRan => false
+      HostStateEffectNotAttempted { because: _ } => true
+      HostStateEffectRefused { cause: _ } => true
+    }
+    HostStateKeepAction { entry: _, reason: _ } => true
+    HostStateCapAction { entry: _, age_seconds: _, reason: _ } => true
+    HostStateUnreadableAction { entry: _, reason: _ } => true
+  })
+}
+
+// ── CONTROL 2, ON THE REAL ROUTE: AN ENTRY PAST ITS RETENTION IS COLLECTED AND REPORTED ─────────
+//
+// The report says one release whose effect RAN, and the entry is gone when the claim looks for it -- looked for
+// by a route that is not the collector's own listing, so the claim cannot be satisfied by the same call the
+// removal used.
+test fn a_record_past_its_retention_is_removed_and_reported() -> Bool {
+  let scratch = wet_scratch(label: "released")
+  let name = wet_record_name(invocation: wet_invocation_released)
+  let made = wet_make_record(scratch: scratch, name: name)
+  let pass = host_held_state_drain(
+    class: ExitSpoolDoneStage,
+    instance_root: scratch,
+    now: wet_instant_ahead_of_the_clock(days: wet_future_run_days),
+    mode: HostStateApply,
+    allowance: host_held_state_collection_max_entries_per_run,
+  )
+  let actions = wet_actions(pass: pass)
+  let ran = made && wet_pass_ran(pass: pass)
+    && count(actions) == 1
+    && wet_release_effect_ran_on(action: wet_action_at(actions: actions, index: 0), name: name)
+  let gone = !wet_exists(scratch: scratch, name: name)
+  let cleaned = wet_remove_scratch(scratch: scratch)
+  ran && gone && cleaned
+}
+
+// ── CONTROL 1, ON THE REAL ROUTE: AN ENTRY INSIDE ITS RETENTION IS KEPT ─────────────────────────
+//
+// The same drain, the same class, the same apply mode, the entry the claim just made: at the host's own instant
+// nothing is released, the action is a KEEP that names the retention, and the directory is still there. This is
+// the positive control that keeps the removal route honest -- a collector that removed everything would pass the
+// claim above and fail this one.
+test fn a_record_inside_its_retention_is_kept_and_left_in_place() -> Bool {
+  let scratch = wet_scratch(label: "kept")
+  let name = wet_record_name(invocation: wet_invocation_kept)
+  let made = wet_make_record(scratch: scratch, name: name)
+  let pass = host_held_state_drain(
+    class: ExitSpoolDoneStage,
+    instance_root: scratch,
+    now: wet_instant_ahead_of_the_clock(days: 0),
+    mode: HostStateApply,
+    allowance: host_held_state_collection_max_entries_per_run,
+  )
+  let actions = wet_actions(pass: pass)
+  let kept = made && wet_pass_ran(pass: pass)
+    && count(actions) == 1
+    && (match actions.first() {
+         Present { value: only } => wet_kept(action: only, name: name)
+         Absent => false
+       })
+  let still_there = wet_exists(scratch: scratch, name: name)
+  let cleaned = wet_remove_scratch(scratch: scratch)
+  kept && still_there && cleaned
+}
+
+// ── CONTROL 3, ON THE REAL ROUTE: AN ENTRY THE HOST WILL NOT ADMIT IS REPORTED, NEVER REMOVED ────
+//
+// ON THE ROOT THE COLLECTOR ACTUALLY READS, AND OVER AN ENTRY THIS CLAIM OWNS. `stat -c %Y --` is an lstat: the
+// modeled age carrier states a dangling link's OWN modification time, so a fixture cannot manufacture "the host
+// will not state this entry" by hanging a link at nothing -- it would be read, aged and released like any other
+// entry, which is what a first draft of this claim found by running. What the real route does refuse is an
+// ADMISSION: a name that is not the shape the carrier declares. So this claim mints its own foreigner in the
+// root the carrier names -- a directory the carrier never declared, whose name it knows because the host minted
+// it for it -- and holds the collector to the other half of the third control over the real host: that name is
+// REPORTED, no effect is issued against it, and it is still there afterwards.
+//
+// THE FOREIGNER IS MINTED, NOT NAMED, AND ONLY THE MINTED PATH IS REMOVED. `mktemp -d` creates the directory
+// ATOMICALLY and returns the path it made, so the claim knows by creation -- not by a name it guessed -- that the
+// entry is its own. A first draft chose a name from the epoch, created it with `mkdir -p` (which SUCCEEDS on a
+// directory that already exists, owned or not) and then removed it with `rm -rf` unconditionally: two invocations
+// inside one second shared the name, and a pre-existing directory at that path would have been recursively
+// removed by a claim that had not made it. Ownership now comes from the mint, and the cleanup removes only the
+// path mktemp returned -- and only when the mint succeeded, because there is otherwise nothing the claim made to
+// remove. The template's stem sits inside the carrier's root and outside the private shape: `/tmp` is the root the
+// collector reads, and a name this claim minted is one the carrier never declared.
+//
+// THE FOREIGNER IS THE CLAIM'S OWN, AND THAT IS THE POINT. An earlier draft counted however many foreign names
+// the host's /tmp happened to hold, which made the verdict depend on what other processes had left behind: green
+// on a busy host, red on a clean one. A claim reads the host, but it must not lean on it.
+// (gunbc.design_argument::witness_one_interface.)
+test fn an_entry_the_host_will_not_admit_is_reported_and_never_removed() -> Bool {
+  let root = host_held_state_snapshot_root()
+  let mint = shell.Mktemp.DirWithTemplate(template: join([root, "/gunbc-host-held-state-notsnapshot.XXXXXX"], "") as FilePath)
+  let foreigner = path_basename(path: mint.path as String)
+  let pass = host_held_state_snapshot_drain(
+    root_dir: root,
+    now: wet_instant_ahead_of_the_clock(days: 0),
+    mode: HostStateDryRun,
+    allowance: host_held_state_collection_max_entries_per_run,
+  )
+  let actions = wet_actions(pass: pass)
+  let mine_reported = any(actions, a => match a {
+    HostStateUnreadableAction { entry, reason } =>
+      entry == foreigner && string_contains(s: reason, pattern: "not the private event-snapshot shape the carrier declares")
+    HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => false
+    HostStateKeepAction { entry: _, reason: _ } => false
+    HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+  })
+  // the pass was allowed no effect, so the entry the claim minted has to be where it left it. The removal takes
+  // the path mktemp RETURNED, and runs only when the mint succeeded: a failed mint made nothing, and this claim
+  // removes nothing it cannot point at as its own making.
+  let still_there = mint.success && shell.Test.IsDirectory(path: mint.path).is_directory
+  let cleaned = if mint.success {
+    shell.Remove.RecursiveForce(path: mint.path).success
+  } else {
+    true
+  }
+  mint.success && wet_pass_ran(pass: pass) && mine_reported && wet_no_effect_ran(actions: actions)
+    && still_there && cleaned
+}
+
+// EVERY NAME THIS PASS RELEASES IS ONE THE CARRIER DECLARES ITS OWN. This is the wet discriminator of leaf D:
+// the private shape is the only thing between this collector and another instance's -- or another program's --
+// directory in a world-readable root. At head it holds over the real root; at the red that admits any name
+// merely carrying the carrier's prefix, a directory the carrier never declared is released and this claim goes
+// DID-NOT-HOLD.
+test fn every_released_snapshot_name_is_one_the_carrier_declares_private() -> Bool {
+  let root = host_held_state_snapshot_root()
+  let pass = host_held_state_snapshot_drain(
+    root_dir: root,
+    now: wet_instant_ahead_of_the_clock(days: 0),
+    mode: HostStateDryRun,
+    allowance: host_held_state_collection_max_entries_per_run,
+  )
+  let actions = wet_actions(pass: pass)
+  let released = filter(actions, a => match a {
+    HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => true
+    HostStateKeepAction { entry: _, reason: _ } => false
+    HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+    HostStateUnreadableAction { entry: _, reason: _ } => false
+  })
+  wet_pass_ran(pass: pass)
+    && all(released, a => match a {
+         HostStateReleaseAction { entry, age_seconds: _, effect: _ } =>
+           roadmap_event_snapshot_path_is_private(path: join([root, "/", entry], ""))
+         HostStateKeepAction { entry: _, reason: _ } => false
+         HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+         HostStateUnreadableAction { entry: _, reason: _ } => false
+       })
+}
+
+// ── A REMOVAL TAKES THE PATH ITS RETENTION RELEASED, AND NOTHING BESIDE IT ─────────────────────
+//
+// The entry is a DIRECTORY, so "removed" could silently mean far more than the one entry: this is where a
+// collector that removed the whole done directory, or swept its neighbours, would be caught. Two records the
+// retention releases, and a third name the screen refuses (it is not an exit record at all, so no age is ever
+// read for it and it must survive): after an apply run the two released directories are gone, the refused name
+// is still there, and the done directory itself is still there to hold it.
+test fn the_run_removes_only_the_records_its_retention_released() -> Bool {
+  let scratch = wet_scratch(label: "siblings")
+  let released_a = wet_record_name(invocation: wet_invocation_sibling_a)
+  let released_b = wet_record_name(invocation: wet_invocation_sibling_b)
+  let foreign = "not-a-record"
+  let made = wet_make_record(scratch: scratch, name: released_a)
+    && wet_make_record(scratch: scratch, name: released_b)
+    && wet_make_record(scratch: scratch, name: foreign)
+  let pass = host_held_state_drain(
+    class: ExitSpoolDoneStage,
+    instance_root: scratch,
+    now: wet_instant_ahead_of_the_clock(days: wet_future_run_days),
+    mode: HostStateApply,
+    allowance: host_held_state_collection_max_entries_per_run,
+  )
+  let actions = wet_actions(pass: pass)
+  let both_released = made && wet_pass_ran(pass: pass) && count(actions) == 3
+    && any(actions, a => wet_release_effect_ran_on(action: a, name: released_a))
+    && any(actions, a => wet_release_effect_ran_on(action: a, name: released_b))
+    && any(actions, a => wet_reported_unreadable(action: a, name: foreign, phrase: "not an admissible exit-spool entry name"))
+  let gone = !wet_exists(scratch: scratch, name: released_a) && !wet_exists(scratch: scratch, name: released_b)
+  let foreign_survives = wet_exists(scratch: scratch, name: foreign)
+  let done_dir_survives = shell.Test.IsDirectory(path: wet_done_dir(scratch: scratch) as FilePath).is_directory
+  let cleaned = wet_remove_scratch(scratch: scratch)
+  both_released && gone && foreign_survives && done_dir_survives && cleaned
+}
+
+// ── A DRY RUN OVER A REAL ROOT REMOVES NOTHING ─────────────────────────────────────────────────
+//
+// The property the first srv1 pass depends on. Same root, same entries, same instant, dry run: every release
+// reaches the report with its effect NOT ATTEMPTED and its words say "dry run", and both directories are still
+// on disk afterwards. If a dry run ever grows a route to the removal, this claim fails on the host rather than
+// in a report.
+test fn a_dry_run_over_a_real_root_removes_nothing() -> Bool {
+  let scratch = wet_scratch(label: "dryrun")
+  let name_a = wet_record_name(invocation: wet_invocation_dry_a)
+  let name_b = wet_record_name(invocation: wet_invocation_dry_b)
+  let made = wet_make_record(scratch: scratch, name: name_a) && wet_make_record(scratch: scratch, name: name_b)
+  let pass = host_held_state_drain(
+    class: ExitSpoolDoneStage,
+    instance_root: scratch,
+    now: wet_instant_ahead_of_the_clock(days: wet_future_run_days),
+    mode: HostStateDryRun,
+    allowance: host_held_state_collection_max_entries_per_run,
+  )
+  let actions = wet_actions(pass: pass)
+  let would_remove = made && wet_pass_ran(pass: pass) && count(actions) == 2
+    && all(actions, a => match a {
+         HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => true
+         HostStateKeepAction { entry: _, reason: _ } => false
+         HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+         HostStateUnreadableAction { entry: _, reason: _ } => false
+       })
+    && all(actions, a => wet_release_effect_says_dry_run_on(action: a, name: name_a) || wet_release_effect_says_dry_run_on(action: a, name: name_b))
+  let both_still_there = wet_exists(scratch: scratch, name: name_a) && wet_exists(scratch: scratch, name: name_b)
+  let cleaned = wet_remove_scratch(scratch: scratch)
+  would_remove && both_still_there && cleaned
+}
+
+// ── AN UNREADABLE ROOT REFUSES THE PASS WITHOUT TOUCHING IT ─────────────────────────────────────
+//
+// A root that cannot be listed is not an empty root: the pass is REFUSED with the listing's own words, and no
+// action is produced for anything. This is what a mistyped instance root does -- nothing is removed from a
+// directory the collector could not read.
+test fn a_root_that_cannot_be_listed_refuses_the_pass_and_acts_on_nothing() -> Bool {
+  let scratch = wet_scratch(label: "nolist")
+  let pass = host_held_state_drain(
+    class: ExitSpoolDoneStage,
+    instance_root: scratch,
+    now: wet_instant_ahead_of_the_clock(days: wet_future_run_days),
+    mode: HostStateApply,
+    allowance: host_held_state_collection_max_entries_per_run,
+  )
+  let refused = match pass {
+    HostHeldStatePassRefused { class: c, detail } => c == ExitSpoolDoneStage && string_contains(s: detail, pattern: "could not be listed")
+    HostHeldStatePassRan { class: _, mode: _, actions: _ } => false
+  }
+  let cleaned = wet_remove_scratch(scratch: scratch)
+  refused && cleaned
+}
+
+// ── THE SERVE PATH'S LEAK, SEEN ON THE REAL ROOT (LEAF D) ───────────────────────────────────────
+//
+// THE POSITIVE CONTROL FOR THE CLASS THE R6 FINDING FOUND, on the real route and in the only mode a first srv1
+// run may use. It lists the actual root the carrier writes into, and it must come back having run with an action
+// for every entry the root holds, none of them removed. Nothing in this claim removes anything: a snapshot is
+// removed by a run the operator approves, against a dry-run report, and never by a claim -- least of all by a
+// claim that cannot know whether one of those directories belongs to an instance that is serving right now.
+test fn the_snapshot_pass_lists_the_real_root_and_removes_nothing() -> Bool {
+  let pass = host_held_state_snapshot_drain(
+    root_dir: host_held_state_snapshot_root(),
+    now: wet_instant_ahead_of_the_clock(days: 0),
+    mode: HostStateDryRun,
+    allowance: host_held_state_collection_max_entries_per_run,
+  )
+  let actions = wet_actions(pass: pass)
+  wet_pass_ran(pass: pass) && wet_no_effect_ran(actions: actions)
+}
+
+
+// ── THE OPERATOR'S DRY-RUN ENTRY, RUN ─────────────────────────────────────────────────────────────
+//
+// The entry is leaf C's artifact: the document the operator approves the srv1 run against, so it must itself be
+// executed somewhere. Here it runs against the DEV instance's declaration, whose roots exist on a macbook and
+// not on this host: the drains therefore come back having read nothing, which is the point -- the entry still
+// owes a report, created new and 0600, that names its account requirement, states its figures as proposed, and
+// says what it could not observe. A dry run whose report is written only when the host cooperates would let a
+// host that refuses to be read look like a host with nothing to collect.
+//
+// The instance is named from the model, never as a path: `macbook_local_dashboard_instance()` is the declared
+// dev instance and its id is what the entry matches on. Nothing under any real instance root is touched by this
+// claim, because the roots it names are not on this host; what is written is one report file under /tmp, named
+// with the instance's own id and the run's instant.
+
+test fn the_dry_run_entry_writes_its_report_and_removes_nothing() -> Bool {
+  match host_held_state_dry_run_outcome(instance: macbook_local_dashboard_instance().instance_id as String) {
+    HostHeldStateDryRunRefused { reason: _ } => false
+    HostHeldStateDryRunWritten { report_path, ran } => {
+      let readback = Filesystem.Read(path: report_path as FilePath)
+      let said = ran
+        && shell.Test.IsFile(path: report_path as FilePath).is_file
+        && readback.success
+        && string_contains(s: readback.content, pattern: "DRY RUN")
+        && string_contains(s: readback.content, pattern: "PROPOSED, NOT RULED")
+        // the report names the account whose roots the entry is about to read, spelled from the SAME declaration
+        // the entry reads it from -- the instance's own directory_owner -- rather than from a literal, and rather
+        // than from a different account's pair that this instance does not declare.
+        && string_contains(s: readback.content, pattern: join(["expected account: ", posix_owner_names_text(names: macbook_local_dashboard_instance().directory_owner), " --"], ""))
+        && string_contains(s: readback.content, pattern: "failed-unit class:")
+      // THE CLAIM REMOVES THE REPORT IT MINTED, whatever it found. The entry writes create-new, so a claim that
+      // left its approval document behind would fail on its own second run rather than on a defect; what is
+      // removed here is a path this claim made in /tmp, not a host's state.
+      let cleaned = shell.Remove.RecursiveForce(path: report_path as FilePath).success
+      said && cleaned
+    }
+  }
+}
+
+// THE CENSUS IS ATTRIBUTED BY THE ACCOUNT, NOT ASSUMED. The report may present a failed-unit census as the
+// instance's only when the account RUNNING this entry is the account the instance's own declaration names as its
+// directory owner: `systemctl --user` answers for the running account's manager, so a different account's empty
+// manager is not this instance's empty manager. This claim reads the principal through the modeled route and
+// makes the SAME comparison the report makes, then holds the report to agreeing with it -- UNOBSERVED when they
+// differ, an attributed census when they match. On the dev box the two accounts do differ (the container runs as
+// a different principal than macbook-local's declared owner), so this is the mismatch branch executed on a real
+// host; run as the owner it exercises the other arm. Either way, a report that presented a census it had not
+// earned goes red.
+test fn the_dry_run_report_attributes_the_census_by_the_running_account() -> Bool {
+  let principal = host_held_state_running_principal()
+  let attribution = host_held_state_account_attribution(
+    principal: principal,
+    declared_owner: macbook_local_dashboard_instance().directory_owner,
+  )
+  let expect_unobserved = match attribution {
+    HostHeldStateAccountMatched { principal: _ } => false
+    HostHeldStateAccountMismatched { principal: _, declared: _ } => true
+    HostHeldStateAccountUnreadable { reason: _ } => true
+  }
+  match host_held_state_dry_run_outcome(instance: macbook_local_dashboard_instance().instance_id as String) {
+    HostHeldStateDryRunRefused { reason: _ } => false
+    HostHeldStateDryRunWritten { report_path, ran: _ } => {
+      let readback = Filesystem.Read(path: report_path as FilePath)
+      let agrees = readback.success
+        && if expect_unobserved {
+             string_contains(s: readback.content, pattern: "failed-unit class: UNOBSERVED for this instance")
+           } else {
+             string_contains(s: readback.content, pattern: "failed-unit class: listed through")
+           }
+      let cleaned = shell.Remove.RecursiveForce(path: report_path as FilePath).success
+      agrees && cleaned
+    }
+  }
+}
+
+// THE REFUSAL AT THE ROUTE'S OWN DOOR: a name the declarations do not make is refused, and no report is written
+// for it -- the entry has no path argument to fall back to, so an unknown name cannot become a tour of the host.
+// This claims the OUTCOME half; the ENTRY is claimed for its exit mapping in
+// test.claim.host.host_held_state_retention_witness and evidenced on the run route by execution, because the
+// claim route asks a claim a Bool and never asks an entry what the host will accept from it.
+test fn the_dry_run_entry_refuses_a_name_no_declaration_makes() -> Bool {
+  match host_held_state_dry_run_outcome(instance: "not-a-declared-instance") {
+    HostHeldStateDryRunWritten { report_path: _, ran: _ } => false
+    HostHeldStateDryRunRefused { reason } => string_contains(s: reason, pattern: "no declared instance is named")
+  }
+}
