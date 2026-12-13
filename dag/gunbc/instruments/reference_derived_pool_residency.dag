@@ -2598,3 +2598,63 @@ fn carrier_shape() -> std.process.ProcessExit {
       }
   }
 }
+
+// ===== Tail-call frame-reuse probes (node namespace-reference-derived-producer-bounded, leaf
+// "the stage0 interpreter reuses the activation frame of a tail self-call"; PR #17942) =====
+// ROUTE PROBE (manager msg_c8757e47): TAIL self-recursive counter, one env (k). If the
+// route that evaluates this instrument keeps an interpreted frame per call (stage0
+// v1_interpreter CALL_DEPTH_LIMIT=100_000, no tail reuse), depth n=100_001 must refuse with
+// the interpreter's own call-depth variant and RSS must scale with the live frame count;
+// if the route is the emitted native lowering (05_emit_rust loop form, TCO witness
+// v1.tests.claim.tco_tail_call_assigns_every_loop_slot_witness), both depths return true with
+// flat RSS. Discriminates the two routes by EXECUTION.
+fn rdpr_tail_probe(k: Int) -> Bool {
+  if k > 0 { rdpr_tail_probe(k - 1) } else { true }
+}
+
+fn rdpr_tail_probe_under_limit() -> std.process.ProcessExit {
+  let _a = mark(field: "rdpr_tail_probe", value: "depth_99999_start")
+  let ok_under = rdpr_tail_probe(99999)
+  let _b = mark(field: "rdpr_tail_probe", value: "depth_99999_done")
+  std.process.ExitSuccess
+}
+
+fn rdpr_tail_probe_over_limit() -> Bool {
+  let _a = mark(field: "rdpr_tail_probe", value: "depth_100001_start")
+  let ok_over = rdpr_tail_probe(100001)
+  let _b = mark(field: "rdpr_tail_probe", value: "depth_100001_done")
+  ok_over
+}
+
+// NON-TAIL TWIN (manager msg_db10cec5 A): the caller needs the result, so every level stays
+// live. It must keep counting frames and refuse CallDepthExceeded BEFORE and AFTER the
+// interpreter tail-frame-reuse change -- fail-closed preserved.
+fn rdpr_nontail_probe(k: Int) -> Int {
+  if k > 0 {
+    let inner = rdpr_nontail_probe(k - 1)
+    inner + 1
+  } else {
+    0
+  }
+}
+
+fn rdpr_nontail_probe_over_limit() -> std.process.ProcessExit {
+  let _a = mark(field: "rdpr_nontail_probe", value: "depth_100001_start")
+  let r = rdpr_nontail_probe(100001)
+  let _b = mark(field: "rdpr_nontail_probe", value: concat("done_", to_string(value: r)))
+  std.process.ExitSuccess
+}
+
+// DIVERGENT TAIL TWIN (manager msg_db10cec5 A): a tail self-call with no progress. Pre-reuse it
+// refused CallDepthExceeded at the frame boundary; post-reuse it must refuse
+// TailDivergenceExceeded at the SAME count (100000), typed and located, not hang.
+fn rdpr_divergent_probe(k: Int) -> Bool {
+  rdpr_divergent_probe(k)
+}
+
+fn rdpr_divergent_probe_run() -> std.process.ProcessExit {
+  let _a = mark(field: "rdpr_divergent_probe", value: "start")
+  let ok = rdpr_divergent_probe(1)
+  let _b = mark(field: "rdpr_divergent_probe", value: "returned")
+  std.process.ExitSuccess
+}
