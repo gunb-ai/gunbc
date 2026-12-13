@@ -7056,12 +7056,11 @@ pub fn is_type_constant(
     }
 }
 
-pub fn maybe_mark_shared_type(
-    acc: Rc<BTreeSet<String>>,
+pub fn type_summary_is_marked_shared(
     summary: Rc<TypeSummary>,
     recursive_type_set: Rc<BTreeSet<String>>,
     target_needs_sharing: bool,
-) -> Rc<BTreeSet<String>> {
+) -> bool {
     {
         let needs_sharing = (target_needs_sharing.clone()
             && match (*summary.repr.clone()).clone() {
@@ -7072,12 +7071,12 @@ pub fn maybe_mark_shared_type(
                 } => (unit_only.clone() == false),
             });
         if summary_declares_grounded_coproduct_native_alias(summary.clone()) {
-            acc.clone()
+            false
         } else {
             if (needs_sharing.clone() && !is_type_constant(summary.clone(), recursive_type_set)) {
-                v1_rt::rc_set_insert(acc.clone(), summary.name.clone())
+                true
             } else {
-                acc.clone()
+                false
             }
         }
     }
@@ -7119,15 +7118,9 @@ pub fn type_summary_declarer_is_marked(
     target_needs_sharing: bool,
 ) -> bool {
     match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries, key) {
-        Some(summary) => v1_rt::set_contains(
-            &maybe_mark_shared_type(
-                v1_rt::rc_empty_set::<String>(),
-                summary.clone(),
-                recursive_type_set,
-                target_needs_sharing,
-            ),
-            summary.name.clone(),
-        ),
+        Some(summary) => {
+            type_summary_is_marked_shared(summary.clone(), recursive_type_set, target_needs_sharing)
+        }
         std::option::Option::None => false,
     }
 }
@@ -7137,37 +7130,20 @@ pub fn shared_type_declaration_is_marked_shared(
     name: String,
     emit_info: Rc<EmitGraphInfo>,
 ) -> bool {
-    (v1_rt::set_contains(&emit_info.shared_types.leaf_shared.clone(), name.clone())
-        || match crate::v1_compiler_infer_emit_info::type_summary_decided(
-            emit_info.type_summaries.clone(),
-            crate::v1_compiler_infer_emit_info::type_decl_identity(module_path, name.clone()),
-        ) {
-            Some(summary) => v1_rt::set_contains(
-                &maybe_mark_shared_type(
-                    v1_rt::rc_empty_set::<String>(),
-                    summary.clone(),
-                    emit_info.recursive_type_set.clone(),
-                    crate::v1_compiler_languages::sharing_for_target(RenderTarget::Rust)
-                        .needs_sharing
-                        .clone(),
-                ),
-                summary.name.clone(),
-            ),
-            std::option::Option::None => false,
-        })
-}
-
-pub fn shared_declarer_serves_shared(
-    declarer: String,
-    leaf: String,
-    representation_keys: Rc<BTreeSet<String>>,
-    identity_shared_pop: Rc<BTreeSet<String>>,
-    leaf_with_containers: Rc<BTreeSet<String>>,
-) -> bool {
-    if v1_rt::set_contains(&representation_keys, declarer.clone()) {
-        v1_rt::set_contains(&identity_shared_pop, declarer.clone())
-    } else {
-        v1_rt::set_contains(&leaf_with_containers, leaf)
+    match crate::v1_compiler_infer_emit_info::type_summary_decided(
+        emit_info.type_summaries.clone(),
+        crate::v1_compiler_infer_emit_info::type_decl_identity(module_path, name.clone()),
+    ) {
+        Some(summary) => type_summary_is_marked_shared(
+            summary.clone(),
+            emit_info.recursive_type_set.clone(),
+            crate::v1_compiler_languages::sharing_for_target(RenderTarget::Rust)
+                .needs_sharing
+                .clone(),
+        ),
+        std::option::Option::None => {
+            v1_rt::set_contains(&emit_info.shared_types.leaf_shared.clone(), name.clone())
+        }
     }
 }
 
@@ -7230,20 +7206,15 @@ pub fn build_shared_types(
                 .iter()
                 .cloned()
                 .fold(
-                    v1_rt::rc_empty_set::<String>(),
-                    |acc: Rc<BTreeSet<String>>, summary: Rc<TypeSummary>| {
+                    v1_rt::rc_empty_set::<_>(),
+                    |acc: _, summary: Rc<TypeSummary>| {
                         if shared_by_every_declarer(
                             type_summaries.clone(),
                             summary.name.clone(),
                             recursive_type_set.clone(),
                             sharing.needs_sharing.clone(),
                         ) {
-                            maybe_mark_shared_type(
-                                acc,
-                                summary.clone(),
-                                recursive_type_set.clone(),
-                                sharing.needs_sharing.clone(),
-                            )
+                            v1_rt::rc_set_insert(acc, summary.name.clone())
                         } else {
                             acc
                         }
@@ -7263,13 +7234,14 @@ pub fn build_shared_types(
             }
             __result
         });
-        let leaf_with_containers = collection_keys.iter().cloned().fold(
-            leaf_shared.clone(),
-            |acc: Rc<BTreeSet<String>>, key: String| {
-                let pascal = crate::v1_compiler_emit_core_support::to_pascal(key.clone());
-                v1_rt::rc_set_insert(acc, pascal.clone())
-            },
-        );
+        let leaf_with_containers =
+            collection_keys
+                .iter()
+                .cloned()
+                .fold(leaf_shared.clone(), |acc: _, key: String| {
+                    let pascal = crate::v1_compiler_emit_core_support::to_pascal(key.clone());
+                    v1_rt::rc_set_insert(acc, pascal.clone())
+                });
         let forced_carrier_keys = Rc::new({
             let mut __result = Vec::new();
             for d in crate::gunbc_rust_source_type_bindings::forced_algebra_carrier_declarations()
@@ -7290,14 +7262,10 @@ pub fn build_shared_types(
                 .fold(
                     v1_rt::rc_empty_set::<_>(),
                     |acc: _, summary: Rc<TypeSummary>| {
-                        if (v1_rt::set_contains(
-                            &maybe_mark_shared_type(
-                                v1_rt::rc_empty_set::<String>(),
-                                summary.clone(),
-                                recursive_type_set.clone(),
-                                sharing.needs_sharing.clone(),
-                            ),
-                            summary.name.clone(),
+                        if (type_summary_is_marked_shared(
+                            summary.clone(),
+                            recursive_type_set.clone(),
+                            sharing.needs_sharing.clone(),
                         ) || {
                             let mut __found = false;
                             for key in forced_carrier_keys.iter().cloned() {
@@ -7332,61 +7300,6 @@ pub fn build_shared_types(
                     type_summaries.clone(),
                     leaf.clone(),
                 );
-                let ids = crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(
-                    type_decl_items.clone(),
-                    leaf.clone(),
-                );
-                let declarers =
-                    ids.iter()
-                        .cloned()
-                        .fold(keys.clone(), |acc2: Rc<Vec<String>>, id: String| {
-                            if {
-                                let mut __found = false;
-                                for k in acc2.iter().cloned() {
-                                    if (k.clone() == id.clone()) {
-                                        __found = true;
-                                        break;
-                                    }
-                                }
-                                __found
-                            } {
-                                acc2.clone()
-                            } else {
-                                v1_rt::concat(acc2.clone(), Rc::new(vec![id.clone()]))
-                            }
-                        });
-                let any_served_shared = {
-                    let mut __found = false;
-                    for d in declarers.iter().cloned() {
-                        if shared_declarer_serves_shared(
-                            d.clone(),
-                            leaf.clone(),
-                            representation_keys.clone(),
-                            identity_with_containers.clone(),
-                            leaf_with_containers.clone(),
-                        ) {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                };
-                let any_served_bare = {
-                    let mut __found = false;
-                    for d in declarers.iter().cloned() {
-                        if !shared_declarer_serves_shared(
-                            d.clone(),
-                            leaf.clone(),
-                            representation_keys.clone(),
-                            identity_with_containers.clone(),
-                            leaf_with_containers.clone(),
-                        ) {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                };
                 let route_divergent = (v1_rt::set_contains(&leaf_with_containers, leaf.clone())
                     && shared_leaf_route_divergent(
                         type_summaries.clone(),
@@ -7398,9 +7311,7 @@ pub fn build_shared_types(
                         sharing.needs_sharing.clone(),
                         representation_keys.clone(),
                     ));
-                if ((any_served_shared.clone() && any_served_bare.clone())
-                    || route_divergent.clone())
-                {
+                if route_divergent.clone() {
                     v1_rt::concat(acc.clone(), Rc::new(vec![leaf.clone()]))
                 } else {
                     acc.clone()
