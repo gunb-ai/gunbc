@@ -173,7 +173,12 @@ fn carrier_home_feed(home: String, cited: List<String>) -> CarrierHomeFeed {
                   qualified_name: concat(h, ".", n),
                   name: n,
                   kind: declaration_authored_kind(declaration: b.declaration),
-                  node: b.declaration,
+                  // SYNTHETIC node, not b.declaration: the five-arm resolution for WholeDeclaration
+                  // citations reads name/kind identity, never the AST (the supplied twins in this
+                  // module prove the predicate tolerates synthetic nodes), and retaining the parsed
+                  // subtree per cited declaration across a ~35-home fold exhausts memory (measured:
+                  // the first whole-union attempt was OOM-Killed at 37 minutes).
+                  node: carrier_node_of(lexeme: n),
                   rel_path: f,
                 }])
               } else {
