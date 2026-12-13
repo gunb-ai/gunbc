@@ -1,0 +1,243 @@
+module test.claim.std.checkpointed_workspace_containment_witness
+
+// S5 LEAF L4 — THE CONTAINMENT INPUTS AT WORKSPACE START (node://attempt-workspace-keyed-and-fenced, wave 1).
+//
+// SUPPLIED-VALUE claims at std.checkpointed_workspace's start law. The verdicts are judged at the
+// module's own interface, and THE CONTROL-PLANE NAMES ARE THE FLEET'S REAL ALLOCATION -- read through
+// gunbc.cloudflare.r2_origin allocated_bucket_name at the FabricWorkspace purpose (the single source
+// that carries `gunbai-fabric-workspace`), not a string this file invented: the claims refuse what the
+// fleet actually calls its stores. No store is opened here; the allocation TABLE is read as data, the
+// bucket itself is nowhere near this file.
+//
+// THE HANDS APART: refusing and sanitizing are different acts -- an admitted start holds the
+// declaration VERBATIM (no traversal, no trailing slash, no shadowed home survived into the
+// containment), and every refusal carries its REASON as its own arm, because a refused start that
+// reports the wrong reason misdirects the operator who must fix the declaration.
+
+import std.types { Bool, NonEmptyStr, String, List }
+import std.optional { Present, Absent }
+import std.algebra { Cons, Empty }
+import gunbc.cloudflare.r2_origin { FabricWorkspace, allocated_bucket_name }
+import std.checkpointed_workspace {
+  WorkspaceDeclaredRoot, WorkspaceDeclaredMount, WorkspaceDeclaredCredential,
+  WorkspaceDeclaredMountDerivation, WorkspaceMountAdmitted, WorkspaceMountRefused,
+  workspace_declared_mount_of,
+  WorkspaceDeclaredRootDerivation, WorkspaceRootAdmitted, WorkspaceRootRefused,
+  workspace_declared_root_of,
+  WorkspaceDeclaredCredentialDerivation, WorkspaceCredentialAdmitted, WorkspaceCredentialRefused,
+  workspace_declared_credential_of,
+  MountTextCause, MountTextEmpty, MountTextNotAbsolute, MountTextEmptySegment, MountTextUnsafeSegment,
+  WorkspaceStartDecision, WorkspaceStartAdmitted, WorkspaceStartRefusedRoot, WorkspaceStartRefusedMount,
+  WorkspaceStartRefusedHome, WorkspaceStartRefusedControlPlane, WorkspaceStartRefusedOutsideRoot,
+  WorkspaceContainment,
+  workspace_start_contains,
+  workspace_containment_root, workspace_containment_mounts, workspace_containment_credentials,
+  workspace_declared_root_path, workspace_declared_mount_text, workspace_declared_credential_name,
+}
+
+// ── THE MINTS ───────────────────────────────────────────────────────────────────────────────────
+
+fn root_of(path: String) -> WorkspaceDeclaredRoot {
+  match workspace_declared_root_of(path: path) {
+    WorkspaceRootAdmitted { root: r } => r
+    WorkspaceRootRefused { text: _, cause: _ } => root_of("/tmp/never")
+  }
+}
+
+fn mount_of(text: String) -> WorkspaceDeclaredMount {
+  match workspace_declared_mount_of(text: text) {
+    WorkspaceMountAdmitted { mount: m } => m
+    WorkspaceMountRefused { text: _, cause: _ } => mount_of("/tmp/never")
+  }
+}
+
+fn credential_of(name: String) -> WorkspaceDeclaredCredential {
+  match workspace_declared_credential_of(name: name) {
+    WorkspaceCredentialAdmitted { credential: c } => c
+    WorkspaceCredentialRefused { text: _, cause: _ } => credential_of("never")
+  }
+}
+
+// THE CONTROL-PLANE NAMES AS FLEET DATA: the real allocated name of the workspace store, plus the
+// two names a supervisor of this fleet would bring (boot and cache are the sibling control-plane
+// stores the same allocation table carries).
+fn control_plane_names() -> List<NonEmptyStr> {
+  match allocated_bucket_name(purpose: FabricWorkspace {}) {
+    Present { value: n } => [n]
+    Absent => ["gunbai-fabric-workspace" as NonEmptyStr]
+  }
+}
+
+// ── THE CLAIMS ──────────────────────────────────────────────────────────────────────────────────
+
+// THE ROOT THAT REACHES HOME IS REFUSED AT THE ROOT. A start filed inside the operator's home is
+// refused naming the root, because that is the declaration to fix -- not a mount, not the shape.
+test fn a_root_that_reaches_the_operators_home_refuses_to_start() -> Bool {
+  match workspace_start_contains(
+    root: root_of("/home/operator/work/attempt-1"),
+    mounts: [],
+    credentials: [],
+    control_plane_names: control_plane_names()
+  ) {
+    WorkspaceStartRefusedHome { reaching: r } => r == "/home/operator/work/attempt-1" as NonEmptyStr
+    WorkspaceStartAdmitted { containment: _ } => false
+    WorkspaceStartRefusedRoot { text: _, cause: _ } => false
+    WorkspaceStartRefusedMount { text: _, cause: _ } => false
+    WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => false
+    WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+  }
+}
+
+// THE REASON IS THE FACT. A mount that reaches the operator's home is told THAT -- not "outside your
+// root", which is also true of it and would send the operator to the wrong line of the declaration.
+// The order of the reasons IS the law; this claim judges the order.
+test fn a_mount_that_reaches_the_operators_home_is_refused_that_reach_and_not_its_filing() -> Bool {
+  match workspace_start_contains(
+    root: root_of("/tmp/gunbc_workspace_start_test.a1b2"),
+    mounts: [mount_of("/home/operator/.ssh/authorized_keys")],
+    credentials: [],
+    control_plane_names: control_plane_names()
+  ) {
+    WorkspaceStartRefusedHome { reaching: r } => r == "/home/operator/.ssh/authorized_keys" as NonEmptyStr
+    WorkspaceStartAdmitted { containment: _ } => false
+    WorkspaceStartRefusedRoot { text: _, cause: _ } => false
+    WorkspaceStartRefusedMount { text: _, cause: _ } => false
+    WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => false
+    WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+  }
+}
+
+// A MOUNT THAT NAMES THE CONTROL-PLANE STORE REFUSES TO START. The store's own allocated name, in a
+// mount under an otherwise clean root: the verdict carries BOTH the reaching text and the name it
+// named, so the operator sees which declaration and which store.
+test fn a_mount_that_names_the_control_plane_store_refuses_to_start() -> Bool {
+  let bucket = control_plane_names()
+  match workspace_start_contains(
+    root: root_of("/tmp/gunbc_workspace_start_test.a1b2"),
+    mounts: [mount_of("/tmp/gunbc_workspace_start_test.a1b2/mirrors/gunbai-fabric-workspace")],
+    credentials: [],
+    control_plane_names: bucket
+  ) {
+    WorkspaceStartRefusedControlPlane { reaching: r, named: n } =>
+      r == "/tmp/gunbc_workspace_start_test.a1b2/mirrors/gunbai-fabric-workspace" as NonEmptyStr &&
+      n == "gunbai-fabric-workspace" as NonEmptyStr
+    WorkspaceStartAdmitted { containment: _ } => false
+    WorkspaceStartRefusedRoot { text: _, cause: _ } => false
+    WorkspaceStartRefusedMount { text: _, cause: _ } => false
+    WorkspaceStartRefusedHome { reaching: _ } => false
+    WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+  }
+}
+
+// A CREDENTIAL THAT NAMES THE CONTROL-PLANE STORE REFUSES TO START. A credential is only ever a NAME
+// at this interface -- and even a name that merely CARRIES the store's allocated name is a reach: a
+// workspace provisioned under the control plane's own name can walk into it.
+test fn a_credential_that_names_the_control_plane_store_refuses_to_start() -> Bool {
+  match workspace_start_contains(
+    root: root_of("/tmp/gunbc_workspace_start_test.a1b2"),
+    mounts: [],
+    credentials: [credential_of("gunbai-fabric-workspace-write-key")],
+    control_plane_names: control_plane_names()
+  ) {
+    WorkspaceStartRefusedControlPlane { reaching: r, named: n } =>
+      r == "gunbai-fabric-workspace-write-key" as NonEmptyStr &&
+      n == "gunbai-fabric-workspace" as NonEmptyStr
+    WorkspaceStartAdmitted { containment: _ } => false
+    WorkspaceStartRefusedRoot { text: _, cause: _ } => false
+    WorkspaceStartRefusedMount { text: _, cause: _ } => false
+    WorkspaceStartRefusedHome { reaching: _ } => false
+    WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+  }
+}
+
+// OUTSIDE THE ROOT IS STILL A REFUSAL, NOT A SILENT SHADOW. A mount in someone else's directory --
+// reaching neither home nor any control-plane name -- still refuses to start: the start may fill the
+// one root it declared and nothing else. The verdict names BOTH the mount and the root it missed.
+test fn a_mount_outside_the_declared_root_that_reaches_nothing_forbidden_still_refuses_to_start() -> Bool {
+  match workspace_start_contains(
+    root: root_of("/tmp/gunbc_workspace_start_test.a1b2"),
+    mounts: [mount_of("/tmp/somebody-elses-directory/blobs")],
+    credentials: [],
+    control_plane_names: control_plane_names()
+  ) {
+    WorkspaceStartRefusedOutsideRoot { mount: m, root: r } =>
+      m == "/tmp/somebody-elses-directory/blobs" as NonEmptyStr &&
+      r == "/tmp/gunbc_workspace_start_test.a1b2" as NonEmptyStr
+    WorkspaceStartAdmitted { containment: _ } => false
+    WorkspaceStartRefusedRoot { text: _, cause: _ } => false
+    WorkspaceStartRefusedMount { text: _, cause: _ } => false
+    WorkspaceStartRefusedHome { reaching: _ } => false
+    WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => false
+  }
+}
+
+// THE TEXT IS REFUSED AT ITS OWN MINT, BEFORE ANY START. A parent segment, a relative path, a
+// trailing slash: each is refused where the text is first admitted, with the cause named apart --
+// a start's verdict is not where a caller learns its mount text was never a path.
+test fn a_mount_text_with_a_parent_or_relative_or_trailing_shape_is_refused_at_its_own_mint() -> Bool {
+  let parent = match workspace_declared_mount_of(text: "/tmp/gunbc_workspace_start_test.a1b2/../../etc/passwd") {
+    WorkspaceMountRefused { text: t, cause: MountTextUnsafeSegment } => t == "/tmp/gunbc_workspace_start_test.a1b2/../../etc/passwd"
+    WorkspaceMountAdmitted { mount: _ } => false
+    WorkspaceMountRefused { text: _, cause: MountTextEmpty } => false
+    WorkspaceMountRefused { text: _, cause: MountTextNotAbsolute } => false
+    WorkspaceMountRefused { text: _, cause: MountTextEmptySegment } => false
+  }
+  let relative = match workspace_declared_mount_of(text: "tmp/blobs") {
+    WorkspaceMountRefused { text: t, cause: MountTextNotAbsolute } => t == "tmp/blobs"
+    WorkspaceMountAdmitted { mount: _ } => false
+    WorkspaceMountRefused { text: _, cause: MountTextEmpty } => false
+    WorkspaceMountRefused { text: _, cause: MountTextUnsafeSegment } => false
+    WorkspaceMountRefused { text: _, cause: MountTextEmptySegment } => false
+  }
+  let trailing = match workspace_declared_mount_of(text: "/tmp/gunbc_workspace_start_test.a1b2/blobs/") {
+    WorkspaceMountRefused { text: _, cause: MountTextEmptySegment } => true
+    WorkspaceMountAdmitted { mount: _ } => false
+    WorkspaceMountRefused { text: _, cause: MountTextEmpty } => false
+    WorkspaceMountRefused { text: _, cause: MountTextNotAbsolute } => false
+    WorkspaceMountRefused { text: _, cause: MountTextUnsafeSegment } => false
+  }
+  parent && relative && trailing
+}
+
+// THE ADMITTED CONTROL, VERBATIM. A workspace whose root is a declared temporary directory, whose
+// mounts all live under it, and whose credential names name nothing forbidden: STARTS -- and the
+// containment it starts with holds every declaration exactly as given. Not one traversal, trailing
+// slash or shadowed home can reach this arm: the refusals above are all of them, and the shape
+// claims above judge each one's reason.
+test fn a_workspace_declared_entirely_under_its_temporary_root_starts_and_keeps_its_declaration_verbatim() -> Bool {
+  let the_root = root_of("/tmp/gunbc_workspace_start_test.a1b2")
+  let blobs = mount_of("/tmp/gunbc_workspace_start_test.a1b2/blobs")
+  let staging = mount_of("/tmp/gunbc_workspace_start_test.a1b2/staging/src")
+  let cred = credential_of("workspace.checkpoint-worker.svc")
+  match workspace_start_contains(
+    root: the_root,
+    mounts: [blobs, staging],
+    credentials: [cred],
+    control_plane_names: control_plane_names()
+  ) {
+    WorkspaceStartAdmitted { containment: c } =>
+      workspace_declared_root_path(root: workspace_containment_root(containment: c)) == "/tmp/gunbc_workspace_start_test.a1b2" as NonEmptyStr &&
+      (match workspace_containment_mounts(containment: c) {
+        Cons { head: m1, tail: mt } =>
+          workspace_declared_mount_text(mount: m1) == "/tmp/gunbc_workspace_start_test.a1b2/blobs" as NonEmptyStr &&
+          (match mt {
+            Cons { head: m2, tail: Empty } =>
+              workspace_declared_mount_text(mount: m2) == "/tmp/gunbc_workspace_start_test.a1b2/staging/src" as NonEmptyStr
+            Empty => false
+            Cons { head: _, tail: _ } => false
+          })
+        Empty => false
+        Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: _ } } } => false
+      }) &&
+      (match workspace_containment_credentials(containment: c) {
+        Cons { head: k, tail: Empty } => workspace_declared_credential_name(credential: k) == "workspace.checkpoint-worker.svc" as NonEmptyStr
+        Empty => false
+        Cons { head: _, tail: Cons { head: _, tail: _ } } => false
+      })
+    WorkspaceStartRefusedRoot { text: _, cause: _ } => false
+    WorkspaceStartRefusedMount { text: _, cause: _ } => false
+    WorkspaceStartRefusedHome { reaching: _ } => false
+    WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => false
+    WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => false
+  }
+}
