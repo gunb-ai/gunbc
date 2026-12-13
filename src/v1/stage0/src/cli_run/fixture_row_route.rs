@@ -2103,10 +2103,7 @@ fn census_count(
 ) -> i64 {
     match measure {
         CensusMeasure::Occurrences => census_count_sum(selector, rows),
-        CensusMeasure::Rows => rows
-            .iter()
-            .filter(|row| census_row_selected(selector, row))
-            .count() as i64,
+        CensusMeasure::Rows => census_count_sum(selector, rows),
     }
 }
 
