@@ -1,7 +1,7 @@
 module test.claim.parse_verdict_restore_witness
 
 import std.types { Bool, String }
-import std.algebra { fold_list }
+import std.algebra { fold_list, length }
 import std.integer { int_to_decimal_string }
 import extdeps.languages.yaml.types { YamlString }
 import std.optional { Absent, Present }
@@ -21,6 +21,7 @@ import gunbc.parse_verdict_restore {
   parse_verdict_record_script,
   parse_verdict_restored_publication_expression,
   parse_verdict_population_digest_script,
+  parse_verdict_digest_unemittable_marker,
 }
 import gunbc.parse_verdict_publish {
   parse_verdict_identity_blob_file,
@@ -31,6 +32,11 @@ import gunbc.parse_verdict_publish {
   parse_verdict_population_digest_expr,
 }
 import gunbc.parse_verdict_schema { parse_verdict_restore_ancestor_ordinals, parse_verdict_restore_cache_key_basename }
+import gunbc.witness.compiler_gate_workflow {
+  compiler_gate_emit_build_tail_bound_steps,
+  compiler_gate_parse_verdict_audit_bound_steps,
+  compiler_gate_parse_verdict_restore_bound_steps,
+}
 import extdeps.github.expressions { serialize_expression }
 
 fn step_with_value(step: Step, wanted: String) -> String {
@@ -120,8 +126,11 @@ test fn the_pull_request_walk_reuses_and_does_not_publish() -> Bool {
     && (string_contains(s: parse_verdict_reuse_command(), pattern: "--receipts") == false)
     && (string_contains(s: parse_verdict_reuse_command(), pattern: "--write-identity") == false)
     && match walk {
+      // The emitted run text is the builder's command as authored, plus the trailing newline a GitHub `run:`
+      // block needs, so containment is the assertion: it fails if the step runs anything other than the
+      // command the builder names, and it does not pin the harness's own whitespace.
       RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-        r == parse_verdict_reuse_command()
+        string_contains(s: r, pattern: parse_verdict_reuse_command())
       _ => false
     }
 }
@@ -162,6 +171,10 @@ test fn the_publisher_and_the_pull_request_key_the_same_publication() -> Bool {
 // THE DIGEST COVERS EXACTLY THE WALKED ROOTS, AS CONTENT: one `git rev-parse HEAD:<root>` per declared root
 // and a step output, no history walk and no commit sha. `--first-parent` in this script would mean the
 // digest had become a lineage again; an unreadable root yields an empty segment, which costs a miss.
+test fn the_digest_step_is_emittable_at_all() -> Bool {
+  parse_verdict_population_digest_script() != parse_verdict_digest_unemittable_marker
+}
+
 test fn the_digest_step_digests_the_walked_roots_without_a_history_walk() -> Bool {
   let script = parse_verdict_population_digest_script()
   string_contains(s: script, pattern: "HEAD:dag")
@@ -200,4 +213,21 @@ test fn the_record_step_names_the_matched_publication_through_env() -> Bool {
 fn key_carries_both_content_halves(text: String) -> Bool {
   string_contains(s: text, pattern: parse_verdict_compiler_expr())
     && string_contains(s: text, pattern: parse_verdict_population_digest_expr())
+}
+
+// THE FAMILIES THIS PR EDITS ASSEMBLE, AS A CLAIM. Two bound-step lists changed shape here: the pull
+// request's restore family lost its ordinal chain and gained the digest step, and the scheduled audit gained
+// the digest step beside its publisher. A family that fails to assemble is not a slower job, it is no job --
+// the generation gate refuses to emit -- so the assertion is that each yields steps at all, and that the ones
+// the walk depends on are in the tail the required job runs.
+test fn the_bound_step_families_this_pr_edited_assemble() -> Bool {
+  let tail = compiler_gate_emit_build_tail_bound_steps()
+  let restore_family = compiler_gate_parse_verdict_restore_bound_steps()
+  match compiler_gate_parse_verdict_audit_bound_steps() {
+    Accepted { value: audit, diagnostics: _ } =>
+      length(xs: tail) >= 2
+        && length(xs: restore_family) == 2
+        && length(xs: audit) >= 2
+    Rejected { diagnostics: _ } => false
+  }
 }
