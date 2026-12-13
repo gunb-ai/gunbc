@@ -104,7 +104,7 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
     0
   } else if fixture == "red-boot-exit" {
     2
-  } else if fixture == "red-status" || fixture == "red-body" || fixture == "red-no-reuse-line" || fixture == "red-no-commit-line" || fixture == "red-freshness-503" || fixture == "red-freshness-410" || fixture == "red-clock-prefixed-member" || fixture == "red-clock-wrong-parent" || fixture == "red-clock-other-route" || fixture == "red-freshness-other-route" || fixture == "red-reuse-receipt-reports-resolving" {
+  } else if fixture == "red-status" || fixture == "red-body" || fixture == "red-body-utf8-octet-offset" || fixture == "red-no-reuse-line" || fixture == "red-no-commit-line" || fixture == "red-freshness-503" || fixture == "red-freshness-410" || fixture == "red-clock-prefixed-member" || fixture == "red-clock-wrong-parent" || fixture == "red-clock-nested-member" || fixture == "red-clock-other-route" || fixture == "red-freshness-other-route" || fixture == "red-reuse-receipt-reports-resolving" {
     // Every one of these is the same shape of failure: the two arms did NOT answer the same thing, and the
     // instrument must say so rather than accept an exception it has been given no leave to take. Four of
     // them (P1-1) are the bounds on that leave -- a member whose name only ENDS in the clock member's name,
@@ -148,6 +148,12 @@ fn canned_arm_note(entry: String, fixture: String) -> String {
     // sentence that names the symbol the value comes from is the only thing that tells a reader who
     // normalised knowingly from one that never looked.
     "clock_unix_millis_read"
+  } else if fixture == "red-body-utf8-octet-offset" {
+    // The number the reader owes here is the OCTET the two encodings part company on, and this document is
+    // built so the wrong three answers are all distinguishable: the character position is 35, the octet at
+    // which the differing character STARTS is 36, and the first octet the two encodings disagree on -- the
+    // one this stem requires -- is 37.
+    "first difference at octet 37"
   } else if fixture == "freshness-409-fresh" {
     "answered 409 from the fresh start"
   } else if fixture == "freshness-409-stored" {
@@ -249,10 +255,31 @@ fn canned_projection_line(fixture: String, arm: String) -> String {
   } else if fixture == "red-body" && arm == "2" {
     canned_response(status: 200, body: canned_projection_body(stale: True))
   } else if fixture == "red-transport-truncated" && arm == "2" {
-    canned_response_misframed(
+    canned_response_with_declared_octets(
       status: 200,
-      declared: 1,
+      declared_extra: 1,
       body: canned_projection_body(stale: False),
+    )
+  } else if fixture == "red-body-utf8-octet-offset" && arm == "1" {
+    // THE NON-ASCII BODY, twice over: the two documents differ in ONE character -- an `e` with an acute
+    // accent in one arm, an `e` with a circumflex in the other -- and those two characters share their
+    // leading octet. The first character that differs is at position 35; the octet the two ENCODINGS first
+    // disagree on is 37, because the character before the difference is itself two octets and the differing
+    // pair agree on their first. The report the reader prints for this stem is the witness, and
+    // `canned_arm_note` requires the octet number, not the character position dressed up as one. The body
+    // carries TWO non-ascii scalars, each written as two octets, so its head block declares two octets more
+    // than the scalar count -- the count the door would really have sent, so the exchange completes and the
+    // difference is judged as a difference and not as a transport failure.
+    canned_response_with_declared_octets(
+      status: 200,
+      declared_extra: 2,
+      body: "{\"projection\": \"café\", \"note\": \"café\"}",
+    )
+  } else if fixture == "red-body-utf8-octet-offset" && arm == "2" {
+    canned_response_with_declared_octets(
+      status: 200,
+      declared_extra: 2,
+      body: "{\"projection\": \"café\", \"note\": \"cafê\"}",
     )
   } else {
     canned_response(status: 200, body: canned_projection_body(stale: False))
@@ -314,6 +341,32 @@ fn canned_instance_line(fixture: String, arm: String) -> String {
         leading: "\"extra_report\": {\"observed_at_unix_millis\": 2}, ",
         other_clock: "",
         clock: "1734567890123",
+      ),
+    )
+  } else if fixture == "red-clock-nested-member" && arm == "1" {
+    // THE NESTED WRONG-PARENT BODY, in the shape the side chat wrote on 2026-12-13: an object of the
+    // self-report object carries its own `observed_at_unix_millis`, and the DIRECT member is the same on both
+    // arms. A normaliser that cuts the parent's text at its first `}` rewrites the nested digits and the two
+    // bodies come out equal -- the exception swallowing a real difference. This stem refuses that.
+    canned_response(
+      status: 200,
+      body: instance_document(
+        stage: "prod",
+        leading: "",
+        other_clock: "",
+        clock: "1734567890123",
+        nested: "\"extra_report\": {\"schema\": \"x\", \"observed_at_unix_millis\": 1}, ",
+      ),
+    )
+  } else if fixture == "red-clock-nested-member" && arm == "2" {
+    canned_response(
+      status: 200,
+      body: instance_document(
+        stage: "prod",
+        leading: "",
+        other_clock: "",
+        clock: "1734567890123",
+        nested: "\"extra_report\": {\"schema\": \"x\", \"observed_at_unix_millis\": 2}, ",
       ),
     )
   } else if fixture == "red-instance-other-member" && arm == "2" {
@@ -383,8 +436,8 @@ fn canned_receipt_lines(entry: String, fixture: String, arm: String) -> List<Str
 
 // ONE ANSWERED REQUEST, framed as the door frames it: the status and the octet count the head block
 // declared, then the body. The count is the body's own octet count, computed here so a fixture cannot
-// drift from its own document by hand-counting; the stem that OWES a truncated response states a count of
-// its own through canned_response_misframed.
+// drift from its own document by hand-counting; a stem that OWES a count of its own -- the truncated answer,
+// or the one carrying a non-ascii scalar -- states it through canned_response_with_declared_octets.
 fn canned_response(status: Int, body: String) -> String {
   join(
     ["S ", to_string(value: status), " ", to_string(value: octet_count(text: body)), "|", body],
@@ -392,16 +445,21 @@ fn canned_response(status: Int, body: String) -> String {
   )
 }
 
-// AN ANSWERED REQUEST WHOSE HEAD BLOCK DECLARES `declared` OCTETS MORE THAN ITS BODY CARRIES -- the
-// truncated response. Everything else about it is well-formed: this is the case where the only fact the
-// transport got wrong is how long the answer was.
-fn canned_response_misframed(status: Int, declared: Int, body: String) -> String {
+// AN ANSWERED REQUEST WHOSE HEAD BLOCK DECLARES `declared_extra` OCTETS MORE THAN THE TEXT MODULE COUNTS IN
+// ITS BODY -- the one framing for a stem that owes a count of its own. Two stems do, and each is a different
+// fact: the truncated answer, where the head block promises more than the body carries and the transport must
+// refuse an exchange that did not complete; and the non-ascii answer, where the body carries a scalar the
+// scalar-counting text module sees as one and the encoding the door wrote as two, so the count this stem
+// declares is the one the door would really have written and the exchange must COMPLETE for a body difference
+// to be judged as a body difference and not as a transport failure. Everything else about either is
+// well-formed: the only fact the stem states for itself is how long the answer was.
+fn canned_response_with_declared_octets(status: Int, declared_extra: Int, body: String) -> String {
   join(
     [
       "S ",
       to_string(value: status),
       " ",
-      to_string(value: octet_count(text: body) + declared),
+      to_string(value: octet_count(text: body) + declared_extra),
       "|",
       body,
     ],
@@ -458,6 +516,7 @@ fn instance_document(
   leading: String,
   other_clock: String,
   clock: String,
+  nested: String = "",
 ) -> String {
   join(
     [
@@ -465,7 +524,7 @@ fn instance_document(
       stage,
       "\", \"role_id\": \"roadmap\", ",
       leading,
-      role_singletons_object(clock: clock, other_clock: other_clock),
+      role_singletons_object(clock: clock, other_clock: other_clock, nested: nested),
       "}",
     ],
     "",
@@ -478,10 +537,12 @@ fn instance_document(
 // object and BEFORE the real one, so the text between the object's `{` and the real member contains the
 // prefixed name: that is where a normaliser that locates the name at large rewrites the wrong member, and
 // what P1-1's whole red set exists to keep out.
-fn role_singletons_object(clock: String, other_clock: String) -> String {
+fn role_singletons_object(clock: String, other_clock: String, nested: String = "") -> String {
   join(
     [
-      "\"role_singletons\": {\"schema\": \"role-singleton-self-report/v1\", \"host\": \"srv1\", ",
+      "\"role_singletons\": {",
+      nested,
+      "\"schema\": \"role-singleton-self-report/v1\", \"host\": \"srv1\", ",
       other_clock,
       "\"observed_at_unix_millis\": ",
       clock,
