@@ -1682,37 +1682,61 @@ pub fn unify_template(
                 }
             }
             AlgebraTypeTemplate::ReceiverSelf => {
-                let s1 = match concrete.children.clone().first().cloned() {
-                    Some(k) => {
-                        if (v1_rt::map_get(&subst, "__key__".to_string())
-                            != std::option::Option::None)
-                        {
-                            subst.clone()
-                        } else {
-                            v1_rt::rc_map_insert(
-                                subst.clone(),
-                                "__key__".to_string(),
-                                child_type_node(k.clone()),
-                            )
+                let arity = crate::std_types::container_expected_arity(container_kind_canonical(
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), concrete.clone()),
+                ));
+                if (arity.clone() == Some(1)) {
+                    match concrete.children.clone().first().cloned() {
+                        Some(e) => {
+                            if (v1_rt::map_get(&subst, "__element__".to_string())
+                                != std::option::Option::None)
+                            {
+                                subst.clone()
+                            } else {
+                                v1_rt::rc_map_insert(
+                                    subst.clone(),
+                                    "__element__".to_string(),
+                                    child_type_node(e.clone()),
+                                )
+                            }
+                        }
+                        std::option::Option::None => subst.clone(),
+                    }
+                } else {
+                    {
+                        let s1 = match concrete.children.clone().first().cloned() {
+                            Some(k) => {
+                                if (v1_rt::map_get(&subst, "__key__".to_string())
+                                    != std::option::Option::None)
+                                {
+                                    subst.clone()
+                                } else {
+                                    v1_rt::rc_map_insert(
+                                        subst.clone(),
+                                        "__key__".to_string(),
+                                        child_type_node(k.clone()),
+                                    )
+                                }
+                            }
+                            std::option::Option::None => subst.clone(),
+                        };
+                        match concrete.children.clone().get((1) as usize).cloned() {
+                            Some(v) => {
+                                if (v1_rt::map_get(&s1, "__value__".to_string())
+                                    != std::option::Option::None)
+                                {
+                                    s1.clone()
+                                } else {
+                                    v1_rt::rc_map_insert(
+                                        s1.clone(),
+                                        "__value__".to_string(),
+                                        child_type_node(v.clone()),
+                                    )
+                                }
+                            }
+                            std::option::Option::None => s1.clone(),
                         }
                     }
-                    std::option::Option::None => subst.clone(),
-                };
-                match concrete.children.clone().get((1) as usize).cloned() {
-                    Some(v) => {
-                        if (v1_rt::map_get(&s1, "__value__".to_string())
-                            != std::option::Option::None)
-                        {
-                            s1.clone()
-                        } else {
-                            v1_rt::rc_map_insert(
-                                s1.clone(),
-                                "__value__".to_string(),
-                                child_type_node(v.clone()),
-                            )
-                        }
-                    }
-                    std::option::Option::None => s1.clone(),
                 }
             }
             AlgebraTypeTemplate::ReceiverKey => {

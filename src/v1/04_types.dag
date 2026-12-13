@@ -842,15 +842,34 @@ fn unify_template(template: AlgebraTypeTemplate, concrete: Node, receiver: Node,
       if map_get(subst, var_id) != none { subst }
       else { map_insert(subst, var_id, concrete) }
     ReceiverSelf =>
-      let s1 = match concrete.children |> first {
-        Present { value: k } =>
-          if map_get(subst, "__key__") != none { subst } else { map_insert(subst, "__key__", child_type_node(ch: k)) }
-        Absent => subst
-      }
-      match concrete.children |> skip(1) |> first {
-        Present { value: v } =>
-          if map_get(s1, "__value__") != none { s1 } else { map_insert(s1, "__value__", child_type_node(ch: v)) }
-        Absent => s1
+      // A ReceiverSelf ARGUMENT is a run whose shape is the receiver's own, so it binds the receiver's
+      // type parameters positionally. WHICH parameter children[0] answers is decided by the container's
+      // DECLARED ARITY (container_expected_arity), the same authority apply_type_substitution reads when
+      // it renders the result: an arity-1 collection (List, Set) carries its sole type parameter as the
+      // ELEMENT, so its first child is __element__, not __key__. Reading it as __key__/value unconditionally
+      // -- the previous behaviour -- mis-bound a resolved List<Port> argument for a receiver whose element
+      // was unresolved (concat(acc: List<?>, map(...): List<Port>)), so the receiver-self result, which is
+      // rebuilt from __element__, never saw the operand's element and stranded T. That stranding is the first
+      // loss behind generic-casts-in-host-effect-realize-closure-realize: the fold accumulator seeded from
+      // `init: []` never unified with the element-carrying operand, so the element reached the call unresolved.
+      let arity = container_expected_arity(name: container_kind_canonical(name: authored_name_at(source_indices: source_indices, node: concrete)))
+      if arity == Present { value: 1 } {
+        match concrete.children |> first {
+          Present { value: e } =>
+            if map_get(subst, "__element__") != none { subst } else { map_insert(subst, "__element__", child_type_node(ch: e)) }
+          Absent => subst
+        }
+      } else {
+        let s1 = match concrete.children |> first {
+          Present { value: k } =>
+            if map_get(subst, "__key__") != none { subst } else { map_insert(subst, "__key__", child_type_node(ch: k)) }
+          Absent => subst
+        }
+        match concrete.children |> skip(1) |> first {
+          Present { value: v } =>
+            if map_get(s1, "__value__") != none { s1 } else { map_insert(s1, "__value__", child_type_node(ch: v)) }
+          Absent => s1
+        }
       }
     ReceiverKey =>
       if map_get(subst, "__key__") != none { subst }

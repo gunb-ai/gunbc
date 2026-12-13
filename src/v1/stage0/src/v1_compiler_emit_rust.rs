@@ -7327,7 +7327,7 @@ pub fn build_shared_types(
         let inconsistent_leaves = Rc::new(v1_rt::map_keys(&type_summaries.keys_by_leaf.clone()))
             .iter()
             .cloned()
-            .fold(Rc::new(vec![]), |acc: _, leaf: String| {
+            .fold(Rc::new(vec![]), |acc: Rc<Vec<String>>, leaf: String| {
                 let keys = crate::v1_compiler_infer_emit_info::type_summary_keys_of_leaf(
                     type_summaries.clone(),
                     leaf.clone(),
