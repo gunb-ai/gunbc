@@ -554,9 +554,13 @@ type ServedObservationAccount {
 }
 
 fn served_observation_account_of(identity: ServedReleaseIdentity, read: CarrierProjectionRead) -> ServedObservationAccount {
+  // RED (gunb-ai/gunbc#17910 finding 1 restored): the surfaces open a read of their own again. The
+  // record beside the bytes keeps naming the tick's head while the standings every surface renders come
+  // from a SECOND, independent read -- here, one that refused.
+  let own_read = StandingsAtHeadUnobserved { step: "head", reason: "the surface opened its own snapshot" }
   ServedObservationAccount {
     source: served_observation_source_of(identity: identity, read: read.at_head),
-    standings: served_standings_of_head_read(read: read.at_head),
+    standings: served_standings_of_head_read(read: own_read),
     events: read.events,
   }
 }
