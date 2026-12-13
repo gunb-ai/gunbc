@@ -1,0 +1,26 @@
+module test.claim.compute.attempt_lifecycle_legacy_fixture
+
+// AUTHENTIC LEGACY (PREVIOUS DURABLE FORMAT) ATTEMPT-RECORD BYTES. These bytes were PRODUCED BY THE OLD
+// WRITER at commit 8d13c5c6d6611c17adcde6434351df3154228fe5 -- not hand-typed. Provenance, reproducible:
+//   git worktree add <base> 8d13c5c6d66  (the accepted parent's predecessor, the last head whose writer
+//   emitted the pre-principal schema)
+//   <base binary `gunbc 8d13c5c6d66...> run --source-root dag --source-root src \
+//       --entry dag/scratch_legacy_emit.dag --function emit_legacy_session_shaped
+// where scratch_legacy_emit.dag built an AttemptRecord { identity: session_attempt_identity("witnessnode",
+// "attempta"), reference/unit: session_unit_wire("witnessnode","attempta",0), granted: kibibyte(1048576),
+// opened_at: 1800, launch_deadline: 9999999999, state: AttemptReserved, owner: DirectInvocation{why:"legacy
+// witness"} } and returned attempt_record_wire(rec). The interpreter printed that value verbatim. The bytes
+// carry ONLY what the old writer wrote: the work identity (a session identity), the attempt reference (a
+// session unit name for node "witnessnode", attempt "attempta", ordinal 0), the provider facet, the grant,
+// the window and the state. There is NO principal and NO lineage -- those are not in the old format and are
+// never invented here.
+//
+// The reference "gunbc-attempt-witnessnode-attempta.service" is the FIRST-placement base unit name for
+// (node "witnessnode", attempt "attempta"), which is exactly the spelling session_reference_ordinal still
+// binds to ordinal 0 ("every record an OLD build wrote still binds").
+data legacy_attempt_record_json: String = "{\"identity\": \"witnessnode:attempta\", \"reference\": \"gunbc-attempt-witnessnode-attempta.service\", \"unit\": \"gunbc-attempt-witnessnode-attempta.service\", \"granted_kib\": 1048576, \"opened_at\": 1800, \"launch_deadline\": 9999999999, \"state\": \"reserved\", \"owner_kind\": \"direct\", \"owner_node\": \"\", \"owner_key\": \"legacy witness\", \"detail\": \"\"}"
+
+// The legacy record's own keys, so a control that commits or inspects these bytes names them without
+// re-deriving the session unit spelling. These are READ OUT OF the fixture bytes, not re-invented.
+data legacy_attempt_identity: String = "witnessnode:attempta"
+data legacy_attempt_reference: String = "gunbc-attempt-witnessnode-attempta.service"

@@ -19,6 +19,7 @@ import gunbc.durable_cas_file_store {
 import gunbc.compute.attempt_lifecycle {
   AttemptSlotKeysAbsent, attempt_slot_keys, AttemptSlotKeysListed, AttemptSlotKeysRefused,
   attempt_slot_read, AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable,
+  AttemptSlotLegacyReading, LegacySlotAbsent, LegacySlotHeld, LegacySlotNotLegacy, legacy_attempt_record_at, attempt_legacy_identity, attempt_legacy_reference,
   attempt_record_state, attempt_record_identity, AttemptState,
 }
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_dashboard_lab_id }
@@ -608,53 +609,72 @@ fn attempt_slots_carry(target: SessionAttemptSlotsStore, moved: ReplacedAttemptS
 
 fn attempt_slots_carry_one(source: SlotStore, target: SlotStore, reference: NonEmptyStr) -> AttemptSlotsCarryOutcome {
   match attempt_slot_read(store: source, reference: reference) {
-    AttemptSlotUnreadable { detail: d } => AttemptSlotsCarryRefused { reference: reference, detail: join(["the old slot is not a readable attempt record: ", d], "") }
+    // The CURRENT reader cannot decode the source bytes. A RETAINED LEGACY-FORMAT record (the previous writer
+    // emitted no principal) is carried VERBATIM -- its raw bytes are read back and committed unchanged, never
+    // re-encoded into the current schema (the old bytes establish no principal or lineage, and none is
+    // invented). Only bytes that are neither current nor legacy are refused. The write path is shared with
+    // the current-schema arm below, so a legacy record and a current record move byte-identically.
+    AttemptSlotUnreadable { detail: d } =>
+      match legacy_attempt_record_at(store: source, reference: reference) {
+        LegacySlotHeld { legacy: legacy, generation: source_generation } =>
+          attempt_slots_carry_target_and_commit(source: source, target: target, reference: reference, source_identity: attempt_legacy_identity(r: legacy), source_generation: source_generation)
+        LegacySlotAbsent => AttemptSlotsCarryRefused { reference: reference, detail: "the old store listed the reference but its slot could not be read" }
+        LegacySlotNotLegacy { detail: _ } => AttemptSlotsCarryRefused { reference: reference, detail: join(["the old slot is not a readable attempt record: ", d], "") }
+      }
     AttemptSlotAbsent => AttemptSlotsCarryRefused { reference: reference, detail: "the old store listed the reference but its slot could not be read" }
     AttemptSlotHeld { record: source_record, generation: source_generation } =>
-      match attempt_slot_read(store: target, reference: reference) {
-        // The current store already holds a slot under this reference. Same attempt -> the carry already
-        // happened, whatever state each side is in. Different attempt -> nothing here may choose between
-        // them, so the carry refuses and names both identities.
-        AttemptSlotHeld { record: target_record, generation: _ } =>
-          if attempt_record_identity(r: target_record) == attempt_record_identity(r: source_record) {
-            AttemptSlotsCarryAlreadyCarried { reference: reference }
-          } else {
-            AttemptSlotsCarryRefused {
-              reference: reference,
-              detail: join(["the current store holds a DIFFERENT attempt under this reference: it binds ", attempt_record_identity(r: target_record), " and the old root binds ", attempt_record_identity(r: source_record), "; one reference with two attempts is decided by the operator, not by a carry"], ""),
-            }
-          }
-        // The seat is occupied by bytes the CURRENT store cannot decode. Reading that as "no slot here" and
-        // going on to create a slot beside it would destroy the only evidence of what occupies a live seat,
-        // so the carry refuses and names the unreadable.
-        AttemptSlotUnreadable { detail: d } =>
-          AttemptSlotsCarryRefused { reference: reference, detail: join(["the current store holds bytes it cannot read under this reference; a carry does not overwrite an unreadable seat: ", d], "") }
-        AttemptSlotAbsent =>
-          match attempt_slot_payload_bytes(store: source, reference: reference) {
-            SlotPayloadUnreadable { detail: d } => AttemptSlotsCarryRefused { reference: reference, detail: join(["the old slot decoded, but its bytes could not be read back: ", d], "") }
-            SlotPayloadAbsent => AttemptSlotsCarryRefused { reference: reference, detail: "the old slot decoded, but the store reports no bytes under it" }
-            SlotPayloadHeld { bytes: bytes } =>
-              match admit_cas_attempt_for_derived_payload(key: reference, expected: ExpectSlotAbsent, proposed: bytes as NonEmptyStr) {
-                DerivedPayloadKeyNotSlotAddressable { key: k } => AttemptSlotsCarryRefused { reference: reference, detail: join(["the reference is not slot-addressable: ", k as String], "") }
-                DerivedPayloadAdmitted { verified: v } =>
-                  match slot_commit(store: target, publication: DefaultAccessCreateOnly, verified: v) {
-                    CasCommitted { committed: c } => AttemptSlotsCarried { reference: reference, source_generation: source_generation, target_generation: c.generation }
-                    CasPreconditionFailed { expected: _, observed: _ } =>
-                      // Someone else wrote that reference between the read and the commit. The CAS is what
-                      // makes that a fact rather than a corruption, and the same identity rule decides it
-                      // that decides the read: same attempt means the carry has already happened.
-                      match attempt_slot_read(store: target, reference: reference) {
-                        AttemptSlotHeld { record: raced, generation: _ } =>
-                          if attempt_record_identity(r: raced) == attempt_record_identity(r: source_record) {
-                            AttemptSlotsCarryAlreadyCarried { reference: reference }
-                          } else {
-                            AttemptSlotsCarryRefused { reference: reference, detail: "another attempt occupies this reference in the current store" }
-                          }
-                        AttemptSlotUnreadable { detail: d } => AttemptSlotsCarryRefused { reference: reference, detail: join(["the write did not land, and the slot now under this reference cannot be read: ", d], "") }
-                        AttemptSlotAbsent => AttemptSlotsCarryRefused { reference: reference, detail: "the commit expected an absent slot and the store reports an absent slot; the write did not land" }
+      attempt_slots_carry_target_and_commit(source: source, target: target, reference: reference, source_identity: attempt_record_identity(r: source_record), source_generation: source_generation)
+  }
+}
+
+// THE TARGET-SIDE DECISION AND THE VERBATIM WRITE, SHARED BY THE CURRENT-SCHEMA AND LEGACY ARMS so the rule
+// "one reference, one attempt; the source's raw bytes move unchanged into an absent seat" cannot drift between
+// them. The source identity is supplied by whichever reader recognised the bytes (current accessors, or the
+// keys the old bytes established); the committed value is the RAW SOURCE BYTES, so this route runs no encoder.
+fn attempt_slots_carry_target_and_commit(source: SlotStore, target: SlotStore, reference: NonEmptyStr, source_identity: String, source_generation: CasGeneration) -> AttemptSlotsCarryOutcome {
+  match attempt_slot_read(store: target, reference: reference) {
+    // The current store already holds a slot under this reference. Same attempt -> the carry already
+    // happened, whatever state each side is in. Different attempt -> nothing here may choose between
+    // them, so the carry refuses and names both identities.
+    AttemptSlotHeld { record: target_record, generation: _ } =>
+      if attempt_record_identity(r: target_record) == source_identity {
+        AttemptSlotsCarryAlreadyCarried { reference: reference }
+      } else {
+        AttemptSlotsCarryRefused {
+          reference: reference,
+          detail: join(["the current store holds a DIFFERENT attempt under this reference: it binds ", attempt_record_identity(r: target_record), " and the old root binds ", source_identity, "; one reference with two attempts is decided by the operator, not by a carry"], ""),
+        }
+      }
+    // The seat is occupied by bytes the CURRENT store cannot read. Reading that as "no slot here" and
+    // going on to create a slot beside it would destroy the only evidence of what occupies a live seat,
+    // so the carry refuses and names the unreadable.
+    AttemptSlotUnreadable { detail: d } =>
+      AttemptSlotsCarryRefused { reference: reference, detail: join(["the current store holds bytes it cannot read under this reference; a carry does not overwrite an unreadable seat: ", d], "") }
+    AttemptSlotAbsent =>
+      match attempt_slot_payload_bytes(store: source, reference: reference) {
+        SlotPayloadUnreadable { detail: d } => AttemptSlotsCarryRefused { reference: reference, detail: join(["the old slot decoded, but its bytes could not be read back: ", d], "") }
+        SlotPayloadAbsent => AttemptSlotsCarryRefused { reference: reference, detail: "the old slot decoded, but the store reports no bytes under it" }
+        SlotPayloadHeld { bytes: bytes } =>
+          match admit_cas_attempt_for_derived_payload(key: reference, expected: ExpectSlotAbsent, proposed: bytes as NonEmptyStr) {
+            DerivedPayloadKeyNotSlotAddressable { key: k } => AttemptSlotsCarryRefused { reference: reference, detail: join(["the reference is not slot-addressable: ", k as String], "") }
+            DerivedPayloadAdmitted { verified: v } =>
+              match slot_commit(store: target, publication: DefaultAccessCreateOnly, verified: v) {
+                CasCommitted { committed: c } => AttemptSlotsCarried { reference: reference, source_generation: source_generation, target_generation: c.generation }
+                CasPreconditionFailed { expected: _, observed: _ } =>
+                  // Someone else wrote that reference between the read and the commit. The CAS is what
+                  // makes that a fact rather than a corruption, and the same identity rule decides it
+                  // that decides the read: same attempt means the carry has already happened.
+                  match attempt_slot_read(store: target, reference: reference) {
+                    AttemptSlotHeld { record: raced, generation: _ } =>
+                      if attempt_record_identity(r: raced) == source_identity {
+                        AttemptSlotsCarryAlreadyCarried { reference: reference }
+                      } else {
+                        AttemptSlotsCarryRefused { reference: reference, detail: "another attempt occupies this reference in the current store" }
                       }
-                    CasStoreRefused { cause: c } => AttemptSlotsCarryRefused { reference: reference, detail: attempt_slots_carry_refused_detail(cause: c) }
+                    AttemptSlotUnreadable { detail: d } => AttemptSlotsCarryRefused { reference: reference, detail: join(["the write did not land, and the slot now under this reference cannot be read: ", d], "") }
+                    AttemptSlotAbsent => AttemptSlotsCarryRefused { reference: reference, detail: "the commit expected an absent slot and the store reports an absent slot; the write did not land" }
                   }
+                CasStoreRefused { cause: c } => AttemptSlotsCarryRefused { reference: reference, detail: attempt_slots_carry_refused_detail(cause: c) }
               }
           }
       }
