@@ -195,8 +195,8 @@ pub fn nat_ceil_div_by_succ(a: Nat, divisor_prev: Nat) -> Nat {
 
 pub fn nat_saturating_sub(a: Nat, b: Nat) -> Nat {
     match (*nat_sub(a, b)).clone() {
-        NatSubtraction::NatDifference { value: v, .. } => v.clone(),
-        NatSubtraction::NatSubtrahendExceedsMinuend => 0,
+        crate::std_nat::NatSubtraction::NatDifference { value: v, .. } => v.clone(),
+        crate::std_nat::NatSubtraction::NatSubtrahendExceedsMinuend => 0,
     }
 }
 
@@ -281,46 +281,46 @@ pub enum DecimalDigit {
 
 pub fn decimal_digit_value(d: DecimalDigit) -> i64 {
     match d.clone() {
-        DecimalDigit::D0 => 0,
-        DecimalDigit::D1 => 1,
-        DecimalDigit::D2 => 2,
-        DecimalDigit::D3 => 3,
-        DecimalDigit::D4 => 4,
-        DecimalDigit::D5 => 5,
-        DecimalDigit::D6 => 6,
-        DecimalDigit::D7 => 7,
-        DecimalDigit::D8 => 8,
-        DecimalDigit::D9 => 9,
+        crate::std_nat::DecimalDigit::D0 => 0,
+        crate::std_nat::DecimalDigit::D1 => 1,
+        crate::std_nat::DecimalDigit::D2 => 2,
+        crate::std_nat::DecimalDigit::D3 => 3,
+        crate::std_nat::DecimalDigit::D4 => 4,
+        crate::std_nat::DecimalDigit::D5 => 5,
+        crate::std_nat::DecimalDigit::D6 => 6,
+        crate::std_nat::DecimalDigit::D7 => 7,
+        crate::std_nat::DecimalDigit::D8 => 8,
+        crate::std_nat::DecimalDigit::D9 => 9,
     }
 }
 
 pub fn decimal_digit_nat(d: DecimalDigit) -> Nat {
     match d.clone() {
-        DecimalDigit::D0 => 0,
-        DecimalDigit::D1 => 1,
-        DecimalDigit::D2 => 2,
-        DecimalDigit::D3 => 3,
-        DecimalDigit::D4 => 4,
-        DecimalDigit::D5 => 5,
-        DecimalDigit::D6 => 6,
-        DecimalDigit::D7 => 7,
-        DecimalDigit::D8 => 8,
-        DecimalDigit::D9 => 9,
+        crate::std_nat::DecimalDigit::D0 => 0,
+        crate::std_nat::DecimalDigit::D1 => 1,
+        crate::std_nat::DecimalDigit::D2 => 2,
+        crate::std_nat::DecimalDigit::D3 => 3,
+        crate::std_nat::DecimalDigit::D4 => 4,
+        crate::std_nat::DecimalDigit::D5 => 5,
+        crate::std_nat::DecimalDigit::D6 => 6,
+        crate::std_nat::DecimalDigit::D7 => 7,
+        crate::std_nat::DecimalDigit::D8 => 8,
+        crate::std_nat::DecimalDigit::D9 => 9,
     }
 }
 
 pub fn decimal_digit_glyph(d: DecimalDigit) -> String {
     match d.clone() {
-        DecimalDigit::D0 => "0".to_string(),
-        DecimalDigit::D1 => "1".to_string(),
-        DecimalDigit::D2 => "2".to_string(),
-        DecimalDigit::D3 => "3".to_string(),
-        DecimalDigit::D4 => "4".to_string(),
-        DecimalDigit::D5 => "5".to_string(),
-        DecimalDigit::D6 => "6".to_string(),
-        DecimalDigit::D7 => "7".to_string(),
-        DecimalDigit::D8 => "8".to_string(),
-        DecimalDigit::D9 => "9".to_string(),
+        crate::std_nat::DecimalDigit::D0 => "0".to_string(),
+        crate::std_nat::DecimalDigit::D1 => "1".to_string(),
+        crate::std_nat::DecimalDigit::D2 => "2".to_string(),
+        crate::std_nat::DecimalDigit::D3 => "3".to_string(),
+        crate::std_nat::DecimalDigit::D4 => "4".to_string(),
+        crate::std_nat::DecimalDigit::D5 => "5".to_string(),
+        crate::std_nat::DecimalDigit::D6 => "6".to_string(),
+        crate::std_nat::DecimalDigit::D7 => "7".to_string(),
+        crate::std_nat::DecimalDigit::D8 => "8".to_string(),
+        crate::std_nat::DecimalDigit::D9 => "9".to_string(),
     }
 }
 
@@ -341,34 +341,34 @@ impl DecimalDigitSuccessor {
 
 pub fn decimal_digit_successor(d: DecimalDigit) -> Rc<DecimalDigitSuccessor> {
     match d.clone() {
-        DecimalDigit::D0 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D0 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D1,
         }),
-        DecimalDigit::D1 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D1 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D2,
         }),
-        DecimalDigit::D2 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D2 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D3,
         }),
-        DecimalDigit::D3 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D3 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D4,
         }),
-        DecimalDigit::D4 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D4 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D5,
         }),
-        DecimalDigit::D5 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D5 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D6,
         }),
-        DecimalDigit::D6 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D6 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D7,
         }),
-        DecimalDigit::D7 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D7 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D8,
         }),
-        DecimalDigit::D8 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
+        crate::std_nat::DecimalDigit::D8 => Rc::new(DecimalDigitSuccessor::DecimalDigitNext {
             digit: DecimalDigit::D9,
         }),
-        DecimalDigit::D9 => Rc::new(DecimalDigitSuccessor::DecimalDigitCarry),
+        crate::std_nat::DecimalDigit::D9 => Rc::new(DecimalDigitSuccessor::DecimalDigitCarry),
     }
 }
 
@@ -396,7 +396,7 @@ pub fn nat_decimal_split(value: Nat) -> Rc<NatDecimalSplit> {
 
 pub fn nat_decimal_split_advance(s: Rc<NatDecimalSplit>) -> Rc<NatDecimalSplit> {
     match (*decimal_digit_successor(s.units.clone())).clone() {
-        DecimalDigitSuccessor::DecimalDigitNext { digit: d, .. } => {
+        crate::std_nat::DecimalDigitSuccessor::DecimalDigitNext { digit: d, .. } => {
             let __rb_0_0 = s.quotient.clone();
             let __rb_1_0 = d.clone();
             let mut __rb_h = s;
@@ -414,7 +414,7 @@ pub fn nat_decimal_split_advance(s: Rc<NatDecimalSplit>) -> Rc<NatDecimalSplit> 
             }
             __rb_h
         }
-        DecimalDigitSuccessor::DecimalDigitCarry => {
+        crate::std_nat::DecimalDigitSuccessor::DecimalDigitCarry => {
             let __rb_0_0 = v1_rt::int_add(s.quotient.clone(), 1);
             let __rb_1_0 = DecimalDigit::D0;
             let mut __rb_h = s;

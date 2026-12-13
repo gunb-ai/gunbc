@@ -167,7 +167,7 @@ pub fn algebra_named_return(method: String) -> Rc<Node> {
     .cloned()
     {
         Some(t) => match (*t.return_type.clone()).clone() {
-            AlgebraTypeTemplate::NamedTemplate { name: n, .. } => {
+            crate::std_algebra::AlgebraTypeTemplate::NamedTemplate { name: n, .. } => {
                 crate::v1_compiler_infer_types::nominal_type_ref(n.clone())
             }
             _ => error_type(),
@@ -1434,10 +1434,13 @@ pub fn builtin_host_text_param_names(name: String) -> Rc<Vec<String>> {
                     let mut __result = Vec::new();
                     for p in sig.params.clone().iter().cloned() {
                         if match (*p.ty.clone()).clone() {
-                            AlgebraTypeTemplate::NamedTemplate { name: n, .. } => {
-                                (n.clone() == "String".to_string())
+                            crate::std_algebra::AlgebraTypeTemplate::NamedTemplate {
+                                name: n,
+                                ..
+                            } => (n.clone() == "String".to_string()),
+                            crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => {
+                                scalar_string_method.clone()
                             }
-                            AlgebraTypeTemplate::ReceiverSelf => scalar_string_method.clone(),
                             _ => false,
                         } {
                             __result.push(p);
@@ -1483,7 +1486,7 @@ pub fn builtin_receiver_self_host_text_param_names(name: String) -> Rc<Vec<Strin
                         let mut __result = Vec::new();
                         for p in sig.params.clone().iter().cloned() {
                             if match (*p.ty.clone()).clone() {
-                                AlgebraTypeTemplate::ReceiverSelf => true,
+                                crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => true,
                                 _ => false,
                             } {
                                 __result.push(p);
