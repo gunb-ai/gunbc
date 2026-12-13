@@ -5,7 +5,7 @@ use self::KeyedMapVerdict::*;
 use self::SharedCodecLeafState::*;
 use self::V1FreeMonoidSupplementalRoute::*;
 use crate::extdeps_languages_rust_capabilities::RustCapability::{
-    RustClone, RustDebug, RustDeserialize, RustPartialEq, RustSerialize,
+    RustClone, RustDebug, RustDeserialize, RustEq, RustHash, RustPartialEq, RustSerialize,
 };
 pub use crate::extdeps_languages_rust_capabilities::{
     derive_traits_union, fn_field_derive_traits, kernel_int_arithmetic_traits,
@@ -2493,6 +2493,7 @@ pub fn v1_emit_struct_derives(
     declared_shared: bool,
     has_fn_fields: bool,
     map_key_required: bool,
+    key_realization_delegated: bool,
     deserialize_forbidden: bool,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
@@ -2519,7 +2520,10 @@ pub fn v1_emit_struct_derives(
                     shape,
                 ) {
                     crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(
-                        traits.clone(),
+                        v1_key_realization_filter(
+                            traits.clone(),
+                            key_realization_delegated.clone(),
+                        ),
                     )
                 } else {
                     v1_trait_derive_refuse(
@@ -2530,24 +2534,76 @@ pub fn v1_emit_struct_derives(
         } else {
             if declared_shared.clone() {
                 crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(
-                    v1_with_map_key_requirement(
-                        v1_record_derive_traits_heap_for_construction(
-                            deserialize_forbidden.clone(),
+                    v1_key_realization_filter(
+                        v1_with_map_key_requirement(
+                            v1_record_derive_traits_heap_for_construction(
+                                deserialize_forbidden.clone(),
+                            ),
+                            map_key_required.clone(),
                         ),
-                        map_key_required.clone(),
+                        key_realization_delegated.clone(),
                     ),
                 )
             } else {
                 crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(
-                    v1_with_map_key_requirement(
-                        v1_record_derive_traits_copy_for_construction(
-                            deserialize_forbidden.clone(),
+                    v1_key_realization_filter(
+                        v1_with_map_key_requirement(
+                            v1_record_derive_traits_copy_for_construction(
+                                deserialize_forbidden.clone(),
+                            ),
+                            map_key_required.clone(),
                         ),
-                        map_key_required.clone(),
+                        key_realization_delegated.clone(),
                     ),
                 )
             }
         }
+    }
+}
+
+pub fn key_realization_hand_written_traits() -> Rc<Vec<RustCapability>> {
+    Rc::new({
+        let mut __cons_v = (*Rc::new({
+            let mut __cons_v = (*Rc::new({
+                let mut __cons_v = (*Rc::new(vec![])).clone();
+                __cons_v.insert(0, RustCapability::RustHash);
+                __cons_v
+            }))
+            .clone();
+            __cons_v.insert(0, RustCapability::RustEq);
+            __cons_v
+        }))
+        .clone();
+        __cons_v.insert(0, RustCapability::RustPartialEq);
+        __cons_v
+    })
+}
+
+pub fn v1_key_realization_filter(
+    traits: Rc<Vec<RustCapability>>,
+    delegated: bool,
+) -> Rc<Vec<RustCapability>> {
+    if !delegated.clone() {
+        traits.clone()
+    } else {
+        Rc::new({
+            let mut __result = Vec::new();
+            for t in traits.iter().cloned() {
+                if !{
+                    let mut __found = false;
+                    for h in key_realization_hand_written_traits().iter().cloned() {
+                        if (h.clone() == t.clone()) {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                } {
+                    __result.push(t);
+                }
+            }
+            __result
+        })
     }
 }
 
@@ -4822,6 +4878,7 @@ pub fn v1_emit_struct_from_capability_table(
     declared_shared: bool,
     has_fn_fields: bool,
     map_key_required: bool,
+    key_realization_delegated: bool,
     generic_param_names: Rc<Vec<String>>,
     bounds: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -4999,6 +5056,7 @@ pub fn v1_emit_struct_from_capability_table(
                         declared_shared.clone(),
                         has_fn_fields.clone(),
                         map_key_required.clone(),
+                        key_realization_delegated,
                         deserialize_forbidden.clone(),
                         source_indices.clone(),
                     );

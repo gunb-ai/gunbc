@@ -1,0 +1,26 @@
+module test.claim.key_realization_lookup
+
+import test.fixture.key_realization_lookup {
+  krk_same_occurrence_present, krk_distinct_occurrence_absent, krk_declaration_ignored_present,
+  krk_synthetic_same_structure_present, krk_synthetic_different_structure_absent, krk_two_distinct_keys_coexist
+}
+
+// THE INTERPRETED ARM of the key-realization lookup fixture (test.fixture.key_realization_lookup), on the CLAIM
+// ROUTE (the v2 evaluator: `gunbc test --source-root dag --source-root src/v2 //test/claim/key_realization_lookup:all`).
+// The emitted arm is //gunbc/instruments:key-realization-lookup, which asserts the same answers case for case.
+// Together they are the executed comparison of BOTH routes over one key realization: the interpreter and the
+// seed-emitted Rust must agree that the collection is keyed by the DECLARED relation (node_same_occurrence via
+// the equality route) and the admitted hash -- not by an incidental field-by-field equality. This is the evidence
+// that the delegating Eq/Hash realize the declared key semantics, per the standing ruling that generated Rust
+// trait impls do NOT establish the interpreter's collection-key semantics without an executed comparison of the
+// two routes. It lives in the claim universe (test.claim) because that is where the evaluator, not the native
+// lane, discovers and runs it: the native lane runs corpus-wide `infer` over the loaded module and refuses on the
+// fixture's synthetic occurrences through the pre-existing `infer_facts_lookup_miss_diagnostic`, which is not what
+// this structural control measures.
+
+test fn key_realization_same_occurrence_is_one_entry() -> Bool { krk_same_occurrence_present() }
+test fn key_realization_distinct_occurrence_is_a_distinct_key() -> Bool { krk_distinct_occurrence_absent() }
+test fn key_realization_declaration_rewrite_does_not_split_the_occurrence() -> Bool { krk_declaration_ignored_present() }
+test fn key_realization_synthetic_same_structure_is_one_entry() -> Bool { krk_synthetic_same_structure_present() }
+test fn key_realization_synthetic_different_structure_is_a_distinct_key() -> Bool { krk_synthetic_different_structure_absent() }
+test fn key_realization_two_distinct_keys_coexist_under_a_shared_hash() -> Bool { krk_two_distinct_keys_coexist() }
