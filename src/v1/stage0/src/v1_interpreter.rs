@@ -16788,7 +16788,10 @@ fn value_rc_identity_and_weak(v: &Value) -> Option<(usize, CompositeWeak)> {
             Rc::as_ptr(fields) as usize,
             CompositeWeak::Fields(Rc::downgrade(fields)),
         )),
-        Value::List(xs) => Some((Rc::as_ptr(xs) as usize, CompositeWeak::List(Rc::downgrade(xs)))),
+        Value::List(xs) => Some((
+            Rc::as_ptr(xs) as usize,
+            CompositeWeak::List(Rc::downgrade(xs)),
+        )),
         Value::Map(m) => Some((Rc::as_ptr(m) as usize, CompositeWeak::Map(Rc::downgrade(m)))),
         Value::Set(s) => Some((Rc::as_ptr(s) as usize, CompositeWeak::Set(Rc::downgrade(s)))),
         _ => None,
@@ -16842,7 +16845,11 @@ fn allocation_keyed_memo_key(
         ids.push(ptr);
         arg_weaks.push(weak);
     }
-    Some(AllocationKeyedMemoKey { key: (fid, ids), arg_weaks, fn_weak: Rc::downgrade(fn_node) })
+    Some(AllocationKeyedMemoKey {
+        key: (fid, ids),
+        arg_weaks,
+        fn_weak: Rc::downgrade(fn_node),
+    })
 }
 
 fn allocation_keyed_memo_get(ctx: &InterpContext, k: &AllocationKeyedMemoKey) -> Option<Value> {
@@ -36576,7 +36583,7 @@ mod allocation_keyed_memo_test {
 
     use super::{
         allocation_keyed_memo_get, allocation_keyed_memo_key, allocation_keyed_memo_put,
-        Connective, Cardinality, ExecutionMode, ExprData, InterpContext, Node, Value,
+        Cardinality, Connective, ExecutionMode, ExprData, InterpContext, Node, Value,
     };
 
     fn fn_node(name: &str) -> Rc<Node> {
@@ -36649,7 +36656,10 @@ mod allocation_keyed_memo_test {
         let arg = record_arg(&ctx);
         let args = args_of(&arg);
         let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
-        assert!(allocation_keyed_memo_get(&ctx, &k).is_none(), "first call must compute");
+        assert!(
+            allocation_keyed_memo_get(&ctx, &k).is_none(),
+            "first call must compute"
+        );
         allocation_keyed_memo_put(&ctx, &k, Value::Int(7));
         assert_eq!(
             allocation_keyed_memo_get(&ctx, &k),
