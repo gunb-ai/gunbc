@@ -1,16 +1,21 @@
 module test.claim.a_payload_surplus_variant_wall
 
 import std.types { Bool, Int, List, NonEmptyStr, String }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensusRow,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-  census_count_at_key,
-  censuses_differ_by_exactly_the_target_key
-}
-import gunbc.compile_census_probe { ProbeCensusRows, census_rows_for }
-import std.optional { Absent, Present }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  single_module_fixture,
+  selector_classes,
+  selector_all_blocking,
+  severity_blocking,
+  severity_either,
+  cmp_eq,
+  cmp_at_least,
+  rows_all,
+  row_count,
+  row_located_blocking_eq,
+  row_census_pair,
+  census_relation_differ_by_exactly_key, measure_occurrences, measure_rows }
 
 // THE FILE'S MISSING TRIGGER, now enrolled: a harness that hands INVALID SOURCE to the compiler.
 // The named #11803 instance is already narrowed on main — StopQuiescence.CgroupStillHolding
@@ -48,67 +53,55 @@ data target_class: String = "TypeMismatch"
 // (an_expected_census_key_authored_from_a_reading_and_never_executed), not transcribed here.
 data target_subject: String = "Coproduct(CgroupSubtreeReadback)"
 
-fn censuses_differ_by_exactly_the_target_row(
-  red: List<CompileDiagnosticCensusRow>,
-  green: List<CompileDiagnosticCensusRow>
-) -> Bool {
-  censuses_differ_by_exactly_the_target_key(
-    red: red,
-    green: green,
-    target_class: target_class,
-    target_subject: target_subject,
-  )
-}
-
-fn red_rows() -> ProbeCensusRows? {
-  census_rows_for(source: surplus_variant_probe_source(holding: "CgroupSubtreeEmpty"))
-}
-
-fn green_rows() -> ProbeCensusRows? {
-  census_rows_for(
-    source: surplus_variant_probe_source(
-      holding: "CgroupHoldsTasks { pids: [1], cgroups: [\"x\" as NonEmptyStr] }"
-    )
-  )
-}
-
 // THE DISCRIMINATING RED. Exactly one blocking TypeMismatch at the target_subject key — not
 // "something refused".
-test fn an_empty_subtree_cannot_inhabit_cgroup_still_holding() -> Bool {
-  match red_rows() {
-    Present { value: red } =>
-      census_total_count(
-        rows: census_rows_of_class(rows: census_blocking_rows(rows: red.rows), wanted: target_class)
-      ) == 1
-        && census_count_at_key(
-          rows: red.rows,
-          diagnostic_class: target_class,
-          subject_name: target_subject,
-          blocking: true
-        ) == 1
-    Absent => false
-  }
+test fn an_empty_subtree_cannot_inhabit_cgroup_still_holding() -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      fixture: single_module_fixture(
+        inline_fixture_module(content: surplus_variant_probe_source(holding: "CgroupSubtreeEmpty"))
+      ),
+      selector: selector_classes([target_class], severity_blocking()),
+      cmp: cmp_eq(),
+      k: 1,
+    , measure: measure_rows()),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(
+        inline_fixture_module(content: surplus_variant_probe_source(holding: "CgroupSubtreeEmpty"))
+      ),
+      diagnostic_class: target_class,
+      subject_name: target_subject,
+      k: 1,
+    ),
+  ])
 }
 
 // THE POSITIVE CONTROL. A producer-emitted holding must not TypeMismatch at that key.
-test fn a_producer_emitted_holding_is_still_admitted() -> Bool {
-  match green_rows() {
-    Present { value: green } =>
-      census_total_count(
-        rows: census_rows_of_class(rows: census_blocking_rows(rows: green.rows), wanted: target_class)
-      ) == 0
-    Absent => false
-  }
+test fn a_producer_emitted_holding_is_still_admitted() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(
+      inline_fixture_module(
+        content: surplus_variant_probe_source(
+          holding: "CgroupHoldsTasks { pids: [1], cgroups: [\"x\" as NonEmptyStr] }"
+        )
+      )
+    ),
+    selector: selector_classes([target_class], severity_blocking()),
+    cmp: cmp_eq(),
+    k: 0,
+  , measure: measure_occurrences())
 }
 
-test fn the_two_arms_differ_by_exactly_the_target_row() -> Bool {
-  match red_rows() {
-    Present { value: red } =>
-      match green_rows() {
-        Present { value: green } =>
-          censuses_differ_by_exactly_the_target_row(red: red.rows, green: green.rows)
-        Absent => false
-      }
-    Absent => false
-  }
+test fn the_two_arms_differ_by_exactly_the_target_row() -> CompileFixtureRow {
+  row_census_pair(
+    fixture: single_module_fixture(
+      inline_fixture_module(content: surplus_variant_probe_source(holding: "CgroupSubtreeEmpty"))
+    ),
+    source_b: surplus_variant_probe_source(
+      holding: "CgroupHoldsTasks { pids: [1], cgroups: [\"x\" as NonEmptyStr] }"
+    ),
+    relation: census_relation_differ_by_exactly_key(
+      diagnostic_class: target_class, subject_name: target_subject
+    ),
+  )
 }
