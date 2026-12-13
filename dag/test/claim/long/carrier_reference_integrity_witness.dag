@@ -1,43 +1,303 @@
 module test.claim.long.carrier_reference_integrity_witness
 
-import gunbc.roster_registry { roster_registry }
-import gunbc.lambda_argument_typing_gate {
-  lambda_typing_gate_citable_sites,
-  lambda_typing_gate_closed_population_count,
-  lambda_typing_gate_declaration_refs,
-  lambda_typing_gate_outside_index_count
-}
-import gunbc.list_membership_operation_gap {
-  list_membership_gap_citable_sites,
-  list_membership_gap_declaration_refs,
-  list_membership_gap_outside_index_count,
-  list_membership_gap_sites
-}
+// RESTORED (layer 0 repair of gunbc #17517 / 3839fd3e9b7) for gunbc.plans.interpreter_back_doors,
+// node layer-zero-bounded-checks-are-ported-to-the-keyed-read. Layer 0 deleted this file with the
+// host census it rode (v2.std.decl_ref_resolution_host cited_declaration_ref_refusal_count_live and
+// declaration_ref_resolution_census_live over pool_roots — corpus walks, gone; git log -S
+// "fn declaration_ref_resolution_census_live" -- src/v2/std/decl_ref_resolution_host.dag ends at
+// 3839fd3e9b7). This file restores ONLY the two bounded rows the ledger (264-identity ledger on
+// gunbc #17909, rows 131 and 133) marks RESTORE:
+//   carrier_ref_hand_authored_binds_all_resolve   (row 131)
+//   doc_graph_works_refs_all_resolve              (row 133)
+// The census rows of the deleted file (132, 134-141: zero-refusal / ambiguous-count / population
+// censuses over WHOLE carrier populations and planted red fixtures) are RETIRED-GLOBAL on the
+// manager's ruling for repository census machinery (gunbc.design_ruling::bad_process_is_worse_than_
+// no_process; repository_census_observation is not the route either) — a whole-corpus denominator is
+// not establishable by a keyed read, and no deleted host reader or pool scan returns here.
+
+import std.types { Bool, List, String }
 import std.decl_ref { DeclarationRef, decl_ref }
-import v2.lens.roster_registry {
-  roster_registry_declaration_refs
-}
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.occurrence_identity { OccurrenceSynthetic }
+import std.optional { Absent, Present }
+import gunbc.doc_graph_roots {
+  HandAuthoredDocBindsBuilt,
+  HandAuthoredDocBindsDuplicateKey,
+  hand_authored_doc_binds_population,
+  hand_authored_production_doc_declaration_refs,
+}
+import v2.compiler.lexical_scope { module_root_declaration_bindings }
+import v2.compiler.module_file_read {
+  HomeModuleParsed,
+  HomeModuleUnread,
+  declaration_authored_kind,
+  home_module_read,
+}
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.lens.module_graph { ModuleDeclarationFact }
+import v2.std.decl_index { DeclFact, FnItem }
+import v2.std.decl_ref_resolution_host {
+  DeclarationRefDeclarationAbsent,
+  DeclarationRefModuleAbsent,
+  DeclarationRefResolved,
+  resolve_declaration_ref,
+}
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.node { Atom, Node, Symbol, TypeNode, symbol_intern_lexeme, symbol_lexeme }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-data carrier_reference_integrity_witness_note: String = "TYPED-REFERENCE INTEGRITY OF THE CARRIERS THAT PROJECT DeclarationRefs, REHOMED 2026-08-26 OFF v2.lens.cited_symbol_resolution'S WITNESS FILE.\n\nThese rows never had the lens as their SUBJECT. Their subjects are gunbc.doc_graph_roots, gunbc.roster_registry, and the two instance-gap carriers (gunbc.lambda_argument_typing_gate, gunbc.list_membership_operation_gap) — each projects typed DeclarationRefs and each can go quietly false when a cited declaration is renamed. They lived in the lens's witness file because the lens was the mechanism they were checked THROUGH, which is a different thing from what they are about, and it is why deleting the lens looked like it should take them.\n\nWHAT IS SUBSUMED AND WHAT IS NOT, per row rather than per file. The rows that assert citations RESOLVE are now also enforced corpus-wide by v1_compiler.declaration_index at ingestion, and that enforcement is STRICTLY BROADER — every module, every push, not one long-lane file that executes nowhere. They are kept because their subject is a CARRIER'S PROJECTION rather than the corpus, and because the index's coverage is scoped to TYPED-LITERAL citations: DeclarationRef record literals and the decl_ref / decl_field_ref constructors. A computed or non-literal reference field is reported by the index as a coverage boundary rather than resolved, so a carrier that builds refs by projection is exactly the population where the two mechanisms differ.\n\nThe rows that assert a POPULATION — that a projection is not empty, that citable plus outside-index equals total — are subsumed by nothing, before or after. The index checks whether the references it CAN SEE resolve, never whether a carrier silently stopped emitting some. That is the same property test.claim.doc_graph_reference_partition_witness carries per-PR, and the same reason it survives this cut.\n\nWHAT THIS IS NOT, STILL: enforcement. The rows are in the long lane and gunbc.ci.ci_layer_roots routes this file off per-PR discovery, so nothing here executes on the merge path and saying otherwise would be the rung inflation gunbc.design_argument::guarantee_ladder (rung honesty) calls worse than sitting low. The rows that asked whether the citations RESOLVE were deleted on 2026-12-04 with the host declaration census they read (the interpreter back doors); the POPULATION rows remain."
+data carrier_reference_integrity_witness_note: String = "TWO OF THE DELETED FILE'S ROWS, PORTED ONTO THE KEYED READ. The subject is gunbc.doc_graph_roots' hand-authored bind roster: every bind projects DeclarationRefs, and a rename of a cited declaration used to be caught only by these rows (the ingestion index enforces typed-literal citations corpus-wide, but a carrier that builds refs by projection is exactly the population where the two mechanisms differ — carrier_reference_integrity_witness_note in the deleted file). WHAT THE PORT ESTABLISHES: the live production population of bind refs resolves against the REAL HOMES through v2.compiler.module_file_read — one keyed read per distinct home, inside the module's single inhabitance claim (gunbc.design_argument::witness_one_interface; cost per distinct home cited to keyed-module-reads-prepare-the-front-end-once-per-run; no home is read twice in this module, there is no cache, no memo, and no module-scope data row). WHAT IT DOES NOT ESTABLISH: anything about the corpus (that is what the retired census rows wanted and no keyed read can give), and nothing about v1.compiler.infer — see the withheld population in carrier_ref_hand_authored_binds_all_resolve."
 
-test fn roster_registry_ref_population_is_not_empty() -> Bool {
-  length(xs: roster_registry_declaration_refs()) >= length(xs: roster_registry)
+// THE ONE SHARED PREDICATE, run by the inhabitance claim over the keyed feed and by the supplied
+// twin over forged rows shaped exactly like the read's output (7e precedent: the controls and the
+// live claim must run THE SAME function, or the controls certify a predicate nobody uses).
+fn carrier_ref_all_resolve(refs: List<DeclarationRef>, facts: List<DeclFact>, modules: List<ModuleDeclarationFact>, refused: List<DeclarationRef>) -> Bool {
+  length(xs: refs) >= 1
+    && length(xs: refused) == 0
+    && length(xs: facts) >= 1
+    && length(xs: modules) >= 1
+    && (length(xs: filter(refs, r => !is_resolved(ref: r, facts: facts, modules: modules))) == 0)
 }
 
-test fn instance_gap_carrier_ref_population_is_not_empty() -> Bool {
-  length(xs: lambda_typing_gate_declaration_refs()) == length(xs: lambda_typing_gate_citable_sites())
-    && length(xs: list_membership_gap_declaration_refs()) == length(xs: list_membership_gap_citable_sites())
-    && lambda_typing_gate_closed_population_count() >= 3
-    && length(xs: list_membership_gap_sites) >= 4
-    && length(xs: list_membership_gap_declaration_refs()) >= 2
+fn is_resolved(ref: DeclarationRef, facts: List<DeclFact>, modules: List<ModuleDeclarationFact>) -> Bool {
+  match resolve_declaration_ref(ref: ref, facts: facts, modules: modules) {
+    DeclarationRefResolved { declaration_identity: id } => id.name == ref.decl_name
+    _ => false
+  }
 }
 
-test fn instance_gap_outside_index_population_is_counted() -> Bool {
-  lambda_typing_gate_outside_index_count() == 0
-    && list_membership_gap_outside_index_count() == 2
-    && length(xs: list_membership_gap_citable_sites()) + list_membership_gap_outside_index_count()
-         == length(xs: list_membership_gap_sites)
+// ================================================================================================
+// ROW 131 — carrier_ref_hand_authored_binds_all_resolve (INHABITANCE; the module's only keyed reads).
+//
+// The deleted body was hand_authored_works_refs_all_resolve(): the bind roster is BUILT (no
+// duplicate key) AND the refusal count over hand_authored_production_doc_declaration_refs() against
+// pool roots was zero. Here the roster-BUILT conjunct survives unchanged (it is pure), and the
+// refusal-zero conjunct becomes: over every distinct home of the production refs that lies inside
+// the governed layout, ONE home_module_read produces the feed, and every ref against that feed
+// resolves by the five-arm law with the resolved identity naming the ref's own declaration.
+//
+// THE WITHHELD POPULATION, PINNED BY NAME (manager ruling msg_bd9024ed, 2026-12-13): exactly three
+// (home, declaration) pairs are withheld --
+//   (v1.compiler.infer,        direct_call_arg_type_mismatch)  src/v1 lies outside the governed
+//                                                              storage layout: no keyed read reaches
+//                                                              it and this repair may not mint a door.
+//   (gunbc.host.host_effect_realize, host_effect_apply)        --
+//   (gunbc.roadmap.roadmap_page,     roadmap_page_for_authority) -- keyed read is reachable but its
+//                                                              PARSE COST IS SUPERLINEAR IN MODULE
+//                                                              SIZE: 652KB/12220 lines did not
+//                                                              finish a single home_module_read in
+//                                                              24+ minutes of dedicated CPU (two
+//                                                              timed attempts), where a 57KB home
+//                                                              reads in 27.8M eval steps / 90s.
+//                                                              Filed as a capability-gap observation
+//                                                              (see PR); it is not evidence about
+//                                                              these citations either way.
+// THE COVERAGE LOSS, STATED: three of the bind roster's citations carry NO keyed-read resolution
+// evidence from this witness. The restoration capability: a keyed home read whose parse cost is
+// LINEAR in module size -- at minimum these two homes reading inside a normal claim budget -- at
+// which point carrier_ref_is_withheld shrinks to the v1 pair (layer-1 keyed-read work, the
+// module_graph/keyed-declaration-facts area). PINNING: membership is by exact (module_path,
+// decl_name), not by size or by home alone -- a NEW ref into any withheld home makes this claim RED
+// (it enters the resolved population, whose homes must all read and resolve), and the three pinned
+// pairs must each be present: deleting a pinned citation from the roster also goes RED.
+// ================================================================================================
+
+type CarrierHomeFeed {
+  ok: Bool,
+  facts: List<DeclFact>,
+  modules: List<ModuleDeclarationFact>,
+  unread: List<String>,
+}
+
+fn carrier_home_feed(home: String, cited: List<String>) -> CarrierHomeFeed {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => CarrierHomeFeed { ok: false, facts: [], modules: [], unread: [home] }
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleUnread { home: h, file: _, cause: _ } => CarrierHomeFeed { ok: false, facts: [], modules: [], unread: [h] }
+        HomeModuleParsed { home: h, file: f, root: root, imported: _, bindings: _ } =>
+          CarrierHomeFeed {
+            ok: true,
+            facts: fold(module_root_declaration_bindings(root: root), init: [], f2: fn(acc, b) {
+              let n = symbol_lexeme(sym: b.name)
+              if any(xs: cited, predicate: fn(c) { c == n }) {
+                concat(acc, [DeclFact {
+                  qualified_name: concat(h, ".", n),
+                  name: n,
+                  kind: declaration_authored_kind(declaration: b.declaration),
+                  node: b.declaration,
+                  rel_path: f,
+                }])
+              } else {
+                acc
+              }
+            }),
+            modules: [ModuleDeclarationFact { module: h, path: f }],
+            unread: [],
+          }
+      }
+  }
+}
+
+fn carrier_distinct_homes(refs: List<DeclarationRef>) -> List<String> {
+  fold(refs, init: [], f: fn(acc, r) {
+    if any(xs: acc, predicate: fn(h) { h == r.module_path }) {
+      acc
+    } else {
+      concat(acc, [r.module_path])
+    }
+  })
+}
+
+data carrier_withheld_home_v1: String = "v1.compiler.infer"
+data carrier_withheld_decl_v1: String = "direct_call_arg_type_mismatch"
+data carrier_withheld_home_host: String = "gunbc.host.host_effect_realize"
+data carrier_withheld_decl_host: String = "host_effect_apply"
+data carrier_withheld_home_page: String = "gunbc.roadmap.roadmap_page"
+data carrier_withheld_decl_page: String = "roadmap_page_for_authority"
+
+fn carrier_ref_is_withheld(r: DeclarationRef) -> Bool {
+  (r.module_path == carrier_withheld_home_v1 && r.decl_name == carrier_withheld_decl_v1)
+    || (r.module_path == carrier_withheld_home_host && r.decl_name == carrier_withheld_decl_host)
+    || (r.module_path == carrier_withheld_home_page && r.decl_name == carrier_withheld_decl_page)
+}
+
+fn carrier_targets_a_withheld_home(r: DeclarationRef) -> Bool {
+  r.module_path == carrier_withheld_home_v1
+    || r.module_path == carrier_withheld_home_host
+    || r.module_path == carrier_withheld_home_page
+}
+
+test fn carrier_ref_hand_authored_binds_all_resolve() -> Bool {
+  // (1) the roster itself, unchanged from the deleted helper: the population is BUILT.
+  match hand_authored_doc_binds_population() {
+    HandAuthoredDocBindsDuplicateKey { key: _, first: _, duplicate: _ } => false
+    HandAuthoredDocBindsBuilt { binds: binds } => {
+      // (2) refs are non-empty and read NOTHING here.
+      let refs = hand_authored_production_doc_declaration_refs()
+      if length(xs: refs) < 1 || length(xs: binds) < 1 {
+        false
+      } else {
+        let withheld = filter(refs, r => carrier_ref_is_withheld(r: r))
+        let rest = filter(refs, r => !carrier_ref_is_withheld(r: r))
+        // refs that must NOT be read: any ref into a withheld home that is not one of the three
+        // pinned pairs is a STRAY and the claim refuses on the pure check below -- the withheld
+        // homes are never opened, not even to resolve a stray.
+        let readable = filter(rest, r => !carrier_targets_a_withheld_home(r: r))
+        // (3) the three pinned citations are each PRESENT in the live roster.
+        let pins_present = any(xs: withheld, predicate: fn(r) { r.module_path == carrier_withheld_home_v1 && r.decl_name == carrier_withheld_decl_v1 })
+          && any(xs: withheld, predicate: fn(r) { r.module_path == carrier_withheld_home_host && r.decl_name == carrier_withheld_decl_host })
+          && any(xs: withheld, predicate: fn(r) { r.module_path == carrier_withheld_home_page && r.decl_name == carrier_withheld_decl_page })
+        // (4) nothing ELSE targets a withheld home: a new ref into one of them enters the resolved
+        // population below and must read and resolve, which makes this claim RED rather than
+        // silently withheld.
+        let no_stray = length(xs: filter(rest, r => carrier_targets_a_withheld_home(r: r))) == 0
+        // (5) ONE keyed read per distinct non-withheld home (this fold is the only place in the
+        // module that opens a file; each distinct home is read exactly once), every one admitted,
+        // and every non-withheld ref resolved by the five-arm law, identity-matched.
+        match and(pins_present, no_stray) {
+          false => false
+          true => {
+        let homes = carrier_distinct_homes(refs: readable)
+        let feed = fold(homes, init: CarrierHomeFeed { ok: true, facts: [], modules: [], unread: [] }, f: fn(acc, h) {
+          let cited = fold(readable, init: [], f3: fn(a2, r2) {
+            if r2.module_path == h {
+              if any(xs: a2, predicate: fn(x) { x == r2.decl_name }) { a2 } else { concat(a2, [r2.decl_name]) }
+            } else {
+              a2
+            }
+          })
+          let r = carrier_home_feed(home: h, cited: cited)
+          CarrierHomeFeed {
+            ok: acc.ok && length(xs: r.unread) == 0,
+            facts: concat(acc.facts, r.facts),
+            modules: concat(acc.modules, r.modules),
+            unread: concat(acc.unread, r.unread),
+          }
+        })
+        feed.ok && carrier_ref_all_resolve(refs: readable, facts: feed.facts, modules: feed.modules, refused: [])
+          }
+        }
+      }
+    }
+  }
+}
+
+// ================================================================================================
+// ROW 133 — doc_graph_works_refs_all_resolve. In the deleted file this claim had the EXACT SAME
+// BODY as row 131 (both called hand_authored_works_refs_all_resolve()). The two ledger identities
+// are preserved by name (identity is not consolidated — 7e precedent, host_identity_single_authoring),
+// but the module may read each home once, so the reads are consolidated into the inhabitance claim
+// above and this identity runs the SHARED PREDICATE on supplied rows shaped exactly like the read's
+// output. It keeps the predicate from passing on a resolver that resolves everything or a feed that
+// carries nothing: the same population resolves over a forged feed, loses resolution when a fact is
+// dropped, and the drop refuses as DeclarationAbsent — never as a credited absence.
+// ================================================================================================
+
+fn carrier_node_of(lexeme: String) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: lexeme) } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic,
+  }
+}
+
+test fn doc_graph_works_refs_all_resolve() -> Bool {
+  let fact_a = DeclFact {
+    qualified_name: "gunbc.doc_graph_roots.hand_authored_doc_binds_population",
+    name: "hand_authored_doc_binds_population",
+    kind: FnItem,
+    node: carrier_node_of(lexeme: "hand_authored_doc_binds_population"),
+    rel_path: "dag/gunbc/doc_graph_roots.dag",
+  }
+  let fact_b = DeclFact {
+    qualified_name: "gunbc.doc_graph_roots.hand_authored_production_doc_declaration_refs",
+    name: "hand_authored_production_doc_declaration_refs",
+    kind: FnItem,
+    node: carrier_node_of(lexeme: "hand_authored_production_doc_declaration_refs"),
+    rel_path: "dag/gunbc/doc_graph_roots.dag",
+  }
+  let modules = [ModuleDeclarationFact { module: "gunbc.doc_graph_roots", path: "dag/gunbc/doc_graph_roots.dag" }]
+  let refs = [
+    decl_ref(module_path: "gunbc.doc_graph_roots", decl_name: "hand_authored_doc_binds_population"),
+    decl_ref(module_path: "gunbc.doc_graph_roots", decl_name: "hand_authored_production_doc_declaration_refs"),
+  ]
+  // resolves over the full forged feed...
+  carrier_ref_all_resolve(refs: refs, facts: [fact_a, fact_b], modules: modules, refused: [])
+    // ...and the same predicate REFUSES the same population when the second fact is dropped, and
+    // when the module row is dropped: a resolver that resolved everything cannot pass this claim.
+    && !carrier_ref_all_resolve(refs: refs, facts: [fact_a], modules: modules, refused: [])
+    && !carrier_ref_all_resolve(refs: refs, facts: [fact_a, fact_b], modules: [], refused: [])
+}
+
+// CONTROL (supplied, credited to no deleted identity): the five-arm law distinguishes the two
+// absences over rows shaped like the keyed feed's output — a declaration absent from a present
+// home refuses DeclarationAbsent, and a home that is not in the feed at all refuses ModuleAbsent;
+// neither is ever credited as resolved, and a planted dangling ref over this table refuses exactly.
+test fn carrier_ref_refusal_distinguishes_declaration_from_module_absence() -> Bool {
+  let fact = DeclFact {
+    qualified_name: "gunbc.doc_graph_roots.hand_authored_doc_binds_population",
+    name: "hand_authored_doc_binds_population",
+    kind: FnItem,
+    node: carrier_node_of(lexeme: "hand_authored_doc_binds_population"),
+    rel_path: "dag/gunbc/doc_graph_roots.dag",
+  }
+  let modules = [ModuleDeclarationFact { module: "gunbc.doc_graph_roots", path: "dag/gunbc/doc_graph_roots.dag" }]
+  match resolve_declaration_ref(
+    ref: decl_ref(module_path: "gunbc.doc_graph_roots", decl_name: "NoSuchDecl_LayerZero_RED"),
+    facts: [fact],
+    modules: modules
+  ) {
+    DeclarationRefDeclarationAbsent { reference: _ } =>
+      match resolve_declaration_ref(
+        ref: decl_ref(module_path: "gunbc.no_such_module_LayerZero_RED", decl_name: "hand_authored_doc_binds_population"),
+        facts: [fact],
+        modules: modules
+      ) {
+        DeclarationRefModuleAbsent { reference: _ } => true
+        _ => false
+      }
+    _ => false
+  }
 }
