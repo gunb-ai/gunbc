@@ -47,6 +47,8 @@ import gunbc.fleet.printer_actuation {
 import gunbc.fleet.printer_operator_approval { approve_and_print }
 import product.printing.print_recipe { print_recipe_from_wire }
 import gunbc.fleet.printer_ams_loading { select_ams_tray, AmsTraySelected, AmsTrayRefused }
+import product.printed_chassis.manufacturing_manifest { owned_printer_inventory }
+import gunbc.fleet.printer_plate_cycler { plate_cycler_readings, pair_recipe_with_printer, PlateCyclerPaired, PlateCyclerMismatch }
 import gunbc.fleet.printer_start_evidence_store { start_evidence_store, StartEvidenceStoreReady, StartEvidenceStoreUnready }
 import gunbc.fleet.printer_receipt { write_receipt }
 import gunbc.fleet.printer_credential_source { PrinterCredentialSource, HostCustodyCredentialSource, SecretManagerCredentialSource, MintAtUseCredentialSource, GooglePrinterCredentialSource, PrinterGoogleTokenSource, PrinterGoogleMintAtUse }
@@ -99,6 +101,13 @@ fn prepare_and_record(tree: HostStateTree, requests: PrintRequestStore, request:
   let plate_file = match plate_plan_file(request: request) {
     Present { value: p } => p
     Absent => return RecordRefused { cause: "Plate name must be lowercase letters, digits and hyphens, beginning with a letter or digit" }
+  }
+  match print_recipe_from_wire(s: request.recipe as String) {
+    Absent => return RecordRefused { cause: "Unknown print recipe" }
+    Present { value: r } => match pair_recipe_with_printer(readings: plate_cycler_readings, inventory: owned_printer_inventory, recipe: r, printer: request.printer) {
+      PlateCyclerMismatch { cause: c } => return RecordRefused { cause: c as String }
+      PlateCyclerPaired => {}
+    }
   }
   match prepare_request_plate(plate_file: plate_file, output: output, recipe: request.recipe as String, source_revision: source_revision as String, root: request.root as String) {
     RequestPlateRefused { cause: c } => RecordRefused { cause: concat("Preparation refused: ", c) }
@@ -280,9 +289,12 @@ fn converge_print(tree: HostStateTree, request: PrintRequest, source_revision: N
       let path = join([print_run_directory(tree: tree) as String, "/", record.attempt_id as String, "-", run_id, ".3mf"], "")
       let tray = match print_recipe_from_wire(s: record.request.recipe as String) {
         Absent => return exit_failure(reason: "The recorded recipe is not a declared print recipe; nothing requested or sent")
-        Present { value: recipe } => match select_ams_tray(printer: record.request.printer, material: recipe.material) {
+        Present { value: recipe } => match pair_recipe_with_printer(readings: plate_cycler_readings, inventory: owned_printer_inventory, recipe: recipe, printer: record.request.printer) {
+          PlateCyclerMismatch { cause: c } => return exit_failure(reason: concat(c as String, "; nothing requested or sent"))
+          PlateCyclerPaired => match select_ams_tray(printer: record.request.printer, material: recipe.material) {
           AmsTrayRefused { cause: c } => return exit_failure(reason: concat("AmsTrayRefused: ", c as String))
           AmsTraySelected { tray: t, slot: _ } => t
+          }
         }
       }
       if !copy_verified(record: record, path: path) { return exit_failure(reason: "The recorded artifact is missing or no longer hashes to its recorded digest; prepare under a new request id") }

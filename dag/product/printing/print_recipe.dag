@@ -26,6 +26,19 @@ type PrintRecipe {
   process: NonEmptyStr
   process_name: NonEmptyStr
   process_overrides: List<OrcaProcessSetting>
+  machine_gcode: MachineGcodeSource
+}
+
+// WHERE THE MACHINE'S START AND END G-CODE COME FROM. A bare A1 mini runs its system profile's own; a
+// printer carrying the ChituSystems PlateCycler C1M runs the pinned plate-swap pair
+// (extdeps.printing.maerc_chitu_plateswap_gcode), whose end pushes the finished plate off the bed and
+// seats the next. The two are not interchangeable: the swap's motion on a bare printer travels past the
+// print area with soft endstops off, and the stock start on a cycler printer can unhook the bed. Which
+// printer carries a cycler is gunbc.fleet.printer_plate_cycler's reading, and a request pairs them.
+type MachineGcodeSource = MachineGcodeOfProfile | MachineGcodeForPlateCycler
+
+fn recipe_needs_plate_cycler(r: PrintRecipe) -> Bool {
+  match r.machine_gcode { MachineGcodeOfProfile => false MachineGcodeForPlateCycler => true }
 }
 
 // The speed, acceleration, wall and infill policy of the unpowered cassette prototypes, read as the
@@ -62,6 +75,7 @@ data a1_mini_pla_prototype_v1: PrintRecipe = PrintRecipe {
   process: "0.20mm Standard @BBL A1M",
   process_name: "Cassette unpowered prototype 0.20 PLA supported",
   process_overrides: a1_mini_slow_strong_process,
+  machine_gcode: MachineGcodeOfProfile,
 }
 
 // Same process policy over Orca's own PETG temperatures and flow limit. Fit, heat and service
@@ -74,6 +88,7 @@ data a1_mini_petg_functional_v1: PrintRecipe = PrintRecipe {
   process: "0.20mm Standard @BBL A1M",
   process_name: "Functional 0.20 PETG supported",
   process_overrides: a1_mini_slow_strong_process,
+  machine_gcode: MachineGcodeOfProfile,
 }
 
 // v1 with a 2 mm brim. The 4 mm brim of v1 pushes a part deeper than 171 mm off the A1 mini's bed: the r08
@@ -88,6 +103,20 @@ data a1_mini_petg_functional_v2: PrintRecipe = PrintRecipe {
   process: "0.20mm Standard @BBL A1M",
   process_name: "Functional 0.20 PETG supported 2 mm brim",
   process_overrides: a1_mini_slow_strong_process_with_brim(width: micrometer(count: 2000)),
+  machine_gcode: MachineGcodeOfProfile,
+}
+
+// v2 on a printer carrying the PlateCycler C1M: the same filament, process and brim, with the cycler's
+// start and end G-code in the machine profile, so every plate ends by ejecting itself and seating the next.
+data a1_mini_petg_functional_v2_platecycler: PrintRecipe = PrintRecipe {
+  name: "a1-mini-petg-functional-v2-platecycler",
+  material: Petg,
+  machine: "Bambu Lab A1 mini 0.4 nozzle",
+  filament: "Generic PETG @BBL A1M",
+  process: "0.20mm Standard @BBL A1M",
+  process_name: "Functional 0.20 PETG supported 2 mm brim",
+  process_overrides: a1_mini_slow_strong_process_with_brim(width: micrometer(count: 2000)),
+  machine_gcode: MachineGcodeForPlateCycler,
 }
 
 // THE BRIM A RECIPE DEPOSITS, read from its own process overrides: the one figure a part laid out for this recipe
@@ -101,7 +130,7 @@ fn recipe_brim_width(r: PrintRecipe) -> Micrometer? {
   }).first()
 }
 
-data print_recipes: List<PrintRecipe> = [a1_mini_pla_prototype_v1, a1_mini_petg_functional_v1, a1_mini_petg_functional_v2]
+data print_recipes: List<PrintRecipe> = [a1_mini_pla_prototype_v1, a1_mini_petg_functional_v1, a1_mini_petg_functional_v2, a1_mini_petg_functional_v2_platecycler]
 
 fn print_recipe_from_wire(s: String) -> PrintRecipe? {
   filter(print_recipes, r => (r.name as String) == s).first()

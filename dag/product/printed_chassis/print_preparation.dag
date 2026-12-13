@@ -15,7 +15,8 @@ import extdeps.filesystem.filesystem_io {Filesystem}
 import extdeps.languages.json.parse {parse_json_document,JsonDocumentParsed}
 import extdeps.languages.json.emit {JsonObject}
 import extdeps.printing.orca_slicer {orca_slicer_linux_aarch64_appimage_sha256,with_verified_orca,orca_extract_bbl_profiles_command,OrcaMachineProfile,OrcaFilamentProfile,OrcaProcessProfile}
-import product.printing.print_recipe {PrintRecipe,flatten_orca_profile,OrcaProfileFlattened,OrcaProfileRefused,orca_profile_inheritance_bound,overlay,recipe_process_overrides}
+import product.printing.print_recipe {PrintRecipe,flatten_orca_profile,OrcaProfileFlattened,OrcaProfileRefused,orca_profile_inheritance_bound,overlay,recipe_process_overrides,MachineGcodeOfProfile,MachineGcodeForPlateCycler}
+import product.printing.plate_cycler_gcode_acquisition {acquire_plate_cycler_gcode,PlateCyclerGcodeReady,PlateCyclerGcodeRefused}
 import extdeps.exec.command {env_prefixed_command_in}
 import gunbc.host_state_root {host_state_tree}
 import product.printing.print_runtime {PrintRuntimeReady,print_runtime_cad,print_runtime_receipt_sha256,CadRuntimeReady,cad_program_command,observe_cad_runtime,CadRuntimeObserved,CadRuntimeRefused}
@@ -58,7 +59,9 @@ fn run_kernel(cad_runtime:CadRuntimeReady,script:String,call:String) -> ProcessE
 type StagedProfiles sole_constructor {machine:String,filament:String,process:String,required:JsonValue}
 type RecipeStaging = RecipeStaged {profiles:StagedProfiles} | RecipeStagingRefused {cause:NonEmptyStr}
 
-data required_machine_keys: List<String> = ["printer_model","nozzle_diameter"]
+// The start and end G-code are read back too: they are what a plate-cycler recipe changes, and the
+// readback is what shows the sliced project carries the swap rather than the profile's stock end.
+data required_machine_keys: List<String> = ["printer_model","nozzle_diameter","machine_start_gcode","machine_end_gcode"]
 data required_filament_keys: List<String> = ["filament_type","nozzle_temperature","textured_plate_temp"]
 data required_process_keys: List<String> = ["print_sequence","wall_loops","sparse_infill_density","enable_support","support_type","support_threshold_angle","support_on_build_plate_only","support_top_z_distance","support_bottom_z_distance","support_object_xy_distance","brim_type","brim_width"]
 
@@ -79,7 +82,14 @@ fn stage_recipe_profiles_in(dir:String,output:String,appimage:String,recipe:Prin
   ProcessRefused {exit_code:_,stderr:e}=>return RecipeStagingRefused {cause:concat("Orca profile extraction refused: ",e) as NonEmptyStr}
   ProcessOutputAbsent=>{} ProcessOutputPresent {text:_}=>{}
  }
- let machine=match flatten_orca_profile(extracted_into:dir,kind:OrcaMachineProfile,name:recipe.machine as String,depth:orca_profile_inheritance_bound) {OrcaProfileFlattened {members:m}=>m OrcaProfileRefused {name:n,cause:c}=>return RecipeStagingRefused {cause:join([c as String,": ",n],"") as NonEmptyStr}}
+ let profile_machine=match flatten_orca_profile(extracted_into:dir,kind:OrcaMachineProfile,name:recipe.machine as String,depth:orca_profile_inheritance_bound) {OrcaProfileFlattened {members:m}=>m OrcaProfileRefused {name:n,cause:c}=>return RecipeStagingRefused {cause:join([c as String,": ",n],"") as NonEmptyStr}}
+ let machine=match recipe.machine_gcode {
+  MachineGcodeOfProfile=>profile_machine
+  MachineGcodeForPlateCycler=>match acquire_plate_cycler_gcode(tree:host_state_tree()) {
+   PlateCyclerGcodeRefused {cause:c}=>return RecipeStagingRefused {cause:c as NonEmptyStr}
+   PlateCyclerGcodeReady {start:st,end:en}=>overlay(base:profile_machine,top:[json_kv(key:"machine_start_gcode",value:json_string(s:st)),json_kv(key:"machine_end_gcode",value:json_string(s:en))])
+  }
+ }
  let filament=match flatten_orca_profile(extracted_into:dir,kind:OrcaFilamentProfile,name:recipe.filament as String,depth:orca_profile_inheritance_bound) {OrcaProfileFlattened {members:m}=>m OrcaProfileRefused {name:n,cause:c}=>return RecipeStagingRefused {cause:join([c as String,": ",n],"") as NonEmptyStr}}
  let process=match flatten_orca_profile(extracted_into:dir,kind:OrcaProcessProfile,name:recipe.process as String,depth:orca_profile_inheritance_bound) {OrcaProfileFlattened {members:m}=>overlay(base:m,top:recipe_process_overrides(r:recipe)) OrcaProfileRefused {name:n,cause:c}=>return RecipeStagingRefused {cause:join([c as String,": ",n],"") as NonEmptyStr}}
  let a=match selected(members:machine,keys:required_machine_keys) {Present {value:v}=>v Absent=>return keys_refused()}
