@@ -28369,8 +28369,10 @@ macro_rules! v1_builtin_arms {
                     &pool_roots.iter().chain(importer_roots.iter()).cloned().collect::<Vec<_>>(),
                 )?;
                 // The same union as `dependency_resolution_facts`, as ONE accounted outcome. Rows:
-                //   ["complete", "importer\tmodule", ...]  -- only when the whole acquisition ran
-                //   ["refused", <stage>, <location>, <cause>] -- contained, never a process exit
+                //   ["outcome=complete", "<path>\t<module>\t<1|0>", ...] -- only when the whole
+                //     acquisition ran; the line is EXACTLY the relation's edge record, so the
+                //     consumer's decode is the same law for a fresh acquisition and a hit.
+                //   ["outcome=refused", <stage>, <location>, <cause>] -- contained, never an exit.
                 // A row is never line-split downstream, so a field may keep any bytes; tabs are
                 // normalized only in the refusal strings, whose location/cause ride into verdicts.
                 let rows: Vec<String> = match crate::cli_run::dependency_resolution_facts_accounted(
@@ -28381,7 +28383,12 @@ macro_rules! v1_builtin_arms {
                     crate::cli_run::DependencyAcquisition::Complete(facts) => {
                         let mut rows = vec!["outcome=complete".to_string()];
                         for f in facts {
-                            rows.push(format!("{}\t{}", f.path, f.import_module));
+                            rows.push(format!(
+                                "{}\t{}\t{}",
+                                f.path,
+                                f.import_module,
+                                if f.target_declared { "1" } else { "0" }
+                            ));
                         }
                         rows
                     }
