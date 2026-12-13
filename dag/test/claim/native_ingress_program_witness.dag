@@ -174,14 +174,22 @@ test fn a_program_reference_to_a_field_rather_than_the_whole_declaration_refuses
 }
 
 // A descriptor typed by a HOMONYM of NativeIngressProgram (same spelling, same fields, another module) is not a program.
-test fn a_descriptor_typed_by_a_homonym_of_the_program_type_refuses() -> CompileFixtureRow {
-  let descriptor = "data program: NativeIngressProgram = NativeIngressProgram \{\n  binding: DeclarationRef \{ module_path: \"nipw.serve\", decl_name: \"ingress\", field: WholeDeclaration \},\n  handler: DeclarationRef \{ module_path: \"nipw.serve\", decl_name: \"handle\", field: WholeDeclaration \},\n  startup: Absent,\n\}\n"
-  let src = concat("module nipw.serve\nimport std.decl_ref \{ DeclarationRef, WholeDeclaration \}\nimport std.compiler_entry \{ CompilerEntryDriver, NativeIngressDriver \}\nimport nipw.lookalike \{ NativeIngressProgram \}\nimport extdeps.http.server \{ ServeWireResponse \}\nimport gunbc.http_ingress \{ HttpIngressAdmission, HttpIngressRefused \}\n",
-    concat(descriptor, concat("data compiler_pipeline_entry: CompilerEntryDriver = NativeIngressDriver \{ program: ", concat(nipw_program_ref(), concat(" \}\n", concat(nipw_ingress, nipw_default_handler()))))))
-  nipw_refused_naming(fixture: nipw_run(entry_source: src, peers: [inline_fixture_module_at(path: "nipw/lookalike.dag", content: nipw_lookalike_source)]),
-    subject: "the program reference names"
-  )
-}
+// RETIRED AT THE L2-PRE RUNNER-ROW PORT (merry-bat batch 2, #17896).
+// IDENTITY: //test/claim/native_ingress_program_witness:a_descriptor_typed_by_a_homonym_of_the_program_type_refuses (seed predicate:
+//   nipw_refused_naming over the lookalike fixture -- a blocking row of class
+//   NativeIngressProgramRefused whose subject contains the named marker, exactly once).
+// WHY DROPPED, NOT PORTED: the lookalike fixture needs a same-NAME type declaration
+// (HttpIngressAdmission / NativeIngressProgram at nipw.lookalike) beside the real stub; the
+// runner route's FULL-compile pass keys emitter shared leaves BY NAME (v1_compiler_emit_rust
+// special-cases both names), so the manifest refuses with SharedTypeSharingDisagreement
+// (subject = the homonym name) BEFORE the admission under test runs. Executed observation at
+// head: first_blocking_class=SharedTypeSharingDisagreement subject=HttpIngressAdmission.
+// The seed fold never reached the emit pass, so the claim held there. This is a runner-route
+// capability gap, not a verdict to substitute: DISPOSITION = L1 drop member naming the
+// capability 'runner-route same-name lookalike over name-keyed emitter shared leaves
+// (HttpIngressAdmission, NativeIngressProgram)'. Verdict history: HELD at 0221b30e996
+// (seed route), not expressible on the runner route.
+
 
 // The only way to write a reference cycle: the binding reference names the descriptor itself. It is the wrong kind.
 test fn a_binding_reference_naming_the_descriptor_itself_refuses_as_the_wrong_kind() -> CompileFixtureRow {
@@ -191,14 +199,22 @@ test fn a_binding_reference_naming_the_descriptor_itself_refuses_as_the_wrong_ki
   )
 }
 
-test fn a_constructor_returning_a_homonym_admission_refuses() -> CompileFixtureRow {
-  let src = concat("module nipw.serve\nimport std.decl_ref \{ DeclarationRef, WholeDeclaration \}\nimport std.compiler_entry \{ CompilerEntryDriver, NativeIngressDriver, NativeIngressProgram \}\nimport extdeps.http.server \{ ServeWireResponse \}\nimport nipw.lookalike \{ HttpIngressAdmission, LookalikeRefused \}\n",
-    concat(nipw_default_descriptor(module_path: "nipw.serve"), concat("data compiler_pipeline_entry: CompilerEntryDriver = NativeIngressDriver \{ program: ", concat(nipw_program_ref(), concat(" \}\n",
-    concat("fn ingress(handler: String, listener: String, cpu_limit_ms: Int) -> HttpIngressAdmission \{\n  LookalikeRefused\n\}\n", nipw_default_handler()))))))
-  nipw_refused_naming(fixture: nipw_run(entry_source: src, peers: [inline_fixture_module_at(path: "nipw/lookalike.dag", content: nipw_lookalike_source)]),
-    subject: "binding constructor returns HttpIngressAdmission"
-  )
-}
+// RETIRED AT THE L2-PRE RUNNER-ROW PORT (merry-bat batch 2, #17896).
+// IDENTITY: //test/claim/native_ingress_program_witness:a_constructor_returning_a_homonym_admission_refuses (seed predicate:
+//   nipw_refused_naming over the lookalike fixture -- a blocking row of class
+//   NativeIngressProgramRefused whose subject contains the named marker, exactly once).
+// WHY DROPPED, NOT PORTED: the lookalike fixture needs a same-NAME type declaration
+// (HttpIngressAdmission / NativeIngressProgram at nipw.lookalike) beside the real stub; the
+// runner route's FULL-compile pass keys emitter shared leaves BY NAME (v1_compiler_emit_rust
+// special-cases both names), so the manifest refuses with SharedTypeSharingDisagreement
+// (subject = the homonym name) BEFORE the admission under test runs. Executed observation at
+// head: first_blocking_class=SharedTypeSharingDisagreement subject=HttpIngressAdmission.
+// The seed fold never reached the emit pass, so the claim held there. This is a runner-route
+// capability gap, not a verdict to substitute: DISPOSITION = L1 drop member naming the
+// capability 'runner-route same-name lookalike over name-keyed emitter shared leaves
+// (HttpIngressAdmission, NativeIngressProgram)'. Verdict history: HELD at 0221b30e996
+// (seed route), not expressible on the runner route.
+
 
 test fn an_effectful_binding_constructor_refuses() -> CompileFixtureRow {
   let ingress = "fn ingress(handler: String, listener: String, cpu_limit_ms: Int) -> HttpIngressAdmission \{\n  let r = Clock.Now()\n  HttpIngressRefused \{ reason: r.timestamp \}\n\}\n"
