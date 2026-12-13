@@ -368,6 +368,115 @@ test fn an_acceptance_after_a_result_leaves_the_result_as_settler() -> Bool {
   settled_by(envs: [c1, r1, acc], claim: c1.id, expected: r1.id)
 }
 
+// ─── CONTROL 2b: THE FIRST APPLICABLE EVENT WINS AND STAYS THE ANSWER ───────
+// A closer that landed FIRST keeps closing the claim as the log grows: a later ResultReturned
+// naming the claim — which the bound append admits, e.g. a second attempt's late answer parenting
+// the acceptance — does NOT turn the closure into a settlement. Each row asserts the EXACT arm and
+// the closer's id, not the closed_by helper (which accepts any closer): a law that scans ahead for
+// a matching result misarms exactly here. (The late result remains that attempt's own per-attempt
+// answer; result publication is untouched by this law.)
+
+fn closed_by_acceptance_only(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, expected: RoadmapEventId) -> Bool {
+  match claim_settlement(envs: envs, claim: claim) {
+    ClaimClosedByAcceptance { by } => (by as String) == (expected as String)
+    ClaimSettledByResult { by: _ } => false
+    ClaimClosedByRelease { by: _ } => false
+    ClaimClosedByRetirement { by: _ } => false
+    ClaimNotSettled => false
+    ClaimHistoryUnestablished { reason: _ } => false
+  }
+}
+
+fn closed_by_release_only(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, expected: RoadmapEventId) -> Bool {
+  match claim_settlement(envs: envs, claim: claim) {
+    ClaimClosedByRelease { by } => (by as String) == (expected as String)
+    ClaimSettledByResult { by: _ } => false
+    ClaimClosedByRetirement { by: _ } => false
+    ClaimClosedByAcceptance { by: _ } => false
+    ClaimNotSettled => false
+    ClaimHistoryUnestablished { reason: _ } => false
+  }
+}
+
+fn closed_by_retirement_only(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, expected: RoadmapEventId) -> Bool {
+  match claim_settlement(envs: envs, claim: claim) {
+    ClaimClosedByRetirement { by } => (by as String) == (expected as String)
+    ClaimSettledByResult { by: _ } => false
+    ClaimClosedByRelease { by: _ } => false
+    ClaimClosedByAcceptance { by: _ } => false
+    ClaimNotSettled => false
+    ClaimHistoryUnestablished { reason: _ } => false
+  }
+}
+
+test fn an_acceptance_closes_the_claim_and_a_late_result_does_not_move_it() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let acc = cs_acceptance_ev(parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
+  let late_result = cs_ev(
+    node: cs_node(),
+    kind: ResultReturned { attempt: "attempt-kkk-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: Present { value: acc.id },
+    author: cs_fabric(),
+    at: "2026-12-10T11:00:00Z",
+  )
+  // The same history listed both ways must answer the same: the acceptance, causally first, wins.
+  closed_by_acceptance_only(envs: [c1, acc, late_result], claim: c1.id, expected: acc.id)
+    && closed_by_acceptance_only(envs: [late_result, acc, c1], claim: c1.id, expected: acc.id)
+    && is_true(claim_is_settled(envs: [c1, acc, late_result], claim: c1.id))
+    && is_false(claim_is_open(envs: [c1, acc, late_result], claim: c1.id))
+}
+
+test fn a_release_closes_the_claim_and_a_late_result_does_not_move_it() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let rel = cs_ev(node: cs_node(), kind: Released, parent: Present { value: c1.id }, author: cs_alice(), at: "2026-12-10T10:00:00Z")
+  let late_result = cs_ev(
+    node: cs_node(),
+    kind: ResultReturned { attempt: "attempt-lll-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: Present { value: rel.id },
+    author: cs_fabric(),
+    at: "2026-12-10T11:00:00Z",
+  )
+  closed_by_release_only(envs: [c1, rel, late_result], claim: c1.id, expected: rel.id)
+    && closed_by_release_only(envs: [late_result, rel, c1], claim: c1.id, expected: rel.id)
+}
+
+test fn a_retirement_closes_the_claim_and_a_late_result_does_not_move_it() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let ret = cs_ev(
+    node: cs_node(),
+    kind: Retired { reason: "the product area was retired" as NonEmptyStr },
+    parent: Present { value: c1.id },
+    author: cs_alice(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  let late_result = cs_ev(
+    node: cs_node(),
+    kind: ResultReturned { attempt: "attempt-mmm-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: Present { value: ret.id },
+    author: cs_fabric(),
+    at: "2026-12-10T11:00:00Z",
+  )
+  closed_by_retirement_only(envs: [c1, ret, late_result], claim: c1.id, expected: ret.id)
+    && closed_by_retirement_only(envs: [late_result, ret, c1], claim: c1.id, expected: ret.id)
+}
+
+// THE RECLAIM RULE STAYS: a newer Claimed stops later UNADDRESSED closers from closing the old
+// claim (pinned by a_reclaim_before_a_release_leaves_the_original_open), but a result EXPLICITLY
+// naming the old claim still settles it when nothing closed it first.
+test fn a_result_naming_a_superseded_claim_still_settles_it() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c2 = cs_claim(node: cs_node(), parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
+  let late_result = cs_ev(
+    node: cs_node(),
+    kind: ResultReturned { attempt: "attempt-nnn-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: Present { value: c2.id },
+    author: cs_fabric(),
+    at: "2026-12-10T11:00:00Z",
+  )
+  settled_by(envs: [c1, c2, late_result], claim: c1.id, expected: late_result.id)
+    && is_true(claim_is_settled(envs: [c1, c2, late_result], claim: c1.id))
+}
+
 // THE PINNED ACCEPTED-ONLY HISTORY, REAL BYTES: the two verbatim events from the pinned log — a
 // Claimed and the AcceptanceRecordedEvent parenting it — read ClaimClosedByAcceptance under the
 // law, in either listing order, with the historical event ids intact. This is the claim the
