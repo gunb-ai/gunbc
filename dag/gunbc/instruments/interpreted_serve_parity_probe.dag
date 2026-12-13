@@ -1482,6 +1482,19 @@ fn first_difference(b1: String, b2: String) -> Int {
   }
 }
 
+fn byte_offset(body: String, at: Int) -> Int {
+  match bounded_window(body: body, from: 0, to: at) {
+    Absent => no_byte_offset()
+    Present { value: prefix } => scalar_int(bytes_octets(b: utf8_encode_bytes(s: prefix)) |> length)
+  }
+}
+
+// THE OFFSET OF A POSITION THAT IS NOT ONE, spelled rather than a bare literal, so the sentence above can
+// say "byte -1" and the reader knows it means no offset.
+fn no_byte_offset() -> Int {
+  -1
+}
+
 // ABOUT 80 SCALARS AROUND A POSITION. The clamping is substring's own, stated in its declaration (an
 // end past the scalar count clamps to the count, an end at or before the start is the empty window),
 // so no window can run off either end and no arithmetic here has to be total on its own.
@@ -1540,19 +1553,6 @@ fn disagreement_locus(b1: String, b2: String) -> String {
 
 // THE OCTETS BEFORE A CHARACTER POSITION, counted through the same encoder the door writes with. A
 // position that is not a scalar position has no offset, and -1 says so in the sentence above.
-fn byte_offset(body: String, at: Int) -> Int {
-  match bounded_window(body: body, from: 0, to: at) {
-    Absent => no_byte_offset()
-    Present { value: prefix } => scalar_int(bytes_octets(b: utf8_encode_bytes(s: prefix)) |> length)
-  }
-}
-
-// THE OFFSET OF A POSITION THAT IS NOT ONE, spelled rather than a bare literal, so the sentence above can
-// say "byte -1" and the reader knows it means no offset.
-fn no_byte_offset() -> Int {
-  -1
-}
-
 // THE ONE MEMBER THIS READER NORMALISES, and it is one member on one route and nothing else.
 // /instance.json carries a per-request clock reading: dashboard_instance_served_json
 // (dag/gunbc/roadmap/roadmap_serve.dag) appends role_singleton_self_report_json
@@ -1562,207 +1562,395 @@ fn no_byte_offset() -> Int {
 // made minutes apart therefore differ in those digits, and in nothing else, while keeping their length --
 // so the equality this instrument owes the program would be decided by a clock.
 //
-// THE TWO THINGS THAT BOUND IT, both of which the first spelling of this normaliser lacked (side chat,
-// 2026-12-12). It located the member by the first occurrence of its name ANYWHERE in the body and never
-// looked at the path, so (i) a key merely ENDING in the name -- `other_observed_at_unix_millis` -- was
-// normalised, which let two bodies that differ in that member compare equal, and (ii) the same normaliser
-// would have fired on any other route that ever carries that key. So now:
+// HOW IT IS LOCATED, and why the two earlier spellings were refused. The first found the member's NAME at
+// large and never looked at the route, so a key merely ENDING in the name was normalised and the same code
+// would have fired on any route that ever carried that key. The second confined it to the text after
+// `"role_singletons"` and cut that text at its first `}` -- but the self-report object is NOT flat: its
+// `reading` member is itself an object (role_singleton_convergence.dag, the arm that reads
+// `self_report.reading`), so the first `}` ends a NESTED object, and a clock member sitting inside that
+// nested object was normalised as though it were the direct one: two documents whose nested clocks differ
+// and whose direct clock agrees compared equal, which is the exception being used to swallow a real
+// difference. Both faults came from locating a member by TEXT rather than by position, so this reader now
+// walks the document the way its emitter writes it:
 //   * the route is `/instance.json` and nothing else;
-//   * the member is found only inside the object the emitter writes under `"role_singletons"`, which the
-//     reader locates by its quoted key and cuts at that object's own closing brace -- the self-report
-//     object is flat (role_singleton_self_report_json writes schema, host, observed_at_unix_millis,
-//     reading and nothing else), so the first `}` after the `{` is that object's end, and a member of any
-//     other object, nested or sibling, lies outside the text this reader will touch;
-//   * inside it the member is found only as a WHOLE quoted key at a member position -- the needle carries
-//     the preceding `,`, both quotes and the following `:`, so a prefixed name cannot match -- and only
-//     when it occurs exactly once there;
-//   * its value must be one the emitter could have written: `:` then digits, no more, no less. `null`,
-//     which the emitter writes when the report carries no instant, is not normalised.
-// Nothing else is: any other difference, including that same report's `reading`, still refuses, and the
-// locus above says where. When any of these conditions fails the member is NOT normalised, so a
-// difference can never be swallowed by a normalisation that did not actually happen.
+//   * the document's own object, then the member `role_singletons` at THAT object's depth, then the member
+//     `observed_at_unix_millis` at the depth of the self-report object's OWN members -- so a clock inside a
+//     nested object, a sibling object or an array element is at another depth and is never this member;
+//   * a key is matched as a WHOLE string token followed by `:`, so `other_observed_at_unix_millis` -- a name
+//     that merely ends in the member's name -- is a different token and is not it;
+//   * strings are skipped whole with their escapes honoured, so a `}`, a `{` or a quote inside a string is
+//     content and cannot move the walk;
+//   * the member must occur exactly once at that depth, and its value must be one the emitter could have
+//     written: digits, or the `null` the same path leaves when the clock read is refused;
+//   * only the value's own span is rewritten -- every other byte of the body is copied, so a difference
+//     anywhere else survives and refuses, and the locus above says where.
+// When any of these conditions fails the member is NOT normalised, so a difference can never be swallowed by
+// a normalisation that did not actually happen.
 data observed_at_member: String = "observed_at_unix_millis"
 data observed_at_placeholder: String = "INSTRUMENT_NORMALISED"
 
-// THE ROUTE AND THE PARENT, both cited from the emitter's own words.
+// THE ROUTE AND THE PARENT, both cited from the emitter's own words. The parent is named by the key the
+// emitter SERIALIZES (role_singleton_convergence.dag writes `role_singletons`), not by the model's type name.
 data instance_json_route: String = "/instance.json"
-data instance_report_parent_key: String = "\"role_singletons\""
+data instance_report_parent_member: String = "role_singletons"
 
-// THE NEEDLE: a whole member name at a member position. The leading comma and the two quotes are part of
-// what has to match, so `other_observed_at_unix_millis` -- a key that merely ends in the name -- is not it.
-fn observed_at_member_needle() -> String {
-  join(["\"", observed_at_member, "\":"], "")
-}
-
-type ClockParts {
-  head: String
-  digits: String
-  tail: String
+// A HALF-OPEN RANGE OF SCALAR POSITIONS IN A BODY: `from` is the first position in the range and `to` is one
+// past the last, which is what makes an empty range one where from == to.
+type ValueSpan {
+  from: Int
+  to: Int
 }
 
 // THE BODY WITH THAT ONE VALUE REPLACED BY THE PLACEHOLDER, or Absent when this body is not the instance
-// document, or does not carry the member as a digit-valued member of the self-report object.
+// document, or does not carry the member as the digit- (or null-) valued DIRECT member of the self-report
+// object. Everything outside the value's own span travels byte for byte.
 fn normalise_observed_at(path: String, body: String) -> Optional<String> {
   if path != instance_json_route {
     optional_absent()
   } else {
-    match region_after_parent_key(body: body) {
-    Absent => optional_absent()
-    Present { value: object } => match interior_of_object(body: body, object: object) {
+    match clock_value_span(body: body) {
       Absent => optional_absent()
-      Present { value: interior } => match clock_value(interior: interior) {
+      Present { value: span } => match bounded_window(body: body, from: 0, to: span.from) {
         Absent => optional_absent()
-        Present { value: parts } =>
-          let rewritten = join(
-            [parts.head, observed_at_member_needle(), observed_at_placeholder, parts.tail],
-            "",
-          )
-          match occurrence_count(text: body, needle: interior) {
-            // THE WHOLE OBJECT REPLACED AT ONCE, and only where it occurs exactly once: a body that
-            // carried the same object text twice is not a body this reader can rewrite unambiguously, so
-            // it is left as it is and the comparison refuses on the difference.
-            1 => optional_present(value: replace(s: body, from: interior, to: rewritten))
-            _ => optional_absent()
-          }
-        }
-      }
-    }
-  }
-}
-
-// THE TEXT THAT FOLLOWS THE PARENT KEY, or Absent when the key does not occur.
-fn region_after_parent_key(body: String) -> Optional<String> {
-  match string_split_on(s: body, delimiter: instance_report_parent_key) {
-    Empty => optional_absent()
-    Cons { head: before, tail: rest } =>
-      if rest |> length == 0 {
-        optional_absent()
-      } else {
-        let from = scalar_count(text: before) + scalar_count(text: instance_report_parent_key)
-        bounded_window(body: body, from: from, to: scalar_count(text: body))
-      }
-  }
-}
-
-// THE INSIDE OF THE PARENT'S OWN OBJECT. The region after the key must be exactly what the emitter writes
-// -- `:{` -- and the interior runs to that object's first `}`. Anything else (no brace, a value that is
-// not an object) is Absent: this reader normalises nothing it cannot locate exactly.
-fn interior_of_object(body: String, object: String) -> Optional<String> {
-  // The emitter writes a member as `"name": value`, so between the key and the object's brace sits a
-  // colon and the space the emitter puts after it. The text is taken as the wire wrote it -- up to two
-  // spaces are let through, and no other byte is skipped -- because the rule is about the MEMBER, not
-  // about one spelling of the separator.
-  match first_field(
-    text: without_leading(
-      text: without_leading(
-        text: without_leading(text: without_leading(text: object, prefix: ":"), prefix: " "),
-        prefix: " ",
-      ),
-      prefix: "{",
-    ),
-    delimiter: "}",
-  ) {
-    Present { value: interior } => optional_present(value: interior)
-    Absent => optional_absent()
-  }
-}
-
-// THE TEXT WITH A LEADING TOKEN REMOVED, or the text itself when it does not begin with that token.
-fn without_leading(text: String, prefix: String) -> String {
-  match strip_written(text: text, prefix: prefix) {
-    Present { value: rest } => rest
-    Absent => text
-  }
-}
-
-// THE CLOCK MEMBER AND ITS DIGITS, inside the parent object, or Absent. The needle must occur exactly
-// once; the digits run to the next `,` or to the end of the object, and must be at least one digit.
-// THAT THE MEMBER BEGINS WHERE A MEMBER BEGINS: at the object's own start, or just after the comma that
-// separates two members -- with the single space the emitter writes after that comma, which is why two
-// octets are read, not one. This is what makes the rule about `observed_at_unix_millis` and not about any
-// text that ends with its name: the key `other_observed_at_unix_millis` is preceded by `r`, not by a
-// member boundary, so it is not this member and the body is left exactly as the door wrote it.
-fn member_at_object_boundary(interior: String, at: Int) -> Bool {
-  if at <= 0 {
-    // The clock member opens the object; what precedes it is the brace this interior was cut from.
-    True
-  } else {
-    match bounded_window(body: interior, from: at - 1, to: at) {
-      Absent => false
-      Present { value: before } =>
-        if before == "," {
-          True
-        } else if before == " " {
-          match bounded_window(body: interior, from: at - 2, to: at - 1) {
-            Absent => false
-            Present { value: before_that } => before_that == ","
-          }
-        } else {
-          false
-        }
-    }
-  }
-}
-
-fn clock_value(interior: String) -> Optional<ClockParts> {
-  match string_split_on(s: interior, delimiter: observed_at_member_needle()) {
-    Empty => optional_absent()
-    Cons { head: head, tail: rest } =>
-      if rest |> length != 1 {
-        // The member, or something spelled exactly like it, occurs more than once in the object. Which
-        // one is the emitter's clock? Not this reader's to guess.
-        optional_absent()
-      } else {
-        match list_at_optional(xs: rest, index: 0) {
+        Present { value: head } => match bounded_window(body: body, from: span.to, to: scalar_count(text: body)) {
           Absent => optional_absent()
-          Present { value: after_name } =>
-          if ! member_at_object_boundary(interior: interior, at: scalar_count(text: head)) {
-            optional_absent()
-          } else {
-            match value_digits(after_name: after_name) {
-              Absent => optional_absent()
-              Present { value: digits } => match strip_written(text: after_name, prefix: digits) {
-                Absent => optional_absent()
-                Present { value: tail } =>
-                  optional_present(value: ClockParts { head: head, digits: digits, tail: tail })
-              }
-            }
+          Present { value: tail } => optional_present(
+            value: join([head, observed_at_placeholder, tail], ""),
+          )
+        }
+      }
+    }
+  }
+}
+
+// WHERE THE CLOCK MEMBER'S VALUE SITS, found by a walk and not by a text match. Three descents, each one
+// level deeper than the last and each refusing anything it cannot read as the emitter writes it: the
+// document's object, the self-report object under `role_singletons`, and the clock member's value inside
+// that. A parent that is missing, not an object, or carrying the member twice is Absent, and Absent means
+// the reader normalises NOTHING.
+fn clock_value_span(body: String) -> Optional<ValueSpan> {
+  match document_object_interior(body: body) {
+    Absent => optional_absent()
+    Present { value: document } => match member_value_span(
+        body: body,
+        interior: document,
+        key: instance_report_parent_member,
+      ) {
+      Absent => optional_absent()
+      Present { value: parent_value } => match object_open_at(
+          body: body,
+          at: skip_blanks(body: body, at: parent_value.from),
+        ) {
+        Absent => optional_absent()
+        Present { value: opened } => match object_interior_from_open(body: body, open: opened) {
+          Absent => optional_absent()
+          Present { value: self_report } => match member_value_span(
+              body: body,
+              interior: self_report,
+              key: observed_at_member,
+            ) {
+            Absent => optional_absent()
+            Present { value: written } => clock_token_span(
+              body: body,
+              from: written.from,
+              to: written.to,
+            )
           }
         }
       }
+    }
   }
 }
 
-// THE DIGITS THE EMITTER WROTE AT THE START OF A VALUE: at least one digit, ended by a `,` or by the end
-// of the object. A `null`, a quoted number, a sign or a fraction is not what clock_unix_millis_read's
-// json_int produces, so it is not normalised.
-fn value_digits(after_name: String) -> Optional<String> {
-  match first_field(text: after_name, delimiter: ",") {
-    Present { value: up_to_comma } => clock_written(value: up_to_comma)
-    Absent => clock_written(value: after_name)
+// THE DOCUMENT'S OWN OBJECT, or Absent when the body is not one. Every route this instrument compares answers
+// a JSON document, and a body that does not open with an object is not one this reader can locate a member in.
+fn document_object_interior(body: String) -> Optional<ValueSpan> {
+  match object_open_at(body: body, at: skip_blanks(body: body, at: 0)) {
+    Absent => optional_absent()
+    Present { value: opened } => object_interior_from_open(body: body, open: opened)
   }
 }
 
-// WHAT THE EMITTER WRITES FOR THAT ONE MEMBER: the digits read from clock_unix_millis_read, or the null
-// that same path leaves behind when the clock read is refused (role_singleton_self_report_of answers
-// json_null() on both of its clock-refusal arms). Either is THIS member's value and either is replaced;
-// anything else -- a string, a name, digits with a sign -- is not that value, and the reader does not
-// rewrite a member it cannot account for. The space the emitter puts after the colon belongs to the
-// replaced span, so the rewrite keeps every other byte.
-fn clock_written(value: String) -> Optional<String> {
-  let bare = without_leading(text: value, prefix: " ")
-  if all_digits(text: bare) || bare == "null" {
-    optional_present(value: value)
+// THAT THIS POSITION OPENS AN OBJECT. A value that is a string, a number, an array or nothing at all is not an
+// object, and the reader does not look for members inside it.
+fn object_open_at(body: String, at: Int) -> Optional<Int> {
+  if scalar_at(body: body, at: at) == "{" {
+    optional_present(value: at)
   } else {
     optional_absent()
   }
 }
 
-// HOW MANY TIMES A TEXT OCCURS IN ANOTHER, counted by the one sanctioned split: n delimiters give n+1
-// pieces, so the count is the piece count less one.
-fn occurrence_count(text: String, needle: String) -> Int {
-  let pieces = string_split_on(s: text, delimiter: needle) |> length
-  scalar_int(pieces) - 1
+// THE INSIDE OF THE OBJECT OPENED AT `open`: the walk counts braces and brackets OUTSIDE strings, skips a
+// string token whole with its escapes honoured -- so a brace or a quote written inside a string is content
+// and cannot end the object early -- and refuses an object that never closes.
+fn object_interior_from_open(body: String, open: Int) -> Optional<ValueSpan> {
+  match object_close_at(body: body, at: open + 1, depth: 0) {
+    Absent => optional_absent()
+    Present { value: closed } => optional_present(
+      value: ValueSpan { from: open + 1, to: closed },
+    )
+  }
+}
+
+fn object_close_at(body: String, at: Int, depth: Int) -> Optional<Int> {
+  let c = scalar_at(body: body, at: at)
+  if c == "" {
+    optional_absent()
+  } else {
+    if c == "\"" {
+      match string_token_end(body: body, open: at) {
+        Absent => optional_absent()
+        Present { value: after } => object_close_at(body: body, at: after, depth: depth)
+      }
+    } else if c == "{" || c == "[" {
+      object_close_at(body: body, at: at + 1, depth: depth + 1)
+    } else if c == "}" || c == "]" {
+      if depth == 0 {
+        optional_present(value: at)
+      } else {
+        object_close_at(body: body, at: at + 1, depth: depth - 1)
+      }
+    } else {
+      object_close_at(body: body, at: at + 1, depth: depth)
+    }
+  }
+}
+
+// THE VALUE SPAN OF ONE DIRECT MEMBER of the object whose interior is `interior`, or Absent: when the key is
+// not there at all, when it is there more than once, or when the members are not written the way the emitter
+// writes them. THE DEPTH IS THE WHOLE ANSWER -- the walk reads this object's member list only, and a member
+// of anything nested inside it lies behind a `{` this walk steps over, so a nested object can never
+// contribute its own member to what is found here.
+fn member_value_span(body: String, interior: ValueSpan, key: String) -> Optional<ValueSpan> {
+  member_walk(body: body, at: interior.from, stop: interior.to, key: key, seen: 0, found: optional_absent())
+}
+
+// THE WALK OVER ONE OBJECT'S OWN MEMBER LIST. `seen` counts the matches so a duplicated key refuses rather
+// than silently choosing one; `found` carries the one match's span. A value is skipped by `value_end`, which
+// is what keeps a nested object's members out of this list.
+fn member_walk(
+  body: String,
+  at: Int,
+  stop: Int,
+  key: String,
+  seen: Int,
+  found: Optional<ValueSpan>,
+) -> Optional<ValueSpan> {
+  let start = skip_blanks(body: body, at: at)
+  if start >= stop {
+    if seen == 1 {
+      found
+    } else {
+      optional_absent()
+    }
+  } else {
+    let c = scalar_at(body: body, at: start)
+    if c == "" {
+      optional_absent()
+    } else {
+      if c == "," || c == ":" {
+        // A separator between members, or an empty slot: neither carries a key, so the walk moves past it.
+        member_walk(body: body, at: start + 1, stop: stop, key: key, seen: seen, found: found)
+      } else if c == "}" {
+        // A nested object's closing brace, or the object's own: not a key either way.
+        member_walk(body: body, at: start + 1, stop: stop, key: key, seen: seen, found: found)
+      } else if c != "\"" {
+        // Members of this document are written `"name": value`; anything else at a member position is not a
+        // member this reader can account for, so the whole normalisation is refused rather than guessed at.
+        optional_absent()
+      } else {
+        match string_token_end(body: body, open: start) {
+          Absent => optional_absent()
+          Present { value: name_end } => match bounded_window(
+              body: body,
+              from: start + 1,
+              to: name_end - 1,
+            ) {
+            Absent => optional_absent()
+            Present { value: name } => {
+              let after_name = skip_blanks(body: body, at: name_end)
+              if scalar_at(body: body, at: after_name) != ":" {
+                // A string with no `:` after it is a value, not a key: this is not the member list the
+                // emitter writes, and a reader that kept going would be matching values against key names.
+                optional_absent()
+              } else {
+                match value_end(
+                  body: body,
+                  at: skip_blanks(body: body, at: after_name + 1),
+                  stop: stop,
+                  depth: 0,
+                ) {
+                  Absent => optional_absent()
+                  Present { value: value_to } => {
+                    let value_from = skip_blanks(body: body, at: after_name + 1)
+                    if value_to <= value_from {
+                      // A member with no value at all: the emitter writes one, so this body is not one.
+                      optional_absent()
+                    } else {
+                      if name == key {
+                        member_walk(
+                          body: body,
+                          at: value_to,
+                          stop: stop,
+                          key: key,
+                          seen: seen + 1,
+                          found: optional_present(
+                            value: ValueSpan { from: value_from, to: value_to },
+                          ),
+                        )
+                      } else {
+                        member_walk(
+                          body: body,
+                          at: value_to,
+                          stop: stop,
+                          key: key,
+                          seen: seen,
+                          found: found,
+                        )
+                      }
+                    }
+                }
+                    }
+              }
+            }
+            }
+          }
+        }
+      }
+    }
+  }
+
+// WHERE A VALUE ENDS: at the `,` that separates it from the next member, or at the `}` that ends the object it
+// lives in -- counting nesting, so a comma or a brace inside a nested object or inside a string does not end
+// it. `stop` is the end of the object's interior, which the caller already found.
+fn value_end(body: String, at: Int, stop: Int, depth: Int) -> Optional<Int> {
+  if at >= stop {
+    optional_present(value: at)
+  } else {
+    let c = scalar_at(body: body, at: at)
+    if c == "" {
+      optional_absent()
+    } else if depth == 0 && (c == "," || c == "}") {
+      optional_present(value: at)
+    } else if c == "\"" {
+      match string_token_end(body: body, open: at) {
+        Absent => optional_absent()
+        Present { value: after } => value_end(body: body, at: after, stop: stop, depth: depth)
+      }
+    } else if c == "{" || c == "[" {
+      value_end(body: body, at: at + 1, stop: stop, depth: depth + 1)
+    } else if c == "}" || c == "]" {
+      value_end(body: body, at: at + 1, stop: stop, depth: depth - 1)
+    } else {
+      value_end(body: body, at: at + 1, stop: stop, depth: depth)
+    }
+  }
+}
+
+// THE END OF A STRING TOKEN whose opening quote sits at `open`: the index just past its closing quote. A
+// backslash escapes the scalar after it, so `\"` is content and does not close the string -- which is what
+// lets a body whose text carries a quote inside a value still be walked.
+fn string_token_end(body: String, open: Int) -> Optional<Int> {
+  string_token_scan(body: body, at: open + 1, escaped: false)
+}
+
+fn string_token_scan(body: String, at: Int, escaped: Bool) -> Optional<Int> {
+  let c = scalar_at(body: body, at: at)
+  if c == "" {
+    optional_absent()
+  } else {
+    if escaped {
+      string_token_scan(body: body, at: at + 1, escaped: false)
+    } else if c == "\\" {
+      string_token_scan(body: body, at: at + 1, escaped: true)
+    } else if c == "\"" {
+      optional_present(value: at + 1)
+    } else {
+      string_token_scan(body: body, at: at + 1, escaped: false)
+    }
+  }
+}
+
+// THE CLOCK VALUE ITSELF, inside the span the walk found: the digits the emitter wrote for this member, or
+// the `null` the same path writes when clock_unix_millis_read is refused. Blanks around it are not part of
+// the replaced span, and anything else -- a string, a signed number, digits with a letter after them -- is
+// not a value this reader rewrites.
+fn clock_token_span(body: String, from: Int, to: Int) -> Optional<ValueSpan> {
+  let start = skip_blanks(body: body, at: from)
+  let digits_end = run_digits(body: body, at: start)
+  if digits_end > start && blanks_between(body: body, at: digits_end, stop: to) {
+    optional_present(value: ValueSpan { from: start, to: digits_end })
+  } else {
+    if null_written(body: body, at: start, stop: to) {
+      optional_present(value: ValueSpan { from: start, to: start + 4 })
+    } else {
+      optional_absent()
+    }
+  }
+}
+
+// THAT THE VALUE IS THE WORD `null`, and nothing after it but blanks: the shape
+// role_singleton_convergence.dag's clock-refusal arms leave behind (json_null()).
+fn null_written(body: String, at: Int, stop: Int) -> Bool {
+  match bounded_window(body: body, from: at, to: at + 4) {
+    Absent => false
+    Present { value: word } => word == "null" && blanks_between(body: body, at: at + 4, stop: stop)
+  }
+}
+
+fn run_digits(body: String, at: Int) -> Int {
+  let c = scalar_at(body: body, at: at)
+  if c == "" {
+    at
+  } else {
+    if all_digits(text: c) {
+      run_digits(body: body, at: at + 1)
+    } else {
+      at
+    }
+  }
+}
+
+// THAT EVERY SCALAR FROM `at` TO `stop` IS BLANK. The emitters put one space after `:` and after `,`; nothing
+// else belongs inside a value's span.
+fn blanks_between(body: String, at: Int, stop: Int) -> Bool {
+  if at >= stop {
+    True
+  } else {
+    let c = scalar_at(body: body, at: at)
+    if is_blank(c: c) {
+      blanks_between(body: body, at: at + 1, stop: stop)
+    } else {
+      false
+    }
+  }
+}
+
+fn skip_blanks(body: String, at: Int) -> Int {
+  let c = scalar_at(body: body, at: at)
+  if c == "" {
+    at
+  } else {
+    if is_blank(c: c) {
+      skip_blanks(body: body, at: at + 1)
+    } else {
+      at
+    }
+  }
+}
+
+fn is_blank(c: String) -> Bool {
+  c == " " || c == "\t" || c == "\n" || c == "\r"
+}
+
+// ONE SCALAR OF A BODY, as a String the reader can compare, and "" PAST THE END -- which is how every walk
+// above knows it has run off the text, and why none of them can read past a body's last scalar.
+fn scalar_at(body: String, at: Int) -> String {
+  match bounded_window(body: body, from: at, to: at + 1) {
+    Absent => ""
+    Present { value: one } => one
+  }
 }
 
 // A std.nat.Nat AS an Int, by the one counting fold this module needs and no coercion of its own.
@@ -1780,16 +1968,6 @@ fn first_field(text: String, delimiter: String) -> Optional<String> {
   match string_split_on(s: text, delimiter: delimiter) {
     Empty => optional_absent()
     Cons { head: field, tail: _rest } => optional_present(value: field)
-  }
-}
-
-// A PREFIX REMOVED, when it is there: starts_with decides, substring cuts, and neither is a primitive
-// this reader invents.
-fn strip_written(text: String, prefix: String) -> Optional<String> {
-  if ! starts_with(text: text, prefix: prefix) {
-    optional_absent()
-  } else {
-    bounded_window(body: text, from: scalar_count(text: prefix), to: scalar_count(text: text))
   }
 }
 
@@ -1890,8 +2068,8 @@ fn clock_note(at: Int, path: String) -> String {
       path,
       ": the two bodies differ only in the member ",
       observed_at_member,
-      " of the object this door serves under the serialized key ",
-      instance_report_parent_key,
+      " of the object this door serves under the serialized member ",
+      instance_report_parent_member,
       ", whose value was replaced by the fixed placeholder ",
       observed_at_placeholder,
       " in both before comparing. That member is filled from clock_unix_millis_read once per request",
@@ -1899,11 +2077,10 @@ fn clock_note(at: Int, path: String) -> String {
       " this revision), so it is a reading of the host clock and not a fact about the stored program.",
       " Nothing else is normalised -- not a member of another parent, not one whose name merely ends in",
       " this one, not any other route -- and the rest of the two bodies was compared byte for byte.",
-      " The member is taken only where a member begins (at the object's own start, or after the comma that",
-      " separates members) and only where the emitter wrote that member's clock value -- the digits, or the",
-      " null the same clock path leaves when its read is refused -- so a key that merely ends in the name,",
-      " a member of that name under another parent, and this document on another route are all left",
-      " exactly as the door wrote them.",
+      " The member was located by a walk over the two objects' own member lists -- whole key tokens followed",
+      " by a colon, at the depth those members live at, with strings skipped and their escapes honoured -- so",
+      " a key that merely ends in the name, a clock of that name inside a NESTED object, and this document on",
+      " another route are all left exactly as the door wrote them, and only the value's own span was rewritten.",
     ],
     "",
   )
