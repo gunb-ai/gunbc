@@ -21,8 +21,7 @@ import extdeps.languages.json.parse {parse_json_document,JsonDocumentParsed,json
 import extdeps.languages.json.emit {json_object,json_kv,json_string,json_array,serialize_json}
 import product.printed_chassis.print_batch_plan {parse_plan,parse_plate_plan,PrinterSpec,PlateSpec}
 import product.printed_chassis.print_preparation {prepare,PlatePreparation,StagedProfiles,stage_recipe_profiles,RecipeStaged,RecipeStagingRefused,JoinedPart,join_prepared}
-import product.printing.print_recipe {PrintRecipe,print_recipe_from_wire,recipe_needs_plate_cycler}
-import extdeps.printing.chitu_platecycler_c1m {platecycler_c1m_plate_capacity}
+import product.printing.print_recipe {PrintRecipe,print_recipe_from_wire,plate_job_refusal}
 import product.printing.slicer_acquisition {acquire_orca_archive,SlicerArchiveReady,SlicerArchiveRefused}
 import product.printed_chassis.cad_check_run {check_printable_cad}
 import gunbc.fleet.printer_selection {select_printer,PrinterSelected,PrinterSelectionRefused}
@@ -162,9 +161,7 @@ fn prepare_request_plates(plates:List<RequestedPlate>,output:String,recipe:Strin
  let selected=match printed_assembly_root_from_wire(s:root) {Present {value:r}=>r Absent=>return RequestPlateRefused {cause:"Unknown printed assembly root"}}
  let chosen=match print_recipe_from_wire(s:recipe) {Present {value:r}=>r Absent=>return RequestPlateRefused {cause:"Unknown print recipe"}}
  if source_revision=="" {return RequestPlateRefused {cause:"Preparation needs the source revision its geometry is generated at"}}
- if count(plates)==0 {return RequestPlateRefused {cause:"A print request names at least one plate"}}
- if count(plates)>1 && !recipe_needs_plate_cycler(r:chosen) {return RequestPlateRefused {cause:"Several plates are one job only under a recipe that swaps the plate between them"}}
- if count(plates)>platecycler_c1m_plate_capacity {return RequestPlateRefused {cause:"More plates than the PlateCycler C1M's tray holds"}}
+ match plate_job_refusal(plate_count:count(plates),recipe:chosen) {Present {value:c}=>return RequestPlateRefused {cause:c} Absent=>{}}
  let planned=match read_plate_plans(plates:plates,read:[]) {PlatePlansReady {plates:x}=>x PlatePlansRefused {cause:c}=>return RequestPlateRefused {cause:c}}
  if !starts_with(s:output,prefix:"/") || !shell.Mkdir.Parents(path:output as FilePath).success {return RequestPlateRefused {cause:"Preparation output must be an absolute writable directory"}}
  let runtime=match observe_print_runtime(tree:host_state_tree(),appimage:appimage,receipt:concat(output,"/runtime.json")) {PrintRuntimeObserved {runtime:r}=>r PrintRuntimeRefused {reason:why}=>return RequestPlateRefused {cause:why}}

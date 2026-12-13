@@ -1,5 +1,6 @@
 module product.printing.print_recipe
 import std.types { String, NonEmptyStr, List, Int, Bool }
+import extdeps.printing.chitu_platecycler_c1m { platecycler_c1m_plate_capacity }
 import extdeps.printing.fdm { FilamentMaterial, Pla, Petg }
 import std.measure { Micrometer, micrometer, micrometre_per_second, micrometre_per_second_squared, percent }
 import extdeps.printing.orca_slicer {
@@ -39,6 +40,16 @@ type MachineGcodeSource = MachineGcodeOfProfile | MachineGcodeForPlateCycler
 
 fn recipe_needs_plate_cycler(r: PrintRecipe) -> Bool {
   match r.machine_gcode { MachineGcodeOfProfile => false MachineGcodeForPlateCycler => true }
+}
+
+// HOW MANY PLATES ONE JOB MAY PRINT UNDER A RECIPE. One plate under any recipe. Several only under a
+// recipe whose end G-code swaps the plate, since otherwise the next plate prints onto the last, and no
+// more than the PlateCycler C1M's tray holds. The answer is the refusal's text, or none when admitted.
+fn plate_job_refusal(plate_count: Int, recipe: PrintRecipe) -> String? {
+  if plate_count == 0 { Present { value: "A print request names at least one plate" } }
+  else if plate_count > 1 && !recipe_needs_plate_cycler(r: recipe) { Present { value: "Several plates are one job only under a recipe that swaps the plate between them" } }
+  else if plate_count > platecycler_c1m_plate_capacity { Present { value: "More plates than the PlateCycler C1M's tray holds" } }
+  else { none }
 }
 
 // The speed, acceleration, wall and infill policy of the unpowered cassette prototypes, read as the

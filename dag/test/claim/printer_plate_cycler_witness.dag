@@ -1,10 +1,11 @@
 module test.claim.printer_plate_cycler_witness
-import std.types { Bool, List }
+import std.types { Bool, List, Int }
+import product.printing.print_recipe { PrintRecipe }
 import product.placement_supply { PhysicalAsset }
 import gunbc.fleet.fleet_asset_identity { printer_01, printer_02 }
 import gunbc.fleet.fleet_physical_inventory { ams_01_asset }
 import product.printed_chassis.manufacturing_manifest { owned_printer_inventory }
-import product.printing.print_recipe { print_recipe_from_wire, recipe_needs_plate_cycler, recipe_process_overrides, a1_mini_petg_functional_v2, a1_mini_petg_functional_v2_platecycler }
+import product.printing.print_recipe { plate_job_refusal, a1_mini_pla_prototype_v1, print_recipe_from_wire, recipe_needs_plate_cycler, recipe_process_overrides, a1_mini_petg_functional_v2, a1_mini_petg_functional_v2_platecycler }
 import gunbc.fleet.printer_plate_cycler { PlateCyclerReading, plate_cycler_readings, pair_recipe_with_printer, PlateCyclerPaired, PlateCyclerMismatch, PlateCyclerPairing }
 import extdeps.languages.json.emit { serialize_json, json_object }
 
@@ -46,4 +47,15 @@ test fn a_reading_on_a_printer_the_cycler_does_not_fit_refuses() -> Bool {
   let read = [PlateCyclerReading { printer: printer_01, read_on: "2026-12-13" }]
   !paired(p: pair_recipe_with_printer(readings: read, inventory: wrong, recipe: a1_mini_petg_functional_v2_platecycler, printer: printer_01)) &&
   paired(p: pair_recipe_with_printer(readings: read, inventory: owned_printer_inventory, recipe: a1_mini_petg_functional_v2_platecycler, printer: printer_01))
+}
+
+fn admitted(n: Int, r: PrintRecipe) -> Bool { match plate_job_refusal(plate_count: n, recipe: r) { Absent => true Present { value: _ } => false } }
+
+// One plate prints under any recipe; several only under the cycler recipe and only up to the C1M's tray
+// of 10, and no plates at all is never a job.
+test fn several_plates_are_one_job_only_under_the_cycler_recipe_and_its_tray() -> Bool {
+  admitted(n: 1, r: a1_mini_petg_functional_v2) && admitted(n: 1, r: a1_mini_pla_prototype_v1) && admitted(n: 1, r: a1_mini_petg_functional_v2_platecycler) &&
+  admitted(n: 3, r: a1_mini_petg_functional_v2_platecycler) && admitted(n: 10, r: a1_mini_petg_functional_v2_platecycler) &&
+  !admitted(n: 2, r: a1_mini_petg_functional_v2) && !admitted(n: 2, r: a1_mini_pla_prototype_v1) &&
+  !admitted(n: 11, r: a1_mini_petg_functional_v2_platecycler) && !admitted(n: 0, r: a1_mini_petg_functional_v2_platecycler)
 }
