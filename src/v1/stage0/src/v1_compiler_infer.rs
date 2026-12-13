@@ -43265,7 +43265,7 @@ pub fn keyed_import_facts_declaration(
         let list_ty = list_build.ty.clone();
         let seed = Rc::new({
             let mut __result = Vec::new();
-            for p in admitted_paths.iter().cloned() {
+            for p in Vec::<String>::new().into_iter() { // RED r17-f3: emitted facts seed emptied
                 __result.push(Rc::new(KeyedImportRow {
                     path: p.clone(),
                     targets: Rc::new(vec![]),
