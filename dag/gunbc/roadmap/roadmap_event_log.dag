@@ -2833,26 +2833,79 @@ fn claim_settlement(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> 
 // naming the old claim still settles it if nothing closed it first.
 fn claim_answer_on_chain(chain: List<RoadmapEventEnvelope>, after_idx: Int, claim: RoadmapEventId) -> ClaimSettlement {
   let after = chain.skip(n: after_idx)
-  match first_applicable_on_chain(envs: after, claim: claim, superseded: false) {
+  match probe_first_result_naming(envs: after, claim: claim) {
+    Present { value: e } => ClaimSettledByResult { by: e.id }
+    Absent => match probe_first_closing(envs: after) {
+      Present { value: e } =>
+        match e.event.kind {
+          Released => ClaimClosedByRelease { by: e.id }
+          Retired { reason: _ } => ClaimClosedByRetirement { by: e.id }
+          AcceptanceRecordedEvent { receipt: _, evidence: _ } => ClaimClosedByAcceptance { by: e.id }
+          Claimed { assignee: _, return_to: _, grain: _ } => ClaimNotSettled
+          Progress { note: _ } => ClaimNotSettled
+          Blocked { reason: _ } => ClaimNotSettled
+          HandedBack { reason: _ } => ClaimNotSettled
+          ResultReturned { attempt: _, claim: _, outcome: _ } => ClaimNotSettled
+          AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => ClaimNotSettled
+          ReceiptReferenced { obligation: _, address: _, verdict: _ } => ClaimNotSettled
+          RedTreeRecorded { observation: _ } => ClaimNotSettled
+          PullRequestMergedEvent { merge: _ } => ClaimNotSettled
+          CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => ClaimNotSettled
+          CommentEdited { comment: _, body: _ } => ClaimNotSettled
+          CommentDeleted { comment: _ } => ClaimNotSettled
+        }
+      Absent => ClaimNotSettled
+    }
+  }
+}
+
+fn probe_first_result_naming(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> RoadmapEventEnvelope? {
+  match envs.first() {
+    Absent => none
     Present { value: e } =>
       match e.event.kind {
-        ResultReturned { attempt: _, claim: _, outcome: _ } => ClaimSettledByResult { by: e.id }
-        Released => ClaimClosedByRelease { by: e.id }
-        Retired { reason: _ } => ClaimClosedByRetirement { by: e.id }
-        AcceptanceRecordedEvent { receipt: _, evidence: _ } => ClaimClosedByAcceptance { by: e.id }
-        Claimed { assignee: _, return_to: _, grain: _ } => ClaimNotSettled
-        Progress { note: _ } => ClaimNotSettled
-        Blocked { reason: _ } => ClaimNotSettled
-        HandedBack { reason: _ } => ClaimNotSettled
-        AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => ClaimNotSettled
-        ReceiptReferenced { obligation: _, address: _, verdict: _ } => ClaimNotSettled
-        RedTreeRecorded { observation: _ } => ClaimNotSettled
-        PullRequestMergedEvent { merge: _ } => ClaimNotSettled
-        CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => ClaimNotSettled
-        CommentEdited { comment: _, body: _ } => ClaimNotSettled
-        CommentDeleted { comment: _ } => ClaimNotSettled
+        ResultReturned { attempt: _, claim: c, outcome: _ } =>
+          if (c as String) == (claim as String) { Present { value: e } }
+          else { probe_first_result_naming(envs: envs.skip(n: 1), claim: claim) }
+        Claimed { assignee: _, return_to: _, grain: _ } => probe_first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        Released => probe_first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        Progress { note: _ } => probe_first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        Blocked { reason: _ } => probe_first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        HandedBack { reason: _ } => probe_first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        Retired { reason: _ } => probe_first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        AcceptanceRecordedEvent { receipt: _, evidence: _ } => probe_first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => probe_first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        ReceiptReferenced { obligation: _, address: _, verdict: _ } => probe_first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        RedTreeRecorded { observation: _ } => probe_first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        PullRequestMergedEvent { merge: _ } => probe_first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => probe_first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        CommentEdited { comment: _, body: _ } => probe_first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        CommentDeleted { comment: _ } => probe_first_result_naming(envs: envs.skip(n: 1), claim: claim)
       }
-    Absent => ClaimNotSettled
+  }
+}
+
+fn probe_first_closing(envs: List<RoadmapEventEnvelope>) -> RoadmapEventEnvelope? {
+  match envs.first() {
+    Absent => none
+    Present { value: e } =>
+      match e.event.kind {
+        Released => Present { value: e }
+        Retired { reason: _ } => Present { value: e }
+        AcceptanceRecordedEvent { receipt: _, evidence: _ } => Present { value: e }
+        Claimed { assignee: _, return_to: _, grain: _ } => none
+        Progress { note: _ } => probe_first_closing(envs: envs.skip(n: 1))
+        Blocked { reason: _ } => probe_first_closing(envs: envs.skip(n: 1))
+        HandedBack { reason: _ } => probe_first_closing(envs: envs.skip(n: 1))
+        ResultReturned { attempt: _, claim: _, outcome: _ } => probe_first_closing(envs: envs.skip(n: 1))
+        AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => probe_first_closing(envs: envs.skip(n: 1))
+        ReceiptReferenced { obligation: _, address: _, verdict: _ } => probe_first_closing(envs: envs.skip(n: 1))
+        RedTreeRecorded { observation: _ } => probe_first_closing(envs: envs.skip(n: 1))
+        PullRequestMergedEvent { merge: _ } => probe_first_closing(envs: envs.skip(n: 1))
+        CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => probe_first_closing(envs: envs.skip(n: 1))
+        CommentEdited { comment: _, body: _ } => probe_first_closing(envs: envs.skip(n: 1))
+        CommentDeleted { comment: _ } => probe_first_closing(envs: envs.skip(n: 1))
+      }
   }
 }
 
