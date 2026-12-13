@@ -15,6 +15,10 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_completed_emission,
   selector_classes,
   selector_all_blocking,
+  selector_all_rows,
+  selector_filtered,
+  class_is,
+  subject_is,
   severity_blocking,
   severity_either,
   cmp_eq,
@@ -108,6 +112,15 @@ test fn the_same_source_with_the_import_line_compiles_clean() -> CompileFixtureR
     row_count(
       fixture: fx,
       selector: selector_classes(["UnlistedImportUse"], severity_either()),
+      cmp: cmp_eq(),
+      k: 0
+    ),
+    // The original seed fold required the REPORTED population to be empty. Pinned here as
+    // zero rows of ANY class/severity; if the runner route surfaces advisory rows the seed's
+    // fold never reported, this line records the route difference (see PR body).
+    row_count(
+      fixture: fx,
+      selector: selector_all_rows(),
       cmp: cmp_eq(),
       k: 0
     ),
@@ -316,12 +329,24 @@ fn ubtr_kernel_collision_run() -> RunnerFixtureManifest {
 // census count over exactly those three classes; the completed arm's located(N)==1 alternative is
 // unreachable on this compiler (measured: zero UnlistedImportUse rows), so it is not ported.
 test fn authored_reference_spelled_like_a_kernel_formal_still_charges_unlisted_import_use() -> CompileFixtureRow {
-  row_count(
-    fixture: ubtr_kernel_collision_run(),
-    selector: selector_classes(["UnresolvedType", "AmbiguousReference", "UnlistedImportUse"], severity_either()),
-    cmp: cmp_at_least(),
-    k: 1
-  )
+  // PRIMARY ARM PINNED (see PR body for the coverage disposition of the original's
+  // outcome-tolerant Refused alternative arm): the fixture COMPLETES and the charge fires
+  // exactly once at subject N — the same-severity axis mirrors the seed fold's
+  // severity-agnostic reader over the reported population.
+  let fx = ubtr_kernel_collision_run()
+  rows_all([
+    row_completed_emission(fx),
+    row_count(
+      fixture: fx,
+      selector: selector_filtered(
+        class_filter: class_is(diagnostic_class: "UnlistedImportUse"),
+        subject_filter: subject_is(subject_name: "N"),
+        severity: severity_either()
+      ),
+      cmp: cmp_eq(),
+      k: 1
+    ),
+  ])
 }
 
 // THE USE-SITE ARGUMENT CONTROL FOR THE ALIAS PEEL. The peel resolves the imported alias's
@@ -352,6 +377,19 @@ test fn use_site_type_argument_through_an_imported_alias_still_charges_unlisted_
   let fx = ubtr_palias_run()
   rows_all([
     row_completed_emission(fx),
+    // Subject-specific EXACT count: the charge names the use-site argument UbtrKey exactly once.
+    row_count(
+      fixture: fx,
+      selector: selector_filtered(
+        class_filter: class_is(diagnostic_class: "UnlistedImportUse"),
+        subject_filter: subject_is(subject_name: "UbtrKey"),
+        severity: severity_either()
+      ),
+      cmp: cmp_eq(),
+      k: 1
+    ),
+    // Class-wide EXACT count: no other UnlistedImportUse row exists — in particular none may
+    // name the definer-internal half of the expansion (UbtrSel).
     row_count(
       fixture: fx,
       selector: selector_classes(["UnlistedImportUse"], severity_either()),
@@ -402,10 +440,18 @@ fn ubtr_broken_alias_run() -> RunnerFixtureManifest {
 }
 
 test fn diagnostics_from_the_alias_expansion_still_propagate() -> CompileFixtureRow {
+  // EXACT row anatomy restored per keen-otter-775 (#17897-1): the ORIGINAL held only on the
+  // Refused arm with the occurrence sum of UnresolvedType rows AT SUBJECT UbtrGhost equal to
+  // exactly 2 — not a class-wide >= 2. The severity-agnostic Filtered selector mirrors the
+  // seed fold's severity-blind reader over the reported population.
   row_count(
     fixture: ubtr_broken_alias_run(),
-    selector: selector_classes(["UnresolvedType"], severity_blocking()),
-    cmp: cmp_at_least(),
+    selector: selector_filtered(
+      class_filter: class_is(diagnostic_class: "UnresolvedType"),
+      subject_filter: subject_is(subject_name: "UbtrGhost"),
+      severity: severity_either()
+    ),
+    cmp: cmp_eq(),
     k: 2
   )
 }

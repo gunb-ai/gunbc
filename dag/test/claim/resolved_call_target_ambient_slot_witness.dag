@@ -89,5 +89,12 @@ test fn the_qualified_head_from_the_same_closure_compiles_clean() -> CompileFixt
 // row_module_count: the module count is read from the RESOLVED graph, so the join between the
 // manifest and the entry's resolved import closure is preserved exactly.
 test fn all_three_fixture_modules_reach_the_resolved_graph() -> CompileFixtureRow {
-  row_module_count(homonym_pair_and(rc_qualified_caller_source), cmp_eq(), 3)
+  // The original held only on the COMPLETED arm with module_count == 3; module_count alone
+  // also matches an observed module-count row on a refused compile, so completion is now
+  // asserted beside it (rows_all), per keen-otter-775 #17897-5.
+  let fx = homonym_pair_and(rc_qualified_caller_source)
+  rows_all([
+    row_completed_emission(fx),
+    row_module_count(fx, cmp_eq(), 3)
+  ])
 }
