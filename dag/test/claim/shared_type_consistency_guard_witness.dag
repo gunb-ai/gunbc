@@ -6,18 +6,23 @@ module test.claim.shared_type_consistency_guard_witness
 
 // Rc-identity follow-up (roadmap node emitted-container-heads-take-full-paths).
 //
-// THE GUARD CELLS. The (1b) consistency guard, computed in build_shared_types, reads EVERY declarer's
-// identity answer (the ONE marking rule, maybe_mark_shared_type) for every leaf with declarers: a leaf
-// with both a marked and an unmarked declarer is refused located (class SharedTypeSharingDisagreement,
-// declarers named in the message); the (B) arm compares the identity route against a residual-served
-// shared leaf. THE PAIR (manager msg_88fb0df5): a foreign homonym whose marking AGREES with std's
-// renders identically and builds (w_homonym_foreign_value_ops_emit_own_representation); one whose
-// marking DIFFERS -- a foreign constant, all-scalar record literally named DeclarationRef beside the
-// marked std.decl_ref one -- is REFUSED, located, naming both declarers (w_homonym_marking_differs_...),
-// never silently taking the partner's Rc; its twin (single unmarked declarer) renders bare. The
-// collection-spelled Set cells exercise the same rule on the forced-collection population; whether the
-// lone constant Set refuses depends on std.types' Set roster row carrying a marked summary -- the gate
-// run reports the exact message and location for whichever the corpus is. Executed over the gate binary.
+// THE GUARD CELLS. The (1b) consistency guard, computed in build_shared_types, refuses a leaf ONLY
+// when ONE declaration is served TWO different answers: the identity route and the residual leaf route
+// disagree on the SAME declaration identity (route_divergent -- a representation-owning identity the
+// ONE marking rule marks that identity_shared does not carry, while the residual serves that leaf as
+// shared), located as class SharedTypeSharingDisagreement with the declarers named. TWO DECLARATIONS
+// that merely share a leaf name (distinct module + name identities) do NOT disagree (manager ruling
+// msg_62230015, after drift-watch run 49024191960 refused main's unrelated EntryKinds -- the
+// leaf-keyed cross-declarer arm is the by-spelling rule node emitted-container-heads-take-full-paths
+// removes): each homonym is answered by its OWN declaration through the identity route. THE PAIR: a
+// foreign homonym whose marking AGREES with std's renders identically and builds
+// (w_homonym_foreign_value_ops_emit_own_representation); one whose marking DIFFERS -- a foreign
+// constant, all-scalar record literally named DeclarationRef beside the marked std.decl_ref one -- is
+// now ACCEPTED as distinct (w_homonym_marking_differs_is_accepted_as_distinct): it keeps its own bare
+// representation while the std sites render Rc, two distinct Rust types, no refusal. The RED cell
+// (guard_red_constant_set) refuses by route_divergent: the forced Set carrier puts the leaf in the
+// residual-served scope while the lone constant Set's own identity is unmarked -- one declaration,
+// two routes. Executed over the gate binary.
 
 data guard_red_source: String = "module guard_red_constant_set\ntype Set \{ card: Int \}\nfn tag(s:Set)->Int\{s.card\}\n"
 data guard_twin_source: String = "module guard_twin_generic_set\ntype Set<T> \{ card: T \}\nfn tag(s:Set<Int>)->Int\{0\}\n"
@@ -77,9 +82,9 @@ test data w_homonym_foreign_value_ops_emit_own_representation: gunbc.instruments
 // declarers -- it never silently takes std's Rc.
 data homonym_const_clash_source: String = "module fx.homonym.const_clash\nimport std.decl_ref \{ DeclarationRef \}\nimport std.types \{ Bool, Int, String \}\n\ntype DeclarationRef \{ count: Int, rank: Int \}\n\nfn read_std(r: DeclarationRef) -> String \{ r.decl_name \}\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ count: 1, rank: 2 \} \}\n"
 
-test fn w_homonym_marking_differs_is_refused_naming_declarers() -> Bool {
+test fn w_homonym_marking_differs_is_accepted_as_distinct() -> Bool {
   let rows = blocking_rows_at(gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(homonym_const_clash_source), "SharedTypeSharingDisagreement", "DeclarationRef")
-  (rows |> count) >= 1
+  (rows |> count) == 0
 }
 
 // Its TWIN: the same constant foreign homonym compiled WITHOUT the std import has one unmarked
