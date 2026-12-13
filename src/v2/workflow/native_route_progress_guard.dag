@@ -7,12 +7,14 @@ import v2.std.integer { Int }
 import std.optional { Optional, Present, Absent, optional_present, optional_absent }
 import v2.compiler.native_test_vocabulary {
   NativeTestStage, NativeTestStagePrepare, NativeTestStageContext, NativeTestStageEntry, NativeTestStageEval,
+  NativeTestStageExecutionUnavailable,
   NativeRouteTestIdentity, native_route_identity_eq, native_route_identity_qualified
 }
 import std.content_hash { Fnv1a64Structural, Fnv1a64StructuralDigestHex, structural_content_hash, content_hash_eq_structural }
 import v2.workflow.v2_native_route {
   NativeRouteDisposition,
   NativeAgreementPass, NativeAgreementExpectedRed, NativeAgreementRouteGap,
+  NativeTypedNotExecuted,
   NativeExclusion, NativeDivergence,
   NativeRouteExclusionCause,
   CompilerFrontierAttributed, NativeEntryResolutionLimit, NativeEvalBoundary, UnattributedRefusal,
@@ -461,11 +463,25 @@ fn native_stage_rank(stage: NativeTestStage) -> Int {
     NativeTestStagePrepare => 0
     NativeTestStageContext => 1
     NativeTestStageEntry => 2
-    NativeTestStageEval => 3
+    NativeTestStageEval => 4
+    // The cut stops at TYPED: an execution-unavailable refusal means the route reached typing and
+    // refused BEFORE executing. It is its OWN rung -- strictly above entry (it got further: it typed)
+    // and strictly below eval (it never reached the interpreter). So a member that was stuck refusing
+    // at entry and now reaches the cut reads as ADVANCED past that entry refusal, while a head whose
+    // members stop at the cut can never read as having reached the eval rung: reaching the interpreter
+    // was never progress this route should claim after the ruling, so eval sits ABOVE the ceiling the
+    // route-wide clamp allows. It was earlier ranked WITH entry; that tie made both the fall from typed
+    // down to entry and the rise from entry up to the cut compare equal by rank, leaving the two
+    // nearest-ceiling transitions to the cause comparison alone -- the fall was caught there (as
+    // CauseTransitionUndispositioned) but the advance was masked (a false CauseTransitionUndispositioned
+    // red). Executed by dag/test/claim/native_frontier_ceiling_witness controls 4 (fall -> lost) and 5
+    // (rise -> advanced).
+    NativeTestStageExecutionUnavailable => 3
   }
 }
 
-// THE BAND RANK. Refusals occupy 0..3 by stage, so the two bands above them start at 4.
+// THE BAND RANK. Refusals occupy 0..4 by stage (the cut's ceiling, ExecutionUnavailable, sits at 3
+// strictly below eval at 4), so the two bands above them start at 5.
 // A BAR IS A DIFFERENT TYPE FROM A READING, AND THAT IS THE FOURTH TIME THIS LADDER HAS HAD TO
 // LEARN IT (review 70058).
 //
@@ -554,8 +570,8 @@ fn native_divergence_cause_tag(c: NativeRouteDivergenceCause) -> String {
 fn native_baseline_rank(b: NativeBaselineAttainment) -> Int {
   match b {
     BaselineRefused { stage: s, cause: _ } => native_stage_rank(stage: s)
-    BaselineDiverged { cause: _ } => 4
-    BaselineAgreed => 5
+    BaselineDiverged { cause: _ } => 5
+    BaselineAgreed => 6
   }
 }
 
@@ -868,6 +884,19 @@ fn native_attainment_of_with_stage(
     NativeAgreementPass => AttainAgreed
     NativeAgreementExpectedRed => AttainAgreed
     NativeAgreementRouteGap => AttainAgreed
+    // TYPED, NOT EXECUTED (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12).
+    // A member the route stopped at typing is NOT an execution agreement -- it must never be AttainAgreed,
+    // which is the one arm the frontier counts as ADVANCED (that would let a typed-only run read as
+    // execution progress). It is not AttainUnreached either: the run DID form an opinion (it typed), and an
+    // unreached reading has no constructor on this running binary and raises a finding beside it. The honest
+    // attainment is a refusal AT the eval boundary -- the route reached typing and refuses to descend into the
+    // interpreter, whose verdict is owned by native-test-verdict-realization. Its stage rank is the cut stage
+    // (2, with entry), so it can never read as having advanced to the eval rung.
+    NativeTypedNotExecuted =>
+      AttainRefused {
+        stage: NativeTestStageExecutionUnavailable,
+        cause: NativeEvalBoundary { reason: ^native_test_verdict_owned_by_native_test_verdict_realization }
+      }
     NativeDivergence { cause: c } => AttainDiverged { cause: c }
     NativeExclusion { cause: c } =>
       match refused_at {
@@ -890,6 +919,8 @@ fn native_progress_read_observed(
           Absent => [ObservedMemberReadingMalformed { identity: identity }]
           Present { value: _ } => []
         }
+      // Typed-not-executed is not an exclusion whose verdict names no stage, so it is not a malformed pair.
+      NativeTypedNotExecuted => []
       NativeAgreementPass => []
       NativeAgreementExpectedRed => []
       NativeAgreementRouteGap => []

@@ -13,10 +13,12 @@ import gunbc.fleet.fleet_posix_accounts { fleet_posix_restricted_compile_home }
 // instance's instance_root. A third persistent host is a new arm here before either can name it.
 type PersistentInstanceScope
   = MacbookLocal
+  | Srv1Lab
   | Srv2Deploy
   | RestrictedCompileServing
 
 data materialization_store_persistent_macbook_scope: String = "/Users/briansrls/.local/share/gunbc-macbook-local"
+data materialization_store_persistent_srv1_lab_scope: String = "/opt/gunbc-lab/codex-provider-feedback-v0"
 data materialization_store_persistent_srv2_scope: String = "/home/briansrls/.local/share/gunbc-srv2-deploy"
 // The restricted compile account's own instance root, under ITS home: a restricted compile host's serving
 // checkout, binary and result store belong to that account and to nothing the remote-build account ever
@@ -28,6 +30,7 @@ fn materialization_store_persistent_restricted_compile_scope() -> String {
 fn persistent_instance_scope_root(scope: PersistentInstanceScope) -> String {
   match scope {
     MacbookLocal => materialization_store_persistent_macbook_scope
+    Srv1Lab => materialization_store_persistent_srv1_lab_scope
     Srv2Deploy => materialization_store_persistent_srv2_scope
     RestrictedCompileServing => materialization_store_persistent_restricted_compile_scope()
   }
