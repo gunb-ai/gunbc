@@ -1,10 +1,10 @@
 module v2.test.claim.cli.reference_check
 
 import std.types { Bool }
-import std.algebra { Cons, Empty, is_empty, string_contains }
+import std.algebra { Cons, Empty, is_empty, string_contains, length, list_at_optional, map_insert, map_support_keys }
 import std.occurrence_identity { occurrence_id_allocator_initial }
 import v2.cli.population_verbs { PopulationReport }
-import v2.cli.reference_check { check_references, reference_check_holds_head, reference_check_refused_head, run_step_target_extract_from_load, ReferenceWalkCaller, run_step_target_callee_verdict, run_step_target_row_named, RunStepTargetBareCallee, RunStepTargetCalleeUnconfirmed, RunStepTargetIsConstructor, RunStepTargetNotConstructor }
+import v2.cli.reference_check { check_references, reference_check_holds_head, reference_check_refused_head, run_step_target_extract_from_load, ReferenceWalkCaller, run_step_target_callee_verdict, run_step_target_row_named, run_step_target_callee_cache, run_step_target_callee_cache_empty, run_step_target_callee_key, run_step_target_demand_set_empty, run_step_target_demanded_entry_modules, run_step_target_scan_cache_empty, run_step_target_site_line, RunStepTargetBareCallee, RunStepTargetCallee, RunStepTargetConstructor, RunStepTargetCalleeUnconfirmed, RunStepTargetIsConstructor, RunStepTargetLiteral, RunStepTargetNotConstructor, RunStepTargetNotLiteral, RunStepTargetSite }
 import v2.compiler.live_resolution_context { live_context_load_empty }
 import v2.compiler.name_resolve { ResolutionContext, resolution_context }
 import v2.std.cross_tree.resolution { source_root_index_empty }
@@ -254,3 +254,114 @@ test fn a_run_step_target_unconfirmable_callee_refuses_and_is_not_dropped_holds(
 
 
 
+
+// ---- THE DERIVATION BOUND: one derivation per DISTINCT demand ---------------------------------------
+//
+// The per-site loop used to derive BOTH of its inputs itself: the callee verdict (a function of the caller, the
+// constructor row and the callee -- so repeated only where those differ) and the target module's entry scan (a
+// function of the standing read, the lex rules and the grammar, and of NOTHING site-specific -- so repeated once
+// per site that named the same module, whether or not the sites differed). k sites naming one target module
+// therefore lexed + parsed + subtree-walked that module k times and asked the callee question k times. These
+// controls pin the bound the shared caches exist to enforce -- one derivation per distinct demand -- in the shape
+// the precedent witness for the namespace provider used (v2.test.claim.name_resolve.admission_fail_closed::
+// namespace_provider_builds_each_module_at_most_once_per_context): a repeated build made COUNTABLE, not merely
+// absent. The verdict arms the caches feed stay covered by the fixture controls above; the standing map and the
+// context are empty here on purpose, so this census is about how many derivations ran and not about what a read
+// or a symbol index said.
+
+fn census_site(caller: String, module_name: String, function_name: String, callee: RunStepTargetCallee, constructor: RunStepTargetConstructor) -> RunStepTargetSite {
+  RunStepTargetSite {
+    file: "gunbc/census_caller.dag",
+    caller: caller,
+    start: 0,
+    callee: callee,
+    constructor: constructor,
+    module_arg: RunStepTargetLiteral { value: module_name },
+    function_arg: RunStepTargetLiteral { value: function_name }
+  }
+}
+
+// Two sites in one caller, naming one target module and two entries of it: ONE entry scan for the module and ONE
+// callee question. Before this cut: two of each.
+test fn two_sites_naming_one_target_module_derive_one_entry_scan_and_one_callee_question_holds() -> Bool {
+  match run_step_target_row_named(name: "gunbc_run_step_target") {
+    Absent => false
+    Present { value: constructor } => {
+      let callee = RunStepTargetBareCallee { name: constructor.constructor_name }
+      let sites = [
+        census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target", function_name: "first_entry", callee: callee, constructor: constructor),
+        census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target", function_name: "second_entry", callee: callee, constructor: constructor)
+      ]
+      match run_step_target_empty_context() {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: context, diagnostics: _ } =>
+          length(xs: map_support_keys(m: run_step_target_callee_cache(sites: sites, context: context, acc: run_step_target_callee_cache_empty()))) == 1 &&
+          length(xs: map_support_keys(m: run_step_target_demanded_entry_modules(sites: sites, callees: map_insert(m: run_step_target_callee_cache_empty(), key: run_step_target_callee_key(site: census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target", function_name: "first_entry", callee: callee, constructor: constructor)), value: RunStepTargetIsConstructor), acc: run_step_target_demand_set_empty()))) == 1
+      }
+    }
+  }
+}
+
+// The dedup is by module NAME, so two distinct demanded modules stay two derivations: the cache merges repeats,
+// it does not merge targets.
+test fn sites_naming_two_distinct_target_modules_derive_two_entry_scans_holds() -> Bool {
+  match run_step_target_row_named(name: "gunbc_run_step_target") {
+    Absent => false
+    Present { value: constructor } => {
+      let callee = RunStepTargetBareCallee { name: constructor.constructor_name }
+      let first = census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target_one", function_name: "entry", callee: callee, constructor: constructor)
+      let second = census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target_two", function_name: "entry", callee: callee, constructor: constructor)
+      let confirmed = map_insert(m: run_step_target_callee_cache_empty(), key: run_step_target_callee_key(site: first), value: RunStepTargetIsConstructor)
+      let confirmed = map_insert(m: confirmed, key: run_step_target_callee_key(site: second), value: RunStepTargetIsConstructor)
+      length(xs: map_support_keys(m: run_step_target_demanded_entry_modules(sites: [first, second], callees: confirmed, acc: run_step_target_demand_set_empty()))) == 2
+    }
+  }
+}
+
+// A site whose callee is not the constructor answers at the callee arm and demands NO target-module read: the
+// roster is empty, so nothing is lexed or parsed for it. Same for a site whose target arguments are not literals
+// (those answer at the argument arm).
+test fn a_site_that_never_reaches_the_entry_arm_demands_no_entry_scan_holds() -> Bool {
+  match run_step_target_row_named(name: "gunbc_run_step_target") {
+    Absent => false
+    Present { value: constructor } => {
+      let callee = RunStepTargetBareCallee { name: constructor.constructor_name }
+      let refused_callee = census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target", function_name: "entry", callee: callee, constructor: constructor)
+      let not_constructor = map_insert(m: run_step_target_callee_cache_empty(), key: run_step_target_callee_key(site: refused_callee), value: RunStepTargetNotConstructor)
+      let non_literal = RunStepTargetSite {
+        file: "gunbc/census_caller.dag",
+        caller: "gunbc.census_caller",
+        start: 0,
+        callee: callee,
+        constructor: constructor,
+        module_arg: RunStepTargetNotLiteral { text: "not_a_literal" },
+        function_arg: RunStepTargetLiteral { value: "entry" }
+      }
+      let confirmed = map_insert(m: run_step_target_callee_cache_empty(), key: run_step_target_callee_key(site: non_literal), value: RunStepTargetIsConstructor)
+      length(xs: map_support_keys(m: run_step_target_demanded_entry_modules(sites: [refused_callee], callees: not_constructor, acc: run_step_target_demand_set_empty()))) == 0 &&
+        length(xs: map_support_keys(m: run_step_target_demanded_entry_modules(sites: [non_literal], callees: confirmed, acc: run_step_target_demand_set_empty()))) == 0
+    }
+  }
+}
+
+// A site whose callee question is missing from the cache entirely -- a cache built for some other site -- refuses
+// rather than being treated as a non-site: the bound must not become a silent drop.
+test fn a_site_missing_from_the_callee_cache_refuses_and_is_not_dropped_holds() -> Bool {
+  match run_step_target_row_named(name: "gunbc_run_step_target") {
+    Absent => false
+    Present { value: constructor } => {
+      let site = census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target", function_name: "entry", callee: RunStepTargetBareCallee { name: constructor.constructor_name }, constructor: constructor)
+      match run_step_target_site_line(site: site, callees: run_step_target_callee_cache_empty(), scans: run_step_target_scan_cache_empty()) {
+        Absent => false
+        // PINNED TO THE PRODUCER'S OWN WORDS, read from the arm this control exercises
+        // (v2.cli.reference_check::run_step_target_site_line, the Absent arm of the callee-cache match): the
+        // diagnostic NAME says it refuses rather than skips, and the arm's phrase "was never derived for this
+        // site" says it is the missing-key arm and not a Present-but-unconfirmed verdict, whose text differs.
+        Present { value: line } =>
+          string_contains(s: line, pattern: "RunStepTargetCalleeUnconfirmed")
+            && string_contains(s: line, pattern: "the callee verdict was never derived for this site")
+            && string_contains(s: line, pattern: "could not be confirmed")
+      }
+    }
+  }
+}

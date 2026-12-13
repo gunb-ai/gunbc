@@ -1007,8 +1007,12 @@ fn compiler_gate_emit_build_bound_steps() -> Outcome<List<CompilerGateBoundStep>
 // themselves: gunbc.read_set_publish fast_lane_publish_gate runs them only when both emit steps are green on
 // a default-branch push. The parse-population walk that used to sit behind these steps no longer runs
 // in this job at all (gunbc.design_ruling::parse_verdict_walk_moves_to_scheduled_audit_2026_11_24): the FRESH walk-and-publish arm moved to the
-// scheduled audit job. The required tail keeps restore/record/reuse, so a main run still walks every
-// module its receipts do not already cover and can still redden there; what moved is the unconditional
+// scheduled audit job -- and the walk step left in THIS job carries `if: github.event_name ==
+// 'pull_request'`, so a default-branch push runs no walk in this job and can redden on no walk there: the
+// walk that judges main is the scheduled parse-verdict-audit job's own (`if: github.event_name == 'schedule'
+// && github.ref == 'refs/heads/main'`). The required tail keeps restore/record/reuse for the PULL-REQUEST
+// walk, so a PR still walks every module its receipts do not already cover and can still redden there; what
+// moved is the unconditional
 // full re-walk with the run's own binary, and the freshness bound on published receipts became the
 // audit's cadence. The audit reddens on a walk its own CLI fails, and every pull request still re-runs
 // parse-population with the CLI it restored, so a walk the unit's own CLI fails goes red on the
