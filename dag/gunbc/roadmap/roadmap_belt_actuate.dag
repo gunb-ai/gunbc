@@ -5,8 +5,14 @@ import gunbc.durable_append_log_store { LegacyFramingMismatch, LegacyDuplicateCl
 import gunbc.roadmap.dispatch_worker_unit_confinement { ClaudeCodeProvider, CodexDispatchProvider, CursorDispatchProvider, ReplayDispatchProvider, DispatchCliProvider, dispatch_attempt_private_git_dir, dispatch_worker_git_pointer_files, dispatch_worker_unit_properties_for_plan, dispatch_worktree_path_for_instance, session_process_bounds }
 import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection, roadmap_plan_projection_for_instance }
 import gunbc.roadmap.roadmap_attempt_request_binding {
-  AttemptLaunchRequest, LaunchAutonomous,
+  AttemptLaunchRequest, LaunchAutonomous, LaunchForClaim,
   attempt_request_binding_commit_for_instance, RequestBindingCommitted, RequestBindingCommitRefused,
+  dispatch_declaration_admission_before_staging, DispatchDeclarationAdmitted, DispatchDeclarationRefused,
+  DispatchDeclarationRoute, DispatchEstablishesBinding, DispatchConsumesBinding,
+  dispatch_grain_admission, DispatchGrainAdmission, DispatchGrainAdmitted, DispatchGrainRefused,
+}
+import gunbc.roadmap.roadmap_attempt_request_record {
+  AttemptRequestBindingRead,
 }
 import gunbc.roadmap.roadmap_nesting { roadmap_memberships }
 
@@ -20,17 +26,22 @@ import extdeps.systemd.service_exec { ServiceResultSuccess }
 import gunbc.output_policy { OutcomeIsData }
 import std.types { String, Int, Bool, List, NonEmptyStr, FilePath, CommitSha, GitRef, EpochSecs, checked_int_to_epoch_secs }
 import std.integer { nat_to_int }
+import gunbc.target_invocation {
+  ClaimRouteLocatedLine, ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved,
+  claim_route_located_line, claim_route_outcome_kind_pass,
+}
+import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, claim_identity_operand }
 import gunbc.roadmap.roadmap_attempt_metering {
   MeteringPersist, MeteringPersisted, MeteringAlreadyFinal, MeteringNotDue, MeteringPersistRefused, metering_persist_for_attempt,
   RosterAdmitted, RosterAdmissionRefused, MeteredReviewer, MeteredAuditor, metering_roster_admit,
   MeteredRole, metered_role_eq, metering_roster_for_attempt, metering_roster_launches, RosterRefused,
   MeteredAttemptsObserved, MeteredAttemptsRefused, metering_attempt_index, metering_attempt_index_admit,
 }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, node_criteria_digest, node_sizing_derivation }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, ClaimGrain, Pathless, node_criteria_digest, node_sizing_derivation }
 import gunbc.roadmap.roadmap_operator_acceptance { roadmap_operator_close_history, roadmap_operator_node_closed, AcceptanceFound, AcceptanceAbsent, ClosedStatusUnreadable }
 import gunbc.roadmap.roadmap_node_terminality { BeltNodeLineageTerminal, LineageOpen, LineageTerminal, LineageRetired, LineageTerminalUnreadable, belt_node_lineage_terminal_read }
 import gunbc.roadmap.roadmap_event_carrier { RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_events_read, CarrierClosed, RoadmapEventsRead, EventsRead, EventsReadRefused }
-import gunbc.roadmap.roadmap_event_log { RoadmapEventEnvelope, RoadmapNodeStanding, roadmap_issue_state, roadmap_standing_is_retired }
+import gunbc.roadmap.roadmap_event_log { RoadmapEventEnvelope, RoadmapNodeStanding, roadmap_issue_state, roadmap_standing_is_retired, ClaimGrainParse, Parsed, Malformed, roadmap_claim_grain_parse }
 import gunbc.roadmap.roadmap_spawner { SpawnFrontier, spawn_frontier, doc_all_nodes }
 import gunbc.roadmap.roadmap_status { line_ticket, node_title }
 import gunbc.roadmap.roadmap_review_role {
@@ -269,10 +280,11 @@ import gunbc.deploy_transition {
 }
 import gunbc.deploy_transition_store { transition_inhibition_store }
 import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance,
+  HostDashboardInstance, dashboard_instance_spawn_mode,
   DashboardObserveOnly,
   DashboardActuating,
   dashboard_instance_for_id,
+  dashboard_instance_dispatch_admitted,
   DashboardInstanceForId,
   DashboardInstanceIdUnknown,
   dashboard_instance_provider_state_root,
@@ -310,6 +322,7 @@ import gunbc.roadmap.roadmap_execution_contract {
   ClaimSourceRootLayout,
   ValidationOperation,
   ModeledValidationCommand,
+  GunbcClaimValidation,
   ValidationOperationCommandResult,
   ValidationCommandBuilt,
   ValidationCommandCapabilityUnrealized,
@@ -353,12 +366,13 @@ import gunbc.roadmap.roadmap_publish_observe {
   WorktreeBoundToRepository, WorktreeBoundElsewhere, WorktreeRemoteUnreadable,
   observe_worktree_repository_binding,
 }
-import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation, WorkRefusedByInfrastructure, HostComputeCapacityFull, RunClaims, ClaimDiffWindow, stored_outcome_subject_tree, work_ending_decode, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch, WorkEndedLeaseExpired }
+import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation, WorkRefusedByInfrastructure, HostComputeCapacityFull, RunClaims, ClaimDiffWindow, stored_outcome_subject_tree, work_ending_decode, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch, WorkEndedLeaseExpired , ProviderRefusalObservation, ProviderRefusalReported, ProviderRefusalNotReported, ProviderRefusalUnreadable, provider_refusal_observation, provider_refusal_establishes_never_invoked, provider_refusal_reports_work_ran }
 import gunbc.compute.attempt_lifecycle { AttemptOwner, DispatchOwned, attempt_record_json, AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused, unit_lifecycle_ended }
 import gunbc.compute.host_capacity { compute_capacity_subject, ComputeSubjectResolved, ComputeSubjectHostUnresolved }
 import gunbc.compute.work_provider_local {
   compute_provide, compute_shared_os_isolation, ProvideResult, ProvideAttached, ProvideFresh, provide_result_document, provide_result_identity, provide_result_ending,
   provide_result_host_record, host_record_was_written, host_record_wire,
+  HostRecordStatus,
   compute_claim_operands, ComputeClaimOperandsBuilt, ComputeClaimOperandsRefused,
 }
 import gunbc.gunbc_cli_command { WetBatch, gunbc_test_batch_invocation_words }
@@ -381,6 +395,21 @@ import gunbc.roadmap.roadmap_verification_receipt { belt_verification_refused_ca
   VerificationSubjectUnobserved,
   ValidationExecution,
   VerificationReceipt,
+  ExecutedPopulation,
+  executed_population_join,
+  executed_population_ran_one,
+  ExecutedRan,
+  ExecutedNothingRan,
+  ExecutedPopulationUnreadable,
+  VerificationFileLegacyShape,
+  VerificationEvidenceForAnotherSubject,
+  VerificationEvidenceLegacyAttemptLevel,
+  VerificationEvidenceUnreadable,
+  VerificationEvidenceV1LegacyExactHead,
+  executed_population_ran_all,
+  executed_ran_executions,
+  executed_population_was_unreadable,
+  executed_population_text,
   VerificationReceiptFileSource,
   VerificationReceiptAbsent,
   VerificationReceiptPresent,
@@ -944,9 +973,126 @@ fn belt_exec_steps(
   })
 }
 
+// THE ADMISSION EVERY PRE-STAGING CALLER ASKS, in the two words each caller needs -- and the ONE place the
+// spawn route asks whether a launch may stage what it declares. An AUTOMATIC launch carries the leaf it
+// dispatches (or, on a continuation, declares nothing), and what it may do with that declaration depends on
+// what its ATTEMPT already owes: the authority that decides is
+// gunbc.roadmap.roadmap_attempt_request_binding dispatch_declaration_admission_before_staging, which reads
+// the attempt's own durable binding record and measures an explicit declaration against the claim that
+// record holds, through the carrier's same-command authority. It is asked on BOTH branches of
+// belt_spawn_stage -- the worktree-add and the RESUME -- because the resumed-worker branch skips
+// initialization, and with it the binding commit, so a declaration on a resume would otherwise be judged by
+// nobody (merge review of eac0e6863eb, P1: the readable-binding exemption covered an explicit AtPath, and
+// the resume skipped the check that would have caught it). A LAUNCH FOR A CLAIM carries a claim a human
+// assignment already opened and admitted, and the request holds no grain to judge -- inventing Pathless for
+// it would refuse a launch the assignment earned, so that arm passes through rather than being asked a
+// question the request cannot answer. One law, asked by two callers, never a second one.
+type BeltGrainRefusal { step: String, reason: String }
+
+fn belt_grain_admission_before_staging(
+  instance: HostDashboardInstance,
+  node_id: RoadmapNodeId,
+  attempt_key: String,
+  request: AttemptLaunchRequest,
+  cause: LaunchCause,
+  recorded_at: String,
+  route: DispatchDeclarationRoute,
+) -> BeltGrainRefusal? {
+  match request {
+    LaunchAutonomous { grain } =>
+      match dispatch_declaration_admission_before_staging(
+        instance: instance,
+        node_id: node_id,
+        attempt_key: attempt_key,
+        grain: grain,
+        cause: cause,
+        recorded_at: recorded_at,
+        route: route,
+      ) {
+        DispatchDeclarationAdmitted { grain: _ } => none
+        DispatchDeclarationRefused { step: step, reason: reason } => Present { value: BeltGrainRefusal { step: step, reason: reason } }
+      }
+    // A launch for a claim carries a claim a human assignment already opened and admitted, and the request
+    // holds no grain to judge: inventing Pathless for it would refuse a launch the assignment earned.
+    LaunchForClaim { node: _, claim: _ } => none
+  }
+}
+
+// A FRESH LAUNCH'S GRAIN, JUDGED BEFORE ITS IDENTITY IS MINTED (merge review of eb2c116eed9, P1-B).
+// An operator order is spent by the one first-attempt slot its mint claims (belt_spawn_order_key ->
+// gunbc.roadmap.roadmap_dispatch_actuator dispatch_attempt_identity_mint_for_order ->
+// gunbc.roadmap.roadmap_attempt_identity_store_root attempt_identity_claim_first_for_order), and that hold has
+// no release: the rule at the head of belt_spawn_order_prepared is that every check which can refuse WITHOUT
+// writing runs before the mint, because the srv1 lab's first order was spent by a selection that refused
+// after it. The grain check of this leaf was not one of them -- it sat below the mint, in the spawn -- so an
+// order for a DECOMPOSED node spent itself to be refused: the slot held, the order was used, and no claim,
+// binding or session ever answered for it. A decomposed item's Pathless dispatch is a refusal by the grain
+// law (roadmap_claimed_grain_admissible PathlessOnDecomposed), it is knowable from the node alone, and it
+// writes nothing: so it belongs here, above the executor check, the selection, the provider preflight, the
+// drain's helper revision and the mint. It is the SAME law the assignment routes ask and the pre-staging
+// admission asks -- gunbc.roadmap.roadmap_attempt_request_binding dispatch_grain_admission, one law, a further
+// caller, never a second grain law -- and it is asked of a FRESH start only: a continuation of an attempt that
+// already carries its binding is judged by the binding-aware admission in belt_actuate_spawn_with_origin
+// (gunbc.design_ruling::automatic_dispatch_declares_the_leaf_it_dispatches_2026_12_11, msg_950950e2), which
+// runs on every branch below. A launch for a claim carries a grain a human assignment already admitted, and
+// passes.
+// THE GRAIN LAW ASKED OF A LAUNCH THAT ESTABLISHES ITS OWN BINDING, one authority for both fresh shapes:
+// `dispatch_grain_admission`, the same guard the assignment routes and the pre-staging admission ask. A launch
+// that arrives under an OPENED claim (`LaunchForClaim`) is asked nothing -- its claim was opened by a dispatch
+// that already passed this law.
+fn belt_new_attempt_launch_grain_admission(node: RoadmapNode, request: AttemptLaunchRequest) -> BeltGrainRefusal? {
+  match request {
+    LaunchAutonomous { grain } => match dispatch_grain_admission(node_id: node.node, grain: grain) {
+      DispatchGrainAdmitted { grain: _ } => none
+      DispatchGrainRefused { step: step, reason: reason } => Present { value: BeltGrainRefusal { step: step, reason: reason } }
+    }
+    LaunchForClaim { node: _, claim: _ } => none
+  }
+}
+
+// WHICH DECISIONS ARE A NEW ATTEMPT, and so are judged here: `StartInitial` and `NextAttempt`, and only those,
+// because those are exactly the arms `belt_spawn_attempt_key` MINTS for -- a `NextAttempt` is a new attempt too,
+// starting from the prior lineage's branch head, and its ordinal is claimed permanently (no release), so a
+// launch this law will refuse must be refused before that claim, not after it (merge review of b03db4bf02c,
+// P2: this check judged only `StartInitial`, so a decomposed node continued onto a second attempt by a dispatch
+// that declares no leaf took its permanent ordinal and was refused below it). `Resume`, `Restore` and
+// `ReviewRetry` address an attempt that already EXISTS and keep their binding-aware path
+// (`belt_grain_admission_before_staging`, asked of the attempt's own request record); the joins and the refusals
+// are stopped by the route's own decision-to-route mapping (gunbc.roadmap.roadmap_belt_actuate
+// belt_spawn_route_for_decision, SpawnRouteNone) -- this module's standing behavior, outside this leaf.
+fn belt_fresh_launch_grain_admission(node: RoadmapNode, decision: ContinuationPlan, request: AttemptLaunchRequest) -> BeltGrainRefusal? {
+  match decision {
+    StartInitial { reason: _ } => belt_new_attempt_launch_grain_admission(node: node, request: request)
+    NextAttempt { reason: _, from_branch: _ } => belt_new_attempt_launch_grain_admission(node: node, request: request)
+    _ => none
+  }
+}
+
+// READING THE WORKER EVENT LOG THE HOST ALREADY CREATED. An append-log member is not an in-place record:
+// it is read at its own path, through the same filesystem read every other member of this lane is read
+// with. Readable means ESTABLISHED -- this attempt's stream, where it is, untouched. Unreadable is a
+// refusal, because projecting a file nobody can read as this attempt's stream is the conflation the step
+// exists to prevent. Nothing here deletes, truncates or rewrites the member.
+type AttemptEventsRead
+  = AttemptEventsReadable { content: String }
+  | AttemptEventsUnreadable { detail: String }
+
+fn attempt_events_member_read(path: String) -> AttemptEventsRead {
+  let read = Filesystem.Read(path: path)
+  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    FilesystemReadSucceeded { content } => AttemptEventsReadable { content: content }
+    FilesystemReadRefused { error } => AttemptEventsUnreadable { detail: error }
+  }
+}
+
 type AttemptStateInitialization
   = AttemptStateInitialized
   | AttemptStateInitializationFailed { step: String, detail: String }
+
+// THE WORKER EVENT LOG, asked whether it is this attempt's stream: created now, or established and read back.
+type AttemptEventsDecision
+  = AttemptEventsEstablished
+  | AttemptEventsRefused { detail: String }
 
 // A modeled attempt publishes an immutable evidence prefix before provider launch: after worktree
 // and state-directory creation the serve process writes the attempt key, the alignment binding (the
@@ -957,6 +1103,11 @@ type AttemptStateInitialization
 // current attempt is constructive proof that admission, workspace creation and event-capture
 // initialization preceded launch; the progress route validates the admitted receipt rather than
 // inferring stages from a tmux name.
+// THE STAMP TRAVELS WITH THE SPAWN. `probed_at` is the clock the dispatch was decided at, read once by the
+// route that spawns (belt_actuate_spawn_member, belt_actuate_spawn_for_instance's caller) and carried to the
+// one write that needs a time: the claim the automatic dispatch opens. The spawn already refuses when the
+// clock is unobservable ("an attempt without a stamp would collide with a later one"), so by the time this
+// runs the stamp is an OBSERVED fact, and the claim is stamped with the same instant its attempt was.
 fn belt_attempt_state_initialize_for_instance(
   instance: HostDashboardInstance,
   node: RoadmapNode,
@@ -967,120 +1118,151 @@ fn belt_attempt_state_initialize_for_instance(
   request: AttemptLaunchRequest,
   process_fingerprint: NonEmptyStr,
   executor: DispatchExecutorOrigin,
+  probed_at: String,
 ) -> AttemptStateInitialization {
-  match attempt_state_open(instance: instance, node: node.node as String, attempt_key: attempt_key) {
-    AttemptStateUnready { detail } =>
-      AttemptStateInitializationFailed { step: "attempt-state-directory", detail: detail }
-    AttemptStateReady { store } =>
-      match attempt_state_write(store: store, member: AttemptKeyRecord, content: attempt_key) {
-        FilesystemWriteRefused { path: _, error: e } =>
-          AttemptStateInitializationFailed { step: "attempt-key-write", detail: e }
-        FilesystemWritten { path: _ } =>
-              match attempt_state_write(store: store, member: AttemptAlignmentBinding, content: alignment_binding_text(binding: binding)) {
-                FilesystemWriteRefused { path: _, error: e } =>
-                  AttemptStateInitializationFailed { step: "attempt-alignment-binding-write", detail: e }
-                FilesystemWritten { path: _ } =>
-                  match attempt_state_write(store: store, member: AttemptProcessFingerprint, content: process_fingerprint as String) {
-                    FilesystemWriteRefused { path: _, error: _ } =>
-                      AttemptStateInitializationFailed {
-                        step: "attempt-process-fingerprint-write",
-                        detail: "the spawn's selected process fingerprint could not be recorded in the attempt state",
-                      }
+  // NO ATTEMPT RESOURCE IS STAGED FOR A LAUNCH THAT CANNOT BE ANSWERED (merge review of 415ab108e2d, P1).
+  // Everything below this point is an attempt's own materialization: the attempt-state directory and its key,
+  // alignment, fingerprint, admission and launch records, the worker event log, the validation receipt, the
+  // oracle pin and the spawn origin, and last of all the request binding. A dispatch that declares no leaf a
+  // decomposed item has therefore refuses HERE, at the entry -- not after all of that has been written, which is
+  // what this review found (belt_spawn_stage asks the same admission before it claims and builds a worktree).
+  // Both callers consume the ONE admission (dispatch_declaration_admission_before_staging, which asks the
+  // guard dispatch_grain_admission -> gunbc.roadmap.roadmap_decomposition
+  // roadmap_claimed_grain_admissible, the guard gunbc.roadmap.roadmap_serve's assign route and
+  // gunbc.roadmap.roadmap_event_cli ask, and measures an explicit declaration against the claim the attempt's
+  // own binding record holds); this is a second caller of that law, not a second grain law, and
+  // LaunchForClaim passes it because its claim's grain was admitted when a human assignment opened the claim.
+  // THIS ROUTE ESTABLISHES the binding: it is the initializer that appends the claim and commits the record,
+  // so a record that is not there yet is the state a fresh dispatch starts from, not a lost fact (merge
+  // review of eb2c116eed9, P1-A: the two ends of the binding are different questions).
+  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at, route: DispatchEstablishesBinding) {
+    Present { value: refused } =>
+      AttemptStateInitializationFailed { step: refused.step, detail: join(["nothing was staged for this attempt: ", refused.reason], "") }
+    Absent =>
+      match attempt_state_open(instance: instance, node: node.node as String, attempt_key: attempt_key) {
+        AttemptStateUnready { detail } =>
+          AttemptStateInitializationFailed { step: "attempt-state-directory", detail: detail }
+        AttemptStateReady { store } =>
+          match attempt_state_write(store: store, member: AttemptKeyRecord, content: attempt_key) {
+            FilesystemWriteRefused { path: _, error: e } =>
+              AttemptStateInitializationFailed { step: "attempt-key-write", detail: e }
+            FilesystemWritten { path: _ } =>
+                  match attempt_state_write(store: store, member: AttemptAlignmentBinding, content: alignment_binding_text(binding: binding)) {
+                    FilesystemWriteRefused { path: _, error: e } =>
+                      AttemptStateInitializationFailed { step: "attempt-alignment-binding-write", detail: e }
                     FilesystemWritten { path: _ } =>
-                      match attempt_state_write(store: store, member: AttemptEnvironmentAdmission, content: admission_receipt) {
-                        FilesystemWriteRefused { path: _, error: e } =>
-                          AttemptStateInitializationFailed { step: "attempt-admission-write", detail: e }
+                      match attempt_state_write(store: store, member: AttemptProcessFingerprint, content: process_fingerprint as String) {
+                        FilesystemWriteRefused { path: _, error: _ } =>
+                          AttemptStateInitializationFailed {
+                            step: "attempt-process-fingerprint-write",
+                            detail: "the spawn's selected process fingerprint could not be recorded in the attempt state",
+                          }
                         FilesystemWritten { path: _ } =>
-                          match attempt_state_write(store: store, member: AttemptLaunchIdentity, content: serialize_json(v: attempt_launch_record_json(id: launch, attempt_key: attempt_key as NonEmptyStr))) {
+                          match attempt_state_write(store: store, member: AttemptEnvironmentAdmission, content: admission_receipt) {
                             FilesystemWriteRefused { path: _, error: e } =>
-                              AttemptStateInitializationFailed { step: "attempt-launch-write", detail: e }
+                              AttemptStateInitializationFailed { step: "attempt-admission-write", detail: e }
                             FilesystemWritten { path: _ } =>
-                              match attempt_append_log_host_create(
-                                instance: instance,
-                                node: node.node as String,
-                                attempt_key: attempt_key,
-                                member: AttemptWorkerEvents,
-                              ) {
-                                AttemptAppendLogHostUnready { detail: events_detail } =>
-                                  AttemptStateInitializationFailed {
-                                    step: "attempt-events-initialize",
-                                    detail: events_detail,
-                                  }
-                                AttemptAppendLogCreateRefused { detail: events_detail } =>
-                                  AttemptStateInitializationFailed {
-                                    step: "attempt-events-initialize",
-                                    detail: events_detail,
-                                  }
-                                AttemptAppendLogAlreadyExists { path: existing_path } =>
-                                  AttemptStateInitializationFailed {
-                                    step: "attempt-events-initialize",
-                                    detail: "events member already exists at: " + existing_path + " (stale file from a prior attempt, refusing to project it as this attempt's stream)",
-                                  }
-                                AttemptAppendLogHostLegacyRefused { cause: c } =>
-                                  AttemptStateInitializationFailed {
-                                    step: "attempt-events-initialize",
-                                    detail: match c {
-                                      LegacyFramingMismatch { entry: e } => "append-log legacy framing mismatch on entry: " + e
-                                      LegacyDuplicateClaim { entries: es } => "append-log legacy duplicate claim on entries: " + join(es, ", ")
-                                    },
-                                  }
-                                AttemptAppendLogCreated { path: _, created_mode: _ } =>
-                                  match attempt_state_write(
-                                    store: store,
-                                    member: AttemptValidationReceipt,
-                                    content: validation_receipt_json(
-                                      verdict: ValidationNotRun,
-                                      observations: belt_oracle_observations_in_worktree(
-                                        contract: node.execution,
-                                        worktree: dispatch_worktree_path_for_instance(
-                                          instance: instance,
-                                          node_id: node.node,
-                                          attempt_key: attempt_key,
-                                        ),
-                                      ),
-                                    ),
+                              match attempt_state_write(store: store, member: AttemptLaunchIdentity, content: serialize_json(v: attempt_launch_record_json(id: launch, attempt_key: attempt_key as NonEmptyStr))) {
+                                FilesystemWriteRefused { path: _, error: e } =>
+                                  AttemptStateInitializationFailed { step: "attempt-launch-write", detail: e }
+                                FilesystemWritten { path: _ } =>
+                                  // THE WORKER EVENT LOG IS ESTABLISHED STATE, NOT A STEP TO REDO (merge review of
+                                  // 377d61e9f10, P1). An attempt interrupted after its claim append and before its
+                                  // binding commit comes back through this route with its log already present;
+                                  // refusing there made the crash unrecoverable, because the binding -- the only
+                                  // thing still missing -- is written after the log. So an existing member is
+                                  // ESTABLISHED by reading it, never deleted, never overwritten: the file lives in
+                                  // this attempt's own keyed directory, so what is there is this attempt's stream.
+                                  // A member that exists but cannot be read is a refusal, because projecting an
+                                  // unobservable file as this attempt's stream is the conflation the step exists
+                                  // to prevent.
+                                  let events_decision = match attempt_append_log_host_create(
+                                    instance: instance,
+                                    node: node.node as String,
+                                    attempt_key: attempt_key,
+                                    member: AttemptWorkerEvents,
                                   ) {
-                                    FilesystemWriteRefused { path: _, error: _ } =>
-                                      AttemptStateInitializationFailed {
-                                        step: "attempt-validation-receipt-initialize",
-                                        detail: "the not-run validation receipt could not be written beside the attempt; without it a later unreadable receipt is indistinguishable from an absent one, which is the conflation this initialization exists to remove",
+                                    AttemptAppendLogHostUnready { detail: events_detail } =>
+                                      AttemptEventsRefused { detail: events_detail }
+                                    AttemptAppendLogCreateRefused { detail: events_detail } =>
+                                      AttemptEventsRefused { detail: events_detail }
+                                    AttemptAppendLogAlreadyExists { path: existing_path } =>
+                                      match attempt_events_member_read(path: existing_path) {
+                                        AttemptEventsReadable { content: _ } => AttemptEventsEstablished
+                                        AttemptEventsUnreadable { detail } => AttemptEventsRefused {
+                                          detail: join(["the worker event log already exists at ", existing_path, " and could not be read to establish it as this attempt's own stream: ", detail], ""),
+                                        }
                                       }
-                                    FilesystemWritten { path: _ } =>
-                                      match belt_persist_oracle_pin_for_instance(
-                                        instance: instance,
-                                        node: node,
-                                        attempt_key: attempt_key,
-                                        capture: belt_attempt_oracle_pin_capture_for_instance(
-                                          instance: instance,
-                                          node: node,
-                                          attempt_key: attempt_key,
+                                    AttemptAppendLogHostLegacyRefused { cause: c } =>
+                                      AttemptEventsRefused {
+                                        detail: match c {
+                                          LegacyFramingMismatch { entry: e } => "append-log legacy framing mismatch on entry: " + e
+                                          LegacyDuplicateClaim { entries: es } => "append-log legacy duplicate claim on entries: " + join(es, ", ")
+                                        },
+                                      }
+                                    AttemptAppendLogCreated { path: _, created_mode: _ } => AttemptEventsEstablished
+                                  }
+                                  match events_decision {
+                                    AttemptEventsRefused { detail } =>
+                                      AttemptStateInitializationFailed { step: "attempt-events-initialize", detail: detail }
+                                    AttemptEventsEstablished =>
+                                      match attempt_state_write(
+                                        store: store,
+                                        member: AttemptValidationReceipt,
+                                        content: validation_receipt_json(
+                                          verdict: ValidationNotRun,
+                                          observations: belt_oracle_observations_in_worktree(
+                                            contract: node.execution,
+                                            worktree: dispatch_worktree_path_for_instance(
+                                              instance: instance,
+                                              node_id: node.node,
+                                              attempt_key: attempt_key,
+                                            ),
+                                          ),
                                         ),
                                       ) {
-                                        OraclePinPersisted =>
-                                          match belt_persist_spawn_origin_for_instance(
+                                        FilesystemWriteRefused { path: _, error: _ } =>
+                                          AttemptStateInitializationFailed {
+                                            step: "attempt-validation-receipt-initialize",
+                                            detail: "the not-run validation receipt could not be written beside the attempt; without it a later unreadable receipt is indistinguishable from an absent one, which is the conflation this initialization exists to remove",
+                                          }
+                                        FilesystemWritten { path: _ } =>
+                                          match belt_persist_oracle_pin_for_instance(
                                             instance: instance,
                                             node: node,
                                             attempt_key: attempt_key,
-                                            executor: executor,
+                                            capture: belt_attempt_oracle_pin_capture_for_instance(
+                                              instance: instance,
+                                              node: node,
+                                              attempt_key: attempt_key,
+                                            ),
                                           ) {
-                                            SpawnOriginRecorded =>
-                                              match attempt_request_binding_commit_for_instance(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request) {
-                                                RequestBindingCommitted { binding: _ } => AttemptStateInitialized
-                                                RequestBindingCommitRefused { step, detail } =>
+                                            OraclePinPersisted =>
+                                              match belt_persist_spawn_origin_for_instance(
+                                                instance: instance,
+                                                node: node,
+                                                attempt_key: attempt_key,
+                                                executor: executor,
+                                              ) {
+                                                SpawnOriginRecorded =>
+                                                  match attempt_request_binding_commit_for_instance(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at) {
+                                                    RequestBindingCommitted { binding: _ } => AttemptStateInitialized
+                                                    RequestBindingCommitRefused { step, detail } =>
+                                                      AttemptStateInitializationFailed { step: step, detail: detail }
+                                                  }
+                                                SpawnOriginRecordFailed { step, detail } =>
                                                   AttemptStateInitializationFailed { step: step, detail: detail }
                                               }
-                                            SpawnOriginRecordFailed { step, detail } =>
-                                              AttemptStateInitializationFailed { step: step, detail: detail }
-                                          }
-                                        OraclePinSpawnRefused { reason } =>
-                                          AttemptStateInitializationFailed {
-                                            step: "validation-oracle-pin",
-                                            detail: reason,
-                                          }
-                                        OraclePinPersistWriteFailed { detail } =>
-                                          AttemptStateInitializationFailed {
-                                            step: "attempt-oracle-pin-persist",
-                                            detail: detail,
+                                            OraclePinSpawnRefused { reason } =>
+                                              AttemptStateInitializationFailed {
+                                                step: "validation-oracle-pin",
+                                                detail: reason,
+                                              }
+                                            OraclePinPersistWriteFailed { detail } =>
+                                              AttemptStateInitializationFailed {
+                                                step: "attempt-oracle-pin-persist",
+                                                detail: detail,
+                                              }
                                           }
                                       }
                                   }
@@ -1088,7 +1270,7 @@ fn belt_attempt_state_initialize_for_instance(
                           }
                       }
                   }
-              }
+          }
       }
   }
 }
@@ -2796,6 +2978,20 @@ fn belt_actuate_spawn_for_instance(
   executor: DispatchExecutorRequest,
 ) -> BeltSpawnOutcome {
   let decision = belt_continuation_decision_for_instance(instance: instance, node_id: node.node)
+  // NOTHING THIS LAUNCH COULD BE REFUSED FOR IS WRITTEN FIRST: the grain of a fresh start is judged here,
+  // above the footprint, the environment, the selection, the provider preflight, the drain's helper revision
+  // and the attempt identity's one durable mint (merge review of eb2c116eed9, P1-B -- an order for a decomposed
+  // node used to spend its first-attempt slot to be refused below it).
+  match belt_fresh_launch_grain_admission(node: node, decision: decision, request: request) {
+    Present { value: refused } =>
+      SpawnFailed {
+        node_id: node.node as String,
+        step: refused.step,
+        detail: join(["nothing was minted, selected, placed or staged for this launch: ", refused.reason], ""),
+        provider: belt_dispatch_spawn_unselected_provider_wire_label(),
+        launch: launch,
+      }
+    Absent =>
   match belt_footprint_admission_for_instance(instance: instance) {
     FootprintRefused { step: fst, detail: fd } =>
       SpawnFailed {
@@ -2873,6 +3069,7 @@ fn belt_actuate_spawn_for_instance(
         }
       }
     }
+  }
   }
   }
 }
@@ -3397,7 +3594,37 @@ fn belt_actuate_spawn_with_origin(
   let instance = addressing.instance
   let node = addressing.node
   let attempt_key = addressing.attempt_key
-  let resolution = alignment_resolve(
+  // ADMISSION BEFORE ANYTHING IS WRITTEN (merge reviews of 415ab108e2d and eac0e6863eb; the review of
+  // 377d61e9f10 added that validation must not write, and this review added that the RESUME branch judged
+  // nothing at all). Below this point the route builds the spawn plan, takes the session placement, stages
+  // the worktree claim and the worktree, the attempt-state records, the worker event log, the validation
+  // receipt, the oracle pin and the spawn origin. A launch that cannot be answered is refused HERE, with
+  // none of that: not after the placement, and not after the tree, because either leaves a half-written
+  // attempt behind. Both branches of the route -- the run that adds a worktree and the resume that skips
+  // initialization -- sit behind this one check, so a resume is measured too: the RESUMED branch runs no
+  // initialization and so never reaches the binding commit or the carrier's same-command comparison, which
+  // leaves this as the only place an explicit declaration on a resume can be judged at all. A resume that
+  // declares a leaf is measured against the claim its own binding record holds, by the same authority the
+  // launch commit asks (gunbc.roadmap.roadmap_attempt_request_binding
+  // dispatch_declaration_admission_before_staging -- the same grain guard the human assignment routes ask,
+  // gunbc.roadmap.roadmap_decomposition roadmap_claimed_grain_admissible, in its own words, and the same
+  // carrier prior the commit asks): ONE law, a second caller, never a second law. LaunchForClaim carries a
+  // claim a human assignment already opened and admitted, so its grain is not this route's to re-judge.
+  // WHICH END OF THE BINDING THIS LAUNCH IS ON is the run's own words: the worker that ADDS a worktree is
+  // the launch that establishes the record, and the RESUMED worker -- the one arm of this route that runs no
+  // initializer, and so commits nothing -- consumes the record its own dispatch wrote. A resume that declares
+  // a leaf therefore has to be answered by that record, and a record that is absent or unreadable refuses
+  // located, before the placement and the staging (merge review of eb2c116eed9, P1-A).
+  let declaration_route = match run {
+    DispatchWorkerResumed { ordinal: _ } => DispatchConsumesBinding
+    DispatchWorkerFirst => DispatchEstablishesBinding
+    DispatchWorkerContinuedFrom { branch: _ } => DispatchEstablishesBinding
+  }
+  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at, route: declaration_route) {
+    Present { value: refused } =>
+      SpawnFailed { node_id: node.node as String, step: refused.step, detail: join(["nothing was staged for this launch: ", refused.reason], ""), provider: provider_wire_label, launch: launch }
+    Absent =>
+      let resolution = alignment_resolve(
     node_id: node.node as String,
     turns_elapsed: 1,
     state: alignment_base_cadence_state(),
@@ -3449,19 +3676,20 @@ fn belt_actuate_spawn_with_origin(
         BeltPlacementRefused { detail } =>
           SpawnNotAdmitted { node_id: node.node as String, refusal: LaunchNoPlacementGrant { detail: detail } }
         BeltPlacementNotHeld =>
-          belt_spawn_admitted(prepared: prepared, workdir: workdir, admission_receipt: admission_receipt, provider_wire_label: provider_wire_label, launch: launch, cmds: cmds, binding: binding, placement: none, request: request, process_fingerprint: process_fingerprint, run: run)
+          belt_spawn_admitted(prepared: prepared, workdir: workdir, admission_receipt: admission_receipt, provider_wire_label: provider_wire_label, launch: launch, cmds: cmds, binding: binding, placement: none, request: request, process_fingerprint: process_fingerprint, run: run, probed_at: probed_at)
         BeltPlacementHeld { held } =>
           belt_spawn_release_unless_spawned(
             held: held,
             provider_wire_label: provider_wire_label,
             launch: launch,
-            outcome: belt_spawn_admitted(prepared: prepared, workdir: workdir, admission_receipt: admission_receipt, provider_wire_label: provider_wire_label, launch: launch, cmds: cmds, binding: binding, placement: Present { value: held }, request: request, process_fingerprint: process_fingerprint, run: run),
+            outcome: belt_spawn_admitted(prepared: prepared, workdir: workdir, admission_receipt: admission_receipt, provider_wire_label: provider_wire_label, launch: launch, cmds: cmds, binding: binding, placement: Present { value: held }, request: request, process_fingerprint: process_fingerprint, run: run, probed_at: probed_at),
           )
       }
       }
   }
   }
   }
+    }
 }
 
 // THE PER-ATTEMPT PROOF, run by the SPAWN and nothing else. The grant argv come in the spawn bundle
@@ -3579,6 +3807,7 @@ fn belt_spawn_admitted(
   request: AttemptLaunchRequest,
   process_fingerprint: NonEmptyStr,
   run: DispatchWorkerRun,
+  probed_at: String,
 ) -> BeltSpawnOutcome
   admit_callers: [
     decl_ref(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_actuate_spawn_with_origin"),
@@ -3592,7 +3821,7 @@ fn belt_spawn_admitted(
   match belt_spawn_stage(
     prepared: prepared, workdir: workdir, admission_receipt: admission_receipt,
     provider_wire_label: provider_wire_label, launch: launch, cmds: cmds, binding: binding,
-    request: request, process_fingerprint: process_fingerprint, run: run,
+    request: request, process_fingerprint: process_fingerprint, run: run, probed_at: probed_at,
   ) {
     Present { value: failed } => failed
     Absent =>
@@ -3840,6 +4069,7 @@ fn belt_spawn_stage(
   request: AttemptLaunchRequest,
   process_fingerprint: NonEmptyStr,
   run: DispatchWorkerRun,
+  probed_at: String,
 ) -> BeltSpawnOutcome? {
   let addressing = belt_spawn_addressing(prepared: prepared)
   let instance = addressing.instance
@@ -3854,75 +4084,97 @@ fn belt_spawn_stage(
     DispatchWorkerFirst => true
     DispatchWorkerContinuedFrom { branch: _ } => true
   }
+  // ADMISSION BEFORE ANY ATTEMPT RESOURCE IS STAGED (merge review of 415ab108e2d, P1; extended by the review
+  // of eac0e6863eb, P1). Below this point the route writes the worktree claim and the worktree itself, the
+  // attempt-state records, the worker event log, the validation receipt, the oracle pin and the spawn origin --
+  // and now that a dispatch declares its leaf, an automatic dispatch that declares none when it owes one (the
+  // timer's Pathless on a FRESH attempt), or declares a leaf the item's decomposition never named, is refused
+  // HERE, or it is refused AFTER all of that, which is the half-written attempt the first review found. And
+  // because the RESUME branch below skips initialization -- and with it the binding commit and the carrier's
+  // same-command comparison -- this is the only place a resume's declaration can be judged at all: a resume
+  // that declares a leaf is measured against the claim the attempt's own binding record holds, and refuses
+  // when that claim's command says otherwise. The law is ONE authority
+  // (gunbc.roadmap.roadmap_attempt_request_binding dispatch_declaration_admission_before_staging, which asks
+  // the same grain guard the human assignment routes ask --
+  // gunbc.roadmap.roadmap_decomposition roadmap_claimed_grain_admissible, in its own words -- and the same
+  // carrier prior the launch commit asks): this is a second caller of that one law, not a second law.
+  // LaunchForClaim carries a claim a human assignment already opened and admitted, so its grain is not this
+  // route's to re-judge -- re-asking about a grain the request does not carry would invent a fact. Both
+  // branches below (the run that adds a worktree, and the resume) sit behind this check, so neither stages any
+  // attempt resource for a launch that cannot be answered.
+  // THE GUARD IS NOT HERE (merge review of eac0e6863eb, P1): it runs at the head of
+  // belt_actuate_spawn_with_origin, above the spawn plan, the placement and every attempt resource, so both
+  // branches below are already admitted work and nothing here re-asks it. See the comment there.
   if run_adds_worktree {
-    // The claim step is BY KIND (D3): a FIRST attempt has no prior claim, so it is created write-before-acquire;
-    // a RESTORE (DispatchWorkerContinuedFrom -- the same-key rebuild of a reaped attempt) REOPENS the prior
-    // attempt's own claim on its CAS slot (belt_worktree_claim_for_restore -> worktree_claim_reopen_settled) rather
-    // than a fresh create, which would lose the race to the still-present record and fail the rebuild, orphaning the
-    // tree. Resumed never adds a worktree, so its arm is unreachable here but is named for closed-variant elimination.
-    let claim_written = match run {
-      DispatchWorkerContinuedFrom { branch: _ } => belt_worktree_claim_for_restore(instance: instance, node_id: node.node as String, attempt_key: attempt_key)
-      DispatchWorkerFirst => belt_worktree_claim_before_add(instance: instance, node_id: node.node as String, attempt_key: attempt_key)
-      DispatchWorkerResumed { ordinal: _ } => belt_worktree_claim_before_add(instance: instance, node_id: node.node as String, attempt_key: attempt_key)
-    }
-    match claim_written {
-      WorktreeClaimNotRecorded { detail } => Present { value: SpawnFailed { node_id: node.node as String, step: "worktree-claim", detail: detail, provider: provider_wire_label, launch: launch } }
-      WorktreeClaimRecorded =>
-        match belt_spawn_worktree_steps(
-          instance: instance,
-          worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node.node, attempt_key: attempt_key),
-          cmds: cmds,
-          workdir: workdir,
-        ) {
-          ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
-          ExecStepsOk =>
-            match belt_worker_git_entry_grant_readback(cmds: cmds, workdir: workdir, group: fleet_posix_worker_shared_group_name) {
+        // The claim step is BY KIND (D3): a FIRST attempt has no prior claim, so it is created write-before-acquire;
+        // a RESTORE (DispatchWorkerContinuedFrom -- the same-key rebuild of a reaped attempt) REOPENS the prior
+        // attempt's own claim on its CAS slot (belt_worktree_claim_for_restore -> worktree_claim_reopen_settled) rather
+        // than a fresh create, which would lose the race to the still-present record and fail the rebuild, orphaning the
+        // tree. Resumed never adds a worktree, so its arm is unreachable here but is named for closed-variant elimination.
+        let claim_written = match run {
+          DispatchWorkerContinuedFrom { branch: _ } => belt_worktree_claim_for_restore(instance: instance, node_id: node.node as String, attempt_key: attempt_key)
+          DispatchWorkerFirst => belt_worktree_claim_before_add(instance: instance, node_id: node.node as String, attempt_key: attempt_key)
+          DispatchWorkerResumed { ordinal: _ } => belt_worktree_claim_before_add(instance: instance, node_id: node.node as String, attempt_key: attempt_key)
+        }
+        match claim_written {
+          WorktreeClaimNotRecorded { detail } => Present { value: SpawnFailed { node_id: node.node as String, step: "worktree-claim", detail: detail, provider: provider_wire_label, launch: launch } }
+          WorktreeClaimRecorded =>
+            match belt_spawn_worktree_steps(
+              instance: instance,
+              worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node.node, attempt_key: attempt_key),
+              cmds: cmds,
+              workdir: workdir,
+            ) {
               ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
               ExecStepsOk =>
-                match belt_attempt_worktree_observe(instance: instance, node_id: node.node, attempt_key: attempt_key) {
-                  AttemptWorktreeAbsent { path } =>
-                    Present { value: SpawnFailed { node_id: node.node as String, step: "worktree-establish", detail: join(["git worktree add reported success and no worktree is present at ", path], ""), provider: provider_wire_label, launch: launch } }
-                  AttemptWorktreeUnobserved { path, cause } =>
-                    Present { value: SpawnFailed { node_id: node.node as String, step: "worktree-establish", detail: join(["the worktree at ", path, " could not be observed after git worktree add: ", cause], ""), provider: provider_wire_label, launch: launch } }
-                  AttemptWorktreePresent { path: _ } =>
-                    match belt_worker_traversal_before_spawn(instance: instance, container: cmds.session_container) {
-                      ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
-                      ExecStepsOk =>
-                        match belt_attempt_state_initialize_for_instance(
-                          instance: instance,
-                          node: node,
-                          attempt_key: attempt_key,
-                          admission_receipt: admission_receipt,
-                          launch: launch,
-                          binding: binding,
-                          request: request,
-                          process_fingerprint: process_fingerprint,
-                          executor: prepared_attempt_executor_origin(prepared: prepared),
-                        ) {
-                          AttemptStateInitializationFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
-                          AttemptStateInitialized =>
-                            match belt_exec_steps(
-                              steps: [BeltExecStep { step: "attempt-current-publish", command: cmds.attempt_current_pointer }],
-                              workdir: workdir,
+                match belt_worker_git_entry_grant_readback(cmds: cmds, workdir: workdir, group: fleet_posix_worker_shared_group_name) {
+                  ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
+                  ExecStepsOk =>
+                    match belt_attempt_worktree_observe(instance: instance, node_id: node.node, attempt_key: attempt_key) {
+                      AttemptWorktreeAbsent { path } =>
+                        Present { value: SpawnFailed { node_id: node.node as String, step: "worktree-establish", detail: join(["git worktree add reported success and no worktree is present at ", path], ""), provider: provider_wire_label, launch: launch } }
+                      AttemptWorktreeUnobserved { path, cause } =>
+                        Present { value: SpawnFailed { node_id: node.node as String, step: "worktree-establish", detail: join(["the worktree at ", path, " could not be observed after git worktree add: ", cause], ""), provider: provider_wire_label, launch: launch } }
+                      AttemptWorktreePresent { path: _ } =>
+                        match belt_worker_traversal_before_spawn(instance: instance, container: cmds.session_container) {
+                          ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
+                          ExecStepsOk =>
+                            match belt_attempt_state_initialize_for_instance(
+                              instance: instance,
+                              node: node,
+                              attempt_key: attempt_key,
+                              admission_receipt: admission_receipt,
+                              launch: launch,
+                              binding: binding,
+                              request: request,
+                              process_fingerprint: process_fingerprint,
+                              executor: prepared_attempt_executor_origin(prepared: prepared),
+                              probed_at: probed_at,
                             ) {
-                              ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
-                              ExecStepsOk => none
+                              AttemptStateInitializationFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
+                              AttemptStateInitialized =>
+                                match belt_exec_steps(
+                                  steps: [BeltExecStep { step: "attempt-current-publish", command: cmds.attempt_current_pointer }],
+                                  workdir: workdir,
+                                ) {
+                                  ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
+                                  ExecStepsOk => none
+                                }
                             }
                         }
                     }
                 }
             }
         }
-    }
-  } else {
-    match belt_attempt_worktree_observe(instance: instance, node_id: node.node, attempt_key: attempt_key) {
-      AttemptWorktreePresent { path: _ } => none
-      AttemptWorktreeAbsent { path } =>
-        Present { value: SpawnFailed { node_id: node.node as String, step: "resume-worktree", detail: join(["the session to resume has no worktree at ", path, "; its work is not where the resume would continue it"], ""), provider: provider_wire_label, launch: launch } }
-      AttemptWorktreeUnobserved { path, cause } =>
-        Present { value: SpawnFailed { node_id: node.node as String, step: "resume-worktree", detail: join(["the worktree at ", path, " could not be observed before resuming: ", cause], ""), provider: provider_wire_label, launch: launch } }
-    }
-  }
+      } else {
+        match belt_attempt_worktree_observe(instance: instance, node_id: node.node, attempt_key: attempt_key) {
+          AttemptWorktreePresent { path: _ } => none
+          AttemptWorktreeAbsent { path } =>
+            Present { value: SpawnFailed { node_id: node.node as String, step: "resume-worktree", detail: join(["the session to resume has no worktree at ", path, "; its work is not where the resume would continue it"], ""), provider: provider_wire_label, launch: launch } }
+          AttemptWorktreeUnobserved { path, cause } =>
+            Present { value: SpawnFailed { node_id: node.node as String, step: "resume-worktree", detail: join(["the worktree at ", path, " could not be observed before resuming: ", cause], ""), provider: provider_wire_label, launch: launch } }
+        }
+      }
 }
 
 type BeltTeardownOutcome
@@ -4155,7 +4407,13 @@ fn belt_actuate_spawn_member(instance: HostDashboardInstance, m: DispatchMember,
             node: node,
             probed_at: probed_at as String,
             launch: launch,
-            request: LaunchAutonomous,
+            // THE TIMER DECLARES NO LEAF, so a decomposed item's fresh dispatch fails closed at the grain
+            // guard before any work starts (gunbc.roadmap.roadmap_attempt_request_binding
+            // attempt_request_binding_commit_for_instance, step "dispatch-claim-grain"). That pause is the
+            // ruling, not an accident of this call: the producer that selects the leaf (the brief's belt)
+            // must render its selection into this declaration, and one selection then feeds both the brief
+            // and the claim. A whole-item (undecomposed) item is unaffected: Pathless is its fact.
+            request: LaunchAutonomous { grain: Pathless },
             executor: ExecutorDefault,
           )
         Absent =>
@@ -5351,7 +5609,8 @@ fn belt_tick_teardown_ok_count(t: BeltTickResult) -> Int {
 }
 
 // One belt tick against the LIVE roadmap reads the roadmap authority + merged PRs, builds the ready
-// frontier, and reconciles it in the instance's declared spawn mode (instance.belt_spawn_mode) at its capacity.
+// frontier, and reconciles it in the instance's effective spawn mode (dashboard_instance_spawn_mode: the stage
+// default, or the row's explicit override) at its capacity.
 // gunbc.roadmap.roadmap_belt_tick_cli belt_run_once_cli is the executable entrypoint (`gunbc run --function belt_run_once_cli`, wet):
 // it requires the deployment's GUNBC_BELT_SPAWN_WORKDIR, resolves that root to its dashboard
 // instance, ticks against it, and persists the BeltTickReceipt and the served observation.
@@ -5391,7 +5650,7 @@ fn belt_run_once_admitted_in(
       BeltTickResult {
         host_refusal: Present { value: LaunchAuthorityUnobserved { detail: detail } },
         wholesale: TickPassesRun,
-        reconcile: belt_tick_empty_reconcile(state: instance.belt_spawn_mode),
+        reconcile: belt_tick_empty_reconcile(state: dashboard_instance_spawn_mode(instance: instance)),
         spawn_outcomes: [],
         teardown_outcomes: [],
         discovery: belt_discover_for_instance(instance: instance),
@@ -5402,7 +5661,7 @@ fn belt_run_once_admitted_in(
     RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } =>
       belt_tick_for_instance(
         instance: instance,
-        state: instance.belt_spawn_mode,
+        state: dashboard_instance_spawn_mode(instance: instance),
         frontier: spawn_frontier(
           doc: doc, merged: authored_merged_prs(), accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched,
         ),
@@ -6993,6 +7252,42 @@ type SharedComputationObservation
   | SharedComputationAbsent { absence: SharedComputationAbsence }
   | SharedComputationRefused { cause: String }
 
+// WHAT THE RECEIPT'S POPULATION SAYS ABOUT THE SHARED COMPUTATION, read off the field. Three answers
+// and no fourth: the executions that carry a citation, a population that ESTABLISHES nothing ran (which
+// is an absence the receipt states), and a population that could not be read (which states nothing and
+// is a refusal, never an absence). The empty list used to answer the last two with one value.
+type SharedComputationPopulationReading
+  = SharedComputationPopulationCitations { citations: List<SharedComputationCitation> }
+  | SharedComputationPopulationEstablishesNone
+  | SharedComputationPopulationUnreadable { reason: String }
+
+fn shared_computation_citations_of(population: ExecutedPopulation) -> List<SharedComputationCitation> {
+  fold(executed_ran_executions(population: population), init: [], f: (acc, e) => match e.computation {
+    Present { value: c } => acc |> append(c)
+    Absent => acc
+  })
+}
+
+fn shared_computation_reading_of_population(
+  population: ExecutedPopulation,
+) -> SharedComputationPopulationReading {
+  if executed_population_was_unreadable(population: population) {
+    SharedComputationPopulationUnreadable {
+      reason: join([
+        "the receipt's executed population could not be read: ",
+        executed_population_text(population: population),
+      ], ""),
+    }
+  } else {
+    let citations = shared_computation_citations_of(population: population)
+    if count(citations) == 0 {
+      SharedComputationPopulationEstablishesNone
+    } else {
+      SharedComputationPopulationCitations { citations: citations }
+    }
+  }
+}
+
 // DECLARED FRONTIER (gunbc.design_argument::consumption): this reader's consumer is the dogfood route's
 // shared-computation stage, gunbc.roadmap.roadmap_dogfood_route DogfoodRouteReceipt (gunbc#13077), which is not
 // on this change's base.
@@ -7022,17 +7317,23 @@ fn shared_computation_observe_for_attempt(
         ExactVerificationReceiptPresent { text } =>
           match verification_receipt_decode(receipt: text) {
             VerificationReceiptUndecodable { reason } => SharedComputationRefused { cause: reason }
-            VerificationReceiptDecoded { receipt } => {
-              let citations = fold(receipt.executions, init: [], f: (acc, e) => match e.computation {
-                Present { value: c } => acc |> append(c)
-                Absent => acc
-              })
-              if count(citations) == 0 {
-                SharedComputationAbsent { absence: ReceiptRecordsNoSharedComputation }
-              } else {
-                SharedComputationObserved { head_sha: head as String, window_identity: window_identity, citations: citations }
+            VerificationReceiptDecoded { receipt } =>
+              match shared_computation_reading_of_population(population: receipt.executed) {
+                SharedComputationPopulationUnreadable { reason } =>
+                  // THE POPULATION COULD NOT BE READ. This is not the same observation as "nothing
+                  // ran", and the reader that conflates them reports an absence it did not observe:
+                  // a receipt whose population is unreadable may have run the work and lost the
+                  // record of it, which is a fault to chase, not an absence to bill.
+                  SharedComputationRefused { cause: reason }
+                SharedComputationPopulationEstablishesNone =>
+                  SharedComputationAbsent { absence: ReceiptRecordsNoSharedComputation }
+                SharedComputationPopulationCitations { citations } =>
+                  SharedComputationObserved {
+                    head_sha: head as String,
+                    window_identity: window_identity,
+                    citations: citations,
+                  }
               }
-            }
           }
       }
   }
@@ -9968,8 +10269,13 @@ type BeltVerifyOutcome
   | VerifyEvidenceUnreadable { node_id: String, detail: String }
   | VerifyRefused { node_id: String, cause: String }
 
+// WHAT ONE ATTEMPT'S VERIFY PASS DID. `executed` is the pass's executed POPULATION, not a list of
+// what happened to be recorded: the arm that says nothing ran is what the pass says it with, and the
+// arm that says it could not tell is never collapsed into either of the others. `verdict` is the
+// pass's verdict. A refusal carries its cause in its own typed field (roadmap_validation_oracle), and
+// the population says what ran alongside it -- both are required, and neither is read off the other.
 type BeltValidationRun {
-  executions: List<ValidationExecution>
+  executed: ExecutedPopulation
   verdict: ValidationVerdict
 }
 
@@ -10250,41 +10556,113 @@ fn belt_claim_function_names(covered: List<ValidationOperation>) -> List<String>
   })
 }
 
-// EACH COVERED CLAIM KEEPS ITS OWN VERDICT. claim_batch prints one line per function (`PASS f`, `FAIL f ...`,
-// `UNOBSERVED f ...`, `PANICKED f ...`); a claim passed only if its own `PASS f` line is present AND the run
-// ended succeeded. A function with no line of its own is not a pass (no observation is never green), and one
-// failing function never turns another's line red or green: each execution is read from its own line.
-fn belt_claim_lines(document: String, function: NonEmptyStr) -> List<String> {
-  let f = function as String
-  filter(split(s: document, delimiter: "\n"), l =>
-    belt_line_is_status_of(line: l, status: "PASS", name: f)
-      || belt_line_is_status_of(line: l, status: "FAIL", name: f)
-      || belt_line_is_status_of(line: l, status: "UNOBSERVED", name: f)
-      || belt_line_is_status_of(line: l, status: "PANICKED", name: f))
+// EACH COVERED CLAIM KEEPS ITS OWN VERDICT, READ AS THE ROUTE PRINTS IT. The runner of a claim batch is
+// `gunbc test` (gunbc.compute.work_provider_local compute_claim_argv -> gunbc.gunbc_cli_command), and its fold
+// (src target_invocation_host claim_route_fold) prints one line per claim: the FULL admitted label, the verdict
+// word (HELD / DID-NOT-HOLD / UNOBSERVED), then `outcome=<closed kind>` and metrics -- not the retired
+// claim_batch `PASS f` grammar, which a real success matches on none of its four prefixes (reading that
+// retired shape read every real run as silence). The line is read by the route's own authority,
+// gunbc.target_invocation claim_route_located_line, and matched on the claim's FULL identity -- the label
+// derived by the label authority (gunbc.instruments.claim_operand claim_identity_operand) from the SAME
+// (entry, function) the validation carries -- so a function name under another module's label never attests
+// this claim, and a sibling whose name merely begins with this one's cannot borrow its line.
+//
+// THE OUTCOME DISTINCTION SURVIVES THE PARSE. Only HELD and DID-NOT-HOLD name an execution: a printed
+// UNOBSERVED label is the route saying this claim never resolved, and turning it into an execution would
+// manufacture the ran the population field exists to refuse. A pass is exactly one HELD line whose outcome
+// is the route's own `Pass` kind; a second line for the same label (the route prints one per operand) is
+// an anomaly that passes nothing.
+fn belt_claim_expected_label(entry: String, function: String) -> String {
+  match claim_identity_operand(entry: entry, function: function) {
+    ClaimOperand { label } => label
+    ClaimOperandUnnameable { entry: _, function: _, reason: _ } => ""
+  }
 }
 
-// A status line belongs to a claim only on the whole name: the bare line, or the name then a space.
-// A name that merely begins with another claim's name (holds / holds_after_merge) is not that claim.
-fn belt_line_is_status_of(line: String, status: String, name: String) -> Bool {
-  line == join([status, " ", name], "")
-    || starts_with(s: line, prefix: join([status, " ", name, " "], ""))
+// THE LOCATED LINES ONE CLAIM OWNS, as the route's authority reads them. An unnameable identity owns no
+// line: a claim the label authority refuses establishes nothing here either, conservatively.
+fn belt_claim_located_lines(text: String, entry: String, function: NonEmptyStr) -> List<ClaimRouteLocatedLine> {
+  let label = belt_claim_expected_label(entry: entry, function: function as String)
+  if label == "" {
+    []
+  } else {
+    fold(split(s: text, delimiter: "\n"), init: [] as List<ClaimRouteLocatedLine>, f: fn(acc, l) {
+      match claim_route_located_line(line: l) {
+        Absent => acc
+        Present { value } => if value.label == label { concat(acc, [value]) } else { acc }
+      }
+    })
+  }
 }
 
-fn belt_claim_passed(document: String, function: NonEmptyStr) -> Bool {
-  count(filter(belt_claim_lines(document: document, function: function), l => starts_with(s: l, prefix: "PASS "))) == 1
-    && count(belt_claim_lines(document: document, function: function)) == 1
+// A LINE IS AN EXECUTION WHEN ITS VERDICT SAYS THE CLAIM WAS ATTEMPTED AND ANSWERED; an UNOBSERVED
+// located line is the route reporting it was not, so it joins neither side of the population.
+fn belt_claim_located_line_is_execution(line: ClaimRouteLocatedLine) -> Bool {
+  match line.verdict {
+    ClaimHeld => true
+    ClaimDidNotHold => true
+    ClaimUnobserved => false
+  }
 }
 
-fn belt_claim_stdout(document: String, function: NonEmptyStr) -> String {
-  let ls = belt_claim_lines(document: document, function: function)
+fn belt_claim_located_line_is_pass(line: ClaimRouteLocatedLine) -> Bool {
+  match line.verdict {
+    ClaimHeld => line.outcome == claim_route_outcome_kind_pass
+    _ => false
+  }
+}
+
+// THE RAW LINES ONE CLAIM OWNS (what its execution's stdout shows): the located lines themselves, so a
+// stranger's bytes never ride along, and everything else when the claim owns no line at all (the run
+// said nothing about it -- the caller reads that as unattested, not as empty output).
+fn belt_claim_lines(document: String, entry: String, function: NonEmptyStr) -> List<String> {
+  let label = belt_claim_expected_label(entry: entry, function: function as String)
+  if label == "" {
+    []
+  } else {
+    filter(split(s: document, delimiter: "\n"), l => match claim_route_located_line(line: l) {
+      Absent => false
+      Present { value } => value.label == label
+    })
+  }
+}
+
+fn belt_claim_executed_line_count(document: String, entry: String, function: NonEmptyStr) -> Int {
+  count(filter(
+    belt_claim_located_lines(text: document, entry: entry, function: function),
+    line => belt_claim_located_line_is_execution(line: line),
+  ))
+}
+
+fn belt_claim_passed(document: String, entry: String, function: NonEmptyStr) -> Bool {
+  let lines = belt_claim_located_lines(text: document, entry: entry, function: function)
+  count(filter(lines, line => belt_claim_located_line_is_execution(line: line))) == 1
+    && count(filter(lines, line => belt_claim_located_line_is_pass(line: line))) == 1
+}
+
+fn belt_claim_stdout(document: String, entry: String, function: NonEmptyStr) -> String {
+  let ls = belt_claim_lines(document: document, entry: entry, function: function)
   if count(ls) == 0 { document } else { join(ls, "\n") }
 }
 
 fn belt_covered_claims_all_passed(covered: List<ValidationOperation>, document: String) -> Bool {
   count(filter(covered, v => match v {
-    GunbcClaimValidation { entry: _, function } => !belt_claim_passed(document: document, function: function)
+    GunbcClaimValidation { entry, function } => !belt_claim_passed(document: document, entry: entry as String, function: function)
     _ => true
   })) == 0
+}
+
+// WHETHER EVERY COVERED CLAIM PASSED, read from the run's REFERENCED OUTPUT and never from the
+// envelope. A pass is only establishable from the text the provider's writer filed at `log_path`; an
+// envelope with no output, or one that cannot be read, establishes no pass for anyone -- the caller
+// keeps it as a run that did not all pass, and the POPULATION reader separately refuses to call that
+// a nothing-ran (belt_claim_run_population), which is the distinction this boundary exists to keep.
+fn belt_covered_claims_all_passed_output(covered: List<ValidationOperation>, output: BeltClaimRunOutput) -> Bool {
+  match output {
+    RunOutputPresent { path: _, text } => belt_covered_claims_all_passed(covered: covered, document: text)
+    RunOutputAbsent { reason: _ } => false
+    RunOutputUnreadable { path: _, error: _ } => false
+  }
 }
 
 // The one reading of a node's verification bound: the receipt line and the run share it (no second derivation).
@@ -10332,7 +10710,9 @@ fn belt_run_validation_operations(
       belt_run_bounded_validation_units(instance: instance, subject: subject, validations: validations, worktree: worktree, oracle_identity: oracle_identity, diff_window_path: diff_window_path, source_roots: source_roots)
     VerifyRunOverCeiling { entries: n, ceiling } =>
       BeltValidationRun {
-        executions: [],
+        executed: ExecutedNothingRan {
+          established_by: join(["no run started: the node verifies ", to_string(value: n), " entries, past the declared per-attempt ceiling of ", to_string(value: ceiling)], ""),
+        },
         verdict: ValidationRefused { cause: ValidationCommandRefused {
           program: "gunbc-verify-bound",
           reason: join(["the node verifies ", to_string(value: n), " entries, past the declared per-attempt ceiling of ", to_string(value: ceiling), "; no run started"], ""),
@@ -10340,7 +10720,9 @@ fn belt_run_validation_operations(
       }
     VerifyRunUnsampled { entry } =>
       BeltValidationRun {
-        executions: [],
+        executed: ExecutedNothingRan {
+          established_by: join(["no run started: entry ", entry, " has no recorded compile sample, so its run bound cannot be derived"], ""),
+        },
         verdict: ValidationRefused { cause: ValidationCommandRefused {
           program: "gunbc-verify-bound",
           reason: join(["entry ", entry, " has no recorded compile sample, so its run bound cannot be derived; no run started"], ""),
@@ -10361,7 +10743,9 @@ fn belt_run_bounded_validation_units(
   fold(
     belt_validation_units(validations: validations),
     init: BeltValidationRun {
-      executions: [],
+      executed: ExecutedNothingRan {
+        established_by: "the belt submitted no validation operation for this attempt",
+      },
       verdict: ValidationPassed {
         command: "",
         oracle_identity: oracle_identity,
@@ -10393,12 +10777,17 @@ fn belt_run_bounded_validation_units(
           ) {
             ValidationCommandCapabilityUnrealized =>
               BeltValidationRun {
-                executions: acc.executions,
+                executed: acc.executed,
                 verdict: ValidationRefused { cause: ValidationCommandUnrealized },
               }
             ValidationCommandSubjectUnnameable { entry: e, function: f, reason: r } =>
               BeltValidationRun {
-                executions: acc.executions,
+                executed: executed_population_join(
+                  earlier: acc.executed,
+                  later: ExecutedNothingRan {
+                    established_by: join(["nothing ran for entry ", e, ": its claim ", f, " is not a claim of the claim universe (", r, ")"], ""),
+                  },
+                ),
                 verdict: ValidationRefused {
                   cause: ValidationSubjectUnnameable { entry: e, function: f, reason: r },
                 },
@@ -10448,7 +10837,7 @@ fn belt_run_bounded_validation_units(
               match exec_outcome {
                 ExecOk { stdout } =>
                   BeltValidationRun {
-                    executions: acc.executions |> append(ValidationExecution {
+                    executed: executed_population_ran_one(population: acc.executed, execution: ValidationExecution {
                       validation: validation,
                       command: command,
                       exit_code: 0,
@@ -10467,7 +10856,7 @@ fn belt_run_bounded_validation_units(
                   }
                 ExecFailed { program: _, exit_code, stderr } =>
                   BeltValidationRun {
-                    executions: acc.executions |> append(ValidationExecution {
+                    executed: executed_population_ran_one(population: acc.executed, execution: ValidationExecution {
                       validation: validation,
                       command: command,
                       exit_code: exit_code,
@@ -10486,7 +10875,7 @@ fn belt_run_bounded_validation_units(
                   }
                 ExecRefused { program, reason } =>
                   BeltValidationRun {
-                    executions: acc.executions,
+                    executed: acc.executed,
                     verdict: ValidationRefused {
                       cause: if program == "gunbc-diff-window" {
                         ValidationChangeWindowRefused {
@@ -10510,6 +10899,316 @@ fn belt_run_bounded_validation_units(
       }
     },
   )
+}
+
+// WHAT THE OUTCOME DOCUMENT ATTESTS ABOUT ONE COVERED CLAIM. A PASS line and a FAIL line are both
+// attestations -- the document speaks of the claim and says how it ended. NO LINE AT ALL IS NOT A
+// FAILURE; it is the document not speaking, and a population written from what does not speak states
+// work nobody observed. This is the reading the executed population is for: the request names what
+// was ASKED for, only the document says what RAN.
+type BeltClaimAttestation
+  = ClaimAttested { execution: ValidationExecution }
+  | ClaimNotAttested { validation: ValidationOperation }
+
+fn belt_claim_attestation(
+  document: String,
+  validation: ValidationOperation,
+  command: ModeledValidationCommand,
+  citation: SharedComputationCitation?,
+  record: HostRecordStatus,
+  run_exit: Int,
+) -> BeltClaimAttestation {
+  match validation {
+    GunbcClaimValidation { entry, function } =>
+      if belt_claim_executed_line_count(document: document, entry: entry as String, function: function) == 0 {
+        ClaimNotAttested { validation: validation }
+      } else {
+        ClaimAttested {
+          execution: ValidationExecution {
+            validation: validation,
+            command: command,
+            exit_code: if run_exit == 0 && belt_claim_passed(document: document, entry: entry as String, function: function) { 0 } else { 1 },
+            stdout: belt_claim_stdout(document: document, entry: entry as String, function: function),
+            stderr: if host_record_was_written(h: record) { "" } else { host_record_wire(h: record) },
+            computation: citation,
+          },
+        }
+      }
+    _ => ClaimNotAttested { validation: validation }
+  }
+}
+
+// THE EVIDENCE THE RUN'S OUTPUT GIVES FOR THE COVERED POPULATION, as four answers and not two. All
+// attested is what a completed run looks like; none attested is what a run that never started (or
+// never spoke) looks like; SOME attested is neither -- the unit stopped speaking mid-population, so
+// what ran as a whole is not readable, and a population of just the ones that did speak would be an
+// empty-list-shaped lie about the ones that did not. OUTPUT-UNREADABLE is its own answer: an output
+// that cannot be read is not a silence about the population, it is the absence of any reading, and
+// conflating it with none-attested is how a missing log would read as a nothing-ran.
+type BeltClaimRunEvidence
+  = ClaimRunEvidenceAllAttested { executions: List<ValidationExecution> }
+  | ClaimRunEvidencePartialAttestation { attested_count: Int, unattested: List<String> }
+  | ClaimRunEvidenceNoneAttested { covered_count: Int }
+  | ClaimRunEvidenceOutputUnreadable { reason: String }
+
+// WHAT THE OUTCOME DOCUMENT POINTS AT FOR THE RUN'S OUTPUT. THE ENVELOPE IS NOT THE OUTPUT: it is an
+// ending, an identity and a REFERENCE -- `log_path` -- to the text the provider's own writer filed
+// (gunbc.compute.compute_work_records compute_work_log_write). The attestation decision reads that
+// referenced text, never the envelope: a real success carries its result lines in its log, and a
+// reader that scanned the JSON envelope for them would read a run that ran as a silence. Absent says
+// the document names no output at all -- the legitimate shape of a refusal written before the work
+// had a turn, and of nothing else; Unreadable says an output was named or existed but cannot be read,
+// which is never evidence that nothing ran.
+type BeltClaimRunOutput
+  = RunOutputPresent { path: String, text: String }
+  | RunOutputAbsent { reason: String }
+  | RunOutputUnreadable { path: String, error: String }
+
+data belt_claim_run_output_log_member: String = "log_path"
+
+fn belt_claim_run_output(document: String) -> BeltClaimRunOutput {
+  match parse_json_document(s: document) {
+    JsonDocumentParsed { value: doc } =>
+      match json_object_unique_member(v: doc, key: belt_claim_run_output_log_member) {
+        JsonMemberFound { value } =>
+          match value {
+            JsonString { value: path } =>
+              if path == "" {
+                RunOutputAbsent { reason: "the outcome document names an empty log path" }
+              } else {
+                let read = Filesystem.Read(path: path)
+                if read.success {
+                  RunOutputPresent { path: path, text: read.content }
+                } else {
+                  RunOutputUnreadable { path: path, error: read.error }
+                }
+              }
+            _ => RunOutputUnreadable { path: "", error: "the outcome document's log path is not a string" }
+          }
+        JsonMemberAbsent => RunOutputAbsent { reason: "the outcome document names no log path" }
+        JsonMemberDuplicated =>
+          RunOutputUnreadable { path: "", error: "the outcome document names its log path more than once" }
+        JsonMemberNotAnObject => RunOutputUnreadable { path: "", error: "the outcome document is not a JSON object" }
+      }
+    JsonDocumentUnreadable { gap } =>
+      RunOutputUnreadable { path: "", error: join(["the outcome document could not be parsed: ", gap], "") }
+  }
+}
+
+// THE EVIDENCE, TAKEN THROUGH THE ONLY HONEST ROUTE: the document is resolved to the output it
+// REFERENCES (belt_claim_run_output), and the attestation scan reads that output, never the envelope.
+fn belt_claim_run_evidence(
+  document: String,
+  covered: List<ValidationOperation>,
+  command: ModeledValidationCommand,
+  citation: SharedComputationCitation?,
+  record: HostRecordStatus,
+  run_exit: Int,
+) -> BeltClaimRunEvidence {
+  belt_claim_run_evidence_of(output: belt_claim_run_output(document: document), covered: covered, command: command, citation: citation, record: record, run_exit: run_exit)
+}
+
+fn belt_claim_run_evidence_of(
+  output: BeltClaimRunOutput,
+  covered: List<ValidationOperation>,
+  command: ModeledValidationCommand,
+  citation: SharedComputationCitation?,
+  record: HostRecordStatus,
+  run_exit: Int,
+) -> BeltClaimRunEvidence {
+  match output {
+    RunOutputUnreadable { path, error } =>
+      ClaimRunEvidenceOutputUnreadable {
+        reason: join(
+          [
+            if path == "" { "the run's output could not be read" } else { join(["the run's output at ", path, " could not be read"], "") },
+            ": ",
+            error,
+          ],
+          "",
+        ),
+      }
+    RunOutputAbsent { reason: _ } => ClaimRunEvidenceNoneAttested { covered_count: count(covered) }
+    RunOutputPresent { path: _, text } =>
+      belt_claim_run_evidence_from_output(log: text, covered: covered, command: command, citation: citation, record: record, run_exit: run_exit)
+  }
+}
+
+fn belt_claim_run_evidence_from_output(
+  log: String,
+  covered: List<ValidationOperation>,
+  command: ModeledValidationCommand,
+  citation: SharedComputationCitation?,
+  record: HostRecordStatus,
+  run_exit: Int,
+) -> BeltClaimRunEvidence {
+  let attestations = map(
+    covered,
+    validation => belt_claim_attestation(
+      document: log,
+      validation: validation,
+      command: command,
+      citation: citation,
+      record: record,
+      run_exit: run_exit,
+    ),
+  )
+  let attested = fold(
+    attestations,
+    init: [],
+    f: fn(acc, a) {
+      match a {
+        ClaimAttested { execution: e } => concat(acc, [e])
+        ClaimNotAttested { validation: _ } => acc
+      }
+    },
+  )
+  let unattested = fold(
+    attestations,
+    init: [],
+    f: fn(acc, a) {
+      match a {
+        ClaimAttested { execution: _ } => acc
+        ClaimNotAttested { validation: GunbcClaimValidation { entry: _, function } } => concat(acc, [function as String])
+        ClaimNotAttested { validation: _ } => concat(acc, ["a validation this run does not name"])
+      }
+    },
+  )
+  if count(unattested) == 0 {
+    ClaimRunEvidenceAllAttested { executions: attested }
+  } else if count(attested) == 0 {
+    ClaimRunEvidenceNoneAttested { covered_count: count(covered) }
+  } else {
+    ClaimRunEvidencePartialAttestation { attested_count: count(attested), unattested: unattested }
+  }
+}
+
+// THE POPULATION OF A CLAIM RUN, decided by the document's evidence and by the compute provider's own
+// reported refusal -- never by the request that asked. Three facts can be established here, and each
+// says only what its evidence says: the document attests every covered claim, so those ran; the
+// provider refused before the operation got its turn AND the document attests nothing, so nothing ran
+// (established_by names the refusal that established it); anything else -- partial attestation, an
+// unreadable document, a refusal whose kind this vocabulary does not place before the turn -- is
+// UNREADABLE, which the hand-in reader keeps distinct from nothing-ran and which an earlier confident
+// unit cannot overwrite. Joining, not replacing: an unreadable reading of one run of this subject
+// makes the subject's whole population unreadable, because a part that cannot be read is not nothing.
+fn belt_claim_run_population(
+  prior: ExecutedPopulation,
+  evidence: BeltClaimRunEvidence,
+  refusal: ProviderRefusalObservation,
+) -> ExecutedPopulation {
+  let established = match evidence {
+    ClaimRunEvidenceAllAttested { executions } =>
+      if count(executions) == 0 {
+        ExecutedNothingRan {
+          established_by: "the claim operation covered no validation, so nothing was handed to the compute provider to run",
+        }
+      } else {
+        ExecutedRan { ran: executions }
+      }
+    ClaimRunEvidenceOutputUnreadable { reason } =>
+      ExecutedPopulationUnreadable {
+        reason: join(["the claim run's output could not be read, so what executed is not readable: ", reason], ""),
+      }
+    ClaimRunEvidencePartialAttestation { attested_count, unattested } =>
+      ExecutedPopulationUnreadable {
+        reason: join([
+          "the outcome document attests ",
+          to_string(value: attested_count),
+          " of this run's claims and is silent on ",
+          join(unattested, ", "),
+          ", so what ran as a whole is not readable",
+        ], ""),
+      }
+    ClaimRunEvidenceNoneAttested { covered_count } =>
+      // THE PROVIDER SAYING THE ATTEMPT RAN SETTLES IT RAN -- but running is not the same as the
+      // output establishing WHAT ran. An output that names no result for the covered population with
+      // the provider holding an ended attempt is unreadable, and it is the one shape that must NEVER
+      // read as a nothing-ran: the capacity release that could not discharge a settled seat, and the
+      // ceiling-retry reservation refused after a first attempt, both land here.
+      match provider_refusal_reports_work_ran(observation: refusal) {
+        Present { value: ended_as } =>
+          ExecutedPopulationUnreadable {
+            reason: join(
+              [
+                "the compute provider reports this operation's attempt ran and ended ",
+                ended_as,
+                ", but the run's output names no result for any of the ",
+                to_string(value: covered_count),
+                " claims the operation covered, so what ran as a whole is not readable",
+              ],
+              "",
+            ),
+          }
+        Absent =>
+          if provider_refusal_establishes_never_invoked(observation: refusal) {
+        match refusal {
+          ProviderRefusalReported { kind, detail, standing: _ } =>
+            ExecutedNothingRan {
+              established_by: join(
+                [
+                  "the compute provider refused this operation before its turn (",
+                  kind,
+                  ": ",
+                  detail,
+                  ") and its outcome document carries no result line for any of the ",
+                  to_string(value: covered_count),
+                  " claims the operation covered",
+                ],
+                "",
+              ),
+            }
+          _ =>
+            ExecutedPopulationUnreadable {
+              reason: "the outcome document attests none of this run's claims and no provider refusal is readable from it",
+            }
+        }
+      } else {
+        match refusal {
+          ProviderRefusalUnreadable { reason } =>
+            ExecutedPopulationUnreadable {
+              reason: join(["the outcome document attests none of this run's claims and its provider refusal cannot be read: ", reason], ""),
+            }
+          ProviderRefusalReported { kind, detail: _, standing: _ } =>
+            ExecutedPopulationUnreadable {
+              reason: join(
+                [
+                  "the outcome document attests none of this run's ",
+                  to_string(value: covered_count),
+                  " claims and reports refusal ",
+                  kind,
+                  ", which does not establish that the operation was never invoked",
+                ],
+                "",
+              ),
+            }
+          ProviderRefusalNotReported =>
+            ExecutedPopulationUnreadable {
+              reason: join(
+                [
+                  "the outcome document attests none of this run's ",
+                  to_string(value: covered_count),
+                  " claims and reports no provider refusal, so what ran is not readable",
+                ],
+                "",
+              ),
+            }
+        }
+      }
+      }
+  }
+  executed_population_join(earlier: prior, later: established)
+}
+
+// A RUN THE PROVIDER RESULT CANNOT CORROBORATE LEAVES NO CONFIDENCE BEHIND. Each arm of the compute
+// result that leaves the run's executions uncorroborated -- a citation that could not be built, a host
+// record that was not written, an ending this vocabulary does not read -- joins its gap through here,
+// so the arm writes what its evidence says (a population that cannot be read, naming the gap) rather
+// than keeping the earlier arm's population or reading a silence as an established nothing-ran. It is
+// a function rather than three copies of a join because a decision the belt makes and the witness does
+// not call is a decision nobody has checked.
+fn belt_claim_run_uncorroborated(prior: ExecutedPopulation, gap: String) -> ExecutedPopulation {
+  executed_population_join(earlier: prior, later: ExecutedPopulationUnreadable { reason: gap })
 }
 
 // A CLAIM VALIDATION IS SHARED COMPUTATION. It runs as the compute family's RunClaims over the
@@ -10538,7 +11237,15 @@ fn belt_run_claim_through_compute(
   let window_path = match diff_window_path { Present { value: p } => p  Absent => "" }
   if window_path == "" {
     BeltValidationRun {
-      executions: acc.executions,
+      // NOTHING WAS HANDED TO THE PROVIDER, and that is established rather than merely unobserved:
+      // the run refuses on its window before any compute operation is submitted, so this claim's
+      // population is an established nothing-ran -- joined onto whatever an earlier claim ran.
+      executed: executed_population_join(
+        earlier: acc.executed,
+        later: ExecutedNothingRan {
+          established_by: "the claim refused on its affected-set diff window before any compute operation was submitted, so nothing of it ran",
+        },
+      ),
       verdict: ValidationRefused {
         cause: ValidationChangeWindowRefused {
           cause: ChangeWindowPersistenceRefused {
@@ -10592,24 +11299,31 @@ fn belt_run_claim_through_compute(
     }
     let ending = provide_result_ending(r: result)
     let record = provide_result_host_record(r: result)
+    // THE POPULATION IS DECIDED ON WHAT THE DOCUMENT ATTESTS, not on what was requested: the
+    // attestation evidence and the provider's own reported refusal are read once here and every arm
+    // below joins its decision through belt_claim_run_population. An arm may not write a ran unit for
+    // a claim the document does not speak of, and an uncitable or unreadable reading never inherits an
+    // earlier arm's confidence.
+    // THE ENDING IS READ FIRST: the population below is decided from the document, the host record and
+    // this ending, and a `let` may not reach forward to a binding it has not seen yet.
     let run_exit = match work_ending_decode(word: ending) { Present { value: e } => match e { WorkEndedSucceeded => 0  WorkEndedFailed => 1  WorkEndedRefusedByInfrastructure => 1  WorkEndedCancelled => 1  WorkEndedOutputMismatch => 1  WorkEndedLeaseExpired => 1 }  Absent => 1 }
-    let executions = map(covered, validation => ValidationExecution {
-      validation: validation,
+    let refusal = provider_refusal_observation(document: document)
+    let run_output = belt_claim_run_output(document: document)
+    let claim_evidence = belt_claim_run_evidence_of(
+      output: run_output,
+      covered: covered,
       command: command,
-      exit_code: match validation {
-        GunbcClaimValidation { entry: _, function: f } => if run_exit == 0 && belt_claim_passed(document: document, function: f) { 0 } else { 1 }
-        _ => 1
-      },
-      stdout: match validation {
-        GunbcClaimValidation { entry: _, function: f } => belt_claim_stdout(document: document, function: f)
-        _ => document
-      },
-      stderr: if host_record_was_written(h: record) { "" } else { host_record_wire(h: record) },
-      computation: citation,
-    })
+      citation: citation,
+      record: record,
+      run_exit: run_exit,
+    )
+    let claim_population = belt_claim_run_population(prior: acc.executed, evidence: claim_evidence, refusal: refusal)
     if match citation { Present { value: _ } => false  Absent => true } {
       BeltValidationRun {
-        executions: acc.executions,
+        executed: belt_claim_run_uncorroborated(
+          prior: acc.executed,
+          gap: "the claim ran as compute work but its shared computation could not be cited (no subject tree or identity in the outcome), so what ran is not readable",
+        ),
         verdict: ValidationRefused {
           cause: ValidationCommandRefused {
             program: "gunbc-compute",
@@ -10619,7 +11333,10 @@ fn belt_run_claim_through_compute(
       }
     } else if !host_record_was_written(h: record) {
       BeltValidationRun {
-        executions: concat(acc.executions, executions),
+        executed: belt_claim_run_uncorroborated(
+          prior: acc.executed,
+          gap: join(["the claim run ended ", ending, " without a written host record, so its executions could not be recorded"], ""),
+        ),
         verdict: ValidationRefused {
           cause: ValidationCommandRefused {
             program: "gunbc-compute",
@@ -10632,9 +11349,9 @@ fn belt_run_claim_through_compute(
         Present { value: e } =>
           match e {
             WorkEndedSucceeded =>
-              if belt_covered_claims_all_passed(covered: covered, document: document) {
+              if belt_covered_claims_all_passed_output(covered: covered, output: run_output) {
                 BeltValidationRun {
-                  executions: concat(acc.executions, executions),
+                  executed: claim_population,
                   verdict: ValidationPassed {
                     command: if prior == "" { wire } else { join([prior, "; ", wire], "") },
                     oracle_identity: oracle_identity,
@@ -10642,39 +11359,42 @@ fn belt_run_claim_through_compute(
                 }
               } else {
                 BeltValidationRun {
-                  executions: concat(acc.executions, executions),
+                  executed: claim_population,
                   verdict: ValidationFailed { command: wire, exit_code: 1, detail: document },
                 }
               }
             WorkEndedFailed =>
               BeltValidationRun {
-                executions: concat(acc.executions, executions),
+                executed: claim_population,
                 verdict: ValidationFailed { command: wire, exit_code: 1, detail: document },
               }
             WorkEndedRefusedByInfrastructure =>
               BeltValidationRun {
-                executions: concat(acc.executions, executions),
+                executed: claim_population,
                 verdict: ValidationRefused { cause: compute_refusal_cause(ending: e, document: document) },
               }
             WorkEndedCancelled =>
               BeltValidationRun {
-                executions: concat(acc.executions, executions),
+                executed: claim_population,
                 verdict: ValidationRefused { cause: compute_refusal_cause(ending: e, document: document) },
               }
             WorkEndedOutputMismatch =>
               BeltValidationRun {
-                executions: concat(acc.executions, executions),
+                executed: claim_population,
                 verdict: ValidationRefused { cause: compute_refusal_cause(ending: e, document: document) },
               }
             WorkEndedLeaseExpired =>
               BeltValidationRun {
-                executions: concat(acc.executions, executions),
+                executed: claim_population,
                 verdict: ValidationRefused { cause: compute_refusal_cause(ending: e, document: document) },
               }
           }
         Absent =>
           BeltValidationRun {
-            executions: concat(acc.executions, executions),
+            executed: belt_claim_run_uncorroborated(
+              prior: acc.executed,
+              gap: join(["the claim run reported ending ", ending, ", which the compute ending vocabulary does not read, so no execution of this run can be corroborated"], ""),
+            ),
             verdict: ValidationRefused {
               cause: ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: ending, document: document) },
             },
@@ -11449,7 +12169,9 @@ fn belt_verify_run_and_persist(
   )
   if worktree == "" {
     let run = BeltValidationRun {
-      executions: [],
+      executed: ExecutedNothingRan {
+        established_by: "the attempt has no detached worktree to run a validation command in",
+      },
       verdict: ValidationRefused {
         cause: ValidationCommandRefused {
           program: "git",
@@ -11471,7 +12193,7 @@ fn belt_verify_run_and_persist(
             structural: content_hash_atom(value: "oracle-pin-unreadable")
           )
       },
-      executions: run.executions,
+      executed: run.executed,
       verdict: run.verdict,
     }
     let write = attempt_state_write_at(
@@ -11498,7 +12220,9 @@ fn belt_verify_run_and_persist(
     match change_window_refusal {
       Present { value: cause } => {
         let run = BeltValidationRun {
-          executions: [],
+          executed: ExecutedNothingRan {
+            established_by: "the attempt's affected-set diff window was refused, so no validation command was submitted",
+          },
           verdict: ValidationRefused {
             cause: ValidationChangeWindowRefused { cause: cause },
           },
@@ -11512,7 +12236,7 @@ fn belt_verify_run_and_persist(
                 structural: content_hash_atom(value: "oracle-pin-unreadable")
               )
           },
-          executions: run.executions,
+          executed: run.executed,
           verdict: run.verdict,
         }
         let write = attempt_state_write_at(
@@ -11568,28 +12292,36 @@ fn belt_verify_run_and_persist(
     ) {
       ValidationOracleGateRefused { cause } =>
         BeltValidationRun {
-          executions: [],
+          executed: ExecutedNothingRan {
+            established_by: "the attempt's oracle identity was not pinned at dispatch, so no validation command was submitted",
+          },
           verdict: ValidationRefused { cause: cause },
         }
       ValidationOracleAdmitted { identity } =>
         match contract_closure(contract: node.execution) {
           ContractDeclaresNoValidation =>
             BeltValidationRun {
-              executions: [],
+              executed: ExecutedNothingRan {
+                established_by: "the contract declares no validation, so no validation command was submitted",
+              },
               verdict: ValidationRefused {
                 cause: ValidationContractUnspecified,
               },
             }
           ContractNotAgentWork { mode } =>
             BeltValidationRun {
-              executions: [],
+              executed: ExecutedNothingRan {
+                established_by: join(["the contract's execution mode ", mode, " is not agent work, so no validation command was submitted"], ""),
+              },
               verdict: ValidationRefused {
                 cause: ValidationNotAgentWork { mode: mode },
               },
             }
           ContractClosesNothing =>
             BeltValidationRun {
-              executions: [],
+              executed: ExecutedNothingRan {
+                established_by: "the contract closes nothing, so there is no validation command to submit",
+              },
               verdict: ValidationRefused {
                 cause: ValidationContractClosesNothing,
               },
@@ -11615,7 +12347,7 @@ fn belt_verify_run_and_persist(
             structural: content_hash_atom(value: "oracle-pin-unreadable")
           )
       },
-      executions: run.executions,
+      executed: run.executed,
       verdict: run.verdict,
     }
     let write = attempt_state_write_at(
@@ -11682,10 +12414,20 @@ fn belt_progress_for_one_attempt(instance: HostDashboardInstance, node_id: Strin
 // verdict receipt binds this exact head and oracle -- a durable fact the same wake-up can never
 // change, so the entry neither re-runs nor rewrites (conditional publish: nothing moves when the
 // version did not move).
+// WHAT THE RECEIPT AT THIS HEAD'S ADDRESS SAYS, as four answers. A receipt that settles the head
+// (Recorded) is a durable fact the wake-up may not overwrite; an absent address runs; a receipt of a
+// LEGACY SHAPE was read and does not settle the head, so the entry re-establishes the v2 receipt --
+// which is the only thing that can move that address; and an unreadable or foreign receipt refuses
+// without overwrite, because writing over bytes nobody could read destroys the one witness to why.
 type VerifyOneReceiptObservation
   = VerifyOneReceiptAbsent
   | VerifyOneReceiptRecorded { verdict_key: String, detail: String }
+  | VerifyOneReceiptLegacyAtThisAddress { shape_key: String, reason: String }
+  | VerifyOneReceiptNotAttributable { shape_key: String, reason: String }
   | VerifyOneReceiptUnreadable { reason: String }
+
+data belt_verify_one_legacy_shape_attempt_level_word: String = "attempt_level"
+data belt_verify_one_legacy_shape_v1_exact_head_word: String = "v1_exact_head"
 
 type VerifyOneGate
   = VerifyOneRun
@@ -11696,6 +12438,12 @@ fn belt_verify_one_gate(observation: VerifyOneReceiptObservation) -> VerifyOneGa
   match observation {
     VerifyOneReceiptAbsent => VerifyOneRun
     VerifyOneReceiptRecorded { verdict_key, detail } => VerifyOneNoOp { verdict_key: verdict_key, detail: detail }
+    // A recognised legacy shape belonging to THIS subject is the belt's cue to run the validation
+    // again and write the receipt afresh; it is not a verdict and not a corruption.
+    VerifyOneReceiptLegacyAtThisAddress { shape_key: _, reason: _ } => VerifyOneRun
+    // Bytes the belt cannot attribute to this subject -- a legacy shape that names something else, or
+    // bytes no reader could take the meaning of -- are refused and left exactly where they are.
+    VerifyOneReceiptNotAttributable { shape_key: _, reason } => VerifyOneRefuse { reason: reason }
     VerifyOneReceiptUnreadable { reason } => VerifyOneRefuse { reason: reason }
   }
 }
@@ -11707,6 +12455,11 @@ fn belt_verify_one_receipt_observation_of(evidence: VerificationFileEvidence) ->
   match evidence {
     VerificationFileAbsent => VerifyOneReceiptAbsent
     VerificationFileUnreadable { reason } => VerifyOneReceiptUnreadable { reason: reason }
+    VerificationFileLegacyShape { shape_key, reason: _ } =>
+      VerifyOneReceiptLegacyAtThisAddress {
+        shape_key: shape_key,
+        reason: "the receipt at this head's address is a legacy shape that carries no executed population; the belt re-establishes it as an exact-subject v2 receipt",
+      }
     VerificationFileDecoded { evidence } =>
       match evidence {
         VerificationEvidenceForSubject { receipt } =>
@@ -11714,10 +12467,32 @@ fn belt_verify_one_receipt_observation_of(evidence: VerificationFileEvidence) ->
             verdict_key: validation_verdict_key(verdict: receipt.verdict),
             detail: validation_verdict_detail(verdict: receipt.verdict),
           }
-        VerificationEvidenceForAnotherSubject { field: _, expected: _, found: _ } => VerifyOneReceiptUnreadable { reason: "the receipt at this head's address is not an exact-subject v2 receipt, so it does not settle this head" }
-        VerificationEvidenceLegacyAttemptLevel { verdict_key: _ } => VerifyOneReceiptUnreadable { reason: "the receipt at this head's address is not an exact-subject v2 receipt, so it does not settle this head" }
-        VerificationEvidenceUnreadable { reason: _ } => VerifyOneReceiptUnreadable { reason: "the receipt at this head's address is not an exact-subject v2 receipt, so it does not settle this head" }
-        VerificationEvidenceV1LegacyExactHead { legacy: _ } => VerifyOneReceiptUnreadable { reason: "the receipt at this head's address is not an exact-subject v2 receipt, so it does not settle this head" }
+        // FOREIGN AND UNREADABLE REFUSE: the address holds bytes that name another subject, or bytes no
+        // reader could take the meaning of, and overwriting either destroys the only witness there is.
+        VerificationEvidenceForAnotherSubject { field, expected, found } =>
+          VerifyOneReceiptUnreadable {
+            reason: join(["the receipt at this head's address is bound to another subject (", field, ": expected ", expected, ", found ", found, "), so it is not this head's receipt and will not be overwritten"], ""),
+          }
+        VerificationEvidenceUnreadable { reason } =>
+          VerifyOneReceiptUnreadable {
+            reason: join(["the receipt at this head's address does not decode: ", reason], ""),
+          }
+        // THE SHAPE THIS ADDRESS CANNOT BE RESPONSIBLE FOR. An attempt-level receipt names an attempt,
+        // not this head; a v1 exact-head receipt carries no change_window_identity at all, so it cannot
+        // be matched to a v2 subject. Neither can be recognised as THIS subject's receipt, so neither is
+        // re-established: the belt refuses and leaves the bytes alone, exactly as the exact-head
+        // decision function (`belt_verification_decision`) has always done. The shape is named, so the
+        // reader says which one it met instead of guessing.
+        VerificationEvidenceLegacyAttemptLevel { record: _ } =>
+          VerifyOneReceiptNotAttributable {
+            shape_key: belt_verify_one_legacy_shape_attempt_level_word as String,
+            reason: "the receipt at this head's address is an attempt-level legacy receipt, which names an attempt rather than this head, so the belt cannot recognise it as this subject's and will not overwrite it",
+          }
+        VerificationEvidenceV1LegacyExactHead { legacy: _ } =>
+          VerifyOneReceiptNotAttributable {
+            shape_key: belt_verify_one_legacy_shape_v1_exact_head_word as String,
+            reason: "the receipt at this head's address is a v1 exact-head receipt, which carries no change-window identity, so it cannot be recognised as this v2 subject's and will not be overwritten",
+          }
       }
   }
 }
@@ -11765,6 +12540,31 @@ fn belt_verify_one_recorded_route(mode: BeltVerifyMode, verdict_key: String, det
   }
 }
 
+// WHAT THE GATE AND THE RECORDED ROUTE DECIDE TOGETHER, apart from the machine they run on: the
+// continuation the per-item verify takes. `belt_verify_one_gated` follows exactly this, and `ContinueRun`
+// is the only continuation that reaches the writer -- so a receipt the belt cannot attribute to this
+// subject is never overwritten, and that is a decision a claim can read rather than a property a reader
+// has to trust from a match inside an I/O function.
+type BeltVerifyOneContinuation
+  = ContinueRun
+  | ContinueAnswers { result: BeltVerifyOneResult }
+
+fn belt_verify_one_continuation(
+  gate: VerifyOneGate,
+  mode: BeltVerifyMode,
+  source: VerificationReceiptFileSource,
+) -> BeltVerifyOneContinuation {
+  match gate {
+    VerifyOneRun => ContinueRun
+    VerifyOneRefuse { reason } => ContinueAnswers { result: VerifyOneRefused { reason: reason } }
+    VerifyOneNoOp { verdict_key, detail } =>
+      match belt_verify_one_recorded_route(mode: mode, verdict_key: verdict_key, detail: detail, source: source) {
+        RecordedAnswers { result } => ContinueAnswers { result: result }
+        RecordedReruns => ContinueRun
+      }
+  }
+}
+
 fn belt_verify_one_gated(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, mode: BeltVerifyMode) -> BeltVerifyOneResult {
   let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid, attempt_key: attempt_key)
@@ -11789,16 +12589,15 @@ fn belt_verify_one_gated(instance: HostDashboardInstance, admitted: AdmittedAtte
             VerificationSubjectObserved { subject } =>
               {
                 let receipt_source = belt_verification_receipt_source(instance: instance, node_id: nid, attempt_key: attempt_key, selection: selection)
-                match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
-                  evidence: verification_file_evidence_for(expected: subject, source: receipt_source)
-                )) {
-                  VerifyOneNoOp { verdict_key, detail } =>
-                    match belt_verify_one_recorded_route(mode: mode, verdict_key: verdict_key, detail: detail, source: receipt_source) {
-                      RecordedAnswers { result } => result
-                      RecordedReruns => belt_verify_one_run(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: mode)
-                    }
-                  VerifyOneRefuse { reason } => VerifyOneRefused { reason: reason }
-                  VerifyOneRun => belt_verify_one_run(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: mode)
+                match belt_verify_one_continuation(
+                  gate: belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+                    evidence: verification_file_evidence_for(expected: subject, source: receipt_source)
+                  )),
+                  mode: mode,
+                  source: receipt_source,
+                ) {
+                  ContinueAnswers { result } => result
+                  ContinueRun => belt_verify_one_run(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: mode)
                 }
               }
           }
@@ -12710,7 +13509,7 @@ fn belt_launch_host_standing_for_instance(instance: HostDashboardInstance, mode:
 }
 
 fn belt_launch_host_standing(instance: HostDashboardInstance) -> LaunchHostStanding {
-  belt_launch_host_standing_for_instance(instance: instance, mode: instance.belt_spawn_mode)
+  belt_launch_host_standing_for_instance(instance: instance, mode: dashboard_instance_spawn_mode(instance: instance))
 }
 
 // POST /dispatch/<node_id> IS A PROJECTION OF THE SHARED ADMISSION (RLM-1). The route observes the
@@ -12724,12 +13523,14 @@ fn belt_launch_host_standing(instance: HostDashboardInstance) -> LaunchHostStand
 fn belt_dispatch_node_for_instance(
   instance: HostDashboardInstance,
   node_id: String,
+  grain: ClaimGrain,
 ) -> BeltSpawnOutcome {
   belt_dispatch_node_staged(
     instance: instance,
     standing: belt_launch_host_standing(instance: instance),
     graph: launch_graph_of_projection(proj: roadmap_plan_projection()),
     node_id: node_id,
+    grain: grain,
   )
 }
 
@@ -12807,13 +13608,19 @@ fn belt_dispatch_node_for_instance_over(
 // admission decides on and mints into the LaunchIdentity, and that cause is what lets this dispatch
 // CONTINUE a lineage whose review requested changes (belt_spawn_route_for_decision) where the timer's
 // wake may not. Its request carries no claim (LaunchAutonomous: no requester), which is a separate
-// fact. The graph is the caller's -- belt_dispatch_node_for_instance supplies the live projection -- so
-// the route's cause is witnessable over a fixture graph without reading the live carrier.
+// fact -- but it carries the LEAF IT DISPATCHES, and that is not optional: the caller declares it in the
+// same three coordinates the assign form takes (gunbc.roadmap.roadmap_event_log roadmap_claim_grain_parse),
+// and an automatic dispatch of a DECOMPOSED item that declares none fails closed at the grain guard
+// inside the launch commit (gunbc.roadmap.roadmap_attempt_request_binding
+// attempt_request_binding_commit_for_instance), naming the guard's own reason. The graph is the caller's --
+// belt_dispatch_node_for_instance supplies the live projection -- so the route's cause is witnessable over
+// a fixture graph without reading the live carrier.
 fn belt_dispatch_node_staged(
   instance: HostDashboardInstance,
   standing: LaunchHostStanding,
   graph: LaunchGraphStanding,
   node_id: String,
+  grain: ClaimGrain,
 ) -> BeltSpawnOutcome {
   belt_dispatch_node_staged_over(
     instance: instance,
@@ -12821,7 +13628,7 @@ fn belt_dispatch_node_staged(
     graph: graph,
     merged: authored_merged_prs(),
     node_id: node_id,
-    request: LaunchAutonomous,
+    request: LaunchAutonomous { grain: grain },
     executor: ExecutorDefault,
     cause: Operator,
   )
@@ -13112,21 +13919,52 @@ fn belt_dispatch_instance_selected(raw: String?) -> HostDashboardInstance? {
 
 data belt_dispatch_instance_env_var: NonEmptyStr = "GUNBC_BELT_INSTANCE_ID" as NonEmptyStr
 
-// The instance comes from the one roster (gunbc.roadmap.roadmap_dashboard_instance dashboard_instance_for_id),
-// so no constructor is named here. Admission for belt dispatch is a narrower set than the roster
-// (DashboardActuating alone also admits srv1-lab and macbook-local) and is not yet a modeled row, so
-// it stays this list of roster ids, unchanged from before. Trigger: an entry takes the instance its deployment names (frontier A of D2 layer 4,
-// gunb-ai/gunbc#13726); the list is then replaced by a modeled belt-dispatch admission row on the roster.
-data belt_dispatch_admitted_instance_ids: List<String> = ["srv2-deploy", "srv1-live"]
-
+// THE INSTANCE COMES FROM THE ONE ROSTER (gunbc.roadmap.roadmap_dashboard_instance
+// dashboard_instance_for_id), so no constructor is named here. Admission for belt dispatch comes
+// from the instance's deployment stage (deployment-stage-ladder, R1): an instance whose stage admits
+// operator dispatch is admitted with no list entry; one whose stage does not is refused. The former
+// belt_dispatch_admitted_instance_ids literal list is deleted.
 fn belt_dispatch_instance_named(id: String) -> HostDashboardInstance? {
-  if any(belt_dispatch_admitted_instance_ids, admitted => admitted == id) {
-    match dashboard_instance_for_id(instance_id: id) {
-      DashboardInstanceForId { instance } => Present { value: instance }
-      DashboardInstanceIdUnknown { instance_id } => none
-    }
+  match dashboard_instance_for_id(instance_id: id) {
+    DashboardInstanceForId { instance } =>
+      if dashboard_instance_dispatch_admitted(instance) {
+        Present { value: instance }
+      } else {
+        none
+      }
+    DashboardInstanceIdUnknown { instance_id } => none
+  }
+}
+
+data belt_dispatch_leaf_env_var: NonEmptyStr = "GUNBC_BELT_LEAF" as NonEmptyStr
+
+// THE LEAF THE CALLER DECLARES, in the one spelling the CLI takes: three coordinates separated by '/',
+// exactly the three the assign form names leaf_stage, leaf_piece and leaf_member. An ABSENT or empty
+// declaration is not a malformed one: it means "no leaf declared", which this parser answers Pathless and
+// the grain guard then judges -- admitted for an item with no decomposition (Pathless is its fact), refused
+// for a decomposed one (the launch fails closed naming the guard's reason). A MALFORMED declaration is the
+// caller's error and is refused HERE, in the CLI's own words, before anything is admitted or staged: a
+// hand-typed "0/1" is not a declaration of nothing. The index law itself is not re-spelled here -- the
+// three words go to the one parser every Claimed producer uses (gunbc.roadmap.roadmap_event_log
+// roadmap_claim_grain_parse), so the CLI has no private opinion about what a leaf coordinate is.
+fn belt_dispatch_leaf_declaration_parse(node_id: RoadmapNodeId, declaration: String) -> ClaimGrainParse {
+  let words = split(s: trim(s: declaration), delimiter: "/")
+  if declaration == "" || trim(s: declaration) == "" {
+    roadmap_claim_grain_parse(node: node_id, leaf_stage: "", leaf_piece: "", leaf_member: "")
+  } else if count(words) != 3 {
+    Malformed { field: belt_dispatch_leaf_env_var as String, why: join(["expected three coordinates <stage>/<piece>/<member>, got ", to_string(value: count(words)), " -- an undeclared leaf is a dispatch with the variable unset, not a shorter spelling"], "") }
   } else {
-    none
+    match words[0] {
+      Absent => Malformed { field: belt_dispatch_leaf_env_var as String, why: "the first coordinate is missing" }
+      Present { value: stage } => match words[1] {
+        Absent => Malformed { field: belt_dispatch_leaf_env_var as String, why: "the second coordinate is missing" }
+        Present { value: piece } => match words[2] {
+          Absent => Malformed { field: belt_dispatch_leaf_env_var as String, why: "the third coordinate is missing" }
+          Present { value: member } =>
+            roadmap_claim_grain_parse(node: node_id, leaf_stage: stage, leaf_piece: piece, leaf_member: member)
+        }
+      }
+    }
   }
 }
 
@@ -13142,11 +13980,26 @@ fn belt_dispatch_node_cli() -> ProcessExit {
           Absent =>
             exit_failure(reason: "belt_dispatch_node_cli: GUNBC_BELT_INSTANCE_ID is unset, empty or names no admitted instance (srv1-live or srv2-deploy) — refusing before anything stages")
           Present { value: instance } =>
-            let r = belt_dispatch_node_for_instance(instance: instance, node_id: v)
-            if belt_dispatch_result_ok(r: r) {
-              ExitSuccess
-            } else {
-              exit_failure(reason: serialize_json(v: belt_spawn_outcome_json(o: r)))
+            // THE LEAF IS DECLARED HERE OR NOWHERE. A malformed declaration is refused before the dispatch is
+            // even attempted; an absent one reaches the launch as Pathless and the guard decides, so the
+            // refusal a caller gets for a decomposed item is the guard's own typed reason and not the CLI's
+            // guess about what the item's decomposition means.
+            match belt_dispatch_leaf_declaration_parse(
+              node_id: v as NonEmptyStr as RoadmapNodeId,
+              declaration: match shell.Env.Get(name: belt_dispatch_leaf_env_var).value {
+                Absent => ""
+                Present { value: declared } => declared
+              },
+            ) {
+              Malformed { field, why } =>
+                exit_failure(reason: join(["belt_dispatch_node_cli: ", field, " is malformed: ", why, " — refusing before anything stages (fail-closed)"], ""))
+              Parsed { grain } =>
+                let r = belt_dispatch_node_for_instance(instance: instance, node_id: v, grain: grain)
+                if belt_dispatch_result_ok(r: r) {
+                  ExitSuccess
+                } else {
+                  exit_failure(reason: serialize_json(v: belt_spawn_outcome_json(o: r)))
+                }
             }
         }
       }
@@ -13401,6 +14254,10 @@ fn belt_publish_admission_for(
               PublishWithheld { reason: "no verification receipt exists for this head yet" as NonEmptyStr }
             VerificationFileUnreadable { reason } =>
               PublishWithheld { reason: join(["the verification receipt for this head is unreadable: ", reason], "") as NonEmptyStr }
+            VerificationFileLegacyShape { shape_key, reason: _ } =>
+              PublishWithheld {
+                reason: join(["the verification receipt for this head is a legacy shape (", shape_key, ") that carries no executed population, so it admits nothing; the belt re-establishes it"], "") as NonEmptyStr,
+              }
             VerificationFileDecoded { evidence } =>
               match publish_admission(evidence: evidence) {
                 PublishWithheld { reason } => PublishWithheld { reason: reason }
@@ -14647,6 +15504,10 @@ fn belt_candidate_verification_passed(
               VerificationNotPassed { reason: "no verification receipt exists for this head yet" }
             VerificationFileUnreadable { reason } =>
               VerificationUnreadable { reason: reason }
+            VerificationFileLegacyShape { shape_key, reason: _ } =>
+              VerificationNotPassed {
+                reason: join(["the verification receipt for this head is a legacy shape (", shape_key, ") that carries no executed population, so it confirms nothing; the belt re-establishes it"], ""),
+              }
             VerificationFileDecoded { evidence } =>
               if verification_evidence_moves_lamp(evidence: evidence) {
                 VerificationPassedConfirmed
@@ -18780,7 +19641,13 @@ fn belt_operator_order_dispatch_for_instance(instance: HostDashboardInstance, or
             instance: instance,
             plan: fn() { roadmap_plan_projection_for_instance(instance: instance) },
             node_id: order.node_id as String,
-            request: LaunchAutonomous,
+            // THE ORDER NAMES ITS NODE AND NOT ITS LEAF: an order row carries no leaf coordinate
+            // (gunbc.roadmap.roadmap_operator_order OperatorOrderRow), and a leaf the order never named would
+            // be a fabricated fact. So the dispatch declares none, and a decomposed item's order launch fails
+            // closed at the grain guard -- the same pause as the timer's fresh dispatch, for the same reason,
+            // lifted by the same follow-up (the producer that selects the leaf renders its selection into the
+            // declaration; for an order, that means the order row grows the coordinate it already implies).
+            request: LaunchAutonomous { grain: Pathless },
             executor: ExecutorDefault,
             cause: OperatorOrder { order_id: order.order_id },
           ),
@@ -18800,7 +19667,7 @@ fn belt_operator_policy_report_json(instance: HostDashboardInstance) -> JsonValu
   let mine = evidence.orders |> filter(o => o.instance_id == instance.instance_id)
   json_object(members: [
     json_kv(key: "instance", value: json_string(s: instance.instance_id as String)),
-    json_kv(key: "spawn_mode", value: json_string(s: spawn_mode_label(m: instance.belt_spawn_mode))),
+    json_kv(key: "spawn_mode", value: json_string(s: spawn_mode_label(m: dashboard_instance_spawn_mode(instance: instance)))),
     json_kv(key: "clock", value: json_string(s: belt_operator_policy_clock_text(clock: evidence.clock))),
     json_kv(key: "orders", value: json_array(elements: mine |> map(o => json_object(members: [
       json_kv(key: "order_id", value: json_string(s: o.order_id as String)),

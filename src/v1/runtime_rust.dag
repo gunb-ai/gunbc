@@ -26,6 +26,20 @@ fn rust_runtime_cargo_features() -> List<CargoFeature> {
   [rt_text_lookup_work_counter_feature()]
 }
 
+// THE FORWARD FOR A CRATE THAT REACHES THOSE BODIES THROUGH RE-EXPORTS. Only the package that
+// COMPILES `v1_rt` gates on the feature; every package above it reaches the counters through the
+// partition's `pub use` chain, so `--features text_lookup_work_counter` asked at a package above
+// the foundation enables nothing where the `cfg` bodies live unless each manifest on the path
+// forwards the feature to the next. A `CargoFeature` whose dependencies name `package/feature` is
+// that forward. The name stays owned above, so a writer of a manifest and a writer of a `cfg`
+// cannot drift apart.
+fn rt_text_lookup_work_counter_forward(dependency_package: String) -> CargoFeature {
+  CargoFeature {
+    name: rt_text_lookup_work_counter_feature().name,
+    dependencies: [concat(dependency_package, "/", rt_text_lookup_work_counter_feature().name)]
+  }
+}
+
 fn rt_text_lookup_work_counter_cfg_on() -> String {
   concat("#[cfg(feature = \"", rt_text_lookup_work_counter_feature().name, "\")]\n")
 }
@@ -78,7 +92,44 @@ fn rt_text_lookup_work_counter() -> String {
     "  TEXT_LOOKUP_CHARS_WALKED.with(|c| c.set(c.get() + 1));\n",
     "}\n\n",
     rt_text_lookup_work_counter_cfg_off(),
-    "pub fn record_source_chars_index_lookup() {}\n\n")
+    "pub fn record_source_chars_index_lookup() {}\n\n",
+    // The comment is part of the emitted file, so the counter explains itself where it lives.
+    "// CONVERSIONS, not walks: the walkers above count work done ON a character list somebody\n",
+    "// already converted, and none of them can see the conversion itself. This is the work the\n",
+    "// seed pays once per source file at its lex (`v1_compiler.tokenize::tokenize_artifact`) and,\n",
+    "// since node://v1-source-chars-converted-once, nowhere else on the ingest route -- the newline\n",
+    "// index is folded over the lex's own list (`v1.std_core::newline_index_from_chars`) instead of\n",
+    "// converting the text again here. A route that converts a file it already converted raises\n",
+    "// this above the file count, which is how `parse_witness source_chars` reads one conversion per\n",
+    "// file and refuses two. Its own counter, not another use of TEXT_LOOKUP_CHARS_WALKED: the walks\n",
+    "// a lex performs are the same either way and would only blur the number.\n",
+    "\n",
+    rt_text_lookup_work_counter_cfg_on(),
+    "thread_local! {\n",
+    "    static HOST_TEXT_CHARS_CONVERSIONS: Cell<u64> = Cell::new(0);\n",
+    "}\n\n",
+    rt_text_lookup_work_counter_cfg_on(),
+    "pub fn reset_host_text_chars_conversions() {\n",
+    "    HOST_TEXT_CHARS_CONVERSIONS.with(|c| c.set(0));\n",
+    "}\n\n",
+    rt_text_lookup_work_counter_cfg_off(),
+    "pub fn reset_host_text_chars_conversions() {}\n\n",
+    rt_text_lookup_work_counter_cfg_on(),
+    "pub fn take_host_text_chars_conversions() -> u64 {\n",
+    "    HOST_TEXT_CHARS_CONVERSIONS.with(|c| {\n",
+    "        let converted = c.get();\n",
+    "        c.set(0);\n",
+    "        converted\n",
+    "    })\n",
+    "}\n\n",
+    rt_text_lookup_work_counter_cfg_off(),
+    "pub fn take_host_text_chars_conversions() -> u64 { 0 }\n\n",
+    rt_text_lookup_work_counter_cfg_on(),
+    "pub fn record_host_text_chars_conversion() {\n",
+    "  HOST_TEXT_CHARS_CONVERSIONS.with(|c| c.set(c.get() + 1));\n",
+    "}\n\n",
+    rt_text_lookup_work_counter_cfg_off(),
+    "pub fn record_host_text_chars_conversion() {}\n\n")
 }
 
 fn rt_concat_trait() -> String {
@@ -114,7 +165,28 @@ fn rt_concat_trait() -> String {
     "impl<T: Clone> V2Concat for Vec<T> {\n",
     "    fn v1_concat(mut self, other: Vec<T>) -> Vec<T> { self.append(other); self }\n",
     "}\n\n",
-    "pub fn concat<T: V2Concat>(a: T, b: T) -> T { a.v1_concat(b) }\n\n")
+    "pub fn concat<T: V2Concat>(a: T, b: T) -> T { a.v1_concat(b) }\n\n",
+    // THE CONSTRUCTOR-TAG CAPABILITY, DECLARED ONCE (gunbc#17565, manager msg 33af6d05). A
+    // discriminant over a generic type parameter has no static tag at the lowering site, and no
+    // spelling of the parameter's name is an identity; the tag must come from the DECLARATION.
+    // The emitter therefore lowers `std.reflection.discriminant(v: T)` inside a fn whose parameter
+    // earned the tag bound to `v1_rt::DagConstructorTag::dag_constructor_tag(&v)`, and generates
+    // ONE impl per coproduct that instantiates such a generic in the emitted closure, its body the
+    // structural match over the DECLARED variants with `{ .. }` / `(_)` payload bindings -- built
+    // by the same arm builder the inline lowering uses, so the tag arms keep one authority.
+    // A coproduct earns an impl; nothing else ever does, so a non-coproduct cannot satisfy the
+    // bound: rustc refuses the instantiation at the consumer. There is no blanket impl and no
+    // spelling fallback on this trait.
+    "pub trait DagConstructorTag {\n",
+    "    fn dag_constructor_tag(&self) -> String;\n",
+    "}\n\n",
+    "/// Coproduct carriers reach generic seams behind an `Rc`; the delegation is the ONE\n",
+    "/// Rc answer -- the impl a coproduct earns stays the structural authority.\n",
+    "impl<T: DagConstructorTag + ?Sized> DagConstructorTag for std::rc::Rc<T> {\n",
+    "    fn dag_constructor_tag(&self) -> String {\n",
+    "        (**self).dag_constructor_tag()\n",
+    "    }\n",
+    "}\n\n")
 }
 
 fn rt_string_ops() -> String {

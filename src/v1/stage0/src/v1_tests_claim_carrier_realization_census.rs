@@ -159,7 +159,7 @@ pub fn identity_observation(
 
 pub fn inferred_identity_provenance(n: Rc<Node>) -> Rc<TypeDeclarationProvenance> {
     match n.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+        Some(InferredNode::Resolved { node: rt, .. }) => {
             crate::v1_std_core::declaration_provenance_of(rt.clone())
         }
         _ => Rc::new(TypeDeclarationProvenance::DeclarationIdentityAbsent),
@@ -192,12 +192,16 @@ pub fn identity_query_provenance(
     o: Rc<DeclarationIdentityObservation>,
 ) -> Rc<TypeDeclarationProvenance> {
     match (*o.clone()).clone() {
-    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityFromInference { provenance: d, .. } => d.clone(),
-    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityFromEnvironment { provenance: d, .. } => d.clone(),
-    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentitiesAgree { provenance: d, .. } => d.clone(),
-    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentitiesDisagree { .. } => Rc::new(TypeDeclarationProvenance::DeclarationIdentityAbsent),
-    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityUnavailableBoth => Rc::new(TypeDeclarationProvenance::DeclarationIdentityAbsent),
-}
+        DeclarationIdentityObservation::IdentityFromInference { provenance: d, .. } => d.clone(),
+        DeclarationIdentityObservation::IdentityFromEnvironment { provenance: d, .. } => d.clone(),
+        DeclarationIdentityObservation::IdentitiesAgree { provenance: d, .. } => d.clone(),
+        DeclarationIdentityObservation::IdentitiesDisagree { .. } => {
+            Rc::new(TypeDeclarationProvenance::DeclarationIdentityAbsent)
+        }
+        DeclarationIdentityObservation::IdentityUnavailableBoth => {
+            Rc::new(TypeDeclarationProvenance::DeclarationIdentityAbsent)
+        }
+    }
 }
 
 pub fn legacy_claims_text(n: Rc<Node>, si: Rc<HashMap<String, Rc<NewlineIndex>>>) -> bool {
@@ -212,9 +216,9 @@ pub fn authority_realizes(name: String, provenance: Rc<TypeDeclarationProvenance
     ))
     .clone()
     {
-        crate::std_coercion::TypeRealizationDecision::Realized { .. } => true,
-        crate::std_coercion::TypeRealizationDecision::Unrealized => false,
-        crate::std_coercion::TypeRealizationDecision::RealizationRefused { cause: _, .. } => false,
+        TypeRealizationDecision::Realized { .. } => true,
+        TypeRealizationDecision::Unrealized => false,
+        TypeRealizationDecision::RealizationRefused { cause: _, .. } => false,
     }
 }
 
@@ -234,13 +238,9 @@ pub fn authority_base_of(name: String, provenance: Rc<TypeDeclarationProvenance>
     ))
     .clone()
     {
-        crate::std_coercion::TypeRealizationDecision::Realized { checkpoint: cp, .. } => {
-            cp.target_type.clone()
-        }
-        crate::std_coercion::TypeRealizationDecision::Unrealized => "<structural>".to_string(),
-        crate::std_coercion::TypeRealizationDecision::RealizationRefused { cause: _, .. } => {
-            "<refused>".to_string()
-        }
+        TypeRealizationDecision::Realized { checkpoint: cp, .. } => cp.target_type.clone(),
+        TypeRealizationDecision::Unrealized => "<structural>".to_string(),
+        TypeRealizationDecision::RealizationRefused { cause: _, .. } => "<refused>".to_string(),
     }
 }
 
@@ -324,7 +324,7 @@ pub fn typed_occurrence_rows(
 ) -> Rc<Vec<Rc<TypedCarrierRow>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let node_is_arrow = match n.connective.clone() {
-            crate::v1_std_core::Connective::Arrow => true,
+            Connective::Arrow => true,
             _ => false,
         };
         if node_is_arrow.clone() {
@@ -347,17 +347,15 @@ pub fn typed_occurrence_rows(
                     },
                 );
                 let return_rows = match n.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
-                        typed_occurrence_rows(
-                            module_file.clone(),
-                            enclosing.clone(),
-                            v1_rt::concat(position_kind.clone(), "/fn_type_return".to_string()),
-                            rt.clone(),
-                            env.clone(),
-                            type_decls.clone(),
-                            si.clone(),
-                        )
-                    }
+                    Some(InferredNode::Resolved { node: rt, .. }) => typed_occurrence_rows(
+                        module_file.clone(),
+                        enclosing.clone(),
+                        v1_rt::concat(position_kind.clone(), "/fn_type_return".to_string()),
+                        rt.clone(),
+                        env.clone(),
+                        type_decls.clone(),
+                        si.clone(),
+                    ),
                     _ => no_typed_rows(),
                 };
                 v1_rt::concat(param_rows.clone(), return_rows.clone())
@@ -365,7 +363,7 @@ pub fn typed_occurrence_rows(
         } else {
             {
                 let is_declaration = match n.module_item_kind.clone() {
-                    crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration => true,
+                    ParsedModuleItemKind::ModuleItemTypeDeclaration => true,
                     _ => false,
                 };
                 let decl_identity =
@@ -375,9 +373,11 @@ pub fn typed_occurrence_rows(
                         env.clone(),
                     );
                 let is_kernel_mint = match (*decl_identity.clone()).clone() {
-    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name: _, .. } => true,
-    _ => false,
-};
+                    TypeReferenceDeclarationReading::TypeReferenceIsKernelType {
+                        name: _, ..
+                    } => true,
+                    _ => false,
+                };
                 let arg_children = if (is_declaration.clone() || is_kernel_mint.clone()) {
                     Rc::new(vec![])
                 } else {
@@ -558,40 +558,60 @@ pub fn typed_module_rows(
 
 pub fn identity_label(o: Rc<DeclarationIdentityObservation>) -> String {
     match (*o.clone()).clone() {
-    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityFromInference { provenance: _, .. } => "FromInference".to_string(),
-    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityFromEnvironment { provenance: _, .. } => "FromEnvironment".to_string(),
-    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentitiesAgree { provenance: _, .. } => "Agree".to_string(),
-    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentitiesDisagree { .. } => "DISAGREE".to_string(),
-    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityUnavailableBoth => "UnavailableBoth".to_string(),
-}
+        DeclarationIdentityObservation::IdentityFromInference { provenance: _, .. } => {
+            "FromInference".to_string()
+        }
+        DeclarationIdentityObservation::IdentityFromEnvironment { provenance: _, .. } => {
+            "FromEnvironment".to_string()
+        }
+        DeclarationIdentityObservation::IdentitiesAgree { provenance: _, .. } => {
+            "Agree".to_string()
+        }
+        DeclarationIdentityObservation::IdentitiesDisagree { .. } => "DISAGREE".to_string(),
+        DeclarationIdentityObservation::IdentityUnavailableBoth => "UnavailableBoth".to_string(),
+    }
 }
 
 pub fn identity_file_label(o: Rc<DeclarationIdentityObservation>) -> String {
     match (*o.clone()).clone() {
-    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityFromInference { provenance: d, .. } => crate::v1_std_core::provenance_reported_file(d.clone()),
-    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityFromEnvironment { provenance: d, .. } => crate::v1_std_core::provenance_reported_file(d.clone()),
-    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentitiesAgree { provenance: d, .. } => crate::v1_std_core::provenance_reported_file(d.clone()),
-    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentitiesDisagree { inferred: i, environment: e, .. } => v1_rt::concat(v1_rt::concat(i.clone(), " != ".to_string()), e.clone()),
-    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityUnavailableBoth => "".to_string(),
-}
+        DeclarationIdentityObservation::IdentityFromInference { provenance: d, .. } => {
+            crate::v1_std_core::provenance_reported_file(d.clone())
+        }
+        DeclarationIdentityObservation::IdentityFromEnvironment { provenance: d, .. } => {
+            crate::v1_std_core::provenance_reported_file(d.clone())
+        }
+        DeclarationIdentityObservation::IdentitiesAgree { provenance: d, .. } => {
+            crate::v1_std_core::provenance_reported_file(d.clone())
+        }
+        DeclarationIdentityObservation::IdentitiesDisagree {
+            inferred: i,
+            environment: e,
+            ..
+        } => v1_rt::concat(v1_rt::concat(i.clone(), " != ".to_string()), e.clone()),
+        DeclarationIdentityObservation::IdentityUnavailableBoth => "".to_string(),
+    }
 }
 
 pub fn legacy_label(l: Rc<LegacyKeyObservation>) -> String {
     match (*l.clone()).clone() {
-    crate::v1_tests_claim_carrier_realization_census::LegacyKeyObservation::LegacyFallbackUsed { reference_file: f, .. } => v1_rt::concat("FALLBACK:".to_string(), f.clone()),
-    crate::v1_tests_claim_carrier_realization_census::LegacyKeyObservation::LegacyKeyResolved { decl_file: d, .. } => v1_rt::concat("resolved:".to_string(), d.clone()),
-}
+        LegacyKeyObservation::LegacyFallbackUsed {
+            reference_file: f, ..
+        } => v1_rt::concat("FALLBACK:".to_string(), f.clone()),
+        LegacyKeyObservation::LegacyKeyResolved { decl_file: d, .. } => {
+            v1_rt::concat("resolved:".to_string(), d.clone())
+        }
+    }
 }
 
 pub fn split_cause_label(c: ReferenceIdentityUnavailableCause) -> String {
     match c.clone() {
-        crate::std_coercion::ReferenceIdentityUnavailableCause::NoResolutionBoundAtReference => {
+        ReferenceIdentityUnavailableCause::NoResolutionBoundAtReference => {
             "NoResolutionBoundAtReference".to_string()
         }
-        crate::std_coercion::ReferenceIdentityUnavailableCause::ResolvedNodeIsNotADeclaration => {
+        ReferenceIdentityUnavailableCause::ResolvedNodeIsNotADeclaration => {
             "ResolvedNodeIsNotADeclaration".to_string()
         }
-        crate::std_coercion::ReferenceIdentityUnavailableCause::DeclarationNodeCarriesNoSpan => {
+        ReferenceIdentityUnavailableCause::DeclarationNodeCarriesNoSpan => {
             "DeclarationNodeCarriesNoSpan".to_string()
         }
     }
@@ -599,51 +619,81 @@ pub fn split_cause_label(c: ReferenceIdentityUnavailableCause) -> String {
 
 pub fn split_label(i: Rc<TypeReferenceIdentity>) -> String {
     match (*i.clone()).clone() {
-        crate::std_coercion::TypeReferenceIdentity::ReferenceResolvedToDeclaration {
-            provenance: p,
-            ..
-        } => v1_rt::concat(
-            "ResolvedToDeclaration:".to_string(),
-            crate::v1_std_core::provenance_reported_file(p.clone()),
-        ),
-        crate::std_coercion::TypeReferenceIdentity::ReferenceIsTheDeclaration {
-            provenance: p,
-            ..
-        } => v1_rt::concat(
+        TypeReferenceIdentity::ReferenceResolvedToDeclaration { provenance: p, .. } => {
+            v1_rt::concat(
+                "ResolvedToDeclaration:".to_string(),
+                crate::v1_std_core::provenance_reported_file(p.clone()),
+            )
+        }
+        TypeReferenceIdentity::ReferenceIsTheDeclaration { provenance: p, .. } => v1_rt::concat(
             "IsTheDeclaration:".to_string(),
             crate::v1_std_core::provenance_reported_file(p.clone()),
         ),
-        crate::std_coercion::TypeReferenceIdentity::ReferenceIsTypeVariableBinder {
-            binder_name: b,
-            ..
-        } => v1_rt::concat("TypeVariableBinder:".to_string(), b.clone()),
-        crate::std_coercion::TypeReferenceIdentity::ReferenceIdentityUnavailable {
-            cause: c,
-            ..
-        } => v1_rt::concat("Unavailable:".to_string(), split_cause_label(c.clone())),
+        TypeReferenceIdentity::ReferenceIsTypeVariableBinder { binder_name: b, .. } => {
+            v1_rt::concat("TypeVariableBinder:".to_string(), b.clone())
+        }
+        TypeReferenceIdentity::ReferenceIdentityUnavailable { cause: c, .. } => {
+            v1_rt::concat("Unavailable:".to_string(), split_cause_label(c.clone()))
+        }
     }
 }
 
 pub fn unidentified_cause_label(c: Rc<TypeNodeUnidentifiedCause>) -> String {
     match (*c.clone()).clone() {
-    crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::TypeNodeAuthoredNameEmpty => "AuthoredNameEmpty".to_string(),
-    crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::TypeNodeNameDeclaredNowhere { name: _, .. } => "NameDeclaredNowhere".to_string(),
-    crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::TypeNodeSpanDeclaresNothing { name: _, .. } => "SpanDeclaresNothing".to_string(),
-    crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::TypeNodeCarriesNoSpan { name: _, .. } => "CarriesNoSpan".to_string(),
-    crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::TypeNodeQualifierMatchesNoDeclarer { qualified: _, .. } => "QualifierMatchesNoDeclarer".to_string(),
-}
+        TypeNodeUnidentifiedCause::TypeNodeAuthoredNameEmpty => "AuthoredNameEmpty".to_string(),
+        TypeNodeUnidentifiedCause::TypeNodeNameDeclaredNowhere { name: _, .. } => {
+            "NameDeclaredNowhere".to_string()
+        }
+        TypeNodeUnidentifiedCause::TypeNodeSpanDeclaresNothing { name: _, .. } => {
+            "SpanDeclaresNothing".to_string()
+        }
+        TypeNodeUnidentifiedCause::TypeNodeCarriesNoSpan { name: _, .. } => {
+            "CarriesNoSpan".to_string()
+        }
+        TypeNodeUnidentifiedCause::TypeNodeQualifierMatchesNoDeclarer { qualified: _, .. } => {
+            "QualifierMatchesNoDeclarer".to_string()
+        }
+    }
 }
 
 pub fn decl_identity_label(r: Rc<TypeReferenceDeclarationReading>) -> String {
     match (*r.clone()).clone() {
-    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceNamesDeclaration { declaration: d, .. } => v1_rt::concat("Declaration:".to_string(), crate::std_decl_ref::declaration_ref_display_key(d.clone())),
-    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name: k, .. } => v1_rt::concat("Kernel:".to_string(), k.clone()),
-    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsTypeVariable { id: v, .. } => v1_rt::concat("TypeVariable:".to_string(), v.clone()),
-    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceUnidentified { authored: a, resolved: r2, .. } => match r2.clone() {
-    Some(rc) => v1_rt::concat(v1_rt::concat(v1_rt::concat("Unidentified:".to_string(), unidentified_cause_label(a.clone())), "/resolved:".to_string()), unidentified_cause_label(rc.clone())),
-    std::option::Option::None => v1_rt::concat(v1_rt::concat("Unidentified:".to_string(), unidentified_cause_label(a.clone())), "/resolved:none".to_string()),
-},
-}
+        TypeReferenceDeclarationReading::TypeReferenceNamesDeclaration {
+            declaration: d, ..
+        } => v1_rt::concat(
+            "Declaration:".to_string(),
+            crate::std_decl_ref::declaration_ref_display_key(d.clone()),
+        ),
+        TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name: k, .. } => {
+            v1_rt::concat("Kernel:".to_string(), k.clone())
+        }
+        TypeReferenceDeclarationReading::TypeReferenceIsTypeVariable { id: v, .. } => {
+            v1_rt::concat("TypeVariable:".to_string(), v.clone())
+        }
+        TypeReferenceDeclarationReading::TypeReferenceUnidentified {
+            authored: a,
+            resolved: r2,
+            ..
+        } => match r2.clone() {
+            Some(rc) => v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        "Unidentified:".to_string(),
+                        unidentified_cause_label(a.clone()),
+                    ),
+                    "/resolved:".to_string(),
+                ),
+                unidentified_cause_label(rc.clone()),
+            ),
+            std::option::Option::None => v1_rt::concat(
+                v1_rt::concat(
+                    "Unidentified:".to_string(),
+                    unidentified_cause_label(a.clone()),
+                ),
+                "/resolved:none".to_string(),
+            ),
+        },
+    }
 }
 
 pub fn recorded_declaration_label(d: Option<Rc<DeclarationRef>>) -> String {
@@ -658,10 +708,10 @@ pub fn recorded_declaration_label(d: Option<Rc<DeclarationRef>>) -> String {
 
 pub fn outcome_label(o: CensusOutcome) -> String {
     match o.clone() {
-    crate::v1_tests_claim_carrier_realization_census::CensusOutcome::Agrees => "Agrees".to_string(),
-    crate::v1_tests_claim_carrier_realization_census::CensusOutcome::DivergesWithExactIdentity => "DivergesWithExactIdentity".to_string(),
-    crate::v1_tests_claim_carrier_realization_census::CensusOutcome::IdentityUnavailable => "IdentityUnavailable".to_string(),
-}
+        CensusOutcome::Agrees => "Agrees".to_string(),
+        CensusOutcome::DivergesWithExactIdentity => "DivergesWithExactIdentity".to_string(),
+        CensusOutcome::IdentityUnavailable => "IdentityUnavailable".to_string(),
+    }
 }
 
 pub fn tsv_escape(v: String) -> String {
@@ -893,6 +943,137 @@ pub fn the_native_ingress_main_binds_the_unix_listener_and_reads_the_peer_from_t
     {
         let text = crc_ingress_main(false);
         ((((((((((v1_rt::string_contains(&text, "HttpIngressListener::HttpIngressUnixSocket { path, mode } => match u32::try_from(*mode) {".to_string()) && v1_rt::string_contains(&text, "HttpIngressListener::HttpIngressTcp { host, port } => match u16::try_from(*port) {".to_string())) && !v1_rt::string_contains(&text, " as u16".to_string())) && !v1_rt::string_contains(&text, "*mode as u32".to_string())) && v1_rt::string_contains(&text, "has a live listener; refusing to displace it".to_string())) && v1_rt::string_contains(&text, "let lock = lock_socket_path(path)?;".to_string())) && v1_rt::string_contains(&text, "libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB)".to_string())) && v1_rt::string_contains(&text, "Ok((listener, lock)) => Listener::Unix { listener, _lock: lock },".to_string())) && v1_rt::string_contains(&text, "libc::SO_PEERCRED".to_string())) && v1_rt::string_contains(&text, "let user = peer_user(&stream).map_err(|cause| format!(\"unattested peer dropped: {}\", cause))?;".to_string())) && !v1_rt::string_contains(&text, "native-serve binds TCP only".to_string()))
+    }
+}
+
+pub fn rc_nth(xs: Rc<Vec<String>>, i: i64) -> String {
+    match (xs.clone()).get((i.clone()) as usize).cloned() {
+        Some(v) => v.clone(),
+        std::option::Option::None => "".to_string(),
+    }
+}
+
+pub fn rc_route_rows(receipt: String, enclosing: String) -> Rc<Vec<String>> {
+    {
+        let lines = Rc::new(
+            receipt
+                .clone()
+                .split(&"\n".to_string())
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>(),
+        );
+        lines
+            .iter()
+            .cloned()
+            .fold(Rc::new(vec![]), |acc: Rc<Vec<String>>, l: String| {
+                let cols = Rc::new(
+                    l.clone()
+                        .split(&"\t".to_string())
+                        .map(|s| s.to_string())
+                        .collect::<Vec<_>>(),
+                );
+                if ((((cols.clone().len() as i64) >= 14)
+                    && (rc_nth(cols.clone(), 1) == enclosing.clone()))
+                    && (rc_nth(cols.clone(), 2) == "declaration_field".to_string()))
+                {
+                    v1_rt::concat(acc.clone(), Rc::new(vec![rc_nth(cols.clone(), 13)]))
+                } else {
+                    acc.clone()
+                }
+            })
+    }
+}
+
+pub fn rc_list_has(xs: Rc<Vec<String>>, needle: String) -> bool {
+    xs.iter().cloned().fold(false, |acc: bool, x: String| {
+        (acc || (x.clone() == needle.clone()))
+    })
+}
+
+pub fn rc_is_refused(receipt: String) -> bool {
+    {
+        let lines = Rc::new(
+            receipt
+                .clone()
+                .split(&"\n".to_string())
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>(),
+        );
+        (((lines.clone().len() as i64) > 0)
+            && v1_rt::string_contains(&rc_nth(lines.clone(), 0), "REFUSED".to_string()))
+    }
+}
+
+pub fn rc_fixture_sources() -> Rc<Vec<Rc<SourceFile>>> {
+    Rc::new(vec![Rc::new(SourceFile {
+    path: "fixtures/shared_type_rc/std_holder.dag".to_string(),
+    content: "module rcx.std_holder\n\ntype StdHolder {\n  xs: std.types.List<String>,\n  m: std.types.Map<String, std.types.List<String>>\n}\n".to_string(),
+}), Rc::new(SourceFile {
+    path: "fixtures/shared_type_rc/fx.dag".to_string(),
+    content: "module rcx.fx\n\ntype List<T> {\n  head: T\n}\n\ntype ForeignHolder {\n  std_list: std.types.List<String>,\n  own_list: rcx.fx.List<String>\n}\n".to_string(),
+}), Rc::new(SourceFile {
+    path: "fixtures/shared_type_rc/param.dag".to_string(),
+    content: "module rcx.param\n\ntype ParamHolder<T> {\n  held: T\n}\n\nfn keep<T>(h: ParamHolder<T>) -> ParamHolder<T> {\n  h\n}\n".to_string(),
+})])
+}
+
+pub fn std_full_path_list_field_takes_std_declaration_route() -> bool {
+    {
+        let receipt = typed_census_from_sources(rc_fixture_sources());
+        (!rc_is_refused(receipt.clone())
+            && rc_list_has(
+                rc_route_rows(receipt.clone(), "StdHolder".to_string()),
+                "carried_declaration:Resolved:std.types.List".to_string(),
+            ))
+    }
+}
+
+pub fn std_full_path_map_field_takes_std_declaration_route() -> bool {
+    {
+        let receipt = typed_census_from_sources(rc_fixture_sources());
+        (!rc_is_refused(receipt.clone())
+            && rc_list_has(
+                rc_route_rows(receipt.clone(), "StdHolder".to_string()),
+                "carried_declaration:Resolved:std.types.Map".to_string(),
+            ))
+    }
+}
+
+pub fn foreign_homonym_dotted_list_takes_its_own_declaration_route() -> bool {
+    {
+        let receipt = typed_census_from_sources(rc_fixture_sources());
+        (!rc_is_refused(receipt.clone())
+            && rc_list_has(
+                rc_route_rows(receipt.clone(), "ForeignHolder".to_string()),
+                "carried_declaration:Resolved:rcx.fx.List".to_string(),
+            ))
+    }
+}
+
+pub fn foreign_homonym_dotted_list_does_not_borrow_the_std_identity() -> bool {
+    {
+        let receipt = typed_census_from_sources(rc_fixture_sources());
+        let foreign_rows = rc_route_rows(receipt.clone(), "ForeignHolder".to_string());
+        ((!rc_is_refused(receipt.clone())
+            && rc_list_has(
+                foreign_rows.clone(),
+                "carried_declaration:Resolved:std.types.List".to_string(),
+            ))
+            && rc_list_has(
+                foreign_rows.clone(),
+                "carried_declaration:Resolved:rcx.fx.List".to_string(),
+            ))
+    }
+}
+
+pub fn type_parameter_field_takes_the_residual_arm_route() -> bool {
+    {
+        let receipt = typed_census_from_sources(rc_fixture_sources());
+        (!rc_is_refused(receipt.clone())
+            && rc_list_has(
+                rc_route_rows(receipt.clone(), "ParamHolder".to_string()),
+                "carried_binder:NotDeclared".to_string(),
+            ))
     }
 }
 

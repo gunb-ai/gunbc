@@ -1,0 +1,281 @@
+module test.claim.retained_row_retirement_triggers
+
+// The one import below is the filesystem capability, and the kernel's own refusal message names it. The
+// second execution of this witness refused the citing row at runtime: "hermetic mode: filesystem_read
+// requires Filesystem.Read in the import closure (import extdeps.filesystem.filesystem_io) — refusing
+// direct disk read". The builtin `filesystem_read` registers no service operation of its own, so the read
+// now goes through the PUBLISHED operation `Filesystem.Read` — under the hermetic claim kernel a readonly
+// `Filesystem.Read` of a path proven under the checkout root stays a real read, input access rather than a
+// host effect — and it is folded by the module's own `filesystem_read_outcome`, so no success, content or
+// error channel is projected outside the adopted fold (extdeps.filesystem.filesystem_io
+// ::filesystem_read_outcome_adoption_standing). The import is a capability declaration, not a reference
+// shortcut: every reference this module makes to another declaration is fully qualified
+// (gunbc.design_ruling::declaration_references_are_fully_qualified).
+import extdeps.filesystem.filesystem_io { Filesystem }
+
+// WHAT THIS CLAIM DERIVES, AND FOR WHOM.
+//
+// `dag/test/retirement/model.dag` is the retention boundary for hand-written v1 Rust tests: the
+// complement of the retained kernel needs no rows at all, so a new Rust test file without a row reds
+// by construction. The other half of that guarantee was never closed. Every row's `dissolution` was
+// an `UnboundDissolution` — a description string — and `std.dissolution.dissolution_status` reads a
+// description as `DissolutionUnbound` BY CONSTRUCTION. So for the retained population, "this test
+// retires when X" was a sentence a worker could read and no mechanism could answer: the rows' own
+// consumer, `test.claim.v1_test_migration_dispositions`, only requires that the dissolution TEXT be
+// non-empty, which an unbound arm satisfies for free. That is the hole `std.dissolution` names at the
+// top of its own file — the missing `DeclarationRetires` variant, not the authors — won by default
+// because the shape that fits retirement was not available when the rows were written.
+//
+// This claim is the checkable half of that closure. It derives, from the model alone:
+//   (1) every retained row's dissolution is BOUND, so no row can hide its condition in prose;
+//   (2) every bound trigger reads PENDING over the declaration population its own rows name — which
+//       also says the trigger's subject is one of the subjects the corpus actually carries, and that
+//       no row has silently fired;
+//   (3) every bound trigger reads FIRED when that population is EMPTY, which says the shape is the
+//       disappearance shape (`DeclarationRetires`) and not the forward shape (`DeclarationAppears`),
+//       read off the value the fold returns rather than off a spelling;
+//   (4) the bound judgment at (1) DISCRIMINATES: a planted `UnboundDissolution` row makes it false;
+//   (5) the two trigger shapes answer differently over ONE evidence list, so the uniform reading at
+//       (2) and (3) is a chosen shape and not a tautology of `dissolution_status`;
+//   (6) every row STATES its trigger in its `purpose` — the carrier's obligation (Decision A, manager
+//       quiet-bear-113, 2026-12-12: fold the trigger sentence into purpose, no schema change) made
+//       checkable instead of promised, so a row added tomorrow with a bound arm and no stated trigger
+//       reds here;
+//   (7) no two rows share a `source_file`, so the population is a roster and not a pile;
+//   (8) every cited declaration is a TRUE CITATION in the live seed tree: the module is declared under
+//       `src/v1` according to the lens, and the file that module name derives carries a declaration of
+//       that name. This is what makes "a worker can test it" more than a phrase — today, against the
+//       tree as it stands, every trigger names something that exists.
+//
+// WHO READS IT: the v1 deletion program (`gunbc.v1.v1_deletion_plan`, roadmap node
+// v1-retained-test-routes-refuse-and-retire). Its question is not whether a retained test is useful
+// but whether the reason it stays is a fact the substrate can re-check — and, when the seed-side
+// declaration named by a trigger is deleted, whether the row's status moves from Pending to Fired on
+// its own.
+//
+// WHAT THIS CLAIM DOES NOT SAY. It does not say a trigger's subject is RESOLVED by the declaration
+// resolver. The keyed resolver `v2.std.decl_ref_resolution_host.declaration_ref_resolves` takes
+// `List<DeclFact>` and `List<ModuleDeclarationFact>`, and no surface in the .dag corpus mints the
+// `DeclFact` population today — `decl_facts_for_roots` is a host entry point with no .dag wrapper, and
+// the claim route cannot reach `v1.*` at all (test.claim.retained_symbol_index_route_refusal executes
+// that refusal). So (8) checks module residency through the lens and the declaration's presence in the
+// file that module name derives: containment in the derived file, NOT a resolution. That is stated
+// rather than papered over, because the gap is this node's finding: a retirement trigger becomes fully
+// machine-checkable only when a claim can hand the resolver a real `DeclFact` population. Rows (2) and
+// (3) are the parts that no longer need anyone's word.
+//
+// NO NATIVE VERDICT IS CLAIMED. Everything here is a value the interpreter computes over the corpus;
+// `gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12` is
+// therefore not crossed. Nor is any cost or timing figure asserted: `gunbc.design_ruling`
+// ::work_is_reasoned_from_first_principles_not_measured_2026_12_06 — the rows below are about what the
+// fold answers, not about how long it takes.
+//
+// THE EXECUTED RED IS NOT LANDED. The discriminating red for row (8) is a trigger whose `decl_name` is
+// FABRICATED — a name absent from the file its module derives — and it must FAIL. It is executed and
+// its raw FAIL line and exit status are recorded in the handback run; it is not merged, because a
+// permanently failing row is an outage and not a witness. Rows (1), (4) and (5) are self-redening: they
+// carry planted arms inside the claim (an unbound row, an `Appears` trigger) so that a fold which
+// answered `true`/`Pending` for everything would satisfy none of them.
+
+// EVERY REFERENCE HERE IS FULLY QUALIFIED, with no import line (gunbc.design_ruling
+// ::declaration_references_are_fully_qualified, operator 2026-11-17). The two pattern-arm spellings
+// below (`std.dissolution.BoundDissolution { trigger: t }`, `std.optional.Present { value: v }`) are
+// the same ruling honourled where a binder, not a reference, is being named.
+
+// THE POPULATION, READ FROM THE MODEL AND NOWHERE ELSE. Not a table re-authored here: a second copy of
+// the row-to-declaration binding would be a second place for the fact to disagree with itself
+// (gunbc.design_argument::single_authority), and it would make row (2) trivially true. Every ref below
+// is recovered from the condition it is checking.
+fn retained_rows() -> List<test.retirement.model.RetainedLegacyRustTestModule> {
+  test.retirement.model.retained_legacy_rust_test_modules()
+}
+
+fn bound_trigger_ref(row: test.retirement.model.RetainedLegacyRustTestModule) -> std.optional.Optional<std.decl_ref.DeclarationRef> {
+  match row.dissolution {
+    std.dissolution.BoundDissolution { trigger: t } =>
+      std.optional.optional_present(value: std.dissolution.dissolution_trigger_ref(trigger: t))
+    std.dissolution.UnboundDissolution { description: _ } =>
+      std.optional.optional_absent()
+  }
+}
+
+// The absent arm reads as an unnamed ref so that a row which lost its binding still APPEARS in the
+// population, at ("", "") — which no live module declares, so row (8) reds on it instead of it being
+// silently dropped from the list that row (8) walks.
+fn ref_or_unnamed(ref: std.optional.Optional<std.decl_ref.DeclarationRef>) -> std.decl_ref.DeclarationRef {
+  match ref {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => std.decl_ref.decl_ref(module_path: "", decl_name: "")
+  }
+}
+
+fn cited_population() -> List<std.decl_ref.DeclarationRef> {
+  retained_rows()
+    |> map(row => bound_trigger_ref(row: row))
+    |> map(o => ref_or_unnamed(ref: o))
+}
+
+// THE LIVE SEED POPULATION, one walk of the root the seed .dag tree lives under. Read once per claim
+// that needs it: every consumer below filters this list, so the walk is paid once (the probe-side rule
+// at gunbc.compile_census_probe: one builtin call per distinct question, no cache).
+fn seed_pool() -> List<v2.lens.module_graph.ModuleDeclarationFact> {
+  v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["src/v1"])
+}
+
+fn module_declared_live(facts: List<v2.lens.module_graph.ModuleDeclarationFact>, module_path: String) -> Bool {
+  facts |> any(f => f.module == module_path)
+}
+
+// THE FILE THE MODULE NAME DERIVES, taken from the lens row rather than guessed from the module name —
+// a claim that reconstructed the path itself would be checking its own guess and not the lens.
+fn declared_path_of(facts: List<v2.lens.module_graph.ModuleDeclarationFact>, module_path: String) -> String {
+  std.algebra.fold_list(
+    xs: facts |> filter(f => f.module == module_path) |> map(f => f.path),
+    empty: "",
+    cons: fn(acc, p) { p })
+}
+
+fn declares_the_name(file_text: String, decl_name: String) -> Bool {
+  std.algebra.string_contains(s: file_text, pattern: "fn " + decl_name + "(")
+}
+
+// THE CITED FILE, READ FOR REAL. The read is the published service operation rather than the builtin, and
+// the fold is the module's own: a readonly `Filesystem.Read` of a path under the checkout root is INPUT
+// ACCESS in hermetic mode (the interpreter's checkout-input carve-out), not a host effect, and routing the
+// three transport channels through `filesystem_read_outcome` is the adopted consumption of a read.
+fn cited_file_carries_declaration(path: String, decl_name: String) -> Bool {
+  let read = Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(
+    content: read.content,
+    success: read.success,
+    error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } =>
+      declares_the_name(file_text: text, decl_name: decl_name)
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => false
+  }
+}
+
+// (1) NO ROW MAY HIDE ITS CONDITION IN PROSE. An `UnboundDissolution` reads `DissolutionUnbound`
+// through `dissolution_is_bound`, so this is the judgment the old model could not survive: all fifteen
+// rows were unbound, and here every one of them is bound — and RED the day a row is added, or edited
+// back, with a description in place of a trigger.
+test fn every_retained_row_carries_a_bound_dissolution() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(
+    std.algebra.list_append(
+      left: [gunbc.compile_census_probe.census_premise(name: "the retained kernel is not empty", holds: (retained_rows() |> count) > 0)],
+      right: retained_rows() |> map(row => gunbc.compile_census_probe.census_premise(
+        name: row.source_file + " carries a bound dissolution",
+        holds: std.dissolution.dissolution_is_bound(condition: row.dissolution))),
+    ))
+}
+
+// (2) PENDING OVER THE POPULATION THE ROWS THEMSELVES NAME. `present_decls` is derived from the rows
+// (above), so a row whose trigger is written in the forward shape reads FIRED here, and a row whose
+// binding was dropped reads FIRED at ("", ""). Neither is a spelling check: it is what
+// `dissolution_status` returns.
+test fn every_retained_trigger_reads_pending_over_the_population_it_names() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(
+    retained_rows() |> map(row => gunbc.compile_census_probe.census_premise(
+      name: row.source_file + " is pending over its own population",
+      holds: std.dissolution.dissolution_status(condition: row.dissolution, present_decls: cited_population()) == std.dissolution.DissolutionPending)))
+}
+
+// (3) FIRED WHEN EVERY SUBJECT IS GONE — the retirement shape, read off the fold. An
+// `DeclarationAppears` trigger over the same empty evidence reads PENDING, so this row is what says the
+// corpus chose the disappearance shape rather than inheriting whichever constructor was handy. It is
+// also the half a worker acts on: delete the seed-side declaration and the row's status moves by
+// itself, with no edit to this tree.
+test fn every_retained_trigger_fires_when_its_subject_is_gone() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(
+    retained_rows() |> map(row => gunbc.compile_census_probe.census_premise(
+      name: row.source_file + " fires when its subject is gone",
+      holds: std.dissolution.dissolution_status(condition: row.dissolution, present_decls: []) == std.dissolution.DissolutionFired)))
+}
+
+// (4) THE BOUND JUDGMENT DISCRIMINATES. Without this row, row (1) could be satisfied by a fold that
+// answers true for everything: here a planted unbound row — the exact arm the model used to carry — is
+// added to the roster and the same judgment must go false. The planted row's own status is asserted
+// separately so the falsifier cannot be satisfied by a roster that merely grew.
+data planted_unbound_row: test.retirement.model.RetainedLegacyRustTestModule = test.retirement.model.RetainedLegacyRustTestModule {
+  source_file: "planted_unbound_dissolution.rs",
+  purpose: "PLANTED, NOT RETAINED: a row whose dissolution is a description rather than a trigger — the arm every row of dag/test/retirement/model.dag carried before this witness existed. It exists so that every_retained_row_carries_a_bound_dissolution cannot be satisfied by a judgment that never says false." as std.types.NonEmptyStr,
+  dissolution: std.dissolution.unbound_dissolution(description: "planted unbound arm: never read by dissolution_status" as std.types.NonEmptyStr),
+}
+
+test fn the_bound_judgment_discriminates_a_planted_unbound_row() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all([
+    gunbc.compile_census_probe.census_premise(
+      name: "the real roster is bound (the control the planted arm is pointed against)",
+      holds: retained_rows() |> all(row => std.dissolution.dissolution_is_bound(condition: row.dissolution))),
+    gunbc.compile_census_probe.census_premise(
+      name: "adding a planted unbound row makes the same judgment false",
+      holds: !(std.algebra.list_append(left: retained_rows(), right: [planted_unbound_row])
+        |> all(row => std.dissolution.dissolution_is_bound(condition: row.dissolution)))),
+    gunbc.compile_census_probe.census_premise(
+      name: "the planted row reads unbound through the fold, not through a spelling",
+      holds: std.dissolution.dissolution_status(condition: planted_unbound_row.dissolution, present_decls: []) == std.dissolution.DissolutionUnbound),
+  ])
+}
+
+// (5) THE TWO SHAPES ANSWER DIFFERENTLY OVER ONE EVIDENCE LIST. Both conditions are built by
+// `std.dissolution` itself (`bound_dissolution` is the forward constructor, `retires_dissolution` the
+// retirement one) over the same ref, read against the same population. If they agreed here, rows (2)
+// and (3) would be measuring the fold rather than the corpus.
+test fn the_two_trigger_shapes_answer_differently_over_one_evidence_list() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(
+    cited_population() |> map(ref => gunbc.compile_census_probe.census_premise(
+      name: "appears and retires differ at " + std.decl_ref.declaration_ref_display_key(ref: ref),
+      holds: (std.dissolution.dissolution_status(condition: std.dissolution.bound_dissolution(ref: ref), present_decls: cited_population()) == std.dissolution.DissolutionFired)
+        && (std.dissolution.dissolution_status(condition: std.dissolution.retires_dissolution(ref: ref), present_decls: cited_population()) == std.dissolution.DissolutionPending))))
+}
+
+// (6) THE CARRIER'S OBLIGATION, CHECKED. The node's Decision A folds the trigger sentence into
+// `purpose` rather than adding a schema field, so the sentence is the authority for what retires the
+// row — and a row whose purpose does not state it is a row whose retirement nobody can read. This is
+// the row that makes omitting the sentence a finding rather than a style choice.
+test fn every_retained_row_states_its_trigger_in_its_purpose() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(
+    retained_rows() |> map(row => gunbc.compile_census_probe.census_premise(
+      name: row.source_file + " states its retirement trigger",
+      holds: std.algebra.string_contains(s: row.purpose as String, pattern: "RETIREMENT TRIGGER (bound, testable):"))))
+}
+
+// (7) THE POPULATION IS A ROSTER. Two rows on one source file would let one Rust test be retained
+// twice under two different retirement conditions, and the complement argument (an unlisted file reds
+// by construction) is worth nothing if a listed file can be listed twice.
+test fn no_two_retained_rows_share_a_source_file() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(
+    retained_rows() |> map(row => gunbc.compile_census_probe.census_premise(
+      name: row.source_file + " appears once",
+      holds: (retained_rows() |> filter(other => other.source_file == row.source_file) |> count) == 1)))
+}
+
+// (8) A CITATION IS A TRUE CITATION, TODAY, IN THE LIVE SEED TREE. This is the row that makes the
+// trigger testable rather than merely readable: a `DeclarationRetires` ref whose subject does not exist
+// would read FIRED from the moment it was written — a row born retired, which is how a fabricated
+// citation laundered itself through the forward shape (gunbc.design_argument::single_authority names that
+// class). The evidence is the lens's own module roster plus the file that roster names; it is containment
+// in that file, not a resolver verdict, and the header above says why a claim cannot reach the resolver.
+test fn every_trigger_ref_cites_a_declaration_the_live_seed_tree_carries() -> std.process.ProcessExit {
+  let facts = seed_pool()
+  gunbc.compile_census_probe.census_verdict_all(
+    std.algebra.list_append(
+      left: [gunbc.compile_census_probe.census_premise(
+        name: "the live seed read returned a corpus, not a projection of the cited refs",
+        holds: (facts |> count) > (cited_population() |> map(ref => ref.module_path as String) |> filter(m => (facts |> any(f => f.module == m)) == false) |> count))],
+      right: retained_rows() |> map(row => gunbc.compile_census_probe.census_premise(
+        name: row.source_file + " cites a live seed declaration",
+        holds: match bound_trigger_ref(row: row) {
+          std.optional.Present { value: ref } =>
+            let module_path = ref.module_path as String
+            let decl_name = ref.decl_name as String
+            if module_declared_live(facts: facts, module_path: module_path) {
+              let path = declared_path_of(facts: facts, module_path: module_path)
+              cited_file_carries_declaration(path: path, decl_name: decl_name)
+            } else {
+              false
+            }
+          std.optional.Absent => false
+        })))
+  )
+}

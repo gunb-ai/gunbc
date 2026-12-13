@@ -167,7 +167,7 @@ pub fn algebra_named_return(method: String) -> Rc<Node> {
     .cloned()
     {
         Some(t) => match (*t.return_type.clone()).clone() {
-            crate::std_algebra::AlgebraTypeTemplate::NamedTemplate { name: n, .. } => {
+            AlgebraTypeTemplate::NamedTemplate { name: n, .. } => {
                 crate::v1_compiler_infer_types::nominal_type_ref(n.clone())
             }
             _ => error_type(),
@@ -481,6 +481,10 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         returns: string_type(),
     }));
                 __m.insert("record_source_chars_index_lookup".to_string(), Rc::new(BuiltinSignature {
+        params: Rc::new(vec![]),
+        returns: unit_type(),
+    }));
+                __m.insert("record_host_text_chars_conversion".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![]),
         returns: unit_type(),
     }));
@@ -1430,13 +1434,10 @@ pub fn builtin_host_text_param_names(name: String) -> Rc<Vec<String>> {
                     let mut __result = Vec::new();
                     for p in sig.params.clone().iter().cloned() {
                         if match (*p.ty.clone()).clone() {
-                            crate::std_algebra::AlgebraTypeTemplate::NamedTemplate {
-                                name: n,
-                                ..
-                            } => (n.clone() == "String".to_string()),
-                            crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => {
-                                scalar_string_method.clone()
+                            AlgebraTypeTemplate::NamedTemplate { name: n, .. } => {
+                                (n.clone() == "String".to_string())
                             }
+                            AlgebraTypeTemplate::ReceiverSelf => scalar_string_method.clone(),
                             _ => false,
                         } {
                             __result.push(p);
@@ -1482,7 +1483,7 @@ pub fn builtin_receiver_self_host_text_param_names(name: String) -> Rc<Vec<Strin
                         let mut __result = Vec::new();
                         for p in sig.params.clone().iter().cloned() {
                             if match (*p.ty.clone()).clone() {
-                                crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => true,
+                                AlgebraTypeTemplate::ReceiverSelf => true,
                                 _ => false,
                             } {
                                 __result.push(p);

@@ -1,12 +1,16 @@
 module test.claim.refinement_cast_wall_witness
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_blocking_rows_of_class,
-  census_total_count
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
+  CompileFixtureRow,
+  cmp_at_least,
+  cmp_eq,
+  inline_fixture_module,
+  row_count,
+  rows_all,
+  selector_all_blocking,
+  selector_classes,
+  severity_blocking,
+  single_module_fixture,
 }
 import std.types { String, Bool, Int }
 import std.nat { Nat }
@@ -28,20 +32,6 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // PATH SCOPE (gunbc.design_argument::guarantee_ladder): this measures compile acceptance only. The interpreter arm that
 // refuses the same rows is unreachable from an Accepted program; it is not a second measurement.
 
-fn blocking_class_count(source: String, class: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows_of_class(rows: rows, wanted: class))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
-fn blocking_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
 data unguarded_int_as_nat_source: String = "module probe_refinement_cast_red\nimport std.types { Int }\nimport std.nat { Nat }\nfn size_of(n: Int) -> Nat { n as Nat }\n"
 
 data checked_crossing_source: String = "module probe_refinement_cast_checked\nimport std.types { Int }\nimport std.nat { Nat }\nimport std.checked_arithmetic { checked_int_to_nat }\nfn size_of(n: Int) -> Nat? { checked_int_to_nat(n: n) }\n"
@@ -52,24 +42,24 @@ data nat_identity_source: String = "module probe_refinement_cast_identity\nimpor
 
 data non_refinement_cast_source: String = "module probe_refinement_cast_float\nimport std.types { Int, Float }\nfn widen(n: Int) -> Float { n as Float }\n"
 
-test fn w_unguarded_int_as_nat_is_refused() -> Bool {
-  blocking_count(source: unguarded_int_as_nat_source) >= 1
+test fn w_unguarded_int_as_nat_is_refused() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: unguarded_int_as_nat_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-test fn w_checked_crossing_is_accepted() -> Bool {
-  blocking_count(source: checked_crossing_source) == 0
+test fn w_checked_crossing_is_accepted() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: checked_crossing_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn w_nonnegative_literal_needs_no_cast() -> Bool {
-  blocking_count(source: literal_source) == 0
+test fn w_nonnegative_literal_needs_no_cast() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: literal_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn w_nat_typed_value_casts_by_identity() -> Bool {
-  blocking_count(source: nat_identity_source) == 0
+test fn w_nat_typed_value_casts_by_identity() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_identity_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn w_non_refinement_int_cast_is_still_accepted() -> Bool {
-  blocking_count(source: non_refinement_cast_source) == 0
+test fn w_non_refinement_int_cast_is_still_accepted() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: non_refinement_cast_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // THREE CONSEQUENCES OF THE SAME ROWS, each observed through the one wall above so no new instrument
@@ -105,13 +95,15 @@ data bool_as_int_source: String = "module probe_refinement_bool_as_int\nimport s
 // ArithmeticWithoutCarrier, so the claim goes red.
 data peano_nat_difference_source: String = "module probe_refinement_peano_difference\ntype Nat = ProbeZero | ProbeSucc { prev: Nat }\nfn gap(a: Nat, b: Nat) -> Nat { (a - b) as Nat }\n"
 
-test fn w_peano_nat_difference_is_not_the_refinement() -> Bool {
-  blocking_count(source: peano_nat_difference_source) == 1
-    && blocking_class_count(source: peano_nat_difference_source, class: "ArithmeticWithoutCarrier") == 1
+test fn w_peano_nat_difference_is_not_the_refinement() -> CompileFixtureRow {
+  rows_all([
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: peano_nat_difference_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: peano_nat_difference_source)), selector: selector_classes(classes: ["ArithmeticWithoutCarrier"], severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
+  ])
 }
 
-test fn w_nat_difference_leaves_the_refinement() -> Bool {
-  blocking_count(source: nat_difference_source) >= 1
+test fn w_nat_difference_leaves_the_refinement() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_difference_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE DIFFERENCE IS AN INT. A Nat difference returned as Int compiles clean: this is the positive control
@@ -120,16 +112,16 @@ test fn w_nat_difference_leaves_the_refinement() -> Bool {
 // is discriminated by w_incomparable_carriers_refuse_as_ambiguous in arithmetic_carrier_witness.
 data nat_difference_as_int_source: String = "module probe_refinement_nat_difference_int\nimport std.types { Int }\nimport std.nat { Nat }\nfn gap(a: Nat, b: Nat) -> Int { a - b }\n"
 
-test fn w_nat_difference_is_an_int() -> Bool {
-  blocking_count(source: nat_difference_as_int_source) == 0
+test fn w_nat_difference_is_an_int() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_difference_as_int_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn w_nat_sum_stays_in_the_refinement() -> Bool {
-  blocking_count(source: nat_sum_source) == 0
+test fn w_nat_sum_stays_in_the_refinement() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_sum_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn w_count_is_a_nat() -> Bool {
-  blocking_count(source: count_is_nat_source) == 0
+test fn w_count_is_a_nat() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: count_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // BOTH ROUTES, BOTH NAMES. A free call `count(xs)` / `length(xs)` is typed on the builtin
@@ -150,28 +142,28 @@ data registry_count_is_nat_source: String = "module probe_refinement_registry_co
 
 data registry_length_is_nat_source: String = "module probe_refinement_registry_length\nimport std.nat { Nat }\nfn size_of<T>(xs: T) -> Nat { length(xs) as Nat }\n"
 
-test fn w_registry_count_is_a_nat() -> Bool {
-  blocking_count(source: registry_count_is_nat_source) == 0
+test fn w_registry_count_is_a_nat() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: registry_count_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn w_registry_length_is_a_nat() -> Bool {
-  blocking_count(source: registry_length_is_nat_source) == 0
+test fn w_registry_length_is_a_nat() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: registry_length_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn w_length_is_a_nat() -> Bool {
-  blocking_count(source: length_is_nat_source) == 0
+test fn w_length_is_a_nat() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: length_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn w_method_count_is_a_nat() -> Bool {
-  blocking_count(source: method_count_is_nat_source) == 0
+test fn w_method_count_is_a_nat() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: method_count_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn w_method_length_is_a_nat() -> Bool {
-  blocking_count(source: method_length_is_nat_source) == 0
+test fn w_method_length_is_a_nat() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: method_length_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn w_bool_as_int_is_refused_by_the_checker() -> Bool {
-  blocking_count(source: bool_as_int_source) >= 1
+test fn w_bool_as_int_is_refused_by_the_checker() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: bool_as_int_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // The sanctioned crossing's own semantics, executed: a negative is absent, never clamped.

@@ -1,0 +1,47 @@
+module gunbc.integration_concern.compiled_shell_exit_arms_applied_by_the_compiled_lowering_and_not_the_interpreter
+
+// ONE ROW of the integration-concern register. The roster derives the row from this file
+// (gunbc.integration_concern.roster); there is no list to append to. It records a suspected FORK found
+// while realizing the compiled shell-leg deadline, not a defect being fixed here: the fix PR for the
+// deadline deliberately does NOT touch it, per the operator/manager ruling (escalation msg_755090ed).
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern {
+  CitesDeclaration, ConcernSighting, IntegrationConcern, Open, SuspectedFork,
+  compiled_shell_exit_arms_applied_by_the_compiled_lowering_and_not_the_interpreter_authorities,
+}
+
+// TWO REALIZATIONS OF ONE DECLARATION ANSWER THE `exit` BLOCK DIFFERENTLY. A transport shell block may
+// declare an `exit` answer table (e.g. `0 => Unit`, `nonzero => String "..."`). On the compiled Rust
+// target emit_shell_call applies those arms: the operation's return is chosen from the exit code, and a
+// nonzero non-overrun exit builds the declared nonzero answer (or an error). On the interpreted path the
+// seed's map_shell_outputs maps the output channels (exit_code, success, stdout, stderr) but never
+// consults the declared `exit` arms -- for every nonzero non-overrun exit the two realizations of the
+// same declaration give a different answer. The deadline work did not introduce this and did not fix it;
+// it is a meaning fork between two realizations of one declaration, recorded here so it is not lost in
+// the deadline PR that first exposed it.
+
+data compiled_shell_exit_arms_applied_by_the_compiled_lowering_and_not_the_interpreter: IntegrationConcern = IntegrationConcern {
+  identity: "compiled_shell_exit_arms_applied_by_the_compiled_lowering_and_not_the_interpreter",
+  kind: SuspectedFork {
+    authorities: compiled_shell_exit_arms_applied_by_the_compiled_lowering_and_not_the_interpreter_authorities,
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_shell_call"),
+    tail: [decl_ref(module_path: "v1.compiler.v1_interpreter", decl_name: "map_shell_outputs")],
+  },
+  question: "For a transport shell block that declares an `exit` answer table, does a nonzero non-overrun exit produce the operation's declared nonzero answer, or the raw exit code? The compiled lowering (emit_shell_call) applies the declared `exit` arms; the interpreter (map_shell_outputs) does not and only maps the output channels. One declaration, two answers -- which is the meaning of the `exit` block? If the arms are the meaning, the interpreter is wrong for every nonzero exit; if they are advisory, the compiled path is applying a rule the model does not commit to. Whichever is decided, the other realization must be brought to it; neither is the authority by default.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "85c097b3e5cf29fc90c7373eb2013059ebdb24e3",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_shell_call") },
+        tail: [CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.v1_interpreter", decl_name: "map_shell_outputs") }],
+      },
+      account: "Found while realizing the compiled shell-leg deadline (gunbc.guarantee_stall.compiled_shell_leg_deadline_enforcement_stall, now gunbc.recurring_failure_mode.a_compiled_shell_leg_runs_past_its_declared_wall_deadline). Writing the compiled overrun branch forced comparing the two paths' exit handling: the compiled branch builds the declared answer from the exit code, the interpreter maps output channels and ignores the arms. Recorded as a suspected fork, not fixed here.",
+    },
+    tail: [],
+  },
+  disposition: Open,
+}

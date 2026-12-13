@@ -1,0 +1,31 @@
+module v2.test.claim.resolve.free_name_in_imported_decl_ref_body
+
+// SUBJECT (Equal witness) for the ad-hoc migrate-to-admitted-import work under the ruling
+// native_resolve_refusal_is_correct_and_sites_migrate_2026_12_11. Equal is an ordinary DECLARED-VARIANT
+// import: bare `Equal` in dag/std/decl_ref.dag's declaration_ref_compare is the Ordering constructor
+// declared at dag/std/algebra.dag `type Ordering = Less | Equal | Greater`; it is admitted only when the
+// module imports it from std.algebra. The refusal is correct; the site migrates to the admitted import.
+// No resolver edit, no ambient lookup, no new bare-name exception.
+//
+// WHY A SEPARATE, DECL_REF-ONLY SUBJECT (executed finding): the sibling combined subject
+// v2.test.claim.resolve.free_name_in_imported_module_bodies carries json/emit too, and json/emit's
+// serialize_json reaches std.host_text's concat_separated -- a DOCUMENTED native-seven seed-only class
+// (dag/std/host_text.dag:312 "native-seven seed-only class"; :299 "NOT an admissible realization"), a
+// seed-only String-kernel frontier correctly refused on the native route and owned by
+// native-seven-names-homed, NOT by this migrate work. Because native prepare resolves that frontier
+// BEFORE it resolves decl_ref's declaration_ref_compare, the combined subject cannot isolate Equal as the
+// terminal unbound. std.decl_ref's only path into std.host_text is via std.content_hash, which imports
+// only { chars, string_split_on } -- NOT concat_separated -- so THIS subject's closure does not reach the
+// seed-only frontier and Equal can surface as the terminal unbound.
+
+import std.types { Bool }
+import std.decl_ref { DeclarationRef, declaration_ref_eq }
+
+// Carried: pulling declaration_ref_eq resolves decl_ref's body down to declaration_ref_compare, whose
+// match arm `{ Equal => ... }` is the bare Ordering variant (admitted only when decl_ref imports
+// std.algebra { Equal }). No test invokes this -- the observation is RESOLVE at prepare, never eval.
+fn carry_decl_ref_eq(a: DeclarationRef, b: DeclarationRef) -> Bool { declaration_ref_eq(a: a, b: b) }
+
+// THE WITNESS: this label is reached with a verdict only if the carried callee resolved at prepare,
+// i.e. the bare Equal was bound by its admitted std.algebra import.
+test fn free_name_in_imported_decl_ref_body_binds_under_import() -> Bool { true }

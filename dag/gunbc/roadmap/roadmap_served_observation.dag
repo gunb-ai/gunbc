@@ -5,7 +5,7 @@ import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection_for_instance
 import gunbc.roadmap.roadmap_page { issue_query_snapshot_for_projection }
 import gunbc.site.markup { page_render_refusal_body }
 
-import gunbc.roadmap.roadmap_event_log { RoadmapStandings, RoadmapEventEnvelope, roadmap_acceptance_day }
+import gunbc.roadmap.roadmap_event_log { RoadmapStandings, StandingsObserved, StandingsUnobserved, RoadmapEventEnvelope, roadmap_acceptance_day }
 import gunbc.roadmap.roadmap_work_item_projection {
   roadmap_projection_document_for_read, roadmap_work_item_projection_refusal_json,
 }
@@ -13,9 +13,9 @@ import gunbc.roadmap.roadmap_intention_binding { roadmap_intention_bindings }
 import gunbc.roadmap.roadmap_standings_document { roadmap_standings_document_json, roadmap_standings_document_refusal_json, ServedReleaseIdentity }
 import gunbc.roadmap.roadmap_event_carrier {
   roadmap_standings_at_head_read, StandingsAtHead, StandingsAtHeadUnobserved,
-  roadmap_event_carrier_layout_for_instance, roadmap_standings_read, roadmap_events_read_all,
+  roadmap_event_carrier_layout_for_instance, roadmap_events_read_all,
   roadmap_projection_read_one_snapshot, CarrierProjectionRead,
-  CarrierClosed, SnapshotNotOpened, SnapshotClosed, SnapshotCloseFailed, RoadmapAllEventsRead, AllEventsRead, AllEventsReadRefused, RoadmapStandings, StandingsUnobserved,
+  CarrierClosed, SnapshotNotOpened, SnapshotClosed, SnapshotCloseFailed, RoadmapAllEventsRead, AllEventsRead, AllEventsReadRefused, RoadmapStandingsAtHead,
 }
 import std.types { String, Int, Bool, List, NonEmptyStr }
 import extdeps.filesystem.filesystem_io {
@@ -39,7 +39,9 @@ import extdeps.time.rfc3339 {
   Rfc3339InstantParse, Rfc3339InstantParsed, Rfc3339InstantRefused,
   rfc3339_parse_instant, rfc3339_instant_unix_seconds,
 }
-import extdeps.clock { ClockUnixMillisObserved, ClockUnixMillisRefused, clock_unix_millis_read, epoch_secs_of_millis }
+import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused, clock_unix_millis_read, epoch_secs_of_millis }
+import std.host_text { replace }
+import extdeps.http.server { http_extension_field_name, HttpExtensionFieldNameAdmitted, HttpExtensionFieldNameRefused, ServeResponseHeader, ServeResponseHeaderField }
 import std.measure { Second, second_count }
 import std.checked_arithmetic { checked_int_to_nat }
 import gunbc.live_deploy.belt_cadence { belt_standings_refresh_staleness_horizon }
@@ -58,7 +60,8 @@ import gunbc.host.host_layout { instance_receipts_dir }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.auth.profile_store_root { profile_store }
 import gunbc.auth.profile_projection { profile_store_roster, ProfileStoreRead, ProfileStoreUnread, PrincipalProfile }
-import gunbc.roadmap.roadmap_page { roadmap_daily_workspace_page_for_projection_observed, roadmap_daily_workspace_page_for_projection_observed_stale }
+import gunbc.roadmap.roadmap_page { roadmap_daily_workspace_page_for_projection_observed, roadmap_daily_workspace_page_for_projection_observed_stale, RoadmapRenderSource, RenderSourceRecorded }
+import gunbc.roadmap.roadmap_event_carrier { RoadmapStandingsAtHead }
 import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused, declared_roadmap_nodes }
 import gunbc.roadmap.roadmap_site_surface_render { site_artifact_digest }
 
@@ -124,8 +127,24 @@ type ServedObservationSurface {
   body: String
 }
 
+// WHAT THE TICK READ WHEN IT RENDERED, recorded at RENDER TIME beside the bytes it produced. These
+// are the tick's own words, read back verbatim: a surface may restate them but may never recompute
+// them at request time, because a request cannot re-read what the tick read (operator ruling
+// 2026-12-12: read time and render time are two facts). Each member is either the value the tick
+// read or nothing at all, and the decode below admits no half-state: a source the tick did not read
+// is refused as an unreadable index rather than served with an empty string a reader could mistake
+// for a value. `acceptance_log_head` and `acceptance_log_refusal` are mutually exclusive for the
+// same reason: one of the two is always the truth about the fold the tick read.
+type ServedObservationSource {
+  source_head: String
+  release_identity: String
+  acceptance_log_head: String
+  acceptance_log_refusal: String
+}
+
 type ServedObservationSnapshot {
   observed_at: String
+  source: ServedObservationSource
   surfaces: List<ServedObservationSurface>
 }
 
@@ -139,6 +158,7 @@ type ServedObservationEntry {
 
 type ServedObservationIndex {
   observed_at: String
+  source: ServedObservationSource
   entries: List<ServedObservationEntry>
 }
 
@@ -147,7 +167,17 @@ type ServedObservationRead
   | ServedObservationAbsent
   | ServedObservationUnreadable { reason: String }
 
-data served_observation_schema: String = "roadmap-served-observation/v2"
+// v3 adds the render-time read source (ServedObservationSource) to the index. v2 indexes are
+// REFUSED rather than served: a surface that cannot name the source, release and acceptance log it
+// read has nothing honest to state, and answering anyway is the defect this node exists to close
+// (gunbc.design_argument::fail_closed). The window is one tick (gunbc.roadmap.roadmap_belt_tick_cli), and the refusal
+// names itself, so an operator can see why before the next tick lands.
+// v4 re-frames the identity text: every member is written with its own length, so two admitted records
+// can no longer print one identity (finding 2 of the gunb-ai/gunbc#17910 side-chat verdict). A v3 index
+// is REFUSED rather than served, exactly as a v2 one is: its claimed identity is a hash of a text the
+// reader can no longer reconstruct from the members, and a snapshot whose identity cannot be verified is
+// not served. The window is the same one tick, and the refusal says "schema is unknown" as its cause.
+data served_observation_schema: String = "roadmap-served-observation/v4"
 
 data served_observation_index_file_name: String = "served-observation.json"
 
@@ -282,8 +312,10 @@ fn served_attempt_revision_observations(instance: HostDashboardInstance, attempt
 // (the tick has the instance in hand; serve reads only the finished bytes) and rides every row the
 // page renders — the assignee chips project real identity under the never-blocks law: a store read
 // that refuses degrades to the empty roster, never a failed page.
-fn served_observation_daily_surface_over(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed: BeltWorkflowAttempts, launch: LaunchHostStanding) -> ServedObservationSurface {
-  let standings = served_standings_after_snapshot_close(read: roadmap_standings_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance)))
+fn served_observation_daily_surface_over(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed: BeltWorkflowAttempts, launch: LaunchHostStanding, source: RoadmapRenderSource, standings: RoadmapStandings) -> ServedObservationSurface {
+  // THE TICK'S OWN READ, passed in. The page used to open its OWN standings snapshot while the index
+  // beside it recorded the head of the tick's read: two reads, two heads, one account (the side-chat
+  // verdict on gunb-ai/gunbc#17910, finding 1). A caller that is not the tick passes the read it took.
   let profiles = served_observation_profiles_for_instance(instance: instance)
   let page = match observed {
     WorkflowAttemptsObserved { attempts } =>
@@ -297,9 +329,10 @@ fn served_observation_daily_surface_over(instance: HostDashboardInstance, plan: 
           observations: served_attempt_revision_observations(instance: instance, attempts: attempts),
           current_revision_hex: served_current_revision_hex(launch: launch)),
         profiles: profiles,
+        source: source,
       )
     WorkflowAttemptsRefused { reason } =>
-      roadmap_daily_workspace_page_for_projection_observed(proj: plan, attempts: [], attempts_refused: Present { value: reason }, standings: standings, launch: launch, profiles: profiles)
+      roadmap_daily_workspace_page_for_projection_observed(proj: plan, attempts: [], attempts_refused: Present { value: reason }, standings: standings, launch: launch, profiles: profiles, source: source)
   }
   match try_serialize_html_source(node: page) {
     EmitOk { html } => ServedObservationSurface { kind: DailyPage, status: 200, body: html }
@@ -375,26 +408,34 @@ fn served_observation_workflow_surface_for_instance(instance: HostDashboardInsta
 // every node -- a confident "the workspace renders no page" that is a reading of nothing. So the
 // document is the located 503 at step "plan", and the log is not read for rows nobody may serve.
 fn served_observation_standings_surface_for_instance(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity) -> ServedObservationSurface {
+  served_observation_standings_surface_over_read(
+    plan: plan,
+    observed_at: observed_at,
+    identity: identity,
+    read: served_head_read_after_close(read: roadmap_standings_at_head_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance))))
+}
+
+// The fold the TICK uses: the at-head read is SUPPLIED, because the tick reads it once and records
+// the log head it names beside the bytes (ServedObservationSource). Reading it again per surface
+// would open a second snapshot for facts the tick already holds, and the two reads could name two
+// different heads (gunbc.design_argument::single_authority).
+fn served_observation_standings_surface_over_read(plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity, read: RoadmapStandingsAtHead) -> ServedObservationSurface {
   match plan {
     RoadmapAuthorityProjectionRefused { detail } => ServedObservationSurface {
       kind: StandingsJson, status: 503,
       body: serialize_json(v: roadmap_standings_document_refusal_json(observed_at: observed_at, step: "plan", reason: detail)),
     }
-    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } => served_observation_standings_surface_over_plan(instance: instance, plan: plan, observed_at: observed_at, identity: identity)
-  }
-}
-
-fn served_observation_standings_surface_over_plan(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity) -> ServedObservationSurface {
-  let read = roadmap_standings_at_head_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance))
-  match read.result {
-    StandingsAtHead { head, rows } => ServedObservationSurface {
-      kind: StandingsJson, status: 200,
-      body: serialize_json(v: roadmap_standings_document_json(log_head: head, observed_at: observed_at, declared: declared_roadmap_nodes(), rows: rows, plan: plan, identity: identity)),
-    }
-    StandingsAtHeadUnobserved { step, reason } => ServedObservationSurface {
-      kind: StandingsJson, status: 503,
-      body: serialize_json(v: roadmap_standings_document_refusal_json(observed_at: observed_at, step: step, reason: reason)),
-    }
+    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } =>
+      match read {
+        StandingsAtHead { head, rows } => ServedObservationSurface {
+          kind: StandingsJson, status: 200,
+          body: serialize_json(v: roadmap_standings_document_json(log_head: head, observed_at: observed_at, declared: declared_roadmap_nodes(), rows: rows, plan: plan, identity: identity)),
+        }
+        StandingsAtHeadUnobserved { step, reason } => ServedObservationSurface {
+          kind: StandingsJson, status: 503,
+          body: serialize_json(v: roadmap_standings_document_refusal_json(observed_at: observed_at, step: step, reason: reason)),
+        }
+      }
   }
 }
 
@@ -409,17 +450,17 @@ fn served_observation_standings_surface_over_plan(instance: HostDashboardInstanc
 // the tick and never reaches /standings.json, which are produced by their own arms. It is the same fail-closed
 // shape as the standings arm -- a refusal serves refused, never an empty rows list a Timeline would draw as an
 // empty plan.
-fn served_observation_projection_surface_for_instance(instance: HostDashboardInstance, observed_at: String) -> ServedObservationSurface {
-  let layout = roadmap_event_carrier_layout_for_instance(instance: instance)
-  // ONE admitted snapshot: standings AND the envelopes the row's standing, events, acceptance evidence and
-  // in-flight set are all derived from come off the SAME head. Two separate reads (standings, then events) let
-  // a release land in between and yield a row showing a claim, a release event AND no held leaf -- three facts
-  // about three heads stitched into one row (the manager's ruling 2026-11-24; roadmap_event_carrier pairs
-  // standings with its log head the same way). The close follows the same after_snapshot_close discipline as
-  // the two standalone readers.
-  let read = served_projection_after_snapshot_close(read: roadmap_projection_read_one_snapshot(layout: layout))
-  let standings = read.standings
-  match read.events {
+fn served_observation_projection_surface_for_instance(instance: HostDashboardInstance, observed_at: String, account: ServedObservationAccount) -> ServedObservationSurface {
+  // THE TICK'S ONE ACCOUNT, handed in: standings AND the envelopes the row's standing, events, acceptance
+  // evidence and in-flight set are derived from come off the SAME read the index records its head from.
+  // Two separate reads (standings, then events) let a release land in between and yield a row showing a
+  // claim, a release event AND no held leaf -- three facts about three heads stitched into one row (the
+  // manager's ruling 2026-11-24; roadmap_event_carrier pairs standings with its log head the same way) --
+  // and a surface that opened its own snapshot could name a head its own bytes never came from (the
+  // side-chat verdict on gunb-ai/gunbc#17910, finding 1). The snapshot is opened and released once, by
+  // the tick, under the after_snapshot_close discipline the standalone readers use.
+  let standings = account.standings
+  match account.events {
     AllEventsReadRefused { step, reason } => ServedObservationSurface {
       kind: ProjectionJson, status: 503,
       body: serialize_json(v: roadmap_work_item_projection_refusal_json(read_on: observed_at, step: step, reason: reason)),
@@ -467,19 +508,97 @@ fn served_observation_sessions_surface_for_instance(instance: HostDashboardInsta
 // (one observing authority, several projections), so the walk over dispatch worktrees happens
 // once; the launch host standing is read once as well and handed to the three surfaces that read
 // it, rather than read again by each.
+// THE SOURCE THE TICK READ, in the form the index stores. The two release facts come from the bound
+// pair the tick renders under (gunbc.roadmap.roadmap_belt_tick_cli refuses an unbound tick), and the log
+// head comes from the ONE admitted read the tick takes -- `served_observation_account_of`'s read, the same
+// read whose rows and envelopes every surface renders, so the head named beside the bytes is the head
+// they were folded at and never a head some other read saw. `source_head` is the BOUND SOURCE REVISION
+// (the tree the release was built from); the acceptance-log head is the separate member, the head of the
+// event log the rows were folded at. Exactly one of `acceptance_log_head` and `acceptance_log_refusal` is
+// ever non-empty; the decoder below refuses any other pairing, so a snapshot that cannot say is not
+// served.
+fn served_observation_source_of(identity: ServedReleaseIdentity, read: RoadmapStandingsAtHead) -> ServedObservationSource {
+  match read {
+    StandingsAtHead { head, rows: _ } => ServedObservationSource {
+      source_head: git_object_id_wire_hex(oid: identity.revision) as String,
+      release_identity: identity.surface.digest as String,
+      acceptance_log_head: head as String,
+      acceptance_log_refusal: "",
+    }
+    StandingsAtHeadUnobserved { step, reason } => ServedObservationSource {
+      source_head: git_object_id_wire_hex(oid: identity.revision) as String,
+      release_identity: identity.surface.digest as String,
+      acceptance_log_head: "",
+      acceptance_log_refusal: join([step, ": ", reason], ""),
+    }
+  }
+}
+
+// WHAT ONE READ ACCOUNTS FOR: the record the index keeps beside the bytes, the standings the page,
+// the query rows and the projection render, and the envelopes the projection folds. All THREE come out
+// of this one function from ONE read value, so there is no seam through which a surface could be handed
+// a read other than the one the record names. Before this, the daily page, the issue-query rows and the
+// projection each opened a snapshot of their own while the index recorded the head of a fourth read:
+// the initial read observes H1, a release lands, a surface's own read observes H2, and the bytes served
+// from H2 carried `X-Gunbc-Snapshot-Acceptance-Log: H1` -- an account of bytes the surface never read
+// (the side-chat verdict on gunb-ai/gunbc#17910, finding 1; gunbc.design_argument::single_authority).
+// WHAT A REFUSAL DOES IS LOCATED AND PARTIAL, NOT ALL-OR-NOTHING: each member keeps its own answer. A
+// fold that refused its standings is an unobserved head and an unobserved standing beside an envelope set
+// that read cleanly, and the record says which; nothing here collapses a partial read into a whole
+// refusal, and no all-or-nothing readiness rule is added downstream either. The controls below pin the
+// pairing that DOES hold -- that all three members came out of the ONE read value this function is given.
+type ServedObservationAccount {
+  source: ServedObservationSource
+  standings: RoadmapStandings
+  events: RoadmapAllEventsRead
+}
+
+fn served_observation_account_of(identity: ServedReleaseIdentity, read: CarrierProjectionRead) -> ServedObservationAccount {
+  ServedObservationAccount {
+    source: served_observation_source_of(identity: identity, read: read.at_head),
+    standings: served_standings_of_head_read(read: read.at_head),
+    events: read.events,
+  }
+}
+
+// THE RENDER-TIME STAMP the daily page prints: the tick's own words, never an age. An unobserved log
+// head is printed as the located refusal rather than as a blank the reader could read as an empty log.
+fn served_observation_render_source(observed_at: String, source: ServedObservationSource) -> RoadmapRenderSource {
+  RenderSourceRecorded {
+    observed_at: observed_at,
+    source_head: source.source_head,
+    release_identity: source.release_identity,
+    acceptance_log: if source.acceptance_log_head != "" {
+      source.acceptance_log_head
+    } else {
+      join(["unobserved at ", source.acceptance_log_refusal], "")
+    },
+  }
+}
+
 fn served_observation_snapshot_observe_over(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity) -> ServedObservationSnapshot {
   let observed = belt_workflow_attempts_observe_for_instance(instance: instance)
   let launch = belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
+  // ONE admitted snapshot for the WHOLE TICK: the fold head, the standings rows AND the envelope set
+  // come off the same private snapshot, and every surface below renders from THIS read -- the head the
+  // index records beside the bytes is the head those bytes were folded at, and no surface opens a
+  // snapshot of its own to contradict it (the side-chat verdict on gunb-ai/gunbc#17910, finding 1;
+  // gunbc.design_argument::single_authority). The close is forced once, here.
+  let read = served_projection_after_snapshot_close(read: roadmap_projection_read_one_snapshot(layout: roadmap_event_carrier_layout_for_instance(instance: instance)))
+  let account = served_observation_account_of(identity: identity, read: read)
   ServedObservationSnapshot {
     observed_at: observed_at,
+    source: account.source,
     surfaces: [
-      served_observation_daily_surface_over(instance: instance, plan: plan, observed: observed, launch: launch),
-      served_observation_issue_query_surface(instance: instance, plan: plan, observed: observed, launch: launch),
+      served_observation_daily_surface_over(instance: instance, plan: plan, observed: observed, launch: launch, source: served_observation_render_source(observed_at: observed_at, source: account.source), standings: account.standings),
+      served_observation_issue_query_surface(instance: instance, plan: plan, observed: observed, launch: launch, standings: account.standings),
       served_observation_attempts_surface_for_instance(instance: instance),
       served_observation_workflow_surface_for_instance(instance: instance, observed: observed, launch: launch),
       served_observation_sessions_surface_for_instance(instance: instance),
-      served_observation_standings_surface_for_instance(instance: instance, plan: plan, observed_at: observed_at, identity: identity),
-      served_observation_projection_surface_for_instance(instance: instance, observed_at: observed_at),
+      served_observation_standings_surface_over_read(plan: plan, observed_at: observed_at, identity: identity, read: read.at_head),
+      served_observation_projection_surface_for_instance(instance: instance, observed_at: observed_at, account: account),
+      // The five surfaces above that render standings or events all render the ONE account; the four
+      // below read facts of their own (attempts, workflow, sessions) and carry no standings fact.
     ],
   }
 }
@@ -495,18 +614,46 @@ fn served_observation_entry_of_surface(s: ServedObservationSurface) -> ServedObs
 fn served_observation_index_of_snapshot(snapshot: ServedObservationSnapshot) -> ServedObservationIndex {
   ServedObservationIndex {
     observed_at: snapshot.observed_at,
+    source: snapshot.source,
     entries: snapshot.surfaces |> map(s => served_observation_entry_of_surface(s: s)),
   }
 }
 
+// THE IDENTITY TEXT IS LENGTH-FRAMED, not delimiter-joined. A delimiter between free strings is not a
+// boundary: `release_identity = R, refusal = "read: alpha||omega"` and
+// `release_identity = R||read: alpha, refusal = "omega"` print the SAME text and so hash to the SAME
+// snapshot identity, while the record they name is different -- two admitted sources wearing one
+// identity (the side-chat verdict on gunb-ai/gunbc#17910, finding 2). Framing each member with its own
+// member length makes the text a function of the members and of nothing they can spell: no member can
+// reach across into its neighbour, because the length says exactly where each one ends -- a text is a
+// sequence of frames, each one naming how far its member runs. The framing is
+// part of the identity, so it changes with the schema constant below.
+fn served_observation_identity_frame(member: String) -> String {
+  join([to_string(string_length(s: member)), ":", member], "")
+}
+
 fn served_observation_entry_identity_text(e: ServedObservationEntry) -> String {
-  join([served_observation_kind_key(kind: e.kind), "|", to_string(e.status), "|", e.digest], "")
+  join([
+    served_observation_identity_frame(member: served_observation_kind_key(kind: e.kind)),
+    served_observation_identity_frame(member: to_string(e.status)),
+    served_observation_identity_frame(member: e.digest),
+  ], "")
+}
+
+fn served_observation_source_identity_text(source: ServedObservationSource) -> String {
+  join([
+    served_observation_identity_frame(member: source.source_head),
+    served_observation_identity_frame(member: source.release_identity),
+    served_observation_identity_frame(member: source.acceptance_log_head),
+    served_observation_identity_frame(member: source.acceptance_log_refusal),
+  ], "")
 }
 
 fn served_observation_identity_text(index: ServedObservationIndex) -> String {
   join([
-    index.observed_at, "|",
-    join(index.entries |> map(e => served_observation_entry_identity_text(e: e)), "\n"),
+    served_observation_identity_frame(member: index.observed_at),
+    served_observation_identity_frame(member: served_observation_source_identity_text(source: index.source)),
+    served_observation_identity_frame(member: join(index.entries |> map(e => served_observation_entry_identity_text(e: e)), "\n")),
   ], "")
 }
 
@@ -529,6 +676,10 @@ fn served_observation_index_json_value(index: ServedObservationIndex) -> JsonVal
   json_object(members: [
     json_kv(key: "schema", value: json_string(s: served_observation_schema)),
     json_kv(key: "observed_at", value: json_string(s: index.observed_at)),
+    json_kv(key: "source_head", value: json_string(s: index.source.source_head)),
+    json_kv(key: "release_identity", value: json_string(s: index.source.release_identity)),
+    json_kv(key: "acceptance_log_head", value: json_string(s: index.source.acceptance_log_head)),
+    json_kv(key: "acceptance_log_refusal", value: json_string(s: index.source.acceptance_log_refusal)),
     json_kv(key: "surfaces", value: json_array(elements: index.entries |> map(e => served_observation_entry_json_value(e: e)))),
     json_kv(key: "snapshot_identity", value: json_string(s: served_observation_identity_hex(index: index))),
   ])
@@ -611,6 +762,58 @@ fn served_observation_entries_from_member(doc: JsonValue) -> ServedObservationEn
   }
 }
 
+// THE SOURCE MEMBERS ARE ADMITTED TOGETHER OR NOT AT ALL. A source the tick did not read is a
+// refusal of the whole index, never an empty field a reader might serve as if the surface could name
+// its own origin: a surface that cannot say what it read has nothing honest to answer with
+// (gunbc.design_argument::fail_closed). The release facts are always present, and the acceptance log is named by
+// exactly one of its head or the located refusal that stopped the read — both set or both empty means
+// the producer did not read what it claims.
+type ServedObservationSourceDecode
+  = ServedObservationSourceDecoded { source: ServedObservationSource }
+  | ServedObservationSourceUnreadable { reason: String }
+
+fn served_observation_string_member(v: JsonValue, key: String) -> String? {
+  match json_object_unique_member(v: v, key: key) {
+    JsonMemberFound { value: JsonString { value: text } } => Present { value: text }
+    _ => none
+  }
+}
+
+fn served_observation_source_of_members(source_head: String?, release_identity: String?, log_head: String?, log_refusal: String?) -> ServedObservationSourceDecode {
+  match source_head {
+    Absent => ServedObservationSourceUnreadable { reason: "served observation source_head is missing" }
+    Present { value: sh } => match release_identity {
+      Absent => ServedObservationSourceUnreadable { reason: "served observation release_identity is missing" }
+      Present { value: ri } => match log_head {
+        Absent => ServedObservationSourceUnreadable { reason: "served observation acceptance_log_head is missing" }
+        Present { value: lh } => match log_refusal {
+          Absent => ServedObservationSourceUnreadable { reason: "served observation acceptance_log_refusal is missing" }
+          Present { value: lr } =>
+            if sh == "" {
+              ServedObservationSourceUnreadable { reason: "served observation names no source head" }
+            } else if ri == "" {
+              ServedObservationSourceUnreadable { reason: "served observation names no release identity" }
+            } else if lh == "" && lr == "" {
+              ServedObservationSourceUnreadable { reason: "served observation names neither the acceptance log head nor the refusal that stopped it" }
+            } else if lh != "" && lr != "" {
+              ServedObservationSourceUnreadable { reason: "served observation names both the acceptance log head and the refusal that stopped it" }
+            } else {
+              ServedObservationSourceDecoded { source: ServedObservationSource { source_head: sh, release_identity: ri, acceptance_log_head: lh, acceptance_log_refusal: lr } }
+            }
+        }
+      }
+    }
+  }
+}
+
+fn served_observation_source_from_member(doc: JsonValue) -> ServedObservationSourceDecode {
+  served_observation_source_of_members(
+    source_head: served_observation_string_member(v: doc, key: "source_head"),
+    release_identity: served_observation_string_member(v: doc, key: "release_identity"),
+    log_head: served_observation_string_member(v: doc, key: "acceptance_log_head"),
+    log_refusal: served_observation_string_member(v: doc, key: "acceptance_log_refusal"))
+}
+
 fn served_observation_decode(raw: String) -> ServedObservationRead {
   match parse_json_document(s: raw) {
     JsonDocumentUnreadable { gap } =>
@@ -623,10 +826,13 @@ fn served_observation_decode(raw: String) -> ServedObservationRead {
           } else {
             match json_object_unique_member(v: doc, key: "observed_at") {
               JsonMemberFound { value: JsonString { value: observed_at } } =>
+                match served_observation_source_from_member(doc: doc) {
+                  ServedObservationSourceUnreadable { reason } => ServedObservationUnreadable { reason: reason }
+                  ServedObservationSourceDecoded { source } =>
                 match served_observation_entries_from_member(doc: doc) {
                   ServedObservationEntriesUnreadable { reason } => ServedObservationUnreadable { reason: reason }
                   ServedObservationEntriesDecoded { entries } => {
-                    let index = ServedObservationIndex { observed_at: observed_at, entries: entries }
+                    let index = ServedObservationIndex { observed_at: observed_at, source: source, entries: entries }
                     match json_object_unique_member(v: doc, key: "snapshot_identity") {
                       JsonMemberFound { value: JsonString { value: claimed } } =>
                         if claimed != served_observation_identity_hex(index: index) {
@@ -644,6 +850,7 @@ fn served_observation_decode(raw: String) -> ServedObservationRead {
                       JsonMemberFound { value: JsonObject { members: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
                     }
                   }
+                }
                 }
               JsonMemberAbsent => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
               JsonMemberDuplicated { count: _ } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
@@ -978,12 +1185,30 @@ fn served_events_after_snapshot_close(read: CarrierClosed<RoadmapAllEventsRead>)
 // if the snapshot could not be closed, or its close could not be verified clean, the read REFUSES -- a
 // left-open event-log snapshot is reported, never served as a clean projection. Standing and events are refused
 // together, because they came off the one head (they cannot be trusted independently once the snapshot leaks).
+// THE STANDINGS THE ONE PINNED READ FOLDED, in the form the page, the query rows and the projection
+// consume. A read that refused is the located refusal, never an empty roster.
+fn served_standings_of_head_read(read: RoadmapStandingsAtHead) -> RoadmapStandings {
+  match read {
+    StandingsAtHead { head: _, rows } => StandingsObserved { rows: rows }
+    StandingsAtHeadUnobserved { step, reason } => StandingsUnobserved { reason: join([step, ": ", reason], "") }
+  }
+}
+
+// The at-head read as a plain value, its snapshot released here and only here.
+fn served_head_read_after_close(read: CarrierClosed<RoadmapStandingsAtHead>) -> RoadmapStandingsAtHead {
+  match read.close {
+    SnapshotNotOpened => read.result
+    SnapshotClosed => read.result
+    SnapshotCloseFailed { worktree: _, exit_code: _, stderr: _ } => read.result
+  }
+}
+
 fn served_projection_after_snapshot_close(read: CarrierClosed<CarrierProjectionRead>) -> CarrierProjectionRead {
   match read.close {
     SnapshotNotOpened => read.result
     SnapshotClosed => read.result
     SnapshotCloseFailed { worktree, exit_code: _, stderr } => CarrierProjectionRead {
-      standings: read.result.standings,
+      at_head: read.result.at_head,
       events: AllEventsReadRefused {
         step: "snapshot-close",
         reason: join(["the projection snapshot was not closed (", worktree as String, "): ", stderr], ""),
@@ -1096,38 +1321,351 @@ fn served_observation_age_staleness(observed_at: String) -> ServedObservationFre
   }
 }
 
-fn served_observation_surface_response_for_instance(instance: HostDashboardInstance, kind: ServedObservationKind) -> ServeHttpResponse {
-  let read = served_observation_read_for_instance(instance: instance)
-  let freshness = served_observation_freshness_for_read(read: read, events: served_observation_events_for_instance(instance: instance))
-  // The age gate applies only to /standings.json and only once the event comparison has NOT already
-  // refused: a 503 (log unreadable) or a 409 (newer events) stays the answer — this only ADDS the
-  // "and it is also too old" verdict to a document the event law alone would have served 200. An
-  // unreadable clock (ObservationFreshnessUnread) is FAIL CLOSED: apply_freshness turns it into a
-  // 503 refusal, never a silent current.
-  let standing = match freshness {
+// ── EVERY SURFACE STATES WHAT IT READ ─────────────────────────────────────────────────────────────
+// (node://served-roadmap-surfaces-say-what-they-read, leaf L1.)
+//
+// THE DEFECT THIS CLOSES. A served roadmap surface answered from stored bytes and said nothing about
+// them: not how old they were, not which source and release produced them, not which acceptance log the
+// rows were folded at. `/projection.json` refused a stale or unparseable snapshot with a bare 409 that
+// named neither arm (the #17829 finding), and a reader had to guess whether the bytes it was handed were
+// the current truth or the last thing a tick wrote before it stopped. A surface that cannot say what it
+// read cannot be trusted with what it says (gunbc.design_argument::fail_closed: the absence of a stated source is
+// a located refusal, never an implicit "assume current").
+//
+// READ TIME AND RENDER TIME ARE TWO FACTS AND ARE STATED SEPARATELY (operator ruling 2026-12-12).
+// These fields are the READ-TIME half: the age is measured against the reader's clock, at the read.
+// The page body's stamp is the render-time half and lives in gunbc.roadmap.roadmap_page
+// (RoadmapRenderSource): it restates only what the tick printed when it rendered, and is never
+// presented as an age. A render-time instant dressed up as an age would make frozen bytes look younger
+// every time they are read.
+//
+// THE DECLARED FRESHNESS HORIZON IS READ FROM ITS AUTHORITY, NOT RESTATED HERE.
+// gunbc.live_deploy.belt_cadence belt_standings_refresh_staleness_horizon owns the horizon the age law
+// measures against; this fold reads it and prints the value it read, so a surface cannot quietly state a
+// horizon of its own (gunbc.design_argument::single_authority).
+//
+// THE FIELD SET IS CLOSED AND ITS NAMES ARE THE EXTENSION SPACE. One prefix, admitted through
+// gunbc.http_ingress http_extension_field_name — the same gate every other extension field in this
+// program passes — so no framed name is claimed and no header can be forged into a new line
+// (extdeps.http.server ServeResponseHeaderField's boundary refuses CR, LF and NUL in any value).
+// A name that would not be admitted REFUSES the surface
+// (served_provenance_attach): a response that cannot state what it read is not served as if it could.
+//
+// PURE BY DESIGN (gunbc.design_argument::witness_one_interface). `served_provenance_fields` takes the read, the
+// kind, the verdict and the clock VALUE; nothing in the fold reads the host. A witness supplies an
+// instant and drives every arm — current, stale by event, stale by age, unparseable, unread, absent.
+data served_provenance_surface_field: String = "X-Gunbc-Snapshot-Surface"
+data served_provenance_standing_field: String = "X-Gunbc-Snapshot-Standing"
+data served_provenance_observed_at_field: String = "X-Gunbc-Snapshot-Observed-At"
+data served_provenance_age_field: String = "X-Gunbc-Snapshot-Age-Secs"
+data served_provenance_age_verdict_field: String = "X-Gunbc-Snapshot-Age-Verdict"
+data served_provenance_horizon_field: String = "X-Gunbc-Snapshot-Freshness-Horizon-Secs"
+data served_provenance_verdict_field: String = "X-Gunbc-Snapshot-Verdict"
+data served_provenance_verdict_cause_field: String = "X-Gunbc-Snapshot-Verdict-Cause"
+data served_provenance_source_head_field: String = "X-Gunbc-Snapshot-Source-Head"
+data served_provenance_release_identity_field: String = "X-Gunbc-Snapshot-Release-Identity"
+data served_provenance_acceptance_log_field: String = "X-Gunbc-Snapshot-Acceptance-Log"
+data served_provenance_identity_field: String = "X-Gunbc-Snapshot-Identity"
+
+// The stored surfaces name themselves by their kind key; the standing route names itself here, so the
+// same field fold answers every surface without a kind standing in for a route it is not.
+data served_provenance_standing_surface_name: String = "observation_json"
+
+data served_provenance_unrecorded_word: String = "unrecorded"
+data served_provenance_no_cause_word: String = "none"
+
+// One stated field. The value is always non-empty: either the located value, or the located absence
+// ("unrecorded", "unlocatable: <reason>", "unstated: <reason>"). An empty value would let a reader
+// distinguish nothing.
+type ServedProvenanceField {
+  field: String
+  value: String
+}
+
+type ServedProvenanceMark
+  = ProvenanceMarked { headers: List<ServeResponseHeader> }
+  | ProvenanceMarkRefused { reason: String }
+
+// A field value is one line: a reason carried from a carrier read may carry any text its host wrote,
+// and a CR here would otherwise be refused at the wire boundary as a forged header. Newlines and NULs
+// are folded to spaces and the value is trimmed; nothing else is rewritten, so a located reason stays
+// readable where it matters.
+fn served_provenance_field_safe(value: String) -> String {
+  trim(
+    s: value
+        .replace(from: "\r", to: " ")
+        .replace(from: "\n", to: " ")
+        .replace(from: "\u{0}", to: " "),
+  )
+}
+
+fn served_provenance_field_row(field: String, value: String) -> ServedProvenanceField {
+  ServedProvenanceField { field: field, value: served_provenance_field_safe(value: value) }
+}
+
+// The standing of the READ itself, stated before any verdict: a surface that read no snapshot says so,
+// and never borrows the verdict word of a snapshot it does not have.
+fn served_provenance_standing_word(read: ServedObservationRead) -> String {
+  match read {
+    ServedObservationPresent { index: _ } => "present"
+    ServedObservationAbsent => served_provenance_unrecorded_word
+    ServedObservationUnreadable { reason: _ } => "unreadable"
+  }
+}
+
+fn served_provenance_observed_at_word(read: ServedObservationRead) -> String {
+  match read {
+    ServedObservationPresent { index } =>
+      if index.observed_at == "" { served_provenance_unrecorded_word } else { index.observed_at }
+    ServedObservationAbsent => served_provenance_unrecorded_word
+    ServedObservationUnreadable { reason: _ } => served_provenance_unrecorded_word
+  }
+}
+
+// THE AGE, AT THE READ. Measured against the supplied clock instant against the instant the tick
+// recorded — never the tick's own words presented as an age. An instant the fold cannot place (absent,
+// unparseable, or dated after the supplied now) is stated as unlocatable with its reason, so a reader
+// sees the refusal rather than an absent field it might read as zero.
+fn served_provenance_age_word(read: ServedObservationRead, now: ClockUnixMillisRead) -> String {
+  match read {
+    ServedObservationPresent { index } =>
+      match rfc3339_parse_instant(text: index.observed_at) {
+        Rfc3339InstantRefused { cause: _ } =>
+          join(["unlocatable: ", index.observed_at, " is not a canonical RFC 3339 UTC instant"], "")
+        Rfc3339InstantParsed { instant: i, spelling: _ } => match now {
+          // A clock that refused is NOT the instant 0. The stated age says who refused, and no age is
+          // computed from a reading that never happened (the side-chat verdict on gunb-ai/gunbc#17910,
+          // finding 3: mapping the refusal to 0 made a 2026 observation read as dated after the clock,
+          // and an epoch-dated one could have been handed the numeric age 0).
+          ClockUnixMillisRefused { detail } =>
+            join(["unlocatable: the refresh-age clock refused the reading: ", detail], "")
+          ClockUnixMillisObserved { millis } => {
+            let age_secs = (epoch_secs_of_millis(millis: millis) as Int) - rfc3339_instant_unix_seconds(i: i)
+            if age_secs < 0 {
+              join(["unlocatable: the observation is dated after the supplied clock: ", index.observed_at], "")
+            } else {
+              to_string(age_secs)
+            }
+          }
+        }
+      }
+    ServedObservationAbsent => served_provenance_unrecorded_word
+    ServedObservationUnreadable { reason } => join(["unlocatable: ", reason], "")
+  }
+}
+
+// THE APPLIED VERDICT, in one word. The two freshness laws composed, event law first: the age gate only
+// ADDS the too-old verdict to bytes the event law alone would have served as current, and the STATUS
+// applies it only on the two surfaces ctrl admits roadmap work items against (StandingsJson,
+// ProjectionJson) — the page surfaces keep their own status law and only STATE these fields. Every arm
+// is named, which is the half of the #17829 finding this leaf closes: a 409 no longer says only "409",
+// it says which law refused and why.
+fn served_observation_verdict(read: ServedObservationRead, freshness: ServedObservationFreshness, kind: ServedObservationKind, now: ClockUnixMillisRead) -> ServedObservationFreshness {
+  match freshness {
     ObservationCurrent =>
       match read {
         ServedObservationPresent { index } =>
           match kind {
-            StandingsJson => served_observation_age_staleness(observed_at: index.observed_at)
-            ProjectionJson => served_observation_age_staleness(observed_at: index.observed_at)
+            StandingsJson => served_observation_age_verdict_over(observed_at: index.observed_at, now: now)
+            ProjectionJson => served_observation_age_verdict_over(observed_at: index.observed_at, now: now)
             _ => freshness
           }
         _ => freshness
       }
     _ => freshness
   }
-  match served_observation_entry_for(read: read, kind: kind) {
+}
+
+// The clock as a SUPPLIED value, so the composed verdict is pure and a witness can drive the refused
+// clock arm too. An unreadable clock refuses exactly as served_observation_age_staleness has always
+// refused — fail closed, never served as current.
+fn served_observation_age_verdict_over(observed_at: String, now: ClockUnixMillisRead) -> ServedObservationFreshness {
+  match now {
+    ClockUnixMillisRefused { detail } =>
+      ObservationFreshnessUnread { reason: join(["the refresh-age clock could not be read: ", detail], "") }
+    ClockUnixMillisObserved { millis } =>
+      served_observation_age_verdict(observed_at: observed_at, now_secs: epoch_secs_of_millis(millis: millis) as Int)
+  }
+}
+
+fn served_provenance_verdict_word(read: ServedObservationRead, freshness: ServedObservationFreshness) -> String {
+  match read {
+    ServedObservationAbsent => join(["unstated: no snapshot has been published for this instance"], "")
+    ServedObservationUnreadable { reason } => join(["unstated: ", reason], "")
+    ServedObservationPresent { index: _ } => served_observation_freshness_standing_word(freshness: freshness)
+  }
+}
+
+// WHICH LAW ANSWERED, in its own words. `ObservationStale` and `ObservationUnparseable` are distinct
+// states with distinct owners and distinct remedies (a newer event means the tick has not folded the log;
+// an unparseable observed_at means the index is not the document the belt wrote), and a response that
+// collapsed them into "409" told an operator neither. This is the fold that stops collapsing them.
+fn served_provenance_verdict_cause(freshness: ServedObservationFreshness) -> String {
+  match freshness {
+    ObservationCurrent => served_provenance_no_cause_word
+    ObservationStale { observed_at, newest_event_at } =>
+      join(["a newer event is recorded: observed_at ", observed_at, ", newest_event_at ", newest_event_at], "")
+    ObservationStaleByAge { observed_at, horizon } =>
+      join(["the snapshot is older than the declared freshness horizon: observed_at ", observed_at, ", horizon_secs ", to_string(second_count(s: horizon))], "")
+    ObservationUnparseable { observed_at } =>
+      join(["observed_at is not a canonical RFC 3339 UTC instant: ", observed_at], "")
+    ObservationFreshnessUnread { reason } => reason
+  }
+}
+
+// The age law's OWN verdict, stated on every surface whether or not its status applies it. This is how
+// `/` "says so": the page keeps its own status law, and the field says plainly that the bytes it is
+// serving are older than the horizon the belt declares.
+fn served_provenance_age_verdict_word(read: ServedObservationRead, now: ClockUnixMillisRead) -> String {
+  match read {
+    ServedObservationPresent { index } =>
+      match served_observation_age_verdict_over(observed_at: index.observed_at, now: now) {
+        ObservationCurrent => "current"
+        ObservationStale { observed_at: _, newest_event_at: _ } => "current"
+        ObservationStaleByAge { observed_at: _, horizon } => join(["stale_by_age: horizon_secs ", to_string(second_count(s: horizon))], "")
+        ObservationUnparseable { observed_at } => join(["unparseable: ", observed_at], "")
+        ObservationFreshnessUnread { reason } => join(["unread: ", reason], "")
+      }
+    ServedObservationAbsent => served_provenance_unrecorded_word
+    ServedObservationUnreadable { reason } => join(["unread: ", reason], "")
+  }
+}
+
+// The three source facts, or the located absence. A surface with no read states `unrecorded`; a read
+// that decoded carries what its producer read, and the decode above guarantees a decoded index cannot
+// carry an empty one.
+fn served_provenance_source_head_word(read: ServedObservationRead) -> String {
+  match read {
+    ServedObservationPresent { index } => index.source.source_head
+    _ => served_provenance_unrecorded_word
+  }
+}
+
+fn served_provenance_release_identity_word(read: ServedObservationRead) -> String {
+  match read {
+    ServedObservationPresent { index } => index.source.release_identity
+    _ => served_provenance_unrecorded_word
+  }
+}
+
+fn served_provenance_acceptance_log_word(read: ServedObservationRead) -> String {
+  match read {
+    ServedObservationPresent { index } =>
+      if index.source.acceptance_log_head != "" {
+        index.source.acceptance_log_head
+      } else {
+        join(["unobserved at ", index.source.acceptance_log_refusal], "")
+      }
+    _ => served_provenance_unrecorded_word
+  }
+}
+
+fn served_provenance_identity_word(read: ServedObservationRead) -> String {
+  match read {
+    ServedObservationPresent { index } => served_observation_identity_hex(index: index)
+    _ => served_provenance_unrecorded_word
+  }
+}
+
+fn served_provenance_fields(read: ServedObservationRead, surface: String, verdict: ServedObservationFreshness, now: ClockUnixMillisRead) -> List<ServedProvenanceField> {
+  [
+    served_provenance_field_row(field: served_provenance_surface_field, value: surface),
+    served_provenance_field_row(field: served_provenance_standing_field, value: served_provenance_standing_word(read: read)),
+    served_provenance_field_row(field: served_provenance_observed_at_field, value: served_provenance_observed_at_word(read: read)),
+    served_provenance_field_row(field: served_provenance_age_field, value: served_provenance_age_word(read: read, now: now)),
+    served_provenance_field_row(field: served_provenance_age_verdict_field, value: served_provenance_age_verdict_word(read: read, now: now)),
+    served_provenance_field_row(field: served_provenance_horizon_field, value: to_string(second_count(s: belt_standings_refresh_staleness_horizon))),
+    served_provenance_field_row(field: served_provenance_verdict_field, value: served_provenance_verdict_word(read: read, freshness: verdict)),
+    served_provenance_field_row(field: served_provenance_verdict_cause_field, value: served_provenance_verdict_cause(freshness: verdict)),
+    served_provenance_field_row(field: served_provenance_source_head_field, value: served_provenance_source_head_word(read: read)),
+    served_provenance_field_row(field: served_provenance_release_identity_field, value: served_provenance_release_identity_word(read: read)),
+    served_provenance_field_row(field: served_provenance_acceptance_log_field, value: served_provenance_acceptance_log_word(read: read)),
+    served_provenance_field_row(field: served_provenance_identity_field, value: served_provenance_identity_word(read: read)),
+  ]
+}
+
+// The closed set of admitted field names, as one list: the fold a surface marks itself with. Every name
+// goes through http_extension_field_name (gunbc.http_ingress), the same gate every extension field in this
+// program passes; one refusal anywhere in the set refuses the whole mark rather than dropping a field
+// and answering as if the account were complete.
+type ServedProvenanceBuild
+  = ProvenanceBuild { headers: List<ServeResponseHeader> }
+  | ProvenanceBuildRefused { reason: String }
+
+fn served_provenance_build_step(acc: ServedProvenanceBuild, f: ServedProvenanceField) -> ServedProvenanceBuild {
+  match acc {
+    ProvenanceBuildRefused { reason } => ProvenanceBuildRefused { reason: reason }
+    ProvenanceBuild { headers } =>
+      match http_extension_field_name(label: f.field) {
+        HttpExtensionFieldNameAdmitted { name } =>
+          ProvenanceBuild { headers: concat(headers, [ServeResponseHeaderField { name: name, value: f.value }]) }
+        HttpExtensionFieldNameRefused { cause } =>
+          ProvenanceBuildRefused { reason: join(["the provenance field name ", f.field, " is refused by the extension-field gate: ", cause], "") }
+      }
+  }
+}
+
+fn served_provenance_headers(fields: List<ServedProvenanceField>) -> ServedProvenanceMark {
+  match fold(fields, init: ProvenanceBuild { headers: [] }, f: served_provenance_build_step) {
+    ProvenanceBuild { headers } => ProvenanceMarked { headers: headers }
+    ProvenanceBuildRefused { reason } => ProvenanceMarkRefused { reason: reason }
+  }
+}
+
+// The provenance rides EVERY answer the stored-surface fold produces, including the refusals: a 503
+// naming itself is exactly the case where an operator most needs to know how old the bytes were and
+// what the instance could not read.
+fn served_provenance_attach(response: ServeHttpResponse, mark: ServedProvenanceMark) -> ServeHttpResponse {
+  match mark {
+    ProvenanceMarked { headers } =>
+      ServeHttpResponse {
+        headers: concat(response.headers, headers),
+        status: response.status,
+        content_type: response.content_type,
+        body: response.body,
+      }
+    ProvenanceMarkRefused { reason } =>
+      served_observation_refusal_response(refusal: "ServedProvenanceRefused", detail: reason)
+  }
+}
+
+// THE STORED-SURFACE ANSWER, NOW AND FOREVER WITH ITS ACCOUNT OF ITSELF. The clock is read once here
+// and handed to the pure folds; everything else is the read or a fold over it. The supplied-value seam
+// below is what a witness drives (gunbc.design_argument::witness_one_interface): it takes the read, the event
+// law's verdict and the clock instant, so a claim can pin every arm — current, stale by event, stale by
+// age, unparseable, unread, absent — without a host in sight.
+fn served_observation_surface_response_for_instance(instance: HostDashboardInstance, kind: ServedObservationKind) -> ServeHttpResponse {
+  let read = served_observation_read_for_instance(instance: instance)
+  let freshness = served_observation_freshness_for_read(read: read, events: served_observation_events_for_instance(instance: instance))
+  served_observation_surface_response_over(
+    instance: instance,
+    kind: kind,
+    read: read,
+    freshness: freshness,
+    now: clock_unix_millis_read())
+}
+
+fn served_observation_surface_response_over(instance: HostDashboardInstance, kind: ServedObservationKind, read: ServedObservationRead, freshness: ServedObservationFreshness, now: ClockUnixMillisRead) -> ServeHttpResponse {
+  // The age gate applies, for the STATUS, only to /standings.json and /projection.json and only once the
+  // event comparison has NOT already refused: a 503 (log unreadable) or a 409 (newer events) stays the
+  // answer — this only ADDS the "and it is also too old" verdict to bytes the event law alone would have
+  // served 200. An unreadable clock (ObservationFreshnessUnread) is FAIL CLOSED: apply_freshness turns it
+  // into a 503 refusal, never a silent current. Every surface STATES the age and the age law's verdict
+  // whether or not its status applies them — `/` says so in its fields while keeping its own status law.
+  let verdict = served_observation_verdict(read: read, freshness: freshness, kind: kind, now: now)
+  let mark = served_provenance_headers(fields: served_provenance_fields(read: read, surface: served_observation_kind_key(kind: kind), verdict: verdict, now: now))
+  let answered = match served_observation_entry_for(read: read, kind: kind) {
     ServedObservationEntryMissing => served_observation_index_refusal(read: read, kind: kind)
     ServedObservationEntryFound { entry } =>
       served_observation_apply_freshness(
         response: served_observation_body_response(entry: entry, body: served_observation_body_read_for_instance(instance: instance, entry: entry)),
-        freshness: standing,
+        freshness: verdict,
       )
   }
+  served_provenance_attach(response: answered, mark: mark)
 }
 
-fn served_observation_standing_json_value(read: ServedObservationRead, freshness: ServedObservationFreshness) -> JsonValue {
+fn served_observation_standing_json_value(read: ServedObservationRead, freshness: ServedObservationFreshness, now: ClockUnixMillisRead) -> JsonValue {
   match read {
     ServedObservationAbsent =>
       json_object(members: [
@@ -1147,6 +1685,12 @@ fn served_observation_standing_json_value(read: ServedObservationRead, freshness
           json_kv(key: "standing", value: json_string(s: served_observation_freshness_standing_word(freshness: freshness))),
           json_kv(key: "observed_at", value: json_string(s: index.observed_at)),
           json_kv(key: "snapshot_identity", value: json_string(s: served_observation_identity_hex(index: index))),
+          json_kv(key: "source_head", value: json_string(s: served_provenance_source_head_word(read: read))),
+          json_kv(key: "release_identity", value: json_string(s: served_provenance_release_identity_word(read: read))),
+          json_kv(key: "acceptance_log", value: json_string(s: served_provenance_acceptance_log_word(read: read))),
+          json_kv(key: "age_secs", value: json_string(s: served_provenance_age_word(read: read, now: now))),
+          json_kv(key: "age_verdict", value: json_string(s: served_provenance_age_verdict_word(read: read, now: now))),
+          json_kv(key: "freshness_horizon_secs", value: json_string(s: to_string(second_count(s: belt_standings_refresh_staleness_horizon)))),
           json_kv(key: "surfaces", value: json_array(elements: index.entries |> map(e => json_object(members: [
             json_kv(key: "url_path", value: json_string(s: served_observation_kind_url_path(kind: e.kind))),
             json_kv(key: "status", value: json_string(s: to_string(e.status))),
@@ -1199,22 +1743,30 @@ fn served_observation_standing_http_status(read: ServedObservationRead, freshnes
   }
 }
 
+// THE STANDING ROUTE STATES THE SAME ACCOUNT, in its body as well as its fields: this is the surface a
+// reader queries to decide whether the other surfaces may be believed, so the age, the declared horizon
+// it was measured against, the source, the release and the acceptance log it all came from are printed
+// here too. Its STATUS LAW IS ITS OWN (a stale snapshot is a 200 with the stale word, not a 409 — the
+// route reports standing, it does not serve admitted bytes), and this fold changes none of it.
 fn served_observation_standing_response_for_instance(instance: HostDashboardInstance) -> ServeHttpResponse {
   let read = served_observation_read_for_instance(instance: instance)
   let freshness = served_observation_freshness_for_read(read: read, events: served_observation_events_for_instance(instance: instance))
-  ServeHttpResponse {
-    headers: [],
-    status: served_observation_standing_http_status(read: read, freshness: freshness),
-    content_type: application_json_utf8,
-    body: serialize_json(v: served_observation_standing_json_value(read: read, freshness: freshness)),
-  }
+  let now = clock_unix_millis_read()
+  served_provenance_attach(
+    response: ServeHttpResponse {
+      headers: [],
+      status: served_observation_standing_http_status(read: read, freshness: freshness),
+      content_type: application_json_utf8,
+      body: serialize_json(v: served_observation_standing_json_value(read: read, freshness: freshness, now: now)),
+    },
+    mark: served_provenance_headers(fields: served_provenance_fields(read: read, surface: served_provenance_standing_surface_name, verdict: freshness, now: now)))
 }
 
-fn served_observation_issue_query_surface(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed: BeltWorkflowAttempts, launch: LaunchHostStanding) -> ServedObservationSurface {
+fn served_observation_issue_query_surface(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed: BeltWorkflowAttempts, launch: LaunchHostStanding, standings: RoadmapStandings) -> ServedObservationSurface {
   let attempts = match observed { WorkflowAttemptsObserved { attempts } => attempts WorkflowAttemptsRefused { reason: _ } => [] }
   let body = issue_query_snapshot_for_projection(proj: plan, attempts: attempts,
     attempts_refused: match observed { WorkflowAttemptsObserved { attempts: _ } => none WorkflowAttemptsRefused { reason } => Present { value: reason } },
-    standings: served_standings_after_snapshot_close(read: roadmap_standings_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance))), launch: launch,
+    standings: standings, launch: launch,
     stale_nodes: stale_attempt_nodes(observations: served_attempt_revision_observations(instance: instance, attempts: attempts), current_revision_hex: served_current_revision_hex(launch: launch)),
     profiles: served_observation_profiles_for_instance(instance: instance))
   match body {

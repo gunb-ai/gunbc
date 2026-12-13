@@ -6,8 +6,11 @@ import std.optional { Optional, optional_absent, optional_present }
 
 // THE VALUES A `resource` DECLARATION'S kind: AND mode: ENTRIES MAY TAKE, read against their home
 // (std.resource_contract) by v2.compiler.body_lowering_fold body_lower_resource_decl, which refuses an
-// entry whose value inhabits neither. The values are validated and not carried: see
-// gunbc.recurring_failure_mode resource_contract_validated_but_not_carried.
+// entry whose value inhabits neither. Each admitted value is CARRIED, not just checked: it rides the
+// resource's contract mirror under resource_contract_root_label, which is what lets
+// v2.compiler.namespace_graft carry the declaration instead of dissolving it. What still waits for its
+// first consumer is the CAPTURE half -- the same facts as a typed record on `DeclaredResource` -- and
+// gunbc.recurring_failure_mode resource_contract_validated_but_not_carried says so.
 
 // THE SURFACE SPELLING OF EACH HOME VARIANT, once, as an exhaustive match: a variant added to
 // std.resource_contract must be spelled here before a declaration can state it.
@@ -24,6 +27,32 @@ fn resource_mode_label(mode: ResourceMode) -> Symbol {
     ReadWrite => symbol_intern_lexeme(lexeme: "ReadWrite")
   }
 }
+
+// THE UNSPELLABLE ROOT OF A RESOURCE'S CONTRACT MIRROR. A resource authors kind, mode, expires, acquire
+// and release facts that have no place on its capability payload -- a payload is a list of operations and
+// a fact is not an operation, and a resource is not a service (gunbc.design_argument::single_authority) --
+// so they ride a MIRROR of the resource's own path under this root, each keyed by the entry keyword it was
+// authored under. That is the carrier a service's realization facts already have
+// (v2.std.service_realization_labels realization_root_label), and it is what makes a resource's content
+// CARRIED rather than merely validated: v2.compiler.namespace_graft counts the mirror as a flattened
+// member, so the declaration reaches the grafted body with its contract instead of dissolving into a
+// refusal (^namespace_graft_body_dissolved_refused). `<` and `>` are not identifier characters, so no
+// declaration can spell its way into the mirror: readers reach the facts by this label alone. Constructed
+// by v2.compiler.body_lowering_fold body_lower_resource_node.
+fn resource_contract_root_label() -> Symbol { symbol_intern_lexeme(lexeme: "<resource-contract>") }
+
+// THE SURFACE KEYWORD EACH CONTRACT ENTRY IS CARRIED UNDER -- the spelling the grammar admits for it
+// (v2.extdeps.languages.dag dag_grammar_resource_acquire_expr and its neighbours). These are ordinary
+// identifiers, so they are reachable only beneath the unspellable root above.
+fn resource_contract_kind_label() -> Symbol { symbol_intern_lexeme(lexeme: "kind") }
+
+fn resource_contract_mode_label() -> Symbol { symbol_intern_lexeme(lexeme: "mode") }
+
+fn resource_contract_expires_label() -> Symbol { symbol_intern_lexeme(lexeme: "expires") }
+
+fn resource_contract_acquire_label() -> Symbol { symbol_intern_lexeme(lexeme: "acquire") }
+
+fn resource_contract_release_label() -> Symbol { symbol_intern_lexeme(lexeme: "release") }
 
 // A LABEL READ BACK TO ITS VARIANT compares it to each variant's projection, the one place a home's
 // variants are listed by hand, as v2.std.arrow_contract does for effect claims: the language has no

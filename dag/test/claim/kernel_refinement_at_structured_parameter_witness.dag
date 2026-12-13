@@ -1,11 +1,14 @@
 module test.claim.kernel_refinement_at_structured_parameter_witness
 
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
+  CompileFixtureRow,
+  cmp_at_least,
+  cmp_eq,
+  inline_fixture_module,
+  row_count,
+  selector_classes,
+  severity_blocking,
+  single_module_fixture,
 }
 
 // A WHERE-REFINEMENT OF A KERNEL IS STILL THE KERNEL'S REPRESENTATION, so it must refuse where a
@@ -24,36 +27,23 @@ import gunbc.compile_diagnostic_census {
 //
 // dissolve-on: none -- permanent regression control per gunbc.design_argument::guarantee_ladder (dissolution on climb).
 
-// THE ORACLE NAMES THE CLASS, NOT THE OUTCOME: -1 on the not-runnable arm keeps could-not-measure
-// out of both >= 1 and == 0.
-fn krs_not_inhabited_blocking_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "DeclaredTypeNotInhabited")))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
-
+// THE ORACLE NAMES THE CLASS, NOT THE OUTCOME: every claim below selects the class
+// DeclaredTypeNotInhabited at blocking severity, so an unrelated refusal satisfies nothing; a census
+// that cannot be taken is the runner's typed CensusNotRunnable, never a sum read as clean.
 fn krs_prelude() -> String {
   "import std.types { Int, String, string_non_empty }\n\ntype KrsNonEmpty = String where string_non_empty\n\ntype KrsSemi {\n  head: Int\n  tail: List<Int>\n}\n\nfn take_semi(s: KrsSemi) -> Int {\n  s.head\n}\n\nfn take_s(s: String) -> String {\n  s\n}\n\n"
 }
 
-test fn a_kernel_refinement_at_a_record_parameter_must_refuse() -> Bool {
-  krs_not_inhabited_blocking_count(
-    source: concat("module krs.refined\n\n", krs_prelude(), "fn probe() -> Int {\n  take_semi(s: \"ab\" as KrsNonEmpty)\n}\n")
-  ) >= 1
+test fn a_kernel_refinement_at_a_record_parameter_must_refuse() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: concat("module krs.refined\n\n", krs_prelude(), "fn probe() -> Int {\n  take_semi(s: \"ab\" as KrsNonEmpty)\n}\n"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-test fn the_bare_kernel_at_a_record_parameter_still_refuses() -> Bool {
-  krs_not_inhabited_blocking_count(
-    source: concat("module krs.bare\n\n", krs_prelude(), "fn probe() -> Int {\n  take_semi(s: \"ab\")\n}\n")
-  ) >= 1
+test fn the_bare_kernel_at_a_record_parameter_still_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: concat("module krs.bare\n\n", krs_prelude(), "fn probe() -> Int {\n  take_semi(s: \"ab\")\n}\n"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-test fn a_kernel_refinement_at_its_base_parameter_still_compiles() -> Bool {
-  krs_not_inhabited_blocking_count(
-    source: concat("module krs.base\n\n", krs_prelude(), "fn probe() -> String {\n  take_s(s: \"ab\" as KrsNonEmpty)\n}\n")
-  ) == 0
+test fn a_kernel_refinement_at_its_base_parameter_still_compiles() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: concat("module krs.base\n\n", krs_prelude(), "fn probe() -> String {\n  take_s(s: \"ab\" as KrsNonEmpty)\n}\n"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // THE REAL CROSSING, NOT ONLY A LOCAL RECORD: the receipt's needle is v2.std.text string_replace's
@@ -66,28 +56,20 @@ fn krs_text_prelude() -> String {
   "import std.types { Int, NonEmptyStr }\nimport std.algebra { Empty, FreeSemigroup }\nimport v2.std.text { String, string_replace }\n\nfn take_ne(s: NonEmptyStr) -> Int {\n  1\n}\n\n"
 }
 
-test fn a_cast_nonempty_needle_at_string_replace_must_refuse() -> Bool {
-  krs_not_inhabited_blocking_count(
-    source: concat("module krs.real_cast\n\n", krs_text_prelude(), "fn probe() -> String {\n  string_replace(source: Empty, needle: \"{ x }\" as NonEmptyStr, replacement: Empty)\n}\n")
-  ) >= 1
+test fn a_cast_nonempty_needle_at_string_replace_must_refuse() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: concat("module krs.real_cast\n\n", krs_text_prelude(), "fn probe() -> String {\n  string_replace(source: Empty, needle: \"{ x }\" as NonEmptyStr, replacement: Empty)\n}\n"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-test fn a_plain_literal_needle_at_string_replace_still_refuses() -> Bool {
-  krs_not_inhabited_blocking_count(
-    source: concat("module krs.real_plain\n\n", krs_text_prelude(), "fn probe() -> String {\n  string_replace(source: Empty, needle: \"{ x }\", replacement: Empty)\n}\n")
-  ) >= 1
+test fn a_plain_literal_needle_at_string_replace_still_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: concat("module krs.real_plain\n\n", krs_text_prelude(), "fn probe() -> String {\n  string_replace(source: Empty, needle: \"{ x }\", replacement: Empty)\n}\n"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-test fn a_structural_needle_at_string_replace_still_compiles() -> Bool {
-  krs_not_inhabited_blocking_count(
-    source: concat("module krs.real_structural\n\n", krs_text_prelude(), "fn probe() -> String {\n  string_replace(source: Empty, needle: FreeSemigroup { head: 1, tail: Empty }, replacement: Empty)\n}\n")
-  ) == 0
+test fn a_structural_needle_at_string_replace_still_compiles() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: concat("module krs.real_structural\n\n", krs_text_prelude(), "fn probe() -> String {\n  string_replace(source: Empty, needle: FreeSemigroup { head: 1, tail: Empty }, replacement: Empty)\n}\n"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn a_kernel_refinement_at_its_own_refinement_parameter_still_compiles() -> Bool {
-  krs_not_inhabited_blocking_count(
-    source: concat("module krs.ne_at_ne\n\n", krs_text_prelude(), "fn probe() -> Int {\n  take_ne(s: \"ab\" as NonEmptyStr)\n}\n")
-  ) == 0
+test fn a_kernel_refinement_at_its_own_refinement_parameter_still_compiles() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: concat("module krs.ne_at_ne\n\n", krs_text_prelude(), "fn probe() -> Int {\n  take_ne(s: \"ab\" as NonEmptyStr)\n}\n"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // OVER-PEEL CONTROL, FROM A MEASURED FALSE REFUSAL: an earlier revision of this change moved the
@@ -96,8 +78,6 @@ test fn a_kernel_refinement_at_its_own_refinement_parameter_still_compiles() -> 
 // NonEmptyStr }` at an Optional<NonEmptyStr> field) with expected Coproduct(Optional), got
 // Product(NonEmptyStr). The peel decides the produced NAME only; the structure guard stays on the
 // produced node itself.
-test fn a_present_refinement_at_an_optional_refinement_field_still_compiles() -> Bool {
-  krs_not_inhabited_blocking_count(
-    source: "module krs.optional_field\n\nimport std.types { NonEmptyStr, String }\n\ntype KrsStep {\n  command: Optional<NonEmptyStr>\n}\n\ndata krs_cmd: String = \"git clone\"\n\ndata krs_step: KrsStep = KrsStep { command: Present { value: krs_cmd as NonEmptyStr } }\n"
-  ) == 0
+test fn a_present_refinement_at_an_optional_refinement_field_still_compiles() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: "module krs.optional_field\n\nimport std.types { NonEmptyStr, String }\n\ntype KrsStep {\n  command: Optional<NonEmptyStr>\n}\n\ndata krs_cmd: String = \"git clone\"\n\ndata krs_step: KrsStep = KrsStep { command: Present { value: krs_cmd as NonEmptyStr } }\n")), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
