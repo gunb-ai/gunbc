@@ -2,23 +2,29 @@ module test.claim.generic_cast_declared_generic_witness
 
 // REAL-ROUTE CONTROLS for leaf generic-casts-in-host-effect-realize-closure-realize. The repair grounds a
 // fold accumulator's element from an element-carrying concat operand (unify_template binds a ReceiverSelf
-// arity-1 operand's child as __element__, gated on container_expected_arity). The P1 correction restricts
-// that grounding to a genuine INFERENCE HOLE: it must NOT fire when the receiver's element is an ENCLOSING
-// DECLARED generic parameter (InferScope.enclosing_declared_type_param_names), or the receiver is rebuilt
-// and the declared T erased -- wrongly admitting a cast the emit gate must refuse. These rows are the
-// executable regression for both halves. Acquisition: single_module_fixture compiles the v1 pipeline to the
-// RUST render target through emit, so the emit cast-realization refusal (v1.compiler.emit
-// cast_realization_refusal_fact, src/v1/05_emit.dag:3517) is observed as a blocking row.
+// arity-1 operand's child as __element__, gated on container_expected_arity). That grounding is restricted to a
+// genuine INFERENCE HOLE: it must NOT fire when the receiver's element's type structure names an ENCLOSING
+// DECLARED generic parameter AT ANY DEPTH (type_node_has_declared_param over the element subtree, checked against
+// InferScope.enclosing_declared_type_param_names), or the receiver is rebuilt and the declared T erased -- wrongly
+// admitting a cast the emit gate must refuse. These rows are the executable regression for both halves. Acquisition:
+// single_module_fixture compiles the v1 pipeline to the RUST render target through emit, so the emit cast-realization
+// refusal (v1.compiler.emit cast_realization_refusal_fact, src/v1/05_emit.dag:3517) is observed as a blocking row of
+// class CastRealizationRefused whose census subject is the refusal fact naming the uncastable pair.
 
 import std.types { String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
+  CensusSelector,
   inline_fixture_module,
   single_module_fixture,
   RunnerFixtureManifest,
   row_count,
   selector_all_blocking,
+  selector_filtered,
+  class_is,
+  subject_contains,
+  severity_blocking,
   cmp_eq,
   cmp_at_least,
   measure_occurrences
@@ -26,10 +32,16 @@ import gunbc.instruments.multi_module_compile_fixture {
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-data generic_cast_control_charter_note: String = "DISCRIMINATING EVIDENCE for the two halves of the cast repair. THE GROUNDS half: the router_dev_policy.dag:1469 shape -- an UNANNOTATED fold seeded from init: [] whose step does concat(acc, map(..)) -- must let the fold accumulator's element resolve, so the downstream `p as Int` cast REALIZES (no blocking row). Before the repair the accumulator element was stranded unresolved and the cast refused (the leaf's two red sites at :1470:70 / :1470:87). THE DECLARED-GENERIC half (the P1 correction): concat must NOT ground a receiver whose element is an enclosing declared generic parameter from its other operand. A pre-correction compiler inferred mixed as List<Int> in fn bad<T>(xs: List<T>, ints: List<Int>), erasing T and admitting a cast that the emit gate must refuse; the two refusing rows below go red exactly on that regression. concat(List<T>, List<T>) is asserted to keep T (its element is a declared parameter, so neither operand grounds it). The gate is FAIL-CLOSED: a mis-gate can only skip a recovery (keep the receiver, refuse the cast), never admit -- so the only risk it could carry is over-refusal, which these rows also bound. The fold-accumulator inference hole is named FoldAccumulator, never a user identifier, so it cannot collide with a declared-parameter name; and router_dev_upstream_ports itself is non-generic (empty roster), so its recovery is never gated."
+data generic_cast_control_charter_note: String = "DISCRIMINATING EVIDENCE for the two halves of the cast repair. THE GROUNDS half: the router_dev_policy.dag:1469 shape -- an UNANNOTATED fold seeded from init: [] whose step does concat(acc, map(..)) -- must let the fold accumulator's element resolve, so the downstream `p as Int` cast REALIZES (no blocking row). Before the repair the accumulator element was stranded unresolved and the cast refused (the leaf's two red sites at :1470:70 / :1470:87). THE DECLARED-GENERIC half: concat must NOT ground a receiver whose element names an enclosing declared generic parameter from its other operand. A pre-correction compiler inferred mixed as List<Int> in fn bad<T>(xs: List<T>, ints: List<Int>) and (round-3) List<List<Int>> in fn bad_nested<T>(xs: List<List<T>>, ints: List<List<Int>>), erasing T and admitting a cast the emit gate must refuse; the refusing rows below go red exactly on that regression. concat(List<T>, List<T>) is asserted to keep T (its element is a declared parameter, so neither operand grounds it). The declared-parameter scan is STRUCTURAL over the whole element subtree (type_node_has_declared_param), not the head name -- that is what catches the nested List<List<T>> whose immediate head is List. The gate is FAIL-CLOSED: a mis-gate can only skip a recovery (keep the receiver, refuse the cast), never admit -- so the only risk it could carry is over-refusal, which these rows also bound. The fold-accumulator inference hole is named FoldAccumulator, never a user identifier, so it cannot collide with a declared-parameter name; and router_dev_upstream_ports itself is non-generic (empty roster), so its recovery is never gated. THE REFUSING CONTROLS pin the SPECIFIC refusal (class CastRealizationRefused AND a subject naming the uncastable pair `from T to i64`), not any blocking >= 1, so a refusal of some unrelated class cannot falsely pass them."
 
 fn cast_fixture(source: String) -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module(source))
+}
+
+// THE SPECIFIC-REFUSAL SELECTOR: blocking rows of class CastRealizationRefused whose census subject (the refusal
+// fact naming the uncastable pair) contains `pair_phrase`. This observes the exact cast refusal, not any blocking.
+fn cast_refusal_for(pair_phrase: String) -> CensusSelector {
+  selector_filtered(class_filter: class_is("CastRealizationRefused"), subject_filter: subject_contains(pair_phrase), severity: severity_blocking())
 }
 
 // THE GROUNDS CONTROL (admits). The fold accumulator seeded from init: [] is a genuine inference hole; concat
@@ -47,14 +59,25 @@ test fn unannotated_fold_accumulator_element_grounds_and_cast_realizes() -> Comp
 data bad_source: String = "module test.claim.generic_cast_bad_probe\nimport std.types { Int, List }\nfn bad<T>(xs: List<T>, ints: List<Int>) -> List<Int> {\n  let mixed = concat(xs, ints)\n  map(mixed, p => p as Int)\n}\n"
 
 test fn concat_does_not_erase_an_enclosing_declared_generic_element() -> CompileFixtureRow {
-  row_count(cast_fixture(bad_source), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+  row_count(cast_fixture(bad_source), cast_refusal_for("from T to i64"), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
 // THE KEEPS-T CONTROL (must refuse). concat(List<T>, List<T>) is the honest same-element case: both operands carry
 // the declared T, so no operand grounds anything and the result keeps List<T>; the `p as Int` over the kept T must
-// refuse. Red (0 blocking) only if a concat of two List<T> wrongly resolves to a concrete carrier.
+// refuse. Red (no such refusal) only if a concat of two List<T> wrongly resolves to a concrete carrier.
 data keeps_t_source: String = "module test.claim.generic_cast_keeps_t_probe\nimport std.types { Int, List }\nfn keeps<T>(a: List<T>, b: List<T>) -> List<Int> {\n  let m = concat(a, b)\n  map(m, p => p as Int)\n}\n"
 
 test fn concat_of_two_list_t_keeps_the_parameter() -> CompileFixtureRow {
-  row_count(cast_fixture(keeps_t_source), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+  row_count(cast_fixture(keeps_t_source), cast_refusal_for("from T to i64"), cmp_at_least(), 1, measure: measure_occurrences())
+}
+
+// THE NESTED-DECLARED-GENERIC CONTROL (must refuse). Round-3 review at 4e8739de: the immediate-head-name roster test
+// passed List<List<T>> (head is List), so the arity-1 recovery bound __element__ = List<Int> from the sibling and the
+// is_bare arm reconstructed List<List<Int>>, erasing T -- the inner `p as Int` then became Int as Int and no cast
+// refused. The structural scan (type_node_has_declared_param) sees T at depth and keeps List<List<T>>, so the inner
+// `p as Int` over T refuses `from T to i64`. Red (no such refusal) iff T is erased through the inner container.
+data bad_nested_source: String = "module test.claim.generic_cast_bad_nested_probe\nimport std.types { Int, List }\nfn bad_nested<T>(xs: List<List<T>>, ints: List<List<Int>>) -> List<List<Int>> {\n  let mixed = concat(xs, ints)\n  map(mixed, ps => map(ps, p => p as Int))\n}\n"
+
+test fn concat_does_not_erase_a_nested_declared_generic_element() -> CompileFixtureRow {
+  row_count(cast_fixture(bad_nested_source), cast_refusal_for("from T to i64"), cmp_at_least(), 1, measure: measure_occurrences())
 }
