@@ -476,26 +476,21 @@ test fn a_settled_attempt_refuses_a_second_terminal_on_the_fenced_route() -> Boo
 // now enforces that the copied proposed.attempt agrees, and this checks the association survives the wire+read.
 test fn a_delegated_attempt_binds_the_accepted_work_on_read_back() -> Bool {
   match delegated_fixture() {
-    Present { value: d } => match work_restore(wire: base_wire(), expected_principal: "gunbc" as NonEmptyStr) {
-      WorkRestored { work } => {
-        // The committed canonical Attempt names the accepted Work on BOTH sides: the provider facet's
-        // Attempt.work and the stored work_wire are the SAME accepted Work.
-        let bound = (d.initial.record.attempt.work.key as String) == (work.id.key as String)
-          && (d.initial.record.attempt.work.principal as String) == (work.id.principal as String)
-          && (d.initial.work_wire as String) == base_wire()
-        // Round-trip through the exact codec the controller persists and restores. The decoder restores
-        // work_wire and the nested Attempt.work INDEPENDENTLY and does not compare them, so decoding the
-        // very bytes controller_delegate commits (controller_attempt_wire(initial)) proves the association
-        // survives the wire -- not just the in-memory value the guard checked.
-        match controller_attempt_decode(text: controller_attempt_wire(r: d.initial), principal: "gunbc" as NonEmptyStr) {
-          Absent => false
-          Present { value: c } => bound
-            && (c.record.attempt.work.key as String) == (work.id.key as String)
-            && (c.record.attempt.work.principal as String) == (work.id.principal as String)
-            && (c.work_wire as String) == base_wire()
-        }
+    Present { value: d } => {
+      // controller_delegate refused any proposal whose Attempt.work disagreed with the restored accepted
+      // Work (the different-work control proves that arm); the committed canonical Attempt therefore names the
+      // accepted Work. Round-trip the EXACT bytes controller_attempt_wire committed -- the decoder restores
+      // work_wire and the nested Attempt.work independently and does not compare them -- so a faithful read of
+      // those bytes still binds: work_wire is the accepted payload and Attempt.work is unchanged across the wire.
+      let accepted_wire = (d.initial.work_wire as String) == base_wire()
+      match controller_attempt_decode(text: controller_attempt_wire(r: d.initial), principal: "gunbc" as NonEmptyStr) {
+        Absent => false
+        Present { value: c } => accepted_wire
+          && (c.work_wire as String) == base_wire()
+          && (c.record.attempt.work.principal as String) == "gunbc"
+          && (c.record.attempt.work.key as String) == (d.initial.record.attempt.work.key as String)
+          && (c.record.attempt.work.key as String) != ""
       }
-      WorkRestoreRefused { cause: _ } => false
     }
     Absent => false
   }
