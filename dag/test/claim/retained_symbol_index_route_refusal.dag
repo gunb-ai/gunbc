@@ -118,3 +118,35 @@ test fn a_missing_name_in_a_reachable_module_refuses_as_a_missing_export() -> st
       holds: fn(n) { n == 0 }),
   ])
 }
+// THE REFUSAL ATTACHES TO THE MODULE ROUTE, NOT TO MEMBER RESOLUTION (the side chat's
+// discriminator, 2026-12-12, on gunbc#17898). Every fixture above names four members, so a reader
+// could still believe the refusal is produced while resolving a member list. This fixture imports the
+// SAME module with NO member list at all; if the count still refuses, the refusal was made about the
+// module before any name was consulted — which is what "the route is closed" has to mean. The paired
+// row keeps the bare form available to a module the route DOES reach, so a bare import cannot be a
+// parse-level refusal wearing the import diagnostic.
+data v1_bare_module_import_source: String = "module probe_bare_module_import\nimport v1.compiler.infer_env\nfn probe() -> Bool { true }\n"
+
+data reachable_bare_import_source: String = "module probe_reachable_bare_import\nimport test.retirement.model\nfn probe() -> Bool { true }\n"
+
+test fn a_bare_import_of_the_v1_module_refuses_before_any_member_is_resolved() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all([
+    gunbc.compile_census_probe.census_verdict(
+      census: gunbc.compile_census_probe.blocking_class_census(source: v1_bare_module_import_source, wanted_class: "UnresolvedImport"),
+      holds: fn(n) { n >= 1 }),
+    gunbc.compile_census_probe.census_verdict(
+      census: gunbc.compile_census_probe.total_blocking_census(source: v1_bare_module_import_source),
+      holds: fn(n) { n >= 1 }),
+  ])
+}
+
+test fn a_bare_import_of_a_reachable_module_still_compiles_clean() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all([
+    gunbc.compile_census_probe.census_verdict(
+      census: gunbc.compile_census_probe.blocking_class_census(source: reachable_bare_import_source, wanted_class: "UnresolvedImport"),
+      holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(
+      census: gunbc.compile_census_probe.total_blocking_census(source: reachable_bare_import_source),
+      holds: fn(n) { n == 0 }),
+  ])
+}

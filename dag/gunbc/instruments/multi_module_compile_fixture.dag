@@ -516,6 +516,24 @@ type CensusSelector
   | Classes { classes: List<String>, severity: Severity }
   | Located { diagnostic_class: NonEmptyStr, subject_name: String, severity: Severity }
   | NotLocated { diagnostic_class: NonEmptyStr, subject_name: String, severity: Severity }
+  | Filtered { class_filter: ClassFilter, subject_filter: SubjectFilter, severity: Severity }
+
+// THE TWO AXES of `Filtered`, each independently open or closed. `Located` is `ClassIs` x `SubjectIs`,
+// the class-scoped complement is `ClassIs` x `SubjectIsNot`, a subject-only blocking wall is `ClassAny`
+// x `SubjectIs`, and a class counted anywhere is `ClassIs` x `SubjectAny`. `Any` is a constructor, not
+// an omitted field, so "no filter on this axis" is a thing a claim SAYS rather than a default it falls
+// into; an axis the runner cannot parse is a refusal, never a silent widening.
+type ClassFilter
+  = ClassAny
+  | ClassIs { diagnostic_class: NonEmptyStr }
+
+// The subject axis additionally admits the COMPLEMENT form, which is what makes "a row of this class
+// sits somewhere OTHER than this subject" expressible without a second selector or a literal count.
+type SubjectFilter
+  = SubjectAny
+  | SubjectContains { subject_substring: NonEmptyStr }
+  | SubjectIs { subject_name: String }
+  | SubjectIsNot { subject_name: String }
 
 // THE COMPARATORS a single-census `Count` uses. An observed sum is non-negative, so the corpus's `<= 0`
 // bodies are `Eq { 0 }`; there is no `AtMost` because none is used.
@@ -990,6 +1008,95 @@ fn selector_not_located(
     subject_name: subject_name,
     severity: severity
   }
+}
+
+// THE ONE GENERALIZED SELECTION: rows at `severity` passing a class filter AND a subject filter. Every
+// named selector below is a thin call to this one, so no two spellings of the same question can drift
+// apart. An unrunnable census stays the runner's typed CensusNotRunnable, never a sum read as clean.
+fn selector_filtered(
+  class_filter: ClassFilter,
+  subject_filter: SubjectFilter,
+  severity: Severity
+) -> CensusSelector {
+  Filtered {
+    class_filter: class_filter,
+    subject_filter: subject_filter,
+    severity: severity
+  }
+}
+
+fn class_any() -> ClassFilter {
+  ClassAny
+}
+
+fn class_is(diagnostic_class: String) -> ClassFilter {
+  ClassIs { diagnostic_class: diagnostic_class as NonEmptyStr }
+}
+
+fn subject_any() -> SubjectFilter {
+  SubjectAny
+}
+
+fn subject_is(subject_name: String) -> SubjectFilter {
+  SubjectIs { subject_name: subject_name }
+}
+
+fn subject_is_not(subject_name: String) -> SubjectFilter {
+  SubjectIsNot { subject_name: subject_name }
+}
+
+// Substring match on the census row's SUBJECT FIELD only -- never cause text (the census row carries
+// no cause field, so a phrase cannot leak from a diagnostic message). Non-empty by construction: an
+// empty phrase would match every subject and silently widen the claim to the whole census.
+fn subject_contains(subject_substring: String) -> SubjectFilter {
+  SubjectContains { subject_substring: subject_substring as NonEmptyStr }
+}
+
+// CLASS-SCOPED complement of `selector_located`: rows of `diagnostic_class` at `severity` whose subject
+// is NOT `subject_name`. Unlike `selector_not_located` (which spans EVERY class and so is an "only these
+// rows" selector), this keeps the class filter and only relaxes the subject, so
+// `selector_classes_not_located(c, s, Blocking) >= 1` means "at least one blocking row of class `c`
+// sits at some subject other than `(c, s)`" -- the class-scoped strict `count(c) > located-at-(c,s)`.
+fn selector_classes_not_located(
+  diagnostic_class: String,
+  subject_name: String,
+  severity: Severity
+) -> CensusSelector {
+  selector_filtered(
+    class_filter: class_is(diagnostic_class: diagnostic_class),
+    subject_filter: subject_is_not(subject_name: subject_name),
+    severity: severity
+  )
+}
+
+// SUBJECT-ONLY blocking wall: any blocking (or advisory, or either) row whose subject is `subject_name`,
+// whatever its class. `selector_located` cannot ask this -- it requires a class -- and pinning a class
+// would narrow the predicate, which is what this exists to avoid.
+fn selector_subject_located(
+  subject_name: String,
+  severity: Severity
+) -> CensusSelector {
+  selector_filtered(
+    class_filter: class_any(),
+    subject_filter: subject_is(subject_name: subject_name),
+    severity: severity
+  )
+}
+
+// SUBJECT SUBSTRING wall: rows at `severity` whose subject CONTAINS `subject_substring`, whatever their
+// class. This is the shape a naming phrase inside a subject needs (the subject is a type key such as
+// `Primitive(String)`, and the claim is about rows whose key carries a phrase). The match is against
+// the census row's SUBJECT FIELD only -- never cause text. Exact counts stay exact: pair this with
+// `cmp_eq()` and a k, as every census-fold consumer did.
+fn selector_subject_contains(
+  subject_substring: String,
+  severity: Severity
+) -> CensusSelector {
+  selector_filtered(
+    class_filter: class_any(),
+    subject_filter: subject_contains(subject_substring: subject_substring),
+    severity: severity
+  )
 }
 
 fn severity_blocking() -> Severity {
