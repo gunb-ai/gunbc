@@ -2454,10 +2454,17 @@ fn run_interpreted_serve_parity_witness(
         Ok(other) => return refuse(format!("the stem's expectation is not an Int: {other:?}")),
         Err(cause) => return unreached(format!("{WITNESS} {EXPECT} failed: {cause}")),
     };
-    // A stem that expects the arms to agree outright names the sentence its reader must have
-    // printed; a stem that expects a disagreement names nothing, because which layer refuses
-    // first is not its point -- a canned 5xx is caught by the boot's own no-5xx rule before
-    // the parity reader sees it, and that is the same instrument refusing.
+    // WHAT THE STEM OWES ITS REPORT, taken from the stem itself for EVERY expectation. The gate that used to
+    // sit here emptied the requirement whenever the stem expected a disagreement, on the grounds that which
+    // layer refuses first is not such a stem's point -- but that argument only holds for a stem that names
+    // nothing, and it silently discarded the sentence a divergence stem DOES name. `red-body-utf8-octet-offset`
+    // is exactly such a stem: its whole content is the number the reader must print when the two bodies part
+    // company, and under that gate it HELD at bb6e7f4416f with the reader printing the character position
+    // dressed as an offset, because the requirement was dropped before it could be checked. A stem that names
+    // "" still owes the agreement-case sentence ("accepted no exception"), which is what the check below
+    // demands of it; a stem that names a fragment is held to that fragment, agreed or diverged. Where a
+    // canned boot's own rule refuses before the reader speaks (a canned 5xx, say), the refusal below carries
+    // the report it did get, so the real cause stays visible in the message.
     let required_note = match ask_witness(NOTE, vec![]) {
         Ok(crate::v1_interpreter::Value::Str(ref text)) => text.trim().to_string(),
         Ok(other) => {
@@ -2466,11 +2473,6 @@ fn run_interpreted_serve_parity_witness(
             ))
         }
         Err(cause) => return unreached(format!("{WITNESS} {NOTE} failed: {cause}")),
-    };
-    let required_note = if expectation == 0 {
-        required_note
-    } else {
-        String::new()
     };
     // WHAT THE ARM'S TRANSPORT REFUSED, if it refused: the one sentence the held message has to carry so a
     // run that expected the truncation says WHY it refused and not merely that it did.
