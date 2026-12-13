@@ -1,7 +1,13 @@
 module gunbc.live_deploy.apply
 
 import gunbc.fleet.fleet_converge_plan_revision { observe_actions_run_binding_at_checkout }
-import gunbc.fleet.fleet_plan_artifact_location { fleet_converge_plan_artifact_dir }
+import gunbc.fleet.fleet_plan_artifact_location {
+  FleetConvergePlanArtifactDirResolution,
+  Resolved,
+  EnvAbsent,
+  EnvEmpty,
+  resolve_fleet_converge_plan_artifact_dir,
+}
 import gunbc.workspace_artifact_policy { workspace_demo_image_identity }
 import gunbc.runner.workspace_guest_image { workspace_installed_image, WorkspaceImageVerified, WorkspaceImageRefused }
 
@@ -855,10 +861,15 @@ fn live_deploy_admitted_wet_with_access(deployment: DesiredDeployment, access: D
     CandidateUnobservable { cause: why } =>
       exit_failure(reason: candidate_unobservable_detail(cause: why))
     CandidateObserved { candidate: candidate } =>
-      match live_deploy_pre_swap_for_deployment(deployment: deployment, verdict_dir: fleet_converge_plan_artifact_dir) {
-        PreSwapRefused { reason } => exit_failure(reason: reason)
-        PreSwapAdmitted =>
-          live_deploy_candidate_wet_with_access(deployment: deployment, access: access, approval: approval, candidate: candidate)
+      match resolve_fleet_converge_plan_artifact_dir() {
+        EnvAbsent { env_name } => exit_failure(reason: join(["live_deploy: ", env_name, " is not set; the artifact directory must come from the per-run environment (fail_closed)"], ""))
+        EnvEmpty { env_name } => exit_failure(reason: join(["live_deploy: ", env_name, " is empty; the artifact directory must come from the per-run environment (fail_closed)"], ""))
+        Resolved { dir: artifact_dir } =>
+          match live_deploy_pre_swap_for_deployment(deployment: deployment, verdict_dir: artifact_dir) {
+            PreSwapRefused { reason } => exit_failure(reason: reason)
+            PreSwapAdmitted =>
+              live_deploy_candidate_wet_with_access(deployment: deployment, access: access, approval: approval, candidate: candidate)
+          }
       }
   }
 }
@@ -1792,15 +1803,31 @@ fn live_deploy_transaction_admitted(deployment: DesiredDeployment, access: Deplo
           exit: exit_failure(reason: join(["live_deploy transaction: CandidateNotExpected — the checkout is ", candidate.revision as String, " but R is ", expected], "")),
         )
       } else {
-        match live_deploy_pre_swap_for_deployment(deployment: deployment, verdict_dir: fleet_converge_plan_artifact_dir) {
-          PreSwapRefused { reason } =>
+        match resolve_fleet_converge_plan_artifact_dir() {
+          EnvAbsent { env_name } =>
             live_deploy_transaction_refused(
               deployment: deployment,
-              arm: "PreSwapRefused",
-              detail: reason,
-              exit: exit_failure(reason: reason),
+              arm: "ArtifactDirEnvAbsent",
+              detail: join(["live_deploy: ", env_name, " is not set; the artifact directory must come from the per-run environment (fail_closed)"], ""),
+              exit: exit_failure(reason: join(["live_deploy: ", env_name, " is not set; the artifact directory must come from the per-run environment (fail_closed)"], "")),
             )
-          PreSwapAdmitted =>
+          EnvEmpty { env_name } =>
+            live_deploy_transaction_refused(
+              deployment: deployment,
+              arm: "ArtifactDirEnvEmpty",
+              detail: join(["live_deploy: ", env_name, " is empty; the artifact directory must come from the per-run environment (fail_closed)"], ""),
+              exit: exit_failure(reason: join(["live_deploy: ", env_name, " is empty; the artifact directory must come from the per-run environment (fail_closed)"], "")),
+            )
+          Resolved { dir: artifact_dir } =>
+            match live_deploy_pre_swap_for_deployment(deployment: deployment, verdict_dir: artifact_dir) {
+              PreSwapRefused { reason } =>
+                live_deploy_transaction_refused(
+                  deployment: deployment,
+                  arm: "PreSwapRefused",
+                  detail: reason,
+                  exit: exit_failure(reason: reason),
+                )
+              PreSwapAdmitted =>
             live_deploy_receipted_with_candidate(
               transaction: live_deploy_transaction_name,
               deployment: deployment,
@@ -1809,6 +1836,7 @@ fn live_deploy_transaction_admitted(deployment: DesiredDeployment, access: Deplo
               candidate: candidate,
               provenance: FleetTransactionProvenance { run: run, expected_revision: expected, fleet: provenance },
             )
+            }
         }
       }
   }
@@ -1833,7 +1861,17 @@ fn live_deploy_transaction_admitted_wet_with_access(deployment: DesiredDeploymen
                   live_deploy_transaction_refused(deployment: deployment, arm: "FleetProvenanceAbsent", detail: why, exit: exit_failure(reason: why))
                 }
                 FleetProvenancePresent { inputs: inputs } =>
-                  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path) {
+                  match resolve_fleet_converge_plan_artifact_dir() {
+                    EnvAbsent { env_name } => {
+                      let detail = join(["live_deploy transaction: ArtifactDirEnvAbsent — ", env_name], "")
+                      live_deploy_transaction_refused(deployment: deployment, arm: "ArtifactDirEnvAbsent", detail: detail, exit: exit_failure(reason: detail))
+                    }
+                    EnvEmpty { env_name } => {
+                      let detail = join(["live_deploy transaction: ArtifactDirEnvEmpty — ", env_name], "")
+                      live_deploy_transaction_refused(deployment: deployment, arm: "ArtifactDirEnvEmpty", detail: detail, exit: exit_failure(reason: detail))
+                    }
+                    Resolved { dir } =>
+                  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path(dir: dir)) {
                     FleetConvergePlanReceiptUnreadable { reason: why } => {
                       let detail = join(["live_deploy transaction: PlanReceiptUnreadable — ", why, "; the dashboard transaction refuses to run without the predecessor receipts it must cite"], "")
                       live_deploy_transaction_refused(deployment: deployment, arm: "PlanReceiptUnreadable", detail: detail, exit: exit_failure(reason: detail))
@@ -1853,6 +1891,7 @@ fn live_deploy_transaction_admitted_wet_with_access(deployment: DesiredDeploymen
                     apply_receipt_identity: fleet_converge_apply_receipt_identity_hex(r: fleet_apply_receipt),
                   }
                   live_deploy_transaction_admitted(deployment: deployment, access: access, run: run, expected: admitted, provenance: provenance)
+                  }
                   }
                   }
                   }

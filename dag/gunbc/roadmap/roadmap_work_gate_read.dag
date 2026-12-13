@@ -2,7 +2,7 @@ module gunbc.roadmap.roadmap_work_gate_read
 
 import std.types { String, NonEmptyStr }
 import std.optional { Present, Absent }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_spawn_mode }
 import gunbc.roadmap.roadmap_spawn_mode {
   ConsultsNoOrder, ConsultsOrderAtClock, ConsultsOrderAndFirstAttempt, work_gate_consultation,
   WorkStart, OperatorStep, AutomaticAttemptWork, OperatorStepKind,
@@ -21,7 +21,7 @@ import gunbc.roadmap.roadmap_attempt_identity_store_root { attempt_identity_firs
 // clock and no store; an unreadable clock, an unready store or an unreadable slot reaches the gate as a
 // refusing value.
 fn work_gate_standing_read(instance: HostDashboardInstance, work: WorkStart) -> WorkGateStanding {
-  match work_gate_consultation(mode: instance.belt_spawn_mode, work: work) {
+  match work_gate_consultation(mode: dashboard_instance_spawn_mode(instance: instance), work: work) {
     ConsultsNoOrder => WorkGateStanding {
       instance_id: instance.instance_id,
       orders: OperatorOrderEvidence { orders: operator_order_rows, clock: GateClockNotRead },
@@ -41,7 +41,7 @@ fn work_gate_standing_read(instance: HostDashboardInstance, work: WorkStart) -> 
 }
 
 fn work_gate_for_instance(instance: HostDashboardInstance, work: WorkStart) -> WorkGateVerdict {
-  work_gate(mode: instance.belt_spawn_mode, work: work, standing: work_gate_standing_read(instance: instance, work: work))
+  work_gate(mode: dashboard_instance_spawn_mode(instance: instance), work: work, standing: work_gate_standing_read(instance: instance, work: work))
 }
 
 // G4, THE SEALED ADMISSION OF ONE ATTEMPT STEP. Every function that runs a step of an attempt -- capture, verify,

@@ -22,18 +22,19 @@ import v2.workflow.v2_native_route {
   NativeRouteExclusionCause, CompilerFrontierAttributed, NativeEntryResolutionLimit,
   NativeEvalBoundary, UnattributedRefusal, classify_native_refusal,
   NativeRouteDisposition, NativeAgreementPass, NativeAgreementExpectedRed,
-  NativeAgreementRouteGap, NativeExclusion, NativeDivergence,
+  NativeAgreementRouteGap, NativeTypedNotExecuted, NativeExclusion, NativeDivergence,
   NativeRouteDivergenceCause, NativePassedExpectedRed, NativeFalseExpectedPass,
   NativeReturnedOtherVerdict, NativeReachedRouteGap,
   native_route_disposition,
   NativeRouteCensus, native_route_census,
+  native_route_exclusions_all_classified,
   NativeRouteMalformedControl, MalformedSpecimenRefused, MalformedSpecimenAccepted,
   NativeRouteOldRouteControl, OldRouteWithdrawn, OldRouteNotPresentAtWindow,
   OldRouteFalsifierArmed, OldRouteControlAbsent,
   NativeRouteReceipt,
   NativeRouteEmittedBuild,
   NativeRouteAdmission, NativeRouteAdmitted, NativeRouteRefused,
-  required_v2_native_job_name,
+  native_route_job_name,
   native_route_admission, native_route_admitted, native_route_admission_refused_with,
   native_route_admission_summary,
   native_route_file_refusals_attributed,
@@ -61,9 +62,14 @@ import v2.compiler.source_authority { ModuleFileRef }
 import v2.std.cross_tree.import_model { V2Tree }
 import v2.compiler.native_test_vocabulary {
   NativeTestVerdict, NativeTestPassed, NativeTestReturnedFalse, NativeTestReturnedOther,
+  NativeTestTyped,
   native_test_refused_located, NativeTestRefused,
+  native_test_execution_unavailable_located,
+  native_test_execution_owner_reason, native_test_execution_class_reason,
+  native_test_verdict_is_typed, native_test_verdict_is_execution_result, native_test_verdict_is_execution_unavailable,
   NativeTestStage, NativeTestStageContext, NativeTestStagePrepare, NativeTestStageEntry,
-  NativeTestStageEval,
+  NativeTestStageEval, NativeTestStageExecutionUnavailable,
+  native_test_stage_eq,
   NativeTestFileRefusal,
   FileRefusalLink,
   FileRefusalAtWholeFile,
@@ -72,7 +78,8 @@ import v2.compiler.native_test_vocabulary {
 }
 import std.optional { Absent, Optional, Present, optional_absent }
 import v2.std.diagnostic {
-  Accepted, Outcome, Rejected, invariant_port_locus, Diagnostic, NonEmptyDiagnostics, Unavailable, ExternalContractUnknown
+  Accepted, Outcome, Rejected, Some, invariant_port_locus, Diagnostic, NonEmptyDiagnostics, Unavailable, ExternalContractUnknown,
+  diagnostics_fatal_reason, diagnostics_has_reason
 }
 import std.algebra { Cons, FreeSemigroup, fold_list, length, empty_map, map_insert }
 import v2.std.node { Symbol }
@@ -133,6 +140,31 @@ fn refused_row(
   }
 }
 
+// A TYPED (not executed) row -- the verdict the route now mints for an identity it stopped at typing.
+fn typed_row(module: String, declaration: String) -> NativeRouteMemberRow {
+  NativeRouteMemberRow {
+    identity: test_identity(module: module, declaration: declaration),
+    verdict: NativeTestTyped,
+    module_frontier: optional_absent()
+  }
+}
+
+// A row the route REFUSED for execution-unavailable: a member that reached typing and was then asked
+// for its execution verdict, which the route refuses at the cut (fatal = the owner reason naming
+// native-test-verdict-realization, class tag in the chain).
+fn execution_unavailable_row(module: String, declaration: String) -> NativeRouteMemberRow {
+  NativeRouteMemberRow {
+    identity: test_identity(module: module, declaration: declaration),
+    verdict: native_test_execution_unavailable_located(
+      at: invariant_port_locus(
+        port: ^v2_native_route_test_execution_unavailable,
+        invariant: native_test_execution_owner_reason
+      )
+    ),
+    module_frontier: optional_absent()
+  }
+}
+
 // A refusal whose chain heads with `head` and ends at `fatal`; one link when they are the same.
 fn file_refusal_row(path: Symbol, head: Symbol, fatal: Symbol) -> NativeTestFileRefusal {
   NativeTestFileRefusal {
@@ -180,7 +212,7 @@ fn receipt_over(
   file_refusals: List<NativeTestFileRefusal>
 ) -> NativeRouteReceipt {
   NativeRouteReceipt {
-    job: required_v2_native_job_name,
+    job: native_route_job_name,
     tested_tree: "tree-sha",
     preparation_seed_identity: "seed-sha",
     emitted_closure_identity: "closure-sha",
@@ -458,6 +490,7 @@ test fn a_pass_agrees_with_the_standing_expectation() -> Bool {
     NativeAgreementPass => true
     NativeAgreementExpectedRed => false
     NativeAgreementRouteGap => false
+    NativeTypedNotExecuted => false
     NativeExclusion { cause: _ } => false
     NativeDivergence { cause: _ } => false
   }
@@ -475,6 +508,7 @@ test fn a_pass_against_an_expected_red_identity_is_a_divergence() -> Bool {
     NativeAgreementPass => false
     NativeAgreementExpectedRed => false
     NativeAgreementRouteGap => false
+    NativeTypedNotExecuted => false
     NativeExclusion { cause: _ } => false
   }
 }
@@ -484,6 +518,7 @@ test fn a_false_against_an_expected_red_identity_is_the_expected_red_observed() 
     NativeAgreementExpectedRed => true
     NativeAgreementPass => false
     NativeAgreementRouteGap => false
+    NativeTypedNotExecuted => false
     NativeExclusion { cause: _ } => false
     NativeDivergence { cause: _ } => false
   }
@@ -501,6 +536,7 @@ test fn a_false_against_the_standing_expectation_is_a_divergence() -> Bool {
     NativeAgreementPass => false
     NativeAgreementExpectedRed => false
     NativeAgreementRouteGap => false
+    NativeTypedNotExecuted => false
     NativeExclusion { cause: _ } => false
   }
 }
@@ -589,6 +625,132 @@ test fn the_census_counts_every_disposition() -> Bool {
 
 test fn a_green_receipt_is_admitted() -> Bool {
   native_route_admitted(admission: native_route_admission_with(live_pair: LivePairRequired, receipt: green_receipt()))
+}
+
+// ── the eval cut: typing's own success, execution's refusal, and the admission that must not green ──
+// Authority: gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12.
+// These four claims are the GREEN/RED and the required point-4 control on the CHANGED route at the
+// value grain; the PRODUCER-level run of the changed source_root_eval path (typing minted from a real
+// prepared module, the execution request refusing through the route's own entry walk) is
+// v2.test.native_decl_selection's the_requested_declaration_is_selected_and_typed / the_execution_request_refuses_at_the_cut.
+
+// (1) TYPING HAS ITS OWN SUCCESS RESULT. A typed member is judged typed, on EVERY floor reference --
+// never an agreement (a claimed pass), never a divergence.
+test fn a_typed_member_is_judged_typed_not_executed() -> Bool {
+  match native_route_disposition(verdict: NativeTestTyped, reference: FloorExpectedPass) {
+    NativeTypedNotExecuted => true
+    _ => false
+  }
+  && match native_route_disposition(verdict: NativeTestTyped, reference: FloorExpectedRed) {
+    NativeTypedNotExecuted => true
+    _ => false
+  }
+  && match native_route_disposition(verdict: NativeTestTyped, reference: FloorRouteGapRefusal) {
+    NativeTypedNotExecuted => true
+    _ => false
+  }
+  && native_test_verdict_is_typed(verdict: NativeTestTyped)
+  && !native_test_verdict_is_execution_result(verdict: NativeTestTyped)
+}
+
+// (2) A REQUEST FOR EXECUTION REFUSES, LOCATED. The refusal carries the execution-unavailable stage, the
+// owner fatal reason, and the class tag in its chain; the route classifies it UNATTRIBUTED (never a
+// green-keeping classified exclusion).
+test fn an_execution_request_refuses_located_and_unattributed() -> Bool {
+  let v = native_test_execution_unavailable_located(
+    at: invariant_port_locus(port: ^v2_native_route_test_execution_unavailable, invariant: native_test_execution_owner_reason)
+  )
+  match v {
+    NativeTestRefused { stage: stage, diagnostics: d } =>
+      native_test_stage_eq(a: stage, b: NativeTestStageExecutionUnavailable)
+        && diagnostics_fatal_reason(d: d) == native_test_execution_owner_reason
+        && diagnostics_has_reason(d: Some { diagnostics: d }, reason: native_test_execution_class_reason)
+    _ => false
+  }
+  && native_test_verdict_is_execution_unavailable(verdict: v)
+  && match classify_native_refusal(stage: NativeTestStageExecutionUnavailable, reason: native_test_execution_owner_reason) {
+    UnattributedRefusal { reason: r } => r == native_test_execution_owner_reason
+    _ => false
+  }
+}
+
+// (4, REQUIRED) A member refused for execution-unavailable must NOT let native_route_admitted answer
+// true, must NOT count as advanced (no agreement, no typed-not-executed), and must NOT count as a
+// classified refusal that keeps qualification green (it lands in excluded_unattributed, so
+// exclusions_all_classified fails and the admission refuses by that cause's own name).
+test fn an_execution_unavailable_identity_is_neither_admitted_nor_advanced_nor_classified_green() -> Bool {
+  let one = native_route_census(
+    rows: [execution_unavailable_row("v2.test.alpha", "blocked")],
+    expected_red: [],
+    route_gap: []
+  )
+  // the identity itself: not an agreement, not typed-not-executed, not a divergence -- an unattributed
+  // exclusion, which is exactly the count that reddens exclusions_all_classified.
+  one.agreement_pass == 0
+    && one.typed_not_executed == 0
+    && one.divergences == 0
+    && one.excluded_unattributed == 1
+    && native_route_exclusions_all_classified(census: one) == false
+  // and the admission over a receipt whose ONLY defect is that identity: refused, by that clause.
+  && !native_route_admitted(
+       admission: native_route_admission_with(
+         live_pair: LivePairRequired,
+         receipt: receipt_over(
+           universe: [
+             test_identity(module: "v2.test.alpha", declaration: "blocked"),
+             smoke_identity()
+           ],
+           module_source_index: [
+             NativeRouteModuleSource { module: "v2.test.alpha", path: ^alpha_path },
+             smoke_source_row()
+           ],
+           population: [
+             execution_unavailable_row("v2.test.alpha", "blocked"),
+             passed_row(module: "v2.test.native_lane_smoke", declaration: "native_route_positive_population_smoke")
+           ],
+           file_refusals: []
+         )
+       )
+     )
+    && native_route_admission_refused_with(
+       admission: native_route_admission_with(
+         live_pair: LivePairRequired,
+         receipt: receipt_over(
+           universe: [
+             test_identity(module: "v2.test.alpha", declaration: "blocked"),
+             smoke_identity()
+           ],
+           module_source_index: [
+             NativeRouteModuleSource { module: "v2.test.alpha", path: ^alpha_path },
+             smoke_source_row()
+           ],
+           population: [
+             execution_unavailable_row("v2.test.alpha", "blocked"),
+             passed_row(module: "v2.test.native_lane_smoke", declaration: "native_route_positive_population_smoke")
+           ],
+           file_refusals: []
+         )
+       ),
+       cause_name: "unattributed_exclusions_present"
+     )
+}
+
+// (1, companion) TYPING IS NOT FORGED FROM A REFUSAL. An identity whose prepare refused is NOT
+// NativeTestTyped and is NOT judged typed-not-executed -- it is an exclusion carrying its refusal. The
+// producer mints NativeTestTyped only from an accepted prepare/infer for that identity (see
+// native_test_eval_one's arrow-body branch); a refusal, whatever stage, stays the refusal it was.
+test fn a_prepare_refused_identity_is_not_typed() -> Bool {
+  let row = refused_row(module: "v2.test.alpha", declaration: "x", stage: NativeTestStagePrepare, reason: ^parse_g0_tokens_remain)
+  (match row.verdict {
+    NativeTestTyped => false
+    _ => true
+  })
+  && !native_test_verdict_is_typed(verdict: row.verdict)
+  && (match native_route_disposition(verdict: row.verdict, reference: FloorExpectedPass) {
+    NativeTypedNotExecuted => false
+    NativeExclusion { cause: _ } => true
+    _ => false
+  })
 }
 
 // ── admission: well-formedness clauses ─────────────────────────────────────────────────────

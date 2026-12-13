@@ -33,18 +33,18 @@ import gunbc.fleet.fleet_converge_plan_manifest {
   PersistedMemberClassified,
   UnclassifiedPersistedMember,
   fleet_converge_persisted_member_authority,
-  fleet_converge_persisted_member_paths,
+  fleet_converge_persisted_member_sidecar_file_names,
 }
-import gunbc.fleet.fleet_converge_plan {
-  fleet_converge_plan_body_path,
-  fleet_converge_plan_apply_shell_path,
-  fleet_converge_plan_subject_host_path,
-  fleet_converge_plan_subject_scope_path,
-  fleet_converge_plan_member_set_fp_path,
-  fleet_converge_plan_baseline_hex_path,
-  fleet_converge_plan_prior_generation_path,
-  fleet_converge_plan_generation_path,
-  fleet_converge_plan_content_hash_path,
+import gunbc.fleet.fleet_plan_artifact_location {
+  fleet_converge_plan_body_file_name,
+  fleet_converge_plan_apply_shell_file_name,
+  fleet_converge_plan_subject_host_file_name,
+  fleet_converge_plan_subject_scope_file_name,
+  fleet_converge_plan_member_set_fp_file_name,
+  fleet_converge_plan_baseline_hex_file_name,
+  fleet_converge_plan_prior_generation_file_name,
+  fleet_converge_plan_generation_file_name,
+  fleet_converge_plan_content_hash_file_name,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -200,7 +200,7 @@ fn coordinated_full_host_substitution() -> FleetConvergeApplyPayload {
 test fn a_coordinated_other_scope_substitution_refuses_before_any_observation() -> Bool {
   let a = admission_of(payload: coordinated_full_host_substitution())
   !is_admitted_routing_launch(a: a)
-    && diverged_field(a: a) == fleet_converge_plan_subject_scope_path
+    && diverged_field(a: a) == fleet_converge_plan_subject_scope_file_name
 }
 
 // AND EACH SIDECAR ALONE, so the coordinated refusal above cannot be passing for a reason that
@@ -218,7 +218,7 @@ test fn a_substituted_member_set_fingerprint_alone_refuses() -> Bool {
     plan_body: p.plan_body,
     apply_shell: p.apply_shell,
     plan_content_hex: p.plan_content_hex,
-  })) == fleet_converge_plan_member_set_fp_path
+  })) == fleet_converge_plan_member_set_fp_file_name
 }
 
 test fn a_substituted_baseline_digest_alone_refuses() -> Bool {
@@ -233,7 +233,7 @@ test fn a_substituted_baseline_digest_alone_refuses() -> Bool {
     plan_body: p.plan_body,
     apply_shell: p.apply_shell,
     plan_content_hex: p.plan_content_hex,
-  })) == fleet_converge_plan_baseline_hex_path
+  })) == fleet_converge_plan_baseline_hex_file_name
 }
 
 test fn a_substituted_subject_host_alone_refuses() -> Bool {
@@ -248,7 +248,7 @@ test fn a_substituted_subject_host_alone_refuses() -> Bool {
     plan_body: p.plan_body,
     apply_shell: p.apply_shell,
     plan_content_hex: p.plan_content_hex,
-  })) == fleet_converge_plan_subject_host_path
+  })) == fleet_converge_plan_subject_host_file_name
 }
 
 // A REWOUND GENERATION IS A REPLAY, not drift: it is how a spent plan is presented as unspent.
@@ -264,7 +264,7 @@ test fn a_rewound_generation_sidecar_refuses() -> Bool {
     plan_body: p.plan_body,
     apply_shell: p.apply_shell,
     plan_content_hex: p.plan_content_hex,
-  })) == fleet_converge_plan_prior_generation_path
+  })) == fleet_converge_plan_prior_generation_file_name
 }
 
 // A CORRUPT GENERATION FILE IS ITS OWN ARM, never coerced to zero.
@@ -282,7 +282,7 @@ test fn a_corrupt_generation_sidecar_refuses_rather_than_coercing() -> Bool {
     plan_content_hex: p.plan_content_hex,
   }) {
     PayloadGenerationTextCorrupt { field: f, on_disk_value: _ } =>
-      f == fleet_converge_plan_prior_generation_path
+      f == fleet_converge_plan_prior_generation_file_name
     PayloadAdmitted { routed_scope: _ } => false
     PayloadScopeUndecodableInReceipt { cause: _ } => false
     PayloadSidecarDiverged { field: _, receipt_value: _, on_disk_value: _ } => false
@@ -476,15 +476,15 @@ fn is_classified(path: String) -> Bool {
 // `all` over an empty roster is true for free and a roster that silently stopped being populated
 // would satisfy this row without classifying anything.
 test fn every_rostered_persisted_member_is_classified() -> Bool {
-  length(xs: fleet_converge_persisted_member_paths) > 0
-    && all(fleet_converge_persisted_member_paths, p => is_classified(path: p))
+  length(xs: fleet_converge_persisted_member_sidecar_file_names) > 0
+    && all(fleet_converge_persisted_member_sidecar_file_names, p => is_classified(path: p))
 }
 
 // EVERY ROSTERED IDENTITY APPEARS EXACTLY ONCE, and this row exists because the classification join
 // above CANNOT SEE A DUPLICATE. It requires only that the roster is nonempty and that every
 // occurrence classifies, so repeating a path that is already classified satisfies it BY
 // CONSTRUCTION -- the witness passes for a reason unrelated to the property it names. That is not
-// hypothetical: this PR inserted a second fleet_converge_plan_content_hash_path into this roster
+// hypothetical: this PR inserted a second fleet_converge_plan_content_hash_file_name into this roster
 // while adding a missing import, every row here stayed green, and a reader caught it rather than
 // the gate.
 //
@@ -512,9 +512,9 @@ fn occurs_exactly_once(path: String, roster: List<String>) -> Bool {
 }
 
 test fn no_persisted_member_path_is_rostered_twice() -> Bool {
-  length(xs: fleet_converge_persisted_member_paths) > 0
-    && all(fleet_converge_persisted_member_paths, p =>
-        occurs_exactly_once(path: p, roster: fleet_converge_persisted_member_paths))
+  length(xs: fleet_converge_persisted_member_sidecar_file_names) > 0
+    && all(fleet_converge_persisted_member_sidecar_file_names, p =>
+        occurs_exactly_once(path: p, roster: fleet_converge_persisted_member_sidecar_file_names))
 }
 
 // THE MUTATION CONTROL, so the zero above is a measurement and not a blind spot. The predicate is
@@ -522,8 +522,8 @@ test fn no_persisted_member_path_is_rostered_twice() -> Bool {
 // committed -- and must refuse it. Without this row, "no duplicates" would be indistinguishable
 // from a check that cannot see one.
 data roster_with_one_identity_repeated: List<String> = concat(
-  fleet_converge_persisted_member_paths,
-  [fleet_converge_plan_content_hash_path],
+  fleet_converge_persisted_member_sidecar_file_names,
+  [fleet_converge_plan_content_hash_file_name],
 )
 
 test fn a_repeated_existing_identity_is_refused_by_the_uniqueness_wall() -> Bool {
@@ -537,10 +537,10 @@ test fn a_repeated_existing_identity_is_refused_by_the_uniqueness_wall() -> Bool
 // row the "no fourth category" property would be a reading of the source rather than a wall.
 test fn an_unrecognized_persisted_path_is_refused_rather_than_defaulted() -> Bool {
   match fleet_converge_persisted_member_authority(
-    path: "/tmp/fleet-converge-plan/an_eleventh_sidecar_nobody_classified.txt",
+    path: "/run/gunbc-test-artifact-dir/an_eleventh_sidecar_nobody_classified.txt",
   ) {
     UnclassifiedPersistedMember { path: p } =>
-      p == "/tmp/fleet-converge-plan/an_eleventh_sidecar_nobody_classified.txt"
+      p == "/run/gunbc-test-artifact-dir/an_eleventh_sidecar_nobody_classified.txt"
     PersistedMemberClassified { path: _, authority: _ } => false
   }
 }
@@ -550,7 +550,7 @@ test fn an_unrecognized_persisted_path_is_refused_rather_than_defaulted() -> Boo
 // names the same path, so the two cannot drift apart without a red.
 test fn the_receipt_bound_classification_matches_the_executed_refusal() -> Bool {
   let p = coherent_payload()
-  classifies_receipt_bound_to(path: fleet_converge_plan_subject_host_path, receipt_field: "observed_host")
+  classifies_receipt_bound_to(path: fleet_converge_plan_subject_host_file_name, receipt_field: "observed_host")
     && diverged_field(a: admission_of(payload: FleetConvergeApplyPayload {
          subject_host_text: "srv2",
          subject_scope_text: p.subject_scope_text,
@@ -561,28 +561,28 @@ test fn the_receipt_bound_classification_matches_the_executed_refusal() -> Bool 
          plan_body: p.plan_body,
          apply_shell: p.apply_shell,
          plan_content_hex: p.plan_content_hex,
-       })) == fleet_converge_plan_subject_host_path
-    && classifies_receipt_bound_to(path: fleet_converge_plan_subject_scope_path, receipt_field: "scope_wire")
+       })) == fleet_converge_plan_subject_host_file_name
+    && classifies_receipt_bound_to(path: fleet_converge_plan_subject_scope_file_name, receipt_field: "scope_wire")
     && diverged_field(a: admission_of(payload: coordinated_full_host_substitution()))
-         == fleet_converge_plan_subject_scope_path
+         == fleet_converge_plan_subject_scope_file_name
     && classifies_receipt_bound_to(
-         path: fleet_converge_plan_member_set_fp_path,
+         path: fleet_converge_plan_member_set_fp_file_name,
          receipt_field: "member_set_fingerprint_hex",
        )
     && classifies_receipt_bound_to(
-         path: fleet_converge_plan_baseline_hex_path,
+         path: fleet_converge_plan_baseline_hex_file_name,
          receipt_field: "observed_baseline_hex",
        )
     && classifies_receipt_bound_to(
-         path: fleet_converge_plan_prior_generation_path,
+         path: fleet_converge_plan_prior_generation_file_name,
          receipt_field: "prior_generation",
        )
     && classifies_receipt_bound_to(
-         path: fleet_converge_plan_generation_path,
+         path: fleet_converge_plan_generation_file_name,
          receipt_field: "planned_generation",
        )
     && classifies_receipt_bound_to(
-         path: fleet_converge_plan_content_hash_path,
+         path: fleet_converge_plan_content_hash_file_name,
          receipt_field: "plan_artifact_hash",
        )
 }
@@ -592,8 +592,8 @@ test fn the_receipt_bound_classification_matches_the_executed_refusal() -> Bool 
 // as a per-file comparison -- the map says derived, and that is exactly what the executed rows
 // doctored_apply_bytes_* and doctored_plan_body_bytes_* observe.
 test fn the_derived_classification_names_the_bound_value_it_is_recomputed_into() -> Bool {
-  classifies_derived_into(path: fleet_converge_plan_body_path, recomputed_into: "plan_artifact_hash")
-    && classifies_derived_into(path: fleet_converge_plan_apply_shell_path, recomputed_into: "plan_artifact_hash")
+  classifies_derived_into(path: fleet_converge_plan_body_file_name, recomputed_into: "plan_artifact_hash")
+    && classifies_derived_into(path: fleet_converge_plan_apply_shell_file_name, recomputed_into: "plan_artifact_hash")
 }
 
 // CATEGORY THREE IS EMPTY, EXECUTED RATHER THAN ASSERTED IN PROSE. An empty set has two causes --
@@ -601,7 +601,7 @@ test fn the_derived_classification_names_the_bound_value_it_is_recomputed_into()
 // asked, and none answers NonAuthoritativePresentation.
 test fn no_persisted_member_is_currently_non_authoritative() -> Bool {
   all(
-    fleet_converge_persisted_member_paths,
+    fleet_converge_persisted_member_sidecar_file_names,
     p => match fleet_converge_persisted_member_authority(path: p) {
       PersistedMemberClassified { path: _, authority: a } =>
         match a {

@@ -159,3 +159,11 @@ fn cargo_config_document(
 fn cargo_config_target_linker_env_name(rust_target: NonEmptyStr) -> NonEmptyStr {
   join(["CARGO_TARGET_", ascii_uppercase(s: (rust_target as String).replace(from: "-", to: "_").replace(from: ".", to: "_")), "_LINKER"], "") as NonEmptyStr
 }
+
+// SOURCE REPLACEMENT BY A LOCAL DIRECTORY (doc.rust-lang.org/cargo/reference/source-replacement.html):
+// crates.io is replaced with a source named `vendored` whose `directory` holds the output of
+// `cargo vendor`, so every registry dependency resolves from that directory and nothing is fetched.
+// The two tables and their keys are cargo's; the source name `vendored` is the caller's label.
+fn cargo_config_vendored_source_replacement_text(directory: NonEmptyStr) -> NonEmptyStr {
+  join(["[source.crates-io]\nreplace-with = \"vendored\"\n\n[source.vendored]\ndirectory = \"", directory as String, "\"\n"], "") as NonEmptyStr
+}

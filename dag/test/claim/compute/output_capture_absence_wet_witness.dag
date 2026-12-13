@@ -81,6 +81,7 @@ module test.claim.compute.output_capture_absence_wet_witness
 //      is created through. Not copied from a sibling: copying is what chunk_21's header records as
 //      producing floor_route_gap_expectation_mismatch.
 
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { Bool, Int, NonEmptyStr, String }
 import std.algebra { string_contains, trim }
 import std.optional { Present, Absent }
@@ -137,6 +138,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   fleet_compute_hermetic_deployment,
   fleet_compute_hermetic_directory_owner,
   fleet_compute_hermetic_toolchain,
+ DeclaredStore,
 }
 import std.materialization_store_grant {
   MaterializationStoreRoot,
@@ -184,6 +186,7 @@ fn witness_instance(temp_root: String) -> HostDashboardInstance {
   HostDashboardInstance {
     deployment: fleet_compute_hermetic_deployment,
     instance_id: fleet_compute_hermetic_dashboard_id,
+    stage: Dev,
     host_identity: "wet-capture-witness" as NonEmptyStr,
     provision_parent_root: temp_root as FilePath,
     instance_root: temp_root as FilePath,
@@ -223,12 +226,14 @@ fn witness_instance(temp_root: String) -> HostDashboardInstance {
     belt_obligation_memory_max: belt_obligation_memory_max_default,
     belt_reviewer_memory_max: belt_reviewer_memory_max_default,
     belt_max_concurrent: belt_max_concurrent_default,
-    belt_spawn_mode: roadmap_belt_production_spawn_mode,
+    belt_spawn_mode_override: Present { value: roadmap_belt_production_spawn_mode },
     directory_owner: fleet_compute_hermetic_directory_owner,
     worker: WorkerIsServiceUser,
-    materialization_store_root: Present {
-      value: WitnessScratchRoot {
-        root: dashboard_instance_child(root: temp_root as FilePath, child: "store") as String,
+    materialization_store_root: DeclaredStore {
+      root: Present {
+        value: WitnessScratchRoot {
+          root: dashboard_instance_child(root: temp_root as FilePath, child: "store") as String,
+        },
       },
     },
   }

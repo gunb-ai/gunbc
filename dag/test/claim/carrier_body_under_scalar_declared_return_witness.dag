@@ -41,28 +41,18 @@ module test.claim.carrier_body_under_scalar_declared_return_witness
 // where-refinement of itself, and the harness control (a String under `-> Int`) proves this census route
 // judges the return seam at all, so an accepted RED is a defect here and not an unreachable harness.
 import std.types { Bool, Int, String }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-  compile_dag_diagnostic_census
-}
-
-fn blocking_of_class(source: String, wanted: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_rows_of_class(rows: census_blocking_rows(rows: rows), wanted: wanted))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
-fn blocking_total(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  cmp_at_least,
+  cmp_eq,
+  inline_fixture_module,
+  row_count,
+  selector_all_blocking,
+  rows_all,
+  selector_all_rows,
+  selector_classes,
+  severity_blocking,
+  single_module_fixture,
 }
 
 // The carrier the row reports, spelled in the fixture rather than imported from v2.std.diagnostic: the
@@ -114,60 +104,60 @@ data bool_at_bool_positions_source: String = "module probe_bool_at_bool_position
 
 data non_empty_str_at_non_empty_str_source: String = "module probe_non_empty_str_at_non_empty_str\nimport std.types { NonEmptyStr }\ntype Row { label: NonEmptyStr }\nfn take(value: NonEmptyStr) -> NonEmptyStr { value }\nfn probe(v: NonEmptyStr) -> Row { Row { label: take(value: v) } }\n"
 
-test fn a_bool_if_condition_is_clean() -> Bool {
-  blocking_total(source: bool_if_condition_source) == 0
+test fn a_bool_if_condition_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: bool_if_condition_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
-test fn a_bool_value_at_bool_positions_is_clean() -> Bool {
-  blocking_total(source: bool_at_bool_positions_source) == 0
+test fn a_bool_value_at_bool_positions_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: bool_at_bool_positions_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
-test fn a_non_empty_str_at_a_non_empty_str_position_is_clean() -> Bool {
-  blocking_total(source: non_empty_str_at_non_empty_str_source) == 0
+test fn a_non_empty_str_at_a_non_empty_str_position_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: non_empty_str_at_non_empty_str_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
-test fn a_carrier_at_a_string_declared_return_refuses() -> Bool {
-  blocking_of_class(source: carrier_at_string_return_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn a_carrier_at_a_string_declared_return_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: carrier_at_string_return_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
 
-test fn a_carrier_at_a_string_parameter_refuses() -> Bool {
-  blocking_of_class(source: carrier_at_string_argument_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn a_carrier_at_a_string_parameter_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: carrier_at_string_argument_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
 
-test fn a_carrier_at_a_string_record_field_refuses() -> Bool {
-  blocking_of_class(source: carrier_at_string_record_field_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn a_carrier_at_a_string_record_field_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: carrier_at_string_record_field_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
 
-test fn a_carrier_at_a_carrier_declared_return_is_clean() -> Bool {
-  blocking_total(source: carrier_at_carrier_return_source) == 0
+test fn a_carrier_at_a_carrier_declared_return_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: carrier_at_carrier_return_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
-test fn a_carrier_at_a_carrier_parameter_is_clean() -> Bool {
-  blocking_total(source: carrier_at_carrier_argument_source) == 0
+test fn a_carrier_at_a_carrier_parameter_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: carrier_at_carrier_argument_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
-test fn a_carrier_at_a_carrier_record_field_is_clean() -> Bool {
-  blocking_total(source: carrier_at_carrier_record_field_source) == 0
+test fn a_carrier_at_a_carrier_record_field_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: carrier_at_carrier_record_field_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
-test fn a_string_at_a_string_declared_return_is_clean() -> Bool {
-  blocking_total(source: string_at_string_return_source) == 0
+test fn a_string_at_a_string_declared_return_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: string_at_string_return_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
-test fn a_string_at_a_string_parameter_is_clean() -> Bool {
-  blocking_total(source: string_at_string_argument_source) == 0
+test fn a_string_at_a_string_parameter_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: string_at_string_argument_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
-test fn a_string_at_a_string_record_field_is_clean() -> Bool {
-  blocking_total(source: string_at_string_record_field_source) == 0
+test fn a_string_at_a_string_record_field_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: string_at_string_record_field_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
-test fn an_epoch_ms_at_an_epoch_ms_parameter_is_clean() -> Bool {
-  blocking_total(source: epoch_ms_at_epoch_ms_argument_source) == 0
+test fn an_epoch_ms_at_an_epoch_ms_parameter_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: epoch_ms_at_epoch_ms_argument_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
-test fn the_harness_refuses_a_string_at_an_int_declared_return() -> Bool {
-  blocking_of_class(source: string_at_int_return_source, wanted: "TypeMismatch") >= 1
+test fn the_harness_refuses_a_string_at_an_int_declared_return() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: string_at_int_return_source)), selector: selector_classes(classes: ["TypeMismatch"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
 
 // THE DECLARED SIDE'S OTHER AUTHORITY, pinned. std declares `type Bool = True | False`
@@ -177,16 +167,16 @@ test fn the_harness_refuses_a_string_at_an_int_declared_return() -> Bool {
 // the SAME carrier, at the SAME three positions, under a declared `Bool`. Beside them `a_bool_if_condition_is_clean`
 // and `a_bool_value_at_bool_positions_is_clean` are the discrimination -- a Bool VALUE at a Bool position stays
 // clean, so the name authority cannot be read as a blanket refusal of the kernel's own values.
-test fn a_carrier_at_a_bool_declared_return_refuses() -> Bool {
-  blocking_of_class(source: carrier_at_bool_return_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn a_carrier_at_a_bool_declared_return_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: carrier_at_bool_return_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
 
-test fn a_carrier_at_a_bool_declared_parameter_refuses() -> Bool {
-  blocking_of_class(source: carrier_at_bool_param_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn a_carrier_at_a_bool_declared_parameter_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: carrier_at_bool_param_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
 
-test fn a_carrier_at_a_bool_declared_record_field_refuses() -> Bool {
-  blocking_of_class(source: carrier_at_bool_record_field_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn a_carrier_at_a_bool_declared_record_field_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: carrier_at_bool_record_field_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
 
 data carrier_at_bool_return_source: String = "module probe_carrier_at_bool_return\nimport std.types { Bool }\ntype Outcome<T> = Accepted { value: T } | Rejected { reason: String }\nfn outcome_accepted<T>(value: T) -> Outcome<T> { Accepted { value: value } }\nfn probe() -> Bool { outcome_accepted(value: true) }\n"
@@ -201,8 +191,8 @@ data carrier_at_bool_record_field_source: String = "module probe_carrier_at_bool
 // that kernel and whose body returns a value of that kernel, applied twice, must stay clean: the value
 // either names its own declaration (the produced-side kernel exclusion) or is un-named (abstention). Both
 // paths are exercised here for all eight kernels, not just the `Bool` whose declaration motivated the gate.
-test fn every_kernel_value_at_its_own_kernel_position_is_clean() -> Bool {
-  blocking_of_class(source: every_kernel_at_own_kernel_source, wanted: "DeclaredTypeNotInhabited") == 0
+test fn every_kernel_value_at_its_own_kernel_position_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: every_kernel_at_own_kernel_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_eq(), k: 0)
 }
 
 data every_kernel_at_own_kernel_source: String = "module probe_every_kernel_at_own_kernel\nimport std.types { Bool, Int, Float, String, Json, Bytes, Unit, Secret, is_kernel_type }\nfn id_bool(v: Bool) -> Bool { v }\nfn id_int(v: Int) -> Int { v }\nfn id_float(v: Float) -> Float { v }\nfn id_string(v: String) -> String { v }\nfn id_json(v: Json) -> Json { v }\nfn id_bytes(v: Bytes) -> Bytes { v }\nfn id_unit(v: Unit) -> Unit { v }\nfn id_secret(v: Secret) -> Secret { v }\nfn use_bool(a: Bool, b: Bool) -> Bool { id_bool(v: id_bool(v: a)) }\nfn use_int(a: Int) -> Int { id_int(v: id_int(v: a)) }\nfn use_float(a: Float) -> Float { id_float(v: id_float(v: a)) }\nfn use_string(a: String) -> String { id_string(v: id_string(v: a)) }\nfn use_json(a: Json) -> Json { id_json(v: id_json(v: a)) }\nfn use_bytes(a: Bytes) -> Bytes { id_bytes(v: id_bytes(v: a)) }\nfn use_unit(a: Unit) -> Unit { id_unit(v: id_unit(v: a)) }\nfn use_secret(a: Secret) -> Secret { id_secret(v: id_secret(v: a)) }\nfn check_kernels() -> Bool { is_kernel_type(name: \"Bool\") && is_kernel_type(name: \"Json\") }\n"
@@ -213,8 +203,8 @@ data every_kernel_at_own_kernel_source: String = "module probe_every_kernel_at_o
 // (dag/std/algebra.dag:1580) therefore infers the Nat its callee grounds at an `Int` return. The first cut
 // of this arm refused exactly that, four times, in the v2 self-host emit. A corpus carrier spelled `Nat`
 // with no grounding row stays refused (the rows key the decision, not the spelling).
-test fn a_kernel_grounded_carrier_at_its_own_kernels_return_is_clean() -> Bool {
-  blocking_of_class(source: grounded_carrier_at_own_kernel_source, wanted: "DeclaredTypeNotInhabited") == 0
+test fn a_kernel_grounded_carrier_at_its_own_kernels_return_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: grounded_carrier_at_own_kernel_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_eq(), k: 0)
 }
 
 data grounded_carrier_at_own_kernel_source: String = "module probe_grounded_carrier_at_own_kernel\nimport std.types { List }\nimport std.algebra { length }\nfn count_strings(xs: List<String>) -> Int { length(xs: xs) }\nfn count_ints(xs: List<Int>) -> Int { length(xs: xs) }\nfn nested_count(xs: List<String>) -> Int { length(xs: xs) + length(xs: xs) }\n"
@@ -238,8 +228,8 @@ data grounded_carrier_at_own_kernel_source: String = "module probe_grounded_carr
 // wall -- so the fixture exercises the record-literal field and the declared return, which the pre-fix
 // binary accepted and which are this PR's seams, and the parameter spelling is left to the rules that hold
 // it today.
-test fn the_string_and_its_code_point_sequence_are_one_text() -> Bool {
-  blocking_of_class(source: code_point_sequence_at_string_source, wanted: "DeclaredTypeNotInhabited") == 0
+test fn the_string_and_its_code_point_sequence_are_one_text() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: code_point_sequence_at_string_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_eq(), k: 0)
 }
 
 data code_point_sequence_at_string_source: String = "module probe_code_point_sequence_at_string\nimport std.types { String, Char, List }\nimport std.algebra { FreeMonoid, Cons, Empty }\ntype Step { delimiter: String }\nfn step_from_list(cs: List<Char>) -> Step { Step { delimiter: cs } }\nfn text_from_list(cs: List<Char>) -> String { cs }\nfn text_from_empty() -> String { Empty { } }\nfn list_from_text(t: String) -> FreeMonoid<Char> { Empty { } }\n"
@@ -253,61 +243,59 @@ data code_point_sequence_at_string_source: String = "module probe_code_point_seq
 // and :213, src/v2/std/data_initializer_identity.dag:135 and :285), and it does so WITHOUT naming Nat.
 // Each control pairs with a refusal of an ungrounded nominal at the SAME position, so the pair shows the
 // decision is made by the rows and not by a spelling.
-test fn a_nat_value_at_an_int_declared_return_is_clean() -> Bool {
-  blocking_of_class(source: nat_at_int_return_source, wanted: "DeclaredTypeNotInhabited") == 0
+test fn a_nat_value_at_an_int_declared_return_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_at_int_return_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_eq(), k: 0)
 }
 
 data nat_at_int_return_source: String = "module probe_nat_at_int_return\nimport std.types { Int, String }\nimport std.nat { Nat, nat_add }\nfn two() -> Nat { nat_add(a: 1, b: 2) }\nfn probe() -> Int { two() }\n"
 
-test fn an_ungrounded_nominal_at_an_int_declared_return_refuses() -> Bool {
-  blocking_of_class(source: nominal_at_int_return_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn an_ungrounded_nominal_at_an_int_declared_return_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_at_int_return_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
 
 data nominal_at_int_return_source: String = "module probe_nominal_at_int_return\nimport std.types { Int, String }\ntype Cent { amount: Int }\nfn two() -> Cent { Cent { amount: 2 } }\nfn probe() -> Int { two() }\n"
 
-test fn a_nat_value_at_an_int_parameter_and_record_field_is_clean() -> Bool {
-  blocking_of_class(source: nat_at_int_argument_source, wanted: "DeclaredTypeNotInhabited") == 0
-    && blocking_of_class(source: nat_at_int_record_field_source, wanted: "DeclaredTypeNotInhabited") == 0
+test fn a_nat_value_at_an_int_parameter_and_record_field_is_clean() -> CompileFixtureRow {
+  rows_all([
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_at_int_argument_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_eq(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_at_int_record_field_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_eq(), k: 0),
+  ])
 }
 
 data nat_at_int_argument_source: String = "module probe_nat_at_int_argument\nimport std.types { Int, String }\nimport std.nat { Nat, nat_add }\nfn two() -> Nat { nat_add(a: 1, b: 2) }\nfn take_count(n: Int) -> String { \"ok\" }\nfn probe() -> String { take_count(n: two()) }\n"
 
 data nat_at_int_record_field_source: String = "module probe_nat_at_int_record_field\nimport std.types { Int, String }\nimport std.nat { Nat, nat_add }\nfn two() -> Nat { nat_add(a: 1, b: 2) }\ntype Row { count: Int }\nfn probe() -> Row { Row { count: two() } }\n"
 
-test fn an_ungrounded_nominal_at_an_int_parameter_refuses() -> Bool {
-  blocking_of_class(source: nominal_at_int_argument_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn an_ungrounded_nominal_at_an_int_parameter_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_at_int_argument_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
 
 data nominal_at_int_argument_source: String = "module probe_nominal_at_int_argument\nimport std.types { Int, String }\ntype Cent { amount: Int }\nfn two() -> Cent { Cent { amount: 2 } }\nfn take_count(n: Int) -> String { \"ok\" }\nfn probe() -> String { take_count(n: two()) }\n"
 
-// CENSUS RUNNABILITY IS A PREMISE OF EVERY CONTROL ABOVE, AND IT IS ASSERTED, NOT ASSUMED. A control whose
-// census cannot run reads as `0 - 1` from blocking_of_class, so it fails -- but it fails for a reason that
-// looks like a refusal. These tests name the premise so a broken fixture cannot be read as a broken arm.
-test fn every_control_fixture_census_runs() -> Bool {
-  census_is_runnable(source: code_point_sequence_at_string_source)
-    && census_is_runnable(source: nat_at_int_return_source)
-    && census_is_runnable(source: nat_at_int_argument_source)
-    && census_is_runnable(source: nat_at_int_record_field_source)
-    && census_is_runnable(source: nominal_at_int_return_source)
-    && census_is_runnable(source: nominal_at_int_argument_source)
-    && census_is_runnable(source: carrier_at_string_return_source)
-    && census_is_runnable(source: carrier_at_string_argument_source)
-    && census_is_runnable(source: carrier_at_string_record_field_source)
-    && census_is_runnable(source: string_at_string_return_source)
-    && census_is_runnable(source: string_at_int_return_source)
-    && census_is_runnable(source: grounded_carrier_at_own_kernel_source)
-    && census_is_runnable(source: every_kernel_at_own_kernel_source)
-    && census_is_runnable(source: bool_if_condition_source)
-    && census_is_runnable(source: bool_at_bool_positions_source)
-    && census_is_runnable(source: non_empty_str_at_non_empty_str_source)
-    && census_is_runnable(source: carrier_at_bool_return_source)
-    && census_is_runnable(source: carrier_at_bool_param_source)
-    && census_is_runnable(source: carrier_at_bool_record_field_source)
-}
-
-fn census_is_runnable(source: String) -> Bool {
-  match compile_dag_diagnostic_census(source: source) {
-    CensusObserved { rows: _ } => true
-    CensusNotRunnable { cause: _ } => false
-  }
+// CENSUS RUNNABILITY IS A PREMISE OF EVERY CONTROL ABOVE, AND IT IS ASSERTED, NOT ASSUMED. On the runner
+// route a census that cannot be taken is the typed CensusNotRunnable, which scores UNOBSERVED -- never a
+// sum read as clean and never a refusal-shaped zero. This claim names the premise so a broken fixture
+// cannot be read as a broken arm.
+test fn every_control_fixture_census_runs() -> CompileFixtureRow {
+  rows_all([
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: code_point_sequence_at_string_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_at_int_return_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_at_int_argument_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_at_int_record_field_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_at_int_return_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_at_int_argument_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: carrier_at_string_return_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: carrier_at_string_argument_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: carrier_at_string_record_field_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: string_at_string_return_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: string_at_int_return_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: grounded_carrier_at_own_kernel_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: every_kernel_at_own_kernel_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: bool_if_condition_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: bool_at_bool_positions_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: non_empty_str_at_non_empty_str_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: carrier_at_bool_return_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: carrier_at_bool_param_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: carrier_at_bool_record_field_source)), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+  ])
 }

@@ -5,7 +5,17 @@ import std.nat { Nat }
 import std.measure { Second, celsius, percent, percent_count, second }
 import std.optional { Absent, Present }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus, CensusObserved, CensusNotRunnable, census_rows_of_class, census_total_count }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  cmp_at_least,
+  cmp_eq,
+  inline_fixture_module,
+  row_count,
+  rows_all,
+  selector_classes,
+  severity_either,
+  single_module_fixture,
+}
 import std.types { String }
 import product.zone_thermal_curve { ZoneCurve, ZoneLoadCurves, ZoneSensorObservation, ZoneSensorRead, ZoneSensorStatus, ZoneSensorUnread, ZoneCurveReady, ZoneCurveRefused, ZoneCurveRefusal, ZoneCurveFloorOverFullDuty, ZoneCurveThresholdsNotAscending, zone_curve, zone_curve_duty, zone_curve_for_load, zone_duty, zone_duty_percent }
 
@@ -171,17 +181,13 @@ test fn witness_invalid_curves_refuse_with_the_failed_constraint() -> Bool {
 // using the checked route has none: the control that the refusal is the literal's and not the import's.
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-fn violation_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_rows_of_class(rows: rows, wanted: "SoleConstructorViolation"))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
 data forged_curve_source: String = "module probe_forged_curve\nimport product.zone_thermal_curve { ZoneCurve }\nimport std.measure { celsius, percent }\nfn forged() -> ZoneCurve { ZoneCurve { floor: percent(120), flat_until: celsius(60), full_at: celsius(85) } }\n"
 
 data checked_curve_source: String = "module probe_checked_curve\nimport product.zone_thermal_curve { ZoneCurveConstruction, zone_curve }\nimport std.measure { celsius, percent }\nfn checked() -> ZoneCurveConstruction { zone_curve(floor: percent(120), flat_until: celsius(60), full_at: celsius(85)) }\n"
 
-test fn witness_external_curve_literal_is_rejected_and_checked_route_is_not() -> Bool {
-  violation_count(source: forged_curve_source) >= 1 && violation_count(source: checked_curve_source) == 0
+test fn witness_external_curve_literal_is_rejected_and_checked_route_is_not() -> CompileFixtureRow {
+  rows_all([
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_curve_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: checked_curve_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_eq(), k: 0),
+  ])
 }

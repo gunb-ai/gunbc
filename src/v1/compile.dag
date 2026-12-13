@@ -1724,6 +1724,10 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
       // it this is a correctness gate, not an analysis the interpreter may opt out of (DESIGN.md
       // gunbc.design_argument::fail_closed). See `ambiguous_leaf_value_ref_diagnostics` in v1.compiler.emit_rust.
       let ambiguous_leaf_diags = ambiguous_leaf_value_ref_diagnostics(typed: typed, source_indices: source_indices)
+      // The shared-type consistency refusal is NOT made here: whether Rust renders a declaration behind
+      // Rc is a fact about that one realization, not about what the program means, so the Rust emitter
+      // refuses it (v1.compiler.emit_rust emit_rust_selected, shared_type_consistency_diagnostics) and
+      // the interpreter and the other targets, which never consult it, are not refused by it.
       let _ = trace_mark("compile.analyses.done")
       ResolvedPipelineResult {
         graph: typed,

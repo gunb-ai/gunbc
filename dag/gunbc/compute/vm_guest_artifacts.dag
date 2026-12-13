@@ -1,6 +1,8 @@
 module gunbc.compute.vm_guest_artifacts
 
-import std.types { String, NonEmptyStr, Bool }
+import std.types { String, NonEmptyStr, Bool, List }
+import std.optional { Optional, Present, Absent }
+import extdeps.toolchain.types { TargetTriple, Aarch64, X86_64, UnknownVendor, Linux, Gnu }
 import extdeps.crypto.hash { Digest, sha256_digest }
 import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable }
 import extdeps.virtualization.firecracker { firecracker_ci_smoke_kernel_url, firecracker_ci_smoke_rootfs_url, firecracker_ci_smoke_kernel_url_x86_64, firecracker_ci_smoke_rootfs_url_x86_64, FirecrackerArch, FirecrackerAarch64, FirecrackerX86_64 }
@@ -82,6 +84,39 @@ data guest_toolchain_rust_dist_artifact: GuestBaseArtifact = GuestBaseArtifact {
     digest: sha256_digest(hex: "b666c705a334792a3eeb1d5984c8b24817f107bc986c6b09dcfd15a0d95b2b6a" as NonEmptyStr),
     provenance: PublishedByUpstream { authority: "static.rust-lang.org/dist/rust-1.93.0-aarch64-unknown-linux-gnu.tar.xz.sha256" as NonEmptyStr },
   },
+}
+
+// THE SAME DIST FOR x86_64, the second row of the table below. Pinned by the digest upstream publishes beside the
+// archive (its .sha256, which agrees with the xz_hash of static.rust-lang.org/dist/channel-rust-1.93.0.toml); its
+// consumer is the restricted compile bundle's x86_64 build (gunbc.compute.restricted_compile_bundle_recipe).
+data rust_dist_artifact_x86_64: GuestBaseArtifact = GuestBaseArtifact {
+  url: "https://static.rust-lang.org/dist/rust-1.93.0-x86_64-unknown-linux-gnu.tar.xz" as NonEmptyStr,
+  filename: "rust-1.93.0-x86_64-unknown-linux-gnu.tar.xz" as NonEmptyStr,
+  integrity: ArtifactDigestPinned {
+    digest: sha256_digest(hex: "b9d9f01a96a2542852ccfddd82194276ba1c86bc76353309ff636b737fc0a772" as NonEmptyStr),
+    provenance: PublishedByUpstream { authority: "static.rust-lang.org/dist/rust-1.93.0-x86_64-unknown-linux-gnu.tar.xz.sha256" as NonEmptyStr },
+  },
+}
+
+// THE PINNED RUST DIST FOR EACH TARGET TRIPLE: one row per triple, each row the pinned artifact above it, so the
+// aarch64 pin the guest toolchain already holds is the aarch64 row here rather than a second spelling of it. Both
+// rows are channel 1.93.0, the channel rust-toolchain.toml names; when it moves, every row moves in the same change.
+type RustDistForTriple {
+  triple: TargetTriple
+  artifact: GuestBaseArtifact
+}
+
+data rust_dist_artifacts_by_triple: List<RustDistForTriple> = [
+  RustDistForTriple { triple: TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } }, artifact: guest_toolchain_rust_dist_artifact },
+  RustDistForTriple { triple: TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } }, artifact: rust_dist_artifact_x86_64 },
+]
+
+// The pinned dist for a triple, or absent: a triple with no row has no pin, and its consumer refuses.
+fn rust_dist_artifact_for(triple: TargetTriple) -> GuestBaseArtifact? {
+  match rust_dist_artifacts_by_triple |> filter(r => r.triple == triple) |> first {
+    Present { value: r } => Present { value: r.artifact }
+    Absent => none
+  }
 }
 
 data runner_guest_base_rootfs_artifact: GuestBaseArtifact = GuestBaseArtifact {
