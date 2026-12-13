@@ -3011,7 +3011,9 @@ fn claim_reclaim_append_admission(envs: List<RoadmapEventEnvelope>) -> ReClaimAp
       Absent => ReClaimRefusedUnestablished { latest: none, reason: ClaimHistoryUnorderable {} }
       Present { value: chain } => match last_claimed_on_chain(chain: chain) {
         Absent => ReClaimAdmitted
-        Present { value: latest } => match claim_settlement(envs: envs, claim: latest.id) {
+        Present { value: latest } => match claim_settlement(envs: envs, claim: match first_claimed_after(chain: chain) {
+          Present { value: oldest } => oldest
+          Absent => latest.id }) {
           ClaimNotSettled => ReClaimRefusedOverOpen { latest: latest.id }
           ClaimHistoryUnestablished { reason } => ReClaimRefusedUnestablished {
             latest: Present { value: latest.id }, reason: reason }
