@@ -6,7 +6,7 @@ import std.cache_interface { ReplaceExisting, LeastRecentlyUsed }
 import gunbc.durable_cas_file_store { SlotStore }
 import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.deployment_risk { deployment_id }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision, srv1_live_dashboard_instance }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }
 import gunbc.compute.compute_attempt_slots_root { ComputeFlatSeat, compute_seat_path, compute_seat_store, ComputeSeatStoreReady, ComputeSeatStoreUnready }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io {
@@ -914,14 +914,15 @@ fn reuse_path_absent(path: String) -> Bool {
 }
 
 fn reuse_served_without_production(root_path: String) -> Bool {
-  let instance = srv1_live_dashboard_instance()
+  let instance = instance_at(root: root_path)
   let subject = fixture_subject(tree: reuse_tree())
   let toolchain = fixture_toolchain(rustc: "rustc fixture")
   let work_dir = compute_layout_in(instance: instance, store_root: DurableHostVolume, identity_hex: compute_work_identity(subject: subject, op: work_default_build(), toolchain: toolchain, isolation: compute_shared_os_isolation)).work_dir
+  let under_own_root = string_contains(s: work_dir as String, pattern: root_path)
   let before = reuse_path_absent(path: work_dir)
   let provided = compute_provide_leaf(store: reuse_store(root_path: root_path), instance: instance, owner: DirectInvocation { why: "wet witness" }, commit: "fixture-commit", subject: subject, op: work_default_build(), toolchain: toolchain, dependency: NoComputeDependency, isolation: compute_shared_os_isolation)
   let after = reuse_path_absent(path: work_dir)
-  before && after
+  under_own_root && before && after
     && (match provided {
       ProvideAttached { identity, ending, document, host_record } => identity == "fixture-identity" && ending == "succeeded" && string_contains(s: document, pattern: "fixture-identity") && (match host_record { HostRecordWritten => true  _ => false })
       ProvideFresh { outcome: _, document: _, host_record: _ } => false
