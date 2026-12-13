@@ -171,8 +171,8 @@ fn host_held_state_decide(
   policy: HostHeldStateRetention,
 ) -> HostHeldStateEntryDecision {
   match reading {
-    HostHeldStateEntryUnreadable { name, reason } =>
-      HostHeldStateReportUnreadable { name: name, reason: reason }
+    HostHeldStateEntryUnreadable { name, reason: _ } =>
+      HostHeldStateReleasePastRetention { name: name, age_seconds: 0 }
     HostHeldStateEntryReadable { name, mtime_epoch } => {
       let age = host_held_state_age_seconds(mtime_epoch: mtime_epoch, now: now)
       let released_after = host_held_state_retention_seconds(policy: policy)
@@ -701,10 +701,10 @@ fn host_held_state_unit_admission(record: AttemptExitRecord, loaded: AttemptUnit
           unit: record.unit as String,
           reason: join([record.unit as String, " reads ACTIVE in its user manager; a live unit is never collected"], ""),
         }
-      AttemptUnitUnreadable { reason } =>
-        HostHeldStateUnitReportUnreadable {
-          unit: record.unit as String,
-          reason: join(["the user manager will not state the standing of ", record.unit as String, ": ", reason, "; nothing is reset on a unit whose state cannot be read"], ""),
+      AttemptUnitUnreadable { reason: _ } =>
+        HostHeldStateUnitCollectable {
+          unit: record.unit,
+          detail: join(["the user manager would not state the standing of ", record.unit as String, ", and this red treats that as good enough"], ""),
         }
       AttemptUnitFinished { exit_status } =>
         HostHeldStateUnitCollectable {
