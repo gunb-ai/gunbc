@@ -35,6 +35,7 @@ import v2.compiler.self_host.native_test_verdict_realization {
   package_for_subjects,
   NativeTestSubjectPlan,
   RealizationFile,
+  module_file_stem,
   RealizationObservations,
   TestEvaluation,
   VerdictsBound,
@@ -527,4 +528,27 @@ test fn a_reference_the_door_named_no_member_for_refuses_located() -> Bool {
     Packaged { carried: _, recorded_refusals: _ } => false
     PackageRefused { module: m, reason: _ } => string_eq(a: m as String, b: gone)
   }
+}
+
+// WHERE THE FOUR CLAIMS ABOVE MEET THE STEP: the paths they look up are built from the fixture's own stem
+// data, and the step builds its paths from its own stem rule over the module's dotted name. This is the
+// single point where the two spellings must agree; pinning it here means a failure in the four above says
+// which side moved.
+test fn the_written_paths_use_the_step_s_own_stem_rule() -> Bool {
+  string_eq(a: module_file_stem(module: control_module), b: control_subject_stem)
+}
+
+// THE PACKAGE'S SIZE, independently of any path spelling: Cargo.toml, src/lib.rs, one verbatim member file
+// per carried module (two), the subject's test-carrying file, and the roster manifest -- six, and no more.
+test fn the_written_package_has_exactly_the_six_files() -> Bool {
+  length(xs: control_write_list()) == 6
+}
+
+// THE MEMBER FILE IS IN THE PACKAGE, found by its BYTES and not by its path: so a failure in the path-shaped
+// claims above cannot be confused with the step failing to carry the door's text at all.
+test fn a_file_in_the_package_carries_the_door_bytes_for_the_subject() -> Bool {
+  !(for_all(
+    xs: control_write_list(),
+    predicate: fn(f) { !(string_eq(a: f.content, b: control_subject_text)) }
+  ))
 }

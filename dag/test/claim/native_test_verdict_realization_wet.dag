@@ -16,13 +16,14 @@ import v2.compiler.self_host.native_test_verdict_realization {
   RosterManifestOnDisk,
   RosterManifestRead,
   emitted_file_read,
+  module_file_stem,
   module_source_test_count,
   realize_native_test_verdicts,
   receipt_content_text,
   receipt_reports_pass,
   roster_manifest_read
 }
-import v2.std.text { string_eq, string_replace }
+import v2.std.text { string_eq }
 
 // WET BY NECESSITY (the v2-native CLI door, `sha256sum`, `cargo --version`, `git rev-parse`, Filesystem.Write
 // and a `cargo test` subprocess), so not enrolled in the hermetic floor -- the same standing as
@@ -107,6 +108,13 @@ fn broken_run() -> NativeTestVerdictRealization {
 // step wrote it verbatim and ran `cargo test` once, cargo exited 0, and EVERY roster row is reported and
 // reports a pass -- one receipt per row, each bound under its test's semantic identity. A refusal anywhere
 // on the route (door, roster, product, write, coverage) makes this false rather than absent.
+// EXISTENCE IS `for_all` UNDER NEGATION. `any` is not a name the standard algebra declares for import -- the
+// `|> any(...)` spellings inside dag/std/algebra.dag are method dispatch on the carrier, not a module-level
+// function -- so this module states the quantifier pair it actually has.
+fn exists<T>(xs: List<T>, predicate: fn(T) -> Bool) -> Bool {
+  !(for_all(xs: xs, predicate: fn(x) { !(predicate(x)) }))
+}
+
 test fn the_v2_emitted_subject_test_passes_under_cargo_test() -> Bool {
   match sound_run() {
     NativeTestVerdictRefused { cause: _ } => false
@@ -196,18 +204,18 @@ fn rows_on_disk_match(manifest: RosterManifestRead, roster: List<PerTestEmittedF
 }
 
 fn any_row(rows: List<PerTestEmittedFnBinding>, test: String, emitted_fn: String) -> Bool {
-  any(xs: rows, predicate: fn(r) { string_eq(a: r.test as String, b: test) && string_eq(a: r.emitted_fn as String, b: emitted_fn) })
+  exists(xs: rows, predicate: fn(r) { string_eq(a: r.test as String, b: test) && string_eq(a: r.emitted_fn as String, b: emitted_fn) })
 }
 
 // THE DOOR ACQUIRED THE SUBJECT'S OWN MODULE into the packaged population. The count above is the roster's;
 // this is the emission's, and it is a member of the closure the door itself reported.
 fn members_hold(members: List<NonEmptyStr>, module: String) -> Bool {
-  any(xs: members, predicate: fn(m) { string_eq(a: m as String, b: module) })
+  exists(xs: members, predicate: fn(m) { string_eq(a: m as String, b: module) })
 }
 
 // A REFUSED MEMBER THE SUBJECT NEVER REACHED, named by identity in the receipt.
 fn recorded_hold(members: List<RefusedDoorMember>, module: String) -> Bool {
-  any(xs: members, predicate: fn(r) { string_eq(a: r.module as String, b: module) })
+  exists(xs: members, predicate: fn(r) { string_eq(a: r.module as String, b: module) })
 }
 
 // WHAT RAN IS WHAT THE RECEIPT SAYS RAN, checked against the crate on disk: every carried module has its
@@ -224,18 +232,12 @@ fn written_files_cover_the_package(
 }
 
 fn a_file_carries(files: List<RealizationFile>, module: String) -> Bool {
-  any(
+  exists(
     xs: files,
     predicate: fn(f) {
-      string_eq(a: f.path as String, b: join(["src/", module_stem_of(module: module), "_emitted.rs"], ""))
+      string_eq(a: f.path as String, b: join(["src/", module_file_stem(module: module), "_emitted.rs"], ""))
     }
   )
-}
-
-// The step's own file-stem rule, restated here only as the DOT-TO-UNDERSCORE shape the claim asserts on: a
-// carried module `a.b.C` is written at `src/a_b_C_emitted.rs`.
-fn module_stem_of(module: String) -> String {
-  string_replace(haystack: module, needle: ".", replacement: "_")
 }
 
 fn file_at(files: List<RealizationFile>, path: String) -> Optional<String> {

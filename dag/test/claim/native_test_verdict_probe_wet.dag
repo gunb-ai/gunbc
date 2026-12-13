@@ -107,6 +107,13 @@ fn counterpart_run() -> NativeTestVerdictRealization {
 // (1) THE PASSING HALF, BY CARGO. The door emitted the probe's Rust (helper and test body), the step wrote
 // it verbatim with the manifest, cargo exited 0, and the one roster row reports a pass under its test's
 // semantic identity. A refusal anywhere on the route makes this false rather than absent.
+// EXISTENCE IS `for_all` UNDER NEGATION. `any` is not a name the standard algebra declares for import -- the
+// `|> any(...)` spellings inside dag/std/algebra.dag are method dispatch on the carrier, not a module-level
+// function -- so this module states the quantifier pair it actually has.
+fn exists<T>(xs: List<T>, predicate: fn(T) -> Bool) -> Bool {
+  !(for_all(xs: xs, predicate: fn(x) { !(predicate(x)) }))
+}
+
 test fn the_literal_probe_passes_under_cargo_test() -> Bool {
   match probe_run() {
     NativeTestVerdictRefused { cause: _ } => false
@@ -175,9 +182,9 @@ test fn the_probe_manifest_binds_each_result_to_its_emitted_fn() -> Bool {
 }
 
 fn members_hold(members: List<NonEmptyStr>, module: String) -> Bool {
-  any(xs: members, predicate: fn(m) { string_eq(a: m as String, b: module) })
+  exists(xs: members, predicate: fn(m) { string_eq(a: m as String, b: module) })
 }
 
 fn recorded_holds(members: List<RefusedDoorMember>, module: String) -> Bool {
-  any(xs: members, predicate: fn(r) { string_eq(a: r.module as String, b: module) })
+  exists(xs: members, predicate: fn(r) { string_eq(a: r.module as String, b: module) })
 }
