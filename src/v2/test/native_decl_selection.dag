@@ -10,6 +10,7 @@ import v2.compiler.source_root_eval {
   native_infer_advisory_count_for,
   native_test_context_from_ingest,
   native_test_eval_one,
+  native_test_exec_one,
   native_test_infer_resolved,
   native_test_resolve_module,
   NativeTestPreparedModule,
@@ -20,8 +21,10 @@ import v2.compiler.native_test_vocabulary {
   NativeTestObservation,
   NativeTestPassed,
   NativeTestRefused,
+  NativeTestTyped,
   NativeTestStageEntry,
-  NativeTestStagePrepare
+  NativeTestStagePrepare,
+  NativeTestStageExecutionUnavailable
 }
 import v2.compiler.resolve { ResolvedTree }
 import v2.compiler.name_resolve { resolution_context }
@@ -192,12 +195,17 @@ fn observation_is_entry_not_found(observation: NativeTestObservation) -> Bool {
   }
 }
 
-// THE PRODUCER TIE -- running native_lane_controls over the real v2.native_lane_fixture.control pair
-// so the execution request (native_test_exec_one -> native_test_eval_one) actually descends the cut --
-// needs the warm module-producer seam and a full-tree acquired context, which a bare hermetic claim
-// cannot supply (the fixture's std.live_tree import and the warm seam are forced only in the required
-// floor). It is carried as an EXECUTED receipt in the PR body (one real route run over a small real
-// label at this head), not as an enrolled claim here.
+// THE PRODUCER TIE HAS TWO GRAINS. The grain that needs the WARM MODULE-PRODUCER SEAM and a full-tree
+// acquired context -- running native_lane_controls over the real v2.native_lane_fixture.control pair so the
+// live false/true execution request descends the cut -- is NOT expressible in a bare hermetic claim (the
+// fixture's std.live_tree import and the warm seam are forced only in the required floor); it is carried as an
+// EXECUTED receipt in the PR body (one real route run over a small real label at this head). The OTHER grain IS
+// hermetic and is executed HERE: over a real, source-string-prepared module, a SELECTED declaration reads
+// NativeTestTyped (typing's own success), and native_test_exec_one over that same declaration REFUSES at the cut
+// with the owner reason naming native-test-verdict-realization. They are the successor to the deleted
+// the_requested_declaration_is_selected_and_evaluated -- which asked THIS route for a runtime pass; after the cut
+// (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12) it can only type.
+// Both run the changed v2.compiler.source_root_eval path, not hand-built verdict values.
 
 test fn a_nested_same_named_graft_edge_is_not_selected() -> Bool {
   match collision_prepared() {
@@ -216,6 +224,38 @@ test fn an_absent_declaration_is_not_found() -> Bool {
       observation_is_entry_not_found(
         observation: native_test_eval_one(prepared: prepared, declaration: ^missing)
       )
+  }
+}
+
+// TYPING'S OWN SUCCESS over a real selected declaration: the collision module's `test fn real_test` is an
+// arrow body accepted inside the module's inferred tree, so native_test_eval_one reads NativeTestTyped -- not a
+// pass. The identity is selected by name and its arrow body located for THIS declaration only.
+test fn the_requested_declaration_is_selected_and_typed() -> Bool {
+  match collision_prepared() {
+    Absent => false
+    Present { value: prepared } =>
+      match native_test_eval_one(prepared: prepared, declaration: ^real_test).verdict {
+        NativeTestTyped => true
+        _ => false
+      }
+  }
+}
+
+// A REQUEST FOR EXECUTION over that same selected, typed declaration REFUSES at the cut, located, with the fatal
+// (last) reason naming native-test-verdict-realization as the owner of the verdict.
+test fn the_execution_request_refuses_at_the_cut() -> Bool {
+  match collision_prepared() {
+    Absent => false
+    Present { value: prepared } =>
+      match native_test_exec_one(prepared: prepared, declaration: ^real_test).verdict {
+        NativeTestRefused { stage: stage, diagnostics: d } =>
+          match stage {
+            NativeTestStageExecutionUnavailable =>
+              diagnostics_fatal_reason(d: d) == ^native_test_verdict_owned_by_native_test_verdict_realization
+            _ => false
+          }
+        _ => false
+      }
   }
 }
 
