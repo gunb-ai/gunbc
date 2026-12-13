@@ -87,8 +87,8 @@ test fn w_cross_module_missing_c_reports_one_non_exhaustive() -> CompileFixtureR
     fixture: cross_module_run(provider: cross_module_trio_provider, consumer: cross_module_missing_consumer),
     selector: selector_classes(["NonExhaustiveMatch"], severity_blocking()),
     cmp: cmp_eq(),
-    k: 1
-  , measure: measure_rows())
+    k: 1,
+  measure: measure_rows())
 }
 
 test fn w_cross_module_complete_match_is_clean() -> CompileFixtureRow {
@@ -96,8 +96,8 @@ test fn w_cross_module_complete_match_is_clean() -> CompileFixtureRow {
     fixture: cross_module_run(provider: cross_module_trio_provider, consumer: cross_module_complete_consumer),
     selector: selector_classes(["NonExhaustiveMatch"], severity_blocking()),
     cmp: cmp_eq(),
-    k: 0
-  , measure: measure_occurrences())
+    k: 0,
+  measure: measure_occurrences())
 }
 
 test fn w_cross_module_catch_all_is_permitted() -> CompileFixtureRow {
@@ -105,8 +105,8 @@ test fn w_cross_module_catch_all_is_permitted() -> CompileFixtureRow {
     fixture: cross_module_run(provider: cross_module_trio_provider, consumer: cross_module_catch_all_consumer),
     selector: selector_classes(["NonExhaustiveMatch"], severity_blocking()),
     cmp: cmp_eq(),
-    k: 0
-  , measure: measure_occurrences())
+    k: 0,
+  measure: measure_occurrences())
 }
 
 // THE CONSUMER IS UNCHANGED: widening only the provider adds D, and the same match must red.
@@ -115,8 +115,8 @@ test fn w_cross_module_provider_growth_reports_one_non_exhaustive() -> CompileFi
     fixture: cross_module_run(provider: cross_module_quartet_provider, consumer: cross_module_complete_consumer),
     selector: selector_classes(["NonExhaustiveMatch"], severity_blocking()),
     cmp: cmp_eq(),
-    k: 1
-  , measure: measure_rows())
+    k: 1,
+  measure: measure_rows())
 }
 
 test fn w_unresolved_scrutinee_refuses_instead_of_becoming_not_a_coproduct() -> CompileFixtureRow {
@@ -127,8 +127,8 @@ test fn w_unresolved_scrutinee_refuses_instead_of_becoming_not_a_coproduct() -> 
     ),
     selector: selector_classes(["UnresolvedType"], severity_blocking()),
     cmp: cmp_at_least(),
-    k: 1
-  , measure: measure_occurrences())
+    k: 1,
+  measure: measure_occurrences())
 }
 
 // -- NESTED PATTERNS: THE ARM HEAD IS NOT THE ARM'S COVERAGE --
@@ -328,8 +328,8 @@ test fn w_dotted_declared_arm_covered_by_bare_patterns_compiles_clean() -> Compi
     fixture: single_source_run(path: "dotted/covered.dag", source: dotted_declared_arm_source),
     selector: selector_all_blocking(),
     cmp: cmp_eq(),
-    k: 0
-  , measure: measure_occurrences())
+    k: 0,
+  measure: measure_occurrences())
 }
 
 test fn w_dotted_declared_arm_is_not_reported_missing() -> CompileFixtureRow {
@@ -337,8 +337,8 @@ test fn w_dotted_declared_arm_is_not_reported_missing() -> CompileFixtureRow {
     fixture: single_source_run(path: "dotted/covered.dag", source: dotted_declared_arm_source),
     selector: selector_classes(["NonExhaustiveMatch"], severity_blocking()),
     cmp: cmp_eq(),
-    k: 0
-  , measure: measure_occurrences())
+    k: 0,
+  measure: measure_occurrences())
 }
 
 test fn w_bare_pattern_resolves_against_a_dotted_declared_arm() -> CompileFixtureRow {
@@ -346,8 +346,8 @@ test fn w_bare_pattern_resolves_against_a_dotted_declared_arm() -> CompileFixtur
     fixture: single_source_run(path: "dotted/covered.dag", source: dotted_declared_arm_source),
     selector: selector_classes(["VariantNotFound"], severity_blocking()),
     cmp: cmp_eq(),
-    k: 0
-  , measure: measure_occurrences())
+    k: 0,
+  measure: measure_occurrences())
 }
 
 // THE NEGATIVE. Keying both sides must not make a real gap disappear: omitting `Beta` from the
@@ -357,8 +357,8 @@ test fn w_dotted_declaration_with_a_genuinely_missing_arm_still_refuses() -> Com
     fixture: single_source_run(path: "dotted/missing.dag", source: dotted_declared_arm_missing_source),
     selector: selector_classes(["NonExhaustiveMatch"], severity_blocking()),
     cmp: cmp_eq(),
-    k: 1
-  , measure: measure_rows())
+    k: 1,
+  measure: measure_rows())
 }
 
 // THE REACHABILITY BOUNDARY, recorded rather than repaired. Only the FIRST arm of the
@@ -372,8 +372,8 @@ test fn w_dotted_arm_in_later_position_refuses_at_parse() -> CompileFixtureRow {
     fixture: single_source_run(path: "dotted/later.dag", source: dotted_later_arm_source),
     selector: selector_all_blocking(),
     cmp: cmp_at_least(),
-    k: 1
-  , measure: measure_occurrences())
+    k: 1,
+  measure: measure_occurrences())
 }
 
 // -- A LEAF KEY THAT TWO DECLARED ARMS SHARE REFUSES, IT DOES NOT PICK ONE --
@@ -405,6 +405,6 @@ test fn w_two_declared_arms_sharing_a_leaf_key_refuse_rather_than_bind_the_first
     fixture: single_source_run(path: "dotted/collide.dag", source: colliding_leaf_declaration_source),
     selector: selector_all_blocking(),
     cmp: cmp_at_least(),
-    k: 1
-  , measure: measure_occurrences())
+    k: 1,
+  measure: measure_occurrences())
 }
