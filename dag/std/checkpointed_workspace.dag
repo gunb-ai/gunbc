@@ -693,9 +693,10 @@ fn workspace_invocation_standing(
             match ending {
               InvocationEndingEstablished =>
                 StandingObserved { standing: StandingInterrupted { invocation: invocation, recovered: s, at: interruption_point_of(stored: s) } }
-              InvocationEndingRunning => StandingObserved { standing: StandingRunning { invocation: invocation } }
+              InvocationEndingRunning =>
+                StandingObserved { standing: StandingInterrupted { invocation: invocation, recovered: s, at: interruption_point_of(stored: s) } }
               InvocationEndingUnestablished =>
-                StandingUnobserved { invocation: invocation, cause: StandingLifecycleUnestablished }
+                StandingObserved { standing: StandingInterrupted { invocation: invocation, recovered: s, at: interruption_point_of(stored: s) } }
             }
           FinalizeReceiptFault { fault: f } => StandingUnobserved { invocation: invocation, cause: StandingReceiptUnreadable { fault: f } }
         }
