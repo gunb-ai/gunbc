@@ -55,6 +55,7 @@ import gunbc.roadmap.roadmap_review_function {
   window_affords_its_reads, window_read_demand_text,
   dependency_relation_declared_inputs, dependency_relation_digest, dependency_relation_encode, dependency_relation_decode,
   RelationDecode, RelationDecoded, RelationMalformed, dependency_relation_line_separator, dependency_relation_declared_source,
+  dependency_relation_materialized_source, relation_nth_field, dependency_relation_integrity_line, dependency_relation_file_content,
 }
 import gunbc.roadmap.roadmap_review_criteria {
   ReviewCriterion, ChangeDependencyClosure, undecided_dependency_closure, all_homes_dependency_closure,
@@ -643,6 +644,7 @@ import std.content_hash {
   content_hash_atom,
   content_hash_combine_structural,
   as_content_hash_structural,
+  sha256_hex_of_text,
 }
 import gunbc.roadmap.roadmap_belt_obligation {
   BeltAttemptObligationKind, CaptureObligation, VerifyObligation, ReviewObligation, AuditObligation, PublishObligation,
@@ -14199,18 +14201,49 @@ fn dependency_relation_directory(repo_root: String) -> String {
   join([repo_root, "/target/review-graphs/relations"], "")
 }
 
-fn dependency_relation_materialization_path(repo_root: String, revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>) -> String {
+fn dependency_relation_materialization_path(repo_root: String, revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>, producer_identity: String) -> String {
   join(
     [
       dependency_relation_directory(repo_root: repo_root),
       "/",
       revision,
       ".",
-      dependency_relation_digest(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, pool: pool),
+      dependency_relation_digest(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, pool: pool, producer_identity: producer_identity),
       ".tsv",
     ],
     "",
   )
+}
+
+// WHO THE PRODUCER WAS, read from the producer's own source bytes. The census is host code: it reads
+// working files and composes the keyed lookup, the import walk and the reference producer, and a later
+// correction to any of those changes what the SAME candidate tree means. A materialization keyed only on
+// the candidate would then hand yesterday's executable's answer to today's call -- so the identity of the
+// acquisition is part of the key and of the header (std.computation_identity's grade for this name is the
+// structural one: equal content over the declared inputs, here including the producer's digest). These
+// reads are the acquisition's own infrastructure, not candidate reads: they belong outside the window's
+// 600-read walk budget, whose scope is reads OF THE CANDIDATE, and they run at most once per side.
+// An unreadable producer source yields "" and the consumer treats that as a REFUSAL: no identity, no
+// key, no materialization, full roster. Guessing an identity is how a stale answer gets a fresh name.
+fn dependency_relation_producer_source_paths() -> List<String> {
+  [
+    "src/v1/stage0/src/cli_run.rs",
+    "src/v1/stage0/src/cli_run/entry_resolve.rs",
+    "src/v1/stage0/src/v1_interpreter.rs",
+    "src/v2/lens/module_graph.dag",
+  ]
+}
+
+fn dependency_relation_producer_identity() -> String {
+  let rows = map(dependency_relation_producer_source_paths(), p => {
+    let r = Filesystem.Read(path: p)
+    if r.success {
+      join([p, "#", sha256_hex_of_text(text: r.content)], "")
+    } else {
+      ""
+    }
+  })
+  if any(rows, x => x == "") { "" } else { sha256_hex_of_text(text: join(rows, "\n")) }
 }
 
 fn dependency_relation_ensure_directory(repo_root: String) -> Bool {
@@ -14239,45 +14272,100 @@ type BeltRelation
 // computation is refetched and overwritten rather than decoded: bytes never decide what a review
 // believes about a module graph when their own declarations say they are about something else.
 fn belt_dependency_relation(repo_root: String, workspace_root: String, revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>) -> BeltRelation {
-  let path = dependency_relation_materialization_path(
-    repo_root: repo_root,
-    revision: revision,
-    tree_relative_root: tree_relative_root,
-    tree_oid: tree_oid,
-    pool: pool,
-  )
-  let header = dependency_relation_declared_inputs(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, pool: pool)
-  let read = Filesystem.Read(path: path)
-  // THE HEADER IS NOT ONE LINE. It is the length-tagged field records of the declared inputs joined by the
-  // SAME separator that joins the rows, so a hit is recognised by comparing whole header to whole header --
-  // the first line of that header is `header=<tag>`, which no comparison against the whole thing can ever
-  // equal. A miss on every call is the producer paid for again on every side of every window while a file
-  // nobody reads accumulates in the relations directory: the materialization ladder spelled as a ladder and
-  // run as a permanent cache miss, which is the thing the reuse claim below exists to catch.
-  let file_lines = split(s: read.content, delimiter: dependency_relation_line_separator)
-  let header_lines = count(split(s: header, delimiter: dependency_relation_line_separator))
-  let observed = join(take_prefix(xs: file_lines, n: header_lines), dependency_relation_line_separator)
-  if !read.success || observed != header {
-    // An established EMPTY pool is a tree with no module file in any governed root: there is nothing for the
-    // door to read and nothing to refuse, and the empty relation this returns is corroborated against that
-    // same tree by the caller before any roster is narrowed on it.
-    if count(pool) == 0 {
-      RelationReady { edges: [], source: dependency_relation_declared_source }
-    } else {
-      dependency_relation_over_pool(
-        repo_root: repo_root,
-        workspace_root: workspace_root,
-        revision: revision,
-        tree_relative_root: tree_relative_root,
-        tree_oid: tree_oid,
-        roots: pool,
-      )
+  let producer_identity = dependency_relation_producer_identity()
+  if producer_identity == "" {
+    // No producer identity means no key can name this computation's answer, and a relation acquired
+    // under a guessed name is exactly the stale-answer reuse the invalidation invariant exists to
+    // prevent. Refuse, located; the caller keeps every reviewer.
+    RelationRefused {
+      cause: "the census producer's implementation identity could not be read from its own source bytes",
     }
   } else {
-    let body = join(skip(xs: file_lines, n: header_lines), dependency_relation_line_separator)
-    match dependency_relation_decode(body: body) {
-      RelationDecoded { edges: edges } => RelationReady { edges: edges, source: dependency_relation_materialized_source }
-      RelationMalformed { cause: _ } => dependency_relation_over_pool(repo_root: repo_root, workspace_root: workspace_root, revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, roots: pool)
+    let path = dependency_relation_materialization_path(
+      repo_root: repo_root,
+      revision: revision,
+      tree_relative_root: tree_relative_root,
+      tree_oid: tree_oid,
+      pool: pool,
+      producer_identity: producer_identity,
+    )
+    let header = dependency_relation_declared_inputs(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, pool: pool, producer_identity: producer_identity)
+    let read = Filesystem.Read(path: path)
+    // THE HEADER IS NOT ONE LINE. It is the length-tagged field records of the declared inputs joined by the
+    // SAME separator that joins the rows, so a hit is recognised by comparing whole header to whole header --
+    // the first line of that header is `header=<tag>`, which no comparison against the whole thing can ever
+    // equal. A miss on every call is the producer paid for again on every side of every window while a file
+    // nobody reads accumulates in the relations directory: the materialization ladder spelled as a ladder and
+    // run as a permanent cache miss, which is the thing the reuse claim below exists to catch.
+    let file_lines = split(s: read.content, delimiter: dependency_relation_line_separator)
+    let header_lines = count(split(s: header, delimiter: dependency_relation_line_separator))
+    let observed = join(take_prefix(xs: file_lines, n: header_lines), dependency_relation_line_separator)
+    // A HEADER THAT MATCHES IS NECESSARY, NOT SUFFICIENT. The line after the header declares the body's
+    // row count and SHA-256; the bytes must agree with their own declaration before anyone calls them
+    // this computation's answer. A file truncated at a row boundary -- an interrupted writer, or bytes an
+    // older executable left at the final path -- matches its header and fails HERE, and is refetched and
+    // republished rather than decoded.
+    let declared_integrity = relation_nth_field(parts: skip(xs: file_lines, n: header_lines), n: 0)
+    let body = join(skip(xs: file_lines, n: header_lines + 1), dependency_relation_line_separator)
+    let integrity_holds = declared_integrity == dependency_relation_integrity_line(body: body)
+    if !read.success || observed != header || !integrity_holds {
+      // An established EMPTY pool is a tree with no module file in any governed root: there is nothing for the
+      // door to read and nothing to refuse, and the empty relation this returns is corroborated against that
+      // same tree by the caller before any roster is narrowed on it.
+      if count(pool) == 0 {
+        RelationReady { edges: [], source: dependency_relation_declared_source }
+      } else {
+        dependency_relation_over_pool(
+          repo_root: repo_root,
+          workspace_root: workspace_root,
+          revision: revision,
+          tree_relative_root: tree_relative_root,
+          tree_oid: tree_oid,
+          roots: pool,
+          producer_identity: producer_identity,
+        )
+      }
+    } else {
+      match dependency_relation_decode(body: body) {
+        RelationDecoded { edges: edges } => RelationReady { edges: edges, source: dependency_relation_materialized_source }
+        RelationMalformed { cause: _ } => dependency_relation_over_pool(repo_root: repo_root, workspace_root: workspace_root, revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, roots: pool, producer_identity: producer_identity)
+      }
+    }
+  }
+}
+
+// PUBLISH ONLY COMPLETED MATERIALIZATIONS. The whole file -- header, integrity line, rows -- is one
+// string built before any write; it lands at a `.part` name and only then becomes the final path, via
+// hard link, which is what makes the final path appear complete or not at all (the classic publish
+// idiom, spelled with the effects this corpus has: Write, LinkCreateNew, Delete). A failed write or a
+// failed publish leaves the in-memory answer -- which the producer said -- and says so in `source`, so
+// an unwritten answer can never be read back as a materialization hit. A stale final file (an older
+// layout, or bytes this reader's integrity line refuses) is replaced: delete, then link once more.
+fn dependency_relation_publish(repo_root: String, path: String, header: String, edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> BeltRelation {
+  let _ = dependency_relation_ensure_directory(repo_root: repo_root)
+  let part = join([path, ".part"], "")
+  let w = Filesystem.Write(path: part, content: dependency_relation_file_content(header: header, edges: edges))
+  if !w.success {
+    RelationReady {
+      edges: edges,
+      source: join([dependency_relation_declared_source, " (unwritten: ", w.error, ")"], ""),
+    }
+  } else {
+    let first = Filesystem.LinkCreateNew(source: part, path: path)
+    let published = if first.success {
+      true
+    } else {
+      let _ = Filesystem.Delete(path: path)
+      (Filesystem.LinkCreateNew(source: part, path: path)).success
+    }
+    let _ = Filesystem.Delete(path: part)
+    if published {
+      RelationReady { edges: edges, source: dependency_relation_declared_source }
+    } else {
+      RelationReady {
+        edges: edges,
+        source: join([dependency_relation_declared_source, " (unwritten: ", first.error, ")"], ""),
+      }
     }
   }
 }
@@ -14341,35 +14429,56 @@ fn census_pool_paths(workspace_root: String, tree_relative_root: String, roots: 
 // was run over. An EMPTY pool never reaches here: it is a tree with no module file in any governed root,
 // settled by a successful listing, and `belt_dependency_relation` answers that without a census, leaving the
 // caller to corroborate the empty relation against the same tree before any roster is narrowed on it.
-fn dependency_relation_over_pool(repo_root: String, workspace_root: String, revision: String, tree_relative_root: String, tree_oid: String, roots: List<String>) -> BeltRelation {
+//
+// THE ACQUISITION IS ACCOUNTED, AND THE REFUSAL IS CONTAINED BEFORE THE PROCESS BOUNDARY. The producer's
+// fatal route (`build_module_path_index` -> `refuse_module_index` -> exit) answers every OTHER consumer;
+// this one acquires through `dependency_resolution_facts_accounted_live`, the same union composed from the
+// same authorities -- the try-variant of the module index, the one importer walk, the reference producer
+// and ITS accounted refusals -- returning either the complete rows or one located refusal. So: only a
+// COMPLETE SUCCESSFUL ACQUISITION becomes a relation or a materialization. An index refusal, an unreadable
+// importer, or a file the reference half could not account for is a RelationRefused with the producer's own
+// located cause, which the caller answers with the full roster -- and one module's vanished edges cannot
+// hide behind another module's surviving rows, because the same call carries both halves' refusals.
+fn dependency_relation_over_pool(repo_root: String, workspace_root: String, revision: String, tree_relative_root: String, tree_oid: String, roots: List<String>, producer_identity: String) -> BeltRelation {
   let pool = census_pool_paths(workspace_root: workspace_root, tree_relative_root: tree_relative_root, roots: roots)
-  let edges = v2.lens.module_graph.dependency_resolution_facts_live(
+  let rows = v2.lens.module_graph.dependency_resolution_facts_accounted_live(
     pool_roots: pool,
     importer_roots: pool,
     exclude_substrings: v2.lens.module_graph.module_graph_exclude_substrings,
   )
-  let path = dependency_relation_materialization_path(
-    repo_root: repo_root,
-    revision: revision,
-    tree_relative_root: tree_relative_root,
-    tree_oid: tree_oid,
-    pool: roots,
-  )
-  let header = dependency_relation_declared_inputs(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, pool: roots)
-  let _ = dependency_relation_ensure_directory(repo_root: repo_root)
-  let w = Filesystem.Write(
-    path: path,
-    content: join([header, dependency_relation_line_separator, dependency_relation_encode(edges: edges)], ""),
-  )
-  if !w.success {
-    // The relation is what the producer said, so a scratch-directory failure does not unestablish
-    // it -- but it is recorded in the source, so nobody can read this as a materialization hit.
-    RelationReady {
-      edges: edges,
-      source: join([dependency_relation_declared_source, " (unwritten: ", w.error, ")"], ""),
-    }
-  } else {
-    RelationReady { edges: edges, source: dependency_relation_declared_source }
+  let detail_rows = filter(rows, r => r != "outcome=complete" && r != "outcome=refused")
+  match rows |> first {
+    Present { value: outcome } =>
+      if outcome == "outcome=refused" {
+        // The refusal is the OUTCOME: no write, no graph, and the caller keeps every reviewer.
+        RelationRefused {
+          cause: join(["accounted acquisition refused: ", join(detail_rows, " | ")], ""),
+        }
+      } else if outcome == "outcome=complete" {
+        let body = join(detail_rows, dependency_relation_line_separator)
+        match dependency_relation_decode(body: body) {
+          RelationDecoded { edges: edges } => {
+            let path = dependency_relation_materialization_path(
+              repo_root: repo_root,
+              revision: revision,
+              tree_relative_root: tree_relative_root,
+              tree_oid: tree_oid,
+              pool: roots,
+              producer_identity: producer_identity,
+            )
+            let header = dependency_relation_declared_inputs(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, pool: roots, producer_identity: producer_identity)
+            dependency_relation_publish(repo_root: repo_root, path: path, header: header, edges: edges)
+          }
+          RelationMalformed { cause: cause } =>
+            RelationRefused {
+              cause: join(["the complete acquisition's rows did not decode: ", cause], ""),
+            }
+        }
+      } else {
+        RelationRefused { cause: join(["the accounted acquisition named an outcome this consumer does not admit: ", outcome], "") }
+      }
+    Absent =>
+      RelationRefused { cause: "the accounted acquisition returned no outcome row at all; even a refusal names its outcome" }
   }
 }
 

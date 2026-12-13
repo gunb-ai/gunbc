@@ -804,15 +804,20 @@ data dependency_relation_declared_source: String = "producer"
 data dependency_relation_materialized_source: String = "materialization"
 
 // The declared inputs of one side's relation: everything the producer was given, the tree it was given it
-// in, and WHICH BYTES that tree was when the answer was produced. The last field is not decoration: the
-// census reads working files, so a relation's identity has to say whose bytes it is an answer about, or a
-// materialization written from a tree that has since been edited would be handed back to a later call as if
-// it were the revision's own answer. A tree oid is taken from git by whoever establishes the checkout, and
-// only a verified-clean checkout can produce it -- so a relation that claims this field was written by a
-// call that had just proved the working tree matched its HEAD. Each field carries its own value's length, so
-// a revision cannot borrow characters from a root, and a pool root cannot spell itself as an importer root
-// plus a separator.
-fn dependency_relation_declared_inputs(revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>) -> String {
+// in, WHICH BYTES that tree was when the answer was produced, and WHO THE PRODUCER WAS. The bytes field is
+// not decoration: the census reads working files, so a relation's identity has to say whose bytes it is an
+// answer about, or a materialization written from a tree that has since been edited would be handed back to
+// a later call as if it were the revision's own answer. A tree oid is taken from git by whoever establishes
+// the checkout, and only a verified-clean checkout can produce it -- so a relation that claims this field
+// was written by a call that had just proved the working tree matched its HEAD. The producer field is the
+// invalidation invariant: historical candidate trees are evaluated by TODAY's executable, so the identity of
+// the acquisition that produced the answer is part of the answer's name (the belt computes it by digesting
+// the producer's own source bytes, `dependency_relation_producer_identity`). Hold the candidate fixed and
+// correct the producer, and the name changes -- yesterday's relation cannot hit today's call. The fixed
+// format tag above alone supplies no such invariant; it is kept only to say which layout the bytes follow.
+// Each field carries its own value's length, so a revision cannot borrow characters from a root, and a pool
+// root cannot spell itself as an importer root plus a separator.
+fn dependency_relation_declared_inputs(revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>, producer_identity: String) -> String {
   // The pool the census actually read is a declared input, not an incidental: a census over an
   // established subset of the governed trees is a different computation from one over all of them, and it
   // must not be able to hit the other's bytes. The belt establishes the pool from the tree (see
@@ -829,8 +834,9 @@ fn dependency_relation_declared_inputs(revision: String, tree_relative_root: Str
           concat(
             [identity_field(label: "bytes", value: tree_oid)],
             concat(
-              map(roots, r => identity_field(label: "pool", value: r)),
+              [identity_field(label: "producer", value: producer_identity)],
               concat(
+                map(roots, r => identity_field(label: "pool", value: r)),
                 map(roots, r => identity_field(label: "importer", value: r)),
                 map(v2.lens.module_graph.module_graph_exclude_substrings, x => identity_field(label: "exclude", value: x)),
               ),
@@ -844,15 +850,44 @@ fn dependency_relation_declared_inputs(revision: String, tree_relative_root: Str
 }
 
 // The name is the identity: same declared inputs, same name; any change to any of them -- the
-// revision, the tree, one root, one exclusion -- is a different name and therefore a different
-// materialization, never a hit on this one.
-fn dependency_relation_digest(revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>) -> String {
+// revision, the tree, one root, one exclusion, the producer -- is a different name and therefore a
+// different materialization, never a hit on this one.
+fn dependency_relation_digest(revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>, producer_identity: String) -> String {
   (content_hash_tagged_structural(
     tag: dependency_relation_tag as NonEmptyStr,
     payload: content_hash_atom(
-      value: dependency_relation_declared_inputs(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, pool: pool) as NonEmptyStr,
+      value: dependency_relation_declared_inputs(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, pool: pool, producer_identity: producer_identity) as NonEmptyStr,
     ),
   ).digest as String)
+}
+
+// BODY INTEGRITY. A matching header is necessary and NOT sufficient: an interrupted write that
+// happened to end on a row boundary, or a file an older executable wrote straight to the final
+// path, reads back as a complete-looking relation and would be admitted on header alone. So every
+// materialization carries one more line after the header -- the row count and the SHA-256 of the
+// exact body bytes -- and the reader establishes it BEFORE calling the bytes an answer. A body that
+// does not match its own declaration is not decoded: it is refetched and republished.
+fn dependency_relation_body_row_count(body: String) -> Int {
+  if body == "" { 0 } else { count(split(s: body, delimiter: dependency_relation_line_separator)) }
+}
+
+fn dependency_relation_body_integrity(body: String) -> String {
+  join([to_string(dependency_relation_body_row_count(body: body)), "#", sha256_hex_of_text(text: body)], "")
+}
+
+fn dependency_relation_integrity_line(body: String) -> String {
+  identity_field(label: "integrity", value: dependency_relation_body_integrity(body: body))
+}
+
+// The whole file: header fields, the integrity line, then the encoded rows. Built as ONE string
+// before any write, so what lands at the final path (via `dependency_relation_publish`) is always
+// a completed materialization -- never a prefix.
+fn dependency_relation_file_content(header: String, edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> String {
+  let body = dependency_relation_encode(edges: edges)
+  join(
+    [header, dependency_relation_line_separator, dependency_relation_integrity_line(body: body), dependency_relation_line_separator, body],
+    "",
+  )
 }
 
 // One edge per line: importer path, target module, and whether the target was declared. A tab or a

@@ -28357,6 +28357,42 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(list_value(items)))
             },
 
+            arm "free_call.dependency_resolution_facts_accounted" { "dependency_resolution_facts_accounted" } => {
+                let pool_roots =
+                    expect_str_list($positional.first().copied(), "dependency_resolution_facts_accounted")?;
+                let importer_roots =
+                    expect_str_list($positional.get(1).copied(), "dependency_resolution_facts_accounted")?;
+                let exclude_substrings =
+                    expect_str_list($positional.get(2).copied(), "dependency_resolution_facts_accounted")?;
+                refuse_roots_that_are_not_walkable_directories(
+                    "dependency_resolution_facts_accounted",
+                    &pool_roots.iter().chain(importer_roots.iter()).cloned().collect::<Vec<_>>(),
+                )?;
+                // The same union as `dependency_resolution_facts`, as ONE accounted outcome. Rows:
+                //   ["complete", "importer\tmodule", ...]  -- only when the whole acquisition ran
+                //   ["refused", <stage>, <location>, <cause>] -- contained, never a process exit
+                // A row is never line-split downstream, so a field may keep any bytes; tabs are
+                // normalized only in the refusal strings, whose location/cause ride into verdicts.
+                let rows: Vec<String> = match crate::cli_run::dependency_resolution_facts_accounted(
+                    &pool_roots,
+                    &importer_roots,
+                    &exclude_substrings,
+                ) {
+                    crate::cli_run::DependencyAcquisition::Complete(facts) => {
+                        let mut rows = vec!["outcome=complete".to_string()];
+                        for f in facts {
+                            rows.push(format!("{}\t{}", f.path, f.import_module));
+                        }
+                        rows
+                    }
+                    crate::cli_run::DependencyAcquisition::Refused { stage, location, cause } => {
+                        let flat = |s: String| s.replace('\t', " ").replace('\n', " ");
+                        vec!["outcome=refused".to_string(), stage, flat(location), flat(cause)]
+                    }
+                };
+                Ok(Some(list_value(rows.into_iter().map(|r| str_value(r)).collect::<Vec<_>>())))
+            },
+
             arm "free_call.dependency_resolution_facts_at" { "dependency_resolution_facts_at" } => {
                 let pool_roots =
                     expect_str_list($positional.first().copied(), "dependency_resolution_facts_at")?;

@@ -295,6 +295,10 @@ fn standing_text_for(join_result: ReviewJoin, key: String) -> String {
   }
 }
 
+// One verification text for both arms of the changed-base control, so the ONLY differing declared input
+// is the base.
+data witness_verification_detail: String = "the attempt's own verification text, held identical across both arms"
+
 fn call_of(plan: ReviewPlan, key: String) -> List<ReviewCall> {
   filter(plan.calls, c => c.id == key)
 }
@@ -303,8 +307,12 @@ fn call_of(plan: ReviewPlan, key: String) -> List<ReviewCall> {
 test fn a_review_recorded_over_one_window_is_refused_when_the_base_moves_though_the_roster_is_unchanged() -> Bool {
   let fixture = round_fixture(tag: "reuse")
   let nid = witness_node as NonEmptyStr as RoadmapNodeId
-  let plan_a = review_plan(subject: subject_over(fixture: fixture, base: fixture.base_a, detail: "the review over window A"))
-  let plan_b = review_plan(subject: subject_over(fixture: fixture, base: fixture.base_b, detail: "the review over window B"))
+  // ONLY THE BASE MOVES. The verification detail is held IDENTICAL across the two subjects: an identity
+  // blind to the base but reading the detail would still tell these apart, and the control would pass
+  // without discriminating the thing it exists to discriminate. (The unchanged-input reuse positive beside
+  // this arm is control10 / `an_unchanged_review_subject_reuses_its_recorded_verdict`.)
+  let plan_a = review_plan(subject: subject_over(fixture: fixture, base: fixture.base_a, detail: witness_verification_detail))
+  let plan_b = review_plan(subject: subject_over(fixture: fixture, base: fixture.base_b, detail: witness_verification_detail))
   let wrote = spawn_verdicts(instance: fixture.instance, head: fixture.head, plan: plan_a, round: witness_round, defect_for: [])
   let a_call = call_of(plan: plan_a, key: leasing_key)
   let b_call = call_of(plan: plan_b, key: leasing_key)

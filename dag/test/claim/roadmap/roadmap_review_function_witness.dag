@@ -783,38 +783,40 @@ test fn the_bound_is_not_tuned_and_the_belt_refuses_the_window_it_cannot_afford(
 // back, and what makes that reuse honest is settled by these two claims.
 // ============================================================================================
 
+data relation_producer_identity: String = "producer-fixture-digest-0123456789abcdef"
+
 test fn the_relation_materialization_is_named_by_its_declared_inputs_and_nothing_else() -> Bool {
   // The pool the census read is one of the declared inputs, so it is spelled here as the belt would spell
   // it after establishing it from the tree: the governed trees, as the tree names them.
   let relation_pool = review_pool_root_directories
-  let same_again = dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool)
+  let same_again = dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool, producer_identity: relation_producer_identity)
   // deterministic: the same declared inputs spell the same name, so a window over one revision
   // twice finds the one materialization instead of paying the producer twice ...
-    dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool) == same_again
+    dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool, producer_identity: relation_producer_identity) == same_again
     // ... and every one of the declared inputs moves it, so a different revision, a different tree
     // (hence different pool roots), or any other input cannot hit these bytes.
-    && dependency_relation_digest(revision: "abd", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool) != same_again
-    && dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/xyz", tree_oid: "tree-oid-one", pool: relation_pool) != same_again
+    && dependency_relation_digest(revision: "abd", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool, producer_identity: relation_producer_identity) != same_again
+    && dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/xyz", tree_oid: "tree-oid-one", pool: relation_pool, producer_identity: relation_producer_identity) != same_again
     // The BYTES are a declared input too: the same revision and tree checked out from a different
     // tree oid (a cached working tree that has been edited, in particular) is a different
     // computation's answer and can never hit these bytes.
-    && dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-two", pool: relation_pool) != same_again
+    && dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-two", pool: relation_pool, producer_identity: relation_producer_identity) != same_again
     // The header the file carries is the declared inputs themselves, each field length-tagged -- so
     // a hit is checked against what THIS call was given, not against a name somebody wrote.
     && string_contains(
-      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool),
+      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool, producer_identity: relation_producer_identity),
       pattern: join(["revision=", to_string(string_length("abc")), ":abc"], ""),
     )
     && string_contains(
-      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool),
+      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool, producer_identity: relation_producer_identity),
       pattern: join(["bytes=", to_string(string_length("tree-oid-one")), ":tree-oid-one"], ""),
     )
     && string_contains(
-      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool),
+      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool, producer_identity: relation_producer_identity),
       pattern: "header=",
     )
     && string_contains(
-      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool),
+      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool, producer_identity: relation_producer_identity),
       pattern: "pool=",
     )
     // A census over a DIFFERENT pool -- the narrower one a tree with no `src/v2` establishes, for instance --
@@ -825,7 +827,22 @@ test fn the_relation_materialization_is_named_by_its_declared_inputs_and_nothing
       tree_relative_root: "target/review-graphs/abc",
       tree_oid: "tree-oid-one",
       pool: ["dag"],
+      producer_identity: relation_producer_identity,
     ) != same_again
+    // THE PRODUCER IS A DECLARED INPUT. Hold the candidate fixed -- revision, tree, bytes, pool all
+    // the same -- and correct the producer: the name moves, so yesterday's executable's relation
+    // cannot hit today's call. The fixed format tag alone would not do this.
+    && dependency_relation_digest(
+      revision: "abc",
+      tree_relative_root: "target/review-graphs/abc",
+      tree_oid: "tree-oid-one",
+      pool: relation_pool,
+      producer_identity: "a-corrected-producer",
+    ) != same_again
+    && string_contains(
+      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool, producer_identity: relation_producer_identity),
+      pattern: join(["producer=", to_string(string_length(relation_producer_identity)), ":", relation_producer_identity], ""),
+    )
 }
 
 test fn a_materialized_relation_round_trips_and_a_forged_line_is_refused_not_decoded() -> Bool {

@@ -253,6 +253,15 @@ pub fn primitive_dependency_resolution_facts() -> Rc<PrimitiveIdentity> {
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
 }
 
+pub fn primitive_dependency_resolution_facts_accounted() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("dependency_resolution_facts_accounted".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
 pub fn never_type_declaration() -> Rc<DeclarationRef> {
     thread_local! {
         static CACHED: Rc<DeclarationRef> = {
@@ -795,6 +804,12 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             primitive_dependency_resolution_facts(),
             "v2.lens.module_graph".to_string(),
             "dependency_resolution_facts".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_dependency_resolution_facts_accounted(),
+            "v2.lens.module_graph".to_string(),
+            "dependency_resolution_facts_accounted".to_string(),
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(

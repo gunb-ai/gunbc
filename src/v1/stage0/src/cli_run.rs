@@ -19730,6 +19730,76 @@ pub fn dependency_resolution_facts(
     union_dedup_import_facts_reference_first(reference_edges, import_edges)
 }
 
+/// THE SAME UNION, AS AN ACCOUNTED OUTCOME. The review census needs more than rows: it must be
+/// able to tell "this tree's modules import nothing" from "the acquisition refused," and it must
+/// never die at the module-index refusal boundary on the way. This composes the SAME authorities
+/// `dependency_resolution_facts` composes -- the try-variant of the module index, the one importer
+/// walk over that index, the reference producer and its accounted refusals -- and returns either
+/// the complete row list or ONE located refusal. Only a complete successful acquisition is rows;
+/// any refusal (index, an unreadable importer, an unaccounted reference file) is the outcome, and
+/// the consumer containing it decides. The reference half's edge list alone is never an answer:
+/// its refusals arrive here too, so one module's vanished edges cannot hide behind another's.
+pub enum DependencyAcquisition {
+    Complete(Vec<ImportResolutionFactRaw>),
+    Refused {
+        stage: String,
+        location: String,
+        cause: String,
+    },
+}
+
+pub fn dependency_resolution_facts_accounted(
+    pool_roots: &[String],
+    importer_roots: &[String],
+    exclude_substrings: &[String],
+) -> DependencyAcquisition {
+    let refused = |stage: &str, location: String, cause: String| DependencyAcquisition::Refused {
+        stage: stage.to_string(),
+        location,
+        cause,
+    };
+    // The module index, asked the non-fatal way: a refusal is a located outcome, never a process
+    // exit. `refuse_module_index` stays exactly where it was for every other caller.
+    let index = match entry_resolve::try_build_module_path_index(&entry_resolve::pool_roots_abs(
+        pool_roots,
+    )) {
+        Ok(index) => index,
+        Err(refusals) => {
+            let first = refusals
+                .first()
+                .unwrap_or_else(|| unreachable!("nonempty refusal set"));
+            // rendered() carries the source path for every variant; the location is the refusal's
+            // own path when it carries one directly, and the rendered line otherwise.
+            let location = match first {
+                ModuleIndexRefusal::Unparseable(_) => first.rendered(),
+                ModuleIndexRefusal::HeaderAbsent { path }
+                | ModuleIndexRefusal::Unreadable { path, .. }
+                | ModuleIndexRefusal::RootUnreadable { path, .. }
+                | ModuleIndexRefusal::DirectoryNamedDag { path }
+                | ModuleIndexRefusal::ModuleCollision { path, .. } => path.clone(),
+            };
+            return refused("module_index", location, first.rendered());
+        }
+    };
+    let declared: HashSet<String> = index.into_iter().map(|(module, _path)| module).collect();
+    let imports =
+        entry_resolve::import_resolution_facts_walk(&declared, importer_roots, exclude_substrings);
+    if let Some((path, cause)) = imports.read_refusals.first() {
+        return refused("import_walk", path.clone(), cause.clone());
+    }
+    let reference_edges =
+        reference_resolution_facts(pool_roots, importer_roots, exclude_substrings);
+    if let Some(r) =
+        reference_accounting_refusals(pool_roots, importer_roots, exclude_substrings).first()
+    {
+        return refused("reference_accounting", r.path.clone(), r.cause.clone());
+    }
+    DependencyAcquisition::Complete(union_dedup_import_facts_reference_first(
+        reference_edges_as_import_facts(&reference_edges, /* strict */ true),
+        imports.facts,
+    ))
+}
+
 /// THE SAME UNION, KEYED BY IMPORTER, BUILT FROM THE SAME PER-FILE HALVES. `v2.lens.module_graph`
 /// `dependency_closure_live_excluding` asks which modules ONE entry reaches, so it may demand only
 /// the edges of modules it has reached. This answers the edges whose importer is `importer_path`

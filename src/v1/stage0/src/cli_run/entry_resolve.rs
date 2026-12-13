@@ -145,6 +145,16 @@ pub(crate) fn build_module_path_index_uncached(source_roots: &[String]) -> HashM
     })
 }
 
+/// The index build WITHOUT the fatal wrapper: a refusal comes back as located values instead of
+/// reaching `refuse_module_index`, so a consumer that must account for its acquisition -- the
+/// review census -- can contain the refusal before the process boundary. `build_module_path_index`
+/// and its cached fatal route keep their exact behavior for every other caller.
+pub(crate) fn try_build_module_path_index(
+    source_roots: &[String],
+) -> Result<HashMap<String, String>, Vec<ModuleIndexRefusal>> {
+    try_build_module_path_index_uncached(source_roots)
+}
+
 fn try_build_module_path_index_uncached(
     source_roots: &[String],
 ) -> Result<HashMap<String, String>, Vec<ModuleIndexRefusal>> {
@@ -2641,12 +2651,24 @@ pub(crate) fn import_resolution_facts_with_observation(
 ) -> ImportResolutionObservation {
     #[cfg(test)]
     IMPORT_RESOLUTION_FACTS_CALL_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let abs_pool_roots = pool_roots_abs(pool_roots);
-    let abs_importer_roots = pool_roots_abs(importer_roots);
-    let declared: HashSet<String> = build_module_path_index(&abs_pool_roots)
+    let declared: HashSet<String> = build_module_path_index(&pool_roots_abs(pool_roots))
         .into_iter()
         .map(|(k, _)| k)
         .collect();
+    import_resolution_facts_walk(&declared, importer_roots, exclude_substrings)
+}
+
+/// THE ONE IMPORTER WALK, over a declared-module set the caller already established. The fatal
+/// wrapper above builds that set through the cached index; the accounted acquisition builds it
+/// through `try_build_module_path_index` and refuses before this walk would even start, so a
+/// refusal never reaches `refuse_module_index`. Both routes walk the same files, in the same
+/// order, with the same refusal accounting -- one authority, two outcomes.
+pub(crate) fn import_resolution_facts_walk(
+    declared: &HashSet<String>,
+    importer_roots: &[String],
+    exclude_substrings: &[String],
+) -> ImportResolutionObservation {
+    let abs_importer_roots = pool_roots_abs(importer_roots);
     let mut out = Vec::new();
     let mut observed_paths: HashSet<String> = HashSet::new();
     let mut read_refusals: Vec<(String, String)> = Vec::new();

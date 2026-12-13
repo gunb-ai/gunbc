@@ -74,7 +74,8 @@ module gunbc.roadmap.roadmap_review_compare_cli
 //   dropped by the derivation: <the keys it omitted>
 //   closure (derived): <the closure text the derivation read>
 //   decided: yes | no -- an undecided closure keeps every reviewer, so the comparison is a no-op
-//   launches: full=<n> derived=<m>
+//   outcomes: full=<n> derived=<m>   (EVERY cohort outcome: spawned, already-recorded, deferred, failed)
+//   reviewers spawned: full=<n> derived=<m>   (only the ReviewSpawned outcomes -- real launches)
 //   standings (full run):    <key>: <standing, findings spelled out>, ...
 //   standings (derived run): <key>: <standing, findings spelled out>, ...
 //   verdict attribution (key <- arm): <which arm's admitted verdict each compared key reports>
@@ -112,7 +113,7 @@ import gunbc.roadmap.roadmap_review_function {
 import gunbc.roadmap.roadmap_belt_actuate {
   ReviewRoundReading, ReviewRoundRead, ReviewRoundUnreadable,
   belt_review_comparison_arms, BeltReviewComparisonArms, ComparisonArmsReady, ComparisonArmsRefused,
-  belt_review_round_cohort_for_plan,
+  belt_review_round_cohort_for_plan, BeltReviewOutcome, ReviewSpawned,
   belt_review_observations, belt_worktree_head_observe, WorktreeHeadObservation,
   WorktreeHeadObserved, WorktreeHeadUnobserved,
   GraphBytes, BytesAt, BytesChanged, BytesUnreadable, belt_graph_bytes,
@@ -180,6 +181,16 @@ fn arm_findings(observations: List<ReviewObservation>, plan: ReviewPlan) -> List
       Present { value: o } => CandidateFinding { criterion_key: call.id, source: o.source, process: o.process }
       Absent => candidate_finding_absent(key: call.id)
     })
+}
+
+// Was this cohort outcome an ACTUAL launch? `belt_review_round_cohort_for_plan` returns one outcome per
+// call, of every kind -- spawned, already-recorded, deferred, failed, superseded -- so counting the list
+// says how many calls the cohort TENDED TO, not how many reviewers ran. The receipt owes the difference.
+fn is_review_spawned(outcome: BeltReviewOutcome) -> Bool {
+  match outcome {
+    ReviewSpawned { node_id: _, criterion: _, unit: _ } => true
+    _ => false
+  }
 }
 
 // THE FINDINGS THE COMPARISON IS MADE OF, one arm per key: a criterion the derivation kept is reported from the
@@ -343,7 +354,8 @@ fn roadmap_review_compare_cli(
                                     join(["dropped by the derivation: ", join(dropped, ", ")], ""),
                                     join(["closure (derived): ", change_dependency_closure_text(closure: derived.subject.closure)], ""),
                                     join(["decided: ", if dependency_closure_is_decided(closure: derived.subject.closure) { "yes" } else { "no -- an undecided closure keeps every reviewer, so the comparison is a no-op" }], ""),
-                                    join(["launches: full=", to_string(value: count(full_launches)), " derived=", to_string(value: count(derived_launches))], ""),
+                                    join(["outcomes: full=", to_string(value: count(full_launches)), " derived=", to_string(value: count(derived_launches))], ""),
+                                    join(["reviewers spawned: full=", to_string(value: count(filter(full_launches, o => is_review_spawned(o)))), " derived=", to_string(value: count(filter(derived_launches, o => is_review_spawned(o))))], ""),
                                     join(["candidate observed ONCE for both arms -- base side: ", revision_reach_text(reach: evidence.base),
                                           "; head side: ", revision_reach_text(reach: evidence.head),
                                           "; reviewer worktree tree: ", worktree_tree], ""),
@@ -357,7 +369,35 @@ fn roadmap_review_compare_cli(
                                   "\n",
                                 )
                                 let written = Filesystem.Write(path: report_path, content: document)
-                                if !written.success { exit_failure(reason: join(["roadmap_review_compare_cli: the report could not be written to ", report_path, ": ", written.error], "")) } else { ExitSuccess }
+                                if !written.success {
+                                  exit_failure(reason: join(["roadmap_review_compare_cli: the report could not be written to ", report_path, ": ", written.error], ""))
+                                } else {
+                                  // THE ACCEPTANCE GATE. This entry is the node's acceptance experiment, and a
+                                  // run that established no narrowing proves nothing about a derivation: the
+                                  // report stays on disk as a DIAGNOSTIC, and the exit says so. An undecided
+                                  // closure keeps every reviewer (no narrowing); an empty dropped set means
+                                  // the two arms are one roster (nothing compared); a derived arm no smaller
+                                  // than the full arm is not a subset at all.
+                                  let void_reasons = concat(
+                                    if dependency_closure_is_decided(closure: derived.subject.closure) {
+                                      []
+                                    } else {
+                                      ["the derived closure is not decided -- an undecided closure keeps every reviewer, so no narrowing was established"]
+                                    },
+                                    concat(
+                                      if count(dropped) > 0 { [] } else { ["the derived roster dropped no reviewer -- the arms are the same roster and nothing was compared"] },
+                                      if count(derived.calls) < count(full.calls) { [] } else { ["the derived arm is not a strict subset of the full arm"] },
+                                    ),
+                                  )
+                                  if count(void_reasons) > 0 {
+                                    exit_failure(reason: join(
+                                      ["roadmap_review_compare_cli: DIAGNOSTIC ONLY -- the report is at ", report_path, " but this run is not an acceptance experiment: ", join(void_reasons, "; ")],
+                                      "",
+                                    ))
+                                  } else {
+                                    ExitSuccess
+                                  }
+                                }
                               }
                             }
                           }
@@ -387,19 +427,35 @@ fn roadmap_review_compare_cli(
 // different review. The identity half needs a live authority projection, an admitted step and a readable
 // reviewer worktree, which only the lab serves: it asks EACH ROUTE for the plan it would use for this
 // attempt and this window and refuses to exit zero unless they are one revision, nonempty, over the same
-// declared inputs. `also_resume=yes` additionally walks the operator resume route (which re-runs the review,
-// so it is opt-in); without it the entry never spawns a reviewer.
+// declared inputs -- FOUR routes, resume included. Resume is not optional here: an experiment that skips
+// the fourth route witnesses three of four, and the defect was exactly a route left out of the identity.
+//
+// PRECONDITIONS THE OPERATOR ESTABLISHES (this entry CHECKS them and fails loudly rather than passing
+// without them, but it cannot mint them):
+//   - a CURRENT attempt: `attempt_key` is the node's current attempt (its `attempt-key` pointer names it),
+//     whose verification evidence is established, so the verification detail is NONEMPTY -- the entry asks
+//     the verification-only authority first and exits non-zero with that authority's own reason otherwise;
+//   - a READABLE HEAD: the attempt's dispatch worktree exists and `git` reads its HEAD;
+//   - an ELIGIBLE, ENVIRONMENT-REFUSED review for the resume leg: the step is admitted by the work gate and
+//     the review's own environment refuses the spawn (which is why walking resume re-runs the review without
+//     summoning a reviewer). A resume that refuses for any other reason makes the identities disagree, and
+//     this entry exits non-zero rather than reporting three-quarters of a control.
+//
+// THE FIRST LINE IS THE BUILDER THAT LAUNCH CONSUMES, not a reviewer spawn: the launch leg runs the plan
+// through `belt_review_computation_for_window` -- the one builder the launch path uses -- because what the
+// defect addressed was the SUBJECT each route computed; whether a reviewer then spawned is the cohort's
+
+// business, and the launch receipt for a spawn lives in the tick's own records, not in this control.
 //
 // HOW TO RUN IT (the lab host, beside the compare entry above):
 //   gunbc run --source-root dag --source-root src/v1 --source-root src/v2 \
 //     --entry dag/gunbc/roadmap/roadmap_review_compare_cli.dag \
 //     --function roadmap_review_identity_cli \
 //     --arg repo_root=/srv/gunbc/gunbc \
-//     --arg node_id=node://<the node under review> \
+//     --arg node_id=derived-reviewers-skip-only-on-established-reach \
 //     --arg attempt_key=<the attempt key beside that node> \
-//     --arg base_sha=<the review base: the merge-base of the candidate with main> \
+//     --arg base_sha=<the canonical merge-base the plan-for-head route computes for this head> \
 //     --arg head_sha=<the candidate head> \
-//     --arg also_resume=no \
 //     --arg report_path=/tmp/review-identity-<head>.txt
 fn roadmap_review_identity_cli(
   repo_root: String,
@@ -407,7 +463,6 @@ fn roadmap_review_identity_cli(
   attempt_key: String,
   base_sha: String,
   head_sha: String,
-  also_resume: String,
   report_path: String,
 ) -> ProcessExit {
   match dashboard_instance_for_repo_root(repo_root: repo_root) {
@@ -426,21 +481,18 @@ fn roadmap_review_identity_cli(
                   exit_failure(reason: join(["roadmap_review_identity_cli: the plan-for-head route refused: ", reason], ""))
                 BeltReviewPlanned { plan: planned } => {
                   let reported = belt_review_report_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
-                  // The resume route re-runs the review, so it is walked only when the operator asked. It is
-                  // evaluated lazily: the `no` branch never spawns a reviewer.
+                  // The fourth route, walked always. On an eligible environment-refused review this re-runs
+                  // the review without summoning a reviewer; any other refusal is a disagreement, recorded
+                  // as one and answered by a non-zero exit below.
                   let resumed_revisions =
-                    if also_resume == "yes" {
-                      [match belt_review_resume_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
-                         BeltReviewResumed { report: report } => report.plan_revision
-                         BeltReviewResumeRefused { reason } => join(["refused: ", reason], "")
-                       }]
-                    } else {
-                      []
-                    }
+                    [match belt_review_resume_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+                       BeltReviewResumed { report: report } => report.plan_revision
+                       BeltReviewResumeRefused { reason } => join(["refused: ", reason], "")
+                     }]
                   let routes = [
-                    join(["launch:  ", launched.revision], ""),
-                    join(["plan:    ", planned.revision], ""),
-                    join(["report:  ", reported.plan_revision], ""),
+                    join(["builder (what launch consumes):  ", launched.revision], ""),
+                    join(["plan-for-head:                  ", planned.revision], ""),
+                    join(["report:                         ", reported.plan_revision], ""),
                   ]
                   let resume_lines = map(resumed_revisions, r => join(["resume:  ", r], ""))
                   let identities = concat([launched.revision, planned.revision, reported.plan_revision], resumed_revisions)
@@ -450,7 +502,7 @@ fn roadmap_review_identity_cli(
                       [
                         "roadmap-review-identity/v1",
                         join(["candidate: ", node_id, " @ ", head_sha, " (base ", base_sha, ") attempt=", attempt_key], ""),
-                        join(["routes observed: 3 (launch, plan-for-head, report)", if also_resume == "yes" { " + resume" } else { ""}], ""),
+                        "routes observed: 4 (the builder launch consumes, plan-for-head, report, resume)",
                         join(routes, "\n"),
                       ],
                       concat(

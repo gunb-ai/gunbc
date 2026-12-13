@@ -26,6 +26,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   dependency_relation_declared_inputs,
   BeltGraphCheckout, GraphCheckoutReady, GraphCheckoutRefused,
   dependency_relation_materialization_path, dependency_relation_declared_source,
+  dependency_relation_producer_identity, dependency_relation_integrity_line, dependency_relation_file_content, relation_nth_field,
   belt_window_changed_paths, ChangedPathsRead, ChangedPathsUnreadable,
   belt_graph_bytes, GraphBytes, BytesAt, BytesChanged, BytesUnreadable,
 }
@@ -159,17 +160,18 @@ fn spelling_is_read_or_said_out(closure: ChangeDependencyClosure, imported: Stri
   }
 }
 
-// WHY THE NEWLINE SPELLING IS NOT WITNESSED THROUGH THE PRODUCER HERE. A NEWLINE between `import` and the
-// module path is a statement `std.import_statement` admits, but the module PARSER refuses it as source
-// ('expected name, found Newline'), and the keyed door will not answer about a pool holding it: it refuses its
-// whole module index ('module index refused: 1 unparseable .dag source(s)'), which is not a value a claim can
-// be handed -- the run dies with no verdict line, taking every other claim's verdict with it. That is the
-// invalid state gunbc#17826 filed (a_dependency_capture_that_omits_an_edge_its_own_import_grammar_admits), whose
-// ruling is that the producer is not fixed in this node. So the newline half of the import control is witnessed
-// where it can answer, at the level the requirement names -- the CLOSURE, which must read the statement or
-// decide Undecided: roadmap_review_function_witness::
-// control8_tab_and_newline_imports_are_read_or_they_decide_undecided -- and the tab half is witnessed by the claim
-// below, through the real producer, on a real repository.
+// THE NEWLINE SPELLING, WITNESSED THROUGH THE PRODUCER AFTER ALL. A NEWLINE between `import` and the module
+// path is a statement `std.import_statement` admits, and the module parser refuses it as source ('expected
+// name, found Newline'), so the keyed door refuses its whole module index over it. It used to follow that the
+// claim could not be run: the refusal reached `refuse_module_index`, the process ended, and every other
+// claim's verdict went with it (the state gunbc#17826 filed --
+// a_dependency_capture_that_omits_an_edge_its_own_import_grammar_admits -- whose ruling is that the PRODUCER is
+// not fixed in this node). The consumer's obligation is separate, and the census now carries it: the
+// acquisition is ACCOUNTED, so the refusal arrives as a located value, the closure decides UNDECIDED, and the
+// claim answers instead of dying. Both halves of the import control now run through the real producer: the
+// tab below (read, or said out), and the newline in
+// control8_tab_and_newline_imports_are_read_or_they_decide_undecided at the closure level -- witnessed here
+// too, as the claim that follows the tab one.
 
 // CONTROL 6 (producer) -- TWO HOPS ON A REAL REPOSITORY. The window changes exactly one file, which gains an
 // import of a helper; the helper is what imports the leasing home. A producer that reads the changed files
@@ -422,6 +424,32 @@ test fn the_derivation_on_a_real_window_narrows_only_on_a_reach_it_read() -> Boo
 // (The capture-side drop is the class recorded in gunbc.recurring_failure_mode::
 // a_dependency_capture_that_omits_an_edge_its_own_import_grammar_admits (gunbc#17826), whose ruling is that the
 // producer is not fixed here; the closure's guard against it is this PR's, and it is fail-closed by design.)
+// CONTROL -- AN IMPORT SEPARATED BY A NEWLINE IS READ, OR THE CLOSURE SAYS SO. Same requirement, other
+// spelling: `std.import_statement` admits a newline between `import` and the module path, and the module
+// parser refuses that source. The forbidden third arm again is decided-and-dropped; what the producer owes is
+// an answer. Since the census is accounted, the parser's refusal is CONTAINED -- the closure comes back
+// UNDECIDED with a cause that names the stage that refused, and every reviewer stands. (At the closure level
+// the same specimen may also be READ correctly; either arm answers. Silence does not.)
+test fn the_producer_answers_a_newline_separated_import_instead_of_dying() -> Bool {
+  let dir = fresh_repo(tag: "newline_separator")
+  let seeded = dir != ""
+    && plant_std(dir: dir)
+    && write_in(dir: dir, path: "dag/gunbc/witness_probe/unsplit.dag", content: "module gunbc.witness_probe.unsplit\nimport std.types { String }\n")
+  let base = if seeded { commit_all(dir: dir, message: "base") } else { "" }
+  let advanced = base != ""
+    && write_in(dir: dir, path: "dag/gunbc/witness_probe/unsplit.dag", content: "module gunbc.witness_probe.unsplit\nimport std.types { String }\nimport\nstd.temporal_effect { HeldLease }\n")
+  let head = if advanced { commit_all(dir: dir, message: "a newline-separated import of a leasing home") } else { "" }
+  let closure = if head != "" { belt_change_dependency_closure_of_window(workspace_root: real_candidate_repository, worktree: dir, git: "git", base_sha: base, head_sha: head) } else { Undecided { cause: "the newline fixture was never committed" } }
+  base != ""
+    && head != ""
+    // the claim RAN: either the statement was read into the reach, or the closure said out what it
+    // could not decide -- and on the undecided arm the whole roster stands
+    && spelling_is_read_or_said_out(closure: closure, imported: "std.temporal_effect")
+    && (!dependency_closure_is_decided(closure: closure)
+          || (count(review_criterion_keys_for_closure(closure: closure)) < count(review_criteria)
+                && keeps_key(closure: closure, key: leasing_key())))
+}
+
 test fn the_producer_reads_a_tab_separated_import_that_a_capture_must_not_drop() -> Bool {
   let tab_dir = fresh_repo(tag: "tab_separator")
   let tab_seeded = tab_dir != ""
@@ -496,6 +524,7 @@ fn relation_file_is_present(repo_root: String, revision: String, tree: String, t
       tree_relative_root: tree,
       tree_oid: tree_oid,
       pool: review_pool_root_directories,
+      producer_identity: dependency_relation_producer_identity(),
     ),
   ).success
 }
@@ -634,6 +663,152 @@ test fn the_relation_is_resolved_by_the_producer_once_and_read_from_its_material
   }
 }
 
+// CONTROL -- A REFUSED ACQUISITION IS CONTAINED, LOCATED, AND KEEPS THE WHOLE ROSTER. The census
+// acquires through the accounted route (`dependency_resolution_facts_accounted_live`), which composes the
+// same authorities the bare union composes -- the try-variant of the module index, the one importer walk
+// over it, the reference producer and ITS accounted refusals -- so a refusal arrives as a value instead of
+// reaching `refuse_module_index` and ending the process. Two states, both through the real builder:
+//
+//  (1) THE INDEX REFUSES. Two files in one root declare one module path: one module, two authorities, and
+//      the index says so. Nothing may be narrowed on an index nobody could build.
+//  (2) THE REFERENCE HALF REFUSES PARTIALLY -- THE SHARP ONE. One module keeps a real declared import (an
+//      edge that survives), while another file's reference edges cannot be accounted for. The import
+//      differential CANNOT see this: the vanished edge is only a qualified reference. So the refusal of
+//      one module's edges must outweigh the surviving edges of another -- a census that answers with the
+//      rows it happened to get is exactly the fail-open this control goes red on.
+//
+// Both must end in a located Undecided that keeps EVERY declared reviewer, and the cause must name which
+// stage refused: the belt reports the producer's own reason, never a blank.
+test fn a_refused_census_is_contained_as_a_located_undecided_that_keeps_the_whole_roster() -> Bool {
+  let dir = fresh_repo(tag: "index_refusal")
+  let seeded = dir != ""
+    && write_in(dir: dir, path: "dag/std/types.dag", content: "module std.types\n")
+    && write_in(dir: dir, path: "dag/gunbc/witness_probe/collide_a.dag", content: "module gunbc.witness_probe.collide\nfn a() -> Int { 1 }\n")
+    && write_in(dir: dir, path: "dag/gunbc/witness_probe/collide_b.dag", content: "module gunbc.witness_probe.collide\nfn b() -> Int { 2 }\n")
+    && write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\n")
+  let base = if seeded { commit_all(dir: dir, message: "base") } else { "" }
+  let advanced = base != ""
+    && write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\n// a change under a pool whose module index collides\n")
+  let head = if advanced { commit_all(dir: dir, message: "a change whose census the index refuses") } else { "" }
+  let closure = if head != "" { belt_change_dependency_closure_of_window(workspace_root: real_candidate_repository, worktree: dir, git: "git", base_sha: base, head_sha: head) } else { Undecided { cause: "the collision fixture was never committed" } }
+  base != ""
+    && head != ""
+    && (match closure {
+        Undecided { cause: cause } =>
+          count(review_criterion_keys_for_closure(closure: closure)) == count(review_criteria)
+            // located: the cause names the stage the acquisition refused at, not a blank
+            && string_contains(s: cause, pattern: "module_index")
+        ReachedModules { modules: _ } => false
+      })
+}
+
+test fn a_partially_refused_census_keeps_the_roster_even_when_other_edges_survive() -> Bool {
+  let dir = fresh_repo(tag: "reference_refusal")
+  let seeded = dir != ""
+    && plant_std(dir: dir)
+    // a REAL surviving edge: this module imports a leasing home through the import half
+    && write_in(dir: dir, path: "dag/gunbc/witness_probe/survivor.dag", content: "module gunbc.witness_probe.survivor\nimport std.temporal_effect { HeldLease }\n")
+    // a file the reference half cannot answer for: its module line is fine (so the index builds) and
+    // its body cannot be parsed into references.
+    && write_in(dir: dir, path: "dag/gunbc/witness_probe/unaccounted.dag", content: "module gunbc.witness_probe.unaccounted\nfn broken() -> Int {\n")
+    && write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\nimport std.types { String }\n")
+  let base = if seeded { commit_all(dir: dir, message: "base") } else { "" }
+  let advanced = base != ""
+    && write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\nimport std.types { String }\n// changed\n")
+  let head = if advanced { commit_all(dir: dir, message: "a change whose census the reference half refuses") } else { "" }
+  let closure = if head != "" { belt_change_dependency_closure_of_window(workspace_root: real_candidate_repository, worktree: dir, git: "git", base_sha: base, head_sha: head) } else { Undecided { cause: "the reference-refusal fixture was never committed" } }
+  base != ""
+    && head != ""
+    && (match closure {
+        Undecided { cause: cause } =>
+          // THE EDGE THAT SURVIVED BUYS NOTHING: the roster is whole, not the leasing reviewer only.
+          count(review_criterion_keys_for_closure(closure: closure)) == count(review_criteria)
+            && string_contains(s: cause, pattern: "reference_accounting")
+        ReachedModules { modules: _ } => false
+      })
+}
+
+// CONTROL -- A TRUNCATED BODY WITH A MATCHING HEADER IS NEVER A HIT, AND A COMPLETE ONE IS. The header
+// says whose inputs these bytes answer; it does NOT say the body arrived. An interrupted writer (or an
+// older executable that wrote straight to the final path) can leave a header, an intact integrity line,
+// and a body that stops at a row boundary -- a relation that looks complete and is missing its tail. So
+// the reader establishes the body's declared row count and SHA-256 BEFORE a hit, and a body that does
+// not agree with its own declaration is refetched. The complete materialization is the positive, in the
+// same claim: the same reader, one call apart, hits when the bytes agree.
+// Plant the truncation at the materialization path and ask the production reader. The file keeps the
+// real header and the real integrity line -- only the body loses its last row -- so nothing but the
+// body's own declaration can catch it. The reader must refuse the hit, refetch, and hand back the
+// whole relation again.
+fn a_truncated_body_planted_at(path: String, header: String, header_lines: Int, whole_edges: Int) -> Bool {
+  let file = Filesystem.Read(path: path)
+  if !file.success {
+    false
+  } else {
+    let lines = split(s: file.content, delimiter: "\n")
+    let integrity = relation_nth_field(parts: skip(xs: lines, n: header_lines), n: 0)
+    let rows = skip(xs: lines, n: header_lines + 1)
+    // (3) chop the BODY's last row, keep the header AND the integrity line: the bytes now contradict
+    // their own declaration, and the row that vanished may be the one that is only a qualified
+    // reference -- the exact loss the header-only admission used to wave through.
+    let truncated = join(take_prefix(xs: rows, n: count(rows) - 1), "\n")
+    if !write_file(path: path, content: join([header, "\n", integrity, "\n", truncated], "")) {
+      false
+    } else {
+      match belt_revision_graph(workspace_root: real_candidate_repository, repo_root: real_candidate_repository, git: "git", revision: real_candidate_head) {
+        GraphRefused { revision: _, cause: _ } => false
+        GraphReady { graph: refetched, source: refetched_source } =>
+          // not a hit; the producer paid for again; the relation whole again
+          refetched_source == dependency_relation_declared_source
+            && count(refetched.edges) == whole_edges
+            && count(refetched.edges) > 1000
+      }
+    }
+  }
+}
+
+test fn a_truncated_body_with_a_matching_header_is_refetched_where_a_complete_one_hits() -> Bool {
+  match belt_review_graph_checkout(
+    workspace_root: real_candidate_repository,
+    repo_root: real_candidate_repository,
+    git: "git",
+    revision: real_candidate_head,
+  ) {
+    GraphCheckoutRefused { revision: _, cause: _ } => false
+    GraphCheckoutReady { tree_relative_root: tree, tree_oid: oid } => {
+      let producer_identity = dependency_relation_producer_identity()
+      let path = dependency_relation_materialization_path(
+        repo_root: real_candidate_repository,
+        revision: real_candidate_head,
+        tree_relative_root: tree,
+        tree_oid: oid,
+        pool: review_pool_root_directories,
+        producer_identity: producer_identity,
+      )
+      let header = dependency_relation_declared_inputs(revision: real_candidate_head, tree_relative_root: tree, tree_oid: oid, pool: review_pool_root_directories, producer_identity: producer_identity)
+      let header_lines = count(split(s: header, delimiter: "\n"))
+      if !rm_tree(path: join([real_candidate_repository, "/target/review-graphs/relations"], "")) {
+        false
+      } else {
+        // (1) the producer answers and publishes a COMPLETED materialization ...
+        match belt_revision_graph(workspace_root: real_candidate_repository, repo_root: real_candidate_repository, git: "git", revision: real_candidate_head) {
+          GraphRefused { revision: _, cause: _ } => false
+          GraphReady { graph: produced, source: produced_source } =>
+            produced_source == dependency_relation_declared_source
+              && (match belt_revision_graph(workspace_root: real_candidate_repository, repo_root: real_candidate_repository, git: "git", revision: real_candidate_head) {
+                   // (2) POSITIVE: the same reader, the same bytes -- a hit, and the whole relation.
+                   GraphRefused { revision: _, cause: _ } => false
+                   GraphReady { graph: hit, source: hit_source } =>
+                     hit_source == dependency_relation_materialized_source
+                       && count(hit.edges) == count(produced.edges)
+                       && count(hit.edges) > 1000
+                       && a_truncated_body_planted_at(path: path, header: header, header_lines: header_lines, whole_edges: count(produced.edges))
+                 })
+        }
+      }
+    }
+  }
+}
+
 test fn materialized_bytes_that_do_not_declare_these_inputs_are_refetched_and_never_believed() -> Bool {
   match belt_review_graph_checkout(
     workspace_root: real_candidate_repository,
@@ -649,13 +824,15 @@ test fn materialized_bytes_that_do_not_declare_these_inputs_are_refetched_and_ne
         tree_relative_root: tree,
         tree_oid: oid,
         pool: review_pool_root_directories,
+        producer_identity: dependency_relation_producer_identity(),
       )
       // Bytes from ANOTHER computation: the header spells a different revision's declared inputs,
       // and the body is one invented edge. The name on the file is this revision's, which is exactly
       // the situation a name-only reuse would walk into.
       let planted = join(
         [
-          dependency_relation_declared_inputs(revision: "not-this-revision", tree_relative_root: tree, tree_oid: oid, pool: review_pool_root_directories),
+          dependency_relation_declared_inputs(revision: "not-this-revision", tree_relative_root: tree, tree_oid: oid, pool: review_pool_root_directories, producer_identity: dependency_relation_producer_identity()),
+          dependency_relation_integrity_line(body: "dag/planted.dag\tfx.planted\t1"),
           "\n",
           "dag/planted.dag\tfx.planted\t1",
         ],
