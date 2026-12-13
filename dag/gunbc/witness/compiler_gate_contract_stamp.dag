@@ -338,7 +338,18 @@ fn compiler_gate_contract_stamp_rows_are_invocation_prompts() -> Bool {
   all(
     compiler_gate_invocation_contract_canonical_rows(),
     row =>
-      (string_contains(s: row, pattern: "argv:") || string_contains(s: row, pattern: "stdout:") || string_contains(s: row, pattern: "locator:"))
+      // THE FOUR PROMPT FAMILIES, and nothing else: the options the verb is invoked with, the fields it
+      // prints, the locator window it is generated over, and -- added by the content-not-commit ruling
+      // (gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01) -- the standing the
+      // restore leaves DECIDING, which is a fact about the invocation just as the other three are: which
+      // guards the verb applies to a receipt before it reuses a module. The negative conditions below are
+      // untouched, so a job-graph fragment still cannot enter the contract under any namespace.
+      (
+        string_contains(s: row, pattern: "argv:")
+          || string_contains(s: row, pattern: "stdout:")
+          || string_contains(s: row, pattern: "locator:")
+          || string_contains(s: row, pattern: "reuse:standing:")
+      )
         && !string_contains(s: row, pattern: "runs-on")
         && !string_contains(s: row, pattern: "steps:")
         && !string_contains(s: row, pattern: "- name:")
