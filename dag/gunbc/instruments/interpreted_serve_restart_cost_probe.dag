@@ -28,6 +28,29 @@ module gunbc.instruments.interpreted_serve_restart_cost_probe
 // NO IMPROVEMENT IS CLAIMED. Every claim requires that each reading is present, valid, and taken the same way
 // in both arms, plus the route facts. Explaining the gap between the reuse boot's bind and its recorded phases
 // stays outside this leaf; measuring it is inside, and the gap travels with the handback as a named limit.
+//
+// WHAT THE READINGS ARE, exactly, so a claim can be checked against the host that takes them:
+//   ready_ms        -- wall time from spawning the door to the FIRST COMPLETE RESPONSE on a route whose answer
+//                      requires the evaluated program. For the roadmap door that route is the dispatch
+//                      document, whose handler runs the evaluator on every request (roadmap_serve's
+//                      DispatchJsonHandler); /healthz is refused as a readiness route because it is the
+//                      fingerprint page rendered ONCE at startup, before the evaluator, so timing to it would
+//                      measure bind time and hide the reuse arm's bind inside "ready". A freshness refusal is
+//                      an evaluated answer and counts; the status is recorded beside the time.
+//   vm_rss_kib      -- the door's resident set, read from its /proc/<pid>/status VmRSS line, after that first
+//                      complete answer plus the idle wait named below, with no request in flight.
+//   idle_wait_ms    -- the idle wait both arms must report taking, read off the model (5000 ms).
+//   receipt         -- the boot's own [pre-entry] transcript, which the host captures and passes whole; the
+//                      host says when it lost part of it, and this reader refuses such an exchange.
+//
+// THE COMPARISON IS OVER INTERVALS THAT DO NOT OVERLAP, not over a sum of every phase row: the phase rows are
+// inclusive, so demand_layout_acquire and closure_typecheck sit INSIDE resolve_entry_graph_inclusive and adding
+// them would count the same milliseconds twice. Two intervals are reported per arm -- resolving, which is the
+// resolve row, and loading the stored product, which is the lookup row plus the load row -- and the nested rows
+// travel beside them as attribution only. Their endpoints differ by what the two routes are, and the report says
+// so rather than pretending a like-for-like: the fresh arm's window runs from launch to the point before its
+// store publication and before the evaluator context is built, and the restart arm's from launch to after the
+// stored graph was handed to that context. That bounded internal comparison never replaces launch-to-ready.
 
 import std.types { String, Int, Bool, List }
 import std.algebra { Cons, Empty, string_contains, length }
@@ -204,6 +227,19 @@ fn interpreted_serve_parity_judge(
       ),
     }
     Present { value: known } =>
+      // THE CAPTURE SPEAKS FIRST, and it speaks for every case. `receipt_truncated=true` is the instrument's
+      // own words that the door's stderr stopped arriving: the receipt may be missing the very rows this
+      // reader judges, and a `phase=resolve_entry_graph_inclusive` row that never came would read as a boot
+      // that paid nothing. That is a fact about the transport, not about the program, so it is refused as
+      // SUBJECT-UNREACHED -- the same disposition a truncated HTTP exchange gets -- for all four cases, not
+      // only the two whose claim is a reading. A missing row is a different fault and is refused by the
+      // completeness rule below, where the reading is the claim.
+      match first_truncated_capture(
+        rows1: boot1_measurements,
+        rows2: boot2_measurements,
+      ) {
+        Present { value: cause } => ExitFailure { code: 2, reason: cause }
+        Absent =>
       // THE READINGS, WHERE A READING IS THE CLAIM. The two cost cases are claims about a measurement, so a
       // missing, malformed or zero reading refuses them outright: an instrument that cannot show its readings
       // has not measured the run it is reporting on, and a zero would be read by the next person as a very
@@ -257,6 +293,62 @@ fn interpreted_serve_parity_judge(
           arms: arms,
         )
       }
+      }
+  }
+}
+
+// THE CAPTURE'S OWN REFUSAL, read from the row the instrument that started the door stamped beside its
+// receipt. Two faults are refused here, for EVERY case and not only the two whose claim is a reading:
+//   * the row says `true` -- the capture of the door's stderr stopped before its end, so the receipt may be
+//     missing the very rows this reader judges, and a `phase=resolve_entry_graph_inclusive` row that never
+//     came would read as a boot that paid nothing. That is a fact about the transport, and it gets the same
+//     disposition a truncated HTTP exchange gets: SUBJECT-UNREACHED.
+//   * the row is MISSING, or carries something that is neither word. Then the instrument cannot say whether
+//     the account arrived whole, which is the same blind spot with a greener face -- so it, too, is refused
+//     rather than treated as "not truncated". A reader that stayed green on a silent capture would be
+//     reporting on bytes it never received.
+fn first_truncated_capture(rows1: List<String>, rows2: List<String>) -> Optional<String> {
+  match capture_refusal(rows: rows1, who: "the fresh start") {
+    Present { value: cause } => optional_present(value: cause)
+    Absent => capture_refusal(rows: rows2, who: "the stored product")
+  }
+}
+
+fn capture_refusal(rows: List<String>, who: String) -> Optional<String> {
+  let cut = gunbc.instruments.interpreted_serve_parity_probe.measurement_row_value(
+    rows: rows,
+    key: "receipt_truncated",
+  )
+  if cut == "true" {
+    optional_present(
+      value: join(
+        [
+          "interpreted-serve-restart-cost: SUBJECT-UNREACHED ",
+          who,
+          "'s receipt arrived with its tail cut off (the capture of the door's stderr stopped before its ",
+          "end): the rows this reader judges may be the ones that did not arrive, and nothing about a ",
+          "restart can be read from bytes that are not there.",
+        ],
+        "",
+      ),
+    )
+  } else {
+    if cut == "false" {
+      optional_absent()
+    } else {
+      optional_present(
+        value: join(
+          [
+            "interpreted-serve-restart-cost: SUBJECT-UNREACHED ",
+            who,
+            " printed no capture verdict beside its receipt (no receipt_truncated row, or a value that is ",
+            "neither true nor false): the instrument that started that door cannot say whether the account ",
+            "arrived whole, and a receipt nobody can vouch for is not evidence about the boot that wrote it.",
+          ],
+          "",
+        ),
+      )
+    }
   }
 }
 
@@ -656,13 +748,176 @@ fn interpreted_serve_parity_report(
   boot2_bodies: List<String>,
   boot1_measurements: List<String>,
   boot2_measurements: List<String>,
+  boot1_receipt: String,
+  boot2_receipt: String,
   arms: String,
 ) -> String {
   join(
     [
+      // WHOSE BOOTS THESE ARE. Every reading and every receipt line below belongs to the two doors this
+      // sentence names, and to no other run: an unattributed cost line is a number with no owner, and the
+      // side chat's P1-2 finding was exactly a table that attributed receipts to arms without evidence.
+      arms,
+      "\n  ",
       readings_block(arm: "the fresh start", rows: boot1_measurements),
       "\n  ",
       readings_block(arm: "the stored product", rows: boot2_measurements),
+      "\n  ",
+      interval_block(arm: "the fresh start", receipt: boot1_receipt),
+      "\n  ",
+      interval_block(arm: "the stored product", receipt: boot2_receipt),
+      "\n  ",
+      endpoints_note(),
+    ],
+    "",
+  )
+}
+
+// THE INTERVAL EACH ARM PAID, AND WHERE IT ENDS. `[pre-entry]` rows are printed INCLUSIVE of their own
+// children (src/v1/stage0/src/cli_run/pre_entry_phase.rs: a reader computes exclusive time as parent.ms minus
+// the sum of its children's; no row is netted), so an arm's rows may NEVER be added together: the resolve
+// window already contains `demand_layout_acquire` and the `closure_*` stage rows, and a sum of inclusive rows
+// charges the same milliseconds twice and calls the total a cost. What the report gives instead is ONE DEFINED
+// WINDOW per arm and its endpoints: the fresh arm's is the resolve window itself, and the restart arm's is the
+// lookup plus the load -- two rows the run verb times back to back, disjoint in time, so their sum IS a window.
+// The nested rows stay in the receipt as ATTRIBUTION for the fresh arm's window and are not added to anything.
+fn interval_block(arm: String, receipt: String) -> String {
+  let rows = interval_rows(receipt: receipt)
+  join(
+    [
+      "interval of ",
+      arm,
+      ": ",
+      interval_name(receipt: receipt),
+      " ms=",
+      interval_ms(rows: rows),
+      " (endpoints ",
+      interval_endpoints(arm: arm),
+      ")",
+    ],
+    "",
+  )
+}
+
+// THE WINDOW'S ROWS, as the arm wrote them. An arm that carries the resolve row is reporting the resolve
+// window; one that carries the lookup and the load is reporting the reuse window; an arm that carries neither
+// has no window to report, and says so rather than showing a zero -- a zero here would read as a start that
+// paid nothing, which is the exact fiction this leaf exists to refuse.
+fn interval_rows(receipt: String) -> List<String> {
+  let resolve = receipt_lines_matching(
+    receipt: receipt,
+    prefix: "[pre-entry] phase=resolve_entry_graph_inclusive ms=",
+  )
+  let lookup = receipt_lines_matching(
+    receipt: receipt,
+    prefix: "[pre-entry] phase=stored_program_lookup ms=",
+  )
+  let load = receipt_lines_matching(
+    receipt: receipt,
+    prefix: "[pre-entry] phase=stored_program_load ms=",
+  )
+  if resolve |> length == 1 {
+    resolve
+  } else {
+    // Built by pattern, not by a list append: the window is exactly two rows or it is nothing, and the
+    // shape is written out so no arm can contribute three rows and have the extra one silently dropped.
+    match lookup {
+      Cons { head: one, tail: one_rest } =>
+        match one_rest {
+          Empty =>
+            match load {
+              Cons { head: two, tail: two_rest } =>
+                match two_rest {
+                  Empty => Cons { head: one, tail: Cons { head: two, tail: Empty } }
+                  Cons { head: _, tail: _ } => []
+                }
+              Empty => []
+            }
+          Cons { head: _, tail: _ } => []
+        }
+      Empty => []
+    }
+  }
+}
+
+fn interval_name(receipt: String) -> String {
+  if interval_rows(receipt: receipt) |> length == 1 {
+    "resolve_entry_graph_inclusive"
+  } else {
+    if interval_rows(receipt: receipt) |> length == 2 {
+      "stored_program_lookup + stored_program_load"
+    } else {
+      "(no window this receipt records)"
+    }
+  }
+}
+
+// THE WINDOW IN MILLISECONDS, or the words that say it was not taken. No arithmetic is done on a row that is
+// not there, and no zero stands in for a number nobody wrote.
+fn interval_ms(rows: List<String>) -> String {
+  match rows {
+    Empty => "(unreadable: the window's rows are not there to read)"
+    Cons { head: one, tail: rest } =>
+      match rest {
+        Empty => ms_after_one(row: one)
+        Cons { head: two, tail: rest2 } =>
+          match rest2 {
+            Empty => join([ms_after_one(row: one), "+", ms_after_one(row: two)], "")
+            Cons { head: _, tail: _ } =>
+              "(unreadable: more window rows than one window holds)"
+          }
+      }
+  }
+}
+
+// THE MILLISECONDS OF ONE ROW: the count after `ms=`, as the run verb wrote it. Anything that is not a count
+// is said to be unreadable rather than guessed at, and this is a report line, not a verdict: the verdict's
+// rule about a row that is not once and countable is `first_uncounted_row`, run where the claim is the receipt.
+fn ms_after_one(row: String) -> String {
+  match string_split_on(s: row, delimiter: "ms=") {
+    Cons { head: _, tail: tails } =>
+      match tails {
+        Cons { head: after, tail: _ } =>
+          match string_split_on(s: after, delimiter: " ") {
+            Cons { head: number, tail: _ } =>
+              if gunbc.instruments.interpreted_serve_parity_probe.all_digits(text: number) {
+                number
+              } else {
+                "(unreadable)"
+              }
+            Empty => "(unreadable)"
+          }
+        Empty => "(unreadable)"
+      }
+    Empty => "(unreadable)"
+  }
+}
+
+// THE ENDPOINTS, AND WHY THEY ARE NOT THE SAME TWO MOMENTS. Both windows start when the process is launched.
+// They stop at different places, and the difference is NOT a cost the fresh arm escapes: the fresh arm's
+// account is written BEFORE its resolved program is published to the store and before the evaluator context is
+// built, and the restart arm's account is written AFTER the stored graph has been handed to that context. So
+// the restart is charged work the fresh arm's compared window does not carry, and any order read from these
+// two numbers is conservative, not flattering. That is why this comparison is bounded inside the recorded
+// phases, is stated here rather than claimed, and NEVER replaces launch-to-ready -- the wall from the launch
+// of the door to the first complete answer on the evaluated route, which is the quantity the node's row asks
+// for and which `ready_ms` reports.
+fn interval_endpoints(arm: String) -> String {
+  if arm == "the fresh start" {
+    "launch..pre-entry report, written before the store publication and before the evaluator context"
+  } else {
+    "launch..pre-entry report, written after the stored graph was handed to the evaluator context"
+  }
+}
+
+fn endpoints_note() -> String {
+  join(
+    [
+      "the two windows do not end at the same moment (the restart's account carries the hand-off to the ",
+      "evaluator, the fresh arm's stops before its own publication and context), so any order read from them ",
+      "is conservative; this is a bounded comparison inside the recorded phases and never replaces ",
+      "launch-to-ready (ready_ms). Nested [pre-entry] rows are attribution for the fresh arm's window and are ",
+      "never added to it.",
     ],
     "",
   )

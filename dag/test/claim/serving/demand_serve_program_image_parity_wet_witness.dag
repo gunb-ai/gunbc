@@ -139,7 +139,15 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
     // THE POSITIVE CONTROLS OF THE FOUR RESTART-COST CLAIMS: every reading present, valid, and taken the
     // same way in both arms, the receipts carrying the reuse rows AND the rows the reuse route actually paid.
     0
-  } else if fixture == "cost-red-launch-to-ready-ms-removed" || fixture == "cost-red-launch-to-ready-sha-short" || fixture == "cost-red-resting-memory-sampling-twice" {
+  } else if fixture == "cost-red-records-receipt-capture-silent" {
+    // AN ARM THAT SAYS NOTHING ABOUT ITS OWN CAPTURE. Silence is not a verdict of "arrived whole": the
+    // reader has no way to know whether the rows it judges are all the rows the door wrote.
+    2
+ else if fixture == "cost-red-records-receipt-capture-failed" {
+    // THE REPORT THE DOOR WROTE NEVER ARRIVED WHOLE. The host marks its summary when the report pipe broke
+    // mid-write, and a judge that ruled anyway would be ruling on half a transcript: SUBJECT-UNREACHED.
+    2
+ else if fixture == "cost-red-launch-to-ready-ms-removed" || fixture == "cost-red-launch-to-ready-sha-short" || fixture == "cost-red-resting-memory-sampling-twice" {
     // A READING THE CLAIM CANNOT READ. The cost cases are claims about a measurement, so an arm whose ready
     // time was never taken, whose binary is not identified by 64 digits, or whose sampling method is printed
     // twice (two methods on one boot) is SUBJECT-UNREACHED: there is no measurement to report, and a claim
@@ -490,6 +498,7 @@ fn canned_arm_measurements(entry: String, fixture: String, arm: String) -> List<
     canned_ready_ms_row(fixture: fixture, arm: arm),
     "idle_wait_ms=" + to_string(value: interpreted_serve_probe_idle_wait_ms()),
     canned_vm_rss_row(fixture: fixture, arm: arm),
+    "receipt_truncated=" + canned_capture_row(fixture: fixture, arm: arm),
     canned_extra_measurement_row(fixture: fixture, arm: arm),
   ]
   // A row a stem removes is absent, not blank: the fault the reader must catch is an arm that never carried
@@ -553,6 +562,24 @@ fn canned_vm_rss_row(fixture: String, arm: String) -> String {
 // THE ONE ROW SOME STEMS PRINT TWICE. The instrument stamps its own sampling sentence after these rows, so a
 // stem that spells one of its own leaves the receipt naming two methods for one boot -- which is the fault,
 // and is why the method is not a stem's to write.
+// WHETHER THE HOST SAYS IT LOST PART OF THE DOOR'S REPORT. The host stamps this row on a real boot; a canned
+// arm prints its own, and prints `true` on exactly one stem -- the one that asks what happens when the report
+// pipe breaks. There the judge must refuse the exchange as unreadable rather than rule on a transcript with a
+// hole in it, which is the same disposition the transport gives a truncated response.
+fn canned_capture_row(fixture: String, arm: String) -> String {
+  if fixture == "cost-red-records-receipt-capture-failed" && arm == "2" {
+    "true"
+  } else {
+    if fixture == "cost-red-records-receipt-capture-silent" && arm == "2" {
+      // The arm that says NOTHING about its own capture. A judge that read a missing verdict as "not
+      // truncated" would rule on an account nobody vouched for, so this must refuse too.
+      "unknown"
+    } else {
+      "false"
+    }
+  }
+}
+
 fn canned_extra_measurement_row(fixture: String, arm: String) -> String {
   if fixture == "cost-red-resting-memory-sampling-twice" && arm == "2" {
     "sampling_method=by a second method nobody named"

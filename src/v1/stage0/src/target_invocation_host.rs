@@ -2393,7 +2393,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
             format!("the probe reader returned `{type_name}`, not a ProcessExit"),
         ),
     };
-    let report = interpreted_serve_accepted_report(&ctx, &requests, &boot1, &boot2);
+    let report = interpreted_serve_accepted_report(&ctx, &requests, &boot1, &boot2, &arms);
     let report_note = if report.is_empty() {
         String::new()
     } else {
@@ -2446,6 +2446,7 @@ fn interpreted_serve_accepted_report(
     requests: &[String],
     boot1: &InterpretedServeBoot,
     boot2: &InterpretedServeBoot,
+    arms: &str,
 ) -> String {
     const REPORT: &str = "interpreted_serve_parity_report";
     let value_list =
@@ -2483,6 +2484,42 @@ fn interpreted_serve_accepted_report(
             (Some("boot1_bodies".to_string()), bodies(boot1)),
             (Some("boot2_statuses".to_string()), statuses(boot2)),
             (Some("boot2_bodies".to_string()), bodies(boot2)),
+            // WHAT THE REPORT SPEAKS WITH. A report is the reader's own words about the run it judged, so it
+            // gets what the judge got: the readings it measured, the receipts the arms wrote and the context
+            // of the two boots. A reader that reports only the answers it compared cannot say what it measured
+            // or what its receipts recorded, which is what this leaf's evidence is.
+            (
+                Some("boot1_measurements".to_string()),
+                value_list(
+                    boot1
+                        .measurements
+                        .iter()
+                        .map(|r| crate::v1_interpreter::str_value(r))
+                        .collect(),
+                ),
+            ),
+            (
+                Some("boot2_measurements".to_string()),
+                value_list(
+                    boot2
+                        .measurements
+                        .iter()
+                        .map(|r| crate::v1_interpreter::str_value(r))
+                        .collect(),
+                ),
+            ),
+            (
+                Some("boot1_receipt".to_string()),
+                crate::v1_interpreter::str_value(&boot1.receipt),
+            ),
+            (
+                Some("boot2_receipt".to_string()),
+                crate::v1_interpreter::str_value(&boot2.receipt),
+            ),
+            (
+                Some("arms".to_string()),
+                crate::v1_interpreter::str_value(arms),
+            ),
         ],
         true,
     ) {
@@ -3028,7 +3065,7 @@ fn run_interpreted_serve_parity_witness(
     // The reader's accepted exceptions travel with the canned verdict too: a stem that passes BY ACCEPTING
     // something must show what it accepted, or a green canned arm would be indistinguishable from one that
     // silently ignored a status difference.
-    let report = interpreted_serve_accepted_report(&ctx, &requests, &boot1, &boot2);
+    let report = interpreted_serve_accepted_report(&ctx, &requests, &boot1, &boot2, &arms);
     let report_note = if report.is_empty() {
         String::new()
     } else {
@@ -3386,6 +3423,13 @@ struct InterpretedServeDoor {
     out_reader: std::thread::JoinHandle<()>,
     err_reader: std::thread::JoinHandle<()>,
     err: std::sync::Arc<std::sync::Mutex<String>>,
+    /// WHETHER THE CAPTURE OF THE DOOR'S OWN STDERR ENDED EARLY. The drain stops on a read error, and a
+    /// receipt whose tail was cut may be missing the very rows the reader judges: a missing
+    /// `phase=resolve_entry_graph_inclusive` row would otherwise read as a boot that paid nothing. The
+    /// capture says so here, and the reader refuses a receipt it was told is incomplete -- this is a fact
+    /// about the transport, which is why it is a refusal and not a comparison (the same rule the HTTP
+    /// exchange follows: a premature EOF establishes nothing).
+    err_capture_failed: std::sync::Arc<std::sync::atomic::AtomicBool>,
     port: u16,
     announce_prefix: String,
     announce_suffix: String,
@@ -3567,12 +3611,21 @@ impl InterpretedServeDoor {
             })
             .unwrap_or("")
             .to_string();
+        // THE CAPTURE SPEAKS FOR ITSELF, as a row beside the receipt and never inside it: the receipt stays
+        // the door's own bytes, so the rule about what a stored product's receipt may contain still rules on
+        // bytes the door wrote. A cut tail is stamped here and refused by the reader.
+        let mut measurements = self.measurements;
+        measurements.push(format!(
+            "receipt_truncated={}",
+            self.err_capture_failed
+                .load(std::sync::atomic::Ordering::Relaxed)
+        ));
         InterpretedServeBoot {
             announcement,
             statuses: self.statuses,
             bodies: self.bodies,
             receipt: stderr,
-            measurements: self.measurements,
+            measurements,
         }
     }
 }
@@ -3616,7 +3669,8 @@ fn interpreted_serve_door_start(
     let out = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let err = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let drain = |pipe: Option<Box<dyn std::io::Read + Send>>,
-                 buf: std::sync::Arc<std::sync::Mutex<String>>| {
+                 buf: std::sync::Arc<std::sync::Mutex<String>>,
+                 failed: std::sync::Arc<std::sync::atomic::AtomicBool>| {
         std::thread::spawn(move || {
             if let Some(mut pipe) = pipe {
                 let mut chunk = [0u8; 8192];
@@ -3628,19 +3682,29 @@ fn interpreted_serve_door_start(
                             let mut sink = buf.lock().unwrap_or_else(|p| p.into_inner());
                             sink.push_str(&text);
                         }
-                        Err(_) => break,
+                        // The bytes stopped coming, and WHY is not knowable from here. Say so, once, and
+                        // let the reader decide what a receipt with a missing tail can establish: nothing.
+                        Err(_) => {
+                            failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                            break;
+                        }
                     }
                 }
             }
         })
     };
+    // The door's own account of itself is the thing under judgment, so its capture is watched. The stdout
+    // pipe is this instrument's own channel, and a failure there ends the run in the exchange, not here.
+    let err_capture_failed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let out_reader = drain(
         stdout_pipe.map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>),
         std::sync::Arc::clone(&out),
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
     );
     let err_reader = drain(
         stderr_pipe.map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>),
         std::sync::Arc::clone(&err),
+        std::sync::Arc::clone(&err_capture_failed),
     );
     let snapshot = |buf: &std::sync::Arc<std::sync::Mutex<String>>| {
         buf.lock().unwrap_or_else(|p| p.into_inner()).clone()
@@ -3708,6 +3772,7 @@ fn interpreted_serve_door_start(
         out_reader,
         err_reader,
         err,
+        err_capture_failed,
         port,
         announce_prefix: announce_prefix.to_string(),
         announce_suffix: announce_suffix.to_string(),

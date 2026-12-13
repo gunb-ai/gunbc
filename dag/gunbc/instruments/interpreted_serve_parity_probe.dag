@@ -1015,6 +1015,7 @@ fn interpreted_serve_probe_measurement_keys() -> List<String> {
     "idle_wait_ms",
     "vm_rss_kib",
     "sampling_method",
+    "receipt_truncated",
   ]
 }
 
@@ -1028,6 +1029,14 @@ fn interpreted_serve_probe_measurement_count_keys() -> List<String> {
 fn interpreted_serve_probe_measurement_positive_keys() -> List<String> {
   ["idle_wait_ms", "vm_rss_kib"]
 }
+
+// THE CAPTURE ROW. `receipt_truncated` is the instrument's own statement about the bytes it managed to read
+// off the door's stderr: `false` when the pipe closed at EOF, `true` when the capture ended on a read error.
+// A receipt with a cut tail may be missing exactly the rows the reader judges -- a `phase=resolve_entry_graph`
+// row that never arrived would read as a boot that paid nothing -- so an arm owes this row, it must carry one
+// of the two words, and a `true` is refused by the reader as a run that cannot be judged (the same
+// disposition a truncated HTTP response gets: a fact about the transport is SUBJECT-UNREACHED, never a
+// DID-NOT-HOLD about the program).
 
 fn measurement_row_count(rows: List<String>, key: String) -> Int {
   let needle = concat(key, "=")
@@ -1115,9 +1124,16 @@ fn interpreted_serve_probe_measurement_reasons(rows: List<String>, arm: String) 
   } else {
     []
   }
+  let bad_capture = if measurement_row_count(rows: rows, key: "receipt_truncated") == 1
+      && measurement_row_value(rows: rows, key: "receipt_truncated") != "true"
+      && measurement_row_value(rows: rows, key: "receipt_truncated") != "false" {
+    [measurement_reason(arm: arm, key: "receipt_truncated", what: "is neither true nor false, so this arm does not say whether its receipt arrived whole")]
+  } else {
+    []
+  }
   concat(
     concat(concat(concat(concat(absent, blank), unreadable), nonpositive), bad_status),
-    concat(bad_sha, concat(bad_route, bad_store)),
+    concat(bad_sha, concat(bad_route, concat(bad_store, bad_capture))),
   )
 }
 
@@ -1505,6 +1521,15 @@ fn interpreted_serve_parity_report(
   boot1_bodies: List<String>,
   boot2_statuses: List<Int>,
   boot2_bodies: List<String>,
+  // ONE HOST ROUTE CARRIES ONE ARGUMENT LIST to whichever reader the binding row names, so the report is
+  // handed everything the judge is handed. This reader speaks only about the exceptions it accepted; the
+  // readings and the receipts are the restart-cost reader's to report, and it does (its own report prints
+  // them). Ignored here, by design, not by accident.
+  boot1_measurements: List<String>,
+  boot2_measurements: List<String>,
+  boot1_receipt: String,
+  boot2_receipt: String,
+  arms: String,
 ) -> String {
   let said = report_at(
     requests: requests,
