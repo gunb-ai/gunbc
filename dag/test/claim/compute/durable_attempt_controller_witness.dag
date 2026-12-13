@@ -17,7 +17,7 @@ import gunbc.compute.durable_attempt_controller {
   ControllerCapacityReleased, controller_next_obligation, ControllerAwaitCapacity, ControllerRequestGrant,
   ControllerRequestTermination, ControllerObserveQuiescence, controller_receipt_for_attempt,
   ControllerReceiptBindingMissing, ControllerReceiptWrongAttempt, ControllerReceiptFenceRefused,
-  controller_attempt_wire, ControllerDelegationRefused,
+  controller_attempt_wire, controller_attempt_decode, ControllerDelegationRefused,
 }
 import gunbc.compute.attempt_lifecycle {
   AttemptRecord, DirectInvocation, AttemptReserved, AttemptLaunching, AttemptAdvanced, AttemptLostRace,
@@ -478,13 +478,21 @@ test fn a_delegated_attempt_binds_the_accepted_work_on_read_back() -> Bool {
   match delegated_fixture() {
     Present { value: d } => match work_restore(wire: base_wire(), expected_principal: "gunbc" as NonEmptyStr) {
       WorkRestored { work } => {
-        let assoc = (d.initial.record.attempt.work.key as String) == (work.id.key as String)
+        // The committed canonical Attempt names the accepted Work on BOTH sides: the provider facet's
+        // Attempt.work and the stored work_wire are the SAME accepted Work.
+        let bound = (d.initial.record.attempt.work.key as String) == (work.id.key as String)
           && (d.initial.record.attempt.work.principal as String) == (work.id.principal as String)
-        match controller_attempt_read(delegation: d) {
-          AttemptPayloadHeld { record, generation: _ } =>
-            assoc && (record.record.attempt.work.key as String) == (work.id.key as String)
-              && (record.record.attempt.work.principal as String) == (work.id.principal as String)
-          _ => false
+          && (d.initial.work_wire as String) == base_wire()
+        // Round-trip through the exact codec the controller persists and restores. The decoder restores
+        // work_wire and the nested Attempt.work INDEPENDENTLY and does not compare them, so decoding the
+        // very bytes controller_delegate commits (controller_attempt_wire(initial)) proves the association
+        // survives the wire -- not just the in-memory value the guard checked.
+        match controller_attempt_decode(text: controller_attempt_wire(r: d.initial), principal: "gunbc" as NonEmptyStr) {
+          Absent => false
+          Present { value: c } => bound
+            && (c.record.attempt.work.key as String) == (work.id.key as String)
+            && (c.record.attempt.work.principal as String) == (work.id.principal as String)
+            && (c.work_wire as String) == base_wire()
         }
       }
       WorkRestoreRefused { cause: _ } => false
