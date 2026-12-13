@@ -1115,6 +1115,34 @@ fn rdpr_tail_probe_over_limit() -> Bool {
   ok_over
 }
 
+// NON-TAIL TWIN (manager msg_db10cec5 A): the caller needs the result, so every level stays
+// live. It must keep counting frames and refuse CallDepthExceeded BEFORE and AFTER the
+// interpreter tail-frame-reuse change -- fail-closed preserved.
+fn rdpr_nontail_probe(k: Int) -> Int {
+  if k > 0 { let inner = rdpr_nontail_probe(k - 1); inner + 1 } else { 0 }
+}
+
+fn rdpr_nontail_probe_over_limit() -> Bool {
+  let _a = mark(field: "rdpr_nontail_probe", value: "depth_100001_start")
+  let r = rdpr_nontail_probe(100001)
+  let _b = mark(field: "rdpr_nontail_probe", value: concat("done_", to_string(value: r)))
+  true
+}
+
+// DIVERGENT TAIL TWIN (manager msg_db10cec5 A): a tail self-call with no progress. Pre-reuse it
+// refused CallDepthExceeded at the frame boundary; post-reuse it must refuse
+// TailDivergenceExceeded at the SAME count (100000), typed and located, not hang.
+fn rdpr_divergent_probe(k: Int) -> Bool {
+  rdpr_divergent_probe(k)
+}
+
+fn rdpr_divergent_probe_run() -> Bool {
+  let _a = mark(field: "rdpr_divergent_probe", value: "start")
+  let ok = rdpr_divergent_probe(1)
+  let _b = mark(field: "rdpr_divergent_probe", value: "returned")
+  ok
+}
+
 fn bounded_drain(
   reached: List<String>,
   queue: List<String>,
