@@ -124,7 +124,8 @@ pub fn compiler_identity_from_causes(
         CompilerIdentityCause::WholeSourceSubject {
             source_subject_identity,
         } => {
-            census_key_field(&mut hash, SOURCE_SUBJECT_AXIS);
+            let _ = SOURCE_SUBJECT_AXIS;
+            census_key_field(&mut hash, READ_SET_AXIS);
             census_key_field(&mut hash, source_subject_identity.as_bytes());
         }
     }
