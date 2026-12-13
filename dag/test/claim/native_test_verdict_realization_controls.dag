@@ -373,6 +373,20 @@ fn control_test_path() -> String {
   join(["src/", control_subject_stem, ".rs"], "")
 }
 
+// The write list's SHAPE, stated once: one verbatim member file per carried module, and one test-carrying
+// file for the subject module. Split from the byte and text claims below, because a missing file and a
+// mismatched file are different defects -- the first is packaging, the second is spelling.
+test fn the_written_package_carries_one_member_file_per_module_and_one_test_target() -> Bool {
+  match control_file(path: control_emitted_path()) {
+    Absent => false
+    Present { value: _ } =>
+      match control_file(path: control_test_path()) {
+        Absent => false
+        Present { value: _ } => true
+      }
+  }
+}
+
 test fn the_written_member_file_is_the_door_bytes_verbatim() -> Bool {
   match control_file(path: control_emitted_path()) {
     Absent => false
@@ -448,8 +462,8 @@ test fn unreferenced_members_are_not_carried_and_unreached_refusals_are_named() 
           )
           let stems = list_map(xs: carried, f: fn(m) { m.module as String })
           length(xs: carried) == 2
-            && contains(xs: stems, item: control_fixture, eq: fn(a, b) { a == b })
-            && !(contains(xs: stems, item: control_unreferenced, eq: fn(a, b) { a == b }))
+            && contains(xs: stems, item: control_fixture, eq: fn(a, b) { string_eq(a: a, b: b) })
+            && !(contains(xs: stems, item: control_unreferenced, eq: fn(a, b) { string_eq(a: a, b: b) }))
             && for_all(
               xs: files,
               predicate: fn(f) {

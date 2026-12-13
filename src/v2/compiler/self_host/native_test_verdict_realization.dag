@@ -437,22 +437,28 @@ fn package_walk(emission: DoorEmission, walk: PackageWalk) -> PackageDecision {
         DoorEmissionUnreadable { cause: c } => PackageRefused { module: "the door's answer" as NonEmptyStr, reason: c }
       }
     Cons { head: m, tail: rest } =>
-      match package_resolve_member(emission: emission, name: m as String) {
-        Present { value: resolved } =>
-          if contains(xs: walk.carried, item: resolved.module, eq: fn(a, b) { a == b }) {
-            package_walk(emission: emission, walk: PackageWalk { carried: walk.carried, pending: rest })
-          } else {
-            package_walk(
-              emission: emission,
-              walk: PackageWalk {
-                carried: list_append(left: walk.carried, right: [resolved.module]),
-                pending: list_append(left: rest, right: resolved.member.references)
-              }
-            )
-          }
+      // THE REFUSAL IS ASKED BEFORE THE MEMBER, and the order is load-bearing: a name's parent may itself be
+      // an emitted module (a member that lives in a module the door also emitted), so the member read can
+      // succeed on the parent and answer for a name whose own module refused. The refused list is decisive,
+      // so it goes first -- a referenced member whose declaring module refused cannot be carried, and cannot
+      // be skipped (test.claim.native_test_verdict_realization_controls
+      // a_refusal_the_subject_references_refuses_located).
+      match package_refusal_found(emission: emission, name: m as String) {
+        Present { value: found } => PackageRefused { module: found.module, reason: found.reason }
         Absent =>
-          match package_refusal_found(emission: emission, name: m as String) {
-            Present { value: found } => PackageRefused { module: found.module, reason: found.reason }
+          match package_resolve_member(emission: emission, name: m as String) {
+            Present { value: resolved } =>
+              if contains(xs: walk.carried, item: resolved.module, eq: fn(a, b) { a == b }) {
+                package_walk(emission: emission, walk: PackageWalk { carried: walk.carried, pending: rest })
+              } else {
+                package_walk(
+                  emission: emission,
+                  walk: PackageWalk {
+                    carried: list_append(left: walk.carried, right: [resolved.module]),
+                    pending: list_append(left: rest, right: resolved.member.references)
+                  }
+                )
+              }
             Absent =>
               PackageRefused {
                 module: m,
