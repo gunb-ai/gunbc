@@ -1,5 +1,6 @@
 module gunbc.compute.unit_bounds
 
+import gunbc.gunbc_cli_command { gunbc_command_argv, gunbc_test_command, gunbc_run_command, gunbc_test_batch_command, TestBatchMode }
 import std.types { String, List, NonEmptyStr, Bool, EpochSecs }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnUserManager }
 import extdeps.linux.cgroup_v2_memory {
@@ -303,10 +304,45 @@ fn compute_grant_unit_properties(granted: Kibibyte, working_directory: String, p
 // THE AD-HOC gunbc test/run WRAP. The historical floor-demand recipe was
 // `systemd-run --user --scope -p MemoryMax=64G` with no Slice=. This builder always injects
 // the declared slice and swap 0; a scope without them is not this function.
-// Consumers: gunbc.gunbc_cli_command gunbc_test_user_work_scope_command /
-// gunbc_run_user_work_scope_command; seed Test/Run (cli_run::user_work_scope).
+// Consumers: gunbc_test_user_work_scope_command / gunbc_run_user_work_scope_command /
+// gunbc_test_batch_user_work_scope_command below; seed Test/Run (cli_run::user_work_scope).
 fn gunbc_user_work_scope_command(properties: List<SystemdRunProperty>, command_argv: List<String>) -> SystemdRunCommandReading {
   systemd_run_user_scope_command(properties: user_work_run_properties(rest: properties), command_argv: command_argv)
+}
+
+// THE gunbc test / gunbc run INVOCATIONS IN THE USER WORK SCOPE. They live with the wrap rather than with the
+// argv shapes (gunbc.gunbc_cli_command) so that a module needing only an argv does not acquire the wrap's
+// closure: the wrap reaches the slice, runner and deploy authorities, and the argv module is imported for one
+// command line by modules that never wrap one.
+fn gunbc_test_user_work_scope_command(label: String) -> SystemdRunCommandReading {
+  gunbc_user_work_scope_command(
+    properties: [],
+    command_argv: gunbc_command_argv(cmd: gunbc_test_command(label: label)),
+  )
+}
+
+fn gunbc_run_user_work_scope_command(entry: String, functions: List<String>) -> SystemdRunCommandReading {
+  gunbc_user_work_scope_command(
+    properties: [],
+    command_argv: gunbc_command_argv(cmd: gunbc_run_command(entry: entry, functions: functions)),
+  )
+}
+
+// THE POOLED RUN IN ITS OWN CHILD-PROCESS BOUNDARY. `gunbc test` re-execs itself into the user work slice when
+// it owes one (`target_invocation_host` `reexec_into_user_work_slice_if_owed`), and this is the spelling for a
+// caller that must place the whole batch in a scope of its own instead -- the pooled host-prelude request, whose
+// memory envelope the consolidation preserves rather than replaces.
+fn gunbc_test_batch_user_work_scope_command(
+  operands: List<String>,
+  mode: TestBatchMode,
+  source_roots: List<String>
+) -> SystemdRunCommandReading {
+  gunbc_user_work_scope_command(
+    properties: [],
+    command_argv: gunbc_command_argv(cmd: gunbc_test_batch_command(
+      operands: operands, mode: mode, source_roots: source_roots
+    )),
+  )
 }
 
 // THE WRAP PREFIX THE SEED TRAMPOLINE MUST PROJECT. Seed cannot eval this fold at wrap time
