@@ -48,6 +48,53 @@ test fn w_shared_type_consistency_guard_allows_consistent_leaf() -> Bool {
   (rows |> count) == 0
 }
 
+// THE ROUTE PAIR: WHICH ROUTE OWNS THIS REFUSAL. One isolated three-module subject (no corpus pool):
+// fx.route.cause_owner declares `Cause` as a coproduct with a payload arm (the marking rule marks it
+// shared), fx.route.cause_policy declares an unrelated unit-only `Cause` (unmarked), and fx.route.entry
+// reaches both through functions that each consume only their own module's `Cause`. That is the shape
+// that broke fleet-converge approval_broker_dark_install on main cc8d1d185d9: two DISTINCT declarations
+// of one leaf, representation-disagreeing only under Rust's Rc sharing.
+//   - The Rust emission of the subject IS refused, and only by this class: Rust value sites still read
+//     the leaf-keyed residual, so the two declarations would render Rc at one site and bare at another.
+//   - The resolution route -- the one `gunbc run` and the claim route take -- ACCEPTS it: no route that
+//     never renders Rc may be refused for how Rc would be rendered. Before the guard moved into
+//     v1.compiler.emit_rust emit_rust_selected this row was red (ClaimScopeCompileRefused carrying
+//     SharedTypeSharingDisagreement), which is the discriminating red; the Rust row is its paired
+//     control that the refusal still exists where its subject does.
+data route_cause_owner_source: String = "module fx.route.cause_owner\n\ntype Cause = Unowned | Duplicate \{ n: Int \}\n\nfn owner_cause() -> Cause \{\n  Duplicate \{ n: 2 \}\n\}\n\nfn owner_rank() -> Int \{\n  match owner_cause() \{\n    Unowned => 1\n    Duplicate \{ n: k \} => k\n  \}\n\}\n"
+data route_cause_policy_source: String = "module fx.route.cause_policy\n\ntype Cause = OutsideOwnership | NeverTorn\n\nfn policy_cause() -> Cause \{\n  OutsideOwnership\n\}\n\nfn policy_rank() -> Int \{\n  match policy_cause() \{\n    OutsideOwnership => 3\n    NeverTorn => 4\n  \}\n\}\n"
+data route_entry_source: String = "module fx.route.entry\n\nimport fx.route.cause_owner \{ owner_rank \}\nimport fx.route.cause_policy \{ policy_rank \}\n\nfn total() -> Int \{\n  owner_rank() + policy_rank()\n\}\n"
+
+fn route_paths() -> List<String> {
+  ["fx/route/cause_owner.dag", "fx/route/cause_policy.dag", "fx/route/entry.dag"]
+}
+
+fn route_contents() -> List<String> {
+  [route_cause_owner_source, route_cause_policy_source, route_entry_source]
+}
+
+// Every blocking row is this class, and there is at least one: a refusal for some OTHER cause cannot
+// satisfy the row, so the red it pins is the red it means.
+fn rows_are_only_sharing_disagreement(rows: List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow>) -> Bool {
+  let blocking = gunbc.instruments.multi_module_compile_fixture.fixture_blocking_rows(rows)
+  (blocking |> count) > 0
+    && (gunbc.instruments.multi_module_compile_fixture.fixture_rows_of_class(blocking, "SharedTypeSharingDisagreement") |> count) == (blocking |> count)
+}
+
+test fn w_route_rust_emission_refuses_the_representation_disagreement() -> Bool {
+  match gunbc.instruments.multi_module_compile_fixture.compile_dag_multi_module_fixture(route_paths(), route_contents(), "fx/route/entry.dag") {
+    gunbc.instruments.multi_module_compile_fixture.FixtureCompileRefused { module_count: _, diagnostics: d, source_digest: _, compiler_digest: _ } => rows_are_only_sharing_disagreement(rows: d)
+    gunbc.instruments.multi_module_compile_fixture.FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
+    gunbc.instruments.multi_module_compile_fixture.FixtureInstrumentRefused { cause: _ } => false
+  }
+}
+
+test fn w_route_resolution_admits_two_declarations_of_one_leaf() -> Bool {
+  gunbc.instruments.multi_module_compile_fixture.claim_scope_was_accepted(
+    gunbc.instruments.multi_module_compile_fixture.claim_scope_dag_multi_module_fixture(route_paths(), route_contents(), "fx.route.entry")
+  )
+}
+
 // THE FOREIGN-HOMONYM VALUE CONSTRUCTION/DESTRUCTION PAIR (manager condition 2a).
 // Two same-shaped programs differing only in which DeclarationRef the fns are
 // typed over: the std.decl_ref one (marked shared, Rc in the wrap witness) vs a
