@@ -1,17 +1,19 @@
 module test.claim.match_exhaustiveness_coproduct_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, CensusSelector, CensusCmp, RunnerFixtureManifest, RunnerFixtureModule,
   inline_fixture_module, inline_fixture_module_at, manifest_fixture, row_count,
   selector_all_blocking, selector_classes, severity_blocking, cmp_eq, cmp_at_least,
   single_module_fixture, measure_occurrences }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// SubstrateInputsOnly is the fact: every fixture below is an inline source string compiled by
-// the runner's fixture-row route; this file no longer calls compile_dag_diagnostic_census or
-// reads the live checkout.
+// ReadsLiveTree is the fact (restored per review): every fixture below is an inline source
+// string compiled by the runner's fixture-row route, and this file no longer calls
+// compile_dag_diagnostic_census; but the imported_projected fixtures import
+// v2.workflow.required_floor { RequiredFloorDisposition, ... }, which the runner resolves from
+// the live checkout through its default roots — exactly as the original seed route did.
 
 // Paired control for v1 coproduct match exhaustiveness on the runner fixture-row route. An
 // exhaustive Trio match must observe zero NonExhaustiveMatch rows; a match omitting Blue must
