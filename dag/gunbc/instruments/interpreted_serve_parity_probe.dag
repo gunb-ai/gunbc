@@ -1515,7 +1515,13 @@ fn first_differing_octet(b1: String, b2: String) -> Int {
   if scan.found {
     scan.at
   } else if n1 != n2 {
-    n1
+    // THE TWO AGREED AS FAR AS THE SHORTER BODY GOES: that is where they part company, whichever side is
+    // longer. Answering with the longer body's length would point past the end of the shorter encoding.
+    if n1 < n2 {
+      n1
+    } else {
+      n2
+    }
   } else {
     -1
   }
