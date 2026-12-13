@@ -1816,3 +1816,137 @@ fn missing_position(at: Int) -> ProcessExit {
     ),
   }
 }
+
+
+fn interpreted_serve_probe_measurement_keys() -> List<String> {
+  [
+    "revision",
+    "door_binary_sha256",
+    "door_store",
+    "ready_route",
+    "ready_status",
+    "ready_ms",
+    "idle_wait_ms",
+    "vm_rss_kib",
+    "sampling_method",
+    "receipt_truncated",
+  ]
+}
+
+fn interpreted_serve_probe_measurement_count_keys() -> List<String> {
+  ["ready_status", "ready_ms", "idle_wait_ms", "vm_rss_kib"]
+}
+
+fn interpreted_serve_probe_measurement_positive_keys() -> List<String> {
+  ["idle_wait_ms", "vm_rss_kib"]
+}
+
+
+fn measurement_row_count(rows: List<String>, key: String) -> Int {
+  let needle = concat(key, "=")
+  scalar_int(rows |> filter(r => starts_with(text: r, prefix: needle)) |> length)
+}
+
+fn measurement_row_value(rows: List<String>, key: String) -> String {
+  let needle = concat(key, "=")
+  match rows |> filter(r => starts_with(text: r, prefix: needle)) |> first {
+    Present { value: row } =>
+      match strip_written(text: row, prefix: needle) {
+        Present { value: value } => value
+        Absent => ""
+      }
+    Absent => ""
+  }
+}
+
+fn measurement_row_int(rows: List<String>, key: String) -> Int {
+  match parse_int(s: measurement_row_value(rows: rows, key: key)) {
+    Present { value: n } => n
+    Absent => -1
+  }
+}
+
+fn measurement_reason(arm: String, key: String, what: String) -> String {
+  join(
+    [
+      "the ",
+      arm,
+      " arm's reading ",
+      key,
+      " ",
+      what,
+      "; a reading that was not taken, or cannot be believed, is not a cheap start -- it is a start whose",
+      " cost this instrument cannot report, and the claim is about that cost.",
+    ],
+    "",
+  )
+}
+
+fn interpreted_serve_probe_measurement_reasons(rows: List<String>, arm: String) -> List<String> {
+  let keys = interpreted_serve_probe_measurement_keys()
+  let once = keys |> filter(k => measurement_row_count(rows: rows, key: k) == 1)
+  let absent = keys |> filter(k => measurement_row_count(rows: rows, key: k) != 1)
+    |> map(k => measurement_reason(arm: arm, key: k, what: "is not printed exactly once"))
+  let blank = once |> filter(k => measurement_row_value(rows: rows, key: k) == "")
+    |> map(k => measurement_reason(arm: arm, key: k, what: "is printed with no value"))
+  let counts = interpreted_serve_probe_measurement_count_keys()
+  let unreadable = counts |> filter(k => measurement_row_count(rows: rows, key: k) == 1
+      && ! all_digits(text: measurement_row_value(rows: rows, key: k)))
+    |> map(k => measurement_reason(arm: arm, key: k, what: "is not a count of units"))
+  let nonpositive = interpreted_serve_probe_measurement_positive_keys()
+    |> filter(k => measurement_row_count(rows: rows, key: k) == 1
+      && all_digits(text: measurement_row_value(rows: rows, key: k))
+      && measurement_row_int(rows: rows, key: k) <= 0)
+    |> map(k => measurement_reason(arm: arm, key: k, what: "is not positive"))
+  let bad_status = if measurement_row_count(rows: rows, key: "ready_status") == 1
+      && all_digits(text: measurement_row_value(rows: rows, key: "ready_status"))
+      && (measurement_row_int(rows: rows, key: "ready_status") < 100
+        || measurement_row_int(rows: rows, key: "ready_status") > 599) {
+    [measurement_reason(arm: arm, key: "ready_status", what: "is not an HTTP status")]
+  } else {
+    []
+  }
+  let bad_sha = if measurement_row_count(rows: rows, key: "door_binary_sha256") == 1
+      && scalar_count(text: measurement_row_value(rows: rows, key: "door_binary_sha256")) != 64 {
+    [measurement_reason(arm: arm, key: "door_binary_sha256", what: "is not the 64 digits of a sha256, so the bytes this door ran are not identified")]
+  } else {
+    []
+  }
+  let bad_route = if measurement_row_count(rows: rows, key: "ready_route") == 1
+      && ! starts_with(text: measurement_row_value(rows: rows, key: "ready_route"), prefix: "/") {
+    [measurement_reason(arm: arm, key: "ready_route", what: "is not a path, so the gate this arm waited at is not a route")]
+  } else {
+    []
+  }
+  let bad_store = if measurement_row_count(rows: rows, key: "door_store") == 1
+      && ! starts_with(text: measurement_row_value(rows: rows, key: "door_store"), prefix: "/") {
+    [measurement_reason(arm: arm, key: "door_store", what: "is not a directory, so the readings cannot be attributed to one store")]
+  } else {
+    []
+  }
+  let bad_capture = if measurement_row_count(rows: rows, key: "receipt_truncated") == 1
+      && measurement_row_value(rows: rows, key: "receipt_truncated") != "true"
+      && measurement_row_value(rows: rows, key: "receipt_truncated") != "false" {
+    [measurement_reason(arm: arm, key: "receipt_truncated", what: "is neither true nor false, so this arm does not say whether its receipt arrived whole")]
+  } else {
+    []
+  }
+  concat(
+    concat(concat(concat(concat(absent, blank), unreadable), nonpositive), bad_status),
+    concat(bad_sha, concat(bad_route, concat(bad_store, bad_capture))),
+  )
+}
+
+fn interpreted_serve_probe_first_measurement_reason(rows: List<String>, arm: String) -> Optional<String> {
+  let reasons = interpreted_serve_probe_measurement_reasons(rows: rows, arm: arm)
+  reasons |> first
+}
+
+fn strip_written(text: String, prefix: String) -> Optional<String> {
+  if ! starts_with(text: text, prefix: prefix) {
+    optional_absent()
+  } else {
+    bounded_window(body: text, from: scalar_count(text: prefix), to: scalar_count(text: text))
+  }
+}
+
