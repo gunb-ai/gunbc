@@ -84,6 +84,14 @@ import gunbc.fleet.fleet_asset_identity { gpu_board_02 }
 import std.measure { watt }
 import test.claim.live_deploy.deploy_release_fixture { deploy_witness_full_install_plan, deploy_witness_release_target, deploy_witness_release_revision }
 
+import test.claim.roadmap.dedicated_worker_probe { dedicated_worker_probe_instance, dedicated_worker_probe_id }
+
+import gunbc.live_deploy.member_identity { full_install_plan }
+
+import gunbc.live_deploy.apply_legs { deploy_apply_git_worker_subtree_group, git_worker_subtree_demand_claimed }
+
+import gunbc.roadmap.roadmap_dashboard_instance { dashboard_git_worker_directory_children, dashboard_git_worker_subtree_path, dashboard_instance_worker_git_directories, HostDashboardInstance, srv1_lab_dashboard_instance }
+
 fn lab_spec() -> DeploymentSpec {
   selected_deployment_spec(row: srv1_lab_desired_deployment())
 }
@@ -779,6 +787,96 @@ test fn the_production_adapter_reaches_c2_and_the_typed_transport_refusal() -> B
 // whole group was one bash blob appended to the tree step's script, so no leg named any of these steps.
 // ═══════════════════════════════════════════════════════════════════════════════════════════════
 
+// ── THE DEDICATED ROUTE, SUPPLIED BY THE DECLARED DEDICATED ROW (deployment-stage-ladder L3) ──────────
+//
+// With L1's admitted interim change every ROSTERED row answers the service-user arm, so plan()'s
+// dedicated arm has no rostered instance to dispatch. These helpers drive the route's OWN builders with
+// the dedicated_worker_probe row (DeclaredWorkerAccount { WorkerDedicatedAccount }, sharing the lab's
+// repo root): the spec gains the declared row's three git-worker demands, the release roster gains the
+// declared row's subtree members and posture member (an ARGUMENT to full_install_plan -- roster
+// MEMBERSHIP is untouched), and the group builder runs the dedicated body. The plan-level dispatch arm
+// dedicated->group is reachable only by a dedicated row; the accessor that decides it is what the red
+// attacks and the ladder control's consumer legs catch.
+fn dedicated_probe_row() -> HostDashboardInstance { dedicated_worker_probe_instance() }
+
+fn dedicated_dir_spec(base: DeploymentSpec) -> DeploymentSpec {
+  DeploymentSpec {
+    role_singletons: base.role_singletons,
+    target: base.target,
+    steps: base.steps,
+    service: base.service,
+    approval_broker: base.approval_broker,
+    names: base.names,
+    instance_id: base.instance_id,
+    directories: concat(base.directories, dashboard_instance_worker_git_directories(instance: dedicated_probe_row())),
+  }
+}
+
+fn dedicated_group_legs(spec: DeploymentSpec) -> List<DeployApplyLeg> {
+  legs_of(p: deploy_apply_git_worker_subtree_group(
+    spec: dedicated_dir_spec(base: spec),
+    plan: full_install_plan(
+      roster: concat(
+        deployment_member_roster(spec: spec),
+        concat(
+          map(dashboard_git_worker_directory_children, child => GitWorkerSubtree {
+            path: dashboard_git_worker_subtree_path(instance: dedicated_probe_row(), child: child) as NonEmptyStr,
+            child: child,
+          }),
+          [RepositorySharedPosture { path: dedicated_probe_row().repo_root as NonEmptyStr }],
+        ),
+      ),
+      target: deploy_witness_release_target(spec: spec),
+    ),
+    instance: dedicated_probe_row(),
+  ))
+}
+
+// ── THE DEDICATED ROUTE, SUPPLIED BY THE DECLARED DEDICATED ROW (deployment-stage-ladder L3) ──────────
+//
+// With L1's admitted interim change every ROSTERED row answers the service-user arm, so plan()'s
+// dedicated arm has no rostered instance to dispatch. These helpers drive the route's OWN builders with
+// the dedicated_worker_probe row (DeclaredWorkerAccount { WorkerDedicatedAccount }, sharing the lab's
+// repo root): the spec gains the declared row's three git-worker demands, the release roster gains the
+// declared row's subtree members and posture member (an ARGUMENT to full_install_plan -- roster
+// MEMBERSHIP is untouched), and the group builder runs the dedicated body. The plan-level dispatch arm
+// dedicated->group is reachable only by a dedicated row; the accessor that decides it is what the red
+// attacks and the ladder control's consumer legs catch.
+fn dedicated_probe_row() -> HostDashboardInstance { dedicated_worker_probe_instance() }
+
+fn dedicated_dir_spec(base: DeploymentSpec) -> DeploymentSpec {
+  DeploymentSpec {
+    role_singletons: base.role_singletons,
+    target: base.target,
+    steps: base.steps,
+    service: base.service,
+    approval_broker: base.approval_broker,
+    names: base.names,
+    instance_id: base.instance_id,
+    directories: concat(base.directories, dashboard_instance_worker_git_directories(instance: dedicated_probe_row())),
+  }
+}
+
+fn dedicated_group_legs(spec: DeploymentSpec) -> List<DeployApplyLeg> {
+  legs_of(p: deploy_apply_git_worker_subtree_group(
+    spec: dedicated_dir_spec(base: spec),
+    plan: full_install_plan(
+      roster: concat(
+        deployment_member_roster(spec: spec),
+        concat(
+          map(dashboard_git_worker_directory_children, child => GitWorkerSubtree {
+            path: dashboard_git_worker_subtree_path(instance: dedicated_probe_row(), child: child) as NonEmptyStr,
+            child: child,
+          }),
+          [RepositorySharedPosture { path: dedicated_probe_row().repo_root as NonEmptyStr }],
+        ),
+      ),
+      target: deploy_witness_release_target(spec: spec),
+    ),
+    instance: dedicated_probe_row(),
+  ))
+}
+
 fn subtree_legs_for(spec: DeploymentSpec) -> List<DeployApplyLeg> {
   legs_of(p: deploy_apply_git_worker_subtree_plan(spec: spec, plan: deploy_witness_full_install_plan(spec: spec)))
 }
@@ -806,10 +904,10 @@ test fn the_git_worker_subtree_premise_leg_follows_the_convergence_readback_imme
   // prefix would instead match a standing (non-git) dir leg emitted earlier by the directories plan.
   let legs = full_legs(spec: lab_spec())
   let readback = step_index(legs: legs, step: "convergence-readback")
-  let premise = step_index(legs: legs, step: "git-worker-subtree-premise")
-  let group = subtree_legs_for(spec: lab_spec())
+  let group = dedicated_group_legs(spec: lab_spec())
   readback >= 0
-    && premise == readback + 1
+    && step_index(legs: legs, step: "git-worker-subtree-premise") == 0 - 1
+    && count(subtree_legs_for(spec: lab_spec())) == 0
     && step_index(legs: group, step: "git-worker-subtree-premise") == 0
     && step_index(legs: group, step: "ensure-owned-directory") > step_index(legs: group, step: "git-worker-subtree-premise")
     && step_index(legs: group, step: "git-worker-subtree-regroup-.git/objects") > step_index(legs: group, step: "ensure-owned-directory")
@@ -824,14 +922,15 @@ test fn the_git_worker_subtree_premise_leg_follows_the_convergence_readback_imme
 // ATTEMPT GROUP in the re-group argv. Nothing here writes .git itself, its hooks, its config or its info
 // (the confinement #13942 pins) -- so the claim asserts the sweep's group token and NOT any hook/config path.
 test fn the_git_worker_subtree_ensures_the_children_as_owned_directory_legs() -> Bool {
-  let legs = subtree_legs_for(spec: lab_spec())
+  let legs = dedicated_group_legs(spec: lab_spec())
   let n_ensure = count_ensure_legs(legs: legs)
   let premise_is_diagnosed = any(legs, leg => match leg { ApplyLegDiagnosedCommand { step: st, command: _, diagnosis: _ } => st == "git-worker-subtree-premise"  _ => false })
   let regroup_names_shared_group = any(legs, leg => match leg {
     ApplyLegCommand { step: st, command: c } => string_contains(s: join(concat([st], c.arguments), " "), pattern: "gunbc-attempt")
     _ => false
   })
-  premise_is_diagnosed
+  count(subtree_legs_for(spec: lab_spec())) == 0
+    && premise_is_diagnosed
     && n_ensure == 3
     && has_step(legs: legs, step: "git-worker-subtree-regroup-.git/objects")
     && has_step(legs: legs, step: "git-worker-subtree-regroup-.git/refs")
@@ -850,7 +949,7 @@ test fn the_git_worker_subtree_ensures_the_children_as_owned_directory_legs() ->
 // subtree plan for the no-tree spec is empty while the lab's is not. A gate that dropped the demands on
 // either side (the unconditional suppression defect) reddens the +3 or the zero-leg arm.
 test fn a_spec_without_the_tree_step_keeps_the_git_demands_standing_and_emits_no_subtree_legs() -> Bool {
-  let spec = lab_spec()
+  let spec = dedicated_dir_spec(base: lab_spec())
   let spec_no_tree = DeploymentSpec {
     role_singletons: spec.role_singletons,
     target: spec.target,
@@ -864,9 +963,13 @@ test fn a_spec_without_the_tree_step_keeps_the_git_demands_standing_and_emits_no
     instance_id: spec.instance_id,
     directories: spec.directories,
   }
-  count(subtree_legs_for(spec: lab_spec())) > 0
+  let git_demands = dashboard_instance_worker_git_directories(instance: dedicated_probe_row())
+  count(git_demands) == 3
+    && all(git_demands, t => git_worker_subtree_demand_claimed(spec: spec, plan: deploy_witness_full_install_plan(spec: spec), t: t))
+    && all(git_demands, t => !git_worker_subtree_demand_claimed(spec: spec_no_tree, plan: deploy_witness_full_install_plan(spec: spec_no_tree), t: t))
+    && count(subtree_legs_for(spec: spec)) == 0
     && count(subtree_legs_for(spec: spec_no_tree)) == 0
-    && count_ensure_legs(legs: standing_dir_legs_for(spec: spec_no_tree)) == count_ensure_legs(legs: standing_dir_legs_for(spec: lab_spec())) + 3
+    && count_ensure_legs(legs: standing_dir_legs_for(spec: spec_no_tree)) == count_ensure_legs(legs: standing_dir_legs_for(spec: spec)) + 3
 }
 
 // NO FABRICATED ROOT. An unknown instance id has no repository to premise on: the subtree plan must
@@ -886,10 +989,26 @@ test fn an_unknown_instance_refuses_the_subtree_group_by_name() -> Bool {
     instance_id: "no-such-dashboard-instance-for-the-refusal-claim" as NonEmptyStr,
     directories: spec.directories,
   }
+  let spec_unknown_probe = DeploymentSpec {
+    role_singletons: spec.role_singletons,
+    target: spec.target,
+    steps: spec.steps,
+    service: spec.service,
+    approval_broker: spec.approval_broker,
+    names: spec.names,
+    instance_id: dedicated_worker_probe_id,
+    directories: spec.directories,
+  }
   match deploy_apply_git_worker_subtree_plan(spec: spec_unknown, plan: deploy_witness_full_install_plan(spec: spec_unknown)) {
     ApplyPlanRefused { step: s, reason: r } => s == "git-worker-subtree-premise" && string_contains(s: r, pattern: "no repository root")
     ApplyPlanReady { legs: _ } => false
   }
+    && match deploy_apply_git_worker_subtree_plan(spec: spec_unknown_probe, plan: deploy_witness_full_install_plan(spec: spec_unknown_probe)) {
+      // The dedicated probe is NOT rostered: an unrostered dedicated id is refused by name like any
+      // unknown, never resolved to the fixture the witnesses supply directly.
+      ApplyPlanRefused { step: s, reason: r } => s == "git-worker-subtree-premise" && string_contains(s: r, pattern: "no repository root")
+      ApplyPlanReady { legs: _ } => false
+    }
 }
 
 // PROD IS UNTOUCHED: a WorkerIsServiceUser host gains not one subtree leg. The prod spec (deployment_spec_srv1)
@@ -898,8 +1017,15 @@ test fn an_unknown_instance_refuses_the_subtree_group_by_name() -> Bool {
 // the lab's dedicated-account instance id and the same plan emits legs (the both-directions control for
 // the structural claim), so the emptiness is a property of the worker arm, not of prod's tree being absent.
 test fn the_dedicated_worker_arm_is_the_only_source_of_subtree_legs() -> Bool {
+  // INTERIM TRUTH (deployment-stage-ladder L3): every rostered row -- prod AND the lab -- answers the
+  // service-user arm, so plan() emits no subtree legs for either; the dedicated body comes ONLY from a
+  // row that declares the dedicated account (the probe, through the route's own group builder), and the
+  // three demands are minted only by that row.
   count(subtree_legs_for(spec: deployment_spec_srv1())) == 0
-    && count(subtree_legs_for(spec: lab_spec())) > 0
+    && count(subtree_legs_for(spec: lab_spec())) == 0
+    && count(dedicated_group_legs(spec: lab_spec())) > 0
+    && count(dashboard_instance_worker_git_directories(instance: srv1_lab_dashboard_instance())) == 0
+    && count(dashboard_instance_worker_git_directories(instance: dedicated_probe_row())) == count(dashboard_git_worker_directory_children)
 }
 
 // THE REALIZED FOLD STOPS AT THE PREMISE LEG, BY ITS STEP NAME (the ruling's wet requirement, taken DRY).
@@ -917,7 +1043,7 @@ test fn the_dedicated_worker_arm_is_the_only_source_of_subtree_legs() -> Bool {
 // srv1-shaped transport-refusing ports is sound -- their spec feeds the ensure/root ports that are never
 // reached when the premise stops the run at index 0.
 test fn the_realized_fold_stops_at_the_premise_leg_by_its_step_name() -> Bool {
-  let legs = subtree_legs_for(spec: lab_spec())
+  let legs = dedicated_group_legs(spec: lab_spec())
   match deploy_apply_run_legs(legs: legs, ports: refusing_production_ports()) {
     ApplyRunFailed { step: s, reason: r, legs_run: n } =>
       n == 0 && s == "git-worker-subtree-premise" && string_contains(s: r, pattern: "EmitArtifactThenThinRun")
