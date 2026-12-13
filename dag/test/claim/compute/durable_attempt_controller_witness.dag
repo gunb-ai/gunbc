@@ -11,7 +11,7 @@ import std.measure { kibibyte }
 import product.fabric.identity { FabricIdentity, DemandKey, ExecutionAttemptKey }
 import gunbc.durable_handoff_host { host_request_submit, HostRequestAccepted, host_request_directories }
 import gunbc.compute.durable_attempt_controller {
-  ControllerAttemptOpened, ControllerAttemptReattached, ControllerAttemptOpeningRefused, ControllerDelegation,
+  ControllerAttempt, ControllerAttemptOpened, ControllerAttemptReattached, ControllerAttemptOpeningRefused, ControllerDelegation,
   ControllerDelegated, controller_store, controller_delegate, controller_attempt_open, controller_attempt_read,
   controller_attempt_prepare, controller_event_prepare, ControllerCancel, ControllerCapacityWaiting,
   ControllerCapacityReleased, controller_next_obligation, ControllerAwaitCapacity, ControllerRequestGrant,
@@ -474,32 +474,54 @@ test fn a_settled_attempt_refuses_a_second_terminal_on_the_fenced_route() -> Boo
 // P1-1 POSITIVE: the delegated attempt, read back from the store, names the SAME Work the accepted request
 // carried. Before the migration the old construction set the nested identity from the restored Work; the guard
 // now enforces that the copied proposed.attempt agrees, and this checks the association survives the wire+read.
+// P1-1 REAL ROUTE (commit binding). controller_delegate restores the accepted request's own Work and, via the
+// P1-1 guard, refuses any proposal whose Attempt.work disagrees; the committed record therefore names the accepted
+// Work. This label exercises the production submit + delegate + commit path (no decode) and checks the committed
+// canonical Attempt.work against an INDEPENDENTLY restored accepted Work -- the association the pre-migration
+// construction supplied. The different-work negative proves the refusal arm; the codec-fidelity label proves the
+// decoder preserves the association across the wire the controller persists.
 test fn a_delegated_attempt_binds_the_accepted_work_on_read_back() -> Bool {
   match delegated_fixture() {
-    Present { value: d } => {
-      // controller_delegate refused any proposal whose Attempt.work disagreed with the restored accepted
-      // Work (the different-work control proves that arm); the committed canonical Attempt therefore names the
-      // accepted Work. Round-trip the EXACT bytes controller_attempt_wire committed -- the decoder restores
-      // work_wire and the nested Attempt.work independently and does not compare them -- so a faithful read of
-      // those bytes still binds: work_wire is the accepted payload and Attempt.work is unchanged across the wire.
-      let accepted = base_wire()
-      let accepted_wire = (d.initial.work_wire as String) == accepted
-      match controller_attempt_decode(text: controller_attempt_wire(r: d.initial), principal: "gunbc" as NonEmptyStr) {
-        Absent => false
-        Present { value: c } => accepted_wire
-          && (c.work_wire as String) == accepted
-          && (c.record.attempt.work.principal as String) == "gunbc"
-          && (c.record.attempt.work.key as String) == (d.initial.record.attempt.work.key as String)
-          && (c.record.attempt.work.key as String) != ""
-      }
+    Present { value: d } => match work_restore(wire: base_wire(), expected_principal: "gunbc" as NonEmptyStr) {
+      WorkRestored { work } =>
+        (d.initial.work_wire as String) == base_wire()
+        && (d.initial.record.attempt.work.principal as String) == (work.id.principal as String)
+        && (d.initial.record.attempt.work.key as String) == (work.id.key as String)
+        && (d.initial.record.attempt.work.key as String) != ""
+      WorkRestoreRefused { cause: _ } => false
     }
     Absent => false
   }
 }
 
-// P1-1 NEGATIVE: a proposal whose Attempt.work names a DIFFERENT Work than the accepted request carries is refused,
-// even though its principal matches -- the guard keys on the full FabricIdentity, so a matching principal over a
-// wrong work key does not smuggle Work B beside Work A's wire.
+// P1-1 CODEC FIDELITY (read-back). The controller's decoder (controller_attempt_decode) restores work_wire and the
+// nested Attempt.work INDEPENDENTLY and does not compare them; the pre-migration construction could therefore have
+// persisted Work A's wire beside a canonical Attempt.work naming Work B. Build a ControllerAttempt exactly the way
+// the delegate builds its committed value (a bound_proposed record on the restored accepted Work) and round-trip it
+// through controller_attempt_wire/controller_attempt_decode: a faithful decode keeps both sides naming the SAME
+// accepted Work. This exercises the real codec without re-paying the submit/commit floor.
+test fn the_attempt_codec_preserves_the_accepted_work_binding() -> Bool {
+  match work_restore(wire: base_wire(), expected_principal: "gunbc" as NonEmptyStr) {
+    WorkRestoreRefused { cause: _ } => false
+    WorkRestored { work } => match bound_proposed("codec fidelity", "reservation-one", "unit-one") {
+      Absent => false
+      Present { value: record } => {
+        let ca = ControllerAttempt {
+          request: "request-one" as NonEmptyStr, attempt_key: "execution-one" as ExecutionAttemptKey,
+          work_wire: base_wire() as NonEmptyStr, record: record, claim: none, waiting: none, cancellation: none }
+        match controller_attempt_decode(text: controller_attempt_wire(r: ca), principal: "gunbc" as NonEmptyStr) {
+          Absent => false
+          Present { value: c } =>
+            (c.work_wire as String) == base_wire()
+            && (c.record.attempt.work.principal as String) == (work.id.principal as String)
+            && (c.record.attempt.work.key as String) == (work.id.key as String)
+            && (c.record.attempt.work.key as String) == (record.attempt.work.key as String)
+        }
+      }
+    }
+  }
+}
+
 test fn a_proposal_naming_a_different_work_is_refused() -> Bool {
   let temporary = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_workmismatch.XXXXXX")
   if !temporary.success || (temporary.path as String) == "" { return false }
