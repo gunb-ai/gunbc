@@ -1104,6 +1104,10 @@ fn bounded_drain(
   match queue |> first {
     std.optional.Present { value: key } => {
       let rest = queue |> skip(1)
+      let _progress = mark(
+        field: "drain_step_reached",
+        value: to_string(value: std.algebra.length(xs: reached))
+      )
       let step = v2.lens.module_graph.closure_step_for_module_minted(
         module_name: key,
         importer_names: importer_names,
