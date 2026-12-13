@@ -10773,14 +10773,30 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       carriers: carrier(path: "dag/gunbc/plans/gunbhub_source_of_truth.dag"),
       line: TicketLine { ticket: fields(
         headline: "gunbhub holds a working mirror of this repository in gunbc.scm that roadmap agents work out of, synced back from GitHub",
-        boundary: "Ruled by the operator on 2026-12-13 (gunbc.design_ruling::gunbhub_holds_a_working_mirror_and_github_becomes_derived_later_2026_12_13): a real mirror of this repository held in gunbc.scm on the fleet, private (tailnet, as the lab is), whose history starts at an import commit. Roadmap agents check out from it and their work is published to both gunbhub and GitHub; a change that reaches GitHub main by any other route is synced back into the mirror. GitHub main stays the authority over what landed until the cutover, so the mirror never decides a landing on its own; it need not be perfect, but each sync states which GitHub revision it reflects and a sync that cannot reflect one refuses rather than leaving the mirror silently behind.",
+        boundary: "Ruled by the operator on 2026-12-13 (gunbc.design_ruling::gunbhub_holds_a_working_mirror_and_github_becomes_derived_later_2026_12_13): a real mirror of this repository held in gunbc.scm on the fleet, private (tailnet, as the lab is), whose history starts at an import commit. Roadmap agents check out from it and their work is published to both gunbhub and GitHub; a change that reaches GitHub main by any other route is synced back into the mirror. GitHub main stays the authority over what landed until the cutover, so the mirror never decides a landing on its own; it need not be perfect, but each sync states which GitHub revision it reflects and a sync that cannot reflect one refuses rather than leaving the mirror silently behind. The store's shape is ruled (gunbc.design_ruling::gunbhub_store_is_lossless_content_addressed_and_path_classified_2026_12_13): it holds what a git tree holds without loss -- regular and executable files and symlinks; a dropped kind or mode is a defect -- file bytes are SHA-256 content-addressed blobs stored in R2 up to a size bound, every path is admitted by one classification staging consumes (authored, generated committed, generated not committed per gunbc.generated_artifact_registry, observed evidence, pinned upstream artifact), and an operation costs in proportion to what it changes, the operator's target being basically instant.",
         displaced_cost: "gunbc.scm has never held this repository, so its first failure at this repository's size, file kinds and change rate is unknown, and every later gunbhub row (browse, review, landing, cutover) is built against a store nobody has filled.",
         first_slice: "Import main's tree at one revision into a gunbc.scm store on srv1 and check it out again; the checkout's paths and bytes equal git's tree at that revision, read independently. The first gap met (scale, a file kind the store cannot hold, or a missing import route) is the finding. Plan: gunbhub_source_of_truth_plan. Target: dag/gunbc/scm.",
-        red_control: "OPEN: not yet measured. The pair to execute: a mirror whose checkout differs from git's tree at the revision it claims to reflect refuses its sync; the same import with matching bytes is admitted and records the GitHub revision it reflects.",
+        red_control: "OPEN: not yet measured. The pair to execute: a mirror whose checkout differs from git's tree at the revision it claims to reflect -- in bytes, in a file's mode, or in a symlink's kind or target -- refuses its sync; the same import with matching bytes, modes and links is admitted and records the GitHub revision it reflects. A generated-not-committed path offered for staging refuses.",
         out_of_scope: "Making GitHub a derived mirror (gunbhub-authoritative-cutover); public hosting; importing history older than the import commit.",
         handback: "A gunbc.scm store on srv1 reflecting a named GitHub main revision with its readback, and the sync-back route, or the first gap named."
       ) },
       parent: in_project(project: "gunbhub-source-of-truth", contribution: "The mirror the operator chose as the way there: agents work out of gunbhub before it is the authority."),
+    ),
+    roadmap_node(
+      identity: "rn_4YTY94CXYY6694C5TPNEJEAHG6",
+      id: "gunbhub-secrets-withheld-unless-authorized",
+      owner: "source-intent",
+      carriers: carrier(path: "dag/gunbc/plans/gunbhub_source_of_truth.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "gunbc's source control never divulges a secret to a viewer who is not authorized: gunbhub shows it concealed and reveals it only to an authenticated viewer",
+        boundary: "Ruled by the operator on 2026-12-13 (gunbc.design_ruling::gunbhub_withholds_secrets_from_unauthorized_viewers_2026_12_13): a secret, .env content being the operator's example, is shown concealed -- the blur a person wipes away -- and revealed only to an authenticated viewer with access; for now every authenticated viewer has global access. Concealment is withholding: a secret's bytes are never sent to a viewer who is not authorized, so a blur drawn over plaintext the page already holds fails this row. Which content is a secret is a class of the path classification gunbhub-working-mirror establishes, never a guess from a value's shape. The requirement binds every route out of the store, so the mirror's publication to GitHub is in scope and open: a secret published to GitHub is divulged to everyone with access to that repository.",
+        displaced_cost: "Without it the first secret committed through gunbhub is readable by anyone who can open a page or a mirror, and the only remedy after the fact is rotating the secret.",
+        first_slice: "A fixture written for this row -- a .env-shaped file classified secret, holding a value that is not a real credential -- served by gunbhub concealed to a request with no session and revealed to a request with one. Plan: gunbhub_source_of_truth_plan. Target: dag/gunbc/gunbhub_serve.dag.",
+        red_control: "OPEN: not yet measured. The pair to execute: the response to an unauthenticated request for the fixture's page contains no byte of the secret value, in the markup or in any resource it loads, and asking for the reveal without a session refuses; the same requests with an authenticated session reveal the exact value.",
+        out_of_scope: "Per-path or per-person access policy beyond authenticated-means-global, which the operator deferred; rotation of a secret already divulged.",
+        handback: "The concealed and revealed responses for the fixture, and the decision on how a secret reaches or is kept from the GitHub mirror."
+      ) },
+      parent: in_project(project: "gunbhub-source-of-truth", contribution: "The operator's requirement that the SCM not divulge secrets unless authorized."),
     ),
     roadmap_node(
       identity: "rn_S8GJNH5FEC0WXJVW1S1WTKGB69",
@@ -12690,6 +12706,9 @@ fn declared_roadmap_edges() -> List<RoadmapEdge> {
     edge(child: "gunbhub-working-mirror", parent: "2-scm-p0-landing-spine"),
     edge(child: "gunbhub-authoritative-cutover", parent: "gunbhub-working-mirror"),
     edge(child: "first-change-landed-through-gunbc-scm", parent: "gunbhub-working-mirror"),
+    edge(child: "gunbhub-secrets-withheld-unless-authorized", parent: "gunbhub-working-mirror"),
+    edge(child: "gunbhub-simple-frontend", parent: "gunbhub-secrets-withheld-unless-authorized"),
+    edge(child: "gunbhub-authoritative-cutover", parent: "gunbhub-secrets-withheld-unless-authorized"),
     edge(child: "github-actions-deleted", parent: "lab-workers-validate-on-the-remote-compile-route"),
     edge(child: "lab-workers-validate-on-the-remote-compile-route", parent: "claims-run-on-the-remote-compile-route"),
     edge(child: "lab-source-artifact-and-acceptance-explicit", parent: "deployment-stage-ladder"),
