@@ -8586,6 +8586,7 @@ pub enum WitnessRuntimeCause {
     NoSuchField,
     TypeError,
     CallDepthExceeded,
+    TailDivergenceExceeded,
     CrossRepresentationEquality,
     StringRealizationStraddle,
     VariantRealizationRefused,
@@ -8633,6 +8634,7 @@ impl WitnessRuntimeCause {
             WitnessRuntimeCause::NoSuchField => "no-such-field",
             WitnessRuntimeCause::TypeError => "type-error",
             WitnessRuntimeCause::CallDepthExceeded => "call-depth-exceeded",
+            WitnessRuntimeCause::TailDivergenceExceeded => "tail-divergence-exceeded",
             WitnessRuntimeCause::CrossRepresentationEquality => "cross-representation-equality",
             WitnessRuntimeCause::StringRealizationStraddle => "string-realization-straddle",
             WitnessRuntimeCause::VariantRealizationRefused => "variant-realization-refused",
@@ -8671,6 +8673,7 @@ impl WitnessRuntimeCause {
             E::NoSuchField { .. } => WitnessRuntimeCause::NoSuchField,
             E::TypeError { .. } => WitnessRuntimeCause::TypeError,
             E::CallDepthExceeded { .. } => WitnessRuntimeCause::CallDepthExceeded,
+            E::TailDivergenceExceeded { .. } => WitnessRuntimeCause::TailDivergenceExceeded,
             E::CrossRepresentationEquality { .. } => {
                 WitnessRuntimeCause::CrossRepresentationEquality
             }

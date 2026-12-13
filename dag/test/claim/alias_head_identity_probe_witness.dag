@@ -1,7 +1,7 @@
 module test.claim.alias_head_identity_probe_witness
 
 import std.types { String, List }
-import gunbc.instruments.multi_module_compile_fixture {
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
   CompileFixtureRow,
   row_count,
   rows_all,
@@ -26,7 +26,7 @@ test fn a_record_alias_receives_its_own_body_literal() -> CompileFixtureRow {
     fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_accepts_probe.dag")),
     selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(WrScratchRec)", severity: severity_blocking()),
     cmp: cmp_eq(),
-    k: 0
+    k: 0, measure: measure_occurrences()
   )
 }
 
@@ -37,13 +37,13 @@ test fn a_different_record_into_either_alias_is_refused() -> CompileFixtureRow {
       fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_refuses_probe.dag")),
       selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(WrScratchOtherRec)", severity: severity_blocking()),
       cmp: cmp_at_least(),
-      k: 1
+      k: 1, measure: measure_occurrences()
     ),
     row_count(
       fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_refuses_probe.dag")),
       selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(WrScratchOtherFrac)", severity: severity_blocking()),
       cmp: cmp_at_least(),
-      k: 1
+      k: 1, measure: measure_occurrences()
     ),
   ])
 }
@@ -54,7 +54,7 @@ test fn a_wrong_field_through_a_record_alias_is_refused_per_field() -> CompileFi
     fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_refuses_probe.dag")),
     selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", severity: severity_blocking()),
     cmp: cmp_at_least(),
-    k: 1
+    k: 1, measure: measure_occurrences()
   )
 }
 
@@ -64,6 +64,6 @@ test fn a_same_leaf_record_from_another_module_is_refused() -> CompileFixtureRow
     fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_homonym_probe.dag")),
     selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(WrHomRec)", severity: severity_blocking()),
     cmp: cmp_at_least(),
-    k: 1
+    k: 1, measure: measure_occurrences()
   )
 }

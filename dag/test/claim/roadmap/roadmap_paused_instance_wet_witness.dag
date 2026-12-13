@@ -10,6 +10,7 @@ module test.claim.roadmap.roadmap_paused_instance_wet_witness
 // through to its next read and answer something else -- the claim goes red. Where the next step after a
 // removed check would reach the user manager, the red run is made with no user bus, so nothing can start.
 
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { String, NonEmptyStr, FilePath, List, Int }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
@@ -21,10 +22,11 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.languages.json.emit { serialize_json }
 import gunbc.deployment_risk { deployment_id, DeploymentId }
 import gunbc.host.host_layout { srv1_host_layout, attempt_unit_spool_answer_dir }
-import gunbc.roadmap.roadmap_dashboard_instance {
+import gunbc.roadmap.roadmap_dashboard_instance { DeclaredStore
   HostDashboardInstance, isolated_dashboard_instance_admitting, DashboardActuating, DashboardGitBundle,
   dashboard_instance_child, dashboard_inbox_under, fleet_admitted_revision_source, WorkerIsServiceUser,
   dashboard_home_provision_parent_root, belt_max_concurrent_default, dispatch_worker_memory_ceiling,
+ dashboard_instance_spawn_mode,
 }
 import gunbc.roadmap.roadmap_spawn_mode {
   SpawnMode, Paused, ManualReady, AutomaticReady, StepVerify, StepCapture,
@@ -103,6 +105,7 @@ fn instance_in_mode(tag: String, mode: SpawnMode) -> HostDashboardInstance {
   isolated_dashboard_instance_admitting(
     deployment: deployment_id(name: join(["paused-wet-", tag], "") as NonEmptyStr),
     instance_id: join(["paused-wet-", tag], "") as NonEmptyStr,
+    stage: Dev,
     layout: layout,
     root: root,
     serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
@@ -121,7 +124,8 @@ fn instance_in_mode(tag: String, mode: SpawnMode) -> HostDashboardInstance {
     worker: WorkerIsServiceUser,
     provision_parent_root: dashboard_home_provision_parent_root,
     belt_max_concurrent: belt_max_concurrent_default,
-    belt_spawn_mode: mode,
+    belt_spawn_mode_override: Present { value: mode },
+    materialization_store_root: DeclaredStore { root: none },
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
   )
 }
@@ -533,7 +537,7 @@ fn order_admits_capture(i: HostDashboardInstance, attempt_key: String) -> Bool {
     orders: OperatorOrderEvidence { orders: [order], clock: GateClockRead { at: launch_fixture_clock_at as NonEmptyStr as Rfc3339Timestamp } },
     first_attempt: FirstAttemptOrdered { order_id: "order-capture" as NonEmptyStr },
   }
-  match work_gate(mode: i.belt_spawn_mode, work: OperatorStep { node_id: paused_node as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr, step: StepCapture, expected_head: "0123456789abcdef0123456789abcdef01234567" as NonEmptyStr }, standing: standing) {
+  match work_gate(mode: dashboard_instance_spawn_mode(instance: i), work: OperatorStep { node_id: paused_node as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr, step: StepCapture, expected_head: "0123456789abcdef0123456789abcdef01234567" as NonEmptyStr }, standing: standing) {
     WorkPassed => true
     WorkWithheldBy { withheld: _ } => false
   }
@@ -560,7 +564,7 @@ test fn capture_reads_a_queued_worker_exit_on_an_unpaused_instance() -> Bool {
   let key = operator_order_attempt_key(node_id: paused_node as NonEmptyStr as RoadmapNodeId)
   let prepared = exit_spool_prepared(root: root)
   let queued = shell.Mkdir.Parents(path: join([spool_dir(root: root, role: RoleHandedOff), "/", worker_exit_of(attempt_key: key)], "") as FilePath).success
-  let admitted = match work_gate(mode: i.belt_spawn_mode, work: AutomaticAttemptWork { node_id: paused_node as NonEmptyStr, attempt_key: key as NonEmptyStr }, standing: WorkGateStanding { instance_id: i.instance_id, orders: OperatorOrderEvidence { orders: [], clock: GateClockNotRead }, first_attempt: FirstAttemptNotObserved }) {
+  let admitted = match work_gate(mode: dashboard_instance_spawn_mode(instance: i), work: AutomaticAttemptWork { node_id: paused_node as NonEmptyStr, attempt_key: key as NonEmptyStr }, standing: WorkGateStanding { instance_id: i.instance_id, orders: OperatorOrderEvidence { orders: [], clock: GateClockNotRead }, first_attempt: FirstAttemptNotObserved }) {
     WorkPassed => true
     WorkWithheldBy { withheld: _ } => false
   }

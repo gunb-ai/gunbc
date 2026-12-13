@@ -11,7 +11,8 @@ import gunbc.instruments.multi_module_compile_fixture {
   cmp_at_least,
   cmp_eq,
   manifest_fixture,
-  inline_fixture_module_at
+  inline_fixture_module_at,
+  measure_occurrences
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -62,19 +63,19 @@ fn kernel_home_manifest() -> RunnerFixtureManifest {
 // THE DISCRIMINATING RED. A kernel spelling claimed from a module that neither declares nor imports it
 // refuses at resolve with MissingExport. Before the cut this manifest compiled with zero diagnostics.
 test fn a_kernel_spelling_claimed_from_a_foreign_module_refuses() -> CompileFixtureRow {
-  row_count(foreign_claim_manifest(), selector_classes(["MissingExport"], severity_blocking()), cmp_at_least(), 1)
+  row_count(foreign_claim_manifest(), selector_classes(["MissingExport"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
 // THE POSITIVE CONTROL FOR THE RED. The same two modules, the foreign clause replaced by a real member
 // and the kernel name spelled bare, compile clean: a bare kernel name binds without an import, so the
 // refusal above is the clause and not the use of Bool.
 test fn the_same_program_without_the_foreign_clause_compiles_clean() -> CompileFixtureRow {
-  row_count(bare_kernel_manifest(), selector_all_rows(), cmp_eq(), 0)
+  row_count(bare_kernel_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 // THE RETAINED ADMISSION. std.types still exports the kernel spellings, so `import std.types { Bool }`
 // stays clean: the cut narrows the padding to the module that declares kernel_type_set, it does not
 // remove it.
 test fn a_kernel_spelling_claimed_from_std_types_compiles_clean() -> CompileFixtureRow {
-  row_count(kernel_home_manifest(), selector_all_rows(), cmp_eq(), 0)
+  row_count(kernel_home_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences())
 }

@@ -18879,14 +18879,7 @@ Rc::new(InferResult {
                                 }
                             }
                         };
-                        let arg_infer_results = payload_arm_tag_reference_waiver_results(
-                            func_name.clone(),
-                            crate::v1_compiler_infer_sigs::call_target_is_locally_bound(
-                                call_target.clone(),
-                            ),
-                            arg_call.results.clone(),
-                            scope.clone(),
-                        );
+                        let arg_infer_results = payload_arm_tag_reference_waiver_results(Some(crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone())), arg_call.results.clone(), scope.clone());
                         let call_subst = arg_call.subst.clone();
                         let typed_args = Rc::new({
                             let mut __result = Vec::new();
@@ -22799,14 +22792,11 @@ pub fn payload_arm_tag_reference_is_waived(arm_name: String, scope: Rc<InferScop
 }
 
 pub fn payload_arm_tag_reference_waiver_results(
-    func_name: String,
-    callee_is_body_binding: bool,
+    target: Option<Rc<CallTargetIdentity>>,
     results: Rc<Vec<Rc<ArgInferResult>>>,
     scope: Rc<InferScope>,
 ) -> Rc<Vec<Rc<ArgInferResult>>> {
-    if (((func_name.clone() != "discriminant".to_string()) || callee_is_body_binding.clone())
-        || ((results.clone().len() as i64) != 1))
-    {
+    if (!discriminant_waiver_eligible(target) || ((results.clone().len() as i64) != 1)) {
         results.clone()
     } else {
         Rc::new({
@@ -44777,6 +44767,12 @@ pub fn build_value_ref_graph_info(
                 built.type_summaries.clone(),
             ),
             type_decl_items: base.type_decl_items.clone(),
+            fn_constructor_tag_bounds: base.fn_constructor_tag_bounds.clone(),
+            constructor_tag_impl_types: base.constructor_tag_impl_types.clone(),
+            constructor_tag_impl_refusals: base.constructor_tag_impl_refusals.clone(),
+            fn_constructor_tag_params: base.fn_constructor_tag_params.clone(),
+            fn_ctor_tag_operand_types: base.fn_ctor_tag_operand_types.clone(),
+            fn_ctor_tag_operand_table: base.fn_ctor_tag_operand_table.clone(),
             data_variant_wire_spellings: base.data_variant_wire_spellings.clone(),
             fn_decl_items: base.fn_decl_items.clone(),
             fn_decl_identity_items: base.fn_decl_identity_items.clone(),
@@ -44852,6 +44848,12 @@ pub fn build_emit_graph_info(
             bare_import_owner_index: bare_import_owner_index(modules.clone(), registry.clone()),
             type_summaries: built.type_summaries.clone(),
             type_decl_items: built.type_decl_items.clone(),
+            fn_constructor_tag_bounds: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
+            constructor_tag_impl_types: v1_rt::rc_empty_set::<String>(),
+            constructor_tag_impl_refusals: Rc::new(vec![]),
+            fn_constructor_tag_params: Rc::new(vec![]),
+            fn_ctor_tag_operand_types: Rc::new(vec![]),
+            fn_ctor_tag_operand_table: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
             data_variant_wire_spellings: v1_rt::rc_empty_map::<String, Rc<DataVariantWireSpelling>>(
             ),
             fn_decl_items: built.fn_decl_items.clone(),
@@ -46589,6 +46591,71 @@ pub fn reconcile_scoped(
             }),
             provider_demands: pass.provider_demands.clone(),
         })
+    }
+}
+
+pub fn std_reflection_discriminant_declaration() -> Option<Rc<DeclarationRef>> {
+    match crate::std_primitive_projection::primitive_projection_row_for_primitive(
+        crate::std_primitive_projection::primitive_discriminant(),
+    ) {
+        Some(row) => Some(row.declaration.clone()),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn callee_is_std_reflection_discriminant(target: Rc<CallTargetIdentity>) -> bool {
+    match (*target.clone()).clone() {
+        CallTargetIdentity::SourceDeclarationCall {
+            owner_module_path: m,
+            decl_name: dn,
+            ..
+        } => match std_reflection_discriminant_declaration() {
+            Some(dref) => crate::std_decl_ref::declaration_ref_eq(
+                crate::std_decl_ref::decl_ref(m.clone(), dn.clone()),
+                dref.clone(),
+            ),
+            std::option::Option::None => false,
+        },
+        CallTargetIdentity::RuntimePrimitiveCall {
+            projected_from: Some(d),
+            ..
+        } => match std_reflection_discriminant_declaration() {
+            Some(dref) => crate::std_decl_ref::declaration_ref_eq(
+                crate::std_decl_ref::decl_ref(d.owner_module_path.clone(), d.decl_name.clone()),
+                dref.clone(),
+            ),
+            std::option::Option::None => false,
+        },
+        CallTargetIdentity::RuntimePrimitiveCall {
+            projected_from: std::option::Option::None,
+            ..
+        } => false,
+        CallTargetIdentity::LocallyBoundCall { name: _, .. } => false,
+        CallTargetIdentity::CallableTargetUndetermined => false,
+    }
+}
+
+pub fn discriminant_bare_legacy_exception(target: Rc<CallTargetIdentity>) -> bool {
+    match (*target.clone()).clone() {
+        CallTargetIdentity::RuntimePrimitiveCall {
+            primitive_name: pn,
+            projected_from: std::option::Option::None,
+            ..
+        } => match std_reflection_discriminant_declaration() {
+            Some(dref) => (pn.clone() == dref.decl_name.clone()),
+            std::option::Option::None => false,
+        },
+        _ => false,
+    }
+}
+
+pub fn discriminant_waiver_eligible(target: Option<Rc<CallTargetIdentity>>) -> bool {
+    match target.clone() {
+        Some(y) => {
+            (callee_is_std_reflection_discriminant(y.clone())
+                || discriminant_bare_legacy_exception(y.clone()))
+        }
+        std::option::Option::None => false,
     }
 }
 
