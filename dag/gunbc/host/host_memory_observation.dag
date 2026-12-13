@@ -7,7 +7,7 @@ import std.measure {
 import std.realization_width { byte_size_saturating_sub }
 import std.types { String, NonEmptyStr, Bool, List }
 import std.disposition { Disposition, Scaffold, SingleAuthority, Terminal }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
+import std.decl_ref { DeclarationRef, WholeDeclaration, declaration_ref_display_key }
 import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
 import std.optional { Present, Absent }
 import product.host_identity { HostIdentity }
@@ -25,6 +25,7 @@ import gunbc.machine_intake.host_resource_observation {
   HostMemoryReading, ResourceUnread, observe_memory,
 }
 import gunbc.oomd_install { gunbc_oomd_sessions_slice }
+import gunbc.design_ruling { DesignRuling, srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13 }
 
 // WHAT A HOST HAS, READ FROM THE HOST -- SEPARATED FROM WHAT CI DOES WITH IT. Every declaration
 // here came from gunbc.ci.ci_floor_measurement and the extraction is the whole
@@ -213,8 +214,9 @@ data gunbc_ci_legacy_host_fixed_overhead: HostFixedOverhead = HostFixedOverheadA
 // and it is charged through its parent rather than beside it. A set that breaks any of these produces no
 // number (HostFixedOverheadUnmeasured).
 //
-// UNTIL THE OPERATOR PICKS, A ROW IS AWAITING ITS RULING AND THE OVERHEAD REFUSES. There is no default:
-// a placeholder number would be charged as though it were enforced. The authored total is an
+// EVERY ROW CITES THE RULING THAT AUTHORED IT, as a typed gunbc.design_ruling row, so a renamed or
+// deleted ruling fails to resolve. There is no placeholder arm: a host whose split is not ruled has no
+// rows here, and gunbc_ci_host_fixed_overhead_for refuses it as unclassified. The authored total is an
 // HostFixedOverheadAllowance, the existing policy arm, because no observation produced it. Kernel
 // memory charged to no cgroup is outside every reservation and is not added.
 type CgroupMemoryPeakRead {
@@ -225,14 +227,11 @@ type CgroupMemoryPeakRead {
   account: NonEmptyStr
 }
 
-type ResidentReservation
-  = ResidentReservationAuthored { bytes: ByteSize, ruling: NonEmptyStr }
-  | ResidentReservationAwaitingRuling { cause: NonEmptyStr }
-
 type HostResidentReservation {
   resident: NonEmptyStr
   cgroup: NonEmptyStr
-  reservation: ResidentReservation
+  bytes: ByteSize
+  ruling: DesignRuling
   peak: CgroupMemoryPeakRead
   members: List<CgroupMemoryPeakRead>
 }
@@ -276,42 +275,16 @@ type ResidentReservationScan {
   violations: List<String>
 }
 
-fn resident_reservation_awaiting(r: HostResidentReservation) -> List<String> {
-  match r.reservation {
-    ResidentReservationAuthored { bytes: _, ruling: _ } => []
-    ResidentReservationAwaitingRuling { cause: why } => [join([r.cgroup as String, ": ", why as String], "")]
-  }
-}
-
-fn resident_reservation_bytes(r: HostResidentReservation) -> ByteSize {
-  match r.reservation {
-    ResidentReservationAuthored { bytes: b, ruling: _ } => b
-    ResidentReservationAwaitingRuling { cause: _ } => byte_size(0)
-  }
-}
-
-fn resident_reservation_ruling(r: HostResidentReservation) -> String {
-  match r.reservation {
-    ResidentReservationAuthored { bytes: _, ruling: why } => join([r.cgroup as String, ": ", why as String], "")
-    ResidentReservationAwaitingRuling { cause: _ } => ""
-  }
-}
-
-// The byte sum is reached only when every row is authored, so the zero the awaiting arm of
-// resident_reservation_bytes returns is never part of a charged total.
 fn host_fixed_overhead_of_resident_reservations(rows: List<HostResidentReservation>) -> HostFixedOverhead {
   let violations = resident_reservation_set_violations(rows: rows)
-  let awaiting = flat_map(rows, r => resident_reservation_awaiting(r: r))
   if rows.length() == 0 {
     HostFixedOverheadUnmeasured { reason: "the resident reservation set is empty, which reserves nothing rather than a host with no residents" as NonEmptyStr }
   } else if violations.length() > 0 {
     HostFixedOverheadUnmeasured { reason: join(["the resident reservations do not partition the host's cgroups: ", join(violations, "; ")], "") as NonEmptyStr }
-  } else if awaiting.length() > 0 {
-    HostFixedOverheadUnmeasured { reason: join(["a resident reservation awaits the operator's ruling, so the host's overhead has no authored value and none is assumed: ", join(awaiting, "; ")], "") as NonEmptyStr }
   } else {
     HostFixedOverheadAllowance {
-      bytes: fold(rows, init: byte_size(0), f: (acc, r) => measure_add(a: acc, b: resident_reservation_bytes(r: r))),
-      reason: join(["the sum of the host's authored resident reservations, each enforced as its cgroup's limit: ", join(map(rows, r => resident_reservation_ruling(r: r)), "; ")], "") as NonEmptyStr,
+      bytes: fold(rows, init: byte_size(0), f: (acc, r) => measure_add(a: acc, b: r.bytes)),
+      reason: join(["the sum of the host's authored resident reservations, each enforced as its cgroup's limit: ", join(map(rows, r => join([r.cgroup as String, " under ", declaration_ref_display_key(ref: r.ruling.reference)], "")), "; ")], "") as NonEmptyStr,
     }
   }
 }
@@ -324,9 +297,8 @@ data srv2_resident_reservations: List<HostResidentReservation> = [
   HostResidentReservation {
     resident: "user workloads: the agent sessions' tmux scopes, claim and build runs, and the session dashboard" as NonEmptyStr,
     cgroup: "/user.slice" as NonEmptyStr,
-    reservation: ResidentReservationAwaitingRuling {
-      cause: "the operator picks the user.slice limit from the 2026-12-13 candidate table (40 to 80 GiB); no default is carried. The live limit is a hand set-property MemoryMax=110G on user-1000.slice (2026-11-30), which no route owns" as NonEmptyStr,
-    },
+    bytes: byte_size(42949672960),
+    ruling: srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
     peak: CgroupMemoryPeakRead {
       cgroup: "/user.slice" as NonEmptyStr,
       peak: byte_size(118112129024),
@@ -354,9 +326,8 @@ data srv2_resident_reservations: List<HostResidentReservation> = [
   HostResidentReservation {
     resident: "system services: the containerd and docker daemons, cron's jobs, journald, tailscaled and the rest of system.slice" as NonEmptyStr,
     cgroup: "/system.slice" as NonEmptyStr,
-    reservation: ResidentReservationAwaitingRuling {
-      cause: "the operator picks the system.slice reservation; the proposal beside the 2026-12-13 candidate table is 24 GiB, the smallest whole GiB above this peak; no default is carried" as NonEmptyStr,
-    },
+    bytes: byte_size(25769803776),
+    ruling: srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
     peak: CgroupMemoryPeakRead {
       cgroup: "/system.slice" as NonEmptyStr,
       peak: byte_size(24853299200),

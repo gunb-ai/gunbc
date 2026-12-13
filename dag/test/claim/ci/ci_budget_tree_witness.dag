@@ -2,10 +2,13 @@ module test.claim.ci.ci_budget_tree_witness
 
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.session_reservation_policy { session_reservation_bytes, ReservationBytes, ReservationBytesNotApplicable, ReservationBytesUnestablished }
-import gunbc.ci.ci_runner_placement { resolve_session_slice }
+import gunbc.ci.ci_runner_placement { resolve_session_slice, HostOverheadResolution, HostOverheadResolved, HostOverheadUnresolved }
 import gunbc.ci.ci_runner_target { FleetSelfHosted, ci_runner_target_ram_speed_budget }
 import gunbc.ci.ci_budget_tree {
+  HostBudgetBytes, HostBudgetBytesDerived, HostBudgetBytesRefused,
+  HostBudgetTreeStanding, HostBudgetTreeDerived, HostBudgetTreeRefused,
   srv1_budget_tree,
+  srv2_budget_tree,
   srv3_budget_tree,
   srv1_gha_runner_pool_budget,
   srv1_dashboard_session_pool_budget,
@@ -21,13 +24,57 @@ import gunbc.ci.ci_budget_tree {
   budget_tree_dashboard_session_pool_node,
   witness_floor_budget_equals_selected_target_budget,
 }
-import product.budget_tree { budget_child_named, node_conserves }
-import gunbc.ci.ci_fleet { srv1_offer, srv3_offer, srv4_offer }
+import product.budget_tree { BudgetNode, budget_child_named, node_conserves }
+import gunbc.ci.ci_fleet { srv1_offer, srv2_offer, srv3_offer, srv4_offer, supermicro_h11ssl_unit3_offer }
 import gunbc.ci.ci_floor_measurement { gunbc_ci_runner_cgroup_memory_cap, gunbc_ci_runner_slot_memory_max_live }
 import gunbc.fleet.fleet_host_budget { gunbc_per_runner_memory_cap }
 import std.measure { byte_size, byte_size_count }
+import std.algebra { string_contains }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// A REFUSAL READ HERE IS NEVER A NUMBER A CLAIM COULD MISTAKE FOR ONE: the byte helpers answer -1 for a
+// refused figure, which no equality or bound below can be satisfied by, and the tree helpers answer false.
+fn bytes_of(b: HostBudgetBytes) -> Int {
+  match b {
+    HostBudgetBytesDerived { bytes: n } => byte_size_count(b: n)
+    HostBudgetBytesRefused { reason: _ } => 0 - 1
+  }
+}
+
+fn overhead_of(r: HostOverheadResolution) -> Int {
+  match r {
+    HostOverheadResolved { bytes: n } => byte_size_count(b: n)
+    HostOverheadUnresolved { reason: _ } => 0 - 1
+  }
+}
+
+fn conserves(s: HostBudgetTreeStanding) -> Bool {
+  match s {
+    HostBudgetTreeDerived { tree: t } => node_conserves(node: t)
+    HostBudgetTreeRefused { reason: _ } => false
+  }
+}
+
+fn gha_pool_of(s: HostBudgetTreeStanding) -> Int {
+  match s {
+    HostBudgetTreeDerived { tree: t } => match budget_tree_gha_runner_pool_node(tree: t) {
+      BudgetChildFound { node: n } => byte_size_count(b: n.appropriation.ceiling)
+      BudgetChildMissing => 0 - 1
+    }
+    HostBudgetTreeRefused { reason: _ } => 0 - 1
+  }
+}
+
+fn has_child(s: HostBudgetTreeStanding, name: String) -> Bool {
+  match s {
+    HostBudgetTreeDerived { tree: t } => match budget_child_named(node: t, name: name) {
+      BudgetChildFound { node: _ } => true
+      BudgetChildMissing => false
+    }
+    HostBudgetTreeRefused { reason: _ } => false
+  }
+}
 
 fn fitting_slice() -> Int {
   53687091200
@@ -42,18 +89,31 @@ fn fitting_slice() -> Int {
 // asserting about. Deriving it from the same allocatable authority the tree divides makes it
 // exceed the host for ANY host size, so no future RAM change can quietly disarm this arm.
 fn oversized_slice() -> Int {
-  byte_size_count(b: host_allocatable_bytes(offer: srv1_offer)) + 1
+  bytes_of(b: host_allocatable_bytes(offer: srv1_offer)) + 1
 }
 
-// srv2 IS NOT ASSERTED HERE UNTIL ITS RESIDENT RESERVATIONS ARE AUTHORED (operator ruling 2026-12-13,
-// "model the split as a policy"). Its overhead refuses until the operator picks the user.slice and
-// system.slice reservations (gunbc.host.host_memory_observation srv2_resident_reservations), and this
-// tree's host_overhead_bytes reads that refusal as zero bytes, so srv2's tree would conserve on an
-// overhead nobody authored. The placement route refuses it instead (FixedOverheadUnavailable,
-// test.claim.host.host_resident_reservations_witness).
+// srv2's TREE CONSERVES ON ITS AUTHORED SPLIT (operator ruling 2026-12-13, gunbc.design_ruling
+// srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13): its overhead is the
+// 40 + 24 GiB resident reservations and its session pool the 53 GiB allowance, so the tree's three terms
+// fit its usable RAM.
 test fn witness_live_trees_conserve() -> Bool {
-  node_conserves(node: srv1_budget_tree)
-    && node_conserves(node: srv3_budget_tree)
+  conserves(s: srv1_budget_tree)
+    && conserves(s: srv2_budget_tree)
+    && conserves(s: srv3_budget_tree)
+}
+
+// A HOST WHOSE OVERHEAD NOBODY ESTABLISHED GETS NO TREE AND NO POOL, NOT A TREE BUILT ON ZERO. The
+// h11ssl unit-3 offer is in the fleet catalog and in no overhead row or census population, so its overhead
+// refuses -- and the refusal reaches the allocatable bytes, the runner pool and the tree, where this
+// module once read it as zero bytes and handed the host its whole RAM. srv2, authored, is the control.
+test fn witness_an_unestablished_overhead_refuses_the_tree_instead_of_charging_zero() -> Bool {
+  overhead_of(r: host_overhead_bytes(offer: supermicro_h11ssl_unit3_offer)) == 0 - 1
+    && bytes_of(b: host_allocatable_bytes(offer: supermicro_h11ssl_unit3_offer)) == 0 - 1
+    && (match host_budget_tree_at(name: "h11ssl-unit3", offer: supermicro_h11ssl_unit3_offer, session_slice: byte_size(0)) {
+      HostBudgetTreeRefused { reason: why } => string_contains(s: why, pattern: "host is not classified")
+      HostBudgetTreeDerived { tree: _ } => false
+    })
+    && overhead_of(r: host_overhead_bytes(offer: srv2_offer)) == 68719476736
 }
 
 // THE LIVE POOLS FOLLOW THE ARM srv1's SESSION RESERVATION ACTUALLY RESOLVES TO. This claim asserted
@@ -63,60 +123,52 @@ test fn witness_live_trees_conserve() -> Bool {
 // claim was red for a premise that had stopped holding. Each arm's relation is asserted instead,
 // so the fail-closed half still bites the day srv1 falls back to Unestablished.
 test fn witness_live_is_fail_closed() -> Bool {
-  let alloc = byte_size_count(b: host_allocatable_bytes(offer: srv1_offer))
-  let gha = byte_size_count(b: srv1_gha_runner_pool_budget())
-  let sess = byte_size_count(b: srv1_dashboard_session_pool_budget())
+  let alloc = bytes_of(b: host_allocatable_bytes(offer: srv1_offer))
+  let gha = bytes_of(b: srv1_gha_runner_pool_budget())
+  let sess = bytes_of(b: srv1_dashboard_session_pool_budget())
   match session_reservation_bytes(host: srv1_offer.supply.physical.identity) {
     ReservationBytes { bytes: b } =>
       sess == byte_size_count(b: b) && gha == alloc - byte_size_count(b: b) && gha > 0
     ReservationBytesNotApplicable => sess == 0 && gha == alloc
-    ReservationBytesUnestablished { cause: _ } => gha == 0 && sess == alloc
+    ReservationBytesUnestablished { cause: _ } => gha == 0 && sess == alloc && alloc >= 0
   }
 }
 
 test fn witness_measured_fixture_derives_positive_runner_pool() -> Bool {
   let tree = host_budget_tree_at(name: "srv1", offer: srv1_offer, session_slice: byte_size(fitting_slice()))
-  let runner_pool = match budget_tree_gha_runner_pool_node(tree: tree) {
-    BudgetChildFound { node: n } => byte_size_count(b: n.appropriation.ceiling)
-    BudgetChildMissing => 0
-  }
-  let expected = byte_size_count(b: host_allocatable_bytes(offer: srv1_offer)) - fitting_slice()
-  node_conserves(node: tree) && runner_pool > 0 && runner_pool == expected
+  let runner_pool = gha_pool_of(s: tree)
+  let expected = bytes_of(b: host_allocatable_bytes(offer: srv1_offer)) - fitting_slice()
+  conserves(s: tree) && runner_pool > 0 && runner_pool == expected
 }
 
 test fn witness_overcommit_fails_conservation() -> Bool {
   let tree = host_budget_tree_at(name: "srv1", offer: srv1_offer, session_slice: byte_size(oversized_slice()))
-  let runner_pool = match budget_tree_gha_runner_pool_node(tree: tree) {
-    BudgetChildFound { node: n } => byte_size_count(b: n.appropriation.ceiling)
-    BudgetChildMissing => 0
-  }
-  runner_pool == 0 && !node_conserves(node: tree)
+  gha_pool_of(s: tree) == 0
+    && (match tree {
+      HostBudgetTreeDerived { tree: t } => !node_conserves(node: t)
+      HostBudgetTreeRefused { reason: _ } => false
+    })
 }
 
 test fn witness_three_way_conservation_live() -> Bool {
-  let overhead = byte_size_count(b: srv1_fixed_overhead_bytes())
-  let gha = byte_size_count(b: srv1_gha_runner_pool_budget())
-  let dash = byte_size_count(b: srv1_dashboard_session_pool_budget())
-  overhead + gha + dash <= byte_size_count(b: srv1_host_ram())
+  let overhead = overhead_of(r: srv1_fixed_overhead_bytes())
+  let gha = bytes_of(b: srv1_gha_runner_pool_budget())
+  let dash = bytes_of(b: srv1_dashboard_session_pool_budget())
+  overhead >= 0 && gha >= 0 && dash >= 0 && overhead + gha + dash <= byte_size_count(b: srv1_host_ram())
 }
 
 test fn witness_two_pools_present() -> Bool {
-  let gha_found = match budget_tree_gha_runner_pool_node(tree: srv1_budget_tree) {
-    BudgetChildFound { node: _ } => true
-    BudgetChildMissing => false
-  }
-  let dash_found = match budget_tree_dashboard_session_pool_node(tree: srv1_budget_tree) {
-    BudgetChildFound { node: _ } => true
-    BudgetChildMissing => false
-  }
-  return gha_found && dash_found
+  has_child(s: srv1_budget_tree, name: "gha_runner_pool") && has_child(s: srv1_budget_tree, name: "dashboard_session_pool")
 }
 
 test fn witness_unknown_child_is_absent() -> Bool {
-  match budget_child_named(node: srv1_budget_tree, name: "__no_such_child__") {
-    BudgetChildFound { node: _ } => false
-    BudgetChildMissing => true
-  }
+  (match srv1_budget_tree {
+    HostBudgetTreeDerived { tree: t } => match budget_child_named(node: t, name: "__no_such_child__") {
+      BudgetChildFound { node: _ } => false
+      BudgetChildMissing => true
+    }
+    HostBudgetTreeRefused { reason: _ } => false
+  })
 }
 
 test fn witness_spawn_width_budget_within_per_runner_cap() -> Bool {
@@ -162,26 +214,32 @@ test fn witness_floor_budget_equals_selected_target_budget_holds() -> Bool {
 test fn witness_srv3_outbudgets_srv1_by_exactly_the_overhead_gap() -> Bool {
   let s1 = host_budget_tree_at(name: "srv1", offer: srv1_offer, session_slice: byte_size(fitting_slice()))
   let s3 = host_budget_tree_at(name: "srv3", offer: srv3_offer, session_slice: byte_size(fitting_slice()))
-  let p1 = match budget_tree_gha_runner_pool_node(tree: s1) {
-    BudgetChildFound { node: n } => byte_size_count(b: n.appropriation.ceiling)
-    BudgetChildMissing => 0
-  }
-  let p3 = match budget_tree_gha_runner_pool_node(tree: s3) {
-    BudgetChildFound { node: n } => byte_size_count(b: n.appropriation.ceiling)
-    BudgetChildMissing => 0
-  }
-  let gap = byte_size_count(b: host_overhead_bytes(offer: srv1_offer)) - byte_size_count(b: host_overhead_bytes(offer: srv3_offer))
+  let p1 = gha_pool_of(s: s1)
+  let p3 = gha_pool_of(s: s3)
+  let gap = overhead_of(r: host_overhead_bytes(offer: srv1_offer)) - overhead_of(r: host_overhead_bytes(offer: srv3_offer))
   let ram_gap = byte_size_count(b: host_ram_of(offer: srv3_offer)) - byte_size_count(b: host_ram_of(offer: srv1_offer))
   p3 > p1 && p3 > 0 && (p3 - p1) == gap + ram_gap && gap > 0
 }
 
-// srv2 LEFT THE LEGACY CLASS ON 2026-12-13: its overhead is its authored resident reservations, which
-// await the operator's ruling, so only srv1 keeps the 16 GiB allowance and the managed pair still shares
-// one figure.
-test fn witness_managed_hosts_share_one_overhead_and_srv1_keeps_the_legacy_allowance() -> Bool {
-  let legacy1 = byte_size_count(b: host_overhead_bytes(offer: srv1_offer))
-  let managed3 = byte_size_count(b: host_overhead_bytes(offer: srv3_offer))
-  let managed4 = byte_size_count(b: host_overhead_bytes(offer: srv4_offer))
-  legacy1 == 17179869184 && managed3 == managed4 && legacy1 > managed3
+// srv2 DERIVES ITS POOL BY THE SAME RULE AS srv1, FROM ITS OWN INPUTS. The two trees used to be
+// asserted equal up to the RAM gap because they shared one overhead; srv2 now carries its authored
+// resident reservations, so at the same session slice srv1's pool exceeds srv2's by exactly the RAM gap
+// plus the amount srv2's overhead exceeds srv1's -- same rule, different inputs, neither term transcribed.
+test fn witness_srv2_pool_follows_srv1s_rule_from_its_own_overhead() -> Bool {
+  let p1 = gha_pool_of(s: host_budget_tree_at(name: "srv1", offer: srv1_offer, session_slice: byte_size(fitting_slice())))
+  let p2 = gha_pool_of(s: host_budget_tree_at(name: "srv2", offer: srv2_offer, session_slice: byte_size(fitting_slice())))
+  let ram_gap = byte_size_count(b: host_ram_of(offer: srv1_offer)) - byte_size_count(b: host_ram_of(offer: srv2_offer))
+  let overhead_gap = overhead_of(r: host_overhead_bytes(offer: srv2_offer)) - overhead_of(r: host_overhead_bytes(offer: srv1_offer))
+  p1 > 0 && p2 > 0 && (p1 - p2) == ram_gap + overhead_gap
 }
 
+// srv2 LEFT THE LEGACY CLASS ON 2026-12-13: its overhead is its authored resident reservations, 40 GiB
+// for user.slice and 24 GiB for system.slice, so only srv1 keeps the 16 GiB allowance and the managed
+// pair still shares one figure.
+test fn witness_managed_hosts_share_one_overhead_srv1_keeps_the_allowance_and_srv2_its_reservations() -> Bool {
+  let legacy1 = overhead_of(r: host_overhead_bytes(offer: srv1_offer))
+  let reserved2 = overhead_of(r: host_overhead_bytes(offer: srv2_offer))
+  let managed3 = overhead_of(r: host_overhead_bytes(offer: srv3_offer))
+  let managed4 = overhead_of(r: host_overhead_bytes(offer: srv4_offer))
+  legacy1 == 17179869184 && reserved2 == 68719476736 && managed3 == managed4 && managed3 > 0 && legacy1 > managed3
+}
