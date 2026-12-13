@@ -1487,20 +1487,22 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "gunbc.serving.caller_backlog AttemptFence disposition: re-expressed on the one Fence or kept with a stated reason", days: 1),
     ],
   ]),
-  // Decomposition approved by snappy-ferret-335 (2026-12-13): two leaves, delete-first (each leaf deletes
-  // the duplicate it replaces and migrates THAT duplicate's consumers in the same PR); the effect-attempt
-  // record is modeled in std.temporal_effect beside its EffectAttemptIntent and referenced by
-  // product.fabric.execution; the runner_two_attempt_receipt.AttemptRecord is a host-probe receipt (a homonym,
-  // not merged on name).
-  // L1 re-estimated to 8 days by operator decision msg_c05e9e81 (escalation msg_d465589d, 2026-12-13, approved
-  // by default): the compatibility reader for the previous durable AttemptRecord format stays IN L1 (one PR), so
-  // main never deploys a decoder that strands live old-format records. If every_leaf_is_within_the_leaf_rule
-  // refuses 8, the leaf-rule tension is reported to the manager rather than worked around.
+  // Decomposition approved by snappy-ferret-335 (2026-12-13): delete-first (each leaf deletes the duplicate it
+  // replaces and migrates THAT duplicate's consumers in the same PR); the effect-attempt record is modeled in
+  // std.temporal_effect beside its EffectAttemptIntent and referenced by product.fabric.execution; the
+  // runner_two_attempt_receipt.AttemptRecord is a host-probe receipt (a homonym, not merged on name).
+  // Operator decision msg_c05e9e81 (escalation msg_d465589d, approved by default) kept the previous durable
+  // AttemptRecord format's compatibility reader IN this PR so main never ships a decoder that strands live
+  // old-format records; re-estimated at 8 days. Per manager ruling (msg_c0431fbb) that one pull request is
+  // orthogonal to a work item, the 8 days is recorded as two stage-0 leaves -- the record migration with its
+  // guards and controls (5 days) and the old-format compatibility reader (3 days) -- BOTH delivered together in
+  // #17958. L2 stays in stage 1 and therefore waits on both stage-0 leaves.
   decomposition(node: "execution-attempt-one-record", waits_on: [
     waits(item: "lease-fence-one-identity", from_stage: 3, into_stage: 0),
   ], stages: [
     [
-      leaf(label: "L1: gunbc.compute.attempt_lifecycle AttemptRecord re-expressed on the canonical product.fabric.execution Attempt<P>/ExecutionAttemptLineage<P>; its duplicated String identity/reference DELETED, and every consumer of that identity (host_capacity, test_run, compute_attempt_slots_root, and the harness/systemd/dispatch importers) migrated in the same PR; the compute provider reads it; the previous durable AttemptRecord format gets an explicit compatibility reader (typed legacy arm carrying only the keys/generation/state the old bytes establish, never a principal or lineage; the ordinal census attributes it by its carried keys; a legacy record is refused as a retry prior and is not resumed as current; the root-carry route moves legacy bytes verbatim) [operator decision msg_c05e9e81 / msg_d465589d]; red: a retry that does not cite its cause receipt is refused, and the compute provider's recovery still refuses a stale generation after migration; positive controls on the real compute route", days: 8),
+      leaf(label: "L1 (with L1-compat, both delivered in #17958): gunbc.compute.attempt_lifecycle AttemptRecord re-expressed on the canonical product.fabric.execution Attempt<P>/ExecutionAttemptLineage<P>; its duplicated String identity/reference DELETED, and every consumer of that identity (host_capacity, test_run, compute_attempt_slots_root, the harness/systemd/dispatch importers, and the session-placement grant.slot readers via attempt_record_reference) migrated in the same PR; the compute provider reads it; lineage admission refuses a non-citing retry BEFORE durable publication (the slot stays absent) and the cause receipt must name its prior exactly (declared component match, never a substring); the controller delegate's guard refuses a proposed Attempt.work that disagrees with the restored accepted Work; red: a retry that does not cite its cause receipt is refused, and the compute provider's recovery still refuses a stale generation after migration; positive controls on the real compute route", days: 5),
+      leaf(label: "L1-compat (delivered in #17958): the previous durable AttemptRecord format gets an explicit compatibility reader -- old bytes decode to a typed legacy arm carrying ONLY the attempt/work keys, generation and state the old writer established, never a principal or lineage; the session ordinal census attributes a legacy record by its carried keys so it never becomes unobservable and never starves another attempt's resume ordinal; a legacy record is refused as a retry prior and is never resumed or admitted as current; the root-carry route moves legacy bytes verbatim without re-encoding; controls on bytes produced by the old writer at 8d13c5c6d66; red removes the legacy arm and flips the legacy-arm read, the census attribution, and the verbatim carry", days: 3),
     ],
     [
       leaf(label: "L2: gunbc.compute.durable_attempt_controller ControllerAttempt's duplicated identity DELETED with its consumers migrated in the same PR; the effect-attempt record added in std.temporal_effect beside EffectAttemptIntent (a work Attempt holds its effect attempts -- submission, publication, cancellation, release -- each bound to its own authorization and EffectAttemptIntent), referenced by product.fabric.execution; ALSO carries the std.temporal_effect.LeaseEpoch representation migration carried forward from S4b's accepted handback (roadmap_authority lease-fence-one-identity, PR #17850) -- the fence stays std.durable_fence, but LeaseEpoch's representation is reconciled with the one execution-attempt record here; red: an effect attempt authorized for one intent cannot be replayed for another", days: 4),
