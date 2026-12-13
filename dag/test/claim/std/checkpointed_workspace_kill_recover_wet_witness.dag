@@ -2,18 +2,24 @@ module test.claim.std.checkpointed_workspace_kill_recover_wet_witness
 
 // S5 LEAF L2 — THE KILL-AND-RECOVER RECEIPT (node://attempt-workspace-keyed-and-fenced, wave 1).
 //
-// THE KILL IS AN INVOCATION THAT ENDS WITHOUT FINALIZING. No process is started here and no process
-// is killed here: there is no process harness in this file, because the ticket's "its worker killed"
-// is modeled by the one fact the contract actually rests on -- the invocation never finalized.
+// THE KILL IS AN INVOCATION THAT ENDS WITHOUT FINALIZING. No live process is killed here: there is
+// no process harness in this file, because the ticket's "its worker killed" is modeled by the one
+// fact the contract rests on -- the invocation ends without finalizing. Where the writer's run ends,
+// the party that holds it supplies a CALLER-OBSERVED CALLBACK COMPLETION
+// (`InvocationEndingEstablished`); a reader that has only the stored head and the absent receipt,
+// and has lost the observer's knowledge, must use `InvocationEndingUnestablished` and receives an
+// unobserved lifecycle, never an interruption.
 //
-// WHERE `Interrupted` COMES FROM, named exactly. It is produced in
-// std.checkpointed_workspace `workspace_invocation_standing`, in its `WorkspaceRecovered` arm together
-// with `FinalizeReceiptAbsent`, and that receipt value is not a guess: it is what
-// gunbc.fabric.fabric_storage_file_store `fabric_storage_file_head` answers --
-// `FabricHeadObserved { FabricHeadAbsent }` -- when it is asked at the name
-// std.checkpointed_workspace `workspace_finalize_receipt_name` derives from the INVOCATION. So the
-// standing comes from one store observation at one invocation-owned name, and from nothing else: not
-// from the head, not from a missing candidate, not from any process being alive or dead.
+// WHERE `Interrupted` COMES FROM, named exactly. It is produced in std.checkpointed_workspace
+// `workspace_invocation_standing` only when THREE facts stand together: (1) the recovery is
+// admitted and the recovered entry belongs to the invocation's workspace identity -- its own key
+// spelling equals the invocation's key spelling, which is a same-workspace identity association,
+// not ownership or write authority; (2) the receipt read by
+// gunbc.fabric.fabric_storage_file_store `fabric_storage_file_head` at the name
+// std.checkpointed_workspace `workspace_finalize_receipt_name` derives from the INVOCATION is
+// `FabricHeadObserved { FabricHeadAbsent }`; and (3) the caller supplies
+// `InvocationEndingEstablished`. Receipt absence alone is silence, not termination: not from the
+// head, not from a missing candidate, not from any process being alive or dead.
 //
 // THE WET CLAIM runs over a declared temporary root: the file-backed fabric store the same claim-shaped
 // route every wet fabric witness uses opens (`fabric_wet_scenario` + `fabric_wet_run` over
@@ -38,7 +44,8 @@ import std.fabric_storage {
   FabricObject, FabricObjectRef, fabric_object_ref_of, fabric_object_ref_eq,
   FabricHeadAbsent, FabricHeadAt, FabricHeadObserved, FabricHeadReadRefused,
   FabricObjectFetched, FabricObjectGetRefused, FabricObjectStored, FabricPutRefused,
-  FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
+  FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused, ExpectHeadAbsent,
+  fabric_object_ref_wire,
   FabricStorageFault, FabricObjectMissing, FabricReplyUndecodable, FabricStoreUnreachable,
 }
 import gunbc.fabric.fabric_storage_file_store {
@@ -80,7 +87,7 @@ import std.checkpointed_workspace {
 import gunbc.fabric.fabric_storage_file_blobs {
   FabricBlobFilePutVerdict, FabricBlobFileStored, FabricBlobFilePutRefused,
   FabricBlobFileAnswer, FabricBlobFileContent, FabricBlobFileMissing, FabricBlobFileFault,
-  fabric_blob_file_put, fabric_blob_file_get,
+  fabric_blob_file_put, fabric_blob_file_get, fabric_chunk_file_path,
 }
 
 // ── THE TWO READINGS, TAKEN THROUGH THE STORE'S OWN READS ──────────────────────────────────────
@@ -104,8 +111,9 @@ fn ws_read_head(store: FabricStorageOperations, name: NonEmptyStr) -> WorkspaceS
 }
 
 // THE FINALIZE-RECEIPT READING AT THE INVOCATION'S OWN NAME. Absence of a head here is the
-// interruption observation; a fault here is NOT absence, and refuses the standing rather than
-// inventing one. A name that holds bytes is reported unreadable rather than as a candidate, because
+// receipt-side fact of the ending judgment -- one of three, never the whole of it; a fault here is
+// NOT absence, and refuses the standing rather than inventing one. A name that holds bytes is
+// reported unreadable rather than as a candidate, because
 // no leaf of this node has written a receipt yet: leaf L3 owns the operation that writes one, and the
 // decode of what it holds ships with that operation.
 fn ws_read_receipt(store: FabricStorageOperations, name: NonEmptyStr) -> WorkspaceFinalizeReceipt {
@@ -282,7 +290,23 @@ test fn one_invocation_that_ends_without_finalizing_leaves_its_files_recoverable
             let second = ws_invocation(subject: subject, slot: slot, nonce: "run-b")
             let second_receipt = ws_read_receipt(store: store, name: workspace_finalize_receipt_name(invocation: second))
             let second_verdict = workspace_invocation_standing(invocation: second, recovery: recovery, receipt: second_receipt, ending: InvocationEndingUnestablished)
-            let no_candidate = ws_name_is_absent(store: store, name: workspace_candidate_name(candidate: ws_candidate(subject: subject, slot: slot, revision: "rev-1")))
+            // THE CANDIDATE NAME, DERIVED FROM THE RECOVERED IDENTITY ITSELF: the workspace identity
+            // of this invocation plus the canonical wire spelling of the recovered entry's OWN ref.
+            // A candidate standing at THIS name would be a publication; the synthetic "rev-1" name
+            // below stays blind to it, which is exactly what the sensitivity legs show.
+            let actual_ref = match recovery {
+              WorkspaceRecovered { stored: s } => Present { value: fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: s)) }
+              _ => Absent
+            }
+            let name_actual = match actual_ref {
+              Present { value: r } => workspace_candidate_name(candidate: ws_candidate(subject: subject, slot: slot, revision: r as String))
+              Absent => workspace_candidate_name(candidate: ws_candidate(subject: subject, slot: slot, revision: "no-recovery"))
+            }
+            let name_synth = workspace_candidate_name(candidate: ws_candidate(subject: subject, slot: slot, revision: "rev-1"))
+            let no_candidate = match actual_ref {
+              Present { value: _ } => ws_name_is_absent(store: store, name: name_actual)
+              Absent => false
+            }
             // 1. THE FILES. Recovered, and the recovered manifest is the one the writer committed:
             //    one entry, the path it wrote, the bytes' own digest as the chunk address, the byte
             //    count the blob plane measured off the staged file.
@@ -355,7 +379,27 @@ test fn one_invocation_that_ends_without_finalizing_leaves_its_files_recoverable
               StandingObserved { standing: StandingEnded { invocation: _, candidate: _, recovered: _ } } => false
               _ => true
             }
+            // 3b. THE OCCUPIED-NAME CONTROL (claim-owned store setup -- this leaf still writes no
+            //     finalize receipt; L3 owns that operation): publish an object and head at the
+            //     ACTUAL candidate name, and show the absence assertion is sensitive to it -- the
+            //     very name the check asks about now answers present, while the synthetic "rev-1"
+            //     name, being a different name, stays absent. A check that had asked only the
+            //     synthetic name would have called this run a clean one WITH a candidate published.
+            let cand_object = FabricObject { links: [], body: "the candidate that must defeat the absence assertion at the actual revision name" as NonEmptyStr }
+            let cand_stored = match fabric_storage_file_put(root: store, object: cand_object) {
+              FabricObjectStored { object: r } => fabric_object_ref_eq(a: r, b: fabric_object_ref_of(object: cand_object))
+              FabricPutRefused { fault: _ } => false
+            }
+            let cand_headed = match fabric_storage_file_append(root: store, name: name_actual, expected: ExpectHeadAbsent, object: cand_object) {
+              FabricHeadAdvanced { object: _, generation: _ } => true
+              FabricHeadMoved { expected: _, observed: _ } => false
+              FabricHeadAdvanceRefused { fault: _ } => false
+            }
+            let absence_defeated = !ws_name_is_absent(store: store, name: name_actual)
+            let synth_blind = ws_name_is_absent(store: store, name: name_synth)
+              && (name_actual as String) != (name_synth as String)
             files && standing && no_candidate && run_b_unobserved && names_apart && not_ended
+              && cand_stored && cand_headed && absence_defeated && synth_blind
           })
           }
         }
@@ -365,6 +409,99 @@ test fn one_invocation_that_ends_without_finalizing_leaves_its_files_recoverable
   }
 }
 
+
+// ── THE TRANSPORT'S OWN CONTROLS (WET, OVER CLAIM-OWNED TEMPORARY ROOTS) ──────────────────────
+//
+// These two labels exercise the file transport's VERIFICATION, which no other label in this file
+// can reach: B1 puts wrong bytes AT THE ENTRY'S CORRECT chunk pathname (the policy's own name,
+// via fabric_chunk_file_path) and demands that a get refuse them -- the digest is taken over the
+// captured content, so a name holding bytes that do not answer to its address delivers nothing,
+// while the same name holding the right bytes still delivers them. B2 shows a refused put
+// publishes nothing: content that does not digest to the address is refused BEFORE any create-new,
+// so the canonical name stays free and the subsequent correct put and get succeed.
+
+test fn a_chunk_holding_wrong_bytes_at_the_right_name_is_a_fault_never_content() -> Bool {
+  match fabric_wet_scenario(template: "/tmp/gunbc_workspace_chunk_fault.XXXXXX") {
+    FabricWetScenarioUnready { detail: _ } => false
+    FabricWetScenarioReady { instance: _, root: root } => {
+      let staged = join([root as String, "/worker.rs"], "") as NonEmptyStr
+      let worker_bytes = "fn main() {} // the verified-get control's bytes"
+      let staged_ok = Filesystem.Write(path: staged as FilePath, content: worker_bytes).success
+      let blob = match read_staged_fabric_blob(path: staged) {
+        FabricBlobRead { reading: r } => Present { value: r }
+        FabricBlobReadRefused { fault: _ } => Absent
+      }
+      if !staged_ok {
+        false
+      } else { match blob {
+        Absent => false
+        Present { value: reading } => {
+          let address = FabricBlobAddress { key: fabric_blob_reading_digest(reading: reading) }
+          let put_ok = match fabric_blob_file_put(root: root, address: address, reading: reading, content: worker_bytes as NonEmptyStr) {
+            FabricBlobFileStored { address: _, path: _ } => true
+            FabricBlobFilePutRefused { address: _, cause: _ } => false
+          }
+          let positive = match fabric_blob_file_get(root: root, address: address) {
+            FabricBlobFileContent { address: got_addr, content: got, size: _ } =>
+              fabric_blob_address_eq(a: got_addr, b: address) && (got as String) == worker_bytes
+            FabricBlobFileMissing { address: _ } => false
+            FabricBlobFileFault { address: _, cause: _ } => false
+          }
+          // WRONG BYTES AT THE CORRECT NAME, planted through the host directly -- the pathname is
+          // the transport's own policy name for THIS address, so only the digest can tell them apart.
+          let corrupt = match Filesystem.Write(path: fabric_chunk_file_path(root: root, address: address) as FilePath, content: "TORN -- wrong bytes at a true name").success {
+            true => match fabric_blob_file_get(root: root, address: address) {
+              FabricBlobFileFault { address: _, cause: _ } => true
+              _ => false
+            }
+            false => false
+          }
+          put_ok && positive && corrupt
+        }
+      } }
+    }
+  }
+}
+
+test fn a_refused_chunk_put_publishes_nothing_and_a_correct_retry_still_stands() -> Bool {
+  match fabric_wet_scenario(template: "/tmp/gunbc_workspace_chunk_retry.XXXXXX") {
+    FabricWetScenarioUnready { detail: _ } => false
+    FabricWetScenarioReady { instance: _, root: root } => {
+      let staged = join([root as String, "/worker.rs"], "") as NonEmptyStr
+      let worker_bytes = "fn main() {} // the refused-put control's bytes"
+      let staged_ok = Filesystem.Write(path: staged as FilePath, content: worker_bytes).success
+      let blob = match read_staged_fabric_blob(path: staged) {
+        FabricBlobRead { reading: r } => Present { value: r }
+        FabricBlobReadRefused { fault: _ } => Absent
+      }
+      if !staged_ok {
+        false
+      } else { match blob {
+        Absent => false
+        Present { value: reading } => {
+          let address = FabricBlobAddress { key: fabric_blob_reading_digest(reading: reading) }
+          // A put whose CONTENT does not digest to the address is refused BEFORE anything is
+          // published -- the honest reading digests to A, but this argument carries other bytes.
+          let refused = match fabric_blob_file_put(root: root, address: address, reading: reading, content: "OTHER bytes claiming A's name" as NonEmptyStr) {
+            FabricBlobFilePutRefused { address: _, cause: _ } => true
+            FabricBlobFileStored { address: _, path: _ } => false
+          }
+          let retried = match fabric_blob_file_put(root: root, address: address, reading: reading, content: worker_bytes as NonEmptyStr) {
+            FabricBlobFileStored { address: _, path: _ } => true
+            FabricBlobFilePutRefused { address: _, cause: _ } => false
+          }
+          let fetched = match fabric_blob_file_get(root: root, address: address) {
+            FabricBlobFileContent { address: got_addr, content: got, size: _ } =>
+              fabric_blob_address_eq(a: got_addr, b: address) && (got as String) == worker_bytes
+            FabricBlobFileMissing { address: _ } => false
+            FabricBlobFileFault { address: _, cause: _ } => false
+          }
+          refused && retried && fetched
+        }
+      } }
+    }
+  }
+}
 
 // ── THE SUPPLIED-VALUE CONTROLS AT THE MODULE'S OWN INTERFACE ──────────────────────────────────
 //

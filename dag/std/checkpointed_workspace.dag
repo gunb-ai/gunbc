@@ -576,17 +576,24 @@ fn workspace_candidate_name(candidate: WorkspaceCandidate) -> NonEmptyStr {
 // THE FINALIZE RECEIPT'S NAME: the INVOCATION's own name, with its own suffix. Keyed on the
 // INVOCATION -- not on the workspace, not on the key -- which is what keeps two invocations of
 // identical source from sharing one ending: each asks a name the other cannot answer for. Leaf L2
-// reads this name's ABSENCE (that absence is the interruption observation, and it is the ONLY thing
-// that produces `StandingInterrupted`); leaf L3 owns the operation that writes it.
+// reads this name's ABSENCE as the RECEIPT-SIDE fact of a three-fact judgment: `StandingInterrupted`
+// stands only when the recovered entry belongs to the invocation's workspace identity, this reading
+// is `FinalizeReceiptAbsent`, AND the caller supplies `InvocationEndingEstablished` (a
+// caller-observed completion of the invocation -- its type carries no proof of who observed what).
+// Absence here, alone, is silence about the ending, never an interruption; leaf L3 owns the
+// operation that writes this name.
 fn workspace_finalize_receipt_name(invocation: WorkspaceInvocation) -> NonEmptyStr {
   join([workspace_invocation_name(invocation: invocation) as String, ".finalized"], "") as NonEmptyStr
 }
 
 // WHAT THE STORE SAID AT ONE INVOCATION'S FINALIZE NAME. `FinalizeReceiptAbsent` is the reading the
-// store gives when nothing was ever written there -- the observation behind "this invocation ended
-// without finalizing". It is NOT inferred from the head, from a candidate, or from any process being
-// alive or dead: no live process is examined anywhere in this leaf, and the word "killed" in the
-// ticket's first slice means exactly this arm.
+// store gives when nothing was ever written there -- the RECEIPT-SIDE fact the ending judgment needs,
+// and nothing more: on its own it is silence about whether the invocation ever ended, and standing
+// additionally requires a recovered entry belonging to the invocation's workspace identity and a
+// caller-supplied `InvocationEndingEstablished`. It is NOT inferred from the head, from a candidate,
+// or from any process being alive or dead: no live process is examined anywhere in this leaf, and the
+// word "killed" in the ticket's first slice names an invocation that ends without finalizing -- not
+// an OS process kill.
 type WorkspaceFinalizeReceipt
   = FinalizeReceiptPresent { candidate: WorkspaceCandidate }
   | FinalizeReceiptAbsent
