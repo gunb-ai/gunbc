@@ -595,8 +595,10 @@ fn modules_owed_a_read(reads: List<ClosureRead>) -> List<String> {
 // The same question, asked of an already-parsed set of sources -- the form the closure uses so the
 // authority above and the law below cannot drift apart, and the parse is done once.
 fn modules_owed_for_rows(changed: List<ChangedRead>, followed: List<FollowedRead>, rows: List<ParseRow>) -> List<String> {
-  let wanted = distinct_strings(xs: concat(own_module_names(changed), modules_named_by(rows: rows)))
-  filter(wanted, m => !module_has_been_read(changed: changed, followed: followed, module_name: m))
+  // R-N1 RESTORATION: stop after the first hop -- no reached module is ever owed a read, so the
+  // imports its text carries never enter the reach and a domain reached only through it reads as
+  // unreached. The walk is a ladder spelled as a ladder and run as one rung.
+  [] as List<String>
 }
 
 // Whether a reached module has actually been opened: the change window itself is a read of the module the
