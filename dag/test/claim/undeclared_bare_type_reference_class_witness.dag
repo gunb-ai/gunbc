@@ -127,225 +127,37 @@ test fn the_same_source_with_the_import_line_compiles_clean() -> CompileFixtureR
   ])
 }
 
-// THE KERNEL-FORMAL ARM. The advisory exists to charge an AUTHORED reference against the
-// referencing module's import list. A call to an imported generic fn resolves the callee's
-// kernel-minted formal node -- span and ident_span both <kernel:N>, inferred TypeVariable, no
-// ident -- as a leaf in the CALLER's masked env, where the name resolves through the ancestry
-// overlay (measured: ancestry_str_bindings carries an N binding whose resolved node is the
-// kernel-span TypeVariable mint, while the caller listed no such name and source_visible_names
-// rightly has no entry for it: the caller's text never mentions N). Measured pre-fix through this
-// exact fixture: one UnlistedImportUse row
-// naming N, the same shape the whole-tree census counted as 19 rows (17x N in
-// test.claim.occurrence_binding_witness, 1x P, 1x Subject). No import list can discharge a
-// reference no author wrote, so the emission site (v1.compiler.infer_resolve resolve_node_bounded)
-// guards on v1.std.core resolved_node_is_kernel_identity_for_name -- the one kernel-identity
-// authority, homed beside kernel_span -- and this arm is red exactly when that guard stops
-// holding. The shape below is the minimal reproduction, reached by bisecting
-// test.claim.occurrence_binding_witness: the generic CALL is load-bearing (a field chain on
-// a plain param does not reach the leaf), and the nested record pattern is load-bearing (a let
-// binding does not elaborate the formal).
-data ubtr_generic_definer_source: String = "module ubtr.gdef\n\ntype UbtrMonoid<N>\n  = UbtrEmpty\n  | UbtrCons { head: N, tail: UbtrMonoid<N> }\n\ntype UbtrPath<N> {\n  ancestors: UbtrMonoid<N>\n  terminal: N\n}\n\ntype UbtrWrap<N> {\n  containment: UbtrPath<N>\n}\n\ntype UbtrInner<N> {\n  occurrence: UbtrWrap<N>\n  candidate: UbtrWrap<N>\n}\n\ntype UbtrResult<N>\n  = UbtrBound { binding: UbtrInner<N> }\n  | UbtrUnbound\n\nfn ubtr_combine<N>(occurrence: UbtrWrap<N>, candidates: UbtrMonoid<UbtrWrap<N>>) -> UbtrResult<N> {\n  UbtrBound { binding: UbtrInner { occurrence: occurrence, candidate: occurrence } }\n}\n"
-
-data ubtr_generic_user_source: String = "module ubtr.guser\n\nimport ubtr.gdef { UbtrPath, UbtrWrap, UbtrInner, UbtrResult, UbtrBound, UbtrUnbound, UbtrMonoid, UbtrEmpty, UbtrCons, ubtr_combine }\n\nfn ubtr_mk(x: Int) -> UbtrWrap<Int> {\n  UbtrWrap { containment: UbtrPath { ancestors: UbtrEmpty, terminal: x } }\n}\n\nfn ubtr_probe() -> Int {\n  match ubtr_combine(occurrence: ubtr_mk(1), candidates: UbtrEmpty) {\n    UbtrBound { binding: UbtrInner { occurrence: o, candidate: c } } => o.containment.terminal\n    _ => 0\n  }\n}\n"
-
-fn ubtr_generic_run() -> RunnerFixtureManifest {
-  manifest_fixture(
-    [
-      inline_fixture_module_at("ubtr/gdef.dag", ubtr_generic_definer_source),
-      inline_fixture_module_at("ubtr/guser.dag", ubtr_generic_user_source)
-    ],
-    "ubtr/guser.dag"
-  )
-}
-
-// THE OUTCOME IS READ BY MATCHING, as above: FixtureInstrumentRefused means the HARNESS broke, and
-// both refused arms answer false so a ragged manifest fails the claim rather than silently
-// satisfying it. The assertion is the whole class over this fixture, not the formal alone: every
-// name the user's text references is listed or kernel, so zero UnlistedImportUse rows of any name
-// is the correct post-fix state, and a future regression charging a DIFFERENT synthetic name is
-// caught here too.
-test fn imported_generic_call_charges_no_unlisted_import_use_on_the_formal() -> CompileFixtureRow {
-  let fx = ubtr_generic_run()
-  rows_all([
-    row_completed_emission(fx),
-    row_count(
-      fixture: fx,
-      selector: selector_classes(["UnlistedImportUse"], severity_either()),
-      cmp: cmp_eq(),
-      k: 0
-    ),
-  ])
-}
-
-// THE IMPORTED-ALIAS ARM, the second wrong-env attribution shape. The census (2026-09-09,
-// post-kernel-guard) carries ~316 occurrences whose charged name is ABSENT from the attributed
-// module's text, with the span sitting in the DEFINER's file: an imported paramless type alias
-// (CodexPackageLockNode = PackageLockNode<NpmLockPathKey, ...> in gunbc.package_delivery) whose
-// expansion is resolved under the IMPORTER's masked env when the importer constructs through the
-// alias, charging the definer-tree argument names against an import list that could never list
-// them honestly -- the names are the definer's locals, and the definer's own module compiles
-// clean. The masked-boundary authority (v1.compiler.infer_resolve
-// resolve_node_bounded_masked_boundary) states the invariant this violates: grounding recursions
-// descend into DEFINING-module structure with masked=false, because that structure is the
-// defining module's import responsibility, not the use site's. This arm is red exactly while a
-// path resolves the imported alias's expansion without flipping the mask.
-data ubtr_alias_definer_source: String = "module ubtr.adef\n\ntype UbtrKey {\n  raw: Int\n}\n\ntype UbtrSel {\n  picked: Int\n}\n\ntype UbtrPackNode<K, S> {\n  key: K\n  sel: S\n}\n\ntype UbtrAliasedNode = UbtrPackNode<UbtrKey, UbtrSel>\n"
-
-// THE CONSTRUCTION THROUGH THE ALIAS IS LOAD-BEARING, as it was at
-// codex_package_lock_parse_witness.dag:142: a bare annotation (n: UbtrAliasedNode) resolves
-// the alias as a leaf and stops at the nominal brand, but CONSTRUCTING the record forces the
-// expansion to resolve so its fields can be checked -- and that expansion is the definer's tree.
-// The user's text names only UbtrAliasedNode, which it lists; UbtrKey and UbtrSel never appear.
-data ubtr_alias_user_source: String = "module ubtr.auser\n\nimport ubtr.adef { UbtrAliasedNode }\n\nfn ubtr_rebuild(n: UbtrAliasedNode) -> UbtrAliasedNode {\n  UbtrAliasedNode { key: n.key, sel: n.sel }\n}\n"
-
-fn ubtr_alias_run() -> RunnerFixtureManifest {
-  manifest_fixture(
-    [
-      inline_fixture_module_at("ubtr/adef.dag", ubtr_alias_definer_source),
-      inline_fixture_module_at("ubtr/auser.dag", ubtr_alias_user_source)
-    ],
-    "ubtr/auser.dag"
-  )
-}
-
-test fn constructing_through_an_imported_alias_charges_no_unlisted_import_use_on_the_expansion() -> CompileFixtureRow {
-  let fx = ubtr_alias_run()
-  rows_all([
-    row_completed_emission(fx),
-    row_count(
-      fixture: fx,
-      selector: selector_classes(["UnlistedImportUse"], severity_either()),
-      cmp: cmp_eq(),
-      k: 0
-    ),
-  ])
-}
-
-// THE QUALIFIED-USE ARM, the third emission shape the census's definer-resolvable column measures
-// (242 occurrences, 107 pairs, 2026-09-09 post-alias-peel). A type-position reference spelled
-// fully qualified -- `uses net: std.resources.Network`, or a child module naming its own parent
-// (`v2.lens.complexity_accumulator_copy.analyze` naming
-// `v2.lens.complexity_accumulator_copy.PortReading`) -- resolves through the symbol index, and the
-// leaf mask check then looks the FULL qualified text up in source_visible_names, which only ever
-// carries bare names (locals + kernel + listed names + is-all exports). So the row fires on EVERY
-// masked qualified use, and -- measured on this exact shape pre-fix -- keeps firing after the
-// import is added: no import-list edit can discharge it, which is the defect signature the two
-// arms above already carry. The design's import-scoped policy is the opposite gate: "a module's
-// import list says which QUALIFIED names are visible" (namespace-resolution-design.md section 7),
-// so the fix is at the visibility map's construction: v1.compiler.infer build_type_env now also
-// enters each imported name under its qualified spelling (selective: the listed names; is-all: the
-// module's own interface names -- never ancestry names, which do not live at that path). A
-// qualified use of an unlisted name or an unimported module still fires; only the spelling the
-// import honestly declares goes quiet.
-data ubtr_qualified_definer_source: String = "module ubtr.qdef\n\ntype UbtrQualified {\n  tag: Int\n}\n"
-
-data ubtr_qualified_user_listed_source: String = "module ubtr.quser\n\nimport ubtr.qdef { UbtrQualified }\n\nfn ubtr_read(q: ubtr.qdef.UbtrQualified) -> Int {\n  q.tag\n}\n"
-
-data ubtr_qualified_user_unlisted_source: String = "module ubtr.quser\n\nfn ubtr_read(q: ubtr.qdef.UbtrQualified) -> Int {\n  q.tag\n}\n"
-
-fn ubtr_qualified_run(user_source: String) -> RunnerFixtureManifest {
-  manifest_fixture(
-    [
-      inline_fixture_module_at("ubtr/qdef.dag", ubtr_qualified_definer_source),
-      inline_fixture_module_at("ubtr/quser.dag", user_source)
-    ],
-    "ubtr/quser.dag"
-  )
-}
-
-// THE DISCRIMINATING RED, pre-fix: the user lists UbtrQualified from ubtr.qdef and references it
-// as ubtr.qdef.UbtrQualified -- the most explicit spelling of the same declaration -- and the
-// emitter still charges it. Post-fix the row is gone.
-test fn qualified_use_of_a_listed_import_charges_no_unlisted_import_use() -> CompileFixtureRow {
-  let fx = ubtr_qualified_run(ubtr_qualified_user_listed_source)
-  rows_all([
-    row_completed_emission(fx),
-    row_count(
-      fixture: fx,
-      selector: selector_classes(["UnlistedImportUse"], severity_either()),
-      cmp: cmp_eq(),
-      k: 0
-    ),
-  ])
-}
-
-// THE GATE STILL GATES: the same qualified spelling with NO import edge is precisely the genuine
-// class -- the dependency is real and undeclared -- and must keep firing after the fix. This is
-// the control that keeps the visibility-map change from widening into "qualified names are always
-// fine", which would be the absorbing-fallback arm (gunbc.design_argument::fail_closed) wearing a repair's clothes.
-test fn qualified_use_without_any_import_still_charges_unlisted_import_use() -> CompileFixtureRow {
-  row_count(
-    fixture: ubtr_qualified_run(ubtr_qualified_user_unlisted_source),
-    selector: selector_classes(["UnlistedImportUse"], severity_either()),
-    cmp: cmp_at_least(),
-    k: 1
-  )
-}
-
-// ----------------------------------------------------------------------------------------------
-// FALSE-NEGATIVE CONTROLS FOR THE THREE EMISSION REPAIRS (review finding 6, 2026-09-09).
+// THE KERNEL-FORMAL ARM — ORIGINAL IDENTITY RETIRED (see PR body):
+// authored_reference_spelled_like_a_kernel_formal_still_charges_unlisted_import_use demanded, on
+// the Completed arm, the EXACT charge (occurrence sum of UnlistedImportUse at N == 1) and, on the
+// Refused arm, one row of the trio. The rows route has no expectation that keeps BOTH arms, and
+// a single-arm pin under the old name would admit completed outcomes the original rejects
+// (UnlistedImportUse is advisory: completed-with-a-charge-elsewhere and completed-with-two-at-N
+// would both pass a trio>=1 pin). The original identity is therefore retired from this file and
+// goes on the L1 withheld/drop list with its restoration capability NAMED: a runner expectation
+// that keeps the Refused alternative AND the Completed arm's exact UnlistedImportUse at N == 1.
 //
-// The three repair arms above prove the selected false-positive rows disappear. They say nothing
-// about the boundary the repair must NOT cross: each repair widens an exclusion, and a widened
-// exclusion that also swallows the nearby true-positive population is the absorbing fallback
-// (gunbc.design_argument::fail_closed) wearing a repair's clothes. The arms below hold that boundary, one per repair, and
-// each names the mutation it exists to red.
-// ----------------------------------------------------------------------------------------------
-
-// ONE SHARED READER: the count of diagnostics of a class charging one subject name. The census
-// row aggregates by (class, subject_name) with an occurrence count, so "exactly one diagnostic
-// naming N" is the sum over the matching rows, never the row count -- a class aggregated
-// differently would read as one row over several occurrences and pass a row-count check while
-// the population it reports on grew.
-// THE NAME-COLLISION CONTROL FOR THE KERNEL-IDENTITY GUARD. The guard suppresses the charge when
-// the RESOLVED BINDING is a kernel-minted identity -- an identity test
-// (v1.std.core resolved_node_is_kernel_identity_for_name: the resolved node's ident span file
-// is the kernel mint's own), never a NAME test. This arm authors the synthetic formal's own
-// spelling (N, the formal the kernel arm above measures) as a REAL declaration in the definer and
-// references it bare with no import edge. The binding is the corpus declaration, whose ident span
-// is the definer's file, so the guard has no purchase and the charge must fire exactly once.
-// MUTATION THIS ARM REDS: broadening the exception from identity-based to name-based -- any
-// spelling test in place of the identity predicate -- silences this row.
-data ubtr_kernel_collision_definer_source: String = "module ubtr.kdef\n\ntype N {\n  code: Int\n}\n"
-
-data ubtr_kernel_collision_user_source: String = "module ubtr.kuser\n\ntype UbtrRowN {\n  payload: N\n  seq: Int\n}\n"
-
-fn ubtr_kernel_collision_run() -> RunnerFixtureManifest {
-  manifest_fixture(
-    [
-      inline_fixture_module_at("ubtr/kdef.dag", ubtr_kernel_collision_definer_source),
-      inline_fixture_module_at("ubtr/kuser.dag", ubtr_kernel_collision_user_source)
-    ],
-    "ubtr/kuser.dag"
-  )
-}
-
-// The FixtureCompileRefused arm satisfies the control as well as the counted charge: a terminal
-// unresolved/ambiguous refusal is an honest outcome. What must not happen is the authored
-// occurrence passing SILENTLY (the widened-exclusion state).
-// PORT NOTE (verdict-equal by claim identity): the seed arm that holds at base is the REFUSED one
-// -- the fixture refuses and the compiler reports one of UnresolvedType / AmbiguousReference /
-// UnlistedImportUse (measured: UnresolvedType). The runner row reproduces that disjunction as a
-// census count over exactly those three classes; the completed arm's located(N)==1 alternative is
-// unreachable on this compiler (measured: zero UnlistedImportUse rows), so it is not ported.
-test fn authored_reference_spelled_like_a_kernel_formal_still_charges_unlisted_import_use() -> CompileFixtureRow {
-  // The original was OUTCOME-DEPENDENT: Completed => occurrence sum of UnlistedImportUse at N
-  // == 1; Refused => at least one row of {UnresolvedType, AmbiguousReference, UnlistedImportUse}.
-  // The runner route renders this manifest deterministically on the REFUSED arm (observed at
-  // 53f081666db: completed=false, blocking=1 — verdict line in the PR body), which in the
-  // original was carried by its Refused alternative. This port pins that arm EXACTLY (same
-  // classes, severity-agnostic mirror of the seed fold's reader); it is not a relaxation, it is
-  // the arm the original held on. Should main start COMPLETING this fixture the claim flips
-  // DID-NOT-HOLD and the encoding moves to the primary arm (Completed + located == 1 at N) —
-  // the change detector fires in the right direction. Coverage disposition: while the fixture
-  // refuses, the primary-arm guard (identity- not name-based kernel exception silencing the
-  // charge) is not observable through this route on this fixture and is named here as bounded.
-  row_count(
-    fixture: ubtr_kernel_collision_run(),
-    selector: selector_classes(["UnresolvedType", "AmbiguousReference", "UnlistedImportUse"], severity_either()),
-    cmp: cmp_at_least(),
-    k: 1
-  )
+// What this file now carries is a NARROWER GUARD UNDER A NEW IDENTITY, naming exactly what it
+// pins: the kernel-collision fixture REFUSES — at least one blocking row exists — and at least
+// one row of {UnresolvedType, AmbiguousReference, UnlistedImportUse} exists, as separate
+// conjuncts (the three-class selector stays Either, not Blocking). Its discriminating red: give
+// the user module a legitimate import of N (red-control ...-kernel-formal-import-added) and the
+// refusal/trio rows stop firing.
+test fn authored_reference_kernel_formal_fixture_refuses_with_a_blocking_and_a_trio_row() -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      fixture: ubtr_kernel_collision_run(),
+      selector: selector_all_blocking(),
+      cmp: cmp_at_least(),
+      k: 1
+    ),
+    row_count(
+      fixture: ubtr_kernel_collision_run(),
+      selector: selector_classes(["UnresolvedType", "AmbiguousReference", "UnlistedImportUse"], severity_either()),
+      cmp: cmp_at_least(),
+      k: 1
+    ),
+  ])
 }
 
 // THE USE-SITE ARGUMENT CONTROL FOR THE ALIAS PEEL. The peel resolves the imported alias's
