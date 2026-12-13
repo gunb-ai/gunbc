@@ -1089,3 +1089,60 @@ fn a_settled_attempt_refuses_a_second_terminal_on_the_payload_route_cell(root: N
   }
   }
 }
+
+// P1-2 (execution-attempt-one-record): A RETRY MUST BE REFUSED AT THE OPEN, BEFORE ANY PUBLICATION, AND LEAVE
+// THE SLOT ABSENT. The decoder already refuses a nonciting retry, but refusing only at decode lets an
+// otherwise-valid-window retry occupy the slot and return success, so its NEXT read is AttemptSlotUnreadable over
+// bytes it just wrote. This exercises the production open path on a claim-owned store: a citing retry opens and
+// reads back; a nonciting retry is refused and NOTHING is written (the slot stays AttemptSlotAbsent).
+test fn a_retry_opened_at_a_claim_owned_store_refuses_an_uncited_cause_and_leaves_the_slot_absent() -> Bool {
+  let root = fresh_root()
+  let ok = match flat_slots_at(root: root as String) {
+    Absent => false
+    Present { value: slots } => {
+      let prior_id = FabricIdentity { principal: "witness-principal" as NonEmptyStr, key: "attempt-prior" as ExecutionAttemptKey }
+      let citing = attempt_record_with_lineage(
+        principal: "witness-principal" as NonEmptyStr, work_key: "work-citing" as NonEmptyStr, attempt_key: "attempt-citing" as NonEmptyStr,
+        lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["attempt-prior", "#oom-kill"], "") as ObservationReceiptRef },
+        unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" })
+      let nonciting = attempt_record_with_lineage(
+        principal: "witness-principal" as NonEmptyStr, work_key: "work-nonciting" as NonEmptyStr, attempt_key: "attempt-nonciting" as NonEmptyStr,
+        lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: "it-probably-died" as ObservationReceiptRef },
+        unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" })
+      let open_valid = attempt_open(store: slots, record: citing)
+      let open_bad = attempt_open(store: slots, record: nonciting)
+      let read_valid = attempt_slot_read(store: slots, reference: attempt_record_reference(r: citing) as NonEmptyStr)
+      let read_bad = attempt_slot_read(store: slots, reference: attempt_record_reference(r: nonciting) as NonEmptyStr)
+      (match open_valid { AttemptAdvanced { state: _, generation: _ } => true _ => false })
+        && (match open_bad { AttemptTransitionRefused { detail: _ } => true _ => false })
+        && (match read_valid { AttemptSlotHeld { record: _, generation: _ } => true _ => false })
+        && (match read_bad { AttemptSlotAbsent => true _ => false })
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root)
+  ok && removed.success
+}
+
+// P2-4 (execution-attempt-one-record): THE CAUSE MUST NAME THE PRIOR EXACTLY. Matching positive -- the receipt's
+// referenced component before '#' equals the prior key, so the retry is admitted.
+test fn a_retry_citing_its_prior_exactly_is_admitted() -> Bool {
+  let prior_id = FabricIdentity { principal: "witness-principal" as NonEmptyStr, key: "attempt-1" as ExecutionAttemptKey }
+  let r = attempt_record_with_lineage(
+    principal: "witness-principal" as NonEmptyStr, work_key: "work-1" as NonEmptyStr, attempt_key: "attempt-retry" as NonEmptyStr,
+    lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["attempt-1", "#oom-kill"], "") as ObservationReceiptRef },
+    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" })
+  match attempt_record_decode(text: attempt_record_wire(r: r)) { Present { value: _ } => true Absent => false }
+}
+
+// P2-4 (execution-attempt-one-record): A SUBSTRING IS NOT AN EXACT REFERENCE. The receipt was minted for the
+// DIFFERENT, prefix-related prior "attempt-10"; a substring test accepts it ("attempt-10#oom-kill" contains
+// "attempt-1"), but the referenced component before '#' is "attempt-10", not the declared prior "attempt-1" -- so
+// the retry is refused. Removing the exact-match guard (back to a substring) is the discriminating red.
+test fn a_retry_whose_receipt_shares_only_a_prefix_with_its_prior_is_refused() -> Bool {
+  let prior_id = FabricIdentity { principal: "witness-principal" as NonEmptyStr, key: "attempt-1" as ExecutionAttemptKey }
+  let r = attempt_record_with_lineage(
+    principal: "witness-principal" as NonEmptyStr, work_key: "work-1" as NonEmptyStr, attempt_key: "attempt-retry" as NonEmptyStr,
+    lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["attempt-10", "#oom-kill"], "") as ObservationReceiptRef },
+    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" })
+  match attempt_record_decode(text: attempt_record_wire(r: r)) { Absent => true Present { value: _ } => false }
+}
