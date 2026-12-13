@@ -2464,13 +2464,41 @@ fn rust_ident_lex_rule() -> LexRule {
   }
 }
 
-fn rust_staging_match_additional_lex_rules() -> List<LexRule> {
+// RUST'S MATCH FORM, SPELLED: the keyword and the fat arrow. These are Rust's own spellings for Rust's
+// own match form -- the arm shape that selects them is already a Rust row (rust_type_expression_projection's
+// `match_token: ^rust_token_unwired_match`, `fat_arrow: ^rust_token_unwired_fat_arrow`) -- and they were
+// homed instead as a property of ONE target profile, `rust_staging_match_additional_lex_rules`. The
+// production boundary therefore could not spell a match at all: `rust_target_model()` lexes with
+// `rust_production_lex_rules()` = fn_add ++ value-expression families, which has `true`, `false` and `,`
+// and no rule for either row, so every emitted match refused with
+// `target_lex_rule_literal_not_found @ <synthetic node occurrence "rust_token_unwired_match">` (measured
+// 2026-12-13, roadmap node native-test-verdict-realization first slice, at rev fc295082cda with the kept
+// generation-one door; the refusal is the target's, not inference's -- v2.compiler.infer's literal arm
+// family accepts a match over a kernel Bool and hands it to a target that cannot spell it). That was the
+// earliest unjustified boundary on the emit path for such a match: not the arm's meaning, not the scrutinee's
+// type, a missing row in the census that reads the arm's own shape.
+//
+// The rows have ONE home here and every profile reads it, so a profile may differ in what it ADDS to the
+// census and never in whether Rust's match is spellable (gunbc.design_argument::single_authority). The order
+// a census lists its rules is load-bearing (`lex_rule_fixed_spelling`: the first rule for a class wins), so
+// each profile appends these rather than re-spelling the list.
+fn rust_match_form_lex_rules() -> List<LexRule> {
   [
     rust_lex_rule(token_class: ^rust_token_unwired_match, text: "match "),
-    rust_lex_rule(token_class: ^rust_token_unwired_fat_arrow, text: " => "),
-    rust_lex_rule(token_class: ^rust_token_kw_true, text: "true"),
-    rust_lex_rule(token_class: ^rust_token_kw_false, text: "false")
+    rust_lex_rule(token_class: ^rust_token_unwired_fat_arrow, text: " => ")
   ]
+}
+
+// The staging profile adds the bool literals beside the match form because its census reaches no further
+// than fn_add otherwise; the match-form rows are READ, not restated.
+fn rust_staging_match_additional_lex_rules() -> List<LexRule> {
+  list_append(
+    left: rust_match_form_lex_rules(),
+    right: [
+      rust_lex_rule(token_class: ^rust_token_kw_true, text: "true"),
+      rust_lex_rule(token_class: ^rust_token_kw_false, text: "false")
+    ]
+  )
 }
 
 fn rust_staging_lex_rules() -> LexRuleSet {
@@ -2561,8 +2589,11 @@ fn rust_fn_add_lex_rules() -> LexRuleSet {
 fn rust_production_lex_rules() -> LexRuleSet {
   LexRuleSet {
     rules: list_append(
-      left: rust_fn_add_lex_rules().rules,
-      right: rust_value_expression_family_lex_rules()
+      left: list_append(
+        left: rust_fn_add_lex_rules().rules,
+        right: rust_value_expression_family_lex_rules()
+      ),
+      right: rust_match_form_lex_rules()
     ),
     modes: []
   }
