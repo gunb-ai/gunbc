@@ -285,6 +285,15 @@ fn silent_claim_escalation(
   FromClaimStanding { standing: silent_claim_standing(envs: envs, claim: claim, read_on: read_on) }
 }
 
+// THE SAME CARRIER FOR A STANDING SOMEONE ALREADY HAS. A consumer that has just read the standing hands it
+// over instead of asking this module to read the ledger, the claim's recorded_at day and the plan a SECOND
+// time for a claim it has already stood up -- the served projection is that consumer (it reads every
+// standing of the item once, then classifies each from the value in hand). Same arm, same carrier, no second
+// read: the escalation carries the standing the LAW answered with, so nothing is re-decided on the way.
+fn silent_claim_escalation_of_standing(standing: ClaimStanding) -> ReplanEscalation {
+  FromClaimStanding { standing: standing }
+}
+
 // EVERY CLAIM AN ITEM'S OWN LOG RECORDS, each with its standing, at one date. This is what the served
 // work-item projection reads, so a claim cannot fall out of the view: it is not filtered to the overdue
 // ones, not filtered to the open ones, and never widened when the ledger refuses -- a refused claim leaves

@@ -17,10 +17,11 @@
 // inside its deadline: it is reported with its own cause.
 //
 // THE CONSUMERS ARE REAL. Control (a) is proved twice over: at the READ level (the standing and the classifier's
-// verdict) and at the SERVED surface — `roadmap_projection_row_read` / `roadmap_projection_document_for_read`, the
-// standing/balance view the ctrl Roadmap Timeline reads — where the row's `claims` list carries the silent standing,
-// its key, its declared and elapsed days and the classifier's verdict. An open claim past its deadline is never a
-// silent absence in what the node serves.
+// verdict) and at the SERVED surface — `roadmap_projection_document_for_read`, the one call the /projection.json
+// surface makes, whose own `claims` section carries the silent standing, its key, its declared and elapsed days
+// and the classifier's verdict. An open claim past its deadline is never a silent absence in what the node serves
+// — and the served projection witness (roadmap_work_item_projection_witness) shows that report surviving a
+// timeline refusal, this read's own case among them.
 //
 // WHAT THIS WITNESS DOES NOT CLAIM: that the replan is decided (out of scope — the classifier only reports the
 // source), that the escalation is ROUTED anywhere (the escalations-route-to-the-replan work item), the balance
@@ -65,8 +66,7 @@ import gunbc.roadmap.roadmap_silent_claim {
   claim_declared_working_days, claim_elapsed_working_days,
 }
 import gunbc.roadmap.roadmap_work_item_projection {
-  ProjectionRow, ProjectionRowResult, ProjectionRowBuilt, ProjectionClaimStanding,
-  roadmap_projection_row_read, roadmap_projection_document_for_read,
+  roadmap_projection_document_for_read,
 }
 
 // ─── fixtures ─────────────────────────────────────────────────────────────────
@@ -202,63 +202,44 @@ test fn the_escalation_is_reported_at_the_declared_bound_it_passes() -> Bool {
   }
 }
 
-// CONTROL (a) AT THE SERVED CONSUMER. The same silent claim, read through the served standing/balance view: the
-// row's `claims` list carries the standing with its key, its declared and elapsed days and the classifier's verdict,
-// and the served document carries them on the wire — so a silent claim is never a silent absence in what is served.
-test fn the_silent_claim_reaches_the_served_row_and_document() -> Bool {
+// CONTROL (a) AT THE SERVED CONSUMER. The same silent claim, read through the served composition: the document's
+// own `claims` section carries the standing with its key, its declared and elapsed days and the classifier's
+// verdict, on the wire — so a silent claim is never a silent absence in what the node serves.
+test fn the_silent_claim_reaches_the_served_document() -> Bool {
   match checked_int_to_nat(n: 1) {
     Absent => false
     Present { value: findings } => {
       let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-11-17T09:00:00Z")
-      let doc = roadmap_projection_document_for_read(
+      let doc = serialize_json(v: roadmap_projection_document_for_read(
         nodes: [real_item()], read_on_date: day(2026, 11, 24), workers: BeltCapacity { max_concurrent: 4 },
-        findings_count: findings, standings: open_standings(), envs: [claim])
-      match roadmap_projection_row_read(
-        node: real_item(), read_date: day(2026, 11, 24), workers: BeltCapacity { max_concurrent: 4 },
-        findings_count: findings, standings: open_standings(), envs: [claim]) {
-        ProjectionRowBuilt { row: row, day_priors: _ } =>
-          ((count(row.claims)) == (1))
-          && match row.claims.first() {
-            Present { value: ProjectionClaimStanding { claim: c, standing_key: key, declared_working_days: declared, elapsed_working_days: elapsed, replan_criterion: criterion } } =>
-              ((c) == (claim.id))
-                && ((key) == ("silent_past_declared_deadline" as NonEmptyStr))
-                && ((declared) == (Present { value: 5 }))
-                && ((elapsed) == (Present { value: 5 }))
-                && ((criterion) == ("meets_replan_criterion" as NonEmptyStr))
-                && string_contains(s: serialize_json(v: doc), pattern: "silent_past_declared_deadline")
-                && string_contains(s: serialize_json(v: doc), pattern: "meets_replan_criterion")
-            Absent => false
-          }
-        ProjectionRowRefused { refusal: _ } => false
-      }
+        findings_count: findings, standings: open_standings(), envs: [claim]))
+      string_contains(s: doc, pattern: "\"claims\": [{\"item\": \"namespace-reference-derived-closure\", \"claims\": [{\"claim\": \"")
+        && string_contains(s: doc, pattern: claim.id)
+        && string_contains(s: doc, pattern: "\"standing\": \"silent_past_declared_deadline\"")
+        && string_contains(s: doc, pattern: "\"declared_working_days\": 5")
+        && string_contains(s: doc, pattern: "\"elapsed_working_days\": 5")
+        && string_contains(s: doc, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
     }
   }
 }
 
 // THE SERVED VIEW SHOWS A CLOSED CLAIM AS CLOSED, not as a silent one, and never drops it: the same read with the
 // claim's release on the chain.
-test fn the_served_row_reports_a_closed_claim_as_not_open() -> Bool {
+test fn the_served_document_reports_a_closed_claim_as_not_open() -> Bool {
   match checked_int_to_nat(n: 1) {
     Absent => false
     Present { value: findings } => {
       let claim = claim_ev(node: real_item(), grain: grain_at(node: real_item(), stage: 0, piece: 0, member: 0), parent: Absent, at: "2026-11-17T09:00:00Z")
       let rel = ev(node: real_item(), kind: Released, parent: Present { value: claim.id }, at: "2026-11-18T09:00:00Z")
-      match roadmap_projection_row_read(
-        node: real_item(), read_date: day(2026, 11, 24), workers: BeltCapacity { max_concurrent: 4 },
-        findings_count: findings, standings: open_standings(), envs: [claim, rel]) {
-        ProjectionRowBuilt { row: row, day_priors: _ } =>
-          ((count(row.claims)) == (1))
-          && match row.claims.first() {
-            Present { value: ProjectionClaimStanding { claim: c, standing_key: key, declared_working_days: declared, elapsed_working_days: elapsed, replan_criterion: criterion } } =>
-              ((c) == (claim.id))
-                && ((key) == ("not_open" as NonEmptyStr))
-                && match declared { Absent => true Present { value: _ } => false }
-                && match elapsed { Absent => true Present { value: _ } => false }
-                && ((criterion) == ("does_not_meet_replan_criterion" as NonEmptyStr))
-            Absent => false
-          }
-        ProjectionRowRefused { refusal: _ } => false
-      }
+      let doc = serialize_json(v: roadmap_projection_document_for_read(
+        nodes: [real_item()], read_on_date: day(2026, 11, 24), workers: BeltCapacity { max_concurrent: 4 },
+        findings_count: findings, standings: open_standings(), envs: [claim, rel]))
+      string_contains(s: doc, pattern: claim.id)
+        && string_contains(s: doc, pattern: "\"standing\": \"not_open\"")
+        && string_contains(s: doc, pattern: "\"cause\": \"closed_by_release\"")
+        && string_contains(s: doc, pattern: rel.id)
+        && !string_contains(s: doc, pattern: "\"standing\": \"silent_past_declared_deadline\"")
+        && !string_contains(s: doc, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
     }
   }
 }

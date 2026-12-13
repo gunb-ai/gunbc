@@ -4191,3 +4191,36 @@ fn claim_deadline_undeclared_cause_word(cause: ClaimDeadlineUndeclaredCause) -> 
     UndeclaredItemPricesNoDays { item: _ } => "item_prices_no_days"
   }
 }
+
+// WHICH CLOSER THE CLAIM-LAW ANSWERED WITH, in words. claim_standing_key says only "not_open"; this says
+// WHICH of the law's five answers it was, so a served reader can tell a claim settled by a result from one
+// closed by a release, a retirement or an acceptance -- and from the law's own ClaimNotSettled, which is the
+// answer a read gave when the item's chain holds no closer for it. Sealed, no wildcard: a new closer variant
+// in the law reaches this table or the compiler refuses the build (the same reason as claim_standing_key).
+fn claim_standing_closer_word(settlement: ClaimSettlement) -> String {
+  match settlement {
+    ClaimSettledByResult { by: _ } => "settled_by_result"
+    ClaimClosedByRelease { by: _ } => "closed_by_release"
+    ClaimClosedByRetirement { by: _ } => "closed_by_retirement"
+    ClaimClosedByAcceptance { by: _ } => "closed_by_acceptance"
+    ClaimNotSettled => "not_settled"
+    // The law refuses to name a closer at all when the history is not established. A standing that says
+    // "not open" never carries this arm (claim_is_open answers none in exactly that case), but the match
+    // lists it rather than wildcard it: the word is the law's own, and a new closer reaches this table.
+    ClaimHistoryUnestablished { reason: _ } => "history_unestablished"
+  }
+}
+
+// WHY A CLAIM'S HISTORY IS UNESTABLISHED, in words. The six reasons are six different defects of the log --
+// two tips, an event whose parent is not there, no claimed entry to answer for, no such claim, a claim the
+// decoder refused, a closer it refused -- and the ledger law refuses to answer open-or-closed for each of
+// them for a different reason. Sealed for the same reason as the two tables above.
+fn claim_standing_unestablished_word(reason: ClaimHistoryUnestablishedReason) -> String {
+  match reason {
+    ClaimHistoryForked { heads: _ } => "history_forked"
+    ClaimHistoryMissingAncestors { missing_parents: _ } => "missing_ancestors"
+    ClaimHistoryNoSuchEntry { entry: _ } => "no_such_entry"
+    ClaimHistoryEntryNotClaimed { entry: _ } => "entry_not_claimed"
+    ClaimHistoryUnorderable {} => "history_unorderable"
+  }
+}

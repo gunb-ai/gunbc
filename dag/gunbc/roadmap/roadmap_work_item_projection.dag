@@ -9,7 +9,15 @@ import gunbc.roadmap.roadmap_event_log {
   LeafInFlightRefusal, InFlightClaimGrainUnreadable, InFlightLineUnreadable, InFlightEventOfAnotherItem, InFlightLeafOfAnotherItem, InFlightHistoryUnordered,
   roadmap_event_kind_word, standing_for_node, roadmap_node_standing_key, event_principal_label,
   roadmap_acceptance_pr_evidence_url, roadmap_leaf_in_flight_from_envs, roadmap_event_causal_chain, roadmap_event_wire_text,
-  ClaimStanding, claim_standing_key, claim_standing_id, meets_replan_criterion, replan_criterion_key,
+  ClaimStanding, ClaimSettlement, ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement,
+  ClaimClosedByAcceptance, ClaimNotSettled, ClaimHistoryUnestablished,
+  ClaimHistoryUnestablishedReason, ClaimHistoryForked, ClaimHistoryMissingAncestors, ClaimHistoryNoSuchEntry,
+  ClaimHistoryEntryNotClaimed, ClaimHistoryUnorderable,
+  ClaimDeadlineUndeclared, ClaimStandingUnestablished, ClaimClockUnreadable, ClaimDayAfterRead,
+  ClaimSilentPastDeadline, ClaimOpenWithinDeadline, ClaimNotOpen,
+  ClaimDeadlineUndeclaredCause, UndeclaredNoItemPlan, UndeclaredClaimedLeafPricesNoDays, UndeclaredItemPricesNoDays,
+  claim_standing_key, claim_standing_id, claim_standing_closer_word, claim_standing_unestablished_word,
+  claim_deadline_undeclared_cause_word, meets_replan_criterion, replan_criterion_key,
 }
 // THE SILENT-CLAIM READ (node dispatched-claims-close-with-one-terminal-entry, stage 2 leaf 2): every claim
 // an item's log records is served with the standing that read answered for it and with what the replan
@@ -17,7 +25,7 @@ import gunbc.roadmap.roadmap_event_log {
 // envelopes, its decomposition and the read date, the three facts a claim's deadline is made of, and reads
 // all three from their authorities rather than keeping any of them.
 import gunbc.roadmap.roadmap_silent_claim {
-  silent_claim_standings_of_item, silent_claim_escalation, claim_declared_working_days, claim_elapsed_working_days,
+  silent_claim_standings_of_item, silent_claim_escalation_of_standing, claim_declared_working_days, claim_elapsed_working_days,
 }
 import gunbc.roadmap.roadmap_intention_binding { IntentionBinding, roadmap_intention_bindings }
 import gunbc.roadmap.roadmap_schedule_calendar { DatedLeaf, date_leaf, date_text }
@@ -73,17 +81,152 @@ type ProjectionLeaf {
 // silent-claim read -- never recomputed here. The envelopes handed in are the item's own, in the causal
 // order the row already reads its events from; the standing's open/closed answer is the claim law's over
 // the admitted chain, so the listing order moves a row's position and decides no verdict.
-fn projection_claims_of_item(envs: List<RoadmapEventEnvelope>, item: RoadmapNodeId, read_on: Iso8601CivilDate) -> List<ProjectionClaimStanding> {
-  map(
-    silent_claim_standings_of_item(envs: envs, item: item, read_on: read_on),
-    s => ProjectionClaimStanding {
-      claim: claim_standing_id(standing: s) as String,
-      standing_key: claim_standing_key(standing: s),
-      declared_working_days: claim_declared_working_days(standing: s),
-      elapsed_working_days: claim_elapsed_working_days(standing: s),
-      replan_criterion: replan_criterion_key(criterion: meets_replan_criterion(source: silent_claim_escalation(
-        envs: envs, claim: claim_standing_id(standing: s), read_on: read_on))),
-    })
+// EVERY CLAIM AN ITEM'S OWN LOG RECORDS, with its standing, at one read date -- the item's claim REPORT.
+// THE ONE PLACE the silent-claim read is asked: each standing is read once and then handed, whole, both to
+// the projection fields and to the classifier (silent_claim_escalation_of_standing), so the served
+// replan_criterion is provably the classifier's answer about THIS value and the ledger, the plan and the
+// claim's own day are never walked twice for the same claim.
+fn projection_item_claims(
+  envs: List<RoadmapEventEnvelope>,
+  item: RoadmapNodeId,
+  read_on: Iso8601CivilDate,
+) -> ProjectionItemClaims {
+  ProjectionItemClaims {
+    item: item as String,
+    entries: map(
+      silent_claim_standings_of_item(envs: envs, item: item, read_on: read_on),
+      s => ProjectionClaimStanding {
+        claim: claim_standing_id(standing: s) as String,
+        standing_key: claim_standing_key(standing: s),
+        declared_working_days: claim_declared_working_days(standing: s),
+        elapsed_working_days: claim_elapsed_working_days(standing: s),
+        replan_criterion: replan_criterion_key(criterion: meets_replan_criterion(
+          source: silent_claim_escalation_of_standing(standing: s))),
+        cause: projection_claim_cause(standing: s),
+        cause_item: projection_claim_cause_item(standing: s),
+        cause_leaf: projection_claim_cause_leaf(standing: s),
+        cause_rows: projection_claim_cause_rows(standing: s),
+        cause_ids: projection_claim_cause_ids(standing: s),
+      }),
+  }
+}
+
+// THE ENTRIES A REFUSAL NAMES, as ids: the two heads of a fork, the parents no event carries, the entry
+// that is not in the log, the entry that is not a Claimed. The history-unorderable reason names none -- it
+// is the defensive answer for a chain that admitted and then could not be walked -- and serves an empty
+// list, which is the read saying "this one names no entry", never an empty list standing in for a closed set.
+fn claim_history_reason_ids(reason: ClaimHistoryUnestablishedReason) -> List<String> {
+  match reason {
+    ClaimHistoryForked { heads: heads } => map(heads, h => h as String)
+    ClaimHistoryMissingAncestors { missing_parents: missing_parents } => map(missing_parents, m => m as String)
+    ClaimHistoryNoSuchEntry { entry: entry } => [entry as String]
+    ClaimHistoryEntryNotClaimed { entry: entry } => [entry as String]
+    ClaimHistoryUnorderable {} => [] as List<String>
+  }
+}
+
+// WHICH ANSWER INSIDE THE STANDING, in the law's own words. Three standings carry a further cause and are
+// answered from the values the law put in them (never from a word this unit picked): the closer it answered
+// with, the way the plan declared no deadline, the defect that made the ledger refuse. The other four
+// standings have no further cause and are Absent -- the wire writes them null.
+fn projection_claim_cause(standing: ClaimStanding) -> Optional<String> {
+  match standing {
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => Absent
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => Absent
+    ClaimNotOpen { claim: _, settlement: settlement } => Present { value: claim_standing_closer_word(settlement: settlement) }
+    ClaimDeadlineUndeclared { claim: _, cause: cause } => Present { value: claim_deadline_undeclared_cause_word(cause: cause) }
+    ClaimStandingUnestablished { claim: _, reason: reason } => Present { value: claim_standing_unestablished_word(reason: reason) }
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => Absent
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => Absent
+  }
+}
+
+// THE ITEM THE CAUSE NAMES -- the item with no decomposition (or more than one), or the item whose leaf
+// pricing refused to sum to days. A Pathless claim's cause names its item; an AtPath one names its leaf.
+// Sealed on purpose (see projection_claim_cause): a new standing or a new undeclared cause must answer here.
+fn projection_claim_cause_item(standing: ClaimStanding) -> Optional<String> {
+  match standing {
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => Absent
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => Absent
+    ClaimNotOpen { claim: _, settlement: _ } => Absent
+    ClaimDeadlineUndeclared { claim: _, cause: cause } => match cause {
+      UndeclaredNoItemPlan { item: item, rows: _ } => Present { value: item as String }
+      UndeclaredClaimedLeafPricesNoDays { leaf: _ } => Absent
+      UndeclaredItemPricesNoDays { item: item } => Present { value: item as String }
+    }
+    ClaimStandingUnestablished { claim: _, reason: _ } => Absent
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => Absent
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => Absent
+  }
+}
+
+// THE LEAF THE CAUSE NAMES -- a grain the item's own decomposition does not price (an unpriced stage/piece,
+// or a Join, Decision or Composite, which price no days by that module's own shape).
+fn projection_claim_cause_leaf(standing: ClaimStanding) -> Optional<String> {
+  match standing {
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => Absent
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => Absent
+    ClaimNotOpen { claim: _, settlement: _ } => Absent
+    ClaimDeadlineUndeclared { claim: _, cause: cause } => match cause {
+      UndeclaredNoItemPlan { item: _, rows: _ } => Absent
+      UndeclaredClaimedLeafPricesNoDays { leaf: leaf } => Present { value: projection_leaf_path_text(p: leaf) }
+      UndeclaredItemPricesNoDays { item: _ } => Absent
+    }
+    ClaimStandingUnestablished { claim: _, reason: _ } => Absent
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => Absent
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => Absent
+  }
+}
+
+// HOW MANY PLAN ROWS THE READ SAW -- the difference between "nobody decomposed this item" (0) and "the item
+// declares more than one plan and the read refused to pick" (>1). Every other cause prices nothing by count
+// and serves null.
+fn projection_claim_cause_rows(standing: ClaimStanding) -> Optional<Int> {
+  match standing {
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => Absent
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => Absent
+    ClaimNotOpen { claim: _, settlement: _ } => Absent
+    ClaimDeadlineUndeclared { claim: _, cause: cause } => match cause {
+      UndeclaredNoItemPlan { item: _, rows: rows } => Present { value: rows }
+      UndeclaredClaimedLeafPricesNoDays { leaf: _ } => Absent
+      UndeclaredItemPricesNoDays { item: _ } => Absent
+    }
+    ClaimStandingUnestablished { claim: _, reason: _ } => Absent
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => Absent
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => Absent
+  }
+}
+
+// THE IDENTITIES THE CAUSE NAMES: the closer the law answered with, or the entries that made it refuse --
+// the two heads of a fork, the missing ancestor, the entry that is not there or that the decoder refused.
+// A reader can go and read those bytes; the report never asks it to guess which ones. Sealed over the law's
+// five closers and six refusals: a new one answers here or the build refuses.
+fn projection_claim_cause_ids(standing: ClaimStanding) -> List<String> {
+  match standing {
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => [] as List<String>
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => [] as List<String>
+    ClaimNotOpen { claim: _, settlement: settlement } => match settlement {
+      ClaimSettledByResult { by: by } => [by as String]
+      ClaimClosedByRelease { by: by } => [by as String]
+      ClaimClosedByRetirement { by: by } => [by as String]
+      ClaimClosedByAcceptance { by: by } => [by as String]
+      // The law's own ClaimNotSettled names no closer -- it is the answer "nothing in this chain closed it",
+      // which is the read's no-terminal-entry fact, never a closed claim this unit decided.
+      ClaimNotSettled => [] as List<String>
+      // Unreachable by the law's own construction (claim_is_open answers none exactly when the settlement is
+      // unestablished), listed because the match is sealed: the ids stay the law's, never a guess here.
+      ClaimHistoryUnestablished { reason: reason } => claim_history_reason_ids(reason: reason)
+    }
+    ClaimDeadlineUndeclared { claim: _, cause: cause } => match cause {
+      // The undeclared causes name their identities in cause_item / cause_leaf / cause_rows, not as ids.
+      UndeclaredNoItemPlan { item: _, rows: _ } => [] as List<String>
+      UndeclaredClaimedLeafPricesNoDays { leaf: _ } => [] as List<String>
+      UndeclaredItemPricesNoDays { item: _ } => [] as List<String>
+    }
+    ClaimStandingUnestablished { claim: _, reason: reason } => claim_history_reason_ids(reason: reason)
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => [] as List<String>
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => [] as List<String>
+  }
 }
 
 // One leaf the log's derived set says is in flight: the leaf path, the claim's assignee, the claim's
@@ -96,22 +239,54 @@ type ProjectionInFlight {
   return_to: String
 }
 
-// ONE CLAIM THE ITEM'S LOG RECORDS, served with the standing the silent-claim read answered for it and
-// what the replan classifier made of that standing. Nothing here is this document's judgment: standing_key
-// is gunbc.roadmap.roadmap_event_log::claim_standing_key over the standing
+// ONE CLAIM AN ITEM'S LOG RECORDS, served with the standing the silent-claim read answered for it and what
+// the replan classifier made of that standing. Nothing here is this document's judgment: standing_key is
+// gunbc.roadmap.roadmap_event_log::claim_standing_key over the standing
 // gunbc.roadmap.roadmap_silent_claim::silent_claim_standing read (whose open/closed answer comes only from
 // the claim-ledger law's claim_is_open), and replan_criterion is replan_criterion_key over
-// meets_replan_criterion asked of the standing's own escalation source. The two day counts are null except
-// on the two arms where a prior was declared and a day was started -- null is the read's own "this standing
-// is not one that priced a deadline", never a zero. EVERY claim is listed, not only the overdue ones: the
-// node's red control is "reported as an escalation, NEVER AS NOTHING", and a served view that filtered to
-// the alarming cases would be exactly the silence that control forbids.
+// meets_replan_criterion asked of THAT STANDING ITSELF (silent_claim_escalation_of_standing -- the read is
+// never run a second time to ask the classifier what the read already said).
+//
+// THE CAUSE FIELDS EXIST BECAUSE THE STANDING KEY IS NOT THE CAUSE. standing_key answers which of the seven
+// standings this is; within three of them the located reason matters and is not derivable from the key:
+// WHICH closer the law answered with (not_open), WHICH of the three ways a plan declares no deadline it was
+// (declared_deadline_undeclared), and WHICH of the six defects made the ledger refuse (history_unestablished).
+// Serving only the key would collapse "nobody decomposed this item" and "the plan prices no days" onto one
+// line -- two different debts with two different owners -- and would leave a reader to guess at the fork it
+// was told nothing about. So each carries its word plus the identities it names (the item, the leaf, the
+// rows the plan read saw, the closer, the heads), and a standing with no further cause serves them as JSON
+// null -- never "", never 0, never "none".
 type ProjectionClaimStanding {
   claim: String
   standing_key: String
   declared_working_days: Int?
   elapsed_working_days: Int?
   replan_criterion: String
+  // WHICH answer inside the standing: the closer word (not_open), the undeclared-deadline cause word
+  // (declared_deadline_undeclared) or the unestablished-reason word (history_unestablished). Absent on every
+  // other standing, which serves it as null.
+  cause: Optional<String>
+  // The ITEM the cause names: the item with no plan, or the item whose leaf pricing refused to sum.
+  cause_item: Optional<String>
+  // The LEAF the cause names: a grain the item's decomposition does not price.
+  cause_leaf: Optional<String>
+  // How many decomposition rows the plan read saw for the item (0 = none at all; more than 1 = the read
+  // refused to pick a plan). Present only with the no-item-plan cause.
+  cause_rows: Optional<Int>
+  // The IDENTITIES the cause names: the closer's event id (not_open), or the fork's two heads / the missing
+  // ancestor / the unreadable or absent entry (history_unestablished). Empty when the cause names none.
+  cause_ids: List<String>
+}
+
+// ONE ITEM'S CLAIM REPORT: the item and the standing of every claim ITS OWN LOG records, in log order. A
+// separate section of the document rather than a field of the timeline row, because the two reports answer
+// to different refusals: the timeline refuses whole when any item's history cannot be ordered or its
+// schedule cannot be placed (a Timeline must never draw a partial plan as a complete one -- that contract is
+// unchanged), and an overdue claim is a fact about ONE CLAIM that no other item's refusal may silence. Same
+// admitted snapshot, same read, one computation; see roadmap_projection_document_for_read.
+type ProjectionItemClaims {
+  item: String
+  entries: List<ProjectionClaimStanding>
 }
 
 // One of the item's past events the boundary lists -- claimed, released, acceptance recorded, retired --
@@ -145,7 +320,6 @@ type ProjectionRow {
   item_state: String
   leaves: List<ProjectionLeaf>
   in_flight: List<ProjectionInFlight>
-  claims: List<ProjectionClaimStanding>
   latest_event: Optional<String>
   acceptance_evidence: Optional<String>
   events: List<ProjectionEvent>
@@ -321,7 +495,6 @@ fn projection_build_row(
   standings: RoadmapStandings,
   leaves: List<ProjectionLeaf>,
   in_flight: List<ProjectionInFlight>,
-  claims: List<ProjectionClaimStanding>,
   envs: List<RoadmapEventEnvelope>,
   day_priors: List<Int>,
 ) -> ProjectionRowResult {
@@ -337,7 +510,6 @@ fn projection_build_row(
           item_state: roadmap_node_standing_key(s: s),
           leaves: leaves,
           in_flight: in_flight,
-          claims: claims,
           latest_event: projection_latest_event_of(envs: envs, item: node),
           acceptance_evidence: projection_acceptance_evidence_of(envs: envs, item: node),
           events: projection_events_of(envs: envs, item: node),
@@ -415,11 +587,24 @@ fn roadmap_work_item_projection_document_json(
   refused: List<ProjectionRefusal>,
   read_on: String,
   inputs: ProjectionInputs,
+  claims: List<ProjectionItemClaims>,
 ) -> JsonValue {
   if count(refused) > 0 {
+    // THE TIMELINE REFUSES; THE CLAIM REPORT DOES NOT GO WITH IT. Dropping the rows is the timeline's own
+    // fail-closed contract and is kept exactly: a Timeline missing a row would draw an incomplete plan as a
+    // complete one, so no row is served and the located refusal is served in their place. But a claim that
+    // the ledger law says is open, on an admitted snapshot, past a deadline the item's own plan declared, is
+    // a fact about THAT CLAIM -- and one item's forked history or unplaceable schedule silencing another
+    // item's escalation would be precisely the "reported as nothing" this node's red control forbids. So the
+    // claims section rides the refused document too, computed from the same envelopes the rows came from.
+    // (This is NOT a partial timeline: the rows stay dropped and the refusal stays located. Nor is it a
+    // second read: roadmap_projection_document_for_read computes each standing exactly once.)
     match refused.first() {
-      Present { value: r } => roadmap_work_item_projection_refusal_json(read_on: read_on, step: projection_refusal_step(refusal: r), reason: projection_refusal_reason(refusal: r))
-      Absent => roadmap_work_item_projection_refusal_json(read_on: read_on, step: "unknown", reason: "refusal list unreadable")
+      Present { value: r } => roadmap_work_item_projection_timeline_refusal_json(
+        read_on: read_on, step: projection_refusal_step(refusal: r),
+        reason: projection_refusal_reason(refusal: r), claims: claims)
+      Absent => roadmap_work_item_projection_timeline_refusal_json(
+        read_on: read_on, step: "unknown", reason: "refusal list unreadable", claims: claims)
     }
   } else {
     json_object(members: [
@@ -431,8 +616,37 @@ fn roadmap_work_item_projection_document_json(
         json_kv(key: "assumed_findings_counts", value: json_array(elements: map(inputs.assumed_findings_counts, c => json_int(n: c)))),
       ])),
       json_kv(key: "rows", value: json_array(elements: map(rows, r => projection_row_json(row: r)))),
+      json_kv(key: "claims", value: json_array(elements: map(claims, c => projection_item_claims_json(item: c)))),
     ])
   }
+}
+
+// ONE ITEM'S CLAIM REPORT ON THE WIRE: the item, then every claim ITS OWN LOG records with the standing the
+// read answered and what the classifier made of it. An item with no claim in the log is an empty list -- the
+// honest "this item's log records no claim", never a missing item and never a filtered one.
+fn projection_item_claims_json(item: ProjectionItemClaims) -> JsonValue {
+  json_object(members: [
+    json_kv(key: "item", value: json_string(s: item.item)),
+    json_kv(key: "claims", value: json_array(elements: map(item.entries, c => projection_claim_entry_json(entry: c)))),
+  ])
+}
+
+// ONE CLAIM'S ENTRY. Absent is JSON null -- never "", never 0, never "none" -- so a reader tells "this
+// standing carries no further cause" apart from any real word, and a day count it never priced apart from a
+// priced zero (a 0 would say the plan declared no days and the claim was instantly overdue).
+fn projection_claim_entry_json(entry: ProjectionClaimStanding) -> JsonValue {
+  json_object(members: [
+    json_kv(key: "claim", value: json_string(s: entry.claim)),
+    json_kv(key: "standing", value: json_string(s: entry.standing_key)),
+    json_kv(key: "declared_working_days", value: projection_optional_day_count_to_json(n: entry.declared_working_days)),
+    json_kv(key: "elapsed_working_days", value: projection_optional_day_count_to_json(n: entry.elapsed_working_days)),
+    json_kv(key: "replan_criterion", value: json_string(s: entry.replan_criterion)),
+    json_kv(key: "cause", value: projection_optional_text_to_json(o: entry.cause)),
+    json_kv(key: "cause_item", value: projection_optional_text_to_json(o: entry.cause_item)),
+    json_kv(key: "cause_leaf", value: projection_optional_text_to_json(o: entry.cause_leaf)),
+    json_kv(key: "cause_rows", value: projection_optional_day_count_to_json(n: entry.cause_rows)),
+    json_kv(key: "cause_ids", value: json_array(elements: map(entry.cause_ids, i => json_string(s: i)))),
+  ])
 }
 
 // PRESENT TEXT or JSON NULL -- the one way this projection renders an Optional<String> on the wire, so an
@@ -469,15 +683,11 @@ fn projection_row_json(row: ProjectionRow) -> JsonValue {
       json_kv(key: "assignee", value: json_string(s: f.assignee)),
       json_kv(key: "return_to", value: json_string(s: f.return_to)),
     ])))),
-    // Absent is JSON null, NOT a sentinel: a reader tells "no latest event" / "no acceptance" (null) apart
-    // from any real value. Presence is Optional; the wire never writes "none" or "" for absence.
-    json_kv(key: "claims", value: json_array(elements: map(row.claims, c => json_object(members: [
-      json_kv(key: "claim", value: json_string(s: c.claim)),
-      json_kv(key: "standing", value: json_string(s: c.standing_key)),
-      json_kv(key: "declared_working_days", value: projection_optional_day_count_to_json(n: c.declared_working_days)),
-      json_kv(key: "elapsed_working_days", value: projection_optional_day_count_to_json(n: c.elapsed_working_days)),
-      json_kv(key: "replan_criterion", value: json_string(s: c.replan_criterion)),
-    ])))),
+    // THE CLAIMS REPORT IS NOT HERE -- it is the document's own `claims` section (ProjectionItemClaims),
+    // read from the same admitted snapshot by roadmap_projection_document_for_read. It moved out of the row
+    // when it became clear a row that cannot be honestly built drops everything it carries with it: a claim
+    // already stood up as overdue on a readable log is not a timeline field, and one item's forked history
+    // must not silence another item's escalation. Same single read, one computation, one home on the wire.
     json_kv(key: "latest_event", value: projection_optional_text_to_json(o: row.latest_event)),
     json_kv(key: "acceptance_evidence", value: projection_optional_text_to_json(o: row.acceptance_evidence)),
     json_kv(key: "events", value: json_array(elements: map(row.events, e => json_object(members: [
@@ -489,6 +699,31 @@ fn projection_row_json(row: ProjectionRow) -> JsonValue {
 
 // THE REFUSAL, located and typed -- the projection says WHY it is not the projection rather than
 // answering with a partial document a reader could mistake for complete.
+// THE TIMELINE REFUSAL, with the claim report still on it. Distinct from the ACQUISITION refusal below:
+// when no event snapshot was admitted at all there is nothing to report and the honest answer is the refusal
+// alone (roadmap_work_item_projection_refusal_json, what the served surface emits when the log could not be
+// read). Here the log WAS read -- the timeline could not be drawn from it, and the claims the law stands up
+// from those same bytes are served anyway.
+fn roadmap_work_item_projection_timeline_refusal_json(
+  read_on: String,
+  step: String,
+  reason: String,
+  claims: List<ProjectionItemClaims>,
+) -> JsonValue {
+  json_object(members: [
+    json_kv(key: "schema", value: json_string(s: roadmap_work_item_projection_schema)),
+    json_kv(key: "read_on", value: json_string(s: read_on)),
+    json_kv(key: "refused", value: json_object(members: [
+      json_kv(key: "step", value: json_string(s: step)),
+      json_kv(key: "reason", value: json_string(s: reason)),
+    ])),
+    json_kv(key: "claims", value: json_array(elements: map(claims, c => projection_item_claims_json(item: c)))),
+  ])
+}
+
+// THE ACQUISITION REFUSAL: no event snapshot was admitted, so there is no claim report to carry and the
+// honest document is the refusal alone. Never used for a timeline refusal -- see
+// roadmap_work_item_projection_timeline_refusal_json.
 fn roadmap_work_item_projection_refusal_json(read_on: String, step: String, reason: String) -> JsonValue {
   json_object(members: [
     json_kv(key: "schema", value: json_string(s: roadmap_work_item_projection_schema)),
@@ -548,7 +783,6 @@ fn roadmap_projection_row_read(
             Absent => projection_build_row(
               node: node_id, bindings: roadmap_intention_bindings, standings: standings,
               leaves: [] as List<ProjectionLeaf>, in_flight: in_flight,
-              claims: projection_claims_of_item(envs: ordered, item: node, read_on: read_date),
               envs: ordered, day_priors: [] as List<Int>)
             // The schedule is read FROM NOW (roadmap_schedule_from_now): the in-flight leaves -- exactly the
             // holds the log carries -- are pinned at their claim day with their REMAINING days, and unclaimed
@@ -575,7 +809,6 @@ fn roadmap_projection_row_read(
                   item: node_id,
                 ),
                 in_flight: in_flight,
-                claims: projection_claims_of_item(envs: ordered, item: node, read_on: read_date),
                 envs: ordered,
                 // The working-day spans the from-now read priced each leaf at -- a pinned leaf contributes its
                 // REMAINING days, an unclaimed leaf its full prior. The read's ACTUAL day priors, surfaced so
@@ -631,10 +864,19 @@ fn roadmap_projection_document_for_read(
     ProjectionRowBuilt { row: _, day_priors: p } => p
     ProjectionRowRefused { refusal: _ } => [] as List<Int>
   })
+  // THE CLAIM REPORT, READ ONCE PER ITEM FROM THE SAME ADMITTED SNAPSHOT THE ROWS CAME FROM -- and read
+  // here, NOT inside roadmap_projection_row_read, which is the point: the row read refuses whole on a forked
+  // history or an unplaceable schedule, and a claim standing computed only inside that path would be
+  // discarded with the row it rode in. The item's own envelopes are what the standing read scopes itself to
+  // (roadmap_silent_claim scopes by item and hands the item's chain, forks and all, to the ledger law), so
+  // this passes the admitted log as admitted -- no filter here that could hide a fork inside the item.
+  // One computation per item; the classifier is then asked of the standing in hand, never of a second read.
+  let claims = map(nodes, n => projection_item_claims(envs: envs, item: n, read_on: read_on_date))
   roadmap_work_item_projection_document_json(
     rows: rows,
     refused: refusals,
     read_on: read_on,
+    claims: claims,
     inputs: ProjectionInputs {
       worker_count: workers.max_concurrent,
       day_priors: day_priors,
