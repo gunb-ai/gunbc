@@ -2121,7 +2121,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                         binding_rows
                             .iter()
                             .map(|r| crate::v1_interpreter::str_value(r))
-                            .collect(),
+                            .collect::<Vec<_>>(),
                     ),
                 ),
             ],
