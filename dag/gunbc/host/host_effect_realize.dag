@@ -289,7 +289,8 @@ import gunbc.live_deploy.provisioned_host_fact {
   ProvisionedHostFact, ProvisionedFactReading, ProvisionedFactUnobservable, provisioned_fact_refusal, provisioned_fact_reading_without_read,
   provisioned_host_fact_ls_path, provisioned_host_fact_ls_command, provisioned_fact_reading_of_ls, provisioned_fact_reading_of_file,
 }
-import gunbc.deployment_risk { DeploymentRiskClass, ProdRisk }
+import gunbc.deployment_risk { DeploymentRiskClass, ProdRisk, TestRisk }
+import gunbc.roadmap.roadmap_deployment_stage { Prod }
 import gunbc.live_deploy.apply_warrant { RouteApproval }
 import gunbc.live_deploy.provisioned_host_fact { HostFileHolds, HostDirectoryHolds, HostPathAbsentHolds, HostOwnedDirectoryHolds, HostMemberObservedUnconverged, HostProvisionConsequence }
 import gunbc.roadmap.roadmap_dashboard_instance { dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown, dashboard_instance_risk_class }
@@ -5888,7 +5889,7 @@ fn live_deploy_apply_prepared_on_host(
 // An instance the roster does not know is ProdRisk: a class that cannot be derived owes the witness.
 fn deploy_apply_spec_risk_class(spec: DeploymentSpec) -> DeploymentRiskClass {
   match dashboard_instance_for_id(instance_id: spec.instance_id as String) {
-    DashboardInstanceForId { instance: i } => dashboard_instance_risk_class(instance: i)
+    DashboardInstanceForId { instance: i } => if i.stage == Prod { ProdRisk {} } else { TestRisk {} }
     DashboardInstanceIdUnknown { instance_id: _ } => ProdRisk
   }
 }
