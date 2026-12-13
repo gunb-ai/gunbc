@@ -397,8 +397,20 @@ fn module_file_presence_acquired(
     ModuleFileDerived { file: f } => {
       let path = repository_path_of_module_file(file: f)
       match acquisition_presence_decision(path: path, acquisition: acquisition) {
-        AcquisitionHeld { path: p } =>
-          ModuleFileRead { path: p, declared_module: module_name, imports: [] }
+        // RED r20-f1: the OLD eager-listing defect -- the presence door consults
+        // the listing for a HELD file and lets that answer decide.
+        AcquisitionHeld { path: p } => match listed_entry_presence(
+          directory: parent_directory_of(path: p),
+          name: final_path_segment_of(path: p)
+        ) {
+          FilesystemEntryListed { directory: _, name: _ } =>
+            ModuleFileRead { path: p, declared_module: module_name, imports: [] }
+          _ => ModuleFileAbsent {
+            path: p,
+            established: true,
+            cause: concat("RED r20: the listing answered for a held file ", p)
+          }
+        }
         AcquisitionEnumeratedAbsent { path: p, directory: d } => ModuleFileAbsent {
           path: p,
           established: true,
