@@ -254,19 +254,14 @@ fn healthz_effective_read_from_status_body(status: HttpStatus, body: String) -> 
     RunningReleaseIdentified { observation: _ } => HealthzBodyRead { body: body }
     RunningReleaseUnidentified { cause: _ } =>
       match http_status_class_of(status: status) {
-        ServerError =>
-          if roadmap_serve_readiness_reply_document(body: body) {
-            HealthzBodyRead { body: body }
-          } else {
-            HealthzAnsweredUnhealthy {
-              status: status,
-              detail: join([
-                healthz_probe_status_detail(status: status),
-                "; body: ",
-                if string_length(s: body) > 160 { substring(s: body, start: 0, end: 160) } else { body },
-              ], ""),
-            }
-          }
+        ServerError => HealthzAnsweredUnhealthy {
+          status: status,
+          detail: join([
+            healthz_probe_status_detail(status: status),
+            "; body: ",
+            if string_length(s: body) > 160 { substring(s: body, start: 0, end: 160) } else { body },
+          ], ""),
+        }
         _ => HealthzBodyRead { body: body }
       }
   }
