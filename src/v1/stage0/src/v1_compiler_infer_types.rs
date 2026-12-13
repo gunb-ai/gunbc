@@ -1669,7 +1669,6 @@ pub fn unify_template(
     template: Rc<AlgebraTypeTemplate>,
     concrete: Rc<Node>,
     receiver: Rc<Node>,
-    receiver_element_contains_declared_param: bool,
     subst: Rc<HashMap<String, Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, Rc<Node>>> {
@@ -1683,65 +1682,37 @@ pub fn unify_template(
                 }
             }
             AlgebraTypeTemplate::ReceiverSelf => {
-                let arity = crate::std_types::container_expected_arity(container_kind_canonical(
-                    crate::v1_std_core::authored_name_at(source_indices.clone(), concrete.clone()),
-                ));
-                if (arity.clone() == Some(1)) {
-                    if receiver_element_contains_declared_param.clone() {
-                        subst.clone()
-                    } else {
-                        match concrete.children.clone().first().cloned() {
-                            Some(e) => {
-                                if (v1_rt::map_get(&subst, "__element__".to_string())
-                                    != std::option::Option::None)
-                                {
-                                    subst.clone()
-                                } else {
-                                    v1_rt::rc_map_insert(
-                                        subst.clone(),
-                                        "__element__".to_string(),
-                                        child_type_node(e.clone()),
-                                    )
-                                }
-                            }
-                            std::option::Option::None => subst.clone(),
+                let s1 = match concrete.children.clone().first().cloned() {
+                    Some(k) => {
+                        if (v1_rt::map_get(&subst, "__key__".to_string())
+                            != std::option::Option::None)
+                        {
+                            subst.clone()
+                        } else {
+                            v1_rt::rc_map_insert(
+                                subst.clone(),
+                                "__key__".to_string(),
+                                child_type_node(k.clone()),
+                            )
                         }
                     }
-                } else {
-                    {
-                        let s1 = match concrete.children.clone().first().cloned() {
-                            Some(k) => {
-                                if (v1_rt::map_get(&subst, "__key__".to_string())
-                                    != std::option::Option::None)
-                                {
-                                    subst.clone()
-                                } else {
-                                    v1_rt::rc_map_insert(
-                                        subst.clone(),
-                                        "__key__".to_string(),
-                                        child_type_node(k.clone()),
-                                    )
-                                }
-                            }
-                            std::option::Option::None => subst.clone(),
-                        };
-                        match concrete.children.clone().get((1) as usize).cloned() {
-                            Some(v) => {
-                                if (v1_rt::map_get(&s1, "__value__".to_string())
-                                    != std::option::Option::None)
-                                {
-                                    s1.clone()
-                                } else {
-                                    v1_rt::rc_map_insert(
-                                        s1.clone(),
-                                        "__value__".to_string(),
-                                        child_type_node(v.clone()),
-                                    )
-                                }
-                            }
-                            std::option::Option::None => s1.clone(),
+                    std::option::Option::None => subst.clone(),
+                };
+                match concrete.children.clone().get((1) as usize).cloned() {
+                    Some(v) => {
+                        if (v1_rt::map_get(&s1, "__value__".to_string())
+                            != std::option::Option::None)
+                        {
+                            s1.clone()
+                        } else {
+                            v1_rt::rc_map_insert(
+                                s1.clone(),
+                                "__value__".to_string(),
+                                child_type_node(v.clone()),
+                            )
                         }
                     }
+                    std::option::Option::None => s1.clone(),
                 }
             }
             AlgebraTypeTemplate::ReceiverKey => {
@@ -1769,7 +1740,6 @@ pub fn unify_template(
                                 Rc::new(AlgebraTypeTemplate::ReceiverElement),
                                 child_type_node(child.clone()),
                                 receiver.clone(),
-                                receiver_element_contains_declared_param.clone(),
                                 subst.clone(),
                                 source_indices.clone(),
                             ),
@@ -1781,7 +1751,6 @@ pub fn unify_template(
                         Rc::new(AlgebraTypeTemplate::ReceiverElement),
                         concrete.clone(),
                         receiver.clone(),
-                        receiver_element_contains_declared_param.clone(),
                         subst.clone(),
                         source_indices.clone(),
                     )
@@ -1810,7 +1779,6 @@ pub fn unify_template(
                     ret_template.clone(),
                     produced,
                     receiver.clone(),
-                    receiver_element_contains_declared_param.clone(),
                     subst.clone(),
                     source_indices.clone(),
                 )
@@ -1841,7 +1809,6 @@ pub fn unify_template(
                             elem_template.clone(),
                             child_type_node(child.clone()),
                             receiver.clone(),
-                            receiver_element_contains_declared_param.clone(),
                             subst.clone(),
                             source_indices.clone(),
                         ),
@@ -1857,7 +1824,6 @@ pub fn unify_template(
                     inner_template.clone(),
                     child_type_node(child.clone()),
                     receiver.clone(),
-                    receiver_element_contains_declared_param.clone(),
                     subst.clone(),
                     source_indices.clone(),
                 ),
@@ -1873,7 +1839,6 @@ pub fn unify_template(
                         ft.clone(),
                         child_type_node(c.clone()),
                         receiver.clone(),
-                        receiver_element_contains_declared_param.clone(),
                         subst.clone(),
                         source_indices.clone(),
                     ),
@@ -1884,7 +1849,6 @@ pub fn unify_template(
                         st.clone(),
                         child_type_node(c.clone()),
                         receiver.clone(),
-                        receiver_element_contains_declared_param.clone(),
                         s2,
                         source_indices.clone(),
                     ),
@@ -1903,64 +1867,14 @@ pub fn is_receiver_self(t: Rc<AlgebraTypeTemplate>) -> bool {
     }
 }
 
-pub fn type_node_has_declared_param(
-    node: Rc<Node>,
-    roster: Rc<Vec<String>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let own = ((Rc::new({
-            let mut __result = Vec::new();
-            for n in roster.iter().cloned() {
-                if (n.clone()
-                    == crate::v1_std_core::authored_name_at(source_indices.clone(), node.clone()))
-                {
-                    __result.push(n);
-                }
-            }
-            __result
-        })
-        .len() as i64)
-            > 0);
-        if own.clone() {
-            true
-        } else {
-            {
-                let mut __found = false;
-                for ch in node.children.clone().iter().cloned() {
-                    if type_node_has_declared_param(
-                        child_type_node(ch.clone()),
-                        roster.clone(),
-                        source_indices.clone(),
-                    ) {
-                        __found = true;
-                        break;
-                    }
-                }
-                __found
-            }
-        }
-    })
-}
-
 pub fn build_type_substitution(
     param_templates: Rc<Vec<Rc<AlgebraTypeTemplate>>>,
     arg_types: Rc<Vec<Rc<Node>>>,
     receiver: Rc<Node>,
-    enclosing_declared_type_param_names: Rc<Vec<String>>,
     base_subst: Rc<HashMap<String, Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, Rc<Node>>> {
     {
-        let receiver_element_contains_declared_param =
-            match receiver.children.clone().first().cloned() {
-                Some(c) => type_node_has_declared_param(
-                    child_type_node(c.clone()),
-                    enclosing_declared_type_param_names,
-                    source_indices.clone(),
-                ),
-                std::option::Option::None => false,
-            };
         let first_is_self = match param_templates.clone().first().cloned() {
             Some(t) => is_receiver_self(t.clone()),
             std::option::Option::None => false,
@@ -2032,7 +1946,6 @@ pub fn build_type_substitution(
                     pair.1.clone(),
                     arg_type.clone(),
                     receiver.clone(),
-                    receiver_element_contains_declared_param.clone(),
                     subst,
                     source_indices.clone(),
                 )
@@ -2413,7 +2326,6 @@ pub fn resolve_type_variables_from_template(
     arg_types: Rc<Vec<Rc<Node>>>,
     receiver_type: Rc<Node>,
     overrides: Rc<HashMap<String, Rc<Node>>>,
-    enclosing_declared_type_param_names: Rc<Vec<String>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<KernelTypeBuild> {
     {
@@ -2421,7 +2333,6 @@ pub fn resolve_type_variables_from_template(
             template.param_types.clone(),
             arg_types,
             receiver_type.clone(),
-            enclosing_declared_type_param_names,
             overrides,
             source_indices.clone(),
         );
