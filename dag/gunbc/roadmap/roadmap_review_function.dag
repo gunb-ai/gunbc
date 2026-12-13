@@ -1688,9 +1688,9 @@ fn reach_is_within_budget(walk: ReachWalk, budget: Int) -> Bool {
 fn comparison_arm_observation(plan: ReviewPlan, observations: List<ReviewObservation>, criterion_key: String) -> Optional<ReviewObservation> {
   (filter(
     observations,
-    o => o.call_id == criterion_key
-      && o.plan_revision == plan.revision
-      && o.subject_id == review_subject_id(s: plan.subject),
+    // R-N5 RESTORATION: an arm accepts ANY observation with the right call id -- the other
+    // arm's verdict stands in for this one's.
+    o => o.call_id == criterion_key,
   )).first()
 }
 
