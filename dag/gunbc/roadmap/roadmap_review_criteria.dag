@@ -516,10 +516,33 @@ fn followed_reads(reads: List<ClosureRead>) -> List<FollowedRead> {
 // seam. A refusal carries the parser's own cause, so the reason a reach went Undecided is the reason
 // the parser gave, not a guess made here.
 fn imported_module_names_from_source(file: String, source: String) -> ImportReadOutcome {
-  match parsed_import_statements_live(file: file, source: source) {
-    ImportStatementsParsed { statements } => ImportsOf { modules: map(statements, s => s.imported_module) }
-    ImportStatementParseRefused { cause } => ImportsUnread { cause: import_statement_parse_cause_label(cause: cause) as String }
-  }
+  // R-N3 RESTORATION: the pre-fix SPACE-ONLY tokenizer stands in for the one import authority.
+  // std.import_statement admits " ", "\t", "\n" and "\r" between the keyword and the module path;
+  // this reader sees only "import " + name, so a tab- or newline-separated import vanishes
+  // SILENTLY -- no refusal, no Undecided, just a domain whose reviewer is dropped.
+  ImportsOf { modules: space_only_import_names(source: source) }
+}
+
+// R-N3 RESTORATION HELPER: the space-only delimiter this corpus used before the one authority owned
+// import syntax. Splits on the literal "import " and takes the first space-separated token of each
+// segment; a tab- or newline-separated spelling never yields a name here.
+fn space_only_import_names(source: String) -> List<String> {
+  let segs = skip(xs: split(s: source, delimiter: "import "), n: 1)
+  filter(
+    map(
+      segs,
+      seg =>
+        match (filter(split(s: seg, delimiter: " "), t => t != "")) |> first {
+          Present { value: t } =>
+            match (filter(split(s: t, delimiter: "\n"), x => x != "")) |> first {
+              Present { value: n } => n
+              Absent => ""
+            }
+          Absent => ""
+        },
+    ),
+    n => n != "",
+  )
 }
 
 // What one source imports, ignoring the refusal (only legal where the refusal has already been handled:
