@@ -4,7 +4,8 @@ import std.types { String }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, RunnerFixtureManifest,
-  inline_fixture_module_at, manifest_fixture, row_completed_emission
+  inline_fixture_module_at, manifest_fixture, row_completed_emission,
+  rows_all, row_count, selector_all_rows, cmp_eq,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -40,6 +41,12 @@ fn fsk_manifest() -> RunnerFixtureManifest {
 
 // THE DISCRIMINATING RED/GREEN: without the resolver rule the receiver is a struct and map_keys
 // does not dispatch (refused); with it the compile is clean.
+// Zero DIAGNOSTICS of ANY severity (the original count(diagnostics) == 0), not merely zero
+// blocking: completed emission alone tolerates advisories, so the all-rows pin is restored.
 test fn a_directly_spelled_finitely_supported_function_receiver_dispatches_map_keys() -> CompileFixtureRow {
-  row_completed_emission(fsk_manifest())
+  let fx = fsk_manifest()
+  rows_all([
+    row_completed_emission(fx),
+    row_count(fixture: fx, selector: selector_all_rows(), cmp: cmp_eq(), k: 0),
+  ])
 }

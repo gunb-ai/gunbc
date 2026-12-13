@@ -5,7 +5,8 @@ import std.types { String, Bool }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, RunnerFixtureManifest, RunnerFixtureModule,
-  inline_fixture_module_at, manifest_fixture, row_completed_emission
+  inline_fixture_module_at, manifest_fixture, row_completed_emission,
+  rows_all, row_count, selector_all_rows, cmp_eq,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -82,10 +83,22 @@ test fn the_fixture_modules_are_readable() -> Bool {
     && string_contains(s: if_join_text(path: if_join_colliding_path), pattern: "type PoolSpecimenSquare")
 }
 
+// Zero DIAGNOSTICS of ANY severity (the original count(diagnostics) == 0), not merely zero
+// blocking: completed emission alone tolerates advisories, so the all-rows pin is restored.
 test fn the_declaring_module_compiles_clean_with_the_unrelated_pool_member() -> CompileFixtureRow {
-  row_completed_emission(if_join_with_collision_manifest())
+  let fx = if_join_with_collision_manifest()
+  rows_all([
+    row_completed_emission(fx),
+    row_count(fixture: fx, selector: selector_all_rows(), cmp: cmp_eq(), k: 0),
+  ])
 }
 
+// Zero DIAGNOSTICS of ANY severity (the original count(diagnostics) == 0), not merely zero
+// blocking: completed emission alone tolerates advisories, so the all-rows pin is restored.
 test fn the_same_declaring_module_compiles_clean_without_the_pool_member() -> CompileFixtureRow {
-  row_completed_emission(if_join_without_collision_manifest())
+  let fx = if_join_without_collision_manifest()
+  rows_all([
+    row_completed_emission(fx),
+    row_count(fixture: fx, selector: selector_all_rows(), cmp: cmp_eq(), k: 0),
+  ])
 }
