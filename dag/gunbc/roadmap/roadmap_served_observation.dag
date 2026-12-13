@@ -1437,8 +1437,16 @@ fn served_provenance_age_word(read: ServedObservationRead, now: ClockUnixMillisR
           // computed from a reading that never happened (the side-chat verdict on gunb-ai/gunbc#17910,
           // finding 3: mapping the refusal to 0 made a 2026 observation read as dated after the clock,
           // and an epoch-dated one could have been handed the numeric age 0).
-          ClockUnixMillisRefused { detail } =>
-            join(["unlocatable: the refresh-age clock refused the reading: ", detail], "")
+          ClockUnixMillisRefused { detail: _ } => {
+            // RED (gunb-ai/gunbc#17910 finding 3 restored): the refusal folded into an instant, and the
+            // age computed from a clock that was never read.
+            let age_secs = 0 - rfc3339_instant_unix_seconds(i: i)
+            if age_secs < 0 {
+              join(["unlocatable: the observation is dated after the supplied clock: ", index.observed_at], "")
+            } else {
+              to_string(age_secs)
+            }
+          }
           ClockUnixMillisObserved { millis } => {
             let age_secs = (epoch_secs_of_millis(millis: millis) as Int) - rfc3339_instant_unix_seconds(i: i)
             if age_secs < 0 {
