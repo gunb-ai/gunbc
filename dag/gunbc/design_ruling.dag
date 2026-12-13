@@ -1941,6 +1941,7 @@ data automatic_dispatch_declares_the_leaf_it_dispatches_2026_12_11: DesignRuling
 
 fn design_rulings() -> List<DesignRuling> {
   [
+    srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13,
     srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
     remote_build_x86_time_rule_measure_first_operator_approved_2026_12_12,
     native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12,
@@ -2996,4 +2997,15 @@ data srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12
   decided: "2026-12-13",
   governs: decl_ref(module_path: "gunbc.host.host_memory_observation", decl_name: "srv2_resident_reservations"),
   provenance: "Operator, 2026-12-13, relayed by the coordinating session to the session carrying gunbc#17947, choosing from the candidate table that PR reported (the consistent seam: srv2's authored rows set to each candidate, user.slice limits 40 to 80 GiB beside a proposed 24 GiB system.slice reservation). THE RELAYED WORDS, VERBATIM: \"The srv2 split is user.slice 40 GiB, system.slice 24 GiB, so the model derives sessions MemoryMax 53 GiB (MemoryHigh 46, CPUQuota 5400%).\" The same message's preceding ruling, also relayed: \"model the split as a policy\" -- summed non-simultaneous lifetime peaks overstate demand, so user.slice and system.slice carry authored reservations applied as their limits, with their measured peaks kept beside each row as evidence. DECIDED: srv2's /user.slice is reserved at 40 GiB and its /system.slice at 24 GiB (gunbc.host.host_memory_observation srv2_resident_reservations); srv2's sessions.slice is sized at 53 GiB with MemoryHigh 46 GiB (gunbc.session_reservation_policy srv2_session_slice_memory_max, srv2_session_slice_memory_high), 53 GiB being the largest whole GiB that conserves beside them (usable 125.09 GiB less the 1/16 oomd floor, 40 GiB and 24 GiB), and its CPUQuota derives as 5400%. WHAT THE CHOICE COSTS, as read on srv2 that day: 40 GiB is below the 110 GiB user.slice peak (itself censored at the hand-set 110 GiB user-1000.slice cap, which already OOM-killed 51 times since boot), so the limit would clip 63.6% of that peak and 55.3% of gunbc.slice's 89.48 GiB peak alone; and sessions.slice was clipping at its 52 GiB cap (memory.events oom_kill 651 since boot), so 53 GiB is a partition choice and not a demand reading. APPLYING IT IS A SEPARATE STEP: no route converges srv2's slices (gunbc.rung_drop srv2_sessions_slice_control_has_no_owner stands), and applying the user.slice limit must replace the hand-set user-1000.slice MemoryMax=110G drop-in under /etc/systemd/system.control, which no route owns.",
+}
+
+// srv2 TAKES NO CI SLOTS, AND THAT IS A RULING, NOT THE ARITHMETIC'S ACCIDENT. The memory split ruled the same
+// day leaves srv2 no runner room, and a zero CI width is admitted only where a ruling decided it
+// (gunbc.runner.runner_slot_allocation ruled_zero_ci_widths), so the zero is ruled here in its own row rather
+// than read off the split.
+data srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13"),
+  decided: "2026-12-13",
+  governs: decl_ref(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "ruled_zero_ci_widths"),
+  provenance: "Operator, 2026-12-13, relayed by the coordinating session to the session carrying gunbc#17947, after that session reported that srv2's committed runner width computes to zero under the split and that the model admits a zero CI width only where a ruling decided it. THE RELAYED RULING: the operator ruled that srv2 leaves CI. DECIDED: srv2 takes no CI slots (a RuledZeroCiWidth row in gunbc.runner.runner_slot_allocation ruled_zero_ci_widths). REASON: the 40 GiB user.slice / 24 GiB system.slice / 53 GiB sessions.slice split (gunbc.design_ruling srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13) leaves srv2 0.27 GiB of usable RAM beyond the oomd floor, which holds no runner slot. No runner listener was running on srv2 when this was ruled; the leftover /opt/actions-runner/srv2-* directories are not touched by this row, since a zero width plans no retirement.",
 }

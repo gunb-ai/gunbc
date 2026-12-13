@@ -17,7 +17,7 @@ import std.measure { byte_size, byte_size_count }
 import gunbc.fleet.fleet_intent_network {
   HostIdentity,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7 }
 import gunbc.session_reservation_policy {
   SessionReservationBytesResolution,
   ReservationBytes, ReservationBytesNotApplicable, ReservationBytesUnestablished,
@@ -113,8 +113,8 @@ test fn a_session_host_with_no_sizing_row_refuses() -> Bool {
 // THE THREE-ARM RESOLUTION DISTINGUISHES THE TWO ABSENCES. The Option it replaces returned Absent
 // for both "safely charge nothing" and "refuse the whole derivation", which have opposite remedies.
 // Asserting only that neither yields bytes would pass against that collapse, so each arm is named.
-// srv2 used to inhabit the unestablished arm; since the operator's 2026-12-13 split it carries bytes,
-// so the unestablished arm is driven by a sizing refused at admission instead of by a host.
+// srv2 inhabited the unestablished arm until the operator's 2026-12-13 split gave it bytes; ken
+// (host-e2d4b7) inhabits it now -- residency places sessions there and no sizing row is authored.
 test fn the_two_absences_are_distinguishable() -> Bool {
   let srv1_bytes = match session_reservation_bytes(host: operator_host_srv1) {
     ReservationBytes { bytes: b } => byte_size_count(b: b) == 147102629888
@@ -126,21 +126,17 @@ test fn the_two_absences_are_distinguishable() -> Bool {
     ReservationBytesNotApplicable => false
     ReservationBytesUnestablished { cause: _ } => false
   }
-  let refused_unestablished = match admit_sizing(s: ReservationAllowance {
-    bytes: byte_size(1),
-    evidence_floor: srv1_session_aggregate_epoch_peak,
-    operator_reason: "witness fixture: an allowance below its floor resolves unestablished, not to bytes",
-  }) {
-    ReservationUnestablished { evidence: _, cause: _ } => true
-    ReservationAllowance { bytes: _, evidence_floor: _, operator_reason: _ } => false
-    ReservationSizingAbsent => false
+  let ken_unestablished = match session_reservation_bytes(host: operator_host_e2d4b7) {
+    ReservationBytesUnestablished { cause: _ } => true
+    ReservationBytes { bytes: _ } => false
+    ReservationBytesNotApplicable => false
   }
   let srv3_not_applicable = match session_reservation_bytes(host: operator_host_srv3) {
     ReservationBytesNotApplicable => true
     ReservationBytes { bytes: _ } => false
     ReservationBytesUnestablished { cause: _ } => false
   }
-  srv1_bytes && srv2_bytes && refused_unestablished && srv3_not_applicable
+  srv1_bytes && srv2_bytes && ken_unestablished && srv3_not_applicable
 }
 
 // THE INTEGRATION CONTROL, WHOSE ABSENCE LET THE AUTHORITY FORK THROUGH. Six green witnesses over
@@ -243,14 +239,20 @@ test fn the_evidence_names_its_execution() -> Bool {
 
 // THE TWO EMPTY ANSWERS ARE NOW DISTINGUISHABLE. Asserting only that two hosts yield no knobs passes
 // against the collapsed form this replaces -- both returned the same empty list. The standing separates
-// them: srv3 owes nothing, while a host whose reservation cannot be grounded is Ungrounded. srv2 was the
-// Ungrounded host until the operator's 2026-12-13 split; it now derives its own knobs, and srv1 keeps its.
+// them: srv3 owes nothing, while ken (host-e2d4b7), whose reservation cannot be grounded, is Ungrounded.
+// srv2 was the Ungrounded host until the operator's 2026-12-13 split; it now derives its own knobs, and
+// srv1 keeps its.
 test fn the_two_empty_knob_answers_are_distinguishable() -> Bool {
   match session_knob_standing_for(host: operator_host_srv3) {
     SessionKnobsNotOwed { cause: _ } => true
     SessionKnobsDerived { knobs: _ } => false
     SessionKnobsUngrounded { cause: _ } => false
   }
+    && match session_knob_standing_for(host: operator_host_e2d4b7) {
+      SessionKnobsUngrounded { cause: _ } => true
+      SessionKnobsDerived { knobs: _ } => false
+      SessionKnobsNotOwed { cause: _ } => false
+    }
     && match session_knob_standing_for(host: operator_host_srv2) {
       SessionKnobsDerived { knobs: ks } =>
         any(ks, k => k.name == "slice_max_bytes" && k.desired == "56908316672")
