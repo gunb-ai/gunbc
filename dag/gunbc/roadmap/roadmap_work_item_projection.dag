@@ -9,6 +9,15 @@ import gunbc.roadmap.roadmap_event_log {
   LeafInFlightRefusal, InFlightClaimGrainUnreadable, InFlightLineUnreadable, InFlightEventOfAnotherItem, InFlightLeafOfAnotherItem, InFlightHistoryUnordered,
   roadmap_event_kind_word, standing_for_node, roadmap_node_standing_key, event_principal_label,
   roadmap_acceptance_pr_evidence_url, roadmap_leaf_in_flight_from_envs, roadmap_event_causal_chain, roadmap_event_wire_text,
+  ClaimStanding, claim_standing_key, claim_standing_id, meets_replan_criterion, replan_criterion_key,
+}
+// THE SILENT-CLAIM READ (node dispatched-claims-close-with-one-terminal-entry, stage 2 leaf 2): every claim
+// an item's log records is served with the standing that read answered for it and with what the replan
+// classifier made of it. This projection is that read's production consumer -- it holds the item's own
+// envelopes, its decomposition and the read date, the three facts a claim's deadline is made of, and reads
+// all three from their authorities rather than keeping any of them.
+import gunbc.roadmap.roadmap_silent_claim {
+  silent_claim_standings_of_item, silent_claim_escalation, claim_declared_working_days, claim_elapsed_working_days,
 }
 import gunbc.roadmap.roadmap_intention_binding { IntentionBinding, roadmap_intention_bindings }
 import gunbc.roadmap.roadmap_schedule_calendar { DatedLeaf, date_leaf, date_text }
@@ -60,6 +69,23 @@ type ProjectionLeaf {
   on_critical_path: Bool
 }
 
+// THE ITEM'S CLAIMS, each with its standing and the classifier's answer, read at this tick through the
+// silent-claim read -- never recomputed here. The envelopes handed in are the item's own, in the causal
+// order the row already reads its events from; the standing's open/closed answer is the claim law's over
+// the admitted chain, so the listing order moves a row's position and decides no verdict.
+fn projection_claims_of_item(envs: List<RoadmapEventEnvelope>, item: RoadmapNodeId, read_on: Iso8601CivilDate) -> List<ProjectionClaimStanding> {
+  map(
+    silent_claim_standings_of_item(envs: envs, item: item, read_on: read_on),
+    s => ProjectionClaimStanding {
+      claim: claim_standing_id(standing: s) as String,
+      standing_key: claim_standing_key(standing: s),
+      declared_working_days: claim_declared_working_days(standing: s),
+      elapsed_working_days: claim_elapsed_working_days(standing: s),
+      replan_criterion: replan_criterion_key(criterion: meets_replan_criterion(source: silent_claim_escalation(
+        envs: envs, claim: claim_standing_id(standing: s), read_on: read_on))),
+    })
+}
+
 // One leaf the log's derived set says is in flight: the leaf path, the claim's assignee, the claim's
 // return_to -- the three the boundary names. The set is DERIVED from the log (roadmap_leaf_in_flight_set),
 // never a list this document stores; these rows are that set read at the tick, so an entry's assignee
@@ -68,6 +94,24 @@ type ProjectionInFlight {
   path: String
   assignee: String
   return_to: String
+}
+
+// ONE CLAIM THE ITEM'S LOG RECORDS, served with the standing the silent-claim read answered for it and
+// what the replan classifier made of that standing. Nothing here is this document's judgment: standing_key
+// is gunbc.roadmap.roadmap_event_log::claim_standing_key over the standing
+// gunbc.roadmap.roadmap_silent_claim::silent_claim_standing read (whose open/closed answer comes only from
+// the claim-ledger law's claim_is_open), and replan_criterion is replan_criterion_key over
+// meets_replan_criterion asked of the standing's own escalation source. The two day counts are null except
+// on the two arms where a prior was declared and a day was started -- null is the read's own "this standing
+// is not one that priced a deadline", never a zero. EVERY claim is listed, not only the overdue ones: the
+// node's red control is "reported as an escalation, NEVER AS NOTHING", and a served view that filtered to
+// the alarming cases would be exactly the silence that control forbids.
+type ProjectionClaimStanding {
+  claim: String
+  standing_key: String
+  declared_working_days: Int?
+  elapsed_working_days: Int?
+  replan_criterion: String
 }
 
 // One of the item's past events the boundary lists -- claimed, released, acceptance recorded, retired --
@@ -101,6 +145,7 @@ type ProjectionRow {
   item_state: String
   leaves: List<ProjectionLeaf>
   in_flight: List<ProjectionInFlight>
+  claims: List<ProjectionClaimStanding>
   latest_event: Optional<String>
   acceptance_evidence: Optional<String>
   events: List<ProjectionEvent>
@@ -276,6 +321,7 @@ fn projection_build_row(
   standings: RoadmapStandings,
   leaves: List<ProjectionLeaf>,
   in_flight: List<ProjectionInFlight>,
+  claims: List<ProjectionClaimStanding>,
   envs: List<RoadmapEventEnvelope>,
   day_priors: List<Int>,
 ) -> ProjectionRowResult {
@@ -291,6 +337,7 @@ fn projection_build_row(
           item_state: roadmap_node_standing_key(s: s),
           leaves: leaves,
           in_flight: in_flight,
+          claims: claims,
           latest_event: projection_latest_event_of(envs: envs, item: node),
           acceptance_evidence: projection_acceptance_evidence_of(envs: envs, item: node),
           events: projection_events_of(envs: envs, item: node),
@@ -394,6 +441,13 @@ fn projection_optional_text_to_json(o: Optional<String>) -> JsonValue {
   match o { Present { value: s } => json_string(s: s) Absent => json_null() }
 }
 
+// THE SAME NULL-FOR-ABSENCE RULE for a working-day count: a standing that priced no deadline writes null,
+// never 0 -- a zero would say the plan declared no days and the claim was instantly overdue, which is a
+// different claim about the plan than the read ever made.
+fn projection_optional_day_count_to_json(n: Optional<Int>) -> JsonValue {
+  match n { Present { value: days } => json_int(n: days) Absent => json_null() }
+}
+
 // EVERY DECLARED FIELD, every row, always. No field is conditional: the boundary's red control is that a
 // row omitting a declared field is not the projection, so the emitter writes all of them -- node,
 // intention, layer, item_state, leaves (each with its critical-path bit), in_flight (each with assignee
@@ -417,6 +471,13 @@ fn projection_row_json(row: ProjectionRow) -> JsonValue {
     ])))),
     // Absent is JSON null, NOT a sentinel: a reader tells "no latest event" / "no acceptance" (null) apart
     // from any real value. Presence is Optional; the wire never writes "none" or "" for absence.
+    json_kv(key: "claims", value: json_array(elements: map(row.claims, c => json_object(members: [
+      json_kv(key: "claim", value: json_string(s: c.claim)),
+      json_kv(key: "standing", value: json_string(s: c.standing_key)),
+      json_kv(key: "declared_working_days", value: projection_optional_day_count_to_json(n: c.declared_working_days)),
+      json_kv(key: "elapsed_working_days", value: projection_optional_day_count_to_json(n: c.elapsed_working_days)),
+      json_kv(key: "replan_criterion", value: json_string(s: c.replan_criterion)),
+    ])))),
     json_kv(key: "latest_event", value: projection_optional_text_to_json(o: row.latest_event)),
     json_kv(key: "acceptance_evidence", value: projection_optional_text_to_json(o: row.acceptance_evidence)),
     json_kv(key: "events", value: json_array(elements: map(row.events, e => json_object(members: [
@@ -486,7 +547,9 @@ fn roadmap_projection_row_read(
             // that serves empty leaves (a fact about an unplanned item, not a hidden refusal).
             Absent => projection_build_row(
               node: node_id, bindings: roadmap_intention_bindings, standings: standings,
-              leaves: [] as List<ProjectionLeaf>, in_flight: in_flight, envs: ordered, day_priors: [] as List<Int>)
+              leaves: [] as List<ProjectionLeaf>, in_flight: in_flight,
+              claims: projection_claims_of_item(envs: ordered, item: node, read_on: read_date),
+              envs: ordered, day_priors: [] as List<Int>)
             // The schedule is read FROM NOW (roadmap_schedule_from_now): the in-flight leaves -- exactly the
             // holds the log carries -- are pinned at their claim day with their REMAINING days, and unclaimed
             // leaves are scheduled around them under the same policy and worker count. A leaf claimed three
@@ -512,6 +575,7 @@ fn roadmap_projection_row_read(
                   item: node_id,
                 ),
                 in_flight: in_flight,
+                claims: projection_claims_of_item(envs: ordered, item: node, read_on: read_date),
                 envs: ordered,
                 // The working-day spans the from-now read priced each leaf at -- a pinned leaf contributes its
                 // REMAINING days, an unclaimed leaf its full prior. The read's ACTUAL day priors, surfaced so

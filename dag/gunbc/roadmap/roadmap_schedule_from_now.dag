@@ -33,7 +33,10 @@ module gunbc.roadmap.roadmap_schedule_from_now
 //     restated here: it answers the working-day count and the "this span runs backwards" case.
 //   * HOW MANY DAYS REMAIN: the carrier's declared prior (gunbc.roadmap.roadmap_decomposition::piece_member_days)
 //     MINUS that elapsed count. The subtraction is this unit's -- it is the question the ticket asks -- and it is
-//     performed exactly once, here, and the result is the ONLY day count a pin contributes.
+//     performed exactly once, here, and the result is the ONLY day count a pin contributes. WHETHER THAT SUBTRACTION
+//     HAS REACHED ZERO is NOT this unit's: it asks roadmap_leaf_realized_duration::prior_exhausted, the one law the
+//     silent-claim escalation read (gunbc.roadmap.roadmap_silent_claim) asks too, so a bar the Gantt refuses to
+//     draw as overdue and a claim the ledger reports as silent are the same fact about the same prior.
 //   * THE WEEK RULE: gunbc.roadmap.roadmap_schedule_calendar::working_days_between (#16697), reached through
 //     realized_span. Working days are Mon..Fri; NO holiday calendar exists anywhere in this repository, and every
 //     number this unit prints says so.
@@ -114,7 +117,8 @@ import gunbc.roadmap.roadmap_event_log {
   LeafInFlightRefusal, roadmap_leaf_in_flight_set,
 }
 import gunbc.roadmap.roadmap_leaf_realized_duration {
-  FirstClaim, RealizedSpan, RealizedSpanFromLog, SpanRunsBackwards, civil_of_instant, duration_days, realized_span,
+  FirstClaim, RealizedSpan, RealizedSpanFromLog, SpanRunsBackwards, civil_of_instant, duration_days, prior_exhausted,
+  realized_span,
 }
 import gunbc.roadmap.roadmap_schedule_calendar { date_text }
 import gunbc.roadmap.roadmap_schedule {
@@ -295,9 +299,12 @@ fn price_one_hold(d: WorkDecomposition, occ_keys: Map<String, Bool>, read_on: Is
             SpanRunsBackwards { claimed_on: start, accepted_on: read } => refuse_pin(acc: acc,
               refusal: ClaimDayAfterRead { leaf: hold.leaf, claimed_on: start, read_on: read })
             RealizedSpanFromLog { duration: duration } => {
-              // The count comes from the span authority's own day count, never re-picked out of its arms.
+              // The count comes from the span authority's own day count, never re-picked out of its arms,
+              // and the exhaustion comparison is that authority's law too (prior_exhausted), shared with the
+              // silent-claim read so the Gantt and the claim ledger cannot disagree about when a held piece
+              // of work is overdue. Only `remaining` below is this unit's own subtraction.
               let elapsed = duration_days(duration: duration)
-              if prior - elapsed <= 0 {
+              if prior_exhausted(prior: prior, elapsed: elapsed) {
                 refuse_pin(acc: acc, refusal: OverduePriorExhausted {
                   leaf: hold.leaf, claimed_on: claimed_on, prior: prior, elapsed: elapsed })
               } else {

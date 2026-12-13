@@ -39,6 +39,7 @@ import gunbc.roadmap.roadmap_work_item_projection {
   ProjectionLeaf, ProjectionInFlight, ProjectionEvent, ProjectionInputs, ProjectionRow, ProjectionRefusal,
   ProjectionRowResult, ProjectionRowBuilt, ProjectionRowRefused, RowScheduleRefused, InFlightUnordered,
   projection_build_row, projection_in_flight_entries, projection_leaf_from_dated, projection_leaves_for_item,
+  ProjectionClaimStanding,
   roadmap_work_item_projection_document_json, projection_row_json,
   roadmap_projection_row_read, roadmap_projection_document_for_read, projection_refusal_step,
 }
@@ -151,7 +152,8 @@ test fn first_slice_item_with_leaves_in_flight_shows_every_declared_field() -> B
   ]
   match projection_build_row(
     node: "item-a", bindings: [bound_node("item-a")], standings: open_standings(),
-    leaves: leaves, in_flight: projection_in_flight_entries(entries: derived, item: "item-a"), envs: envs,
+    leaves: leaves, in_flight: projection_in_flight_entries(entries: derived, item: "item-a"),
+    claims: [] as List<ProjectionClaimStanding>, envs: envs,
     day_priors: [] as List<Int>,
   ) {
     ProjectionRowBuilt { row: r, day_priors: _ } =>
@@ -288,7 +290,8 @@ test fn permuting_the_log_order_leaves_the_row_unchanged() -> Bool {
 test fn unbound_node_refuses_the_whole_document_not_drops_the_row() -> Bool {
   let built = projection_build_row(
     node: "never-bound", bindings: [bound_node("item-a")], standings: open_standings(),
-    leaves: [] as List<ProjectionLeaf>, in_flight: [] as List<ProjectionInFlight>, envs: [] as List<RoadmapEventEnvelope>,
+    leaves: [] as List<ProjectionLeaf>, in_flight: [] as List<ProjectionInFlight>,
+    claims: [] as List<ProjectionClaimStanding>, envs: [] as List<RoadmapEventEnvelope>,
     day_priors: [] as List<Int>,
   )
   match built {
@@ -314,6 +317,7 @@ test fn in_flight_leaves_are_the_derived_set_read_off_the_log() -> Bool {
   let row_json = serialize_json(v: projection_row_json(row: ProjectionRow {
     node: "item-a", intention: "gunbc.plans.planning_consolidation/planning_consolidation_plan",
     layer: 2, item_state: "claimed", leaves: [] as List<ProjectionLeaf>, in_flight: entries,
+    claims: [] as List<ProjectionClaimStanding>,
     latest_event: Present { value: "claimed" }, acceptance_evidence: Absent, events: [] as List<ProjectionEvent>,
   }))
   count(entries) == 1
@@ -575,17 +579,31 @@ fn hb_released() -> String {
 }
 
 // The served document for the CLAIMED read, byte for byte.
-data hb_claimed_json: String = "{\"schema\": \"roadmap-work-item-projection/v1\", \"read_on\": \"2026-11-20\", \"inputs\": {\"worker_count\": 4, \"day_priors\": [1], \"assumed_findings_counts\": [1]}, \"rows\": [{\"node\": \"roadmap-claim-names-leaf\", \"intention\": \"gunbc.plans.planning_consolidation::planning_consolidation_plan\", \"layer\": 0, \"item_state\": \"open\", \"leaves\": [{\"path\": \"roadmap-claim-names-leaf#0#0#0\", \"start_day\": \"2026-11-20\", \"finish_day\": \"2026-11-23\", \"on_critical_path\": true}], \"in_flight\": [{\"path\": \"roadmap-claim-names-leaf#0#0#0\", \"assignee\": \"principal:google-oidc/accounts/alice\", \"return_to\": \"principal:google-oidc/accounts/bob\"}], \"latest_event\": \"claimed\", \"acceptance_evidence\": null, \"events\": [{\"kind\": \"claimed\", \"recorded_at\": \"2026-11-20T09:00:00Z\"}]}]}"
+// The claim's own content-derived id, from the log's id law (roadmap_event_id) -- the pinned document
+// below is the served bytes with THAT id spliced in, so the pin covers every served field while the id
+// stays the log's own answer rather than a copy this file could drift from.
+fn hb_claimed_json_head() -> String { "{\"schema\": \"roadmap-work-item-projection/v1\", \"read_on\": \"2026-11-20\", \"inputs\": {\"worker_count\": 4, \"day_priors\": [1], \"assumed_findings_counts\": [1]}, \"rows\": [{\"node\": \"roadmap-claim-names-leaf\", \"intention\": \"gunbc.plans.planning_consolidation::planning_consolidation_plan\", \"layer\": 0, \"item_state\": \"open\", \"leaves\": [{\"path\": \"roadmap-claim-names-leaf#0#0#0\", \"start_day\": \"2026-11-20\", \"finish_day\": \"2026-11-23\", \"on_critical_path\": true}], \"in_flight\": [{\"path\": \"roadmap-claim-names-leaf#0#0#0\", \"assignee\": \"principal:google-oidc/accounts/alice\", \"return_to\": \"principal:google-oidc/accounts/bob\"}], \"claims\": [{\"claim\": \"" }
+
+fn hb_claimed_json_tail() -> String { "\", \"standing\": \"open_within_declared_deadline\", \"declared_working_days\": 1, \"elapsed_working_days\": 0, \"replan_criterion\": \"does_not_meet_replan_criterion\"}], \"latest_event\": \"claimed\", \"acceptance_evidence\": null, \"events\": [{\"kind\": \"claimed\", \"recorded_at\": \"2026-11-20T09:00:00Z\"}]}]}" }
+
+fn hb_claimed_json() -> String { concat(hb_claimed_json_head(), concat(roadmap_event_id(e: claim_event("roadmap-claim-names-leaf", "2026-11-20T09:00:00Z")), hb_claimed_json_tail())) }
 
 // The served document AFTER the release, byte for byte: same schema/read_on/inputs/leaf, in_flight empty,
 // latest_event released, both events carried.
-data hb_released_json: String = "{\"schema\": \"roadmap-work-item-projection/v1\", \"read_on\": \"2026-11-20\", \"inputs\": {\"worker_count\": 4, \"day_priors\": [1], \"assumed_findings_counts\": [1]}, \"rows\": [{\"node\": \"roadmap-claim-names-leaf\", \"intention\": \"gunbc.plans.planning_consolidation::planning_consolidation_plan\", \"layer\": 0, \"item_state\": \"open\", \"leaves\": [{\"path\": \"roadmap-claim-names-leaf#0#0#0\", \"start_day\": \"2026-11-20\", \"finish_day\": \"2026-11-23\", \"on_critical_path\": true}], \"in_flight\": [], \"latest_event\": \"released\", \"acceptance_evidence\": null, \"events\": [{\"kind\": \"claimed\", \"recorded_at\": \"2026-11-20T09:00:00Z\"}, {\"kind\": \"released\", \"recorded_at\": \"2026-11-20T10:00:00Z\"}]}]}"
+// The claim's own content-derived id, from the log's id law (roadmap_event_id) -- the pinned document
+// below is the served bytes with THAT id spliced in, so the pin covers every served field while the id
+// stays the log's own answer rather than a copy this file could drift from.
+fn hb_released_json_head() -> String { "{\"schema\": \"roadmap-work-item-projection/v1\", \"read_on\": \"2026-11-20\", \"inputs\": {\"worker_count\": 4, \"day_priors\": [1], \"assumed_findings_counts\": [1]}, \"rows\": [{\"node\": \"roadmap-claim-names-leaf\", \"intention\": \"gunbc.plans.planning_consolidation::planning_consolidation_plan\", \"layer\": 0, \"item_state\": \"open\", \"leaves\": [{\"path\": \"roadmap-claim-names-leaf#0#0#0\", \"start_day\": \"2026-11-20\", \"finish_day\": \"2026-11-23\", \"on_critical_path\": true}], \"in_flight\": [], \"claims\": [{\"claim\": \"" }
+
+fn hb_released_json_tail() -> String { "\", \"standing\": \"not_open\", \"declared_working_days\": null, \"elapsed_working_days\": null, \"replan_criterion\": \"does_not_meet_replan_criterion\"}], \"latest_event\": \"released\", \"acceptance_evidence\": null, \"events\": [{\"kind\": \"claimed\", \"recorded_at\": \"2026-11-20T09:00:00Z\"}, {\"kind\": \"released\", \"recorded_at\": \"2026-11-20T10:00:00Z\"}]}]}" }
+
+fn hb_released_json() -> String { concat(hb_released_json_head(), concat(roadmap_event_id(e: claim_event("roadmap-claim-names-leaf", "2026-11-20T09:00:00Z")), hb_released_json_tail())) }
 
 // EXECUTED, byte-exact: what the route serves for the claimed read, and for the released read.
 test fn handback_served_projection_claimed_is_the_pinned_document() -> Bool {
-  hb_claimed() == hb_claimed_json
+  hb_claimed() == hb_claimed_json()
 }
 
 test fn handback_served_projection_released_is_the_pinned_document() -> Bool {
-  hb_released() == hb_released_json
+  hb_released() == hb_released_json()
 }

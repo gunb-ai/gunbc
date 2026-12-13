@@ -3838,6 +3838,31 @@ type ReplanCriterionCause
   // and is owned by the sibling node disproved-premise-is-a-submission-outcome. It is a TYPED trigger,
   // never a string guessed from text.
   | FrontierTriggerDisprovedPremiseIsASubmissionOutcome
+  // THE SILENT CLAIM, decided from ClaimStanding's variant alone. An open claim whose declared working-day
+  // prior has been exhausted by the days that have elapsed, with nothing settling it, is the boundary's
+  // "a worker that goes silent is a signal": it MEETS the criterion.
+  | SilentClaimPastDeclaredDeadline
+  // The claim is open and its declared prior is not exhausted: the plan still authorizes the hold, so no
+  // replan is owed for it. Distinct from every arm below -- the plan spoke, and what it said was "not yet".
+  | ClaimOpenWithinDeclaredDeadline
+  // The claim-ledger law already settled or closed the claim before this read (its own ClaimSettlement is
+  // carried on the standing). A closed claim past its former deadline owes nothing: the ledger has its
+  // terminal entry, which is the whole thing this node exists to make true.
+  | ClaimAlreadySettledAtTheRead
+  // The plan declared no deadline for the grain the claim binds. NOT a "does not meet" earned by the
+  // work: there was no deadline to be past. Reported under its own cause so it is never folded into
+  // ClaimOpenWithinDeclaredDeadline, which would read an unpriced plan as a claim on time.
+  | ClaimDeclaredDeadlineUndeclared
+  // The claim-ledger law refused to answer (fork, missing ancestors, an id that is not the claim, an
+  // unorderable chain). Unestablished is reported as unestablished: it is not overdue and it is not fine,
+  // and it is not the same fact as the arm above either — the plan may well have declared a deadline that
+  // this read simply could not ask the ledger about.
+  | ClaimHistoryUnestablishedIsNotAVerdict
+  // The claim's own recorded_at is not the instant its producers write, so no day was ever started for it.
+  | ClaimClockUnreadableIsNotAVerdict
+  // The claim was recorded after the read date, so the span runs backwards; the calendar answers that, and
+  // this classifier reports it rather than re-deciding it.
+  | ClaimRecordedAfterTheRead
 
 // THE ONE ANSWER. A source either meets the criterion, does not, or is a declared frontier whose
 // decision another node owns -- never silently folded into either of the first two.
@@ -3855,6 +3880,11 @@ type ReplanEscalation
   | FromGoalAudit { standing: CriterionStanding }
   | FromAttemptBudget
   | FromDisprovedPremise
+  // THE SILENT CLAIM: one claim's standing at one read, as gunbc.roadmap.roadmap_silent_claim read it --
+  // the claim ledger's answer, the grain's declared working-day prior and the calendar's elapsed count
+  // carried together. The payload is the TYPED CARRIER itself, so the classifier decides from the variant
+  // and reads no prose: node dispatched-claims-close-with-one-terminal-entry, stage 2 leaf 2.
+  | FromClaimStanding { standing: ClaimStanding }
 
 // WORKER SUBMISSION, decided from SubmissionReadiness alone.
 // TRAP (the node's second): WorkerSubmission carries its cause only as `explanation: String` -- an
@@ -3949,6 +3979,33 @@ fn meets_replan_criterion(source: ReplanEscalation) -> ReplanCriterion {
     FromGoalAudit { standing } => replan_criterion_for_goal_audit(standing: standing)
     FromAttemptBudget => replan_criterion_for_attempt_budget()
     FromDisprovedPremise => replan_criterion_for_disproved_premise()
+    FromClaimStanding { standing } => replan_criterion_for_claim_standing(standing: standing)
+  }
+}
+
+// THE SILENT CLAIM, decided from ClaimStanding's variant alone -- no field of the carrier is read to
+// reach the answer, and every variant answers with its OWN cause. Only the exhausted-prior case meets.
+// The four "is not a verdict" causes are DoesNotMeet answers, and each is named: a consumer that must not
+// treat them as "the plan is fine" matches the standing (or the cause) rather than folding them, exactly
+// as the frontier arm above is told apart from DoesNotMeet by replan_criterion_is_frontier rather than by
+// the Bool. None of them is ever reported as no escalation: the source reached this classifier and the
+// cause it left with says which fact it was.
+fn replan_criterion_for_claim_standing(standing: ClaimStanding) -> ReplanCriterion {
+  match standing {
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } =>
+      MeetsReplanCriterion { cause: SilentClaimPastDeclaredDeadline }
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } =>
+      DoesNotMeetReplanCriterion { cause: ClaimOpenWithinDeclaredDeadline }
+    ClaimNotOpen { claim: _, settlement: _ } =>
+      DoesNotMeetReplanCriterion { cause: ClaimAlreadySettledAtTheRead }
+    ClaimDeadlineUndeclared { claim: _, cause: _ } =>
+      DoesNotMeetReplanCriterion { cause: ClaimDeclaredDeadlineUndeclared }
+    ClaimStandingUnestablished { claim: _, reason: _ } =>
+      DoesNotMeetReplanCriterion { cause: ClaimHistoryUnestablishedIsNotAVerdict }
+    ClaimClockUnreadable { claim: _, recorded_at: _ } =>
+      DoesNotMeetReplanCriterion { cause: ClaimClockUnreadableIsNotAVerdict }
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } =>
+      DoesNotMeetReplanCriterion { cause: ClaimRecordedAfterTheRead }
   }
 }
 
@@ -3963,6 +4020,19 @@ fn replan_criterion_meets(criterion: ReplanCriterion) -> Bool {
   }
 }
 
+// THE CLOSED WORD LIST for a served consumer that must NAME the classifier's answer without matching on
+// it (the served work-item projection writes it beside the standing it came from). A match with no
+// wildcard, for the same reason roadmap_node_standing_key and claim_standing_key are written this way: the
+// frontier arm must never be spellable as "does not meet", because the two are different facts and the
+// Bool helpers that fold them are exactly what a reader of a wire must be able to tell apart.
+fn replan_criterion_key(criterion: ReplanCriterion) -> String {
+  match criterion {
+    MeetsReplanCriterion { cause: _ } => "meets_replan_criterion"
+    DoesNotMeetReplanCriterion { cause: _ } => "does_not_meet_replan_criterion"
+    ReplanCriterionUnhandled { trigger: _ } => "unhandled_replan_frontier"
+  }
+}
+
 // WHETHER THE ANSWER IS A DECLARED FRONTIER, for a consumer that must not treat another node's
 // decision as a "does not meet".
 fn replan_criterion_is_frontier(criterion: ReplanCriterion) -> Bool {
@@ -3970,5 +4040,154 @@ fn replan_criterion_is_frontier(criterion: ReplanCriterion) -> Bool {
     MeetsReplanCriterion { cause: _ } => false
     DoesNotMeetReplanCriterion { cause: _ } => false
     ReplanCriterionUnhandled { trigger: _ } => true
+  }
+}
+
+// =========================== THE SILENT CLAIM: AN OPEN CLAIM PAST ITS DECLARED DEADLINE ===========================
+// Serves gunbc.plans.findings_reach_a_replan, node://dispatched-claims-close-with-one-terminal-entry
+// stage 2 leaf 2, under
+// gunbc.design_ruling::escalation_is_one_procedure_at_every_level_and_replans_are_work_items_2026_12_10.
+// The node's boundary: "A claim open past its declared deadline is an escalation SOURCE of the replan
+// classifier -- a worker that goes silent is a signal, not an absence." Its red control: "a claim with no
+// terminal entry past its deadline is reported as an escalation, NEVER AS NOTHING." So the standing a
+// silent worker leaves is one of the classifier's typed sources, alongside the worker submission, the
+// supervisor verdict, the goal audit and the attempt budget; the ROUTING of that source belongs to
+// escalations-route-to-the-replan and is out of this node.
+//
+// WHAT THIS SECTION OWNS, AND WHAT IT DELIBERATELY DOES NOT. This section owns the CARRIERS and the
+// decision the classifier makes from them. It does NOT read the calendar, the decomposition or the claim
+// ledger: a claim's deadline is the declared working-day prior of the grain the claim binds, which lives
+// in gunbc.roadmap.roadmap_decomposition, and this module must not import that module -- roadmap_decomposition
+// -> gunbc.roadmap.roadmap_authority -> this module is a cycle. The read that FILLS these carriers is
+// gunbc.roadmap.roadmap_silent_claim::silent_claim_standing, which sits above both and asks the claim
+// ledger (claim_is_open / claim_settlement, the claim-ledger law of stage 1) whether the claim is open
+// before it asks any clock anything. Nothing here re-derives settlement: the arms below that report a
+// closed claim carry the law's OWN ClaimSettlement value, and the arm that reports an unreadable history
+// carries the law's OWN ClaimHistoryUnestablishedReason.
+//
+// WHY EVERY STANDING IS AN ESCALATION SOURCE, NOT ONLY THE OVERDUE ONE. The classifier's guarantee is
+// that it decides from the TYPE alone. A read that minted an escalation only for the overdue case would
+// make "unestablished" and "no declared deadline" indistinguishable from "nothing was wrong" to any
+// consumer that does not re-walk the log -- exactly the silent absence the red control forbids. So one
+// arm carries the whole seven-way standing and the classifier answers each variant with its own typed
+// cause: the overdue claim MEETS the criterion, and every other variant is reported by name rather than
+// folded into a quiet no-escalation (the variant itself, matched and not folded, is what says so).
+
+// WHY A CLAIM HAS A DEADLINE AT ALL WITHOUT A DEADLINE FIELD. `Claimed { assignee, return_to, grain }`
+// carries no date and nothing in this log names one; the deadline is DECLARED, elsewhere, by the plan:
+// the grain a claim binds was given a working-day prior when the item was decomposed
+// (WorkPiece.days, read through gunbc.roadmap.roadmap_decomposition::piece_member_days for an AtPath
+// grain and through its stages_leaf_days for a Pathless one). That is the same number
+// gunbc.roadmap.roadmap_schedule_from_now already subtracts the elapsed working days from when it prices
+// a still-held leaf, and whose exhaustion it already reports as OverduePriorExhausted ("the prior is
+// already exhausted by the days that have elapsed... the leaf is still held -- overdue"). No constant is
+// minted here or by the read: the days come from the decomposition, the day count from
+// gunbc.roadmap.roadmap_schedule_calendar::working_days_between, the claim's day from its own recorded_at
+// read through the admitted whole-second-UTC path. A grain whose plan prices no number therefore has NO
+// declared deadline, which is its own arm below -- never "within", because "within" would be a verdict
+// the plan never authorized.
+type ClaimDeadlineUndeclaredCause
+  // The claimed item declares no decomposition at all (zero rows), or declares more than one and the
+  // read refuses to pick one — taking the "first" of two plans would fabricate the deadline.
+  = UndeclaredNoItemPlan { item: RoadmapNodeId, rows: Int }
+  // The claim binds a leaf the item's decomposition does not price: the stage/piece/member is not in the
+  // plan, or the piece is a Join, a Decision or a Composite, which price no days by that module's own shape.
+  | UndeclaredClaimedLeafPricesNoDays { leaf: LeafPath }
+  // The claim is Pathless (it binds the whole item) and the item's leaf pricing refuses to sum to a
+  // number — a findings family whose population was never measured. The plan exists and prices nothing,
+  // which is NOT the same fact as "no plan" (the arm above) and is never a number.
+  | UndeclaredItemPricesNoDays { item: RoadmapNodeId }
+
+// WHAT THE READ ANSWERS ABOUT ONE CLAIM, at one read date. Seven arms, none collapsed: "open past its
+// deadline", "open within it", "not open at all (and the ledger's own answer for why)", "no deadline was
+// ever declared", "the ledger cannot answer", "the claim's own stamp is unreadable" and "the claim was
+// recorded after the read" are seven different facts, and folding any one into another is exactly the
+// silent absence this node's red control names. Each arm carries the claim's id so no report is nameless.
+// The two day counts are WORKING days, the same marked Ints the decomposition's prior and the calendar's
+// span carry (feature:working-day-prior-carrier; dissolve-on: std.measure grows a working-day family).
+type ClaimStanding
+  // THE ESCALATION. The claim-ledger law says the claim is open (claim_is_open answered Present{true}),
+  // the plan declared a working-day prior for the grain it binds, and the working days counted from (but
+  // not including) the day the claim was recorded have reached that prior — the exhaustion bound
+  // roadmap_schedule_from_now::price_one_hold draws. The worker is silent; this is the signal.
+  = ClaimSilentPastDeadline {
+      claim: RoadmapEventId,
+      claimed_on: Iso8601CivilDate,
+      read_on: Iso8601CivilDate,
+      declared_working_days: Int,
+      elapsed_working_days: Int,
+    }
+  // The claim is open and its declared prior is NOT yet exhausted. A verdict the plan authorized, and a
+  // different one from the arm above: this claim owes no escalation.
+  | ClaimOpenWithinDeadline {
+      claim: RoadmapEventId,
+      claimed_on: Iso8601CivilDate,
+      read_on: Iso8601CivilDate,
+      declared_working_days: Int,
+      elapsed_working_days: Int,
+      remaining_working_days: Int,
+    }
+  // The claim is not open at this read — settled by a result, or closed by a release, a retirement or an
+  // acceptance. The arm carries the claim-ledger law's OWN answer rather than a word this unit picked, so
+  // a closed claim cannot be re-decided here (single_authority: one place decides what settled a claim).
+  | ClaimNotOpen { claim: RoadmapEventId, settlement: ClaimSettlement }
+  // No deadline was ever declared for the grain the claim binds. Reported distinctly: an unpriced plan is
+  // not a claim that is on time, and it is never counted as one.
+  | ClaimDeadlineUndeclared { claim: RoadmapEventId, cause: ClaimDeadlineUndeclaredCause }
+  // THE LEDGER REFUSED TO ANSWER. The claim-ledger law returned ClaimHistoryUnestablished (a fork, a
+  // missing ancestor, an id that is not the claim the law speaks of, or an unorderable chain) and
+  // claim_is_open answered none. This is neither overdue nor fine; it is reported as unestablished, with
+  // the law's own typed reason.
+  | ClaimStandingUnestablished { claim: RoadmapEventId, reason: ClaimHistoryUnestablishedReason }
+  // The claim is open and its prior is declared, but the event's recorded_at is not the whole-second UTC
+  // instant its producers write, so no day was ever started and no deadline can be measured. Scoped to
+  // this claim — it never blanks the read of every other claim on the item.
+  | ClaimClockUnreadable { claim: RoadmapEventId, recorded_at: String }
+  // The claim is open and readable but was recorded AFTER the read date: the span would run backwards,
+  // which is the calendar's answer, not this read's to re-decide.
+  | ClaimDayAfterRead { claim: RoadmapEventId, claimed_on: Iso8601CivilDate, read_on: Iso8601CivilDate }
+
+// THE CLAIM EVERY ARM CARRIES. Each of the seven arms names its claim, so a served row can never print a
+// standing that belongs to no claim; the accessor exists so a consumer does not re-match seven arms for the
+// one field every arm has.
+fn claim_standing_id(standing: ClaimStanding) -> RoadmapEventId {
+  match standing {
+    ClaimSilentPastDeadline { claim: claim, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => claim
+    ClaimOpenWithinDeadline { claim: claim, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => claim
+    ClaimNotOpen { claim: claim, settlement: _ } => claim
+    ClaimDeadlineUndeclared { claim: claim, cause: _ } => claim
+    ClaimStandingUnestablished { claim: claim, reason: _ } => claim
+    ClaimClockUnreadable { claim: claim, recorded_at: _ } => claim
+    ClaimDayAfterRead { claim: claim, claimed_on: _, read_on: _ } => claim
+  }
+}
+
+// THE CLOSED WORD LIST for a served consumer that must name the standing without matching on it (the
+// served work-item projection, roadmap_work_item_projection). A match with NO wildcard: adding a variant
+// to ClaimStanding makes this non-exhaustive and the compiler refuses until the word is written, which is
+// the reason roadmap_node_standing_key is written the same way — a wildcard would let a new standing
+// answer as nothing, and "nothing" is precisely what this node's red control forbids.
+fn claim_standing_key(standing: ClaimStanding) -> String {
+  match standing {
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } =>
+      "silent_past_declared_deadline"
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } =>
+      "open_within_declared_deadline"
+    ClaimNotOpen { claim: _, settlement: _ } => "not_open"
+    ClaimDeadlineUndeclared { claim: _, cause: _ } => "declared_deadline_undeclared"
+    ClaimStandingUnestablished { claim: _, reason: _ } => "history_unestablished"
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => "claim_clock_unreadable"
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => "claim_day_after_read"
+  }
+}
+
+// WHY THE UNDECLARED CAUSE IS NAMED, not summarized: the three ways a plan can declare no deadline are
+// three different debts — an item nobody decomposed, a leaf the plan does not price, and a family whose
+// population was never measured — and a reader decides differently for each.
+fn claim_deadline_undeclared_cause_word(cause: ClaimDeadlineUndeclaredCause) -> String {
+  match cause {
+    UndeclaredNoItemPlan { item: _, rows: _ } => "no_item_plan_declared"
+    UndeclaredClaimedLeafPricesNoDays { leaf: _ } => "claimed_leaf_prices_no_days"
+    UndeclaredItemPricesNoDays { item: _ } => "item_prices_no_days"
   }
 }
