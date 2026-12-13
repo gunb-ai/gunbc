@@ -68,7 +68,7 @@ import v1.std.core { Unmarked, expr_literal_int_optional,
   UnlistedImportUse, ReferenceDerivedImportProviderUnknown, ReferenceDerivedImportExportUnproven, NativeEffectRealizationRefused, NativeIngressProgramRefused, AmbiguousAnonymousRecordLiteral, EffectfulSelfRecursionUnrealized, AmbiguousReference, SourceSpan, resource_use_resource, UnaryOpKind, Not, Neg, unaryop_operand, StringPart, Text,
   Interpolation, transport_base_url, transport_has_auth, transport_auth_token,
   transport_auth_header_name, transport_headers, transport_env, transport_method,
-  transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file,
+  transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file, transport_wall_deadline,
   transport_response_format, transport_auth_basic, transport_tls_posture, service_config_auth,
   service_config_auth_input, service_config_auth_source, service_config_endpoint,
   expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at,
@@ -3513,32 +3513,42 @@ fn ambiguous_leaf_value_ref_diagnostics(typed: ResolvedGraph, source_indices: Ma
   typed.modules |> flat_map(tm => ambiguous_leaf_value_ref_diagnostics_in_module(tm: tm, emit_info: emit_info, registry: typed.item_registry, source_indices: source_indices))
 }
 
-// THE (1b) CONSISTENCY GUARD, RUN ON THE PRE-EMISSION LOCATED-DIAGNOSTIC CHANNEL -- the same
-// List<ErrorNode> route ambiguous_leaf_value_ref_diagnostics rides (collected into the resolution
-// boundary's diagnostics in compile.dag), NOT a new error channel on the emitter entry points. For
-// every leaf the emitter can be asked about it reads EACH declarer's own identity answer through the
-// one marking rule (maybe_mark_shared_type, via type_summary_declarer_is_marked); a leaf with both a
+// THE (1b) CONSISTENCY GUARD, REFUSED BY THE REALIZATION WHOSE REPRESENTATION IT PROTECTS. For every
+// leaf the emitter can be asked about it reads EACH declarer's own identity answer through the one
+// marking rule (maybe_mark_shared_type, via type_summary_declarer_is_marked); a leaf with both a
 // marked and an unmarked declarer is refused: an identity site resolving to the marked declaration
 // renders Rc while a same-spelling residual site renders it bare -- the E0308 class by a second route.
-// It reads the SAME inputs the carrier (build_shared_types) does -- type_summaries from the emitter's
-// own fold (build_value_ref_graph_info reuses emit_graph_info_build_state) and recursive_type_set via
-// compute_emit_recursive_type_set -- so the guard and the carrier can never disagree on which leaves
-// are inconsistent. Located at a module that authors the offending leaf (the module node span, the
-// same located span the reference-derived diagnostics use), naming the leaf and every disagreeing
-// declaration identity.
-fn shared_type_consistency_diagnostics(typed: ResolvedGraph, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
-  // The SAME guard the carrier computes (build_shared_types), so the located refusal and the carrier can
-  // never disagree on which residual-served leaves have an unmarked declarer. Read through the emitter's
-  // OWN fold, v1.compiler.infer.emit_graph_info_build_state -- the same call the emit entry (line 4377/5105)
-  // feeds build_shared_types -- so the guard sees the REAL type_decl_items: build_value_ref_graph_info
-  // keeps type_decl_items EMPTY (it carries summaries and fn items only; the routed resolver's
-  // declaration index comes from the fold itself). With an empty index route_divergent could never fire;
-  // with the fold's index it sees exactly the identities resolve_type_decl_routed can produce.
-  let built = v1.compiler.infer.emit_graph_info_build_state(modules: typed.modules)
-  let index = built.type_summaries
-  let recursive_type_set = v1.compiler.infer.compute_emit_recursive_type_set(modules: typed.modules)
-  let shared = build_shared_types(type_summaries: index, recursive_type_set: recursive_type_set, target: Rust, type_decl_items: built.type_decl_items)
-  shared.inconsistent_leaves |> flat_map(leaf =>
+//
+// IT READS THE CARRIER'S OWN ANSWER, NOT A RECOMPUTATION OF IT. The leaves it refuses are
+// SharedTypes.inconsistent_leaves of the SharedTypes emit_rust_selected renders with
+// (build_emit_rust_context -> build_shared_types), so the refusal and the emission are one value: the
+// guard cannot refuse a leaf the emission would have served consistently, nor admit one it would not.
+//
+// WHY IT RUNS HERE AND NOT AT THE RESOLUTION BOUNDARY (where it first landed, beside
+// ambiguous_leaf_value_ref_diagnostics in v1.compiler.compile compile_frontend_with_options). Its
+// subject is a fact about ONE realization -- whether Rust renders a declaration behind Rc
+// (sharing_for_target(Rust)) -- and nothing about the program's meaning: two modules declaring one
+// leaf are two declarations, and resolution, typing and interpretation all key on the declaration
+// (DESIGN section 4: compatibility keys on the exact declaration, never its leaf name). Refused at the
+// resolution boundary it was a target's inability imposed on every route, so `gunbc run`, the claim
+// route and the Python/Go targets refused closures they realize correctly (fleet-converge
+// approval_broker_dark_install on main cc8d1d185d9: TeardownRefusalCause, ServingTopology and EntryKind,
+// each two unrelated declarations). DESIGN section 4's rule for conversions applies unchanged: target
+// realization may refuse its own inability to realize, and never decides what the program is. The
+// ambiguous-leaf guard stays at resolution because an ambiguous VALUE reference is a semantic fact
+// every route needs; a representation disagreement is not.
+//
+// The leaf key is the emitter's, not the guard's: Rust value sites still read the leaf-keyed residual
+// (SharedTypes.leaf_shared), which is why two distinct declarations of one leaf can render
+// inconsistently at all -- gunbc.recurring_failure_mode emitter_index_keyed_on_a_type_leaf_takes_the_last_declarer
+// names shared_types among the indexes still leaf-keyed. When every reader is keyed on the declaration,
+// inconsistent_leaves is empty by construction and this refusal deletes with it.
+//
+// Located at a module that authors the offending leaf (the module node span, the same located span
+// the reference-derived diagnostics use), naming the leaf and every disagreeing declaration identity.
+fn shared_type_consistency_diagnostics(typed: ResolvedGraph, shared_types: v1.compiler.infer_emit_info.SharedTypes) -> List<ErrorNode> {
+  let source_indices = merged_module_source_indices(modules: typed.modules)
+  shared_types.inconsistent_leaves |> flat_map(leaf =>
     let declarers = ambiguous_leaf_owner_candidates(leaf: leaf, registry: typed.item_registry)
     match shared_type_first_declaring_site(typed: typed, leaf: leaf, source_indices: source_indices) {
       Present { value: site } => [make_error_node(
@@ -4561,6 +4571,12 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
   let symbol_collisions = emitted_symbol_collision_diagnostics(typed: typed)
   if symbol_collisions |> count > 0 {
     return EmitResult { files: [], diagnostics: symbol_collisions, emitted_edges: [], rust_crates: [] }
+  }
+  // The shared-type consistency refusal is this realization's, so it is refused here, over the
+  // SharedTypes the render below uses (see shared_type_consistency_diagnostics).
+  let shared_consistency_diags = shared_type_consistency_diagnostics(typed: typed, shared_types: shared_types)
+  if shared_consistency_diags |> count > 0 {
+    return EmitResult { files: [], diagnostics: shared_consistency_diags, emitted_edges: [], rust_crates: [] }
   }
   let test_projections = ctx.test_projections
   let module_emissions = typed.modules
@@ -20351,6 +20367,32 @@ fn emit_modifier_doc_from_props(properties: List<Node>, source_indices: Map<Stri
   }
 }
 
+// AN OPERATION'S RETURN / CLIENT-STUB TYPE RENDERS FROM THE AUTHORED OUTPUT TYPE EXPRESSIONS,
+// THE ONE RENDERER RECORD FIELDS ALREADY USE. `render_rust_field_type_with_applied_binding` reads
+// each output field's authored type expr (`field_node_type_expr`), so a zero-parameter alias keeps
+// its authored name (`Second`) instead of losing it to the resolved expansion (`Measure<Time,One,Nat>`),
+// and the host optional/carrier mapping matches the field position -- exactly the two ways the old
+// `render_rust_type(resolved_type(op_node))` diverged from the decode body, which already produces
+// `Option<Second>`-shaped values. No resolved-type -> alias inference, no per-alias special case.
+fn render_operation_output_tuple_type(op_node: Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
+  // The operation's output record already lives on `inferred`: outputs_to_inferred builds a Conj
+  // whose children are field_to_child_node(output field) nodes, each carrying its AUTHORED type
+  // expression as `resolved_type(child)`. Rendering that Conj as a whole through render_rust_type
+  // routes every field through resolve_conj_field_type, which expands a zero-parameter alias to its
+  // expansion (Second -> Measure<Time, One, Nat>). Rendering each field individually from its own
+  // authored expression -- the same field path render_rust_field_type_with_applied_binding takes --
+  // keeps the authored alias name. No resolved->alias guessing, no Second special case.
+  match op_node.inferred {
+    Present { value: Resolved { node: conj } } =>
+      if conj.children |> count == 0 {
+        "()"
+      } else {
+        concat("(", conj.children |> map(f => render_rust_type(n: resolved_type(n: f), shared_types: shared_types, source_indices: source_indices, emit_info: emit_info_with_fn_type_context(emit_info: empty_emit_graph_info(), generic_param_names: [], env: env))) |> join(separator: ", "), ")")
+      }
+    _ => "()"
+  }
+}
+
 fn emit_operation_method(service_name: String, transport: Node, op_node: Node, registry: Map<String, ItemInfo>, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, env: TypeEnv, service_item: Node, emit_info: EmitGraphInfo, endpoint_answer: ServiceEndpointSupply) -> String {
   let op_text = authored_name(env: env, node: op_node)
   let input_params = op_node.params |> map(p =>
@@ -20362,7 +20404,7 @@ fn emit_operation_method(service_name: String, transport: Node, op_node: Node, r
   } else {
     concat("&self, ", params_str)
   }
-  let output_type = render_rust_type(n: resolved_type(n: op_node), shared_types: shared_types, source_indices: env.source_indices, emit_info: empty_emit_graph_info())
+  let output_type = render_operation_output_tuple_type(op_node: op_node, shared_types: shared_types, source_indices: env.source_indices, env: env)
   let eff_transport = effective_operation_transport(op_node: op_node, fallback: transport)
   let bound = bind_operation_transport(t: eff_transport, op_node: op_node, source_indices: env.source_indices)
   let is_rest = match bound {
@@ -20502,7 +20544,7 @@ fn emit_rest_call(op_name: String, transport: Node, registry: Map<String, ItemIn
     let val_str = emit_simple_expr(expr: hval, target: Rust, source_indices: source_indices)
     concat("let request = request.header(\"", field_init_node_name_at(n: h, source_indices: source_indices), "\", ", val_str, ");")
   )
-  let output_type = render_rust_type(n: resolved_type(n: op_node), shared_types: shared_types, source_indices: source_indices, emit_info: empty_emit_graph_info())
+  let output_type = render_operation_output_tuple_type(op_node: op_node, shared_types: shared_types, source_indices: source_indices, env: env)
   let result_lowering = emit_rust_rest_result_lowering(op_node: op_node, transport: transport, output_type: output_type, source_indices: source_indices, shared_types: shared_types, env: env)
   let all_lines = concat([client_init, url_line, auth_line, basic_auth_line],
     header_lines, [query_line, body_line, result_lowering])
@@ -21062,13 +21104,13 @@ fn has_exit_prefix(name: String) -> Bool {
   else { substring(s: name, start: 0, end: 5) == "exit_" }
 }
 
-fn emit_exit_code_handling(op_node: Node, result_fields: List<ShellResultField>, source_indices: Map<String, NewlineIndex>) -> String {
+fn emit_exit_code_handling(op_node: Node, result_fields: List<ShellResultField>, source_indices: Map<String, NewlineIndex>, deadline_taken: Bool) -> String {
   let exit_props = op_node.properties |> filter(p => has_exit_prefix(name: field_init_node_name_at(n: p, source_indices: source_indices)))
   if exit_props |> count == 0 {
-    emit_shell_return(result_fields: result_fields)
+    emit_shell_return(result_fields: result_fields, deadline_taken: deadline_taken)
   } else {
     let has_nonzero = exit_props |> any(p => field_init_node_name_at(n: p, source_indices: source_indices) == "exit_nonzero")
-    let exit_arms = exit_props |> map(p => emit_exit_arm(prop: p, result_fields: result_fields, source_indices: source_indices))
+    let exit_arms = exit_props |> map(p => emit_exit_arm(prop: p, result_fields: result_fields, source_indices: source_indices, deadline_taken: deadline_taken))
     let default_arm = if has_nonzero { "" }
       else { concat("\n    _ => { ", shell_error_stderr_binding(result_fields: result_fields), " ", emit_rust_boxed_error_return(message_expr: "stderr"), " },") }
     concat(
@@ -21080,7 +21122,7 @@ fn emit_exit_code_handling(op_node: Node, result_fields: List<ShellResultField>,
   }
 }
 
-fn emit_exit_arm(prop: Node, result_fields: List<ShellResultField>, source_indices: Map<String, NewlineIndex>) -> String {
+fn emit_exit_arm(prop: Node, result_fields: List<ShellResultField>, source_indices: Map<String, NewlineIndex>, deadline_taken: Bool) -> String {
   let name = field_init_node_name_at(n: prop, source_indices: source_indices)
   let code_str = substring(s: name, start: 5, end: string_length(s: name))
   let pattern = if code_str == "nonzero" { "_" }
@@ -21095,7 +21137,7 @@ fn emit_exit_arm(prop: Node, result_fields: List<ShellResultField>, source_indic
   let declares_answer = authored_name_at(source_indices: source_indices, node: field_init_node_value(n: prop)) == "Unit"
   let is_success = code_str == "0" || declares_answer
   if is_success {
-    concat("    ", pattern, " => { ", emit_shell_return(result_fields: result_fields), " },")
+    concat("    ", pattern, " => { ", emit_shell_return(result_fields: result_fields, deadline_taken: deadline_taken), " },")
   } else {
     concat("    ", pattern, " => { ", shell_error_stderr_binding(result_fields: result_fields), " ", emit_rust_boxed_error_return(message_expr: "stderr"), " },")
   }
@@ -21153,8 +21195,102 @@ fn emit_shell_call(op_name: String, transport: Node, registry: Map<String, ItemI
     concat("    .env(\"", field_init_node_name_at(n: e, source_indices: source_indices), "\", ", emit_simple_expr(expr: field_init_node_value(n: e), target: Rust, source_indices: source_indices), ")")
   )
   let wd_line = "    .current_dir(self.working_dir.as_deref().unwrap_or(\".\"))"
-  let return_line = emit_exit_code_handling(op_node: op_node, result_fields: result_fields, source_indices: source_indices)
-  if needs_capture {
+  let deadline_taken = result_fields |> any(f => match f.channel {
+    ShellChanOverran => true
+    ShellChanWallDeadlineSeconds => true
+    _ => false
+  })
+  let return_line = emit_exit_code_handling(op_node: op_node, result_fields: result_fields, source_indices: source_indices, deadline_taken: false)
+  // A leg whose result channels carry the overrun/wall-deadline result pair is realized on a per-leg
+  // deadline that MIRRORS the interpreter's wait_child_honoring_wall_deadline semantics in the emitted
+  // program. The child is armed into its own process group when a ceiling is declared and drained on two
+  // reader threads that publish a done-flag; a SINGLE timer from the declared wall_deadline stays in force
+  // until the child is reaped, both pipes drain, AND (when the leg writes stdin) the stdin writer's own
+  // done-flag is set -- not merely until the direct leader exits -- so a same-group descendant still holding
+  // a pipe (stdout, stderr, OR a dup'd stdin kept open by a backgrounded grandchild) is reached when the
+  // ceiling trips; the stdin writer can never outlive the ceiling on an unbounded join after the loop. When the timer fires the
+  // whole group is SIGKILLed (libc::killpg -- the target crate carries libc, and the kill also reaps the
+  // same-group descendants) and only then does `overran` become true. A refused kill is a typed error,
+  // never a silent value. Post-kill settlement is BOUNDED: the drained bytes are taken only from a reader
+  // that finished inside the settlement window; a reader still blocked on a holder the group kill did not
+  // reach is NOT waited on and yields empty stream evidence -- exactly the interpreter's overrun-with-no-
+  // drain answer (exit_code -1, empty stdout/stderr, overran true, the ceiling echoed), never a
+  // partial-capture semantics the interpreter does not have. The stdin writer is settled by the already-
+  // known overrun outcome: on an overrun its io result is dropped (an EPIPE writing to a killed child is
+  // expected, not a failure), while a genuine non-overrun write failure still propagates. The declaration
+  // makes overran and wall_deadline_seconds RESULT fields, so an overrun is reported IN THE RETURNED
+  // RECORD (the manager's ruling): returning the nonzero error arm instead would make overran = true
+  // unreachable. exit_code and success on an overrun come from the __overran binding (exit_code -1),
+  // never from a synthesized status. A leg with NO overrun pair in its result channels keeps the three
+  // arms below byte-for-byte.
+  if deadline_taken {
+    let stdin_line = if file_input == "" {
+      if has_stdin { "    .stdin(std::process::Stdio::piped())" } else { "    .stdin(std::process::Stdio::null())" }
+    } else { file_input }
+    let cmd_stmt = replace(s: cmd_line, from: "let mut output = std::process::Command::new", to: "let mut __cmd = std::process::Command::new")
+      |> replace(from: "let output = std::process::Command::new", to: "let mut __cmd = std::process::Command::new")
+    let dur_decode = match transport_wall_deadline(t: transport, source_indices: source_indices) {
+      Present { value: v } => concat("let __wall_deadline_param = ", emit_simple_expr(expr: v, target: Rust, source_indices: source_indices), ";\nlet __dur: Option<std::time::Duration> = __wall_deadline_param.as_ref().map(|s| std::time::Duration::from_secs(s.count as u64));")
+      Absent => concat("let __wall_deadline_param = ", emit_rust_compile_error_expr(message: "shell leg declares overrun channels but declares no wall_deadline"), ";\nlet __dur: Option<std::time::Duration> = None;")
+    }
+    let stdin_writer = if has_stdin {
+      let stdin_expr = transport_stdin(t: transport, source_indices: source_indices).value
+      let stdin_var = match stdin_expr.expr_data {
+        ExprVar { binding_kind: _ } => emit_ident(name: expr_var_name_at(texpr: stdin_expr, source_indices: source_indices), target: Rust)
+        _ => emit_simple_expr(expr: stdin_expr, target: Rust, source_indices: source_indices)
+      }
+      concat("let __dl_stdin = __child.stdin.take();\nlet __dl_stdin_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));\nlet __dl_stdin_done_c = __dl_stdin_done.clone();\nlet __dl_stdin_thread = std::thread::spawn(move || -> std::io::Result<()> {\n    use std::io::Write;\n    let __dl_wr = (|| -> std::io::Result<()> {\n        if let Some(mut s) = __dl_stdin { s.write_all(", stdin_var, ".as_bytes())?; }\n        Ok(())\n    })();\n    __dl_stdin_done_c.store(true, std::sync::atomic::Ordering::Release);\n    __dl_wr\n});\n")
+    } else { "" }
+    let stdin_join = if has_stdin { "if __overran { drop(__dl_stdin_thread); } else { __dl_stdin_thread.join().map_err(|_| std::io::Error::new(std::io::ErrorKind::Other, \"stdin write thread panicked\"))??; }\n" } else { "" }
+    let setup = concat(
+      cmd_stmt, ";\n",
+      "__cmd\n",
+      (arg_lines |> join(separator: "\n")), "\n",
+      (env_lines |> join(separator: "\n")), "\n",
+      wd_line, "\n",
+      stdin_line, "\n",
+      "    .stdout(std::process::Stdio::piped())\n",
+      "    .stderr(std::process::Stdio::piped());\n"
+    )
+    let wait = concat(
+      dur_decode, "\n",
+      "if __dur.is_some() { std::os::unix::process::CommandExt::process_group(&mut __cmd, 0); }\n",
+      "let mut __child = __cmd.spawn()?;\n",
+      "let __dl_out = __child.stdout.take();\nlet __dl_err = __child.stderr.take();\n",
+      "let __dl_out_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));\nlet __dl_err_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));\nlet __dl_out_done_c = __dl_out_done.clone();\nlet __dl_err_done_c = __dl_err_done.clone();\n",
+      "let __dl_stdout_thread = std::thread::spawn(move || -> std::io::Result<std::vec::Vec<u8>> { let mut buf = std::vec::Vec::new(); if let Some(mut r) = __dl_out { std::io::Read::read_to_end(&mut r, &mut buf)?; } __dl_out_done_c.store(true, std::sync::atomic::Ordering::Release); Ok(buf) });\n",
+      "let __dl_stderr_thread = std::thread::spawn(move || -> std::io::Result<std::vec::Vec<u8>> { let mut buf = std::vec::Vec::new(); if let Some(mut r) = __dl_err { std::io::Read::read_to_end(&mut r, &mut buf)?; } __dl_err_done_c.store(true, std::sync::atomic::Ordering::Release); Ok(buf) });\n",
+      stdin_writer,
+      "let __deadline_at: Option<std::time::Instant> = __dur.map(|d| std::time::Instant::now() + d);\n",
+      "let mut __overran = false;\n",
+      "let mut __status_opt: Option<std::process::ExitStatus> = None;\n",
+      "loop {\n",
+      "    if __status_opt.is_none() { if let Some(st) = __child.try_wait()? { __status_opt = Some(st); } }\n",
+      concat("    if __status_opt.is_some() && __dl_out_done.load(std::sync::atomic::Ordering::Acquire) && __dl_err_done.load(std::sync::atomic::Ordering::Acquire)", if has_stdin { " && __dl_stdin_done.load(std::sync::atomic::Ordering::Acquire)" } else { "" }, " { break; }\n"),
+      "    if let Some(at) = __deadline_at {\n",
+      "        if std::time::Instant::now() >= at {\n",
+      "            let __pid = __child.id() as i32;\n",
+      "            if unsafe { libc::killpg(__pid, libc::SIGKILL) } != 0 { return Err(format!(\"compiled shell leg group kill refused: {}\", std::io::Error::last_os_error()).into()); }\n",
+      "            __overran = true;\n",
+      "            if __status_opt.is_none() { __status_opt = Some(__child.wait()?); }\n",
+      "            let __settle_until = std::time::Instant::now() + std::time::Duration::from_secs(2);\n",
+      "            while !( __dl_out_done.load(std::sync::atomic::Ordering::Acquire) && __dl_err_done.load(std::sync::atomic::Ordering::Acquire) ) && std::time::Instant::now() < __settle_until { std::thread::sleep(std::time::Duration::from_millis(20)); }\n",
+      "            break;\n",
+      "        }\n",
+      "    }\n",
+      "    std::thread::sleep(std::time::Duration::from_millis(20));\n",
+      "}\n",
+      "let __status = match __status_opt { Some(st) => st, None => __child.wait()? };\n",
+      "let __wall_deadline_seconds = if __overran { __wall_deadline_param } else { None };\n",
+      "let __dl_stdout_bytes = if __dl_out_done.load(std::sync::atomic::Ordering::Acquire) { __dl_stdout_thread.join().map_err(|_| std::io::Error::new(std::io::ErrorKind::Other, \"stdout drain thread panicked\"))?? } else { std::vec::Vec::new() };\n",
+      "let __dl_stderr_bytes = if __dl_err_done.load(std::sync::atomic::Ordering::Acquire) { __dl_stderr_thread.join().map_err(|_| std::io::Error::new(std::io::ErrorKind::Other, \"stderr drain thread panicked\"))?? } else { std::vec::Vec::new() };\n",
+      stdin_join,
+      "let output = std::process::Output { status: __status, stdout: __dl_stdout_bytes, stderr: __dl_stderr_bytes };\n",
+      "let stdout = String::from_utf8_lossy(&output.stdout).to_string();\n",
+      "if __overran { ", emit_shell_return(result_fields: result_fields, deadline_taken: true), " } else { ", emit_exit_code_handling(op_node: op_node, result_fields: result_fields, source_indices: source_indices, deadline_taken: true), " }\n"
+    )
+    concat([setup, wait], [], [], []) |> join(separator: "")
+  } else if needs_capture {
     let policy_bind = emit_shell_stderr_policy_binding(op_node: op_node, env: env)
     let input_line = if file_input == "" { "    .stdin(std::process::Stdio::piped())" } else { file_input }
     let spawn_line = concat(input_line, "\n    .stdout(std::process::Stdio::piped())\n    .stderr(std::process::Stdio::piped())")
@@ -21420,22 +21556,22 @@ data shell_capture_join_project: String = "let status = output.wait()?;\n__stdin
 // signature, which is the evidence the cut happened: there is no path here on
 // which a channel could be re-decided, and no default arm to answer a key the
 // binding did not model.
-fn emit_shell_return(result_fields: List<ShellResultField>) -> String {
+fn emit_shell_return(result_fields: List<ShellResultField>, deadline_taken: Bool) -> String {
   concat(shell_stderr_prelude(result_fields: result_fields),
-    "Ok(", shell_projection_value(result_fields: result_fields), ")")
+    "Ok(", shell_projection_value(result_fields: result_fields, deadline_taken: deadline_taken), ")")
 }
 
-fn shell_projection_value(result_fields: List<ShellResultField>) -> String {
+fn shell_projection_value(result_fields: List<ShellResultField>, deadline_taken: Bool) -> String {
   let n = result_fields |> count
   if n == 0 {
-    emit_shell_channel_expr(channel: ShellChanStdout, is_optional: false)
+    emit_shell_channel_expr(channel: ShellChanStdout, is_optional: false, deadline_taken: deadline_taken)
   } else if n == 1 {
     match result_fields |> first {
-      Present { value: f } => emit_shell_channel_expr(channel: f.channel, is_optional: f.optional)
-      Absent => emit_shell_channel_expr(channel: ShellChanStdout, is_optional: false)
+      Present { value: f } => emit_shell_channel_expr(channel: f.channel, is_optional: f.optional, deadline_taken: deadline_taken)
+      Absent => emit_shell_channel_expr(channel: ShellChanStdout, is_optional: false, deadline_taken: deadline_taken)
     }
   } else {
-    let field_exprs = result_fields |> map(f => emit_shell_channel_expr(channel: f.channel, is_optional: f.optional))
+    let field_exprs = result_fields |> map(f => emit_shell_channel_expr(channel: f.channel, is_optional: f.optional, deadline_taken: deadline_taken))
     concat("(", field_exprs |> join(separator: ", "), ")")
   }
 }
@@ -21460,26 +21596,51 @@ fn shell_stderr_prelude(result_fields: List<ShellResultField>) -> String {
 // `exit_code` renders the same convention the interpreter answers it with
 // (`result.exit_code as i64`), so the two directions of one procedure agree by
 // derivation rather than by two people writing the same expression.
-fn emit_shell_channel_expr(channel: ShellResultChannel, is_optional: Bool) -> String {
+fn emit_shell_channel_expr(channel: ShellResultChannel, is_optional: Bool, deadline_taken: Bool) -> String {
   let base = match channel {
     ShellChanStdout => "stdout.clone()"
     ShellChanStderr => "stderr.clone()"
-    ShellChanExitSuccess => "output.status.success()"
-    ShellChanExitCode => "(output.status.code().unwrap_or(-1) as i64)"
+    ShellChanExitSuccess =>
+      if deadline_taken { "if __overran { false } else { output.status.success() }" }
+      else { "output.status.success()" }
+    ShellChanExitCode =>
+      if deadline_taken { "(if __overran { -1i64 } else { output.status.code().unwrap_or(-1) as i64 })" }
+      else { "(output.status.code().unwrap_or(-1) as i64)" }
     ShellChanStdoutLines =>
       rust_shared_wrap_ctor(inner_expr: "stdout.lines().filter(|l| !l.is_empty()).map(|l| l.trim().to_string()).collect()")
     ShellChanStderrTruncated => "stderr_truncated"
     ShellChanStderrTotalBytes => "stderr_total_bytes"
     ShellChanStderrRetainedBytes => "stderr_retained_bytes"
-    // THE TWO DEADLINE CHANNELS ARE NOT REALIZED ON THIS TARGET. They are NOT given a placeholder
-    // value and not swept into a wildcard: they route through the SAME typed refusal the emit gate
-    // uses, so a compiled body that ever reached here would carry the error expression naming the
-    // channel and the target rather than an answer. What sits below its ceiling here, why, and what
-    // would close it is a row, not a comment:
-    // @ref(gunbc.guarantee_stall.compiled_shell_leg_deadline_enforcement_stall::compiled_shell_leg_deadline_enforcement_stall)
-    ShellChanOverran => emit_unrealizable_shell_channel(channel: ShellChanOverran)
-    ShellChanWallDeadlineSeconds => emit_unrealizable_shell_channel(channel: ShellChanWallDeadlineSeconds)
+    // THE TWO DEADLINE CHANNELS are realized on this target ONLY on a leg that declares the
+    // overrun/wall-deadline result pair (deadline_taken), where they read the per-leg wait's own
+    // bindings -- `__overran` is true only when the timer fired and the group kill succeeded, and
+    // `__wall_deadline_seconds` echoes the declared ceiling. When NOT on such a leg they keep the
+    // SAME typed refusal the emit gate uses -- no placeholder, no wildcard. Ceiling, cause and what
+    // closes it are a row, not a comment:
+    // @ref(gunbc.recurring_failure_mode.a_compiled_shell_leg_runs_past_its_declared_wall_deadline::a_compiled_shell_leg_runs_past_its_declared_wall_deadline)
+    // `overran` is a non-optional Bool read from the wait; `wall_deadline_seconds` is the declared
+    // Optional<Second> ceiling echoed back (the interpreter echoes `second.clone()`), so it is read
+    // from the wait's own Option<Second> binding -- NOT wrapped again by the optional-stream wrapper.
+    ShellChanOverran =>
+      if deadline_taken { "__overran" } else { emit_unrealizable_shell_channel(channel: ShellChanOverran) }
+    ShellChanWallDeadlineSeconds =>
+      if deadline_taken { "__wall_deadline_seconds" } else { emit_unrealizable_shell_channel(channel: ShellChanWallDeadlineSeconds) }
   }
+  // The overrun/wall-deadline pair read the wait's own bindings and carry their own presence/absence,
+  // so they bypass the optional-stream wrapper entirely (`wall_deadline_seconds` is already
+  // Option<Second>; wrapping it in Some would make it always-present).
+  if deadline_taken {
+    match channel {
+      ShellChanOverran => "__overran"
+      ShellChanWallDeadlineSeconds => "__wall_deadline_seconds"
+      _ => default_shell_channel_wrapper(channel: channel, is_optional: is_optional, base: base)
+    }
+  } else {
+    default_shell_channel_wrapper(channel: channel, is_optional: is_optional, base: base)
+  }
+}
+
+fn default_shell_channel_wrapper(channel: ShellResultChannel, is_optional: Bool, base: String) -> String {
   // An optional stdout or stderr field is present only when the command succeeded, as the
   // interpreter's map_shell_outputs reads it: a declared answer arm for a non-zero status (above) has
   // no captured value to offer, so it is None rather than the text the failed command printed.
@@ -23406,8 +23567,7 @@ fn emit_main_rs(modules: List<TypedModule>, has_services: Bool, crate_name: Stri
   }
   let header = concat(
     "// Generated by v1 compiler -- do not edit.\n\n",
-    "#![allow(unused_parens, clippy::all, clippy::disallowed_macros)]\n\n",
-    concat("use clap::", "{", "Parser, Subcommand", "}", ";\n")
+    "#![allow(unused_parens, clippy::all, clippy::disallowed_macros)]\n\n"
   )
   let crate_use = if has_services {
     concat("use ", crate_name, "::dry_run::DryRunMode;\n")
@@ -23421,12 +23581,19 @@ fn emit_main_rs(modules: List<TypedModule>, has_services: Bool, crate_name: Stri
     concat(emit_main_pipeline_fns(crate_name: crate_name, pipeline_module: pipeline_module), emit_candidate_cli_host(crate_name: crate_name)),
     concat(
       "fn main() {\n",
+      "    // THE OUTER BOUNDARY STARTS HERE (§5a amendment A), before argv decode: the CLI prints the\n",
+      "    // invocation rows on its return path (see `cli_run::pre_entry_phase`).\n",
       "    ", crate_name, "::cli_run::pre_entry_phase::record_invocation_start();\n",
       "    ", crate_name, "::cli_run::bind_seed_build_identity(GUNBC_BUILD_IDENTITY);\n",
       "    let cli = parse_cli();\n",
       "    let host = RetainedCliHost {\n        dry_run: cli.dry_run,\n    };\n",
       "    ", crate_name, "::gunbc_cli_dispatch_generated::dispatch(cli.command, cli.dry_run, &host)\n",
       "}\n\n",
+      "// THE ONE PLACE THE COMMIT STAMP IS READ (#test.claim.entry_authority_witness::ea_seed_build_identity_marker:\n",
+      "// only the retained-host main may name it). The library never reads it: a compile-time read there\n",
+      "// put the commit into the library's dep-info, so every commit recompiled the library even when no\n",
+      "// library source moved. This binary hands it over at run time -- to clap as the version, and to\n",
+      "// `cli_run` for the bootstrap receipt -- so only the binary's own compilation moves with the commit.\n",
       "const GUNBC_BUILD_IDENTITY: &str = env!(\"GUNBC_BUILD_IDENTITY\");\n\n",
       "fn cli_command() -> clap::Command {\n",
       "    <", crate_name, "::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command()\n",

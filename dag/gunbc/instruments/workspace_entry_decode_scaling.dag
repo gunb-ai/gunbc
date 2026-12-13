@@ -7,7 +7,8 @@ import std.process { ProcessExit, ExitSuccess, exit_failure }
 import std.measure { byte_size, Nanosecond, nanosecond, nanosecond_count, ObservationInstant, ProcessMonotonic, WallClock }
 import std.content_hash { sha256_hex_digest }
 import std.fabric_blob { FabricBlobAddress }
-import std.checkpointed_workspace { WorkspaceWriterEpoch, WorkspaceEntry, WorkspaceRevision, workspace_head_entry_object, workspace_head_entry_decode, WorkspaceAgeOf, WorkspaceAgeUndefined, workspace_age_between }
+import std.checkpointed_workspace { WorkspaceEntry, WorkspaceRevision, workspace_head_entry_object, workspace_head_entry_decode, WorkspaceAgeOf, WorkspaceAgeUndefined, workspace_age_between }
+import std.attempt_workspace_identity { WorkspaceWriter, workspace_writer_of_spelling, WorkspaceWriterAdmitted }
 import extdeps.filesystem.filesystem_io { Filesystem }
 
 // THE COST CONTROL FOR std.checkpointed_workspace's HEAD-ENTRY DECODER, RE-RUN BY NAME:
@@ -83,23 +84,40 @@ type DecodeScalingRun
   | DecodeScalingWrong { entries: Int }
   | DecodeScalingUntimed { entries: Int }
 
+// The instrument's own writer, MINTED through std.attempt_workspace_identity rather than assembled:
+// the subject is the accented spelling the decode is measured on, and the generation is a
+// CasGeneration because the mint says so. A refusal here would mean this instrument authored a
+// hostile spelling of its own; that is reported as incorrect rather than timed, because a decode of an
+// entry this module could not build measured nothing (std.attempt_workspace_identity).
+fn decode_scaling_writer() -> WorkspaceWriter? {
+  match workspace_writer_of_spelling(subject: "\u{e9}quipe", slot: "decode-scaling", generation: 1) {
+    WorkspaceWriterAdmitted { writer: w } => Present { value: w }
+    _ => none
+  }
+}
+
 fn decode_scaling_run(n: Int, chunk: FabricBlobAddress) -> DecodeScalingRun {
-  let object = workspace_head_entry_object(entry: WorkspaceRevision { writer: WorkspaceWriterEpoch { workspace: "\u{e9}quipe", epoch: 1 }, parent: none, entries: decode_scaling_entries(n: n, chunk: chunk, acc: []) })
-  let start = decode_scaling_instant(label: join(["decode-scaling-start-", to_string(n)], ""))
-  let decoded = workspace_head_entry_decode(object: object)
-  let age = workspace_age_between(from: start, to: decode_scaling_instant(label: join(["decode-scaling-end-", to_string(n)], "")))
-  match decoded {
-    Present { value: WorkspaceRevision { writer: _, parent: _, entries: es } } =>
-      if length(es) != n {
-        DecodeScalingWrong { entries: n }
-      } else {
-        match age {
-          WorkspaceAgeOf { age: a } => DecodeScalingTimed { step: DecodeScalingStep { entries: n, elapsed: a } }
-          WorkspaceAgeUndefined { order: _ } => DecodeScalingUntimed { entries: n }
-        }
-      }
-    Present { value: _ } => DecodeScalingWrong { entries: n }
+  match decode_scaling_writer() {
     Absent => DecodeScalingWrong { entries: n }
+    Present { value: w } => {
+      let object = workspace_head_entry_object(entry: WorkspaceRevision { writer: w, parent: none, entries: decode_scaling_entries(n: n, chunk: chunk, acc: []) })
+      let start = decode_scaling_instant(label: join(["decode-scaling-start-", to_string(n)], ""))
+      let decoded = workspace_head_entry_decode(object: object)
+      let age = workspace_age_between(from: start, to: decode_scaling_instant(label: join(["decode-scaling-end-", to_string(n)], "")))
+      match decoded {
+        Present { value: WorkspaceRevision { writer: _, parent: _, entries: es } } =>
+          if length(es) != n {
+            DecodeScalingWrong { entries: n }
+          } else {
+            match age {
+              WorkspaceAgeOf { age: a } => DecodeScalingTimed { step: DecodeScalingStep { entries: n, elapsed: a } }
+              WorkspaceAgeUndefined { order: _ } => DecodeScalingUntimed { entries: n }
+            }
+          }
+        Present { value: _ } => DecodeScalingWrong { entries: n }
+        Absent => DecodeScalingWrong { entries: n }
+      }
+    }
   }
 }
 

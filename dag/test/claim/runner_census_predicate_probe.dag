@@ -13,10 +13,11 @@ import std.types { String, Int, Bool, List }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, NonEmptyStr,
-  cmp_eq,
+  cmp_eq, cmp_at_least,
   inline_fixture_module, single_module_fixture,
-  row_selector_counts_eq, row_primary_blocking_class,
-  selector_all_blocking, selector_classes, severity_blocking
+  row_count, row_selector_counts_eq, row_primary_blocking_class,
+  selector_all_blocking, selector_classes, selector_classes_not_located,
+  selector_subject_contains, selector_subject_located, severity_blocking
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -53,4 +54,89 @@ test data primary_blocking_first_when_other_class_follows: CompileFixtureRow =
   row_primary_blocking_class(
     fixture: single_module_fixture(source: inline_fixture_module(content: ie_then_mf)),
     expected_class: "InternalError" as NonEmptyStr
+  )
+
+// --- ClassesNotLocated (leaf L1c) ---
+// A fixture whose ONLY blocking rows are MissingField (an empty product), with NO InternalError.
+data mf_only: String = "module probe_l1c_mf_only\ntype Pair { a: Int, b: Int }\nfn g() -> Pair { Pair { } }\n"
+
+// POSITIVE: bad_source's InternalError blocking rows sit at subjects other than the sentinel key, so
+// a class-scoped "not at this subject" selector counts them (>= 1). Uses the class filter, not the broad
+// all-class complement.
+test data classes_not_located_counts_wanted_class_outside_key: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: bad_source)),
+    selector: selector_classes_not_located(diagnostic_class: "InternalError", subject_name: "zz_never_a_subject_key", severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
+
+// CLASS-FILTER GUARD (the L1c eval-red target): on a MissingField-only fixture there is NO InternalError
+// row, so the class-scoped selector must count 0 (HELD at == 0). The BROAD complement (NotLocated) and a
+// mutated eval arm that DROPS the `class == want` conjunct would both count the MissingField blocking
+// rows and report > 0, flipping this DID-NOT-HOLD. The class filter is what keeps it green.
+test data classes_not_located_is_class_scoped_absent_class_is_zero: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: mf_only)),
+    selector: selector_classes_not_located(diagnostic_class: "InternalError", subject_name: "zz_never_a_subject_key", severity: severity_blocking()),
+    cmp: cmp_eq(),
+    k: 0
+  )
+
+// --- SubjectLocated (leaf L1c, the subject axis of the one Filtered rule) ---
+// The class-agnostic sibling of selector_located: count blocking rows whose SUBJECT is this key,
+// whatever class they carry. This is the shape the census fold consumers need (a blocking row at
+// a named subject with no class commitment) and no exact-(class,subject) selector can express it.
+// The class-agnostic semantics themselves are pinned deterministically by the Rust unit test
+// `the_filtered_selector_applies_the_class_and_subject_axes_independently` (two classes at one
+// subject: Any x Is counts both, Is x Any counts one class only); these rows prove the .dag
+// constructor and the eval arm are wired on a real fixture.
+
+data string_at_concrete_position_source: String = "module probe_string_at_concrete\nimport std.types { Bool, String, Map }\n\nfn take_map(m: Map<String, Bool>) -> Bool { true }\nfn probe() -> Bool { take_map(m: \"definitely not a map\") }\n"
+
+// POSITIVE: the same (fixture, subject) a committed selector_located row uses -- counted here with
+// the class axis set to Any, so the claim holds regardless of which class the row carries.
+test data subject_located_counts_blocking_rows_at_key: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: string_at_concrete_position_source)),
+    selector: selector_subject_located(subject_name: "Primitive(String)", severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
+
+// SUBJECT-FILTER GUARD (the L1c subject-axis eval-red target): no blocking row has this subject, so
+// the selector must count 0 (HELD at == 0). A mutated eval arm that DROPS the `subject_ok` conjunct
+// would count every blocking row of the fixture and report > 0, flipping this DID-NOT-HOLD.
+test data subject_located_is_subject_scoped_absent_key_is_zero: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: string_at_concrete_position_source)),
+    selector: selector_subject_located(subject_name: "zz_never_a_subject_key", severity: severity_blocking()),
+    cmp: cmp_eq(),
+    k: 0
+  )
+
+// --- SubjectContains (leaf L1c, fourth value on the subject axis; keen-otter msg_d8ba2f93) ---
+// Substring match on the row's SUBJECT FIELD only. The fixture's blocking row sits at the type key
+// `Primitive(String)`, which CONTAINS the phrase "String": an exact-match selector needs the whole
+// key, and this shape is what a naming-phrase consumer (rest_credential_refusal_witness) needs.
+
+// POSITIVE: the phrase is inside a real subject key, so at least one blocking row matches.
+test data subject_contains_counts_rows_whose_key_carries_phrase: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: string_at_concrete_position_source)),
+    selector: selector_subject_contains(subject_substring: "String", severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
+
+// CONTAINS-FILTER GUARD (the L1c contains-axis eval-red target): no subject carries this phrase, so
+// the selector must count 0 (HELD at == 0). A mutated eval arm that DROPS the contains test (treats
+// Contains as always-true) would count every blocking row and report > 0, flipping this
+// DID-NOT-HOLD while every other row in this witness stays green.
+test data subject_contains_is_substring_scoped_absent_phrase_is_zero: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: string_at_concrete_position_source)),
+    selector: selector_subject_contains(subject_substring: "zz_never_a_subject_phrase", severity: severity_blocking()),
+    cmp: cmp_eq(),
+    k: 0
   )

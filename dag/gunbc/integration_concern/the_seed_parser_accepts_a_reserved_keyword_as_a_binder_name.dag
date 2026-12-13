@@ -1,0 +1,56 @@
+module gunbc.integration_concern.the_seed_parser_accepts_a_reserved_keyword_as_a_binder_name
+
+// One row of the integration-concern register. The roster derives the row from this file
+// (module gunbc.integration_concern.roster); there is no list to append to.
+
+// THE FORK. Two authorities answer one question -- "does this source parse" -- and disagree on a
+// concrete source text. The seed route's module parse, `v1.compiler.parse::parse_module`, ACCEPTS a
+// program that binds the reserved keyword `as` as a binder name: a Cons pattern written
+// `Cons { head: a, tail: as } => ... { as } ... (xs: as)`, where `as` afterwards denotes the bound tail,
+// parses and runs. The emitted native front end refuses the same bytes outright: the check-references
+// route reports the whole module source as unparseable (RunStepTargetModuleUnreadable, "source did not
+// parse"), because `as` is lexed as the ascription keyword and is never an identifier. Which side is
+// right is not open: a reserved keyword is not an identifier -- the ascription production `expr as Type`
+// must lex `as` uniformly, so accepting it as a binder makes the grammar ambiguous at exactly the token
+// -- and the native refusal is the correct answer. The DEFECT THIS ROW RECORDS IS THE SEED'S ACCEPTANCE,
+// and the cost was real, not hypothetical: the acceptance let a zero-precedent spelling (main carries no
+// keyword-as-binder anywhere) enter a PR, survive the seed's own green runs, and cost two CI cycles plus
+// a confounded A/B before the refusal was attributed (see the sighting).
+
+// WHAT THE SEED'S ACCEPTANCE MEANS IN PRINCIPLE. Any grammar rule that reads `as` context-dependently in
+// the seed -- identifier where a field name is expected, keyword elsewhere -- is a divergence the seed
+// hides until the native front end, or a later shared consumer, disagrees. This row records the ONE
+// observed member of that class (the binder position, the `as` keyword) and claims nothing about other
+// keywords or other positions: no corpus scan was run for a sibling (e.g. `match`, `if`, `import` as a
+// binder), and this item does not assert the seed is lax beyond the observed case.
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, SuspectedFork, the_seed_parser_accepts_a_reserved_keyword_as_a_binder_name_authorities }
+
+data the_seed_parser_accepts_a_reserved_keyword_as_a_binder_name: IntegrationConcern = IntegrationConcern {
+  identity: "the_seed_parser_accepts_a_reserved_keyword_as_a_binder_name",
+  kind: SuspectedFork {
+    authorities: the_seed_parser_accepts_a_reserved_keyword_as_a_binder_name_authorities,
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1.compiler.parse", decl_name: "parse_module"),
+    tail: [
+      decl_ref(module_path: "v2.compiler.parse", decl_name: "authored_parse_semantic"),
+      decl_ref(module_path: "v2.workflow.roster_import_sweep", decl_name: "roster_import_sweep_controls_wire"),
+    ],
+  },
+  question: "Which authority owns acceptance of a `.dag` source text: the seed route's `v1.compiler.parse::parse_module` or the emitted native front end? They disagree on one concrete text -- a Cons-tail binder named `as` -- the seed accepting and native refusing, and the module that carries the spelling compiles and its wire runs green on the seed while the native check-references route calls the same bytes unparseable. The ruling recorded with this row (lane warm-stag-880, manager directive msg_5aa4d08d) is that the native refusal is correct and the seed's acceptance is the defect: the seed's parser must refuse reserved-keyword binders so both front ends answer NO together, instead of the seed being the only front end that says yes.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "63c4ecb39b98360a14080b3888837ca958faf681",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.parse", decl_name: "parse_module") },
+        tail: [],
+      },
+      account: "measured at this revision (head of PR #17864's companion-tag branch): the witnesses workflow, run 49005360192, job 150731544661, step 'Check marked references with the restored native CLI (fast lane)', REFUSED at 17:55:28 UTC -- 'REFUSED: 2 marked reference(s) or population member(s) did not resolve or could not be judged', the two refusals both naming gunbc_run_step_target(module: \"v2.workflow.roster_import_sweep\", ...) with RunStepTargetModuleUnreadable: 'the target module v2.workflow.roster_import_sweep was read but its source did not parse, so its function could not be verified'. The SAME BYTES ran green on the seed the same afternoon: the module's own roster_import_sweep_controls_wire exited 0 at 16:11:10 UTC ('roster-import-sweep controls held'). The single responsible construct was `Cons { head: a, tail: as }` in fn roster_tag_param_skip_generics -- the reserved keyword `as` bound as a binder name and used as an expression identifier twice more in the same arm. Renaming the binder to `rest` (commit cc8b4888dc314a8e5c25d660a128690e63c49e56, two lines, nothing else) is the repair at the use site; the seed's acceptance remains. The earlier revision 53b8b241322 (witnesses run 48988722483) carried the same binder and was refused identically; at that revision a second construct (`[] as List<T>` empty-literal ascriptions) was present too, so THAT run does not isolate this cause -- this sighting does, because the binder was the only construct left unexplained at this revision and its removal is the whole repair",
+    },
+    tail: [],
+  },
+  disposition: Open,
+}

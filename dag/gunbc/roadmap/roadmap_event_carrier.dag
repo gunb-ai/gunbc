@@ -617,6 +617,105 @@ fn roadmap_event_append_after_no_operation_receipt(
   }
 }
 
+// THE OPERATION IDENTITY ANSWERS WHETHER IT ALREADY RAN, AND IT ANSWERS WITHOUT WRITING. The append below
+// asks this and nothing else before it publishes; a caller that must VALIDATE a claim rather than open one asks
+// the same authority and stops there (gunbc.roadmap.roadmap_attempt_request_binding dispatch_claim_prior_for_instance),
+// because a check that appends in order to see what is there mutates the ledger it was only asked about (merge
+// review of 377d61e9f10, P1). Ran says the receipt and its committed event agree and the committed command IS the
+// command asked about; OtherCommand says the key is used by a different payload and hands back what is committed,
+// so a caller that declared no payload of its own can still ask who authored it; NotRan is an established absence,
+// the same fact that lets the append proceed; Refused is the authority declining to guess.
+type RoadmapEventOperationPrior
+  = OperationPriorRan { id: RoadmapEventId, committed: RoadmapEvent }
+  | OperationPriorOtherCommand { id: RoadmapEventId, committed: RoadmapEvent }
+  | OperationPriorNotRan
+  | OperationPriorRefused { step: String, reason: String }
+
+// WHETHER AN OPERATION ALREADY RAN -- ASKED OF THE CARRIER, IN THE ONLY PLACE ITS RECEIPT CAN BE SEEN.
+// Every append commits its receipt INSIDE a private snapshot and removes that snapshot when its answer is
+// taken, so a receipt is a committed fact on the events line, never a file in the shared worktree: asking
+// from the shared layout would answer "nothing ever ran" to every question (which is how the binding commit
+// came to be refused a replay it had itself written). This entry therefore opens its own snapshot, asks the
+// prior inside it and closes it -- the same shape `roadmap_event_append` gives its own use of the prior, with
+// the close a dependency of the answer -- and it WRITES NOTHING: no event, no receipt, no commit. A caller
+// that needs to know what its operation committed asks here instead of appending and looking at what came
+// back (merge review of 377d61e9f10, P1: a validation that writes is not a validation).
+fn roadmap_event_operation_status(
+  layout: RoadmapEventCarrierLayout,
+  event: RoadmapEvent,
+  operation: String,
+) -> CarrierClosed<RoadmapEventOperationPrior> {
+  if operation != "" && !roadmap_operation_identity_valid(operation: operation) {
+    CarrierClosed {
+      result: OperationPriorRefused {
+        step: "operation-invalid",
+        reason: "operation identity must be 1-128 URL-safe ASCII characters",
+      },
+      close: SnapshotNotOpened,
+    }
+  } else {
+    match roadmap_event_private_snapshot(layout: layout) {
+      CarrierSnapshotRefused { reason } =>
+        CarrierClosed { result: OperationPriorRefused { step: "snapshot", reason: reason }, close: SnapshotNotOpened }
+      CarrierSnapshotReady { layout: private } =>
+        // THE SAME SYNC THE APPEND PERFORMS BEFORE IT ASKS: the snapshot is an object-sharing repository,
+        // so its worktree holds the committed receipts only once it has fetched the events line and reset
+        // to it. Asking without that step sees an empty directory and answers "nothing ever ran" -- which
+        // is why this entry owns the whole shape instead of leaving callers to reproduce it.
+        match roadmap_event_carrier_sync(layout: private) {
+          CarrierEnsureRefused { step: step, reason: reason } =>
+            CarrierClosed { result: OperationPriorRefused { step: step, reason: reason }, close: roadmap_event_snapshot_close(layout: private) }
+          CarrierReady => match roadmap_event_operation_prior(layout: private, event: event, operation: operation) {
+            OperationPriorRan { id: id, committed: committed } =>
+              CarrierClosed { result: OperationPriorRan { id: id, committed: committed }, close: roadmap_event_snapshot_close(layout: private) }
+            OperationPriorOtherCommand { id: id, committed: committed } =>
+              CarrierClosed { result: OperationPriorOtherCommand { id: id, committed: committed }, close: roadmap_event_snapshot_close(layout: private) }
+            OperationPriorNotRan =>
+              CarrierClosed { result: OperationPriorNotRan, close: roadmap_event_snapshot_close(layout: private) }
+            OperationPriorRefused { step: step, reason: reason } =>
+              CarrierClosed { result: OperationPriorRefused { step: step, reason: reason }, close: roadmap_event_snapshot_close(layout: private) }
+          }
+        }
+    }
+  }
+}
+
+fn roadmap_event_operation_prior(
+  layout: RoadmapEventCarrierLayout,
+  event: RoadmapEvent,
+  operation: String,
+) -> RoadmapEventOperationPrior {
+  let receipt_path = roadmap_event_operation_path(event: event, operation: operation)
+  match filesystem_file_observation_of_path(path: concat(layout.worktree as String, concat("/", receipt_path))) {
+    FilesystemFileRead { path: _, content } =>
+      match roadmap_event_decode(text: content) {
+        RoadmapEventUndecodable { reason } => OperationPriorRefused { step: "operation-read", reason: reason }
+        RoadmapEventDecoded { envelope: previous } =>
+          match Filesystem.Read(path: concat(layout.worktree as String, concat("/", roadmap_event_file_relative(node: previous.event.node, id: previous.id)))) {
+            read => match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+              FilesystemReadRefused { error } =>
+                OperationPriorRefused { step: "operation-read", reason: join(["the committed event at this operation's address could not be read, so whether the operation already ran is unknown: ", error], "") }
+              FilesystemReadSucceeded { content: committed_text } =>
+                if committed_text != content {
+                  OperationPriorRefused { step: "operation-read", reason: "operation receipt has no matching committed event" }
+                } else if roadmap_event_same_command(a: previous.event, b: event) {
+                  OperationPriorRan { id: previous.id, committed: previous.event }
+                } else {
+                  OperationPriorOtherCommand { id: previous.id, committed: previous.event }
+                }
+            }
+          }
+      }
+    FilesystemFileAbsent(_) => OperationPriorNotRan
+    FilesystemFileIndeterminate { cause } =>
+      OperationPriorRefused { step: "operation-read", reason: join(["the operation receipt could not be observed, so whether the operation already ran is unknown: ", cause], "") }
+    FilesystemFileObservationsDisagree { path: _, cause } =>
+      OperationPriorRefused { step: "operation-read", reason: join(["the operation receipt observation is self-contradictory, so whether the operation already ran is unknown: ", cause], "") }
+    FilesystemFileSubjectRefused { directory: _, name: _, cause } =>
+      OperationPriorRefused { step: "operation-read", reason: join(["the operation receipt path was refused before any filesystem call ran: ", cause], "") }
+  }
+}
+
 fn roadmap_event_append_private(layout: RoadmapEventCarrierLayout, event: RoadmapEvent, operation: String) -> RoadmapEventAppend {
   let env = roadmap_event_envelope(e: event)
   match roadmap_event_carrier_sync(layout: layout) {
@@ -635,21 +734,12 @@ fn roadmap_event_append_private(layout: RoadmapEventCarrierLayout, event: Roadma
             expected_commit: trim(revision),
           )
         } else {
-          match filesystem_file_observation_of_path(path: concat(layout.worktree as String, concat("/", receipt_path))) {
-            FilesystemFileRead { path: _, content } =>
-              match roadmap_event_decode(text: content) {
-                RoadmapEventUndecodable { reason } => EventAppendRefused { id: env.id, step: "operation-read", reason: reason }
-                RoadmapEventDecoded { envelope: previous } => if roadmap_event_same_command(a: previous.event, b: event) {
-                  let committed = Filesystem.Read(path: concat(layout.worktree as String, concat("/", roadmap_event_file_relative(node: previous.event.node, id: previous.id))))
-                  match filesystem_read_outcome(content: committed.content, success: committed.success, error: committed.error) {
-                    FilesystemReadRefused { error } =>
-                      EventAppendRefused { id: env.id, step: "operation-read", reason: join(["the committed event at this operation's address could not be read, so whether the operation already ran is unknown: ", error], "") }
-                    FilesystemReadSucceeded { content: committed_text } => if committed_text == content { EventAlreadyPresent { id: previous.id } }
-                      else { EventAppendRefused { id: env.id, step: "operation-read", reason: "operation receipt has no matching committed event" } }
-                  }
-                } else { EventAppendRefused { id: env.id, step: "operation-conflict", reason: "operation identity already belongs to another issue/principal/payload/precondition" } }
-              }
-            FilesystemFileAbsent(_) =>
+          match roadmap_event_operation_prior(layout: layout, event: event, operation: operation) {
+            OperationPriorRan { id: prior_id, committed: _ } => EventAlreadyPresent { id: prior_id }
+            OperationPriorOtherCommand { id: _, committed: _ } =>
+              EventAppendRefused { id: env.id, step: "operation-conflict", reason: "operation identity already belongs to another issue/principal/payload/precondition" }
+            OperationPriorRefused { step, reason } => EventAppendRefused { id: env.id, step: step, reason: reason }
+            OperationPriorNotRan =>
               roadmap_event_append_after_no_operation_receipt(
                 layout: layout,
                 event: event,
@@ -658,12 +748,6 @@ fn roadmap_event_append_private(layout: RoadmapEventCarrierLayout, event: Roadma
                 receipt_path: receipt_path,
                 expected_commit: trim(revision),
               )
-            FilesystemFileIndeterminate { cause } =>
-              EventAppendRefused { id: env.id, step: "operation-read", reason: join(["the operation receipt could not be observed, so whether the operation already ran is unknown: ", cause], "") }
-            FilesystemFileObservationsDisagree { path: _, cause } =>
-              EventAppendRefused { id: env.id, step: "operation-read", reason: join(["the operation receipt observation is self-contradictory, so whether the operation already ran is unknown: ", cause], "") }
-            FilesystemFileSubjectRefused { directory: _, name: _, cause } =>
-              EventAppendRefused { id: env.id, step: "operation-read", reason: join(["the operation receipt path was refused before any filesystem call ran: ", cause], "") }
           }
         }
       }
