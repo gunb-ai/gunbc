@@ -345,36 +345,32 @@ fn parse_verdict_restored_publication_expression() -> Expression {
 // appended to $GITHUB_OUTPUT. No pipeline is authored: the emitter builds words, and a pipeline would put
 // shell the emitter cannot check into a required job.
 fn parse_verdict_population_digest_statements(roots: List<String>) -> List<Node> {
-  let reads = list_map(
-    xs: roots,
-    f: fn(root) {
-      bash_build_or_else(
-        left: bash_build_assign(
-          name: join(["PARSE_VERDICT_TREE_", root], ""),
-          value: bash_build_word_cmdsubst(body: bash_build_command_with_words(words: [
-            parse_verdict_lit(t: "git"),
-            parse_verdict_lit(t: "rev-parse"),
-            parse_verdict_lit(t: "--verify"),
-            parse_verdict_lit(t: "--quiet"),
-            parse_verdict_words(ws: [parse_verdict_lit(t: "HEAD:"), parse_verdict_lit(t: root)])
-          ]))
-        ),
-        right: bash_build_command_from_lits(lits: ["true"])
-      )
-    }
-  )
+  // One command substitution per walked root, in the order the walk enumerates them, joined by '-'.
+  // The roots appear ONLY inside `git rev-parse HEAD:<root>`: a root path carries '/' and '.', which are
+  // not legal in a shell variable name, and the digest's meaning comes from the ORDER of the walked roots
+  // (the same order the population walk enumerates them in), never from their spelling in a variable.
+  // A root missing from HEAD yields an empty part rather than a failed step -- the substitution sits in an
+  // argument, so `set -e` does not fire on it -- and the walk itself refuses on such a root, so the digest
+  // can at worst cost a cache miss, never a wrong verdict.
   let words = fold_list(
     xs: roots,
     empty: [parse_verdict_lit(t: "population-digest=")],
     cons: fn(acc, root) {
-      if length(list: acc) == 1 {
-        list_append(left: acc, right: [parse_verdict_var(n: join(["PARSE_VERDICT_TREE_", root], ""))])
+      let part = bash_build_word_cmdsubst(body: bash_build_command_with_words(words: [
+        parse_verdict_lit(t: "git"),
+        parse_verdict_lit(t: "rev-parse"),
+        parse_verdict_lit(t: "--verify"),
+        parse_verdict_lit(t: "--quiet"),
+        parse_verdict_words(ws: [parse_verdict_lit(t: "HEAD:"), parse_verdict_lit(t: root)])
+      ]))
+      if length(xs: acc) == 1 {
+        list_append(left: acc, right: [part])
       } else {
-        list_append(left: acc, right: [parse_verdict_lit(t: "-"), parse_verdict_var(n: join(["PARSE_VERDICT_TREE_", root], ""))])
+        list_append(left: acc, right: [parse_verdict_lit(t: "-"), part])
       }
     }
   )
-  list_append(left: reads, right: [parse_verdict_tee_append(line: parse_verdict_words(ws: words), path: parse_verdict_var(n: "GITHUB_OUTPUT"))])
+  [parse_verdict_tee_append(line: parse_verdict_words(ws: words), path: parse_verdict_var(n: "GITHUB_OUTPUT"))]
 }
 
 fn parse_verdict_population_digest_script() -> String {
