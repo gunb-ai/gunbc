@@ -1,7 +1,9 @@
 module gunbc.fleet.fleet_enrollment
 
 import std.types { String, Bool, List, NonEmptyStr }
-import std.decl_ref { decl_ref }
+import std.decl_ref { decl_ref, DeclarationRef }
+import std.content_hash { Sha256DigestHex }
+import extdeps.github.workflow_runs { GitHubWorkflowRunId }
 import std.optional { Absent, Present }
 import product.host_identity { HostIdentity }
 import extdeps.cloud.hetzner { cax41_catalog }
@@ -117,8 +119,42 @@ fn converge_apply_mode_label(m: ConvergeApplyMode) -> String {
 // names the one dispatch that would ground it. When that receipt exists, the row below moves to
 // HostKeyLoginAdmitted, and the register row dissolves with it.
 type HostReachPolicy
-  = HostKeyLoginAdmitted
+  = HostKeyLoginAdmitted { evidence: ReachAdmissionEvidence }
   | HostKeyLoginRefused { reason: NonEmptyStr }
+
+// WHAT AN ADMISSION STANDS ON, CARRIED ON THE ROW (operator decision D1 = (a), 2026-12-13,
+// gunbc.design_ruling::reach_admission_carries_its_evidence_operator_ruled_2026_12_13). An admission used to be a bare
+// arm, so the read that grounded it lived only in a register row beside it, or nowhere. Now the row says which of two
+// things it stands on:
+//   AdmittedByFleetRead -- a fleet read the fleet can repeat: the administrator-access read (control), the workflow run
+//     that performed it, and the sha256 of the receipt artifact it uploaded. EVERY NEW ADMISSION TAKES THIS ARM.
+//   AdmittedBeforeReceipts -- an admission authored before that read existed, held only for the CLOSED population the
+//     ruling names: the six rows of PreReceiptAdmittedRow, each covering exactly the hosts its row authors. The reach
+//     gate (gunbc.fleet.fleet_reach_admission::reach_admission_for_enrollment) refuses this arm on any other
+//     row, so a seventh admission cannot borrow it.
+// THE ARM'S END CONDITION: each of the six moves to AdmittedByFleetRead when its own administrator-access read lands
+// grounded, and the variant naming it is deleted in that change; the arm is deleted with its last variant. Nothing
+// else retires it, and no row joins it.
+type ReachAdmissionEvidence
+  = AdmittedByFleetRead { receipt: AdministratorAccessReadReceipt }
+  | AdmittedBeforeReceipts { row: PreReceiptAdmittedRow }
+
+type AdministratorAccessReadReceipt {
+  control: DeclarationRef
+  run: GitHubWorkflowRunId
+  artifact_sha256: Sha256DigestHex
+}
+
+// THE SIX ROWS ADMITTED BEFORE RECEIPTS, by name, and nothing else: srv1's, srv2's, butch's (srv14), mtcollins1's, the
+// Hetzner guest rows (hetzner_guest_intents, one derivation over the guest bindings), and the rented-allocation row
+// (gunbc.serving.rented_allocation_host_enrollment, one derivation over Vast.ai allocations).
+type PreReceiptAdmittedRow
+  = PreReceiptSrv1
+  | PreReceiptSrv2
+  | PreReceiptButch
+  | PreReceiptMtcollins1
+  | PreReceiptHetznerGuests
+  | PreReceiptRentedAllocation
 
 // WHY srv3 AND srv4 ARE NOT REACHABLE for recovery work: host-key login is unavailable on those two
 // machines, so a recovery route that reached them over SSH would fail closed at the transport anyway
@@ -245,9 +281,9 @@ fn cax41_guest(route: ProviderRoute, resource: ProviderResourceBinding) -> HostB
 
 data fleet_enrollments: List<HostEnrollmentIntent> = concat([
   HostEnrollmentIntent { host: operator_host_srv1, participation: ci_runner_and_session_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv1) },
-    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation },
+    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptSrv1 } }, run_scoped_federation: NoRunScopedFederation },
   HostEnrollmentIntent { host: operator_host_srv2, participation: ci_runner_and_session_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv2) },
-    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation },
+    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptSrv2 } }, run_scoped_federation: NoRunScopedFederation },
   HostEnrollmentIntent { host: operator_host_srv3, participation: ci_runner_session_and_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv3) },
     apply_mode: FreshStandup, reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason }, run_scoped_federation: NoRunScopedFederation },
   HostEnrollmentIntent { host: operator_host_srv4, participation: ci_runner_session_and_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv4) },
@@ -261,7 +297,7 @@ data fleet_enrollments: List<HostEnrollmentIntent> = concat([
   // to how butch was delivered). Its unit is read from the one physical-binding admission like every owned row; its board
   // facts bind via gunbc.fleet.machine_board (srv14_baseboard -> fleet_intent_board).
   HostEnrollmentIntent { host: operator_host_srv14, participation: ci_runner_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv14) },
-    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation },
+    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptButch } }, run_scoped_federation: NoRunScopedFederation },
   // SUPERMICRO H11SSL UNIT 3 (host-e2d4b7), the board whose OS was installed BY HAND on the operator's
   // console from srv4's PXE edge on 2026-11-15. This row is where the converge, and not a person, takes
   // the machine over: every fleet population -- the standup phase matrix, the runner population, capacity
@@ -318,7 +354,7 @@ data fleet_enrollments: List<HostEnrollmentIntent> = concat([
     host: operator_host_mtcollins1,
     participation: ci_runner_enrollment_participation,
     backing: OwnedMachine { provisioning: provisioning_over_bmc_via_ram_image(), unit: machine_unit_standing(machine: operator_host_mtcollins1) },
-    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: mtcollins1_boot_run_scoped_federation_names,
+    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptMtcollins1 } }, run_scoped_federation: mtcollins1_boot_run_scoped_federation_names,
   },
   // The two Hetzner CAX41 guests are NOT spelled here. Their host, route and acquired resource have ONE home in
   // gunbc.fleet.hetzner_cloud_acquisition hetzner_guest_bindings (shared with the A2 producer), and
@@ -334,7 +370,7 @@ fn cax41_guest_intent(guest: HetznerGuestBinding) -> HostEnrollmentIntent =
     host: guest.host,
     participation: ci_runner_enrollment_participation,
     backing: cax41_guest(route: guest.route, resource: guest.binding),
-    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation,
+    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptHetznerGuests } }, run_scoped_federation: NoRunScopedFederation,
   }
 
 data hetzner_guest_intents: List<HostEnrollmentIntent> = map(hetzner_guest_bindings, cax41_guest_intent)

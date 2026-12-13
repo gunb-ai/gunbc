@@ -43,6 +43,8 @@ import gunbc.serving.serving_key_grant {
 }
 import std.scoped_authorization { ScopedAuthorization, AuthorizationRequest, AuthorizationPending, AuthorizationGranted, OperatorGrant, Unclaimed, AttemptIdentity }
 import std.algebra { string_contains }
+import gunbc.fleet.fleet_reach_admission { reach_admission_for_enrollment }
+import gunbc.runner.runner_broker_progress_watchdog { HostReachAdmitted, HostReachRefused }
 import extdeps.ninfer.ninfer_serve { ninfer_serve_launch_argv }
 import gunbc.harness.operator_pod_launch { operator_pod_ninfer_launch, operator_pod_listen_port }
 import test.claim.serving.rented_allocation_witness { a_allocation, a_tunnel }
@@ -136,6 +138,21 @@ test fn the_derived_intent_is_inference_participation_over_a_provider_guest_with
     RentedHostEnrollmentDerived { allocation: _, intent: i } =>
       i.participation == inference_serving_enrollment_participation
         && (match i.backing { ProviderGuest { route: _, entitlement: _, resource: r } => (match r { ProviderResourceAwaited { read_obligation: _ } => true  ProviderResourceAcquired { acquisition: _ } => false })  OwnedMachine { provisioning: _ } => false })
+    RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
+  }
+}
+
+// THE RENTED-ALLOCATION ROW IS ONE OF THE SIX ADMITTED BEFORE RECEIPTS
+// (gunbc.design_ruling::reach_admission_carries_its_evidence_operator_ruled_2026_12_13), and the gate admits the intent
+// this derivation produces because its guest route names Vast.ai -- the green half of the closure whose red is
+// test.claim.fleet.fleet_enrollment_policy_witness::a_seventh_row_on_the_pre_receipt_arm_refuses.
+test fn the_derived_intent_is_admitted_as_the_rented_allocation_pre_receipt_row() -> Bool {
+  match s_derive(standings: s_documented_standings(), acquisition: Absent) {
+    RentedHostEnrollmentDerived { allocation: _, intent: i } =>
+      match reach_admission_for_enrollment(intent: i) {
+        HostReachAdmitted => true
+        HostReachRefused { host: _, reason: _ } => false
+      }
     RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
   }
 }
