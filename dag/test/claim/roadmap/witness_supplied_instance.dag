@@ -1,5 +1,6 @@
 module test.claim.roadmap.witness_supplied_instance
 
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { Bool, Int, List, NonEmptyStr, String, FilePath, CommitSha }
 import std.algebra { trim, list_head, list_tail, list_init, list_push }
 import std.optional { Optional, Present, Absent }
@@ -1296,6 +1297,7 @@ fn witness_supplied_instance(
   HostDashboardInstance {
     deployment: lab.deployment,
     instance_id: lab.instance_id,
+    stage: Dev,
     host_identity: lab.host_identity,
     // SUPPLIED (1 of 4): the root the witness created, not `srv1_dashboard_lab_provision_parent`. This is the
     // field whose production value produced the srv2 reds and would have created the live lab root.
@@ -1338,7 +1340,7 @@ fn witness_supplied_instance(
     belt_obligation_memory_max: lab.belt_obligation_memory_max,
     belt_reviewer_memory_max: lab.belt_reviewer_memory_max,
     belt_max_concurrent: lab.belt_max_concurrent,
-    belt_spawn_mode: lab.belt_spawn_mode,
+    belt_spawn_mode_override: lab.belt_spawn_mode_override,
     // THE PRINCIPAL, AS THE HOST SAID IT. `lab.directory_owner` is srv1's service account name read out of the
     // model; passing it through would have the witness assert ownership against an account database only the
     // live host has (and an absent group makes `find -chgrp` exit 1, whose zero-vs-one is not evidence about

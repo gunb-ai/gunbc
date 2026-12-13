@@ -1,6 +1,6 @@
 module test.claim.optional_field_read_admission_gap_witness
 
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_classes, severity_blocking, cmp_eq, cmp_at_least }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_classes, severity_blocking, cmp_eq, cmp_at_least }
 
 // A FIELD READ THROUGH AN OPTIONAL WAS ADMITTED WHERE AN OPTIONAL ARGUMENT WAS REFUSED; THE HOLE IS CLOSED. Class row:
 // gunbc.recurring_failure_mode.optional_admitted_where_a_required_value_is_declared judged the direct-call argument, the
@@ -23,7 +23,7 @@ fn ofr_field_read_source() -> String {
 }
 
 test fn a_field_read_through_first_compared_with_a_required_value_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ofr_field_read_source())), selector: selector_classes(classes: ["EqualityOptionalityMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ofr_field_read_source())), selector: selector_classes(classes: ["EqualityOptionalityMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 }
 
 fn ofr_call_arg_source() -> String {
@@ -31,5 +31,5 @@ fn ofr_call_arg_source() -> String {
 }
 
 test fn the_same_first_at_a_call_argument_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ofr_call_arg_source())), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ofr_call_arg_source())), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }

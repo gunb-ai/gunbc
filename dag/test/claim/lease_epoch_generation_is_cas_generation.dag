@@ -1,6 +1,6 @@
 module test.claim.lease_epoch_generation_is_cas_generation
 
-import gunbc.instruments.multi_module_compile_fixture {
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
   CompileFixtureRow,
   row_count,
   single_module_fixture,
@@ -21,9 +21,9 @@ data bare_int_generation_source: String = "module lease_epoch_int_generation_red
 data cas_generation_source: String = "module lease_epoch_cas_generation_green\nimport std.temporal_effect { LeaseEpoch }\nimport std.content_hash { content_hash_of_value }\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { cas_generation_first }\nfn f() -> LeaseEpoch {\n  LeaseEpoch {\n    lease_key: \"k\" as NonEmptyStr,\n    resource_fingerprint: content_hash_of_value(value: \"r\" as NonEmptyStr),\n    owner_fingerprint: content_hash_of_value(value: \"o\" as NonEmptyStr),\n    generation: cas_generation_first()\n  }\n}\n"
 
 test fn a_bare_int_generation_on_lease_epoch_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: bare_int_generation_source)), selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: bare_int_generation_source)), selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn a_cas_generation_on_lease_epoch_is_admitted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: cas_generation_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: cas_generation_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }

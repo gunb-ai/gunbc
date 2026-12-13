@@ -1,7 +1,7 @@
 module test.claim.algebra_receiver_alias_witness
 
 import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture {
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
   CompileFixtureRow,
   row_count,
   single_module_fixture,
@@ -27,7 +27,7 @@ test fn nominal_return_is_an_acceptance_fixture() -> CompileFixtureRow {
     fixture: single_module_fixture(source: inline_fixture_module(content: nominal_return_source)),
     selector: selector_all_blocking(),
     cmp: cmp_eq(),
-    k: 0
+    k: 0, measure: measure_occurrences()
   )
 }
 
@@ -36,7 +36,7 @@ test fn alias_return_is_a_refusal_fixture() -> CompileFixtureRow {
     fixture: single_module_fixture(source: inline_fixture_module(content: alias_return_source)),
     selector: selector_located(diagnostic_class: "MethodNotFound", subject_name: "Coproduct(FreeMonoid)", severity: severity_blocking()),
     cmp: cmp_at_least(),
-    k: 1
+    k: 1, measure: measure_occurrences()
   )
 }
 
@@ -45,7 +45,7 @@ test fn alias_field_is_a_refusal_fixture() -> CompileFixtureRow {
     fixture: single_module_fixture(source: inline_fixture_module(content: alias_field_source)),
     selector: selector_located(diagnostic_class: "MethodNotFound", subject_name: "Coproduct(FreeMonoid)", severity: severity_blocking()),
     cmp: cmp_at_least(),
-    k: 1
+    k: 1, measure: measure_occurrences()
   )
 }
 
@@ -54,7 +54,7 @@ test fn explicit_initializer_is_an_acceptance_fixture() -> CompileFixtureRow {
     fixture: single_module_fixture(source: inline_fixture_module(content: alias_initializer_source)),
     selector: selector_all_blocking(),
     cmp: cmp_eq(),
-    k: 0
+    k: 0, measure: measure_occurrences()
   )
 }
 

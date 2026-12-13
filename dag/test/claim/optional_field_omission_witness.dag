@@ -1,6 +1,6 @@
 module test.claim.optional_field_omission_witness
 
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.types { String, Bool, Int }
 
@@ -24,25 +24,25 @@ data defaulted_omitted_source: String = "module ofo.defaulted_omitted\nimport st
 // RED: one MissingField after the fix, zero before it (the `?` sugar carried CardOptional, which
 // declared_field_is_required exempted).
 test fn an_omitted_sugar_optional_field_owes_a_missing_field() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: sugar_omitted_source)), selector: selector_classes(classes: ["MissingField"], severity: severity_blocking()), cmp: cmp_eq(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: sugar_omitted_source)), selector: selector_classes(classes: ["MissingField"], severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 }
 
 // CONTROL (one before and after): the nominal spelling of the same type.
 test fn an_omitted_nominal_optional_field_owes_a_missing_field() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_omitted_source)), selector: selector_classes(classes: ["MissingField"], severity: severity_blocking()), cmp: cmp_eq(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_omitted_source)), selector: selector_classes(classes: ["MissingField"], severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 }
 
 // CONTROLS (zero blocking before and after): explicit Absent and Present, both spellings.
 test fn explicit_absent_and_present_are_accepted_for_both_spellings() -> CompileFixtureRow {
   rows_all(rows: [
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: sugar_absent_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: sugar_present_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_absent_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_present_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: sugar_absent_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: sugar_present_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_absent_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_present_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
   ])
 }
 
 // CONTROL (zero before and after): a declared default is the only exemption.
 test fn an_omitted_optional_field_with_a_declared_default_is_accepted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: defaulted_omitted_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: defaulted_omitted_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }

@@ -27,7 +27,7 @@ import gunbc.compute.work_provider_local {
   compute_exec, ComputeExecOk, ComputeExecFailed, compute_program,
 }
 import test.claim.compute.output_capture_absence_wet_witness { witness_instance, compute_ensure_dir_from }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.roadmap.roadmap_dashboard_instance { dashboard_instance_store_root, HostDashboardInstance }
 import gunbc.roadmap.roadmap_execution_contract { GitWorkspaceCapability }
 
 fn fixture_git(instance: HostDashboardInstance, args: List<String>) -> Bool {
@@ -146,7 +146,7 @@ test fn a_contending_request_cleans_its_private_source_while_the_producer_uses_t
           match compute_prepare_subject(instance: instance, commit: "HEAD") {
             ComputeSubjectPreparationRefused { detail: _ } => false
             ComputeSubjectPrepared { checkout: second, subject: second_subject, build_subject: _, toolchain_file: _ } =>
-              match instance.materialization_store_root {
+              match dashboard_instance_store_root(instance: instance) {
                 Absent => false
                 Present { value: store } => {
                   let identity = "4444444444444444444444444444444444444444444444444444444444444444"

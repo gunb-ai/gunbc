@@ -1,0 +1,133 @@
+module v2.test.claim.compiler.model_core_discriminant_parity
+
+// THE AXIS READS AGREE (#17565 review rounds, 2026-12-09). model_core's primitive-fact axis reads
+// compare a Symbol against a discriminant tag. The tag has ONE authority: the structural lowering
+// keyed by the resolved target's primitive identity -- zero-field fold, synthesized coproduct match
+// over the DECLARED variants, type-name answer for a record -- reached identically by the bare and the
+// fully qualified spelling (the Debug-prefix host realization was a second authority and was deleted
+// with its bridge row). The members below pin the six ModelCorePrimitiveFactAxis constructors against
+// model_core_primitive_fact_axis_is_surface / _is_core, and the four ModelCoreBoolLawKey constructors
+// (the family model_core_law_node passes), each a Str == Str literal comparison against a claim-local
+// reader, so acceptance is the functions' own answers routed through the discriminant tag. The
+// executed parity leg runs these members through the interpreter (gunbc run --function); every member
+// must answer true. The natively-compiled leg is to be measured after #17683 lands -- nothing here
+// claims it has. ZERO imports (import-cut rule): every head is a full path.
+
+// Claim-local readers: each renders one model_core axis read as a verdict string, so
+// every member root is a Str == Str literal comparison -- the shape the native lane
+// admits through to the emitted runtime (the dbp probe's Str roots reached v1_rt;
+// Bool literal roots meet the eval grounding rung for literal atoms). The answers
+// still come from model_core, which computes them from the discriminant tag.
+fn surface_read(axis: v2.std.node.Symbol) -> String {
+  if v2.std.model_core.model_core_primitive_fact_axis_is_surface(axis: axis) {
+    "yes"
+  } else {
+    "no"
+  }
+}
+
+fn core_read(axis: v2.std.node.Symbol) -> String {
+  if v2.std.model_core.model_core_primitive_fact_axis_is_core(axis: axis) {
+    "yes"
+  } else {
+    "no"
+  }
+}
+
+test fn mcdp_surface_is_true_for_surface_spelling() -> Bool {
+  surface_read(axis: ^ModelCoreFactAxisSurfaceSpelling) == "yes"
+}
+
+test fn mcdp_surface_is_false_for_width() -> Bool {
+  surface_read(axis: ^ModelCoreFactAxisWidth) == "no"
+}
+
+test fn mcdp_surface_is_false_for_signedness() -> Bool {
+  surface_read(axis: ^ModelCoreFactAxisSignedness) == "no"
+}
+
+test fn mcdp_surface_is_false_for_range() -> Bool {
+  surface_read(axis: ^ModelCoreFactAxisRange) == "no"
+}
+
+test fn mcdp_surface_is_false_for_encoding() -> Bool {
+  surface_read(axis: ^ModelCoreFactAxisEncoding) == "no"
+}
+
+test fn mcdp_surface_is_false_for_overflow_disposition() -> Bool {
+  surface_read(axis: ^ModelCoreFactAxisOverflowDisposition) == "no"
+}
+
+test fn mcdp_core_is_true_for_width() -> Bool {
+  core_read(axis: ^ModelCoreFactAxisWidth) == "yes"
+}
+
+test fn mcdp_core_is_true_for_signedness() -> Bool {
+  core_read(axis: ^ModelCoreFactAxisSignedness) == "yes"
+}
+
+test fn mcdp_core_is_true_for_range() -> Bool {
+  core_read(axis: ^ModelCoreFactAxisRange) == "yes"
+}
+
+test fn mcdp_core_is_true_for_encoding() -> Bool {
+  core_read(axis: ^ModelCoreFactAxisEncoding) == "yes"
+}
+
+test fn mcdp_core_is_true_for_overflow_disposition() -> Bool {
+  core_read(axis: ^ModelCoreFactAxisOverflowDisposition) == "yes"
+}
+
+test fn mcdp_core_is_false_for_surface_spelling() -> Bool {
+  core_read(axis: ^ModelCoreFactAxisSurfaceSpelling) == "no"
+}
+
+// Tag members: the primitive at the member root -- the shape the native lane
+// executes through to the emitted runtime (the accepted dbp probe form). These
+// six pin the constructor tag std.reflection.discriminant returns for each
+// ModelCorePrimitiveFactAxis constructor; the two readers above are built from
+// exactly these tags (model_core compares the axis Symbol against
+// std.reflection.discriminant of the corresponding constructor), so the twelve
+// reader answers on the interpreted route are parity of the same tag reads the
+// six rows below pin natively.
+test fn mcdp_tag_width() -> Bool {
+  std.reflection.discriminant(v: v2.std.model_core.ModelCoreFactAxisWidth {}) == "ModelCoreFactAxisWidth"
+}
+
+test fn mcdp_tag_signedness() -> Bool {
+  std.reflection.discriminant(v: v2.std.model_core.ModelCoreFactAxisSignedness {}) == "ModelCoreFactAxisSignedness"
+}
+
+test fn mcdp_tag_range() -> Bool {
+  std.reflection.discriminant(v: v2.std.model_core.ModelCoreFactAxisRange {}) == "ModelCoreFactAxisRange"
+}
+
+test fn mcdp_tag_encoding() -> Bool {
+  std.reflection.discriminant(v: v2.std.model_core.ModelCoreFactAxisEncoding {}) == "ModelCoreFactAxisEncoding"
+}
+
+test fn mcdp_tag_surface_spelling() -> Bool {
+  std.reflection.discriminant(v: v2.std.model_core.ModelCoreFactAxisSurfaceSpelling {}) == "ModelCoreFactAxisSurfaceSpelling"
+}
+
+test fn mcdp_tag_overflow_disposition() -> Bool {
+  std.reflection.discriminant(v: v2.std.model_core.ModelCoreFactAxisOverflowDisposition {}) == "ModelCoreFactAxisOverflowDisposition"
+}
+
+// The eleventh model_core site -- model_core_law_node -- passes a ModelCoreBoolLawKey, not the axis
+// type; these four rows pin the tag for that family's constructors through the same seam.
+test fn mcdp_tag_bool_law_bounded_lattice_identities() -> Bool {
+  std.reflection.discriminant(v: v2.std.model_core.ModelCoreBoolBoundedLatticeIdentities {}) == "ModelCoreBoolBoundedLatticeIdentities"
+}
+
+test fn mcdp_tag_bool_law_distributivity() -> Bool {
+  std.reflection.discriminant(v: v2.std.model_core.ModelCoreBoolDistributivity {}) == "ModelCoreBoolDistributivity"
+}
+
+test fn mcdp_tag_bool_law_complement_involution() -> Bool {
+  std.reflection.discriminant(v: v2.std.model_core.ModelCoreBoolComplementInvolution {}) == "ModelCoreBoolComplementInvolution"
+}
+
+test fn mcdp_tag_bool_law_complement_bounds() -> Bool {
+  std.reflection.discriminant(v: v2.std.model_core.ModelCoreBoolComplementBounds {}) == "ModelCoreBoolComplementBounds"
+}
