@@ -17,7 +17,7 @@ module test.claim.roadmap.roadmap_serve_readiness_witness
 // The route itself is claimed once, over a claim-made root, by
 // test.claim.roadmap.roadmap_serve_readiness_route_wet_witness — see the note at the foot of this file.
 
-import std.types { String, Int, Bool, HttpStatus }
+import std.types { String, Int, Bool, HttpStatus, NonEmptyStr }
 import std.measure { second_count }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import extdeps.http.server {
@@ -49,7 +49,16 @@ import gunbc.roadmap.roadmap_served_observation {
   ServedObservationRead, ServedObservationPresent, ServedObservationAbsent, ServedObservationUnreadable,
   served_observation_index_of_snapshot,
   ObservationCurrent, ObservationStale, ObservationStaleByAge, ObservationUnparseable,
+  // THE PRODUCER AND THE RECORD IT DECODES, so the malformed-stamp control can be driven through the
+  // composition the serve itself runs (wire -> decode -> freshness -> readiness) rather than being
+  // handed a verdict typed by hand.
+  ServedObservationIndex, ServedObservationEntry,
+  served_observation_index_wire, served_observation_decode, served_observation_freshness_for_read,
+  ServedObservationFreshness, ObservationFreshnessUnread,
 }
+import gunbc.roadmap.roadmap_event_carrier { RoadmapAllEventsRead, AllEventsRead }
+import gunbc.roadmap.roadmap_event_log { RoadmapEvent, LegacyEmailPrincipal, Blocked, roadmap_event_envelope }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.roadmap.roadmap_serve_readiness {
   roadmap_serve_readiness_path,
   served_readiness_surface_name, served_readiness_schema,
@@ -395,6 +404,104 @@ test fn an_unparseable_stamp_is_pending_and_names_the_stamp() -> Bool {
         && string_contains(s: body_of(readiness: readiness), pattern: fixture_unparseable_stamp)
     _ => false
   }
+}
+
+// ── THE SAME LAWS, DRIVEN THROUGH THE REAL FRESHNESS PRODUCER ─────────────────────────────────────
+//
+// The controls above SUPPLY the freshness verdict, which is exactly where the P2 hid. The index
+// decoder (roadmap_served_observation served_observation_decode) requires `observed_at` to be a
+// string and verifies the record's identity, but it never PARSES the stamp — so a stored index can be
+// perfectly digest-consistent and still carry an inadmissible instant, and the event law then answers
+// ObservationFreshnessUnread because it cannot compare the two instants. For a SURFACE that refusal is
+// right (it cannot state an age it cannot measure); for READINESS it was terminal, because the fold
+// rewrites the stamp every tick and Pending ("wait for the next tick") is the declared disposition.
+// These controls hand the malformed record to the producer the serve itself calls, so the
+// classification is tested where it actually happens.
+
+// The stamp the record carries: a string, so the decoder admits it; not an instant, so nobody can
+// compare it. The P2's own words.
+data producer_malformed_stamp: String = "not-a-time"
+
+// THE BYTES A FOLD WOULD HAVE WRITTEN, through the wire fn the fold uses: the identity is computed
+// over the very record that carries the malformed stamp, so the decoder admits the index and the ONLY
+// inadmissible thing in it is the stamp — the state the P2 was about.
+fn producer_wire(observed_at: String) -> String {
+  served_observation_index_wire(index: ServedObservationIndex {
+    observed_at: observed_at,
+    source: fixture_source(),
+    entries: [ServedObservationEntry { kind: StandingsJson, status: 200, digest: fixture_release_identity }],
+  })
+}
+
+// ONE dated event, so the event law has a second instant to try to compare. With the log EMPTY the
+// producer answers ObservationCurrent and both dispositions agree — which is why an empty-log-only
+// control cannot see the defect, and why this list is not empty.
+fn producer_events() -> RoadmapAllEventsRead {
+  AllEventsRead {
+    envelopes: [roadmap_event_envelope(e: RoadmapEvent {
+      node: "readiness-producer-control" as RoadmapNodeId,
+      author: LegacyEmailPrincipal { email: "readiness-witness@local" as NonEmptyStr, authentication_unestablished: false },
+      parent: none,
+      kind: Blocked { reason: "supplied by the readiness witness to give the event law a second instant" as NonEmptyStr },
+      recorded_at: "2026-12-01T11:00:00Z",
+    })],
+  }
+}
+
+// THE P2 CONTROL. The producer really did refuse the comparison — the claim pins that itself, so this
+// cannot quietly degrade into a supplied verdict — and readiness STILL answers Pending, quoting the
+// stamp the record carries, at the arm the deploy is declared to wait on.
+test fn a_malformed_stored_instant_from_the_producer_is_pending_and_names_the_stamp() -> Bool {
+  let read = served_observation_decode(raw: producer_wire(observed_at: producer_malformed_stamp))
+  let freshness = served_observation_freshness_for_read(read: read, events: producer_events())
+  let producer_refused_the_comparison = match freshness {
+    ObservationFreshnessUnread { reason: _ } => true
+    _ => false
+  }
+  let the_record_was_admissible = match read {
+    ServedObservationPresent { index: _ } => true
+    _ => false
+  }
+  let readiness = roadmap_serve_readiness_probe(
+    plan: fixture_plan(),
+    read: read,
+    freshness: freshness,
+    now: fixture_clock_at(fixture_observed_at_secs + 60),
+  )
+  producer_refused_the_comparison
+    && the_record_was_admissible
+    && (match readiness {
+          Pending { cause: ServeObservedAtUnparseable { observed_at: o } } =>
+            o == producer_malformed_stamp
+              && string_contains(s: body_of(readiness: readiness), pattern: "observed_at_unparseable")
+              && string_contains(s: body_of(readiness: readiness), pattern: producer_malformed_stamp)
+          _ => false
+        })
+}
+
+// THE POSITIVE BESIDE IT, on the same composition: a well-spelled stamp, an event recorded BEFORE the
+// snapshot, and the producer's own verdict is current — so Ready is reached through the producer, not
+// supplied, and the re-classification above is not simply refusing everything the producer says.
+test fn a_current_stored_instant_from_the_producer_answers_ready() -> Bool {
+  let read = served_observation_decode(raw: producer_wire(observed_at: fixture_observed_at))
+  let freshness = served_observation_freshness_for_read(read: read, events: producer_events())
+  let producer_called_it_current = match freshness {
+    ObservationCurrent => true
+    _ => false
+  }
+  producer_called_it_current
+    && (match roadmap_serve_readiness_probe(
+          plan: fixture_plan(),
+          read: read,
+          freshness: freshness,
+          now: fixture_clock_at(fixture_observed_at_secs + 120),
+        ) {
+          Ready { evidence: e } =>
+            e.observed_at == fixture_observed_at
+              && e.age_secs == "120"
+              && e.horizon_secs == served_readiness_declared_horizon_word()
+          _ => false
+        })
 }
 
 // A CLOCK THAT CANNOT BE READ REFUSES, AND NAMES WHO REFUSED. This is not a state the next tick ends:

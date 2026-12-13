@@ -60,6 +60,7 @@ import gunbc.roadmap.roadmap_served_observation {
   ObservationFreshnessUnread,
   served_observation_read_for_instance, served_observation_events_for_instance,
   served_observation_freshness_for_read, served_observation_age_verdict_over,
+  served_observation_admit_instant,
   served_provenance_age_word, served_provenance_source_head_word,
   served_provenance_release_identity_word, served_provenance_acceptance_log_word,
   served_provenance_identity_word, served_provenance_fields, served_provenance_headers,
@@ -296,11 +297,30 @@ fn roadmap_serve_readiness_probe(
 // called current go on through the age gate. This is served_observation_verdict's composition with
 // the per-surface kind gate removed — and it is a SEPARATE fn rather than a widened one because that
 // gate is what ctrl admits for the surfaces' statuses, and widening it there would change what
-// /standings.json and / are allowed to answer.
+// /standings.json and / are allowed to answer (the side-chat verdict on this leaf's first head).
+//
+// THE STORED STAMP IS JUDGED HERE, BY READINESS, BEFORE THE EVENT LAW'S VERDICT IS READ. The index
+// decoder requires `observed_at` to be a string and verifies the record's identity, but it does NOT
+// parse the stamp (roadmap_served_observation served_observation_index_of_members), so a stored index
+// can be perfectly digest-consistent and still carry an inadmissible instant. The event law reports
+// that pair as ObservationFreshnessUnread — the two instants cannot be compared — and for a SURFACE
+// that is a 409, which is right: the surface cannot state an age it cannot measure. For READINESS a
+// Refusal would be wrong, because the fold rewrites `observed_at` on every tick: the remedy is the
+// next tick, which is the definition this leaf gives Pending ("not yet", the caller waits). A
+// malformed stored stamp therefore becomes ObservationUnparseable here, which the probe maps to
+// Pending / `observed_at_unparseable`, so the same stamp cannot be Pending when the event log is empty
+// and terminal Refused when it is not. Two things are preserved by the position of this match:
+// projection refusal still takes precedence (the probe judges the plan before calling this fold), and
+// an event-log reader that refused beside a WELL-SPELLED stamp still answers ObservationFreshnessUnread
+// and is still refused — only the stamp's own inadmissibility is re-classified.
 fn served_observation_verdict_for_readiness(freshness: ServedObservationFreshness, observed_at: String, now: ClockUnixMillisRead) -> ServedObservationFreshness {
-  match freshness {
-    ObservationCurrent => served_observation_age_verdict_over(observed_at: observed_at, now: now)
-    _ => freshness
+  match served_observation_admit_instant(text: observed_at) {
+    Absent => ObservationUnparseable { observed_at: observed_at }
+    Present { value: _ } =>
+      match freshness {
+        ObservationCurrent => served_observation_age_verdict_over(observed_at: observed_at, now: now)
+        _ => freshness
+      }
   }
 }
 
