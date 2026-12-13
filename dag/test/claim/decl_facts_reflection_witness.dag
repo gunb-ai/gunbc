@@ -1986,53 +1986,58 @@ test fn w_std_structural_admission_admits_a_hand_built_projection_shape() -> Boo
 // PROVENANCE IS THE PRODUCER'S TO GIVE. The row that admits structurally above is REFUSED provenance: the
 // compiler did not write it. The producer's own row for a real declaration admits, and a row that differs from
 // it in any field — here, filed under another module's read key — is refused by name. This is the hand-off's
-// input contract as a judgement the compiler-side authority makes.
+// input contract as a judgement the compiler-side authority makes. It runs over the HEALTHY inline probe's
+// producer output (dfi_probe_carrier_value) and that probe's real planted_scaffold_specimen row (dfi_row_of),
+// so every judgement below is actually executed: the supplied subject's producer output is absent on the claim
+// route (its module is refused at the typecheck door — the fork row
+// gunbc.integration_concern self_host_typecheck_refuses_the_decl_facts_fixture_the_cli_lane_admits is the
+// restoration path), and a claim driven from that route would bail BEFORE any admission ran.
 test fn w_projection_row_reader_refuses_a_row_the_producer_did_not_write() -> Bool {
-  match dfi_supplied_row_of(view: dfi_supplied_view, name: "planted_scaffold_specimen") {
+  match dfi_row_of(name: "planted_scaffold_specimen") {
     Absent => false
     Present { value: row } =>
-      match dfi_supplied_carrier() {
+      match dfi_probe_carrier_value {
         Absent => false
-        Present { value: carrier } => match resolved_initializer_projection_provenance_admit(
-  projections: carrier,
-  candidate: row
-) {
-        ProjectionProvenanceAdmitted { fact: admitted } =>
-          admitted.qualified_name == row.qualified_name
-            && admitted.name == row.name
-            && admitted.rel_path == row.rel_path
-            && match resolved_initializer_projection_provenance_admit(
-              projections: carrier,
-              candidate: DeclFact {
-                qualified_name: row.qualified_name,
-                name: row.name,
-                kind: row.kind,
-                node: row.node,
-                rel_path: "somewhere/else.dag"
-              }
-            ) {
-              ProjectionProvenanceNotProduced { qualified_name: q, subject: subject } =>
-                q == row.qualified_name && subject == dfi_supplied_subject
+        Present { value: carrier } =>
+          match resolved_initializer_projection_provenance_admit(projections: carrier, candidate: row) {
+            ProjectionProvenanceAdmitted { fact: admitted } =>
+              admitted.qualified_name == row.qualified_name
+                && admitted.name == row.name
+                && admitted.rel_path == row.rel_path
                 && match resolved_initializer_projection_provenance_admit(
                   projections: carrier,
                   candidate: DeclFact {
-                    qualified_name: "x.y",
-                    name: "y",
-                    kind: DataItem,
-                    node: dfi_atom(name: "DataInitializerRecordProjection"),
-                    rel_path: "p"
+                    qualified_name: row.qualified_name,
+                    name: row.name,
+                    kind: row.kind,
+                    node: row.node,
+                    rel_path: "somewhere/else.dag"
                   }
                 ) {
-                  ProjectionProvenanceNotProduced { qualified_name: q3, subject: _ } => q3 == "x.y"
-                  ProjectionProvenanceAdmitted { fact: _ } => false
-                  ProjectionProvenanceStructurallyRefused { refusal: _ } => false
+                  ProjectionProvenanceNotProduced { qualified_name: q, subject: subject } =>
+                    q == row.qualified_name
+                      && subject == dfi_probe_subject
+                      && match resolved_initializer_projection_provenance_admit(
+                        projections: carrier,
+                        candidate: DeclFact {
+                          qualified_name: "x.y",
+                          name: "y",
+                          kind: DataItem,
+                          node: dfi_atom(name: "DataInitializerRecordProjection"),
+                          rel_path: "p"
+                        }
+                      ) {
+                        ProjectionProvenanceNotProduced { qualified_name: q3, subject: s3 } =>
+                          q3 == "x.y" && s3 == dfi_probe_subject
+                        ProjectionProvenanceAdmitted { fact: f3 } => false
+                        ProjectionProvenanceStructurallyRefused { refusal: r3 } => false
+                      }
+                  ProjectionProvenanceAdmitted { fact: a2 } => false
+                  ProjectionProvenanceStructurallyRefused { refusal: r2 } => false
                 }
-              ProjectionProvenanceAdmitted { fact: _ } => false
-              ProjectionProvenanceStructurallyRefused { refusal: _ } => false
-            }
-        ProjectionProvenanceNotProduced { qualified_name: _, subject: _ } => false
-        ProjectionProvenanceStructurallyRefused { refusal: _ } => false
-      }
+            ProjectionProvenanceNotProduced { qualified_name: q1, subject: s1 } => false
+            ProjectionProvenanceStructurallyRefused { refusal: r1 } => false
+          }
       }
   }
 }
