@@ -40,15 +40,10 @@ module gunbc.roadmap.roadmap_serve_readiness
 import std.types { String, Int, Bool, NonEmptyStr, CommitSha }
 import std.measure { second_count }
 import std.optional { Present, Absent }
-import std.content_hash { Fnv1a64Structural }
 import gunbc.readiness { Readiness, Ready, Pending, Refused }
 import extdeps.clock { ClockUnixMillisRead, clock_unix_millis_read }
 import extdeps.http.server { ServeHttpResponse, application_json_utf8 }
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, serialize_json }
-import gunbc.running_release_identity {
-  running_release_revision_key, running_release_surface_identity_key, running_release_healthz_members,
-}
-import gunbc.roadmap.roadmap_site_surface_observe { roadmap_site_tree_surface_bundle }
 import extdeps.languages.json.parse {
   parse_json_document, json_field_string, JsonDocumentParsed, JsonDocumentUnreadable,
   json_document_gap_text, FieldRead, FieldAbsent, FieldMalformed,
@@ -89,6 +84,22 @@ data served_readiness_schema: String = "roadmap-serve-readiness/v1"
 data served_readiness_ready_word: String = "ready"
 data served_readiness_pending_word: String = "pending"
 data served_readiness_refused_word: String = "refused"
+
+// WHAT MAKES A BODY AN ANSWER THIS ROUTE GAVE. The one place the readiness document's identity is
+// spelled, so the probe's fold and the probe's transport routing (gunbc.live_deploy.readiness
+// healthz_effective_read_from_status_body) ask the same question of a body and cannot drift: a body is
+// a readiness reply exactly when it carries this schema member. Everything else on /readyz — a proxy's
+// 502, a foreign listener's page — is not an answer, and is refused as one.
+fn roadmap_serve_readiness_reply_document(body: String) -> Bool {
+  match parse_json_document(s: body) {
+    JsonDocumentUnreadable { gap: _ } => false
+    JsonDocumentParsed { value: doc } =>
+      match served_readiness_required_member(doc: doc, key: "schema") {
+        Present { value: schema } => schema == served_readiness_schema
+        Absent => false
+      }
+  }
+}
 
 // WHAT A READY ANSWER MUST PROVE. These are the same fields the surfaces state about themselves
 // (served_provenance_fields), reached through the same word-folds, so the probe and the surfaces
@@ -306,10 +317,20 @@ fn roadmap_serve_readiness_for_instance(instance: HostDashboardInstance, plan: R
 // fact (bytes_absent, bytes_over_age, age_law_refused, ...) and `detail` the prose that says what to
 // do. A Ready carries the account and no prose: the account IS the proof, and prose beside it is how
 // a fabricated "ready" gets written.
-fn roadmap_serve_readiness_json_value(readiness: RoadmapServeReadiness, answering: RoadmapServeAnsweringIdentity) -> JsonValue {
+//
+// THE BODY NAMES NO ANSWERING IDENTITY. Which release and which surface bundle this process is, is
+// /healthz's answer, spelled once at startup from the bytes the ingress rendered
+// (gunbc.running_release_identity running_release_healthz_members, held in
+// gunbc.roadmap.roadmap_ingress HttpIngressBinding.answered_before_evaluation and executed at the real
+// route by test.claim.roadmap.roadmap_serve_healthz_served_plan_witness
+// .every_comparing_party_agrees_on_the_tree_surface_the_process_publishes). This route does not restate
+// it: a per-request restatement of a startup fact means re-rendering the whole tree on every poll, and
+// a poll that outlasts its own deadline answers nothing at all. What this route states is what only it
+// can state — the account of the stored snapshot it read.
+fn roadmap_serve_readiness_json_value(readiness: RoadmapServeReadiness) -> JsonValue {
   match readiness {
     Ready { evidence: e } =>
-      json_object(members: concat([
+      json_object(members: [
         json_kv(key: "schema", value: json_string(s: served_readiness_schema)),
         json_kv(key: "readiness", value: json_string(s: served_readiness_ready_word)),
         json_kv(key: "arm", value: json_string(s: "bytes_current")),
@@ -321,34 +342,28 @@ fn roadmap_serve_readiness_json_value(readiness: RoadmapServeReadiness, answerin
         json_kv(key: "acceptance_log", value: json_string(s: e.acceptance_log)),
         json_kv(key: "age_secs", value: json_string(s: e.age_secs)),
         json_kv(key: "freshness_horizon_secs", value: json_string(s: e.horizon_secs)),
-      ], running_release_healthz_members(revision: answering.revision as CommitSha, surface_bundle_identity: served_readiness_answering_digest(answering: answering)))),
+      ]),
     Pending { cause: p } =>
-      json_object(members: concat([
+      json_object(members: [
         json_kv(key: "schema", value: json_string(s: served_readiness_schema)),
         json_kv(key: "readiness", value: json_string(s: served_readiness_pending_word)),
         json_kv(key: "arm", value: json_string(s: roadmap_serve_readiness_arm_word(pending: p))),
         json_kv(key: "surface", value: json_string(s: served_readiness_surface_name)),
         json_kv(key: "detail", value: json_string(s: roadmap_serve_readiness_pending_detail(pending: p))),
-      ], running_release_healthz_members(revision: answering.revision as CommitSha, surface_bundle_identity: served_readiness_answering_digest(answering: answering)))),
+      ]),
     Refused { cause: r } =>
-      json_object(members: concat([
+      json_object(members: [
         json_kv(key: "schema", value: json_string(s: served_readiness_schema)),
         json_kv(key: "readiness", value: json_string(s: served_readiness_refused_word)),
         json_kv(key: "arm", value: json_string(s: roadmap_serve_readiness_refusal_word(refusal: r))),
         json_kv(key: "surface", value: json_string(s: served_readiness_surface_name)),
         json_kv(key: "detail", value: json_string(s: roadmap_serve_readiness_detail_word(refusal: r))),
-      ], running_release_healthz_members(revision: answering.revision as CommitSha, surface_bundle_identity: served_readiness_answering_digest(answering: answering))))
+      ])
   }
 }
 
-// The launch-identity fold takes the digest as its typed carrier; the reply carries its text, and the
-// text is what the decode compares. One spelling in each direction, no parse in between.
-fn served_readiness_answering_digest(answering: RoadmapServeAnsweringIdentity) -> Fnv1a64Structural {
-  Fnv1a64Structural { digest: answering.surface_bundle_identity as NonEmptyStr }
-}
-
-fn roadmap_serve_readiness_body(readiness: RoadmapServeReadiness, answering: RoadmapServeAnsweringIdentity) -> String {
-  serialize_json(v: roadmap_serve_readiness_json_value(readiness: readiness, answering: answering))
+fn roadmap_serve_readiness_body(readiness: RoadmapServeReadiness) -> String {
+  serialize_json(v: roadmap_serve_readiness_json_value(readiness: readiness))
 }
 
 // THE STATUS: the coarse gate only. Ready is 200; both negatives are 503 — "do not route here" — and
@@ -367,23 +382,15 @@ fn roadmap_serve_readiness_status(readiness: RoadmapServeReadiness) -> Int {
 fn roadmap_serve_readiness_response_over(
   instance: HostDashboardInstance,
   plan: RoadmapAuthorityProjection,
-  release_revision: CommitSha,
 ) -> ServeHttpResponse {
   let read = served_observation_read_for_instance(instance: instance)
   let freshness = served_observation_freshness_for_read(read: read, events: served_observation_events_for_instance(instance: instance))
   let now = clock_unix_millis_read()
   let readiness = roadmap_serve_readiness_probe(plan: plan, read: read, freshness: freshness, now: now)
-  // The bundle identity is the tree's own, read from the SAME carrier-free bundle the /healthz route
-  // renders (roadmap_site_tree_surface_bundle) — the answer says which surface this process holds, and
-  // a second rendering to say it would be a second authority over one fact.
-  let answering = RoadmapServeAnsweringIdentity {
-    revision: release_revision as String,
-    surface_bundle_identity: roadmap_site_tree_surface_bundle().bundle_identity.digest as String,
-  }
   let answered = ServeHttpResponse {
     status: roadmap_serve_readiness_status(readiness: readiness),
     content_type: application_json_utf8,
-    body: roadmap_serve_readiness_body(readiness: readiness, answering: answering),
+    body: roadmap_serve_readiness_body(readiness: readiness),
     headers: [],
   }
   let mark = served_provenance_headers(fields: served_provenance_fields(read: read, surface: served_readiness_surface_name, verdict: readiness_verdict_for_mark(freshness: freshness, read: read, now: now), now: now))
@@ -408,24 +415,19 @@ fn readiness_verdict_for_mark(freshness: ServedObservationFreshness, read: Serve
 // serve's assertion, quoted (`arm`, `detail`) and passed on, not a fact this process computed and
 // gets to re-name. The only judgement the deploy makes is its own: Ready needs a complete account,
 // and an account with a hole in it is unreadable.
-// WHICH PROCESS ANSWERED. The reply states its own launch identity, spelled by the ONE authority for
-// those two members (gunbc.roadmap.running_release_identity
-// running_release_healthz_members), for two reasons. It is the fact the deploy needs: a readiness
-// answer is only an answer about the release being deployed if the process that answered is that
-// release, holding that surface bundle. And it is what keeps the ONE modeled probe fold intact —
-// gunbc.live_deploy.readiness healthz_effective_read_from_status_body routes a reply that names a
-// release to HealthzBodyRead whatever its status, so a 503 readiness answer keeps its whole body
-// instead of being truncated into an answered-unhealthy detail: the readiness body IS the answer, and
-// losing it would turn a located Pending into a guess.
-type RoadmapServeAnsweringIdentity {
-  revision: String
-  surface_bundle_identity: String
-}
-
+// THE REPLY CARRIES NO ANSWERING IDENTITY, AND THE ROUTE IS STILL ROUTED AS AN ANSWER. Who is answering
+// is /healthz's fact, from the one startup render; the deploy gates on it there
+// (gunbc.live_deploy.readiness observe_service_readiness_from_healthz, which compares the read identity
+// against the candidate's revision AND surface digest) and does not need it repeated here, at the price
+// of a render per poll. What keeps a 503 readiness reply from being truncated into an answered-unhealthy
+// detail by the one modeled probe fold (gunbc.live_deploy.readiness
+// healthz_effective_read_from_status_body) is instead the schema member the reply always carries: the
+// fold asks roadmap_serve_readiness_reply_document, this module's own spelling of "a reply this route
+// gave", so an answer survives its status without this route claiming an identity it did not compute.
 type RoadmapServeReadinessReply
-  = ServeReadinessReplyReady { answering: RoadmapServeAnsweringIdentity, evidence: RoadmapServeReadyEvidence }
-  | ServeReadinessReplyPending { answering: RoadmapServeAnsweringIdentity, arm: String, detail: String }
-  | ServeReadinessReplyRefused { answering: RoadmapServeAnsweringIdentity, arm: String, detail: String }
+  = ServeReadinessReplyReady { evidence: RoadmapServeReadyEvidence }
+  | ServeReadinessReplyPending { arm: String, detail: String }
+  | ServeReadinessReplyRefused { arm: String, detail: String }
   | ServeReadinessReplyUnreadable { reason: String }
   | ServeReadinessReplyTransportRefused { detail: String }
 
@@ -455,30 +457,20 @@ fn roadmap_serve_readiness_of_body(body: String) -> RoadmapServeReadinessReply {
           if schema != served_readiness_schema {
             served_readiness_missing(join(["the served readiness reply names an unknown schema: ", schema], ""))
           } else {
-            match served_readiness_required_member(doc: doc, key: running_release_revision_key) {
-              Absent => served_readiness_missing("the served readiness reply names no revision: it does not say which process answered")
-              Present { value: revision } =>
-                match served_readiness_required_member(doc: doc, key: running_release_surface_identity_key) {
-                  Absent => served_readiness_missing("the served readiness reply names no surface_bundle_identity: it does not say which surface the answering process holds")
-                  Present { value: surface_identity } =>
-                    match served_readiness_required_member(doc: doc, key: "readiness") {
-                      Absent => served_readiness_missing("the served readiness reply names no readiness")
-                      Present { value: word } =>
-                        match served_readiness_required_member(doc: doc, key: "arm") {
-                          Absent => served_readiness_missing("the served readiness reply names no arm")
-                          Present { value: arm } => {
-                            let answering = RoadmapServeAnsweringIdentity { revision: revision, surface_bundle_identity: surface_identity }
-                            if word == served_readiness_ready_word {
-                              served_readiness_ready_reply(doc: doc, answering: answering)
-                            } else if word == served_readiness_pending_word {
-                              served_readiness_not_ready_reply(doc: doc, answering: answering, arm: arm, is_pending: true)
-                            } else if word == served_readiness_refused_word {
-                              served_readiness_not_ready_reply(doc: doc, answering: answering, arm: arm, is_pending: false)
-                            } else {
-                              served_readiness_missing(join(["the served readiness reply names an unknown readiness: ", word], ""))
-                            }
-                          }
-                        }
+            match served_readiness_required_member(doc: doc, key: "readiness") {
+              Absent => served_readiness_missing("the served readiness reply names no readiness")
+              Present { value: word } =>
+                match served_readiness_required_member(doc: doc, key: "arm") {
+                  Absent => served_readiness_missing("the served readiness reply names no arm")
+                  Present { value: arm } =>
+                    if word == served_readiness_ready_word {
+                      served_readiness_ready_reply(doc: doc)
+                    } else if word == served_readiness_pending_word {
+                      served_readiness_not_ready_reply(doc: doc, arm: arm, is_pending: true)
+                    } else if word == served_readiness_refused_word {
+                      served_readiness_not_ready_reply(doc: doc, arm: arm, is_pending: false)
+                    } else {
+                      served_readiness_missing(join(["the served readiness reply names an unknown readiness: ", word], ""))
                     }
                 }
             }
@@ -487,7 +479,7 @@ fn roadmap_serve_readiness_of_body(body: String) -> RoadmapServeReadinessReply {
   }
 }
 
-fn served_readiness_ready_reply(doc: JsonValue, answering: RoadmapServeAnsweringIdentity) -> RoadmapServeReadinessReply {
+fn served_readiness_ready_reply(doc: JsonValue) -> RoadmapServeReadinessReply {
   match served_readiness_required_member(doc: doc, key: "observed_at") {
     Absent => served_readiness_missing("a ready served readiness reply names no observed_at")
     Present { value: observed_at } =>
@@ -522,7 +514,6 @@ fn served_readiness_ready_reply(doc: JsonValue, answering: RoadmapServeAnswering
                                 ))
                               } else {
                                 ServeReadinessReplyReady {
-                                  answering: answering,
                                   evidence: RoadmapServeReadyEvidence {
                                     observed_at: observed_at,
                                     snapshot_identity: snapshot_identity,
@@ -543,14 +534,14 @@ fn served_readiness_ready_reply(doc: JsonValue, answering: RoadmapServeAnswering
   }
 }
 
-fn served_readiness_not_ready_reply(doc: JsonValue, answering: RoadmapServeAnsweringIdentity, arm: String, is_pending: Bool) -> RoadmapServeReadinessReply {
+fn served_readiness_not_ready_reply(doc: JsonValue, arm: String, is_pending: Bool) -> RoadmapServeReadinessReply {
   match served_readiness_required_member(doc: doc, key: "detail") {
     Absent => served_readiness_missing("the served readiness reply names no detail beside its arm")
     Present { value: detail } =>
       if is_pending {
-        ServeReadinessReplyPending { answering: answering, arm: arm, detail: detail }
+        ServeReadinessReplyPending { arm: arm, detail: detail }
       } else {
-        ServeReadinessReplyRefused { answering: answering, arm: arm, detail: detail }
+        ServeReadinessReplyRefused { arm: arm, detail: detail }
       }
   }
 }
@@ -559,14 +550,10 @@ fn served_readiness_not_ready_reply(doc: JsonValue, answering: RoadmapServeAnswe
 // contract they describe, so the answer to "what did the deploy read?" is one read away.
 fn served_readiness_reply_reason(reply: RoadmapServeReadinessReply) -> String {
   match reply {
-    ServeReadinessReplyReady { answering: a, evidence: e } =>
+    ServeReadinessReplyReady { evidence: e } =>
       join(
         [
-          "answered by ",
-          a.revision,
-          " holding surface ",
-          a.surface_bundle_identity,
-          ": ready at ",
+          "ready at ",
           e.observed_at,
           " (age ",
           e.age_secs,
@@ -581,10 +568,8 @@ fn served_readiness_reply_reason(reply: RoadmapServeReadinessReply) -> String {
         ],
         "",
       )
-    ServeReadinessReplyPending { answering: an, arm: a, detail: d } =>
-      join(["answered by ", an.revision, ": pending: ", a, " — ", d], "")
-    ServeReadinessReplyRefused { answering: an, arm: a, detail: d } =>
-      join(["answered by ", an.revision, ": refused: ", a, " — ", d], "")
+    ServeReadinessReplyPending { arm: a, detail: d } => join(["pending: ", a, " — ", d], "")
+    ServeReadinessReplyRefused { arm: a, detail: d } => join(["refused: ", a, " — ", d], "")
     ServeReadinessReplyUnreadable { reason } => join(["unreadable reply: ", reason], "")
     ServeReadinessReplyTransportRefused { detail } => join(["the readiness endpoint did not answer: ", detail], "")
   }
