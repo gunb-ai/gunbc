@@ -8501,16 +8501,48 @@ mod test_batch_admission_controls {
 mod interpreted_serve_lifecycle_tests {
     use super::*;
 
-    /// A TEMPORARY PARENT FOR THE STAGING CONTROLS, in claim-owned space: the control creates the directory
-    /// under it, and the control -- not the guard -- is what clears the parent at the end.
-    fn control_parent(name: &str) -> std::path::PathBuf {
-        let parent = std::env::temp_dir().join(format!(
-            "gunbc-interpreted-serve-lifecycle-control-{name}-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&parent);
-        std::fs::create_dir_all(&parent).expect("the control makes its own parent");
-        parent
+    /// THE PARENT A CONTROL HAS ACQUIRED, AND ONLY THEN OWNS. The fixture used to `remove_dir_all` a
+    /// predictable name and then create it, so anything already sitting at that name -- a pid recycled onto
+    /// this path, or simply a directory somebody else made first -- was deleted before this invocation had
+    /// any claim on it. That is the ownership defect this head fixed in production, reproduced inside the
+    /// thing that tests it. A parent is now taken by an EXCLUSIVE create: a name already held is left
+    /// exactly as it was and another is tried, and only a parent whose acquisition this run recorded exists
+    /// for it to clean up. Nothing here remembers to ask for the cleanup; the guard is the cleanup.
+    struct ControlParent {
+        dir: std::path::PathBuf,
+    }
+
+    impl ControlParent {
+        fn acquire(name: &str) -> Self {
+            for attempt in 0u32..16 {
+                let parent = std::env::temp_dir().join(format!(
+                    "gunbc-interpreted-serve-lifecycle-control-{name}-{}-{attempt}",
+                    std::process::id()
+                ));
+                match std::fs::DirBuilder::new().create(&parent) {
+                    // THE NAME IS THIS INVOCATION'S NOW, and only now is it this invocation's to remove.
+                    Ok(()) => return Self { dir: parent },
+                    Err(cause) if cause.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(cause) => panic!(
+                        "the control could not acquire its own parent {}: {cause}",
+                        parent.display()
+                    ),
+                }
+            }
+            panic!(
+                "the control could not acquire a parent under {name}: every candidate name was already held"
+            )
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.dir
+        }
+    }
+
+    impl Drop for ControlParent {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
     }
 
     /// A CREATION REFUSAL MUST NOT COST ANYONE THEIR DIRECTORY. The instrument used to hand a collided name
@@ -8519,8 +8551,8 @@ mod interpreted_serve_lifecycle_tests {
     /// already taken and checks that the thing inside it survives the refusal.
     #[test]
     fn staging_refuses_a_name_that_exists_and_leaves_the_other_directory_alone() {
-        let parent = control_parent("unowned");
-        let dir = parent.join("staged");
+        let parent = ControlParent::acquire("unowned");
+        let dir = parent.path().join("staged");
         std::fs::create_dir(&dir).expect("the control creates the directory in advance");
         let sentinel = dir.join("a-file-this-run-did-not-write");
         std::fs::write(&sentinel, b"somebody else's staged executable")
@@ -8537,7 +8569,6 @@ mod interpreted_serve_lifecycle_tests {
             "a refusal to create the staging directory deleted a directory this invocation never created: {}",
             dir.display()
         );
-        let _ = std::fs::remove_dir_all(&parent);
     }
 
     /// WHAT A RUN TOOK, A RUN LETS GO. The same guard that refuses an unowned name removes the tree it did
@@ -8545,8 +8576,8 @@ mod interpreted_serve_lifecycle_tests {
     /// behind, and no path has to remember to ask.
     #[test]
     fn staging_removes_the_directory_this_invocation_took_when_the_guard_goes() {
-        let parent = control_parent("owned");
-        let dir = parent.join("staged");
+        let parent = ControlParent::acquire("owned");
+        let dir = parent.path().join("staged");
 
         let stage = InterpretedServeStage::take(dir.clone()).expect("a free name is taken");
         assert!(dir.is_dir(), "taking the staging directory must create it");
@@ -8571,7 +8602,6 @@ mod interpreted_serve_lifecycle_tests {
             "the directory this invocation created outlived its guard: {}",
             dir.display()
         );
-        let _ = std::fs::remove_dir_all(&parent);
     }
 
     /// A STARTED DOOR THAT WAS NEVER FINISHED STILL HAS TO BE CLOSED. The instrument's refusals between the
