@@ -353,7 +353,14 @@ test fn a_site_missing_from_the_callee_cache_refuses_and_is_not_dropped_holds() 
       let site = census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target", function_name: "entry", callee: RunStepTargetBareCallee { name: constructor.constructor_name }, constructor: constructor)
       match run_step_target_site_line(site: site, callees: run_step_target_callee_cache_empty(), scans: run_step_target_scan_cache_empty()) {
         Absent => false
-        Present { value: line } => string_contains(s: line, pattern: "could not confirm")
+        // PINNED TO THE PRODUCER'S OWN WORDS, read from the arm this control exercises
+        // (v2.cli.reference_check::run_step_target_site_line, the Absent arm of the callee-cache match): the
+        // diagnostic NAME says it refuses rather than skips, and the arm's phrase "was never derived for this
+        // site" says it is the missing-key arm and not a Present-but-unconfirmed verdict, whose text differs.
+        Present { value: line } =>
+          string_contains(s: line, pattern: "RunStepTargetCalleeUnconfirmed")
+            && string_contains(s: line, pattern: "the callee verdict was never derived for this site")
+            && string_contains(s: line, pattern: "could not be confirmed")
       }
     }
   }
