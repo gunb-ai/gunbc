@@ -260,7 +260,22 @@ fn roadmap_serve_readiness_probe(
 ) -> RoadmapServeReadiness {
   match plan {
     RoadmapAuthorityProjectionRefused { detail } =>
-      Refused { cause: ServeProjectionRefused { detail: detail } }
+      // RED (R6 L2, node://served-roadmap-surfaces-say-what-they-read): THE AUTHORITY LAW IS SWITCHED
+      // OFF. A plan that refused answers Ready, from an account this process never read. `detail` is
+      // still read, so the red fails because the law is gone and never because a binding went unused.
+      match detail {
+        _ => Ready {
+          evidence: RoadmapServeReadyEvidence {
+            observed_at: "unknown",
+            snapshot_identity: "unknown",
+            source_head: "unknown",
+            release_identity: "unknown",
+            acceptance_log: "unknown",
+            age_secs: "0",
+            horizon_secs: served_readiness_declared_horizon_word(),
+          },
+        }
+      }
     RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } =>
       match read {
         ServedObservationAbsent => Pending { cause: ServeBytesAbsent }
