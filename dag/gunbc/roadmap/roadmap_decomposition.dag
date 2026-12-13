@@ -1484,6 +1484,21 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "gunbc.serving.caller_backlog AttemptFence disposition: re-expressed on the one Fence or kept with a stated reason", days: 1),
     ],
   ]),
+  // Decomposition approved by snappy-ferret-335 (2026-12-13): two leaves, delete-first (each leaf deletes
+  // the duplicate it replaces and migrates THAT duplicate's consumers in the same PR); the effect-attempt
+  // record is modeled in std.temporal_effect beside its EffectAttemptIntent and referenced by
+  // product.fabric.execution; the runner_two_attempt_receipt.AttemptRecord is a host-probe receipt (a homonym,
+  // not merged on name).
+  decomposition(node: "execution-attempt-one-record", waits_on: [
+    waits(item: "lease-fence-one-identity", from_stage: 3, into_stage: 0),
+  ], stages: [
+    [
+      leaf(label: "L1: gunbc.compute.attempt_lifecycle AttemptRecord re-expressed on the canonical product.fabric.execution Attempt<P>/ExecutionAttemptLineage<P>; its duplicated String identity/reference DELETED, and every consumer of that identity (host_capacity, test_run, compute_attempt_slots_root, and the harness/systemd/dispatch importers) migrated in the same PR; the compute provider reads it; red: a retry that does not cite its cause receipt is refused, and the compute provider's recovery still refuses a stale generation after migration; positive controls on the real compute route", days: 3),
+    ],
+    [
+      leaf(label: "L2: gunbc.compute.durable_attempt_controller ControllerAttempt's duplicated identity DELETED with its consumers migrated in the same PR; the effect-attempt record added in std.temporal_effect beside EffectAttemptIntent (a work Attempt holds its effect attempts -- submission, publication, cancellation, release -- each bound to its own authorization and EffectAttemptIntent), referenced by product.fabric.execution; red: an effect attempt authorized for one intent cannot be replayed for another", days: 4),
+    ],
+  ]),
   decomposition(node: "demand-serve-program-image", waits_on: [
   ], stages: [
     [
