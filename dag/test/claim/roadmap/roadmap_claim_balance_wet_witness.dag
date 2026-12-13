@@ -1,0 +1,741 @@
+module test.claim.roadmap.roadmap_claim_balance_wet_witness
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  THE BALANCE PROJECTION AND THE RE-CLAIM LAW, ON THE REAL LOG AND THROUGH THE REAL APPEND PATH —
+//  node://dispatched-claims-close-with-one-terminal-entry, stage 2 leaf 1.
+//
+//  WHAT THIS FILE ADDS OVER THE HERMETIC ONE (test.claim.roadmap.roadmap_claim_balance_witness, which
+//  pins the same law over constructed envelopes and a supplied read). Every row here execs git against a
+//  carrier the event-carrier fixture mints under an admitted /tmp scratch, and every figure is read back
+//  OUT OF THE CARRIER — so what is constrained is the production path, not a predicate beside it:
+//    1 THE PINNED LOG, REAL BYTES. refs/heads/roadmap-events at 4aca93df61af7bb3fa78ccf15ad7279baf3d1670,
+//      carried verbatim by dag/test/fixture/
+//      roadmap_events_4aca93df61af7bb3fa78ccf15ad7279baf3d1670.jsonl — one event per line, each line the
+//      bytes of that event's blob (`git show 4aca93df61af7bb3fa78ccf15ad7279baf3d1670:events/<node>/<id>.json`),
+//      the whole file pinned by its SHA-256 below. Nothing here paraphrases the log: the fixture is what
+//      the log said, and the row that reads it fails if a byte of it moves.
+//    2 THE APPEND LAW AT THE APPEND ITSELF. The refusal is produced by
+//      gunbc.roadmap.roadmap_event_carrier roadmap_event_append_after_no_operation_receipt — the same
+//      function the operator's close/retire routes and the dispatcher's Claimed go through — and the log
+//      is read back after the refusal and compared, event id by event id and BYTE FOR BYTE on the wire
+//      text, against the read taken before it.
+//
+//  WHY THE FIXTURE IS SEEDED BY WRITING AND COMMITTING, NOT BY APPENDING 199 EVENTS. 199 appends would
+//  each mint a private snapshot, commit and push: minutes per row, and the answer would be a fact about
+//  the fixture's patience rather than about the law. The seed therefore lands the pinned bytes with one
+//  write per event plus one commit and one push (git through the sanctioned workdir-free route, argv
+//  shaped by extdeps.git), and every event AFTER that goes through roadmap_event_append — which is the
+//  path under test. The seed is read back through the carrier before any row judges anything, so a seed
+//  that did not land cannot quietly make a refusal look like a law.
+//
+//  WHAT THE NUMBERS ARE, and whose they are. The boundary (gunbc.roadmap.roadmap_authority, node
+//  dispatched-claims-close-with-one-terminal-entry) records 37 re-claims over an open claim and 9 open
+//  claims on this log. The claim-ledger law (gunbc.roadmap.roadmap_event_log claim_is_open) reads 46
+//  claims open over the same 60, and 37 + 9 = 46 is exactly the split: 37 open claims a later Claimed
+//  took the node up again (reported as owed debt; they block nothing, because nothing left on those
+//  nodes can close them — no release, retirement or acceptance reaches a superseded claim, and a claim
+//  with no attempt cannot return a result), and 9 open claims with nothing after them at all, which are
+//  precisely the 9 nodes a new Claimed is refused on. All of it is reported, none of it reconciled away:
+//  `totals.balances` is asserted so a bucket that lost a claim says so by not adding up. The 46 is never
+//  suppressed to recover a recorded 9, and the 9 is never dropped because the law's total is larger.
+//
+//  WET, AND NOT ENROLLED. Execs git, mkdir and file writes, all under the scratch this fixture mints and
+//  sweeps; no real host, no /opt path, no unit. Run by hand at the exact head, one label per claim:
+//    gunbc test --source-root dag --source-root src/v1 --source-root src/v2 --wet \
+//      //test/claim/roadmap/roadmap_claim_balance_wet_witness:the_pinned_log_projects_the_recorded_37_and_9 --wet
+//
+//  THE RED CONTROL. `red-control/claim-balance-append-refusal` deletes the claim_reclaim_append_admission
+//  branch from roadmap_event_append_after_no_operation_receipt and NOTHING ELSE, same binary, this
+//  witness byte-identical. The rows below that require a refusal then go DID-NOT-HOLD: the re-claim lands,
+//  the log gains the event, and "the log is unchanged" fails on the readback.
+// ─────────────────────────────────────────────────────────────────────────────
+
+import std.types { Bool, String, Int, List, NonEmptyStr, FilePath }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import std.content_hash { sha256_hex_of_text }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.git { shape_git_add_all_args, shape_git_commit_message_args, shape_git_push_in_repo_args }
+import gunbc.principal_projection { PrincipalRef, fabric_workflow_principal }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, Pathless }
+import gunbc.roadmap.roadmap_event_log {
+  RoadmapEvent, RoadmapEventKind, RoadmapEventEnvelope, RoadmapEventId, EventPrincipal, EventPrincipalAuthenticated,
+  Claimed, Progress, roadmap_event_envelope, roadmap_event_decode, RoadmapEventDecoded, RoadmapEventUndecodable,
+  ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement, ClaimClosedByAcceptance,
+  ClaimNotSettled, ClaimHistoryUnestablished, ClaimHistoryForked, ClaimHistoryMissingAncestors,
+  ReClaimAppendAdmission, ReClaimAdmitted, ReClaimRefusedOverOpen, ReClaimRefusedUnestablished,
+}
+import gunbc.roadmap.roadmap_event_carrier {
+  RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_event_carrier_ensure, CarrierEnsure,
+  CarrierReady, CarrierEnsureRefused, roadmap_event_append, RoadmapEventAppend, EventAppended, EventAlreadyPresent,
+  EventAppendRefused, EventPublishState, Published, Unpublished, PublishedCoordinateUnread,
+  roadmap_events_read_all, RoadmapAllEventsRead, AllEventsRead,
+  AllEventsReadRefused, roadmap_event_file_relative, roadmap_event_wire_text, roadmap_events_dir_segment,
+  roadmap_events_branch, roadmap_events_remote,
+}
+// THE BALANCE, and the ONE scoper it uses inside: this witness hands the projection the whole pinned log
+// and never filters an item's envelopes itself (gunbc.roadmap.roadmap_claim_balance asks
+// gunbc.roadmap.roadmap_silent_claim::claim_item_envs; the manager ruling of 2026-12-14).
+import gunbc.roadmap.roadmap_claim_balance {
+  ClaimBalanceProjection, ClaimBalanceObserved, ClaimBalanceUnobserved, ClaimBalanceTotals, ClaimNodeBalance,
+  claim_balance_balances, claim_balance_node_of, claim_balance_projection, claim_balance_read,
+}
+import gunbc.roadmap.roadmap_claim_balance_document {
+  roadmap_claim_balance_document_json, roadmap_claim_balance_document_schema,
+}
+import gunbc.roadmap.roadmap_standings_document { ServedReleaseIdentity }
+import extdeps.git.object_store { git_object_id_from_untagged_hex }
+import extdeps.languages.json.emit {
+  JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject,
+}
+import extdeps.languages.json.parse {
+  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member,
+  JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
+}
+import test.claim.roadmap.roadmap_event_carrier_fixture {
+  RoadmapEventCarrierReady, RoadmapEventCarrierRefused, RoadmapEventCarrierScratch, RoadmapCarrierProvisionStep,
+  RoadmapCarrierStep, RoadmapCarrierStepDone, RoadmapCarrierStepRefused, roadmap_event_carrier_provision,
+  roadmap_event_carrier_run_scoped, roadmap_event_carrier_run_git,
+  RoadmapCarrierScopedMintRefused, RoadmapCarrierScopedRan,
+}
+import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
+
+// THE PIN. The log commit these bytes came from, the tree they sit in there, and the SHA-256 of the
+// fixture file itself — so a fixture edited in place (a claim added, a parent rewritten to make a number
+// come out) fails here before it can mislead any row below.
+data pinned_log_commit: String = "4aca93df61af7bb3fa78ccf15ad7279baf3d1670"
+data pinned_log_tree: String = "05eb9fe0cf770d78a04e95ea9524657ab58d774e"
+data pinned_fixture_path: String = "dag/test/fixture/roadmap_events_4aca93df61af7bb3fa78ccf15ad7279baf3d1670.jsonl"
+// THE FIXTURE'S OWN DIGESTS. pinned_fixture_sha256 is the digest of the file as committed (sha256sum, at
+// authoring — 199 record lines each ending in \n). The row recomputes, INSIDE the claim, the digest of the
+// 199 records rejoined by "\n" through the host-realized std.content_hash seam: that is every byte of every
+// record, in order, and it does not depend on how the file's final newline survives the read. A fixture
+// edited in place — a claim added, a parent rewritten to make a figure come out — fails this row before it
+// can mislead any row below. pinned_records_code_points is the same text's code-point length (the file is
+// UTF-8: four non-ASCII scalars appear in record prose, so the byte count and this differ by 8).
+data pinned_fixture_sha256: String = "912209bc831fa6fef1189cfdbdbe50b002ba2269caeef5485d5ac741deb9170a"
+data pinned_records_sha256: String = "f3ad9d823940e4f9019526cc59b1e249256f75694690a5cbddc5f4fa9625ffd0"
+data pinned_records_code_points: Int = 172385
+data pinned_event_count: Int = 199
+
+// THE FIGURES THIS LEAF OWES, from the node's own boundary, and the law's own total they must reconcile
+// with: 37 re-claims over an open claim + 9 open claims with nothing after them = the law's 46 open, out
+// of 60 claims. Recorded here as data so a row cannot quietly restate a different expectation.
+data boundary_re_claims_over_open: Int = 37
+data boundary_open_never_reclaimed: Int = 9
+data law_open_claims: Int = 46
+data pinned_claim_count: Int = 60
+data pinned_settled_by_result: Int = 2
+data pinned_closed_by_retirement: Int = 6
+data pinned_closed_by_acceptance: Int = 6
+
+// TWO SPECIMENS FROM THE LOG, named rather than counted, so the reading is pinned to identifiable nodes.
+// The first is the accepted-only historical claim the side chat raised: it has no result, no release and
+// no retirement, and the law closes it by its acceptance — an earlier reading of this log that called it
+// open is exactly what the 46-vs-9 difference came from. The second is one of the 9: a claim still open
+// with nothing after it, which is the node a new Claimed is refused on.
+data pinned_accepted_only_node: String = "shell-dag-codex-app-server-trip-script"
+data pinned_accepted_only_claim: String = "ceecbdd885ce6c27"
+data pinned_accepted_only_acceptance: String = "084a64b7bfdae746"
+data pinned_open_node: String = "v1-rust-source-observation"
+data pinned_open_claim: String = "d51cdddfc2c1457e"
+
+// THE WITNESS VOICE, the same shape every claim file uses.
+fn wet_claim(label: String, satisfied: Bool) -> Bool { satisfied }
+
+fn wet_principal(subject: String) -> EventPrincipal {
+  EventPrincipalAuthenticated { ref: PrincipalRef {
+    authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr,
+    subject: subject as NonEmptyStr } }
+}
+
+fn wet_fabric() -> EventPrincipal { EventPrincipalAuthenticated { ref: fabric_workflow_principal } }
+
+fn wet_node(name: String) -> RoadmapNodeId { name as NonEmptyStr as RoadmapNodeId }
+
+// ─── THE FIXTURE: THE REAL LOG, AS READ ──────────────────────────────────────
+
+fn pinned_text() -> String {
+  let read = Filesystem.Read(path: pinned_fixture_path)
+  if read.success { read.content } else { "" }
+}
+
+// One event per line, exactly as its blob reads at the pinned commit; an empty line is the file's final
+// newline, not an event.
+fn pinned_lines() -> List<String> {
+  filter(split(s: pinned_text(), delimiter: "\n"), l => trim(s: l) != "")
+}
+
+// EVERY LINE MUST DECODE: the fold drops nothing, so a line the decoder refuses shrinks the list and the
+// count assertion below is the row that says so.
+fn pinned_envelopes() -> List<RoadmapEventEnvelope> {
+  fold(pinned_lines(), init: [], f: (acc, line) => match roadmap_event_decode(text: line) {
+    RoadmapEventDecoded { envelope } => concat(acc, [envelope])
+    RoadmapEventUndecodable { reason: _ } => acc })
+}
+
+// THE PIN, asserted once and reused by every row that reads the fixture.
+fn the_fixture_is_the_pinned_log() -> Bool {
+  wet_claim("the fixture's 199 records are byte-for-byte the log at " + pinned_log_commit,
+    sha256_hex_of_text(text: join(pinned_lines(), "\n")) == pinned_records_sha256)
+    && wet_claim("and they are the pinned length",
+      string_length(s: join(pinned_lines(), "\n")) == pinned_records_code_points)
+    && wet_claim("the fixture carries every event the pinned log holds",
+      count(pinned_lines()) == pinned_event_count)
+    && wet_claim("every one of them is a real event the log's own decoder admits",
+      count(pinned_envelopes()) == pinned_event_count)
+    && wet_claim("the accepted-only specimen's bytes are in the fixture",
+      string_contains(s: pinned_text(), pattern: pinned_accepted_only_claim))
+    && wet_claim("the still-open specimen's bytes are in the fixture",
+      string_contains(s: pinned_text(), pattern: pinned_open_claim))
+}
+
+
+// THE SAME BALANCE, asserted identically over two reads of the same bytes: the in-memory fold (here) and
+// the carrier read (the seeded rows). One function does the arithmetic, so a difference between them can
+// only be the read — which is the point.
+fn the_balance_is_the_boundarys(total: ClaimBalanceTotals) -> Bool {
+  wet_claim("the log holds " + to_string(value: pinned_claim_count) + " claims", total.claims == pinned_claim_count)
+    && wet_claim("the law reads " + to_string(value: law_open_claims) + " of them open", total.open_claims == law_open_claims)
+    && wet_claim("the boundary's 37: open claims a later Claimed took up again", total.re_claims_over_open == boundary_re_claims_over_open)
+    && wet_claim("the boundary's 9: open claims with nothing after them", total.open_never_reclaimed == boundary_open_never_reclaimed)
+    && wet_claim("no history on the pinned log is unestablished", total.unestablished_claims == 0)
+    && wet_claim("two claims are settled by a returned result", total.settled_by_result == pinned_settled_by_result)
+    && wet_claim("six claims are closed by a retirement", total.closed_by_retirement == pinned_closed_by_retirement)
+    && wet_claim("six claims are closed by an acceptance", total.closed_by_acceptance == pinned_closed_by_acceptance)
+    && wet_claim("no claim is closed by a release", total.closed_by_release == 0)
+    && wet_claim("exactly the 9 still-owed nodes refuse a new claim", total.nodes_a_new_claim_is_refused_on == boundary_open_never_reclaimed)
+    && wet_claim("every claim sits in exactly one bucket", claim_balance_balances(t: total))
+}
+
+// ─── ROW 1: THE REAL BYTES, FOLDED ───────────────────────────────────────────
+// No git, no scratch: the pinned log's own bytes through the log's own decoder and the ledger law. This
+// is the row that answers "does the law's reading of the pinned log give 37 and 9" without any fixture
+// machinery between the log and the answer.
+
+test fn the_pinned_log_projects_the_recorded_37_and_9() -> Bool {
+  the_fixture_is_the_pinned_log()
+    && match claim_balance_projection(envelopes: pinned_envelopes()) {
+        ClaimBalanceUnobserved { reason } => wet_claim("the projection refused the bytes it was handed: " + reason, false)
+        ClaimBalanceObserved { totals, nodes } =>
+          the_balance_is_the_boundarys(total: totals)
+            && wet_claim("the log speaks of 99 nodes", count(nodes) == 99)
+            && the_accepted_only_specimen_reads_closed_by_its_acceptance(envs: pinned_envelopes())
+            && the_open_specimen_reads_open_and_blocks(projection: ClaimBalanceObserved { totals: totals, nodes: nodes })
+      }
+}
+
+// THE ACCEPTED-ONLY CLAIM, EXACT VARIANT AND EXACT EVENT ID. Nothing else closed it: an answer of open
+// would be the reading that inflates the 9, and an answer naming any other event would be a different
+// claim's closure.
+fn the_accepted_only_specimen_reads_closed_by_its_acceptance(envs: List<RoadmapEventEnvelope>) -> Bool {
+  // The WHOLE pinned log goes to the projection: which envelopes the law is asked over is the one
+  // scoper's answer (roadmap_claim_balance -> claim_item_envs), never a filter this witness applies.
+  let projection = claim_balance_projection(envelopes: envs)
+  match projection {
+    ClaimBalanceUnobserved { reason } => wet_claim("the accepted-only node's history was refused: " + reason, false)
+    ClaimBalanceObserved { totals: _, nodes: _ } => match claim_balance_node_of(
+      projection: projection, node: wet_node(pinned_accepted_only_node)) {
+      Absent => wet_claim("the accepted-only node is missing from the pinned log", false)
+      Present { value: b } => match b.rows.take(n: 1).first() {
+        Absent => wet_claim("the accepted-only node holds no claim", false)
+        Present { value: row } =>
+          wet_claim("the claim is the pinned one", (row.claim as String) == pinned_accepted_only_claim)
+            && match row.settlement {
+                ClaimClosedByAcceptance { by } => wet_claim("the law closed it by the acceptance event itself", (by as String) == pinned_accepted_only_acceptance)
+                ClaimSettledByResult { by: _ } => wet_claim("the accepted-only claim was reported settled by a result", false)
+                ClaimClosedByRelease { by: _ } => wet_claim("the accepted-only claim was reported released", false)
+                ClaimClosedByRetirement { by: _ } => wet_claim("the accepted-only claim was reported retired", false)
+                ClaimNotSettled => wet_claim("the accepted-only claim was reported OPEN — the reading behind the 46-vs-9 gap", false)
+                ClaimHistoryUnestablished { reason: _ } => wet_claim("the accepted-only claim's history was refused", false)
+              }
+      }
+    }
+  }
+}
+
+// ONE OF THE 9, as the projection reports it: open, never re-claimed, and the node a new Claimed is
+// refused on — naming that claim. This is the specimen the durable refusal below appends over.
+fn the_open_specimen_reads_open_and_blocks(projection: ClaimBalanceProjection) -> Bool {
+  match claim_balance_node_of(projection: projection, node: wet_node(pinned_open_node)) {
+    Absent => wet_claim("the still-open specimen's node is missing from the projection", false)
+    Present { value: b } => match b.rows.take(n: 1).first() {
+      Absent => wet_claim("the still-open specimen's node holds no claim", false)
+      Present { value: row } =>
+        wet_claim("its claim is the pinned one", (row.claim as String) == pinned_open_claim)
+          && match row.settlement {
+              ClaimNotSettled => wet_claim("the law reads it open", true)
+              ClaimSettledByResult { by: _ } => wet_claim("the specimen was reported settled", false)
+              ClaimClosedByRelease { by: _ } => wet_claim("the specimen was reported released", false)
+              ClaimClosedByRetirement { by: _ } => wet_claim("the specimen was reported retired", false)
+              ClaimClosedByAcceptance { by: _ } => wet_claim("the specimen was reported accepted", false)
+              ClaimHistoryUnestablished { reason: _ } => wet_claim("the specimen's history was refused", false)
+            }
+          && wet_claim("nothing re-claimed it, so it is one of the 9 the nodes owe", !(row.re_claimed_over_open))
+          && match b.new_claim {
+              ReClaimRefusedOverOpen { latest } => wet_claim("a new claim on that node is refused, naming that claim", (latest as String) == pinned_open_claim)
+              ReClaimAdmitted => wet_claim("a new claim on the still-open node was ADMITTED", false)
+              ReClaimRefusedUnestablished { latest: _, reason: _ } => wet_claim("the still-open node's history was refused as unestablished", false)
+            }
+    }
+  }
+}
+
+
+// ─── THE SCRATCH CARRIER ─────────────────────────────────────────────────────
+
+type WetRun { result: Bool, swept: Bool }
+
+type SeedOutcome
+  = SeedLanded { written: Int }
+  | SeedRefused { step: String, detail: String }
+
+// Stand the carrier up under an admitted scratch, seed it with the pinned log, judge over it, and let the
+// sweep's verdict count: a scenario left in /tmp fails the claim.
+fn pinned_log_owned(fn_with: fn(RoadmapEventCarrierLayout) -> Bool) -> WetRun {
+  match roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_claim_balance_wet_witness.XXXXXX" as NonEmptyStr,
+    body: fn(scratch) { pinned_log_judgement(fn_with: fn_with, scratch: scratch) }) {
+    RoadmapCarrierScopedMintRefused { detail: d } => {
+      let _unjudged = wet_claim("the scratch carrier could not be minted: " + d, false)
+      WetRun { result: false, swept: true }
+    }
+    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
+      WetRun { result: judged, swept: torn_down }
+  }
+}
+
+fn pinned_log_judgement(fn_with: fn(RoadmapEventCarrierLayout) -> Bool, scratch: RoadmapEventCarrierScratch) -> Bool {
+  let instance: HostDashboardInstance = fabric_fixture_instance(root: scratch.path)
+  match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+    RoadmapEventCarrierRefused { step: step, detail: detail } =>
+      wet_claim("the scratch event carrier could not be stood up at " + step + ": " + detail, false)
+    RoadmapEventCarrierReady { instance: provisioned, layout: _ } => {
+      let laid = roadmap_event_carrier_layout_for_instance(instance: provisioned)
+      match roadmap_event_carrier_ensure(layout: laid) {
+        CarrierEnsureRefused { step: step, reason: reason } =>
+          wet_claim("the carrier refused to ensure its own layout at " + step + ": " + reason, false)
+        CarrierReady => match seed_pinned_log(layout: laid) {
+          SeedRefused { step: step, detail: detail } =>
+            wet_claim("the pinned log could not be seeded at " + step + ": " + detail, false)
+          SeedLanded { written: written } =>
+            if written != pinned_event_count {
+              wet_claim("the seed landed " + to_string(value: written) + " of " + to_string(value: pinned_event_count) + " pinned events", false)
+            } else {
+              // THE SEED IS READ BACK BEFORE ANYTHING IS JUDGED, through the carrier's own all-events
+              // read. A seed that did not reach the origin cannot make a refusal look like a law.
+              match ledger_of(layout: laid) {
+                LedgerUnreadable { step: step, reason: reason } =>
+                  wet_claim("the seeded log could not be read back (" + step + ": " + reason + ")", false)
+                LedgerReadable { events: events, ids_joined: _, wire_joined: _, envelopes } =>
+                  if events != pinned_event_count {
+                    wet_claim("the carrier read back " + to_string(value: events) + " events where the pinned log holds " + to_string(value: pinned_event_count), false)
+                  } else { fn_with(laid) }
+              }
+            }
+        }
+      }
+    }
+  }
+}
+
+// ONE EVENT FILE WRITTEN, the pinned line verbatim at the path the carrier itself would use. The
+// directory is made because the carrier's own publish path makes it: Filesystem.Write creates nothing.
+fn seed_write_one(layout: RoadmapEventCarrierLayout, line: String) -> Bool {
+  match roadmap_event_decode(text: line) {
+    RoadmapEventUndecodable { reason: _ } => false
+    RoadmapEventDecoded { envelope: env } => {
+      let dir = join([layout.worktree as String, "/", roadmap_events_dir_segment, "/", env.event.node as String], "")
+      shell.Mkdir.Parents(path: dir as FilePath).success
+        && Filesystem.Write(path: roadmap_event_node_dir_path(layout: layout, env: env), content: line).success
+    }
+  }
+}
+
+fn roadmap_event_node_dir_path(layout: RoadmapEventCarrierLayout, env: RoadmapEventEnvelope) -> String {
+  join([layout.worktree as String, "/", roadmap_event_file_relative(node: env.event.node, id: env.id)], "")
+}
+
+fn seed_pinned_log(layout: RoadmapEventCarrierLayout) -> SeedOutcome {
+  let lines = pinned_lines()
+  let written = count(filter(map(lines, l => seed_write_one(layout: layout, line: l)), ok => ok))
+  if written != count(lines) {
+    SeedRefused { step: "write", detail: to_string(value: written) + " of " + to_string(value: count(lines)) + " pinned event files landed" }
+  } else {
+    let wt = layout.worktree as String
+    match roadmap_event_carrier_run_git(step: RoadmapCarrierProvisionStep { name: "seed-add", arguments: concat(["-C", wt], shape_git_add_all_args()) }) {
+      RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
+      RoadmapCarrierStepDone => match roadmap_event_carrier_run_git(step: RoadmapCarrierProvisionStep {
+          name: "seed-commit", arguments: concat(["-C", wt], shape_git_commit_message_args(message: join(["seed the pinned roadmap-events log at ", pinned_log_commit], ""))) }) {
+        RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
+        RoadmapCarrierStepDone => match roadmap_event_carrier_run_git(step: RoadmapCarrierProvisionStep {
+            name: "seed-push", arguments: shape_git_push_in_repo_args(repo: wt, remote: roadmap_events_remote, refspec: join([roadmap_events_branch as String, ":", roadmap_events_branch as String], "")) }) {
+          RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
+          RoadmapCarrierStepDone => SeedLanded { written: written }
+        }
+      }
+    }
+  }
+}
+
+// THE LOG AS THE CARRIER READS IT, in the two forms the "unchanged" question needs: the ids, and the
+// wire text each event file carries.
+type LedgerRead
+  = LedgerReadable { events: Int, ids_joined: String, wire_joined: String, envelopes: List<RoadmapEventEnvelope> }
+  | LedgerUnreadable { step: String, reason: String }
+
+fn ledger_of(layout: RoadmapEventCarrierLayout) -> LedgerRead {
+  match roadmap_events_read_all(layout: layout) {
+    CarrierClosed { result: AllEventsRead { envelopes }, close: _ } => LedgerReadable {
+      events: count(envelopes),
+      ids_joined: join(map(envelopes, e => e.id as String), "|"),
+      wire_joined: join(map(envelopes, e => roadmap_event_wire_text(env: e)), "|"),
+      envelopes: envelopes,
+    }
+    CarrierClosed { result: AllEventsReadRefused { step: step, reason: reason }, close: _ } =>
+      LedgerUnreadable { step: step, reason: reason }
+  }
+}
+
+// ─── ROW 2: THE SAME BALANCE, READ OUT OF THE CARRIER ────────────────────────
+// Durable: the pinned bytes are committed and pushed into the scratch origin, and the projection is
+// built by roadmap_claim_balance_read — the served surface's own read, which takes the carrier's private
+// snapshot, synchronizes, folds every node directory and closes the snapshot. A fold over an in-memory
+// list cannot answer this row; neither can a reader that answered zero for a log it never read.
+
+test fn the_seeded_carrier_reads_the_same_balance_and_serves_it() -> Bool {
+  let run = pinned_log_owned(fn_with: fn(layout) {
+    match claim_balance_read(layout: layout) {
+      CarrierClosed { result: ClaimBalanceUnobserved { reason }, close: _ } =>
+        wet_claim("the carrier refused to read a log it had just been handed: " + reason, false)
+      CarrierClosed { result: ClaimBalanceObserved { totals, nodes }, close: _ } =>
+        the_balance_is_the_boundarys(total: totals)
+          && wet_claim("the read found every node the log speaks of", count(nodes) == 99)
+          && the_served_document_carries_the_same_figures(totals: totals, nodes: nodes)
+    }
+  })
+  the_fixture_is_the_pinned_log() && run.result && wet_claim("the scratch carrier was reclaimed", run.swept)
+}
+
+// THE DOCUMENT SERVED BESIDE THE STANDINGS, over the real read: the boundary's 37 and 9 and the law's 46
+// are all on the bytes, as numbers parsed back out — not substrings guessed at.
+fn the_served_document_carries_the_same_figures(totals: ClaimBalanceTotals, nodes: List<ClaimNodeBalance>) -> Bool {
+  let body = with_identity(body: fn(identity) {
+  let doc = roadmap_claim_balance_document_json(
+    observed_at: "2026-12-13T09:00:00Z",
+    log_head: "4aca93df61af7bb3fa78ccf15ad7279baf3d1670" as NonEmptyStr,
+    identity: identity,
+    projection: ClaimBalanceObserved { totals: totals, nodes: nodes })
+  wet_claim("the document is the balance schema", match json_text(v: doc, key: "schema") {
+    Present { value: s } => s == roadmap_claim_balance_document_schema
+    Absent => false })
+    && wet_claim("the document names the log it read", match json_text(v: doc, key: "log_head") {
+      Present { value: s } => s == pinned_log_commit
+      Absent => false })
+    && match json_member(v: doc, key: "totals") {
+        Absent => wet_claim("the served document publishes no totals at all", false)
+        Present { value: t } =>
+          wet_claim("the served bytes carry the law's 46", json_is_number(v: t, key: "open_claims", wanted: "46"))
+            && wet_claim("the served bytes carry the boundary's 37", json_is_number(v: t, key: "re_claims_over_open", wanted: "37"))
+            && wet_claim("the served bytes carry the boundary's 9", json_is_number(v: t, key: "open_never_reclaimed", wanted: "9"))
+            && wet_claim("the served bytes say the projection checked itself", json_is_number(v: t, key: "balances", wanted: "true"))
+            && wet_claim("the served bytes carry no unestablished history", json_is_number(v: t, key: "unestablished_claims", wanted: "0"))
+      }
+  })
+}
+
+// ─── ROW 3: THE APPEND LAW, DURABLE ──────────────────────────────────────────
+// A Claimed appended over the pinned node's claim, which the law reads OPEN and which nothing after it
+// touches. The refusal comes from the real append path; the log is then read back from the carrier and
+// compared, ids and wire bytes both, against the read taken before the attempt. THE RED CONTROL
+// (red-control/claim-balance-append-refusal) removes only the law's branch from
+// roadmap_event_append_after_no_operation_receipt: there the event lands, the counts move, and the
+// unchanged-log assertion below fails on the bytes.
+
+test fn a_reclaim_over_an_open_claim_refuses_at_append_and_the_log_is_unchanged() -> Bool {
+  let run = pinned_log_owned(fn_with: fn(layout) {
+    let before = ledger_of(layout: layout)
+    match before {
+      LedgerUnreadable { step: step, reason: reason } =>
+        wet_claim("the log could not be read before the append (" + step + ": " + reason + ")", false)
+      LedgerReadable { events: events, ids_joined: before_ids, wire_joined: before_wire, envelopes: _ } =>
+        match roadmap_event_append(layout: layout, event: re_claim_over_open_specimen(), operation: "") {
+          CarrierClosed { result: EventAppended { id: landed, published_as: _ }, close: _ } => {
+            let after = ledger_of(layout: layout)
+            let grew = match after {
+              LedgerReadable { events: later_events, ids_joined: after_ids, wire_joined: _, envelopes: _ } =>
+                later_events == events + 1 && string_contains(s: after_ids, pattern: (landed as String))
+              LedgerUnreadable { step: _, reason: _ } => false
+            }
+            wet_claim("THE LAW DID NOT REFUSE: a Claimed landed over the open claim " + pinned_open_claim
+              + " (the log moved from " + to_string(value: events) + " events to " + to_string(value: events + 1)
+              + ", carrying " + (landed as String) + "): " + to_string(value: grew), false)
+          }
+          CarrierClosed { result: EventAlreadyPresent { id: _ }, close: _ } =>
+            wet_claim("a re-claim over an open claim answered already-present instead of refusing", false)
+          CarrierClosed { result: EventAppendRefused { id: refused, step: step, reason: reason }, close: _ } => {
+            let after = ledger_of(layout: layout)
+            wet_claim("the refusal is the re-claim law's own step, not another append refusal", step == "reclaim-over-open")
+              && wet_claim("the refusal names the claim that is still open", string_contains(s: reason, pattern: pinned_open_claim))
+              && wet_claim("the refusal is of the event that was attempted, computed over its own fields", (refused as String) == (attempted_re_claim_id() as String))
+              && match after {
+                  LedgerUnreadable { step: step2, reason: reason2 } =>
+                    wet_claim("the log could not be read back after the refusal (" + step2 + ": " + reason2 + ")", false)
+                  LedgerReadable { events: later_events, ids_joined: after_ids, wire_joined: after_wire, envelopes: _ } =>
+                    wet_claim("the refused append left the event count where it was", later_events == events)
+                      && wet_claim("the refused append left the log's ids byte-identical", after_ids == before_ids)
+                      && wet_claim("the refused append left the log's event files byte-identical", after_wire == before_wire)
+                      && wet_claim("the attempted event is nowhere in the log", !string_contains(s: after_ids, pattern: (attempted_re_claim_id() as String)))
+                      && wet_claim("the refusal said nothing was written", string_contains(s: reason, pattern: "nothing was written"))
+                }
+          }
+        }
+    }
+  })
+  the_fixture_is_the_pinned_log() && run.result && wet_claim("the scratch carrier was reclaimed", run.swept)
+}
+
+// THE ATTEMPTED RE-CLAIM: a real dispatch-shaped Claimed over the specimen's open claim, parented on it,
+// assigned to the fabric workflow and returning to an authenticated principal — the shape the dispatcher
+// writes. Its id is content-derived, so the same fields recompute the id the log would have carried, and
+// "the log is unchanged" is a claim about that id, not about a guess.
+fn re_claim_over_open_specimen() -> RoadmapEvent {
+  RoadmapEvent {
+    node: wet_node(pinned_open_node), author: wet_fabric(),
+    parent: Present { value: pinned_open_claim as RoadmapEventId },
+    kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-reclaim-witness"), grain: Pathless },
+    recorded_at: "2026-12-13T09:00:00Z",
+  }
+}
+
+fn attempted_re_claim_id() -> RoadmapEventId { roadmap_event_envelope(e: re_claim_over_open_specimen()).id }
+
+// ─── ROW 4: A RE-CLAIM AFTER A TERMINAL ENTRY IS ADMITTED, AND LANDS ──────────
+// The other side of the law, on the pinned log and durably. The specimen is the accepted-only claim: the
+// newest claim on that node is closed by its acceptance, so the next claim is admitted even though the
+// log's history holds superseded-open claims elsewhere (the shell-dag-live-deploy-restart-tailscale shape
+// — 11 of them — is what a refusal over ANY open claim would have locked for ever). The admitted append
+// is verified by readback, not by the answer's word alone.
+
+test fn a_reclaim_after_the_pinned_acceptance_is_admitted_and_lands() -> Bool {
+  let run = pinned_log_owned(fn_with: fn(layout) {
+    let before = ledger_of(layout: layout)
+    match before {
+      LedgerUnreadable { step: step, reason: reason } =>
+        wet_claim("the log could not be read before the append (" + step + ": " + reason + ")", false)
+      LedgerReadable { events: events, ids_joined: _, wire_joined: _, envelopes: _ } =>
+        match roadmap_event_append(layout: layout, event: claim_after_the_pinned_acceptance(), operation: "") {
+          CarrierClosed { result: EventAppendRefused { id: _, step: step, reason: reason }, close: _ } =>
+            wet_claim("a re-claim after the pinned acceptance was REFUSED at " + step + ": " + reason
+              + " — the newest claim on that node is closed by " + pinned_accepted_only_acceptance, false)
+          CarrierClosed { result: EventAlreadyPresent { id: _ }, close: _ } =>
+            wet_claim("a fresh re-claim after the acceptance answered already-present", false)
+          CarrierClosed { result: EventAppended { id: landed, published_as: state }, close: _ } =>
+            wet_claim("the admitted append reports what it published rather than nothing", roadmap_event_publish_state_word(state: state))
+              && match ledger_of(layout: layout) {
+                  LedgerUnreadable { step: step2, reason: reason2 } =>
+                    wet_claim("the log could not be read back after the admitted append (" + step2 + ": " + reason2 + ")", false)
+                  LedgerReadable { events: later_events, ids_joined: after_ids, wire_joined: _, envelopes: _ } =>
+                    wet_claim("the admitted append landed: the log grew by exactly one event", later_events == events + 1)
+                      && wet_claim("the event the log now carries is the one the append named", string_contains(s: after_ids, pattern: (landed as String)))
+                      && wet_claim("and the node's newest claim is now the open one the law will refuse over", match claim_balance_read(layout: layout) {
+                          CarrierClosed { result: ClaimBalanceObserved { totals, nodes: _ }, close: _ } =>
+                            totals.open_claims == law_open_claims + 1
+                              && totals.re_claims_over_open == boundary_re_claims_over_open
+                              && totals.open_never_reclaimed == boundary_open_never_reclaimed + 1
+                              && totals.nodes_a_new_claim_is_refused_on == boundary_open_never_reclaimed + 1
+                              && claim_balance_balances(t: totals)
+                          CarrierClosed { result: ClaimBalanceUnobserved { reason }, close: _ } =>
+                            wet_claim("the log could not be projected after the admitted append: " + reason, false)
+                        })
+                }
+        }
+    }
+  })
+  the_fixture_is_the_pinned_log() && run.result && wet_claim("the scratch carrier was reclaimed", run.swept)
+}
+
+fn claim_after_the_pinned_acceptance() -> RoadmapEvent {
+  RoadmapEvent {
+    node: wet_node(pinned_accepted_only_node), author: wet_fabric(),
+    parent: Present { value: pinned_accepted_only_acceptance as RoadmapEventId },
+    kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-continue-witness"), grain: Pathless },
+    recorded_at: "2026-12-13T09:00:00Z",
+  }
+}
+
+// The publication state is three facts, not two, and the row says which it got without pretending a
+// scratch carrier's push is a production publication.
+fn roadmap_event_publish_state_word(state: EventPublishState) -> Bool {
+  match state {
+    Published { publication: _ } => true
+    Unpublished => wet_claim("the admitted append did not publish; the log still landed it", true)
+    PublishedCoordinateUnread { exit_code: _, stderr: _ } => wet_claim("the push landed and the commit was unread; the log still landed it", true)
+  }
+}
+
+// ─── ROW 5: AN UNESTABLISHED HISTORY REFUSES THE APPEND, WITH ITS CAUSE ───────
+// fail_closed, durably. The law cannot answer whether a claim is open on a forked history, so it does not
+// let one open. The cause is the standing's own — the two heads — carried through the refusal the carrier
+// answers with, and the projection reports that node as UNESTABLISHED: never open, never closed, never
+// dropped. The fork is planted into the seed (two events parented on one claim, which the append path
+// itself would refuse to create), so what the append reads is a log, not an argument.
+
+test fn a_forked_history_refuses_the_append_with_the_ledgers_cause_and_the_log_is_unchanged() -> Bool {
+  let run = pinned_log_owned(fn_with: fn(layout) {
+    match seed_forked_node(layout: layout) {
+      SeedRefused { step: step, detail: detail } => wet_claim("the forked specimen could not be planted at " + step + ": " + detail, false)
+      SeedLanded { written: _ } => {
+        let before = ledger_of(layout: layout)
+        match before {
+          LedgerUnreadable { step: step, reason: reason } =>
+            wet_claim("the log could not be read before the append (" + step + ": " + reason + ")", false)
+          LedgerReadable { events: events, ids_joined: before_ids, wire_joined: before_wire, envelopes: _ } =>
+            wet_claim("the forked node is reported unestablished, never open and never closed",
+              match claim_balance_read(layout: layout) {
+                CarrierClosed { result: ClaimBalanceObserved { totals, nodes: _ }, close: _ } =>
+                  totals.unestablished_claims == 1
+                    && totals.open_claims == law_open_claims
+                    && totals.re_claims_over_open == boundary_re_claims_over_open
+                    && claim_balance_balances(t: totals)
+                CarrierClosed { result: ClaimBalanceUnobserved { reason }, close: _ } =>
+                  wet_claim("the log could not be projected with the fork planted: " + reason, false)
+              })
+              && match roadmap_event_append(layout: layout, event: re_claim_over_forked_node(), operation: "") {
+                  CarrierClosed { result: EventAppended { id: landed, published_as: _ }, close: _ } =>
+                    wet_claim("THE LAW DID NOT REFUSE: a Claimed landed over a history the ledger cannot establish ("
+                      + (landed as String) + ")", false)
+                  CarrierClosed { result: EventAlreadyPresent { id: _ }, close: _ } =>
+                    wet_claim("a re-claim over an unestablished history answered already-present", false)
+                  CarrierClosed { result: EventAppendRefused { id: _, step: step, reason: reason }, close: _ } => {
+                    let after = ledger_of(layout: layout)
+                    wet_claim("the refusal is the ledger's own step", step == "claim-history-unestablished")
+                      && wet_claim("the refusal carries the standing's own cause", string_contains(s: reason, pattern: "forked"))
+                      && match after {
+                          LedgerUnreadable { step: s2, reason: r2 } =>
+                            wet_claim("the log could not be read back after the refusal (" + s2 + ": " + r2 + ")", false)
+                          LedgerReadable { events: later_events, ids_joined: after_ids, wire_joined: after_wire, envelopes: _ } =>
+                            wet_claim("the refused append left the event count where it was", later_events == events)
+                              && wet_claim("the refused append left the log's ids byte-identical", after_ids == before_ids)
+                              && wet_claim("the refused append left the log's event files byte-identical", after_wire == before_wire)
+                        }
+                  }
+                }
+        }
+      }
+    }
+  })
+  the_fixture_is_the_pinned_log() && run.result && wet_claim("the scratch carrier was reclaimed", run.swept)
+}
+
+data forked_node_name: String = "balance-wet-forked-specimen"
+
+fn forked_claim() -> RoadmapEventEnvelope {
+  roadmap_event_envelope(e: RoadmapEvent { node: wet_node(forked_node_name), author: wet_fabric(), parent: none,
+    kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-fork-witness"), grain: Pathless },
+    recorded_at: "2026-12-13T09:00:00Z" })
+}
+
+fn forked_branch(note: String) -> RoadmapEventEnvelope {
+  roadmap_event_envelope(e: RoadmapEvent { node: wet_node(forked_node_name), author: wet_fabric(),
+    parent: Present { value: forked_claim().id },
+    kind: Progress { note: note as NonEmptyStr }, recorded_at: "2026-12-13T09:01:00Z" })
+}
+
+fn re_claim_over_forked_node() -> RoadmapEvent {
+  RoadmapEvent { node: wet_node(forked_node_name), author: wet_fabric(),
+    parent: Present { value: forked_claim().id },
+    kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-fork-witness"), grain: Pathless },
+    recorded_at: "2026-12-13T09:02:00Z" }
+}
+
+// THE FORK, planted the way the log itself holds events: files written, then one commit and one push. The
+// two branches share a parent, which is the one shape the append path refuses to produce and so cannot be
+// reached by appending. The pinned events are untouched — this adds a node, and the row asserts the
+// pinned totals are still exactly 46 open and 37 re-claims beside the one unestablished history.
+fn seed_forked_node(layout: RoadmapEventCarrierLayout) -> SeedOutcome {
+  let files = [forked_claim(), forked_branch(note: "branch-a"), forked_branch(note: "branch-b")]
+  let written = count(filter(map(files, env => {
+    let dir = join([layout.worktree as String, "/", roadmap_events_dir_segment, "/", env.event.node as String], "")
+    shell.Mkdir.Parents(path: dir as FilePath).success
+      && Filesystem.Write(path: roadmap_event_node_dir_path(layout: layout, env: env), content: roadmap_event_wire_text(env: env)).success
+  }), ok => ok))
+  if written != count(files) {
+    SeedRefused { step: "write", detail: "only " + to_string(value: written) + " of the 3 fork files landed" }
+  } else {
+    let wt = layout.worktree as String
+    match roadmap_event_carrier_run_git(step: RoadmapCarrierProvisionStep { name: "fork-add", arguments: concat(["-C", wt], shape_git_add_all_args()) }) {
+      RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
+      RoadmapCarrierStepDone => match roadmap_event_carrier_run_git(step: RoadmapCarrierProvisionStep {
+          name: "fork-commit", arguments: concat(["-C", wt], shape_git_commit_message_args(message: "plant the forked claim-history specimen")) }) {
+        RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
+        RoadmapCarrierStepDone => match roadmap_event_carrier_run_git(step: RoadmapCarrierProvisionStep {
+            name: "fork-push", arguments: shape_git_push_in_repo_args(repo: wt, remote: roadmap_events_remote, refspec: join([roadmap_events_branch as String, ":", roadmap_events_branch as String], "")) }) {
+          RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
+          RoadmapCarrierStepDone => SeedLanded { written: written }
+        }
+      }
+    }
+  }
+}
+
+// ─── THE JSON READ BACK, NOT GREP'D ──────────────────────────────────────────
+
+fn json_member(v: JsonValue, key: String) -> JsonValue? {
+  match json_object_unique_member(v: v, key: key) {
+    JsonMemberFound { value: m } => Present { value: m }
+    JsonMemberAbsent => none
+    JsonMemberDuplicated { count: _ } => none
+    JsonMemberNotAnObject => none
+  }
+}
+
+fn json_text(v: JsonValue, key: String) -> String? {
+  match json_member(v: v, key: key) {
+    Absent => none
+    Present { value: found } => match found {
+      JsonString { value: text } => Present { value: text }
+      JsonNull => none
+      JsonBool { value: _ } => none
+      JsonNumber { lexeme: _ } => none
+      JsonArray { elements: _ } => none
+      JsonObject { members: _ } => none
+    }
+  }
+}
+
+fn json_is_bool(v: JsonValue, key: String, wanted: Bool) -> Bool {
+  match json_member(v: v, key: key) {
+    Present { value: JsonBool { value: b } } => b == wanted
+    Present { value: JsonAbsent } => false
+    Absent => false
+  }
+}
+
+fn json_is_number(v: JsonValue, key: String, wanted: String) -> Bool {
+  match json_member(v: v, key: key) {
+    Absent => false
+    Present { value: found } => match found {
+      JsonNumber { lexeme } => lexeme == wanted
+      JsonNull => false
+      JsonBool { value: _ } => false
+      JsonString { value: _ } => false
+      JsonArray { elements: _ } => false
+      JsonObject { members: _ } => false
+    }
+  }
+}
+
+// The release identity the document stamps itself with. `revision` is a GitObjectId, so it is minted by
+// extdeps.git's own reader and the assertions run inside the arm that got one — a document stamped with
+// an identity nobody read is the thing this leaf refuses to publish.
+fn with_identity(body: fn(ServedReleaseIdentity) -> Bool) -> Bool {
+  match git_object_id_from_untagged_hex(hex: "4aca93df61af7bb3fa78ccf15ad7279baf3d1670") {
+    Present { value: oid } => body(ServedReleaseIdentity {
+      revision: oid,
+      surface: Fnv1a64Structural { digest: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" as NonEmptyStr } })
+    Absent => wet_claim("the pinned log commit is not a git object id", false)
+  }
+}
