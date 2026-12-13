@@ -15166,7 +15166,10 @@ fn belt_dependency_relation(repo_root: String, workspace_root: String, revision:
     let declared_integrity = relation_nth_field(parts: skip(xs: file_lines, n: header_lines), n: 0)
     let body = join(skip(xs: file_lines, n: header_lines + 1), dependency_relation_line_separator)
     let integrity_holds = declared_integrity == dependency_relation_integrity_line(body: body)
-    if !read.success || observed != header || !integrity_holds {
+    // R-N6 RESTORATION: the hit test compares the file's FIRST LINE (`header=<tag>`) against the
+    // WHOLE header -- a permanent miss: the producer is paid for again on every call while a file
+    // nobody reads accumulates in the relations directory.
+    if !read.success || observed != join(take_prefix(xs: file_lines, n: 1), dependency_relation_line_separator) || !integrity_holds {
       // An established EMPTY pool is a tree with no module file in any governed root: there is nothing for the
       // door to read and nothing to refuse, and the empty relation this returns is corroborated against that
       // same tree by the caller before any roster is narrowed on it.
