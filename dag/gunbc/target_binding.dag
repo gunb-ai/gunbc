@@ -47,8 +47,13 @@ type TargetProducer
   | CardinalityRealizationProducer
   | NativeClaimProgramProducer { entry: String, deadline: Millisecond }
   | NativeServeProgramProducer { entry: String, probe: NativeServeProbe }
-  | InterpretedServeProgramProducer { entry: String, probe: InterpretedServeProbe }
-  | InterpretedServeParityWitnessProducer { entry: String, fixture: String }
+  | InterpretedServeProgramProducer { entry: String, probe: InterpretedServeProbe, case: String }
+  // THE CASE IS THE STEM'S CLAIM, not a label spelling: the host resolves the reader for the stem by
+  // (entry, case), so a canned arm is judged by the same reader -- and only that reader -- that the real
+  // arm of the same claim runs. A parity stem carries "parity"; a restart-cost stem carries one of the four
+  // cases in gunbc.instrument_targets (interpreted_serve_restart_cost_cases). A stem reached with a case its
+  // reader does not carry is refused by that reader, never judged by a neighbour's rules.
+  | InterpretedServeParityWitnessProducer { entry: String, fixture: String, case: String }
   | CliWireProgramProducer { target: GunbcRunStepTarget }
 
 // THE HOST EVALUATES THIS AT SPAWN so the child wall is the binding row's Millisecond, not a
@@ -74,8 +79,8 @@ fn native_claim_deadline_if_entry(producer: TargetProducer, want: String) -> Opt
     SelfHostFrontierProducer {} => optional_absent()
     CardinalityRealizationProducer {} => optional_absent()
     NativeServeProgramProducer { entry: _, probe: _ } => optional_absent()
-    InterpretedServeProgramProducer { entry: _, probe: _ } => optional_absent()
-    InterpretedServeParityWitnessProducer { entry: _, fixture: _ } => optional_absent()
+    InterpretedServeProgramProducer { entry: _, probe: _, case: _ } => optional_absent()
+    InterpretedServeParityWitnessProducer { entry: _, fixture: _, case: _ } => optional_absent()
     CliWireProgramProducer { target: _ } => optional_absent()
   }
 }
@@ -86,11 +91,20 @@ fn native_claim_deadline_if_entry(producer: TargetProducer, want: String) -> Opt
 // THE INTERPRETED-SERVE PARITY PRODUCER READS ITS SHAPE FROM THE BINDING ROW, exactly as the native
 // serve producer reads its probe: the reader module and the boot budget are the row's, so the host's
 // interpreted-serve producer holds no per-entry branch and no second spelling of either fact.
-fn interpreted_serve_probe_if_entry(producer: TargetProducer, want: String) -> Optional<InterpretedServeProbe> {
+//
+// THE ROW IS KEYED BY ENTRY **AND CASE**, because one door entry is booted by two instruments. The
+// parity case reads the served answers against each other; the restart-cost case reads the same two
+// boots for what they COST -- launch to the first evaluated answer, and the resident set at rest. Same
+// door, same store, same two boots, one boot route; the case names which reader judges the bytes, and
+// a case the entry does not arm is the host's refusal, never a fallback to the other reader.
+fn interpreted_serve_probe_if_entry_and_case(producer: TargetProducer, want: String, want_case: String) -> Optional<InterpretedServeProbe> {
   match producer {
-    InterpretedServeProgramProducer { entry: e, probe: p } =>
+    InterpretedServeProgramProducer { entry: e, probe: p, case: c } =>
       match e == want {
-        true => optional_present(value: p)
+        true => match c == want_case {
+          true => optional_present(value: p)
+          false => optional_absent()
+        }
         false => optional_absent()
       }
     _ => optional_absent()

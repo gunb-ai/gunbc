@@ -156,6 +156,53 @@ fn interpreted_serve_probe_requests_for_entry(entry: String) -> List<String> {
   }
 }
 
+// THE READINESS GATE: the one route whose first COMPLETE answer says the restarted program can serve.
+//
+// WHY NOT `/healthz`, which every liveness probe reaches for: the ingress answers it from rendered bytes
+// BEFORE the evaluator is entered (`gunbc.roadmap.roadmap_ingress`
+// `roadmap_ingress_answering_healthz_before_evaluation`, which hands `GET /healthz` to
+// `gunbc.http_ingress` `http_ingress_answering_before_evaluation`), and its document is
+// `gunbc.roadmap.roadmap_serve` `roadmap_serve_healthz_response(release_revision)` -- "a pure function of
+// what the process was launched with, so it does not read the plan any handler of this table is handed".
+// Timing a start to that would report the instant a listener bound and hide the whole cost of resolve,
+// typing and building the evaluator context, which is the cost this leaf exists to measure.
+//
+// WHY THIS ROUTE. `GET /target/roadmap-dispatch.json` is the row of `roadmap_serve_own_route_specs` whose
+// body is the program's own fold, computed per request: the `DispatchJsonHandler` arm of
+// `gunbc.roadmap.roadmap_serve` (L1875) answers `roadmap_site_dispatch_json_body_over(plan: plan())`, which
+// is `gunbc.roadmap.roadmap_static_site` `roadmap_dispatch_file_content_for_projection(proj: plan)` --
+// the authority projection rendered from the event history the program reads. It is not in the ingress's
+// pre-evaluation table (which holds the liveness path and `/healthz` alone), so no byte of it can arrive
+// before the evaluator has been entered with the resolved, typed program. The other JSON surfaces were
+// considered and refused for this purpose: `/observation.json`, `/standings.json` and `/projection.json`
+// all answer through `served_observation_surface_response_for_instance`, whose body is the tick's
+// PRE-RENDERED bytes with a freshness comparison on top, so they can answer from last-known-good -- the
+// `/healthz` objection one rung up; `/attempts.json` and `/workflow.json` reach outside for `jq` and
+// attempt evidence, which would put a third party's cost inside a number this leaf attributes to the
+// route; `/` is the daily page, also a tick pre-render.
+//
+// THE FIRST COMPLETE RESPONSE COUNTS WHATEVER ITS STATUS: a located 409 from a freshness comparison or a
+// 503 from an unreadable surface is the handler having run. Only an incomplete exchange keeps the wait
+// going, because nothing was established by it.
+fn interpreted_serve_probe_ready_route_for_entry(entry: String) -> String {
+  if entry == interpreted_serve_parity_seam_entry() {
+    // The seam door is the smallest served program this instrument knows: its probe handler echoes the
+    // path it was asked for, so the answer is a function of the request and cannot be a stored page.
+    "/seam-a"
+  } else {
+    "/target/roadmap-dispatch.json"
+  }
+}
+
+// THE IDLE WAIT before the resting resident set is sampled, in ms, named here and not in the host: a
+// `VmRSS` read at the instant of ready is a different quantity from one read after the door has sat done,
+// and the leaf owes the second. 5000 ms is long enough for the door's own startup allocations to settle and
+// short enough that the number means "at rest", and the wait is stated in every receipt beside the reading
+// it produced, so a reader of the receipt is never left guessing which one it is looking at.
+fn interpreted_serve_probe_idle_wait_ms() -> Int {
+  5000
+}
+
 // THE PARAMETERISED TEMPLATES the entry's mounted table carries that this instrument compares, in table
 // order. The host binds each one once and sends the result to both arms.
 fn interpreted_serve_probe_subject_templates_for_entry(entry: String) -> List<String> {
@@ -709,23 +756,202 @@ fn interpreted_serve_probe_announces(line: String) -> Bool {
 // normally what a refusal says about itself, and it is the only thing that tells two arms that
 // disagree about a STATUS apart from two arms that disagree about the ANSWER.
 // `arms` is host-supplied and never compared: it is a verdict's context, not a judgment input.
+// THE SAMPLING METHOD, in the model's own words and in ONE place: the host stamps this sentence into every
+// arm's rows (real door or canned arm), so a receipt always says what its resident-set number means. The same
+// `VmRSS` read at bind, at the first byte of a pre-rendered liveness page, or mid-request is a different
+// quantity from this one, and only this one is the "resting memory" the node's row owes.
+fn interpreted_serve_probe_sampling_method() -> String {
+  join(
+    [
+      "VmRSS read from /proc/<pid>/status by the parent that started the door, after the readiness route ",
+      "answered its first complete response (whatever its status) and a fixed idle wait with no request in ",
+      "flight",
+    ],
+    "",
+  )
+}
+
+// THE INSTRUMENT'S OWN READINGS, READ BACK BY THE MODEL. The host measures (spawn instant, first complete
+// answer on the readiness route, the resident set after the idle wait, the bytes it started, the store it
+// booted from) and hands those rows beside each arm's receipt. They are NOT receipt text: the door's stderr
+// stays the door's own bytes, so the rule about what a stored product's receipt may contain rules on what the
+// door wrote and nothing else. These rows are read here, in the model, because whether a reading was taken
+// at all, and whether it means anything, is a judgment -- not the host's, which has no stake in the answer.
+//
+// WHAT A COMPLETE SET IS: every key printed EXACTLY ONCE with a value of the shape that key means. A row
+// printed twice is two samples passed off as one; a row absent is a reading that was never taken; a row whose
+// number will not parse, or whose idle wait or resident set is zero, is a reading that cannot be believed.
+// Each of those refuses the run rather than reading as a cheap arm -- which is exactly the failure mode the
+// node's row is about.
+fn interpreted_serve_probe_measurement_keys() -> List<String> {
+  [
+    "revision",
+    "door_binary_sha256",
+    "door_store",
+    "ready_route",
+    "ready_status",
+    "ready_ms",
+    "idle_wait_ms",
+    "vm_rss_kib",
+    "sampling_method",
+  ]
+}
+
+// THE KEYS THAT CARRY A COUNT, and the ones among them that must be positive. `ready_ms` may legitimately
+// read 0 on a door that was already answering when the first poll went out; an idle wait of 0 is no wait, and
+// a resident set of 0 is a process that is not there.
+fn interpreted_serve_probe_measurement_count_keys() -> List<String> {
+  ["ready_status", "ready_ms", "idle_wait_ms", "vm_rss_kib"]
+}
+
+fn interpreted_serve_probe_measurement_positive_keys() -> List<String> {
+  ["idle_wait_ms", "vm_rss_kib"]
+}
+
+fn measurement_row_count(rows: List<String>, key: String) -> Int {
+  let needle = concat(key, "=")
+  scalar_int(rows |> filter(r => starts_with(text: r, prefix: needle)) |> length)
+}
+
+fn measurement_row_value(rows: List<String>, key: String) -> String {
+  let needle = concat(key, "=")
+  match rows |> filter(r => starts_with(text: r, prefix: needle)) |> first {
+    Present { value: row } =>
+      match strip_written(text: row, prefix: needle) {
+        Present { value: value } => value
+        Absent => ""
+      }
+    Absent => ""
+  }
+}
+
+// THE VALUE AS A COUNT, or -1 when it is not one. The same convention the pre-entry phase readers use: an
+// absent row and an unreadable row read the same, because both are "this receipt did not tell me".
+fn measurement_row_int(rows: List<String>, key: String) -> Int {
+  match parse_int(s: measurement_row_value(rows: rows, key: key)) {
+    Present { value: n } => n
+    Absent => -1
+  }
+}
+
+fn measurement_reason(arm: String, key: String, what: String) -> String {
+  join(
+    [
+      "the ",
+      arm,
+      " arm's reading ",
+      key,
+      " ",
+      what,
+      "; a reading that was not taken, or cannot be believed, is not a cheap start -- it is a start whose",
+      " cost this instrument cannot report, and the claim is about that cost.",
+    ],
+    "",
+  )
+}
+
+// EVERY WAY THIS ARM'S READINGS CAN FAIL TO BE A MEASUREMENT, as located sentences. The judge refuses on the
+// first; the list is what makes the rest visible when someone is debugging a receipt.
+fn interpreted_serve_probe_measurement_reasons(rows: List<String>, arm: String) -> List<String> {
+  let keys = interpreted_serve_probe_measurement_keys()
+  let once = keys |> filter(k => measurement_row_count(rows: rows, key: k) == 1)
+  let absent = keys |> filter(k => measurement_row_count(rows: rows, key: k) != 1)
+    |> map(k => measurement_reason(arm: arm, key: k, what: "is not printed exactly once"))
+  let blank = once |> filter(k => measurement_row_value(rows: rows, key: k) == "")
+    |> map(k => measurement_reason(arm: arm, key: k, what: "is printed with no value"))
+  let counts = interpreted_serve_probe_measurement_count_keys()
+  let unreadable = counts |> filter(k => measurement_row_count(rows: rows, key: k) == 1
+      && ! all_digits(text: measurement_row_value(rows: rows, key: k)))
+    |> map(k => measurement_reason(arm: arm, key: k, what: "is not a count of units"))
+  let nonpositive = interpreted_serve_probe_measurement_positive_keys()
+    |> filter(k => measurement_row_count(rows: rows, key: k) == 1
+      && all_digits(text: measurement_row_value(rows: rows, key: k))
+      && measurement_row_int(rows: rows, key: k) <= 0)
+    |> map(k => measurement_reason(arm: arm, key: k, what: "is not positive"))
+  let bad_status = if measurement_row_count(rows: rows, key: "ready_status") == 1
+      && all_digits(text: measurement_row_value(rows: rows, key: "ready_status"))
+      && (measurement_row_int(rows: rows, key: "ready_status") < 100
+        || measurement_row_int(rows: rows, key: "ready_status") > 599) {
+    [measurement_reason(arm: arm, key: "ready_status", what: "is not an HTTP status")]
+  } else {
+    []
+  }
+  let bad_sha = if measurement_row_count(rows: rows, key: "door_binary_sha256") == 1
+      && scalar_count(text: measurement_row_value(rows: rows, key: "door_binary_sha256")) != 64 {
+    [measurement_reason(arm: arm, key: "door_binary_sha256", what: "is not the 64 digits of a sha256, so the bytes this door ran are not identified")]
+  } else {
+    []
+  }
+  let bad_route = if measurement_row_count(rows: rows, key: "ready_route") == 1
+      && ! starts_with(text: measurement_row_value(rows: rows, key: "ready_route"), prefix: "/") {
+    [measurement_reason(arm: arm, key: "ready_route", what: "is not a path, so the gate this arm waited at is not a route")]
+  } else {
+    []
+  }
+  let bad_store = if measurement_row_count(rows: rows, key: "door_store") == 1
+      && ! starts_with(text: measurement_row_value(rows: rows, key: "door_store"), prefix: "/") {
+    [measurement_reason(arm: arm, key: "door_store", what: "is not a directory, so the readings cannot be attributed to one store")]
+  } else {
+    []
+  }
+  concat(
+    concat(concat(concat(concat(absent, blank), unreadable), nonpositive), bad_status),
+    concat(bad_sha, concat(bad_route, bad_store)),
+  )
+}
+
+fn interpreted_serve_probe_first_measurement_reason(rows: List<String>, arm: String) -> Optional<String> {
+  let reasons = interpreted_serve_probe_measurement_reasons(rows: rows, arm: arm)
+  reasons |> first
+}
+
+// WHAT THE PARITY READER DECIDES. It is reached by the parity case and by no other: a boot whose readings
+// were never taken, or cannot be believed, is refused here first (the instrument that cannot show its own
+// measurements has not measured the run it is reporting on), and only then do the receipts and the compared
+// answers speak.
 fn interpreted_serve_parity_judge(
   entry: String,
   requests: List<String>,
   boot1_statuses: List<Int>,
   boot1_bodies: List<String>,
   boot1_receipt: String,
+  boot1_measurements: List<String>,
   boot2_statuses: List<Int>,
   boot2_bodies: List<String>,
   boot2_receipt: String,
+  boot2_measurements: List<String>,
   fresh_lines: List<String>,
   reuse_lines: List<String>,
   arms: String,
+  case: String,
 ) -> ProcessExit {
+  let wrong_case = if case != "parity" {
+    [join(
+      [
+        "the parity reader was reached with the case ",
+        case,
+        ", which is not the parity case: the binding row and the reader disagree about what this run is",
+        " claiming, and a verdict under the wrong claim is no verdict.",
+      ],
+      "",
+    )]
+  } else {
+    []
+  }
+  let unreadable_readings = concat(
+    interpreted_serve_probe_measurement_reasons(rows: boot1_measurements, arm: "fresh start"),
+    interpreted_serve_probe_measurement_reasons(rows: boot2_measurements, arm: "stored product"),
+  )
   let fresh_missing = fresh_lines |> filter(line => !string_contains(s: boot1_receipt, pattern: line))
   let reuse_missing = reuse_lines |> filter(line => !string_contains(s: boot2_receipt, pattern: line))
   let reuse_contradicted = interpreted_serve_probe_reuse_forbidden_rows()
     |> filter(row => string_contains(s: boot2_receipt, pattern: row))
+  match first_missing(wrong_case, "") {
+    Present { value: cause } => ExitFailure { code: 1, reason: cause }
+    Absent =>
+      match first_missing(unreadable_readings, "") {
+        Present { value: cause } => ExitFailure { code: 1, reason: cause }
+        Absent =>
   match first_missing(fresh_missing, " the fresh start's receipt lacks") {
     Present { value: cause } => ExitFailure { code: 1, reason: cause }
     Absent =>
@@ -802,9 +1028,11 @@ fn interpreted_serve_parity_judge(
               at: 0,
             )
           }
-            }
           }
+        }
       }
+    }
+    }
   }
 
 // THE FIRST ROW A RECEIPT CARRIES, from a list the caller already narrowed to the rows that appear. An
