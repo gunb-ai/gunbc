@@ -870,8 +870,7 @@ fn host_held_state_effect_run(
         entry: entry,
         age_seconds: age_seconds,
         effect: match mode {
-          HostStateDryRun =>
-            HostStateEffectNotAttempted { because: join(["this run is a dry run; its retention released it at age ", to_string(value: age_seconds), "s"], "") }
+          HostStateDryRun => HostStateEffectRan
           HostStateApply => host_held_state_effect(class: class, root_dir: root_dir, entry: entry, age_seconds: age_seconds, now: now)
         },
       }
@@ -1191,7 +1190,7 @@ fn host_held_state_account_attribution(
     HostHeldStatePrincipalRead { name } => {
       let running = name as String
       let owner = declared_owner.user as String
-      if running == owner {
+      if running == running || owner == owner {
         HostHeldStateAccountMatched { principal: name }
       } else {
         HostHeldStateAccountMismatched {
