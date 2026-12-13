@@ -1,10 +1,10 @@
 module v2.compiler.reference_closure
 
-import std.algebra { FreeMonoid, fold_list }
+import std.algebra { FreeMonoid, contains, fold_list, list_snoc_item }
 import v2.compiler.source_authority { reference_prefixes, text_set_has }
 import std.types { Map }
 import v2.std.node { Node, arrow_signature_order_edge }
-import std.optional { Absent, Present }
+import std.optional { Absent, Present, optional_absent, optional_present }
 import v2.std.qualified_name {
   QualifiedName,
   declaration_reference_path_optional,
@@ -71,17 +71,75 @@ fn reference_closure_check_target(
 }
 
 // The first path under no member, in tree order; once one is found the walk descends no further.
-fn reference_closure_walk_ownership(
+//
+// WHAT THE WALK CARRIES is both answers a consumer of a member's resolved references asks, in one
+// traversal: `ownership`, whether every path lies under some closure member (the refusal this module
+// exists for), and `owners`, WHICH members it actually names. They are carried together because they are
+// the same walk -- the same descent, the same arrow-parameter-order skip, the same "a parameter reference
+// pulls no module" rule -- and two walks over one tree are two chances to disagree about what a member
+// references. A consumer that needs only one reads that field and ignores the other.
+type ReferenceCollection {
+  owners: FreeMonoid<String>,
+  ownership: ReferenceOwnership
+}
+
+fn reference_collection_empty() -> ReferenceCollection {
+  ReferenceCollection { owners: [], ownership: ReferencesOwned }
+}
+
+// WHICH MEMBER A REFERENCE NAMES is the LONGEST rostered prefix of its declaring path, which is
+// `qualified_name_owning_module`'s question asked in the dotted form this module's roster is held in
+// (v2.compiler.source_authority text_set_of mints it, and the ownership check below reads it through
+// `reference_prefixes` + text_set_has, so attribution and ownership decompose the path the same way and
+// cannot fall out step by step -- the two disagreeing is how a member gets packaged with Rust it never
+// named, or without Rust it did). `reference_prefixes` yields longest-first, so the first hit IS the
+// longest and the fold stops on it.
+fn reference_closure_owner_of_target(roster: Map<String, Bool>, target: QualifiedName) -> Optional<String> {
+  fold_list(
+    xs: reference_prefixes(reference: qualified_name_to_dotted_string(qn: target)),
+    empty: optional_absent(),
+    cons: fn(best, prefix) {
+      match best {
+        Present { value: _ } => best
+        Absent =>
+          if text_set_has(set: roster, name: prefix) {
+            optional_present(value: prefix)
+          } else {
+            optional_absent()
+          }
+      }
+    }
+  )
+}
+
+fn reference_closure_walk(
   n: Node,
   roster: Map<String, Bool>,
   at: Node,
-  acc: ReferenceOwnership
-) -> ReferenceOwnership {
-  match acc {
+  acc: ReferenceCollection
+) -> ReferenceCollection {
+  match acc.ownership {
     ReferenceOwnerless { target: _, at: _ } => acc
     ReferencesOwned =>
       match declaration_reference_path_optional(node: n) {
-        Present { value: path } => reference_closure_check_target(roster: roster, target: path, at: at)
+        Present { value: path } =>
+          match reference_closure_check_target(roster: roster, target: path, at: at) {
+            ReferenceOwnerless { target: t, at: a } =>
+              ReferenceCollection { owners: acc.owners, ownership: ReferenceOwnerless { target: t, at: a } }
+            ReferencesOwned =>
+              match reference_closure_owner_of_target(roster: roster, target: path) {
+                Present { value: owner } =>
+                  if contains(xs: acc.owners, item: owner, eq: fn(a, b) { a == b }) {
+                    acc
+                  } else {
+                    ReferenceCollection {
+                      owners: list_snoc_item(xs: acc.owners, item: owner),
+                      ownership: ReferencesOwned
+                    }
+                  }
+                Absent => acc
+              }
+          }
         Absent =>
           match parameter_reference_path_optional(node: n) {
             Present { value: _ } => acc
@@ -90,11 +148,38 @@ fn reference_closure_walk_ownership(
                 if arrow_signature_order_edge(parent: n, edge: e) {
                   a
                 } else {
-                  reference_closure_walk_ownership(n: e.target, roster: roster, at: at, acc: a)
+                  reference_closure_walk(n: e.target, roster: roster, at: at, acc: a)
                 }
               })
           }
       }
+  }
+}
+
+// THE ONE TRAVERSAL OF A MEMBER'S RESOLVED TREE, answering both questions at once. A consumer that needs
+// only one answer reads one field: the emit path reads both (v2.compiler.self_host.closure_emission), the
+// ownership refusal reads `ownership`, and a consumer packaging the member's Rust reads `owners`.
+fn reference_closure_collect(
+  resolved: Node,
+  import_targets: FreeMonoid<QualifiedName>,
+  roster: Map<String, Bool>
+) -> ReferenceCollection {
+  let walked = reference_closure_walk(n: resolved, roster: roster, at: resolved, acc: reference_collection_empty())
+  match walked.ownership {
+    ReferenceOwnerless { target: _, at: _ } => walked
+    ReferencesOwned => ReferenceCollection {
+      owners: walked.owners,
+      ownership: fold_list(
+        xs: import_targets,
+        empty: ReferencesOwned,
+        cons: fn(acc, target) {
+          match acc {
+            ReferenceOwnerless { target: _, at: _ } => acc
+            ReferencesOwned => reference_closure_check_target(roster: roster, target: target, at: resolved)
+          }
+        }
+      )
+    }
   }
 }
 
@@ -106,14 +191,31 @@ fn reference_closure_ownership(
   import_targets: FreeMonoid<QualifiedName>,
   roster: Map<String, Bool>
 ) -> ReferenceOwnership {
-  fold_list(
-    xs: import_targets,
-    empty: reference_closure_walk_ownership(n: resolved, roster: roster, at: resolved, acc: ReferencesOwned),
-    cons: fn(acc, target) {
-      match acc {
-        ReferenceOwnerless { target: _, at: _ } => acc
-        ReferencesOwned => reference_closure_check_target(roster: roster, target: target, at: resolved)
-      }
-    }
-  )
+  reference_closure_collect(
+    resolved: resolved,
+    import_targets: import_targets,
+    roster: roster
+  ).ownership
+}
+
+// WHICH MEMBERS A MEMBER'S OWN RESOLVED CODE REFERENCES, as the dotted names of the closure members
+// whose declarations its tree names, deduplicated in tree order (v2.compiler.resolve mints every corpus
+// declaration reference as its declaring QualifiedName spine; this reads it back and attributes it to the
+// member that declares it). This is the emitter's OWN answer to "what does this member reference", taken
+// from the resolved tree it emitted from and never from a scan of the emitted text: a text scan reads the
+// output's accidents -- a comment, a string, a name that lowered away -- while the resolved tree holds
+// what the member actually asked for. A consumer packaging a member's Rust needs it: a closure is acquired
+// from what each member's text requested (v2.compiler.module_acquisition) and another member's refusal says
+// nothing about whether THIS member needed that member's Rust.
+//
+// IMPORT ROWS ARE NOT IN THIS SET, deliberately. An import row demands ACQUISITION -- the module must be
+// in the closure, which `reference_closure_ownership` refuses when it is not -- while this set answers
+// LINKAGE: whose emitted Rust a crate must carry to compile this member. A row no body mentions is a real
+// acquisition demand and names nothing that must be linked; folding the two together would package a crate
+// with the Rust of modules no body reached.
+fn reference_closure_references(
+  resolved: Node,
+  roster: Map<String, Bool>
+) -> FreeMonoid<String> {
+  reference_closure_walk(n: resolved, roster: roster, at: resolved, acc: reference_collection_empty()).owners
 }

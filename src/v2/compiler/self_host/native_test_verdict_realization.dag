@@ -100,18 +100,39 @@ data realization_space_char: Char = 32
 // ---------------------------------------------------------------------------
 // 1. THE DOOR'S ANSWER, READ BACK THROUGH ITS CODEC'S PARSE DIRECTION
 
-// One member the door EMITTED: its dotted module name and the Rust it wrote for it, verbatim.
+// One member the door EMITTED: its dotted module name, the Rust it wrote for it verbatim, and WHICH
+// CLOSURE MEMBERS that Rust's own source references. The reference rows are the emitter's resolved
+// references, rendered by v2.compiler.self_host.closure_emission `closure_member_emission_json` from the
+// tree the member was emitted from (v2.compiler.reference_closure reference_closure_references) and read
+// back here through the same codec -- never a scan of the emitted text, which reads the output's accidents
+// instead of what the member asked for. They are what lets this step package ONE subject with the Rust it
+// actually reaches, instead of the whole acquired closure.
 type EmittedMember {
   module: NonEmptyStr
   emitted: NonEmptyStr
+  references: List<NonEmptyStr>
 }
 
-// THE DOOR'S ANSWER as its own codec renders it. A member the door refused is its own arm: this step
-// writes no Cargo target for a closure it was not handed (gunbc.design_argument::fail_closed).
+// One member the door REFUSED: its identity and its fatal reason. A refusal is a fact about the closure and
+// not yet a fact about the subject: `package_for_subjects` below decides whether the subject reached it.
+type RefusedDoorMember {
+  module: NonEmptyStr
+  reason: String
+}
+
+// THE DOOR'S ANSWER as its own codec renders it. A member the door refused is CARRIED AND NAMED, not
+// dropped: this step writes no Cargo target for a member its subject reaches (fail-closed,
+// gunbc.design_argument::fail_closed), and a refused member the subject never reached is recorded in the
+// receipt -- counted and named by identity -- so what ran is exactly what the verdict claims ran, and the
+// receipt never reads wider than the crate.
 type DoorEmission
-  = DoorEmissionParsed { entry: NonEmptyStr, members: List<NonEmptyStr>, modules: List<EmittedMember> }
+  = DoorEmissionParsed {
+      entry: NonEmptyStr,
+      members: List<NonEmptyStr>,
+      modules: List<EmittedMember>,
+      refused: List<RefusedDoorMember>
+    }
   | DoorEmissionUnreadable { cause: String }
-  | DoorEmissionMemberRefused { module: NonEmptyStr, reason: String }
 
 fn door_row_refusal(row: JsonValue) -> Optional<String> {
   match json_field_string(obj: row, key: "refused") {
@@ -164,39 +185,92 @@ fn parse_door_emission(text: String) -> DoorEmission {
   }
 }
 
-fn door_emission_of_rows(entry: String, names: List<String>, rows: List<JsonValue>) -> DoorEmission {
-  match list_find_first(xs: rows, predicate: fn(r) { door_row_refusal(row: r) != Absent }) {
-    Present { value: row } =>
-      match door_row_module(row: row) {
-        Present { value: m } =>
-          match door_row_refusal(row: row) {
-            Present { value: reason } => DoorEmissionMemberRefused { module: m as NonEmptyStr, reason: reason }
-            Absent => DoorEmissionUnreadable { cause: concat("the refused row for ", m) }
-          }
-        Absent => DoorEmissionUnreadable { cause: "a refused row names no module" }
-      }
-    Absent =>
-      match list_find_first(xs: rows, predicate: fn(r) { door_row_emitted(row: r) == Absent }) {
-        Present { value: row } =>
-          match door_row_module(row: row) {
-            Present { value: m } => DoorEmissionUnreadable { cause: join(["the row for ", m, " renders neither emitted nor refused"], "") }
-            Absent => DoorEmissionUnreadable { cause: "a row names no module" }
-          }
+// The reference rows of an emitted member. An emitted row that names NO `references` key is not a row that
+// references nothing -- referencing nothing renders `references: []` -- so its absence is unreadable, never
+// empty: a door that does not report what a member reaches cannot be packaged by reach.
+fn door_row_references(row: JsonValue) -> Optional<List<String>> {
+  match json_field_string_list(obj: row, key: "references") {
+    FieldRead { value: refs } => Present { value: refs }
+    FieldAbsent => Absent
+    FieldMalformed { cause: _ } => Absent
+  }
+}
+
+// ONE ROW, READ. The three shapes a row can be, decided by what it renders and not by its position: a
+// `refused` key is a refusal, an `emitted` key with `references` is an emitted member, and a row that is
+// neither carries no fact, which is a refusal of the whole answer rather than a closure short by one
+// member -- a crate missing one member's Rust would otherwise compile against nothing.
+type DoorRow
+  = DoorRowEmitted { module: NonEmptyStr, emitted: NonEmptyStr, references: List<NonEmptyStr> }
+  | DoorRowRefused { module: NonEmptyStr, reason: String }
+  | DoorRowUnreadable { cause: String }
+
+fn door_row_of(row: JsonValue) -> DoorRow {
+  match door_row_module(row: row) {
+    Absent => DoorRowUnreadable { cause: "a row names no module" }
+    Present { value: m } =>
+      match door_row_refusal(row: row) {
+        Present { value: reason } => DoorRowRefused { module: m as NonEmptyStr, reason: reason }
         Absent =>
+          match door_row_emitted(row: row) {
+            Absent => DoorRowUnreadable { cause: join(["the row for ", m, " renders neither a refusal nor emitted Rust"], "") }
+            Present { value: text } =>
+              match door_row_references(row: row) {
+                Absent => DoorRowUnreadable { cause: join(["the row for ", m, " reports no reference rows"], "") }
+                Present { value: refs } =>
+                  DoorRowEmitted {
+                    module: m as NonEmptyStr,
+                    emitted: text as NonEmptyStr,
+                    references: list_map(xs: refs, f: fn(r) { r as NonEmptyStr })
+                  }
+              }
+          }
+      }
+  }
+}
+
+fn door_emission_of_rows(entry: String, names: List<String>, rows: List<JsonValue>) -> DoorEmission {
+  let classified = list_map(xs: rows, f: fn(r) { door_row_of(row: r) })
+  match list_find_first(xs: classified, predicate: fn(c) {
+    match c {
+      DoorRowUnreadable { cause: _ } => true
+      _ => false
+    }
+  }) {
+    Present { value: DoorRowUnreadable { cause: c } } => DoorEmissionUnreadable { cause: c }
+    _ =>
+      match list_find_first(xs: classified, predicate: fn(c) {
+        match c {
+          DoorRowUnreadable { cause: _ } => false
+          _ => true
+        }
+      }) {
+        Absent => DoorEmissionUnreadable { cause: "the door rendered no member rows at all" }
+        Present { value: _ } =>
           DoorEmissionParsed {
             entry: entry as NonEmptyStr,
             members: list_map(xs: names, f: fn(n) { n as NonEmptyStr }),
             modules: fold_list(
-              xs: rows,
+              xs: classified,
               empty: [],
-              cons: fn(acc, r) {
-                match door_row_module(row: r) {
-                  Present { value: m } =>
-                    match door_row_emitted(row: r) {
-                      Present { value: text } => list_append(left: acc, right: [EmittedMember { module: m as NonEmptyStr, emitted: text as NonEmptyStr }])
-                      Absent => acc
-                    }
-                  Absent => acc
+              cons: fn(acc, c) {
+                match c {
+                  DoorRowEmitted { module: m, emitted: t, references: r } =>
+                    list_append(left: acc, right: [EmittedMember { module: m, emitted: t, references: r }])
+                  DoorRowRefused { module: _, reason: _ } => acc
+                  DoorRowUnreadable { cause: _ } => acc
+                }
+              }
+            ),
+            refused: fold_list(
+              xs: classified,
+              empty: [],
+              cons: fn(acc, c) {
+                match c {
+                  DoorRowEmitted { module: _, emitted: _, references: _ } => acc
+                  DoorRowRefused { module: m, reason: reason } =>
+                    list_append(left: acc, right: [RefusedDoorMember { module: m, reason: reason }])
+                  DoorRowUnreadable { cause: _ } => acc
                 }
               }
             )
@@ -207,11 +281,114 @@ fn door_emission_of_rows(entry: String, names: List<String>, rows: List<JsonValu
 
 fn emitted_member_of(emission: DoorEmission, module: String) -> Optional<EmittedMember> {
   match emission {
-    DoorEmissionParsed { modules: modules, entry: _, members: _ } =>
+    DoorEmissionParsed { modules: modules, entry: _, members: _, refused: _ } =>
       list_find_first(xs: modules, predicate: fn(m) { string_eq(a: m.module as String, b: module) })
     DoorEmissionUnreadable { cause: _ } => Absent
-    DoorEmissionMemberRefused { module: _, reason: _ } => Absent
   }
+}
+
+fn refused_reason_of(emission: DoorEmission, module: String) -> Optional<String> {
+  match emission {
+    DoorEmissionParsed { refused: refused, entry: _, members: _, modules: _ } =>
+      match list_find_first(xs: refused, predicate: fn(r) { string_eq(a: r.module as String, b: module) }) {
+        Present { value: r } => Present { value: r.reason }
+        Absent => Absent
+      }
+    DoorEmissionUnreadable { cause: _ } => Absent
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 1b. WHAT THE SUBJECT REACHES, AND SO WHAT THE CRATE CARRIES
+
+// THE PACKAGE: the subject's own module plus, transitively, every member the carried members' reference
+// rows name. Those rows are the emitter's resolved references (EmittedMember.references), so the package is
+// "the subject plus the members its emitted code references" -- never "the module", never "the closure".
+//
+// A member the walk REACHES that the door refused REFUSES THE RUN, located by identity and reason: the crate
+// would be missing Rust that carried code names, and a test that links against nothing is a verdict from
+// nothing. A member the walk never reached that the door refused is RECORDED -- counted, named by identity --
+// and stays out of the crate. That is what lets one small subject be judged while the closure it was
+// acquired with still refuses, and it is why the receipt can state what ran without reading wider than the
+// crate did.
+type PackageDecision
+  = Packaged { carried: List<EmittedMember>, recorded_refusals: List<RefusedDoorMember> }
+  | PackageRefused { module: NonEmptyStr, reason: String }
+
+type PackageWalk {
+  carried: List<NonEmptyStr>
+  pending: List<NonEmptyStr>
+}
+
+// The walk is a worklist over module identities: every head either joins `carried` (strict growth, so the
+// walk terminates) or is a refusal. Membership is by dotted identity, so a module named by several members
+// is carried once.
+fn package_walk(emission: DoorEmission, walk: PackageWalk) -> PackageDecision {
+  match walk.pending {
+    Empty =>
+      match emission {
+        DoorEmissionParsed { modules: modules, refused: refused, entry: _, members: _ } =>
+          Packaged {
+            carried: fold_list(
+              xs: modules,
+              empty: [],
+              cons: fn(acc, m) {
+                if contains(xs: walk.carried, item: m.module, eq: fn(a, b) { a == b }) {
+                  list_append(left: acc, right: [m])
+                } else {
+                  acc
+                }
+              }
+            ),
+            recorded_refusals: fold_list(
+              xs: refused,
+              empty: [],
+              cons: fn(acc, r) {
+                if contains(xs: walk.carried, item: r.module, eq: fn(a, b) { a == b }) {
+                  acc
+                } else {
+                  list_append(left: acc, right: [r])
+                }
+              }
+            )
+          }
+        DoorEmissionUnreadable { cause: c } => PackageRefused { module: "the door's answer" as NonEmptyStr, reason: c }
+      }
+    Cons { head: m, tail: rest } =>
+      if contains(xs: walk.carried, item: m, eq: fn(a, b) { a == b }) {
+        package_walk(emission: emission, walk: PackageWalk { carried: walk.carried, pending: rest })
+      } else {
+        match emitted_member_of(emission: emission, module: m as String) {
+          Present { value: member } =>
+            package_walk(
+              emission: emission,
+              walk: PackageWalk {
+                carried: list_append(left: walk.carried, right: [m]),
+                pending: list_append(left: rest, right: member.references)
+              }
+            )
+          Absent =>
+            match refused_reason_of(emission: emission, module: m as String) {
+              Present { value: reason } => PackageRefused { module: m, reason: reason }
+              Absent =>
+                PackageRefused {
+                  module: m,
+                  reason: "the door named no member of this name, so the Rust its referrer reaches cannot be carried"
+                }
+            }
+        }
+      }
+  }
+}
+
+fn package_for_subjects(emission: DoorEmission, plans: List<NativeTestSubjectPlan>) -> PackageDecision {
+  package_walk(
+    emission: emission,
+    walk: PackageWalk {
+      carried: [],
+      pending: list_map(xs: plans, f: fn(p) { p.module })
+    }
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -229,22 +406,32 @@ type NativeTestSubjectPlan {
 // each reached declaration appears as a function definition in SOME packaged member (a helper may live in
 // another module of the same acquired closure). So a subject cannot be asserted into existence and a
 // rename in the source lands here instead of silently rebounding a manifest.
-fn subject_plan_is_emitted(plan: NativeTestSubjectPlan, emission: DoorEmission) -> Bool {
-  match emitted_member_of(emission: emission, module: plan.module as String) {
+// THE GROUNDING CHECK, against the PACKAGE and nothing else: the declared test appears in the emitted
+// bytes of the module that declares it, and each declaration the test reaches appears as a function
+// definition in some CARRIED member (a helper may live in another module of the acquired closure, and if it
+// is reached it is carried). So a subject cannot be asserted into existence, a rename in the source lands
+// here instead of silently rebounding a manifest, and a declaration that is not in the crate -- which cargo
+// would answer with a link error, not a verdict -- is refused here, located.
+fn subject_plan_is_carried(plan: NativeTestSubjectPlan, carried: List<EmittedMember>) -> Bool {
+  match emitted_member_in(carried: carried, module: plan.module as String) {
     Present { value: m } =>
       string_contains(s: m.emitted as String, pattern: emitted_fn_marker(name: plan.test as String))
-        && for_all(xs: plan.reached, predicate: fn(d) { declaration_is_emitted(emission: emission, name: d as String) })
+        && for_all(xs: plan.reached, predicate: fn(d) { declaration_is_carried(carried: carried, name: d as String) })
     Absent => false
   }
 }
 
-fn declaration_is_emitted(emission: DoorEmission, name: String) -> Bool {
-  match emission {
-    DoorEmissionParsed { entry: _, members: _, modules: modules } =>
-      any(xs: modules, predicate: fn(m) { string_contains(s: m.emitted as String, pattern: emitted_fn_marker(name: name)) })
-    DoorEmissionUnreadable { cause: _ } => false
-    DoorEmissionMemberRefused { module: _, reason: _ } => false
-  }
+// THE ONE LIST READER for "the emitted member of this name", used by the package walk and the grounding
+// check alike, so the two cannot disagree about which member a name denotes.
+fn emitted_member_in(carried: List<EmittedMember>, module: String) -> Optional<EmittedMember> {
+  list_find_first(xs: carried, predicate: fn(m) { string_eq(a: m.module as String, b: module) })
+}
+
+fn declaration_is_carried(carried: List<EmittedMember>, name: String) -> Bool {
+  !(for_all(
+    xs: carried,
+    predicate: fn(m) { !(string_contains(s: m.emitted as String, pattern: emitted_fn_marker(name: name))) }
+  ))
 }
 
 fn emitted_fn_marker(name: String) -> String {
@@ -379,19 +566,18 @@ fn roster_manifest_text(manifest: NativeModuleEmittedFnManifest) -> String {
   )
 }
 
-// THE ONE WRITE LIST: Cargo.toml, src/lib.rs, one verbatim emitted file per member, the subject module's
-// test-carrying file, and the roster manifest -- composed together out of the door's answer and the
-// admitted roster, so the Cargo test target and its fn roster are never observable apart. A refused or
-// unreadable emission contributes no files at all.
+// THE ONE WRITE LIST: Cargo.toml, src/lib.rs, one verbatim emitted file per CARRIED member, the subject
+// module's test-carrying file, and the roster manifest -- composed together out of the package and the
+// admitted roster, so the Cargo test target and its fn roster are never observable apart. It takes the
+// carried list and nothing else: an unreadable emission, a located refusal and an unreferenced member all
+// contribute no files, because the package that reaches here has neither.
 fn realization_write_list(
   crate_name: String,
-  emission: DoorEmission,
+  modules: List<EmittedMember>,
   subject_module: String,
   manifest: NativeModuleEmittedFnManifest
 ) -> List<RealizationFile> {
-  match emission {
-    DoorEmissionParsed { modules: modules, entry: _, members: _ } =>
-      list_append(
+  list_append(
         left: list_append(
           left: [
             RealizationFile { path: "Cargo.toml" as NonEmptyStr, content: crate_manifest_text(crate_name: crate_name) },
@@ -412,15 +598,25 @@ fn realization_write_list(
         ),
         right: list_append(
           left: list_append(
-            left: list_map(
-              xs: modules |> filter(m => !(string_eq(a: m.module as String, b: subject_module))),
-              f: fn(m) {
-                RealizationFile {
-                  path: join(["src/", module_file_stem(m.module as String), ".rs"], "") as NonEmptyStr,
-                  content: crate_include_shim_text(module: m.module as String)
-                }
+            left: fold_list(
+            xs: modules,
+            empty: [],
+            cons: fn(acc, m) {
+              if string_eq(a: m.module as String, b: subject_module) {
+                acc
+              } else {
+                list_append(
+                  left: acc,
+                  right: [
+                    RealizationFile {
+                      path: join(["src/", module_file_stem(m.module as String), ".rs"], "") as NonEmptyStr,
+                      content: crate_include_shim_text(module: m.module as String)
+                    }
+                  ]
+                )
               }
-            ),
+            }
+          ),
             right: [
               RealizationFile {
                 path: join(["src/", module_file_stem(subject_module), ".rs"], "") as NonEmptyStr,
@@ -434,9 +630,6 @@ fn realization_write_list(
           right: [RealizationFile { path: "native-emitted-fn-manifest.json" as NonEmptyStr, content: roster_manifest_text(manifest: manifest) }]
         )
       )
-    DoorEmissionUnreadable { cause: _ } => []
-    DoorEmissionMemberRefused { module: _, reason: _ } => []
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -469,13 +662,12 @@ fn realization_realization(observations: RealizationObservations, target_spellin
 // different product. Only form_realization_product constructs one, and only under an admitted handler.
 fn realization_product(
   realization: RustNativeRealization,
-  members: List<NonEmptyStr>,
   modules: List<EmittedMember>,
   build_configuration: String
 ) -> RealizationProductFormation {
   form_realization_product(
     handler: RustNative { realization: realization },
-    partition: realization_digest(value: join(list_map(xs: members, f: fn(m) { m as String }), ",")),
+    partition: realization_digest(value: join(list_map(xs: modules, f: fn(m) { m.module as String }), ",")),
     build_configuration: realization_digest(value: build_configuration),
     packaged_declarations: list_map(
       xs: modules,
@@ -809,7 +1001,13 @@ type RealizationObservations {
 
 type NativeTestVerdictRealization
   = NativeTestVerdictsRealized {
+      // WHAT WAS ACQUIRED, and WHAT RAN. `members` is the closure the door acquired with the entry; the two
+      // package fields say which of it the crate carried and which refused members the subject never reached.
+      // The verdict's stated subject is the carried list -- the subject plus the members its emitted code
+      // references -- and never the closure.
       members: List<NonEmptyStr>,
+      carried_modules: List<NonEmptyStr>,
+      recorded_refusals: List<RefusedDoorMember>,
       files_written: List<RealizationFile>,
       roster: NativeModuleEmittedFnManifest,
       product: RealizationProductIdentity,
@@ -874,53 +1072,44 @@ fn realize_from_observations(
   let emission = parse_door_emission(text: observations.door_stdout)
   match emission {
     DoorEmissionUnreadable { cause: c } => NativeTestVerdictRefused { cause: c as NonEmptyStr }
-    DoorEmissionMemberRefused { module: m, reason: r } =>
-      NativeTestVerdictRefused { cause: join(["the door refused member ", m as String, ": ", r], "") as NonEmptyStr }
-    DoorEmissionParsed { entry: entry, members: members, modules: modules } =>
-      if !(for_all(xs: input.plans, predicate: fn(p) { subject_plan_is_emitted(plan: p, emission: emission) })) {
-        NativeTestVerdictRefused { cause: "the declared subject is not in the emitted bytes of the module named" as NonEmptyStr }
-      } else {
-        match realization_roster(module: input.module as String, rows: roster_rows_of_plans(plans: input.plans)) {
-          EmittedFnManifestRefused { cause: _ } =>
-            NativeTestVerdictRefused { cause: "the fn roster refused admission, so no Cargo target was written" as NonEmptyStr }
-          EmittedFnManifestAdmitted { manifest: manifest } =>
-            match realization_product(
-              realization: realization_realization(observations: observations, target_spelling: input.target_spelling),
-              members: members,
-              modules: modules,
-              build_configuration: cargo_test_command(crate_dir: input.crate_dir)
-            ) {
-              RealizationProductFormed { product: product } =>
-                realize_written(input: input, observations: observations, emission: emission, manifest: manifest, product: product)
-              RealizationProductRefused { cause: _ } =>
-                NativeTestVerdictRefused { cause: "no admitted native handler could form the product" as NonEmptyStr }
+    DoorEmissionParsed { entry: entry, members: members, modules: _, refused: _ } =>
+      match package_for_subjects(emission: emission, plans: input.plans) {
+        PackageRefused { module: m, reason: r } =>
+          NativeTestVerdictRefused {
+            cause: join(["the subject reaches the member ", m as String, ", which the door refused: ", r], "") as NonEmptyStr
+          }
+        Packaged { carried: carried, recorded_refusals: recorded } =>
+          if !(for_all(xs: input.plans, predicate: fn(p) { subject_plan_is_carried(plan: p, carried: carried) })) {
+            NativeTestVerdictRefused { cause: "the declared subject is not in the emitted bytes of the packaged module named" as NonEmptyStr }
+          } else if length(xs: carried) == 0 {
+            NativeTestVerdictRefused { cause: "the package carried no member, so there is no crate to run" as NonEmptyStr }
+          } else {
+            match realization_roster(module: input.module as String, rows: roster_rows_of_plans(plans: input.plans)) {
+              EmittedFnManifestRefused { cause: _ } =>
+                NativeTestVerdictRefused { cause: "the fn roster refused admission, so no Cargo target was written" as NonEmptyStr }
+              EmittedFnManifestAdmitted { manifest: manifest } =>
+                match realization_product(
+                  realization: realization_realization(observations: observations, target_spelling: input.target_spelling),
+                  modules: carried,
+                  build_configuration: cargo_test_command(crate_dir: input.crate_dir)
+                ) {
+                  RealizationProductFormed { product: product } =>
+                    realize_written(
+                      input: input,
+                      observations: observations,
+                      entry: entry as String,
+                      members: members,
+                      carried: carried,
+                      recorded: recorded,
+                      manifest: manifest,
+                      product: product
+                    )
+                  RealizationProductRefused { cause: _ } =>
+                    NativeTestVerdictRefused { cause: "no admitted native handler could form the product" as NonEmptyStr }
+                }
             }
-        }
+          }
       }
-  }
-}
-
-fn door_members_of(emission: DoorEmission) -> List<NonEmptyStr> {
-  match emission {
-    DoorEmissionParsed { entry: _, members: members, modules: _ } => members
-    DoorEmissionUnreadable { cause: _ } => []
-    DoorEmissionMemberRefused { module: _, reason: _ } => []
-  }
-}
-
-fn door_modules_of(emission: DoorEmission) -> List<EmittedMember> {
-  match emission {
-    DoorEmissionParsed { entry: _, members: _, modules: modules } => modules
-    DoorEmissionUnreadable { cause: _ } => []
-    DoorEmissionMemberRefused { module: _, reason: _ } => []
-  }
-}
-
-fn door_entry_of(emission: DoorEmission) -> String {
-  match emission {
-    DoorEmissionParsed { entry: entry, members: _, modules: _ } => entry as String
-    DoorEmissionUnreadable { cause: _ } => ""
-    DoorEmissionMemberRefused { module: _, reason: _ } => ""
   }
 }
 
@@ -934,13 +1123,16 @@ fn cargo_test_command(crate_dir: String) -> String {
 fn realize_written(
   input: NativeTestRealizationInput,
   observations: RealizationObservations,
-  emission: DoorEmission,
+  entry: String,
+  members: List<NonEmptyStr>,
+  carried: List<EmittedMember>,
+  recorded: List<RefusedDoorMember>,
   manifest: NativeModuleEmittedFnManifest,
   product: RealizationProductIdentity
 ) -> NativeTestVerdictRealization {
   let files = realization_write_list(
     crate_name: input.crate_name,
-    emission: emission,
+    modules: carried,
     subject_module: input.module as String,
     manifest: manifest
   )
@@ -960,14 +1152,26 @@ fn realize_written(
       cargo_test_stdout: run.stdout,
       cargo_test_success: run.success
     }
-    realize_bound(input: input, observations: seen, emission: emission, manifest: manifest, product: product)
+    realize_bound(
+      input: input,
+      observations: seen,
+      entry: entry,
+      members: members,
+      carried: carried,
+      recorded: recorded,
+      manifest: manifest,
+      product: product
+    )
   }
 }
 
 fn realize_bound(
   input: NativeTestRealizationInput,
   observations: RealizationObservations,
-  emission: DoorEmission,
+  entry: String,
+  members: List<NonEmptyStr>,
+  carried: List<EmittedMember>,
+  recorded: List<RefusedDoorMember>,
   manifest: NativeModuleEmittedFnManifest,
   product: RealizationProductIdentity
 ) -> NativeTestVerdictRealization {
@@ -978,8 +1182,8 @@ fn realize_bound(
         manifest: manifest,
         evaluations: evaluations_of_plans(
           plans: input.plans,
-          entry: door_entry_of(emission: emission),
-          members: door_members_of(emission: emission),
+          entry: entry,
+          members: members,
           compiler_revision: observations.compiler_revision
         ),
         product: product,
@@ -989,10 +1193,12 @@ fn realize_bound(
         BindingRefused { cause: c } => NativeTestVerdictRefused { cause: c as NonEmptyStr }
         VerdictsBound { receipts: receipts, keys: keys } =>
           NativeTestVerdictsRealized {
-            members: door_members_of(emission: emission),
+            members: members,
+            carried_modules: list_map(xs: carried, f: fn(m) { m.module }),
+            recorded_refusals: recorded,
             files_written: realization_write_list(
               crate_name: input.crate_name,
-              emission: emission,
+              modules: carried,
               subject_module: input.module as String,
               manifest: manifest
             ),
