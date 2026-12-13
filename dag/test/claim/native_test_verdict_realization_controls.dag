@@ -345,39 +345,66 @@ test fn a_differently_generated_product_keys_the_same_evaluation_apart() -> Bool
 // judgment-bearing text is one `assert!(super::<fn>());` per roster row -- no comparison, no literal, no
 // expectation appears in it (D15(b): no hand-written harness, no second evaluator). The roster manifest is
 // in the same write list, so the target and its fn roster are never observable apart.
-test fn the_written_target_carries_the_door_bytes_and_states_no_expectation() -> Bool {
+// The four obligations this control carries are asserted separately, so a failure names WHICH one:
+// a byte-for-byte member file, a test target that only asserts the binding, that target stating no
+// expectation, and the roster manifest standing in the same write list.
+fn control_write_list() -> List<RealizationFile> {
   match realization_roster(module: control_module, rows: roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
-    EmittedFnManifestAdmitted { manifest: roster } => {
-      let files = realization_write_list(
+    EmittedFnManifestAdmitted { manifest: roster } =>
+      realization_write_list(
         crate_name: "ntr_control",
         modules: control_members(),
         subject_module: control_module,
         manifest: roster
       )
-      let emitted_path = join(["src/", control_subject_stem, "_emitted.rs"], "")
-      let test_path = join(["src/", control_subject_stem, ".rs"], "")
-      match file_at(files: files, path: emitted_path) {
-        Absent => false
-        Present { value: emitted_content } =>
-          match file_at(files: files, path: test_path) {
-            Absent => false
-            Present { value: test_content } =>
-              match file_at(files: files, path: "native-emitted-fn-manifest.json") {
-                Absent => false
-                Present { value: manifest_content } =>
-                  string_eq(a: emitted_content, b: control_subject_text)
-                    && string_contains(s: test_content, pattern: join(["include!(\"", control_subject_stem, "_emitted.rs\");"], ""))
-                    && string_contains(s: test_content, pattern: join(["assert!(super::", control_test, "());"], ""))
-                    && !string_contains(s: test_content, pattern: " == ")
-                    && !string_contains(s: test_content, pattern: "true")
-                    && !string_contains(s: test_content, pattern: "false")
-                    && string_contains(s: manifest_content, pattern: control_test)
-                    && string_contains(s: manifest_content, pattern: "\"emitted_fn\"")
-              }
-          }
-      }
-    }
-    _ => false
+    _ => Empty
+  }
+}
+
+fn control_file(path: String) -> Optional<String> {
+  file_at(files: control_write_list(), path: path)
+}
+
+fn control_emitted_path() -> String {
+  join(["src/", control_subject_stem, "_emitted.rs"], "")
+}
+
+fn control_test_path() -> String {
+  join(["src/", control_subject_stem, ".rs"], "")
+}
+
+test fn the_written_member_file_is_the_door_bytes_verbatim() -> Bool {
+  match control_file(path: control_emitted_path()) {
+    Absent => false
+    Present { value: emitted_content } => string_eq(a: emitted_content, b: control_subject_text)
+  }
+}
+
+test fn the_written_test_target_pulls_in_the_emitted_file_and_asserts_only_the_binding() -> Bool {
+  match control_file(path: control_test_path()) {
+    Absent => false
+    Present { value: test_content } =>
+      string_contains(s: test_content, pattern: join(["include!(\"", control_subject_stem, "_emitted.rs\");"], ""))
+        && string_contains(s: test_content, pattern: join(["assert!(super::", control_test, "());"], ""))
+  }
+}
+
+test fn the_written_test_target_states_no_expectation() -> Bool {
+  match control_file(path: control_test_path()) {
+    Absent => false
+    Present { value: test_content } =>
+      !string_contains(s: test_content, pattern: " == ")
+        && !string_contains(s: test_content, pattern: "true")
+        && !string_contains(s: test_content, pattern: "false")
+  }
+}
+
+test fn the_roster_manifest_shares_the_written_target_s_write_list() -> Bool {
+  match control_file(path: "native-emitted-fn-manifest.json") {
+    Absent => false
+    Present { value: manifest_content } =>
+      string_contains(s: manifest_content, pattern: control_test)
+        && string_contains(s: manifest_content, pattern: "\"emitted_fn\"")
   }
 }
 
