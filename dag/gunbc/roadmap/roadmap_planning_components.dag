@@ -7,13 +7,13 @@ import gunbc.design.material { BuildRule, decl }
 import extdeps.languages.css.properties { Color, Background, Display, Gap, Margin, Padding, FontSize, FontWeight, Border, BorderRadius, AlignItems }
 import gunbc.roadmap.roadmap_planning_style { planning_rule, planning_svg_property }
 import gunbc.roadmap.roadmap_planning_graph { PlanningGraph, PlanningIssue }
-import gunbc.roadmap.roadmap_planning_projects { planning_issue_link, planning_progress_key, planning_staffability, ReadyToStaff, NotReadyToStaff, StaffingUndetermined }
+import gunbc.roadmap.roadmap_planning_projects { planning_issue_link, planning_issue_working, planning_progress_key, planning_staffability, ReadyToStaff, NotReadyToStaff, StaffingUndetermined }
 import gunbc.roadmap.roadmap_program_view { program_parent_ids_index }
 import gunbc.roadmap.roadmap_change_plan { ChangeConsequence, consequence_cause_text }
 
 // Everything on this view is read from three declared facts: the module a node cites, the project
 // its parent chain places it under, and its prerequisites. Nothing here is positioned by hand.
-type ComponentTally { ready: Int, underway: Int, waiting: Int, finished: Int }
+type ComponentTally { ready: Int, underway: Int, waiting: Int, finished: Int, working: Int }
 
 fn component_state(issue: PlanningIssue, w: Bool) -> String {
   let progress = planning_progress_key(issue:issue)
@@ -27,11 +27,12 @@ fn component_state(issue: PlanningIssue, w: Bool) -> String {
 }
 
 fn component_tally(rows: List<PlanningIssue>, w: Bool) -> ComponentTally {
-  fold(rows,init:ComponentTally {ready:0,underway:0,waiting:0,finished:0},f:(t,n)=>{
+  fold(rows,init:ComponentTally {ready:0,underway:0,waiting:0,finished:0,working:0},f:(t,n)=>{
     let state = component_state(issue:n,w:w)
     ComponentTally {
       ready:t.ready+if state=="ready" {1} else {0}, underway:t.underway+if state=="underway" {1} else {0},
       waiting:t.waiting+if state=="waiting" {1} else {0}, finished:t.finished+if state=="finished" {1} else {0},
+      working:t.working+if state!="finished" && planning_issue_working(issue:n) {1} else {0},
     }
   })
 }
@@ -58,22 +59,38 @@ fn component_ordered_keys(groups: Map<String,List<PlanningIssue>>) -> List<Strin
   concat(filter(sorted,key=>key!="No module cited"),filter(sorted,key=>key=="No module cited"))
 }
 
-fn component_bar_part(state: String, n: Int) -> List<Fragment> {
-  if n==0 { [] } else { [el_attrs("span",[attr(name:"data-state",value:state),attr(name:"style",value:concat("flex-grow:",to_string(n)))],[])] }
+fn component_bar_part(state: String, label: String, n: Int) -> List<Fragment> {
+  if n==0 { [] } else { [el_attrs("span",[attr(name:"data-state",value:state),attr(name:"style",value:concat("flex-grow:",to_string(n))),
+    attr(name:"title",value:concat(concat(to_string(n)," "),label))],[txt(to_string(n))])] }
 }
 
-fn component_cell(n: Int) -> Fragment {
-  el_attrs("span",[attr(name:"class",value:"planning-component-cell"),attr(name:"data-zero",value:if n==0 { "yes" } else { "no" })],[txt(to_string(n))])
+data component_worker_slots: List<Int> = [1,2,3,4,5,6,7,8]
+data component_worker_limit: Int = 8
+
+fn component_worker_mark() -> Fragment {
+  el_attrs("svg",[attr(name:"class",value:"planning-component-worker"),attr(name:"viewBox",value:"0 0 27 27"),attr(name:"aria-hidden",value:"true")],[
+    el_attrs("use",[attr(name:"href",value:"#planning-worker"),attr(name:"width",value:"27"),attr(name:"height",value:"27")],[])])
 }
-fn component_ready_cell(n: Int) -> Fragment {
-  el_attrs("span",[attr(name:"class",value:"planning-component-cell"),attr(name:"data-zero",value:if n==0 { "yes" } else { "no" }),attr(name:"data-ready",value:if n==0 { "no" } else { "yes" })],[txt(to_string(n))])
+
+// One figure per piece of work a session or lab worker is on now, up to the limit; the rest are a number.
+fn component_workers(n: Int) -> Fragment {
+  let shown = if n>component_worker_limit { component_worker_limit } else { n }
+  el_attrs("span",[attr(name:"class",value:"planning-component-workers"),
+    attr(name:"title",value:if n==0 { "Nobody is working here now" } else { concat(to_string(n)," with a working session or lab worker") })],
+    concat(take(map(component_worker_slots,i=>component_worker_mark()),shown),
+      if n>shown { [el_class("small","planning-component-worker-more",[txt(concat("+",to_string(n-shown)))])] } else { [] }))
 }
+
+fn component_tally_text(t: ComponentTally) -> String {
+  join([concat(to_string(t.finished)," done"),concat(to_string(t.underway)," in progress"),concat(to_string(t.ready)," ready and not staffed"),concat(to_string(t.waiting)," not ready yet")],", ")
+}
+
 fn component_cells(label: String, t: ComponentTally) -> List<Fragment> { [
   el_class("span","planning-component-name",[txt(label)]),
-  el_attrs("span",[attr(name:"class",value:"planning-component-bar"),attr(name:"aria-hidden",value:"true")],
-    concat(component_bar_part(state:"finished",n:t.finished),concat(component_bar_part(state:"underway",n:t.underway),
-      concat(component_bar_part(state:"ready",n:t.ready),component_bar_part(state:"waiting",n:t.waiting))))),
-  component_cell(n:t.finished), component_cell(n:t.underway), component_cell(n:t.ready+t.waiting), component_ready_cell(n:t.ready),
+  component_workers(n:t.working),
+  el_attrs("span",[attr(name:"class",value:"planning-component-bar"),attr(name:"role",value:"img"),attr(name:"aria-label",value:component_tally_text(t:t))],
+    concat(component_bar_part(state:"finished",label:"done",n:t.finished),concat(component_bar_part(state:"underway",label:"in progress",n:t.underway),
+      concat(component_bar_part(state:"ready",label:"ready and not staffed",n:t.ready),component_bar_part(state:"waiting",label:"not ready yet",n:t.waiting))))),
 ] }
 fn component_summary(label: String, t: ComponentTally) -> Fragment {
   el_class("summary","planning-component-row",component_cells(label:label,t:t))
@@ -88,12 +105,6 @@ fn component_open_prerequisites(issue: PlanningIssue, graph: PlanningGraph, w: B
 
 fn component_summary_line(t: ComponentTally) -> Fragment {
   el_class("div","planning-component-table-head",[
-    el_class("div","planning-component-row planning-component-head",[
-      el_class("span","planning-component-name",[txt("Component")]),
-      el_attrs("span",[attr(name:"class",value:"planning-component-bar planning-component-bar-blank"),attr(name:"aria-hidden",value:"true")],[]),
-      el_class("span","planning-component-cell",[txt("Done")]), el_class("span","planning-component-cell",[txt("In progress")]),
-      el_class("span","planning-component-cell",[txt("Remaining")]), el_class("span","planning-component-cell",[txt("Ready")]),
-    ]),
     el_class("div","planning-component-row planning-component-total",component_cells(label:"All work",t:t)),
   ])
 }
@@ -177,9 +188,9 @@ fn planning_component_overview(graph: PlanningGraph, w: Bool) -> Fragment {
   let rows = filter(graph.issues,n=>n.placement.closes=="" && set_contains(graph.subjects,n.id))
   el_attrs("section",[attr(name:"id",value:"planning-components"),attr(name:"class",value:"planning-components")],concat([
     el("h3",[txt("All work by component")]),
-    el_class("p","planning-subtle",[txt("Work is grouped by the module it cites. Ready means the dispatch frontier would hand it out now, nobody holds it and no worker is running on it. Closing checks are not counted.")]),
+    el_class("p","planning-subtle",[txt("Work is grouped by the module it cites. Ready means the dispatch frontier would hand it out now, nobody holds it and no worker is running on it. Each figure is one piece of work with a session or lab worker on it now. Closing checks are not counted.")]),
     el_class("p","planning-legend",[el_class("span","planning-legend-done",[txt("Done")]),el_class("span","planning-legend-progress",[txt("In progress")]),el_class("span","planning-legend-ready",[txt("Ready, not staffed")]),
-      el_class("span","planning-legend-attempt",[txt("Remaining")])]),
+      el_class("span","planning-legend-attempt",[txt("Not ready yet")]),el_class("span","planning-legend-work",[txt("Someone working now")])]),
     component_summary_line(t:component_tally(rows:rows,w:w)),
   ],concat(component_ready_list(rows:rows,graph:graph,w:w),concat([component_tree(rows:rows,graph:graph,w:w)],component_unexplained(rows:graph.unexplained)))))
 }
@@ -193,12 +204,14 @@ fn component_rules() -> List<BuildRule> { [
   planning_rule(".planning-components div.planning-component-row::before", [planning_svg_property("visibility","hidden")]),
   planning_rule(".planning-component-name", [planning_svg_property("flex","1 1 auto"),planning_svg_property("min-width","0"),planning_svg_property("overflow","hidden"),planning_svg_property("text-overflow","ellipsis"),planning_svg_property("white-space","nowrap"),decl(FontSize,"13px"),decl(FontWeight,"400")]),
   planning_rule("summary .planning-component-name", [planning_svg_property("font-family","ui-monospace,SFMono-Regular,Menlo,monospace")]),
-  planning_rule(".planning-component-bar", [decl(Display,"flex"),planning_svg_property("flex","0 0 140px"),planning_svg_property("height","6px"),decl(BorderRadius,"3px"),planning_svg_property("overflow","hidden"),decl(Margin,"0 8px 0 16px"),decl(Background,"var(--issue-border)")]),
-  planning_rule(".planning-component-bar-blank", [decl(Background,"transparent")]),
-  planning_rule(".planning-component-cell", [planning_svg_property("flex","0 0 84px"),planning_svg_property("text-align","right"),decl(FontSize,"13px"),decl(FontWeight,"400"),planning_svg_property("font-variant-numeric","tabular-nums")]),
-  planning_rule(".planning-component-cell[data-zero=yes]", [decl(Color,"var(--issue-text-dim)"),planning_svg_property("opacity",".45")]),
-  planning_rule(".planning-component-head .planning-component-name, .planning-component-head .planning-component-cell", [decl(Color,"var(--issue-text-dim)"),decl(FontSize,"12px")]),
-  planning_rule(".planning-component-total .planning-component-name, .planning-component-total .planning-component-cell", [decl(FontWeight,"600")]),
+  planning_rule(".planning-component-bar", [decl(Display,"flex"),planning_svg_property("flex","0 0 min(460px,44vw)"),planning_svg_property("height","18px"),decl(BorderRadius,"4px"),planning_svg_property("overflow","hidden"),decl(Margin,"0 0 0 6px"),decl(Background,"var(--issue-border)")]),
+  planning_rule(".planning-component-bar span", [planning_svg_property("flex-basis","0"),planning_svg_property("flex-shrink","0"),planning_svg_property("min-width","26px"),planning_svg_property("box-sizing","border-box"),planning_svg_property("text-align","center"),planning_svg_property("line-height","18px"),decl(FontSize,"11px"),decl(FontWeight,"600"),planning_svg_property("font-variant-numeric","tabular-nums"),decl(Color,"#fff")]),
+  planning_rule(".planning-component-bar span[data-state] + span[data-state]", [planning_svg_property("border-left","1px solid var(--issue-surface, rgba(0,0,0,.35))")]),
+  planning_rule(".planning-component-total .planning-component-bar, .planning-component-total .planning-component-bar span", [planning_svg_property("height","24px"),planning_svg_property("line-height","24px"),decl(FontSize,"12px")]),
+  planning_rule(".planning-component-workers", [decl(Display,"flex"),decl(AlignItems,"center"),planning_svg_property("justify-content","flex-end"),planning_svg_property("flex","0 0 min(150px,16vw)"),planning_svg_property("overflow","hidden"),decl(Margin,"0 0 0 12px")]),
+  planning_rule(".planning-component-worker", [planning_svg_property("flex","0 0 18px"),planning_svg_property("width","18px"),planning_svg_property("height","18px"),decl(Margin,"0 0 0 -3px"),planning_svg_property("filter","drop-shadow(0 0 2px var(--issue-warn, #d79827))")]),
+  planning_rule(".planning-component-worker-more", [decl(Margin,"0 0 0 3px"),decl(FontSize,"11px"),decl(Color,"var(--issue-text-dim)"),planning_svg_property("font-variant-numeric","tabular-nums")]),
+  planning_rule(".planning-component-total .planning-component-name", [decl(FontWeight,"600")]),
   planning_rule(".planning-component-children, .planning-component-issues", [decl(Margin,"0"),decl(Padding,"0 0 0 18px")]),
   planning_rule(".planning-component-issues", [planning_svg_property("list-style","none")]),
   planning_rule(".planning-component-issues li", [decl(Padding,"5px 0 5px 18px"),planning_svg_property("border-bottom","1px solid var(--issue-border)")]),
@@ -207,8 +220,7 @@ fn component_rules() -> List<BuildRule> { [
   planning_rule(".planning-component-bar [data-state=underway], .planning-component-issues li[data-state=underway]::before", [decl(Background,"var(--issue-action)"),planning_svg_property("border-color","var(--issue-action)")]),
   planning_rule(".planning-component-issues li[data-state=underway]::before", [decl(BorderRadius,"0"),planning_svg_property("transform","rotate(45deg)")]),
   planning_rule(".planning-component-bar [data-state=ready], .planning-component-issues li[data-state=ready]::before, .planning-components .planning-legend .planning-legend-ready::before", [decl(Background,"var(--boundary)"),planning_svg_property("border-color","var(--boundary)")]),
-  planning_rule(".planning-component-bar [data-state=waiting]", [decl(Background,"var(--issue-border)")]),
-  planning_rule(".planning-component-cell[data-ready=yes]", [decl(Color,"var(--boundary)"),decl(FontWeight,"600")]),
+  planning_rule(".planning-component-bar [data-state=waiting]", [decl(Background,"var(--issue-border)"),decl(Color,"var(--issue-text)")]),
   planning_rule(".planning-components li[data-state=finished] a", [decl(Color,"var(--issue-text-dim)")]),
   planning_rule(".planning-component-note", [decl(Display,"block"),decl(Margin,"0 0 0 17px"),decl(Color,"var(--issue-text-dim)"),decl(FontSize,"12px")]),
 ] }
