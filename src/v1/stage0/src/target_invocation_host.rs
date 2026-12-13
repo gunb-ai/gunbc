@@ -8608,6 +8608,12 @@ mod interpreted_serve_lifecycle_tests {
     /// first boot and the second used to return with the child handle dropped and the door still listening:
     /// the refusal was paid for by an orphan this run started. So the control starts a door, lets go of it
     /// the way an early refusal does -- without `finish` -- and requires the process to be gone.
+    ///
+    /// THE GATE IS NARROWER THAN THE MODULE'S. Whether a process is still there is read from `/proc/<pid>`,
+    /// which is Linux; the module is admitted on any unix, so this one control asks for the platform whose
+    /// process observation it actually uses. On a unix without `/proc` the two staging controls still run,
+    /// and this one is not silently dropped on the platform it was written for.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_door_dropped_before_it_is_finished_is_killed_and_reaped() {
         let prefix = "[gunbc] interpreted-serve-parity: the door bound on ";
