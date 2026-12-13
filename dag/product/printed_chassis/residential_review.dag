@@ -33,19 +33,19 @@ fn residential_assembly_with(seat:BoardSeat,tray:TrayRealization) -> Residential
   BoardSeatRefused {cause:c}=>ResidentialAssemblyRefused {reason:concat("The board seat refused, so the tray would carry no posts and no socket window: ",c as String)}
   BoardSeatReady {posts:_,window:_}=>match tray {
    TrayRefused {reason:r}=>ResidentialAssemblyRefused {reason:concat("The tray cannot be realized for the selected printer: ",r)}
-   TrayRealized {parts:pieces,connections:_,interfaces:tray_joints,report:_}=>residential_assembly_seated(tray:pieces,tray_joints:tray_joints)
+   TrayRealized {parts:pieces,connections:_,interfaces:tray_joints,dock_holders:docks,report:_}=>residential_assembly_seated(tray:pieces,tray_joints:tray_joints,dock_holders:docks)
   }
  }
 }
 // THE TRAY COMES FROM ITS REALIZATION, bodies and connections together (r09). r08 took the panels from a fixed
 // roster and its joint list only from the rear assembly, so the tray's own connections were never reviewed.
-fn residential_assembly_seated(tray:List<AssemblyPart>,tray_joints:List<MechanicalInterface>) -> ResidentialAssembly {
+fn residential_assembly_seated(tray:List<AssemblyPart>,tray_joints:List<MechanicalInterface>,dock_holders:List<String>) -> ResidentialAssembly {
  let pitch=stack_pitch_for_cooler(cooler:residential_cooler,contact_plane_um:micrometer(count: 30000))
  let selection=select_rear_fans(candidates:rear_fan_candidates,opening:rear_opening(width_um:tray_w,pitch_um:micrometer(count: pitch),left_um:micrometer(count: 20000),right_um:micrometer(count: 20000),bottom_um:micrometer(count: 20000),top_um:micrometer(count: 20000),depth_um:micrometer(count: 60000)),bed_um:micrometer(count: 170000))
  match selection {
   RearFanGeometry {bank:b}=>{
    if b.count!=1 || micrometer_count(m:b.fan.pattern.frame_edge)!=140000 {return ResidentialAssemblyRefused {reason:"Residential configuration requires single 140 mm fan"}}
-   match rear_assembly(bank:b) {
+   match rear_assembly(bank:b,dock_holders:dock_holders) {
     RearAssemblyGeometry {parts:rear,interfaces:joints}=>match stack_joinery(pitch_um:micrometer(count: pitch)) {
      StackJoineryGeometry {parts:posts}=>ResidentialAssemblyReady {
       parts:concat(tray,concat(filter(hardware(),p=>p.id=="BOARD"||p.id=="RAM1"||p.id=="RAM2"||p.id=="IO"),concat([noctua_envelope(contact_plane_um:micrometer(count: 30000))],concat(rear,concat(posts,rear_socket_bolt_clearances()))))),joints:concat(tray_joints,joints),pitch:pitch,cooling:selection}

@@ -24,6 +24,9 @@ fn join_dimensions(size:JoinSize) -> JoinDimensions {
   JoinLarge=>JoinDimensions {neck_width:micrometer(count: 10000),neck_length:micrometer(count: 5000),head_diameter:micrometer(count: 16000),pitch:micrometer(count: 8000),min_wall:micrometer(count: 4000)}
  }
 }
+// The next size down, where there is one.
+fn smaller_sizes(size:JoinSize) -> List<JoinSize> {match size {JoinLarge=>[JoinMedium,JoinSmall] JoinMedium=>[JoinSmall] JoinSmall=>[]}}
+fn step_down(size:JoinSize) -> JoinSize {match smaller_sizes(size: size).first() {Present {value:s}=>s Absent=>size}}
 fn join_size_name(size:JoinSize) -> String {match size {JoinSmall=>"small" JoinMedium=>"medium" JoinLarge=>"large"}}
 // The gap the socket leaves around the tab on every face, horizontal and vertical. A proposal (r08's laps used
 // the same figure); the coupon settles it.
@@ -39,6 +42,12 @@ data join_clearance:Micrometer = micrometer(count: 250)
 // friction, which needs a lasting elastic preload, and PETG creeps (brief: "relying on continuing elastic preload
 // to stay closed is not [allowed]"), so the third trial is the stepped undercut, which holds by its shape.
 type JoinLock = PlainSeat | SplitSnap | SteppedUndercut
+// THE SUPPORTED INSERTION MOTION follows from the lock's profile through the plate's height. A plain seat and a
+// split snap have a head no wider below than above, so the donor's tabs press straight down into the sockets. A
+// stepped undercut's head is wider below, so the donor's tabs cannot pass down through the receiver's narrower
+// upper opening: the donor is placed first and the receiver lowered over it.
+type JoinInsertion = DonorPressedDown | ReceiverLoweredOver
+fn lock_insertion(lock:JoinLock) -> JoinInsertion {match lock {PlainSeat=>DonorPressedDown SplitSnap=>DonorPressedDown SteppedUndercut=>ReceiverLoweredOver}}
 fn join_lock_name(lock:JoinLock) -> String {match lock {PlainSeat=>"plain seat" SplitSnap=>"split snap" SteppedUndercut=>"stepped undercut"}}
 data split_snap_catch:Micrometer = micrometer(count: 600)
 data split_snap_ridge_height:Micrometer = micrometer(count: 1500)
@@ -63,8 +72,11 @@ fn socket_radius(d:JoinDimensions) -> Int {um(m: d.head_diameter)/2+lock_reach()
 // WHERE A SEAM RUNS, in the tray's own frame (origin at its centre): across columns the seam is the line x = at
 // and runs along Z; across rows it is z = at and runs along X. The donor is on the low side.
 type SeamRun = RunAlongZ {x:Int} | RunAlongX {z:Int}
-// A placed connection: its tabs' centres along the run (tray coordinates), a whole number of pitches apart.
-type Connection {id:String,donor:String,receiver:String,run:SeamRun,size:JoinSize,lock:JoinLock,tabs:List<Int>}
+// A placed connection: its tabs' centres along the run (tray coordinates), a whole number of pitches apart, and the
+// receiver's OPENINGS along the same edge: the extent along the run of every window cut through the plate where
+// it reaches the band a tab occupies. A head enters an opening wherever it clears both sides (opening_admits). A
+// socket is not the only way into the receiver, so the exclusion argument reads both.
+type Connection {id:String,donor:String,receiver:String,run:SeamRun,size:JoinSize,lock:JoinLock,tabs:List<Int>,openings:List<TabSpan>}
 
 // A block given its extent across the seam (n) and along it (a), in tray coordinates, shifted into a part frame.
 fn seam_block(run:SeamRun,n_lo:Int,n_hi:Int,a_lo:Int,a_hi:Int,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> Primitive {
@@ -128,48 +140,80 @@ fn socket_cuts(c:Connection,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> List<Primitive> 
  }))
 }
 
-// THE POSITIONAL CODE. A profile scaled by size excludes only one way (a small tab drops loosely into a large
-// socket), so each connection's tabs sit at a spacing of its own, like the cuts on a key
-// (operator, 2026-11-21). A tab seats only where a socket is, so a set of tabs seats in a set of sockets when
-// some shift along the seam, with or without turning the piece end for end, carries every tab onto a socket.
-fn code_seats(tabs:List<Int>,sockets:List<Int>) -> Bool {
- match tabs.first() {
-  Absent=>true
-  Present {value:_}=>any([tabs,map(tabs,t=>0-t)],ts=>match ts.first() {
-   Absent=>true
-   Present {value:f}=>any(sockets,s=>all(ts,t=>any(sockets,q=>q==t+s-f)))
-  })
- }
+// THE POSITIONAL CODE. Each connection's tabs sit at a spacing of its own, like the cuts on a key (operator,
+// 2026-11-21). The brief's condition is physical: an incompatible pair must not reach an engaged state "under
+// rotation, tolerance and partial engagement". A donor offered to a receiver's edge (any of its seam edges
+// against any receiver edge, so any in-plane rotation, and turned end for end) ENGAGES when some tab enters a
+// real socket and every other tab lands either in a socket or in one of the receiver's openings at that edge,
+// where it meets nothing (review of #17888: one tab in a socket, the other in the CPU backplate window).
+// A connection's own donor engages correctly only with every tab in a socket.
+//
+// SIZE IS THE OTHER HALF OF THE KEY. A head enters a socket only if it is no wider than the head the socket was
+// cut for (the clearance is the same for every size, and smaller than the gap between sizes), so a larger
+// donor cannot engage a smaller receiver at all, while a smaller donor drops loosely into a larger socket and is
+// judged by position like any other. Where positions alone cannot exclude (a receiver's edge open across a window)
+// the generator steps that seam down a size (tray place_connections); this rule is what makes the step exclude.
+fn size_admits(donor:JoinSize,receiver:JoinSize) -> Bool {um(m: join_dimensions(size: donor).head_diameter)<=um(m: join_dimensions(size: receiver).head_diameter)}
+// An opening is the window's extent along the run; a head of the given size enters it wherever the head clears
+// both sides. The head is taken as narrower by the clearance, so tolerance admits more positions, never fewer.
+fn opening_admits(o:TabSpan,size:JoinSize) -> List<TabSpan> {
+ let r=um(m: join_dimensions(size: size).head_diameter)/2-um(m: join_clearance)
+ if o.hi-o.lo>=2*r {[TabSpan {lo:o.lo+r,hi:o.hi-r}]} else {[]}
 }
-// Two connections exclude each other when neither's tabs seat in the other's sockets.
-fn codes_exclude(a:Connection,b:Connection) -> Bool {!code_seats(tabs:a.tabs,sockets:b.tabs) && !code_seats(tabs:b.tabs,sockets:a.tabs)}
-// Every pair of distinct connections excludes each other. The check reads positions only, so it holds across
-// sizes as well: a small tab dropping loosely into a large socket is exactly what the code must refuse.
-fn connections_exclude(cs:List<Connection>) -> Bool {
- all(enumerate(cs),a=>all(enumerate(cs),b=>a.first>=b.first || codes_exclude(a:a.second,b:b.second)))
+fn lands_in(p:Int,c:Connection,admitted:List<TabSpan>) -> Bool {is_socket(p:p,c:c) || any(admitted,a=>p>=a.lo && p<=a.hi)}
+fn is_socket(p:Int,c:Connection) -> Bool {any(c.tabs,s=>s==p)}
+fn engagements(tabs:List<Int>,size:JoinSize,receiver:Connection) -> List<List<Int>> {
+ if !size_admits(donor:size,receiver:receiver.size) {return []}
+ let admitted=flat_map(receiver.openings,o=>opening_admits(o:o,size:size))
+ flat_map([tabs,map(tabs,t=>0-t)],ts=>flat_map(ts,t0=>flat_map(receiver.tabs,s=>{
+  let placed=map(ts,t=>t+s-t0)
+  if all(placed,p=>lands_in(p:p,c:receiver,admitted:admitted)) {[placed]} else {[]}
+ })))
 }
+// The donor's tabs reach an engaged state at the receiver's edge that is not the receiver's own correct seat.
+fn engages_wrongly(donor:Connection,receiver:Connection) -> Bool {
+ any(engagements(tabs:donor.tabs,size:donor.size,receiver:receiver),placed=>donor.id!=receiver.id || !all(placed,p=>is_socket(p:p,c:receiver)))
+}
+// Every ordered pair, each connection with itself included (its own donor offered shifted into an opening),
+// excludes.
+fn connections_exclude(cs:List<Connection>) -> Bool {all(cs,a=>all(cs,b=>!engages_wrongly(donor:a,receiver:b)))}
 
-// THE CODE FOR ONE SEAM. A span is an interval along the run where a tab's centre may stand; the
-// caller has already removed the seam's ends and every keep-out. A code is two tabs a number of pitches apart;
-// connection i of a set receives the i-th spacing from the smallest the socket walls allow, and the set is
-// ordered by the room each connection has, so the tightest seam takes the shortest key. The pair is centred in
-// the longest span that holds it. Only the spacing is the code (code_seats reads positions under any shift), so
-// the pair is not snapped to a grid along the seam: a grid anchored at the seam's end left the tightest seam
-// (2.3 mm of slack on the A1 mini) with no grid position at all.
+// THE CODE FOR ONE SEAM. A span is an interval along the run where a tab's centre may stand; the caller has
+// already removed the seam's ends and every keep-out. A code is two tabs a number of pitches apart; connection i
+// of a set receives the i-th spacing from the smallest the socket walls allow, and the set is ordered by the room
+// each connection has, so the tightest seam takes the shortest key. Only the spacing is the code, so the pair is
+// not snapped to a grid along the seam (a grid anchored at the seam's end left the tightest seam on the A1 mini,
+// 2.3 mm of slack, with no position at all).
+// WHERE THE PAIR MAY STAND. A socket at s admits a wrong engagement exactly when s +/- h lies in an opening for
+// some code of the set whose size the socket admits (another donor's, or its own shifted by one place), the
+// opening narrowed for that code's head. So the forbidden socket positions are every opening shifted by every
+// such spacing either way; the first tab avoids them and so does the second, gap further on. Of the positions
+// left, the pair takes the one nearest the centre of the longest span.
 type TabSpan {lo:Int,hi:Int}
 fn min_gap_pitches(d:JoinDimensions) -> Int {
  let need=2*socket_radius(d: d)+um(m: d.min_wall)
  (need+um(m: d.pitch)-1)/um(m: d.pitch)
 }
 fn longest(spans:List<TabSpan>) -> Int {fold(spans,init:0,f:fn(acc,s){larger(a:acc,b:s.hi-s.lo)})}
-type TabPlacement = TabsPlaced {tabs:List<Int>} | TabsDoNotFit {room:Int,needed:Int}
-fn place_pair(spans:List<TabSpan>,gap:Int) -> TabPlacement {
- let placed=map(sort_by(filter(spans,s=>s.hi-s.lo>=gap),s=>0-(s.hi-s.lo)),s=>{
-  let lo=(s.lo+s.hi-gap)/2
-  [lo,lo+gap]
- })
- match placed.first() {
-  Present {value:t}=>TabsPlaced {tabs:t}
-  Absent=>TabsDoNotFit {room:longest(spans:spans),needed:gap}
+// An interval less another: zero, one or two intervals.
+fn span_without(s:TabSpan,a:Int,b:Int) -> List<TabSpan> {
+ if b<=s.lo || a>=s.hi {[s]} else {concat(if a>s.lo {[TabSpan {lo:s.lo,hi:a}]} else {[]},if b<s.hi {[TabSpan {lo:b,hi:s.hi}]} else {[]})}
+}
+// One spacing of the set and the size whose head carries it.
+type JoinCode {size:JoinSize,gap:Int}
+fn forbidden_first_tab(openings:List<TabSpan>,codes:List<JoinCode>,size:JoinSize,gap:Int) -> List<TabSpan> {
+ flat_map(filter(codes,k=>size_admits(donor:k.size,receiver:size)),k=>flat_map(flat_map(openings,o=>opening_admits(o:o,size:k.size)),o=>flat_map([0-k.gap,k.gap],d=>[TabSpan {lo:o.lo+d-1,hi:o.hi+d+1},TabSpan {lo:o.lo+d-gap-1,hi:o.hi+d-gap+1}])))
+}
+fn nearest(a:Int,b:Int,target:Int) -> Int {if target<a {a} else {if target>b {b} else {target}}}
+fn distance(a:Int,b:Int) -> Int {if a>b {a-b} else {b-a}}
+type TabPlacement = TabsPlaced {tabs:List<Int>} | TabsDoNotFit {room:Int,needed:Int} | TabsOnlyBesideAnOpening {room:Int,needed:Int}
+fn place_pair(spans:List<TabSpan>,size:JoinSize,gap:Int,openings:List<TabSpan>,codes:List<JoinCode>) -> TabPlacement {
+ let fitting=filter(spans,s=>s.hi-s.lo>=gap)
+ let centre=match sort_by(fitting,s=>0-(s.hi-s.lo)).first() {Present {value:s}=>(s.lo+s.hi-gap)/2 Absent=>0}
+ let firsts=fold(forbidden_first_tab(openings:openings,codes:codes,size:size,gap:gap),init:map(fitting,s=>TabSpan {lo:s.lo,hi:s.hi-gap}),f:fn(acc,f){flat_map(acc,s=>span_without(s:s,a:f.lo,b:f.hi))})
+ let candidates=sort_by(map(filter(firsts,s=>s.hi>=s.lo),s=>nearest(a:s.lo,b:s.hi,target:centre)),p=>distance(a:p,b:centre))
+ match candidates.first() {
+  Present {value:p}=>TabsPlaced {tabs:[p,p+gap]}
+  Absent=>if count(fitting)==0 {TabsDoNotFit {room:longest(spans:spans),needed:gap}} else {TabsOnlyBesideAnOpening {room:longest(spans:spans),needed:gap}}
  }
 }
