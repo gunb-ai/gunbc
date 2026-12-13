@@ -94,7 +94,7 @@ import v2.std.node { Atom, Node, Symbol, TypeNode, symbol_intern_lexeme, symbol_
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-data carrier_reference_integrity_witness_note: String = "TYPED-REFERENCE INTEGRITY OF THE CARRIERS THAT PROJECT DeclarationRefs — LAYER-0 REPAIR OF THE 2026-12-04 DELETION (gunbc #17517 / 3839fd3e9b7), REHOMED 2026-08-26 OFF v2.lens.cited_symbol_resolution'S WITNESS FILE. The subjects are gunbc.doc_graph_roots, gunbc.roster_registry, and the two instance-gap carriers (gunbc.lambda_argument_typing_gate, gunbc.list_membership_operation_gap) — each projects typed DeclarationRefs and each can go quietly false when a cited declaration is renamed. WHAT THE PORT ESTABLISHES: the live production populations of all four carriers' projected refs resolve against the REAL HOMES through v2.compiler.module_file_read — one keyed read per distinct home, inside the module's single inhabitance claim (gunbc.design_argument::witness_one_interface; cost per distinct home cited to keyed-module-reads-prepare-the-front-end-once-per-run; no home is read twice in this module, there is no cache, no memo, and no module-scope data row). WHAT IT DOES NOT ESTABLISH: anything about the corpus (the retired census rows wanted a whole-corpus denominator no keyed read can give), and nothing about the withheld citations pinned inside carrier_ref_hand_authored_binds_all_resolve. WHAT THIS IS NOT, STILL: enforcement — the file sits in the long lane (gunbc.ci.ci_layer_roots routes it off per-PR discovery), so nothing here executes on the merge path; claiming otherwise is the rung inflation gunbc.design_argument::guarantee_ladder (rung honesty) calls worse than sitting low."
+data carrier_reference_integrity_witness_note: String = "TYPED-REFERENCE INTEGRITY OF THE CARRIERS THAT PROJECT DeclarationRefs — LAYER-0 REPAIR OF THE 2026-12-04 DELETION (gunbc #17517 / 3839fd3e9b7), REHOMED 2026-08-26 OFF v2.lens.cited_symbol_resolution'S WITNESS FILE. The subjects are gunbc.doc_graph_roots, gunbc.roster_registry, and the two instance-gap carriers (gunbc.lambda_argument_typing_gate, gunbc.list_membership_operation_gap) — each projects typed DeclarationRefs and each can go quietly false when a cited declaration is renamed. WHAT THE PORT ESTABLISHES: the live production populations of all four carriers' projected refs resolve against the REAL HOMES through v2.compiler.module_file_read — one keyed read per distinct home, across the module's two inhabitance claims (carrier_ref_hand_authored_binds_all_resolve + carrier_instance_gap_refs_all_resolve) over DISJOINT home halves whose union is the full readable home population, proven purely by carrier_split_disjoint_and_complete() — a split forced by the container memory.max (24GB, root-owned) after the single-fold shape was OOM-Killed at read 32 (exit 137, oom_kill counter; manager ruling 2026-12-13). gunbc.design_argument::witness_one_interface holds: each home is read exactly once in this module; there is no cache, no memo, and no module-scope data row; each claim hoists its own front-end preparation (the honest cost of the split, cited to keyed-module-reads-prepare-the-front-end-once-per-run). WHAT IT DOES NOT ESTABLISH: anything about the corpus (the retired census rows wanted a whole-corpus denominator no keyed read can give), and nothing about the withheld citations pinned inside carrier_ref_hand_authored_binds_all_resolve. WHAT THIS IS NOT, STILL: enforcement — the file sits in the long lane (gunbc.ci.ci_layer_roots routes it off per-PR discovery), so nothing here executes on the merge path; claiming otherwise is the rung inflation gunbc.design_argument::guarantee_ladder (rung honesty) calls worse than sitting low."
 
 // THE ONE SHARED PREDICATE, run by the inhabitance claim over the keyed feed and by the supplied
 // twin over forged rows shaped exactly like the read's output (7e precedent: the controls and the
@@ -240,61 +240,116 @@ fn carrier_targets_a_withheld_home(r: DeclarationRef) -> Bool {
   any(xs: carrier_withheld_pairs, predicate: fn(p) { p.module_path == r.module_path })
 }
 
+// THE SPLIT (manager ruling, 2026-12-13, node layer-zero-bounded-checks-are-ported-to-the-keyed-read):
+// the inhabitance runs as TWO claims over DISJOINT home halves. WHY: this container's memory.max is
+// 25,769,803,776 bytes (24GB, root-owned, read-only) and the interpreter retains the keyed read's
+// parsed value for the life of the fold — the single-fold shape was OOM-Killed at read 32 of ~40
+// (exit 137, cgroup memory.events oom_kill incremented; retained log wit14). Two halves halve the
+// peak. ONE-READ DISCIPLINE IS INTACT: the halves are DISJOINT and their UNION IS THE FULL readable
+// home population — asserted purely (no reads) by carrier_split_disjoint_and_complete(), run by
+// BOTH claims, so the split cannot silently drop or duplicate a home; each distinct home is opened
+// exactly once across the module. COST NOTE: each claim hoists its own dag_prepared_grammar /
+// dag_prepared_lex (two preparations per run instead of one); there is no cache or memo to share,
+// so this is the honest cost of the split, cited to the same ruling.
+fn carrier_union_refs() -> List<DeclarationRef> {
+  concat(
+    concat(hand_authored_production_doc_declaration_refs(), roster_registry_declaration_refs()),
+    concat(lambda_typing_gate_declaration_refs(), list_membership_gap_declaration_refs())
+  )
+}
+
+fn carrier_readable_refs() -> List<DeclarationRef> {
+  filter(carrier_union_refs(), r => !carrier_ref_is_withheld(r: r) && !carrier_targets_a_withheld_home(r: r))
+}
+
+// Half A: homes cited by the doc-binds projection (row 131's own carrier population).
+fn carrier_doc_family_homes() -> List<String> {
+  carrier_distinct_homes(refs: filter(carrier_readable_refs(), r =>
+    any(xs: hand_authored_production_doc_declaration_refs(), predicate: fn(d) {
+      d.module_path == r.module_path && d.decl_name == r.decl_name
+    })))
+}
+
+// Half B: the complement of A over the distinct readable homes — a complement, so disjoint by
+// construction; the explicit check below re-proves disjointness AND coverage.
+fn carrier_other_family_homes() -> List<String> {
+  let all_homes = carrier_distinct_homes(refs: carrier_readable_refs())
+  let a = carrier_doc_family_homes()
+  filter(all_homes, h => !any(xs: a, predicate: fn(x) { x == h }))
+}
+
+fn carrier_split_disjoint_and_complete() -> Bool {
+  let all_homes = carrier_distinct_homes(refs: carrier_readable_refs())
+  let a = carrier_doc_family_homes()
+  let b = carrier_other_family_homes()
+  length(xs: a) > 0 && length(xs: b) > 0
+    // disjoint: no home sits in both halves
+    && !any(xs: a, predicate: fn(x) { any(xs: b, predicate: fn(y) { y == x }) })
+    // complete: every distinct readable home is in one of the halves (and nothing else can be,
+    // since B is A's complement — the equality below re-derives it from the source population)
+    && !any(xs: all_homes, predicate: fn(h) {
+      !any(xs: a, predicate: fn(x) { x == h }) && !any(xs: b, predicate: fn(y) { y == h })
+    })
+}
+
+// The shared pure gates: roster built, population non-empty, every pinned citation present in the
+// live withheld population, and no stray ref into a withheld home. Reads NOTHING.
+fn carrier_pure_gates() -> Bool {
+  let refs = carrier_union_refs()
+  if length(xs: refs) < 1 {
+    false
+  } else {
+    let withheld = filter(refs, r => carrier_ref_is_withheld(r: r))
+    let rest = filter(refs, r => !carrier_ref_is_withheld(r: r))
+    let pins_present = length(xs: filter(carrier_withheld_pairs, p => !any(xs: withheld, predicate: fn(r) {
+      r.module_path == p.module_path && r.decl_name == p.decl_name
+    }))) == 0
+    let no_stray = length(xs: filter(rest, r => carrier_targets_a_withheld_home(r: r))) == 0
+    pins_present && no_stray
+  }
+}
+
+// The shared fold: one keyed read per home in `homes`, five-arm resolution of that home's refs.
+fn carrier_folds_resolve(homes: List<String>) -> Bool {
+  let readable = carrier_readable_refs()
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      fold(homes, init: true, f: fn(acc, h) {
+        let refs_for_h = filter(readable, r => r.module_path == h)
+        acc && carrier_home_resolves(h: h, refs_for_h: refs_for_h, prepared: prepared, lex: lex)
+      })
+    }
+  }
+}
+
 test fn carrier_ref_hand_authored_binds_all_resolve() -> Bool {
   // (1) the roster itself, unchanged from the deleted helper: the population is BUILT.
   match hand_authored_doc_binds_population() {
     HandAuthoredDocBindsDuplicateKey { key: _, first: _, duplicate: _ } => false
     HandAuthoredDocBindsBuilt { binds: binds } => {
-      // (2) the union of the four live carrier projections; non-empty; reads NOTHING here.
-      let refs = concat(
-        concat(hand_authored_production_doc_declaration_refs(), roster_registry_declaration_refs()),
-        concat(lambda_typing_gate_declaration_refs(), list_membership_gap_declaration_refs())
-      )
-      if length(xs: refs) < 1 || length(xs: binds) < 1 {
-        false
-      } else {
-        let withheld = filter(refs, r => carrier_ref_is_withheld(r: r))
-        let rest = filter(refs, r => !carrier_ref_is_withheld(r: r))
-        // refs that must NOT be read: any ref into a withheld home that is not one of the pinned
-        // citations is a STRAY and the claim refuses on the pure check below -- the withheld homes
-        // are never opened, not even to resolve a stray.
-        let readable = filter(rest, r => !carrier_targets_a_withheld_home(r: r))
-        // (3) every pinned citation is PRESENT in its live carrier population.
-        let pins_present = length(xs: filter(carrier_withheld_pairs, p => !any(xs: withheld, predicate: fn(r) {
-          r.module_path == p.module_path && r.decl_name == p.decl_name
-        }))) == 0
-        // (4) nothing ELSE targets a withheld home: a new ref into one of them is a STRAY (neither
-        // withheld nor readable) and goes this claim RED rather than silently joining the set.
-        let no_stray = length(xs: filter(rest, r => carrier_targets_a_withheld_home(r: r))) == 0
-        // (5) ONE keyed read per distinct non-withheld home (this fold is the only place in the
-        // module that opens a file; each distinct home is read exactly once), every one admitted,
-        // and every non-withheld ref resolved by the five-arm law, identity-matched.
-        match pins_present && no_stray {
-          false => false
-          true => {
-        let homes = carrier_distinct_homes(refs: readable)
-        match dag_prepared_grammar() {
-          Rejected { diagnostics: _ } => false
-          Accepted { value: prepared, diagnostics: _ } => {
-            let lex = dag_prepared_lex()
-            fold(homes, init: true, f: fn(acc, h) {
-              let refs_for_h = filter(readable, r => r.module_path == h)
-              acc && carrier_home_resolves(h: h, refs_for_h: refs_for_h, prepared: prepared, lex: lex)
-            })
-          }
-        }
-          }
-        }
-      }
+      // (2) pure gates: population non-empty, pins present, no strays, split disjoint+complete.
+      length(xs: binds) > 1 && carrier_pure_gates() && carrier_split_disjoint_and_complete()
+        // (3) HALF A: every doc-family home resolves through the keyed read, each opened once.
+        && carrier_folds_resolve(homes: carrier_doc_family_homes())
     }
   }
+}
+
+test fn carrier_instance_gap_refs_all_resolve() -> Bool {
+  // Same pure gates and split proof; HALF B: the roster/lambda-gate/list-gap family, disjoint from
+  // A and jointly complete with it. Each home in this half is opened exactly once here, and A's
+  // homes are never opened by this claim.
+  length(xs: carrier_union_refs()) > 0 && carrier_pure_gates() && carrier_split_disjoint_and_complete()
+    && carrier_folds_resolve(homes: carrier_other_family_homes())
 }
 
 // ================================================================================================
 // ROW 133 — doc_graph_works_refs_all_resolve. In the deleted file this claim had the EXACT SAME
 // BODY as row 131 (both called hand_authored_works_refs_all_resolve()). The two ledger identities
 // are preserved by name (identity is not consolidated — 7e precedent, host_identity_single_authoring),
-// but the module may read each home once, so the reads are consolidated into the inhabitance claim
+// but the module may read each home once, so the reads are consolidated into the inhabitance claims
 // above and this identity runs the SHARED PREDICATE on supplied rows shaped exactly like the read's
 // output. It keeps the predicate from passing on a resolver that resolves everything or a feed that
 // carries nothing: the same population resolves over a forged feed, loses resolution when a fact is
