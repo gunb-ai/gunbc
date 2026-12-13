@@ -30,6 +30,7 @@ import gunbc.compute.attempt_lifecycle {
 }
 import gunbc.compute.work_request { WorkEndedFailed }
 import test.claim.fabric.work_restore_witness { base_wire }
+import product.fabric.work_restore { work_restore, WorkRestoration, WorkRestored, WorkRestoreRefused }
 import extdeps.shell
 import std.durable_compare_and_set { cas_generation_first, cas_attempt, ExpectSlotGeneration, CasCommitted }
 import test.claim.fabric.fabric_terminal_contract_witness {
@@ -54,6 +55,19 @@ fn fixture_prepare_root(root: String) -> Bool {
   directories.map(path => shell.Mkdir.Parents(path: path as FilePath).success).all(ok => ok)
 }
 
+// THE PROPOSED RECORD MUST BE BOUND TO THE ACCEPTED REQUEST'S OWN Work. The accepted payload is base_wire(),
+// whose key is content-derived; the proposed Attempt.work must name that exact principal+key, or controller_delegate
+// refuses it (single_authority). The pre-migration fixtures built the proposed record on witness-principal/work-one,
+// which the guard now (correctly) refuses; this binds it to the restored Work so the delegation is lawful.
+fn bound_proposed(why: String, attempt_key: String, unit: String) -> AttemptRecord? {
+  match work_restore(wire: base_wire(), expected_principal: "gunbc" as NonEmptyStr) {
+    WorkRestored { work } => Present { value: attempt_record_initial(
+      principal: work.id.principal, work_key: work.id.key as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr,
+      unit: unit, granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: why }) }
+    WorkRestoreRefused { cause: _ } => none
+  }
+}
+
 fn delegated_fixture() -> ControllerDelegation? {
   let temporary = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_controller.XXXXXX")
   if !temporary.success || (temporary.path as String) == "" { return none }
@@ -61,13 +75,14 @@ fn delegated_fixture() -> ControllerDelegation? {
   if !fixture_prepare_root(root: root) { return none }
   match host_request_submit(root: join([root, "/accepted"], "") as NonEmptyStr,
     identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: base_wire() as NonEmptyStr) {
-    HostRequestAccepted { request } => match controller_delegate(
+    HostRequestAccepted { request } => match bound_proposed("isolated controller witness", "reservation-one", "unit-one") {
+      Absent => none
+      Present { value: proposed } => match controller_delegate(
       store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr), request: request, attempt_key: "execution-one" as ExecutionAttemptKey,
-      proposed: attempt_record_initial(
-    principal: "witness-principal" as NonEmptyStr, work_key: "work-one" as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr, unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "isolated controller witness" },
-  )) {
+      proposed: proposed) {
       ControllerDelegated { delegation } => Present { value: delegation }
       _ => none
+    }
     }
     _ => none
   }
@@ -351,13 +366,13 @@ test fn independent_principal_mismatch_refuses_delegation_with_matching_positive
   if !fixture_prepare_root(root: root) { return false }
   match host_request_submit(root: join([root, "/accepted"], "") as NonEmptyStr,
     identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: base_wire() as NonEmptyStr) {
-    HostRequestAccepted { request } => {
-      let record = attempt_record_initial(
-    principal: "witness-principal" as NonEmptyStr, work_key: "work-one" as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr, unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "isolated principal witness" },
-  )
+    HostRequestAccepted { request } => match bound_proposed("isolated principal witness", "reservation-one", "unit-one") {
+      Absent => false
+      Present { value: record } => {
       let wrong = controller_delegate(store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "other" as NonEmptyStr), request: request, attempt_key: "execution-one" as ExecutionAttemptKey, proposed: record)
       let right = controller_delegate(store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr), request: request, attempt_key: "execution-one" as ExecutionAttemptKey, proposed: record)
       (match wrong { ControllerDelegationRefused { detail: _ } => true _ => false }) && (match right { ControllerDelegated { delegation: _ } => true _ => false })
+      }
     }
     _ => false
   }
@@ -372,12 +387,11 @@ test fn competing_delegators_resume_the_committed_link_not_their_new_candidate()
     identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: base_wire() as NonEmptyStr) {
     HostRequestAccepted { request } => {
       let store = controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr)
-      let first_record = attempt_record_initial(
-    principal: "witness-principal" as NonEmptyStr, work_key: "work-one" as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr, unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "competing first" },
-  )
-      let second_record = attempt_record_initial(
-    principal: "witness-principal" as NonEmptyStr, work_key: "work-one" as NonEmptyStr, attempt_key: "reservation-two" as NonEmptyStr, unit: "unit-two", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "competing second" },
-  )
+      match bound_proposed("competing first", "reservation-one", "unit-one") {
+        Absent => false
+        Present { value: first_record } => match bound_proposed("competing second", "reservation-two", "unit-two") {
+          Absent => false
+          Present { value: second_record } =>
       match controller_delegate(store: store, request: request, attempt_key: "execution-one" as ExecutionAttemptKey, proposed: first_record) {
         ControllerDelegationRefused { detail: _ } => false
         ControllerDelegated { delegation: first } => match controller_delegate(store: store, request: request, attempt_key: "execution-two" as ExecutionAttemptKey, proposed: second_record) {
@@ -388,6 +402,8 @@ test fn competing_delegators_resume_the_committed_link_not_their_new_candidate()
             attempt_record_reference(r: first.initial.record) == attempt_record_reference(r: second.initial.record) && (second.initial.attempt_key as String) == "execution-one" &&
               (match opened1 { ControllerAttemptOpened { generation: _ } => true _ => false }) && (match opened2 { ControllerAttemptReattached { state: _, generation: _ } => true _ => false })
           }
+        }
+      }
         }
       }
     }
@@ -452,5 +468,48 @@ test fn a_settled_attempt_refuses_a_second_terminal_on_the_fenced_route() -> Boo
         a && first && (match rewrite { AttemptFenceRefused { cause: AttemptFenceStateRefused } => true _ => false }) && settled_as_recovered(d: d)
       } }
     }
+  }
+}
+
+// P1-1 POSITIVE: the delegated attempt, read back from the store, names the SAME Work the accepted request
+// carried. Before the migration the old construction set the nested identity from the restored Work; the guard
+// now enforces that the copied proposed.attempt agrees, and this checks the association survives the wire+read.
+test fn a_delegated_attempt_binds_the_accepted_work_on_read_back() -> Bool {
+  match delegated_fixture() {
+    Present { value: d } => match work_restore(wire: base_wire(), expected_principal: "gunbc" as NonEmptyStr) {
+      WorkRestored { work } => {
+        let assoc = (d.initial.record.attempt.work.key as String) == (work.id.key as String)
+          && (d.initial.record.attempt.work.principal as String) == (work.id.principal as String)
+        match controller_attempt_read(delegation: d) {
+          AttemptPayloadHeld { record, generation: _ } =>
+            assoc && (record.attempt.work.key as String) == (work.id.key as String)
+              && (record.attempt.work.principal as String) == (work.id.principal as String)
+          _ => false
+        }
+      }
+      WorkRestoreRefused { cause: _ } => false
+    }
+    Absent => false
+  }
+}
+
+// P1-1 NEGATIVE: a proposal whose Attempt.work names a DIFFERENT Work than the accepted request carries is refused,
+// even though its principal matches -- the guard keys on the full FabricIdentity, so a matching principal over a
+// wrong work key does not smuggle Work B beside Work A's wire.
+test fn a_proposal_naming_a_different_work_is_refused() -> Bool {
+  let temporary = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_workmismatch.XXXXXX")
+  if !temporary.success || (temporary.path as String) == "" { return false }
+  let root = temporary.path as String
+  if !fixture_prepare_root(root: root) { return false }
+  match host_request_submit(root: join([root, "/accepted"], "") as NonEmptyStr,
+    identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: base_wire() as NonEmptyStr) {
+    HostRequestAccepted { request } => {
+      let mismatched = attempt_record_initial(principal: "gunbc" as NonEmptyStr, work_key: "a-different-work" as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr, unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "different work" })
+      match controller_delegate(store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr), request: request, attempt_key: "execution-one" as ExecutionAttemptKey, proposed: mismatched) {
+        ControllerDelegationRefused { detail: _ } => true
+        ControllerDelegated { delegation: _ } => false
+      }
+    }
+    _ => false
   }
 }
