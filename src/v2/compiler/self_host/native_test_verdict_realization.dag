@@ -320,6 +320,88 @@ type PackageWalk {
   pending: List<NonEmptyStr>
 }
 
+// A REFERENCE ROW NAMES A MEMBER (`<module>.<member>`), while the walk's worklist carries MODULE identities,
+// which is what the crate is written per and what a refusal is located by. The join between the two lives
+// HERE and nowhere else: a name is answered for as a module, and if nothing answers for it, as the module
+// formed by dropping its last dot-separated segment -- a member's name carries no dot, so that is exactly its
+// declaring module. A name no module answers for stays a located refusal: the walk never skips one, and it
+// never guesses an ancestor two segments up, which would carry a module that does not declare the reference.
+fn dotted_segments(name: String) -> List<String> {
+  string_split(source: name, delimiter: FreeSemigroup { head: realization_dot_char, tail: Empty })
+}
+
+fn drop_last_segment(parts: List<String>) -> List<String> {
+  match parts {
+    Empty => []
+    Cons { head: h, tail: t } =>
+      match t {
+        Empty => []
+        Cons { head: _, tail: _ } => list_append(left: [h], right: drop_last_segment(parts: t))
+      }
+  }
+}
+
+fn package_module_candidates(name: String) -> List<String> {
+  let parts = dotted_segments(name: name)
+  match parts {
+    Cons { head: _, tail: Cons { head: _, tail: _ } } => [name, join(drop_last_segment(parts: parts), ".")]
+    _ => [name]
+  }
+}
+
+type PackageResolvedMember {
+  module: NonEmptyStr
+  member: EmittedMember
+}
+
+// THE MEMBER A REFERENCE ROW DENOTES, with the module identity that names its declaring module in the crate.
+fn package_resolve_member(emission: DoorEmission, name: String) -> Optional<PackageResolvedMember> {
+  match list_find_first(
+    xs: package_module_candidates(name: name),
+    predicate: fn(candidate) {
+      match emitted_member_of(emission: emission, module: candidate) {
+        Present { value: _ } => true
+        Absent => false
+      }
+    }
+  ) {
+    Absent => Absent
+    Present { value: candidate } =>
+      match emitted_member_of(emission: emission, module: candidate) {
+        Absent => Absent
+        Present { value: member } =>
+          Present { value: PackageResolvedMember { module: candidate as NonEmptyStr, member: member } }
+      }
+  }
+}
+
+type PackageRefusalFound {
+  module: NonEmptyStr
+  reason: String
+}
+
+// THE REFUSAL THE NAME REACHES, if its declaring module is one the door refused. It answers with the refusal
+// ROW's own identity, so the run is refused located by the module that actually refused.
+fn package_refusal_found(emission: DoorEmission, name: String) -> Optional<PackageRefusalFound> {
+  match list_find_first(
+    xs: package_module_candidates(name: name),
+    predicate: fn(candidate) {
+      match refused_reason_of(emission: emission, module: candidate) {
+        Present { value: _ } => true
+        Absent => false
+      }
+    }
+  ) {
+    Absent => Absent
+    Present { value: candidate } =>
+      match refused_reason_of(emission: emission, module: candidate) {
+        Absent => Absent
+        Present { value: reason } =>
+          Present { value: PackageRefusalFound { module: candidate as NonEmptyStr, reason: reason } }
+      }
+  }
+}
+
 // The walk is a worklist over module identities: every head either joins `carried` (strict growth, so the
 // walk terminates) or is a refusal. Membership is by dotted identity, so a module named by several members
 // is carried once.
@@ -355,28 +437,28 @@ fn package_walk(emission: DoorEmission, walk: PackageWalk) -> PackageDecision {
         DoorEmissionUnreadable { cause: c } => PackageRefused { module: "the door's answer" as NonEmptyStr, reason: c }
       }
     Cons { head: m, tail: rest } =>
-      if contains(xs: walk.carried, item: m, eq: fn(a, b) { a == b }) {
-        package_walk(emission: emission, walk: PackageWalk { carried: walk.carried, pending: rest })
-      } else {
-        match emitted_member_of(emission: emission, module: m as String) {
-          Present { value: member } =>
+      match package_resolve_member(emission: emission, name: m as String) {
+        Present { value: resolved } =>
+          if contains(xs: walk.carried, item: resolved.module, eq: fn(a, b) { a == b }) {
+            package_walk(emission: emission, walk: PackageWalk { carried: walk.carried, pending: rest })
+          } else {
             package_walk(
               emission: emission,
               walk: PackageWalk {
-                carried: list_append(left: walk.carried, right: [m]),
-                pending: list_append(left: rest, right: member.references)
+                carried: list_append(left: walk.carried, right: [resolved.module]),
+                pending: list_append(left: rest, right: resolved.member.references)
               }
             )
-          Absent =>
-            match refused_reason_of(emission: emission, module: m as String) {
-              Present { value: reason } => PackageRefused { module: m, reason: reason }
-              Absent =>
-                PackageRefused {
-                  module: m,
-                  reason: "the door named no member of this name, so the Rust its referrer reaches cannot be carried"
-                }
-            }
-        }
+          }
+        Absent =>
+          match package_refusal_found(emission: emission, name: m as String) {
+            Present { value: found } => PackageRefused { module: found.module, reason: found.reason }
+            Absent =>
+              PackageRefused {
+                module: m,
+                reason: "the door named no member of this name, so the Rust its referrer reaches cannot be carried"
+              }
+          }
       }
   }
 }
@@ -724,9 +806,16 @@ fn lines_of(text: String) -> List<String> {
   string_split(source: text, delimiter: FreeSemigroup { head: realization_line_char, tail: Empty })
 }
 
+// WHAT A RESULT LINE IS, measured against what cargo prints: `test <path>::<fn> ... ok` is FOUR
+// space-separated tokens, and the reader used to require FIVE, so it accepted nothing cargo ever prints and
+// every run read as a run that reported no results. An `ignored` line is deliberately NOT a result: cargo
+// did not run it, so it cannot bind a verdict, and the control that a roster row with no result line refuses
+// the run (test.claim.native_test_verdict_realization_controls
+// the_binding_refuses_an_unreported_row_an_unbound_line_and_an_empty_run) is what stops an ignored test
+// passing as silence.
 fn cargo_line_of(line: String) -> Optional<CargoTestLine> {
   match string_split(source: line, delimiter: FreeSemigroup { head: realization_space_char, tail: Empty }) {
-    Cons { head: verb, tail: Cons { head: name, tail: Cons { head: dots, tail: Cons { head: verdict, tail: Cons { head: _, tail: Empty } } } } } =>
+    Cons { head: verb, tail: Cons { head: name, tail: Cons { head: dots, tail: Cons { head: verdict, tail: Empty } } } } =>
       if string_eq(a: verb, b: "test")
         && string_eq(a: dots, b: "...")
         && (string_eq(a: verdict, b: "ok") || string_eq(a: verdict, b: "FAILED")) {
