@@ -1,7 +1,7 @@
 module test.claim.parse_verdict_restore_witness
 
 import std.types { Bool, String }
-import extdeps.languages.yaml.types { YamlValue, YamlString }
+import extdeps.languages.yaml.types { YamlString }
 import std.optional { Absent, Present }
 import extdeps.github.actions { Step, RunStep, UsesStep }
 import gunbc.action_use_admission { cache_restore_action, cache_save_action }
@@ -111,9 +111,16 @@ test fn the_parse_restore_chains_on_no_ancestor_and_consults_no_locator() -> Boo
 
 // The walk that consumes them is the reuse walk: it names --reuse-from, and writes nothing.
 test fn the_pull_request_walk_reuses_and_does_not_publish() -> Bool {
-  string_contains(s: parse_verdict_reuse_command(), pattern: " --reuse-from ")
+  // The emitted STEP, not only its command text: a reuse shape that quietly became an action step, or that
+  // ran a command different from the one the builder names, is a different walk and must fail here.
+  let walk = parse_verdict_reuse_walk_step()
+  (string_contains(s: parse_verdict_reuse_command(), pattern: " --reuse-from "))
     && (string_contains(s: parse_verdict_reuse_command(), pattern: "--receipts") == false)
     && (string_contains(s: parse_verdict_reuse_command(), pattern: "--write-identity") == false)
+    && match walk {
+      RunStep { run: Present { value: r }, if_condition: _, .. } => r == parse_verdict_reuse_command()
+      _ => false
+    }
 }
 
 // THE LOCATOR IS STILL BOUNDED NEWEST-FIRST, for the family that keeps it (the fast-lane read set restores
