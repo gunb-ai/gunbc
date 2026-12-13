@@ -1,0 +1,89 @@
+module gunbc.integration_concern.keyed_home_read_large_home_non_completion
+
+// One row of the integration-concern register. The roster derives the row from this file (module gunbc.integration_concern.roster);
+// there is no list to append to.
+
+import std.algebra { FreeSemigroup }
+import std.content_hash { Sha256Digest, Sha256DigestHex }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern {
+  ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap, CitesArtifact,
+}
+
+// THE KEYED READ DOES NOT FINISH ON AT LEAST ONE IN-REPO HOME. v2.compiler.module_file_read
+// home_module_read is the sanctioned route for asking a named home what it declares, and the
+// layer-zero repair (gunbc.plans.interpreter_back_doors, node
+// layer-zero-bounded-checks-are-ported-to-the-keyed-read) ported bounded checks onto it. While
+// measuring those ports on 2026-12-13 at 6c6af47e07643dc5ac56721739e5fbec5f24a2b0, two BOUNDED
+// NON-COMPLETION observations were recorded. WHAT THIS ROW STATES, AND ONLY THIS: on the named
+// revision, under the named conditions, a single keyed home read did not complete. WHY it did not
+// complete, and how read cost depends on module size, are UNRESOLVED QUESTIONS, not conclusions:
+// the attempts were killed before any verdict, no eval-steps figure exists for the unfinished
+// reads, there is no calibrated single-home cost point, and nothing here rules out a fixed
+// per-read cost as the mechanism or establishes a growth law. NO FIX IS CLAIMED OR PROPOSED.
+//
+// OBSERVATION 1 (single-read non-completion, twice). A single home_module_read of
+// gunbc.host.host_effect_realize.dag — 652,799 bytes, 12,220 lines — did not complete in two
+// dedicated single-claim attempts, each killed after 24+ minutes of 98.6% dedicated CPU (retained
+// logs: sha256 03f2cb53ed9d64e75ec37eff96010d61e77d6c68b0e06ec7475487b63bf85fae and
+// 6b140ecc1c919cf9158304a5076765b2fce97343f00895032f6992fefbd4750b; both stop inside
+// "started Filesystem.Read dag/gunbc/host/host_effect_realize.dag" after compile.analyses
+// completed).
+//
+// OBSERVATION 2 (whole-witness non-completion). A whole-witness run carrying the same home was
+// killed at its 58-minute timeout (retained log sha256
+// db8fbde0641bc47d586a91bad023124dee1220c174058609ab2d93a356b0ff77).
+//
+// NOT AN OBSERVATION, RECORDED FOR PINNING HONESTY: gunbc.roadmap.roadmap_page.dag (222,620 bytes)
+// and two further homes (v2.std.compilers.target_model.dag, 648KB;
+// gunbc.roadmap.roadmap_belt_actuate.dag, 1.1MB) were withheld from claim reads BY DECISION and
+// never attempted: UNOBSERVED. They are named only because the carrier witness pins citations into
+// them; this row makes no claim about how long those homes would take.
+//
+// THE CONSEQUENCE INSIDE THIS REPOSITORY, AND THE MITIGATION'S LIMIT. The carrier-integrity witness
+// (dag/test/claim/long/carrier_reference_integrity_witness.dag, layer-zero ledger rows 131-142)
+// pins the withheld citations BY NAME (exact module + declaration), so new citations into those
+// homes go RED rather than silently joining the withheld set — the mitigation cannot be widened by
+// drift. Each withheld citation is a stated coverage loss: no keyed-read resolution evidence until
+// the read completes on its home.
+
+data keyed_home_read_large_home_non_completion: IntegrationConcern = IntegrationConcern {
+  identity: "keyed-home-read-large-home-non-completion",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v2.compiler.module_file_read", decl_name: "home_module_read"),
+    requirement: "RESTORATION CAPABILITY (requested, not asserted attainable): home_module_read completes in time LINEAR in the size of the home file; minimum bar — gunbc.host.host_effect_realize, gunbc.roadmap.roadmap_page, v2.std.compilers.target_model and gunbc.roadmap.roadmap_belt_actuate each readable through the keyed read inside one normal long-lane claim budget, so the carrier witness can drop its name-pinned withheld citations.",
+    standing: RequirementEstablished {
+      by: CitesArtifact {
+        label: "lzb-artifacts/retain/7f_giant_read_probe1_killed24m.log and 7f_giant_read_probe2_killed24m.log at 6c6af47e076, sha256 03f2cb53ed9d64e75ec37eff96010d61e77d6c68b0e06ec7475487b63bf85fae and 6b140ecc1c919cf9158304a5076765b2fce97343f00895032f6992fefbd4750b; whole-witness timeout log db8fbde0641bc47d586a91bad023124dee1220c174058609ab2d93a356b0ff77",
+        sha256: Sha256Digest { hex: "6b140ecc1c919cf9158304a5076765b2fce97343f00895032f6992fefbd4750b" as Sha256DigestHex },
+      },
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v2.compiler.module_file_read", decl_name: "home_module_read"),
+    tail: [
+      decl_ref(module_path: "test.claim.long.carrier_reference_integrity_witness", decl_name: "carrier_ref_hand_authored_binds_all_resolve"),
+    ],
+  },
+  question: "UNRESOLVED: why did a single keyed home read of gunbc.host.host_effect_realize.dag fail to complete in two dedicated 24+-minute attempts, and how does read cost grow with module size (the observations do not distinguish a fixed per-read cost from size-driven growth — no growth model is established)? What change makes completion linear (the requested restoration capability), so the named homes each read inside a normal claim budget and the layer-zero witness can drop its name-pinned withheld citations?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "6c6af47e07643dc5ac56721739e5fbec5f24a2b0",
+      evidence: FreeSemigroup {
+        head: CitesArtifact {
+          label: "two single-read attempts of gunbc.host.host_effect_realize.dag, each killed at 24+ minutes dedicated CPU; retained logs under lzb-artifacts/retain/",
+          sha256: Sha256Digest { hex: "03f2cb53ed9d64e75ec37eff96010d61e77d6c68b0e06ec7475487b63bf85fae" as Sha256DigestHex },
+        },
+        tail: [
+          CitesArtifact {
+            label: "whole-witness run carrying the same home, killed at its 58-minute timeout",
+            sha256: Sha256Digest { hex: "db8fbde0641bc47d586a91bad023124dee1220c174058609ab2d93a356b0ff77" as Sha256DigestHex },
+          },
+        ],
+      },
+      account: "Layer-0 port of the carrier-reference integrity witness tried to key-read every hand-authored bind home in one inhabitance claim. The 653KB home did not finish; that home and three further named homes were withheld BY NAME (pinned by module + declaration), with the coverage loss stated in the PR. Recorded without a fix per the manager ruling of 2026-12-13.",
+    },
+    tail: [],
+  },
+  disposition: Open,
+}

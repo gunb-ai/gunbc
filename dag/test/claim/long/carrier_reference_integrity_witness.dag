@@ -1,22 +1,45 @@
 module test.claim.long.carrier_reference_integrity_witness
 
 // RESTORED (layer 0 repair of gunbc #17517 / 3839fd3e9b7) for gunbc.plans.interpreter_back_doors,
-// node layer-zero-bounded-checks-are-ported-to-the-keyed-read. Layer 0 deleted this file with the
-// host census it rode (v2.std.decl_ref_resolution_host cited_declaration_ref_refusal_count_live and
-// declaration_ref_resolution_census_live over pool_roots — corpus walks, gone; git log -S
-// "fn declaration_ref_resolution_census_live" -- src/v2/std/decl_ref_resolution_host.dag ends at
-// 3839fd3e9b7). This file restores ONLY the two bounded rows the ledger (264-identity ledger on
-// gunbc #17909, rows 131 and 133) marks RESTORE:
-//   carrier_ref_hand_authored_binds_all_resolve   (row 131)
-//   doc_graph_works_refs_all_resolve              (row 133)
-// The census rows of the deleted file (132, 134-141: zero-refusal / ambiguous-count / population
-// censuses over WHOLE carrier populations and planted red fixtures) are RETIRED-GLOBAL on the
-// manager's ruling for repository census machinery (gunbc.design_ruling::bad_process_is_worse_than_
-// no_process; repository_census_observation is not the route either) — a whole-corpus denominator is
-// not establishable by a keyed read, and no deleted host reader or pool scan returns here.
+// node layer-zero-bounded-checks-are-ported-to-the-keyed-read. Layer 0 (3839fd3e9b7) deleted this
+// file's RESOLVE/CENSUS rows along with the host census they rode (v2.std.decl_ref_resolution_host
+// cited_declaration_ref_refusal_count_live and declaration_ref_resolution_census_live over pool_roots —
+// corpus walks, gone; git log -S "fn declaration_ref_resolution_census_live"
+// -- src/v2/std/decl_ref_resolution_host.dag ends at 3839fd3e9b7). The file itself was NOT deleted:
+// main carries a shrunk 43-line population-only version (three pure carrier rows); this port keeps
+// those three UNCHANGED and restores the bounded rows on v2.compiler.module_file_read.
+// PER-ROW DISPOSITIONS (264-identity ledger on gunbc #17909, rows 131-142; manager ruling of
+// 2026-12-13, msg_4fcf2a97):
+//   131 carrier_ref_hand_authored_binds_all_resolve  PORTED — inhabitance claim, the module's only
+//       keyed reads; it also carries the consolidated live obligations of 132, 134, 136, 137 and 139
+//       (zero-refusal/ambiguous censuses are exactly the all-resolve assertion over the same live
+//       populations; resolve_declaration_ref's five arms refuse on ModuleAbsent, DeclarationAbsent,
+//       FieldAbsent and ambiguity alike, so the census counters are entailed by every-ref-resolves).
+//   132/134/136 zero-refusal + ambiguous-count censuses   CONSOLIDATED into the 131 inhabitance claim.
+//   133 doc_graph_works_refs_all_resolve             OLD LIVE OBLIGATION CONSOLIDATED INTO 131; the
+//       claim under this name here is a NEW control (same name, different observation): the shared
+//       predicate over supplied rows shaped like the read's output.
+//   135 carrier_ref_refusal_count_red_on_dangling_fixture  REPLACED by the supplied control of the
+//       same name: a planted dangling ref over a supplied feed refuses exactly once (the deleted body
+//       counted through the retired host census over corpus pool roots).
+//   137/139 carrier all-resolve over roster and instance-gap projections  PORTED — consolidated into
+//       the 131 inhabitance claim (same five-arm assertion over the live projections).
+//   138/141/142 planted-fixture projection controls  PORTED AS SUPPLIED CONTROLS under their names:
+//       the real projection functions over planted fixtures, refusing exactly once through the shared
+//       predicate on a supplied feed; the fixture halves (roster_registry_declaration_refs_from,
+//       lambda_typing_gate_declaration_refs_from, list_membership_gap_declaration_refs_from) are LIVE.
+//   140 instance_gap_outside_index_refs_really_do_refuse  RETIRED — CHANGED CONTRACT, stated: it
+//       asserted that the outside-index ref population refuses when resolved THROUGH the deleted
+//       cited-symbol host, i.e. that "outside-index" was a resolution status in the old mechanism.
+//       resolve_declaration_ref's five arms carry no index-coverage arm — index coverage is carrier-side
+//       classification, and the surviving guard on that classification is the restored pure row
+//       instance_gap_outside_index_population_is_counted. A keyed read cannot reproduce the old
+//       claim's premise, because under the keyed read the outside-index refs are resolved exactly like
+//       every other citation.
+// WITHHELD (pinned by exact (module, declaration), coverage loss stated in the inhabitance claim).
 
-import std.types { Bool, List, String }
-import std.decl_ref { DeclarationRef, decl_ref }
+import std.types { Bool, Int, List, String }
+import std.decl_ref { CitableThroughDeclIndex, DeclarationRef, WholeDeclaration, decl_ref }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.occurrence_identity { OccurrenceSynthetic }
 import std.optional { Absent, Present }
@@ -26,6 +49,28 @@ import gunbc.doc_graph_roots {
   hand_authored_doc_binds_population,
   hand_authored_production_doc_declaration_refs,
 }
+import gunbc.roster_registry { ByDerivation, RosterRegistration, roster_decl, roster_registry, single_roster }
+import gunbc.lambda_argument_typing_gate {
+  AbsentFromRoster,
+  LambdaTypingGateSite,
+  NotYetProbed,
+  SiteCauseUnmeasured,
+  lambda_typing_gate_citable_sites,
+  lambda_typing_gate_closed_population_count,
+  lambda_typing_gate_declaration_refs,
+  lambda_typing_gate_declaration_refs_from,
+  lambda_typing_gate_outside_index_count,
+}
+import gunbc.list_membership_operation_gap {
+  ListMembershipGapSite,
+  PositionalPair,
+  list_membership_gap_citable_sites,
+  list_membership_gap_declaration_refs,
+  list_membership_gap_declaration_refs_from,
+  list_membership_gap_outside_index_count,
+  list_membership_gap_sites,
+}
+import v2.lens.roster_registry { roster_registry_declaration_refs, roster_registry_declaration_refs_from }
 import v2.compiler.lexical_scope { module_root_declaration_bindings }
 import v2.compiler.module_file_read {
   HomeModuleParsed,
@@ -47,7 +92,7 @@ import v2.std.node { Atom, Node, Symbol, TypeNode, symbol_intern_lexeme, symbol_
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-data carrier_reference_integrity_witness_note: String = "TWO OF THE DELETED FILE'S ROWS, PORTED ONTO THE KEYED READ. The subject is gunbc.doc_graph_roots' hand-authored bind roster: every bind projects DeclarationRefs, and a rename of a cited declaration used to be caught only by these rows (the ingestion index enforces typed-literal citations corpus-wide, but a carrier that builds refs by projection is exactly the population where the two mechanisms differ — carrier_reference_integrity_witness_note in the deleted file). WHAT THE PORT ESTABLISHES: the live production population of bind refs resolves against the REAL HOMES through v2.compiler.module_file_read — one keyed read per distinct home, inside the module's single inhabitance claim (gunbc.design_argument::witness_one_interface; cost per distinct home cited to keyed-module-reads-prepare-the-front-end-once-per-run; no home is read twice in this module, there is no cache, no memo, and no module-scope data row). WHAT IT DOES NOT ESTABLISH: anything about the corpus (that is what the retired census rows wanted and no keyed read can give), and nothing about v1.compiler.infer — see the withheld population in carrier_ref_hand_authored_binds_all_resolve."
+data carrier_reference_integrity_witness_note: String = "TYPED-REFERENCE INTEGRITY OF THE CARRIERS THAT PROJECT DeclarationRefs — LAYER-0 REPAIR OF THE 2026-12-04 DELETION (gunbc #17517 / 3839fd3e9b7), REHOMED 2026-08-26 OFF v2.lens.cited_symbol_resolution'S WITNESS FILE. The subjects are gunbc.doc_graph_roots, gunbc.roster_registry, and the two instance-gap carriers (gunbc.lambda_argument_typing_gate, gunbc.list_membership_operation_gap) — each projects typed DeclarationRefs and each can go quietly false when a cited declaration is renamed. WHAT THE PORT ESTABLISHES: the live production populations of all four carriers' projected refs resolve against the REAL HOMES through v2.compiler.module_file_read — one keyed read per distinct home, inside the module's single inhabitance claim (gunbc.design_argument::witness_one_interface; cost per distinct home cited to keyed-module-reads-prepare-the-front-end-once-per-run; no home is read twice in this module, there is no cache, no memo, and no module-scope data row). WHAT IT DOES NOT ESTABLISH: anything about the corpus (the retired census rows wanted a whole-corpus denominator no keyed read can give), and nothing about the withheld citations pinned inside carrier_ref_hand_authored_binds_all_resolve. WHAT THIS IS NOT, STILL: enforcement — the file sits in the long lane (gunbc.ci.ci_layer_roots routes it off per-PR discovery), so nothing here executes on the merge path; claiming otherwise is the rung inflation gunbc.design_argument::guarantee_ladder (rung honesty) calls worse than sitting low."
 
 // THE ONE SHARED PREDICATE, run by the inhabitance claim over the keyed feed and by the supplied
 // twin over forged rows shaped exactly like the read's output (7e precedent: the controls and the
@@ -68,39 +113,41 @@ fn is_resolved(ref: DeclarationRef, facts: List<DeclFact>, modules: List<ModuleD
 }
 
 // ================================================================================================
-// ROW 131 — carrier_ref_hand_authored_binds_all_resolve (INHABITANCE; the module's only keyed reads).
+// ROWS 131 + 132 + 134 + 136 + 137 + 139 — one inhabitance claim; the module's ONLY keyed reads.
 //
-// The deleted body was hand_authored_works_refs_all_resolve(): the bind roster is BUILT (no
-// duplicate key) AND the refusal count over hand_authored_production_doc_declaration_refs() against
-// pool roots was zero. Here the roster-BUILT conjunct survives unchanged (it is pure), and the
-// refusal-zero conjunct becomes: over every distinct home of the production refs that lies inside
-// the governed layout, ONE home_module_read produces the feed, and every ref against that feed
-// resolves by the five-arm law with the resolved identity naming the ref's own declaration.
+// The deleted 131 body was hand_authored_works_refs_all_resolve(): bind roster BUILT (no duplicate
+// key) + refusal count zero over hand_authored_production_doc_declaration_refs() against corpus pool
+// roots. Rows 132/134 (census zero-refusal), 136 (census ambiguous_count == 0), 137 (roster_registry
+// projection all-resolve) and 139 (instance-gap projections all-resolve) asked, over their live
+// projections, exactly the same thing: every emitted ref resolves. One assertion over the union of
+// the four live projections, run against REAL HOMES through the keyed read, is therefore the port of
+// all six rows — resolve_declaration_ref's five arms refuse on ModuleAbsent, DeclarationAbsent,
+// FieldAbsent and ambiguity alike, and identity-match the resolved name against the ref's own
+// declaration, so zero-refusal, ambiguous_count == 0 and all-resolve are the same fact. The
+// roster-BUILT conjunct survives unchanged from 131 (it is pure).
 //
-// THE WITHHELD POPULATION, PINNED BY NAME (manager ruling msg_bd9024ed, 2026-12-13): exactly three
-// (home, declaration) pairs are withheld --
-//   (v1.compiler.infer,        direct_call_arg_type_mismatch)  src/v1 lies outside the governed
-//                                                              storage layout: no keyed read reaches
-//                                                              it and this repair may not mint a door.
-//   (gunbc.host.host_effect_realize, host_effect_apply)        --
-//   (gunbc.roadmap.roadmap_page,     roadmap_page_for_authority) -- keyed read is reachable but its
-//                                                              PARSE COST IS SUPERLINEAR IN MODULE
-//                                                              SIZE: 652KB/12220 lines did not
-//                                                              finish a single home_module_read in
-//                                                              24+ minutes of dedicated CPU (two
-//                                                              timed attempts), where a 57KB home
-//                                                              reads in 27.8M eval steps / 90s.
-//                                                              Filed as a capability-gap observation
-//                                                              (see PR); it is not evidence about
-//                                                              these citations either way.
-// THE COVERAGE LOSS, STATED: three of the bind roster's citations carry NO keyed-read resolution
-// evidence from this witness. The restoration capability: a keyed home read whose parse cost is
-// LINEAR in module size -- at minimum these two homes reading inside a normal claim budget -- at
-// which point carrier_ref_is_withheld shrinks to the v1 pair (layer-1 keyed-read work, the
-// module_graph/keyed-declaration-facts area). PINNING: membership is by exact (module_path,
-// decl_name), not by size or by home alone -- a NEW ref into any withheld home makes this claim RED
-// (it enters the resolved population, whose homes must all read and resolve), and the three pinned
-// pairs must each be present: deleting a pinned citation from the roster also goes RED.
+// THE WITHHELD CITATIONS, PINNED BY NAME (manager rulings msg_bd9024ed + msg_4fcf2a97, 2026-12-13;
+// carrier_withheld_pairs below; membership by exact (module_path, decl_name), never by size):
+//   v1.compiler.infer / v1.compiler.trait_derive_emit citations — src/v1 lies outside the governed
+//       storage layout: no keyed read reaches these homes and this repair may not mint a door. Their
+//       old resolution lived in the retired host reader.
+//   gunbc.host.host_effect_realize, host_effect_apply — keyed read is reachable but did NOT COMPLETE
+//       for this home in two dedicated single-read attempts of 24+ minutes each (bounded
+//       non-completion observations; filed with the integration-concern row, whose mechanism and
+//       scaling-law questions stay OPEN — no growth model is established here).
+//   gunbc.roadmap.roadmap_page, roadmap_page_for_authority — withheld BY DECISION alongside the
+//       above; never attempted: UNOBSERVED, not observed slow.
+//   v2.std.compilers.target_model, target_value_expr_effect_apply_callee (648KB) and
+//   gunbc.roadmap.roadmap_belt_actuate, belt_dispatch_result_exemplars (1.1MB) — same
+//       withheld-by-decision class: far larger than the home that did not finish; never attempted:
+//       UNOBSERVED.
+// THE COVERAGE LOSS, STATED: seven citations across four carriers carry NO keyed-read resolution
+// evidence from this witness. THE RESTORATION CAPABILITY: a keyed home read whose parse cost is
+// LINEAR in module size — at minimum the named homes each reading inside a normal claim budget — at
+// which point carrier_withheld_pairs shrinks to the v1 citations only (layer-1 keyed-read work).
+// PINNING: a NEW ref into any withheld home is a stray and goes this claim RED (it is neither
+// withheld nor readable), and every pinned citation must be PRESENT in its live carrier — deleting
+// one also goes RED.
 // ================================================================================================
 
 type CarrierHomeFeed {
@@ -150,23 +197,42 @@ fn carrier_distinct_homes(refs: List<DeclarationRef>) -> List<String> {
   })
 }
 
-data carrier_withheld_home_v1: String = "v1.compiler.infer"
-data carrier_withheld_decl_v1: String = "direct_call_arg_type_mismatch"
-data carrier_withheld_home_host: String = "gunbc.host.host_effect_realize"
-data carrier_withheld_decl_host: String = "host_effect_apply"
-data carrier_withheld_home_page: String = "gunbc.roadmap.roadmap_page"
-data carrier_withheld_decl_page: String = "roadmap_page_for_authority"
+data carrier_withheld_pair_v1_doc: DeclarationRef =
+  decl_ref(module_path: "v1.compiler.infer", decl_name: "direct_call_arg_type_mismatch")
+data carrier_withheld_pair_v1_roster: DeclarationRef =
+  decl_ref(module_path: "v1.compiler.infer", decl_name: "unresolved_method_frontier")
+data carrier_withheld_pair_v1_emit: DeclarationRef =
+  decl_ref(module_path: "v1.compiler.trait_derive_emit", decl_name: "trait_derive_emit_fn_clone_bound_keyed_carrier_module_allowlist")
+data carrier_withheld_pair_host: DeclarationRef =
+  decl_ref(module_path: "gunbc.host.host_effect_realize", decl_name: "host_effect_apply")
+data carrier_withheld_pair_page: DeclarationRef =
+  decl_ref(module_path: "gunbc.roadmap.roadmap_page", decl_name: "roadmap_page_for_authority")
+data carrier_withheld_pair_tm: DeclarationRef =
+  decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "target_value_expr_effect_apply_callee")
+data carrier_withheld_pair_belt: DeclarationRef =
+  decl_ref(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_dispatch_result_exemplars")
 
+data carrier_withheld_pairs: List<DeclarationRef> = [
+  carrier_withheld_pair_v1_doc,
+  carrier_withheld_pair_v1_roster,
+  carrier_withheld_pair_v1_emit,
+  carrier_withheld_pair_host,
+  carrier_withheld_pair_page,
+  carrier_withheld_pair_tm,
+  carrier_withheld_pair_belt,
+]
+
+// A withheld CITATION: exact (module_path, decl_name) match only.
 fn carrier_ref_is_withheld(r: DeclarationRef) -> Bool {
-  (r.module_path == carrier_withheld_home_v1 && r.decl_name == carrier_withheld_decl_v1)
-    || (r.module_path == carrier_withheld_home_host && r.decl_name == carrier_withheld_decl_host)
-    || (r.module_path == carrier_withheld_home_page && r.decl_name == carrier_withheld_decl_page)
+  any(xs: carrier_withheld_pairs, predicate: fn(p) {
+    p.module_path == r.module_path && p.decl_name == r.decl_name
+  })
 }
 
+// A ref into a WITHHELD HOME that is not one of the pinned citations: a stray. Pinned membership is
+// by name, never by size; the homes themselves are never opened, not even to resolve a stray.
 fn carrier_targets_a_withheld_home(r: DeclarationRef) -> Bool {
-  r.module_path == carrier_withheld_home_v1
-    || r.module_path == carrier_withheld_home_host
-    || r.module_path == carrier_withheld_home_page
+  any(xs: carrier_withheld_pairs, predicate: fn(p) { p.module_path == r.module_path })
 }
 
 test fn carrier_ref_hand_authored_binds_all_resolve() -> Bool {
@@ -174,24 +240,26 @@ test fn carrier_ref_hand_authored_binds_all_resolve() -> Bool {
   match hand_authored_doc_binds_population() {
     HandAuthoredDocBindsDuplicateKey { key: _, first: _, duplicate: _ } => false
     HandAuthoredDocBindsBuilt { binds: binds } => {
-      // (2) refs are non-empty and read NOTHING here.
-      let refs = hand_authored_production_doc_declaration_refs()
+      // (2) the union of the four live carrier projections; non-empty; reads NOTHING here.
+      let refs = concat(
+        concat(hand_authored_production_doc_declaration_refs(), roster_registry_declaration_refs()),
+        concat(lambda_typing_gate_declaration_refs(), list_membership_gap_declaration_refs())
+      )
       if length(xs: refs) < 1 || length(xs: binds) < 1 {
         false
       } else {
         let withheld = filter(refs, r => carrier_ref_is_withheld(r: r))
         let rest = filter(refs, r => !carrier_ref_is_withheld(r: r))
-        // refs that must NOT be read: any ref into a withheld home that is not one of the three
-        // pinned pairs is a STRAY and the claim refuses on the pure check below -- the withheld
-        // homes are never opened, not even to resolve a stray.
+        // refs that must NOT be read: any ref into a withheld home that is not one of the pinned
+        // citations is a STRAY and the claim refuses on the pure check below -- the withheld homes
+        // are never opened, not even to resolve a stray.
         let readable = filter(rest, r => !carrier_targets_a_withheld_home(r: r))
-        // (3) the three pinned citations are each PRESENT in the live roster.
-        let pins_present = any(xs: withheld, predicate: fn(r) { r.module_path == carrier_withheld_home_v1 && r.decl_name == carrier_withheld_decl_v1 })
-          && any(xs: withheld, predicate: fn(r) { r.module_path == carrier_withheld_home_host && r.decl_name == carrier_withheld_decl_host })
-          && any(xs: withheld, predicate: fn(r) { r.module_path == carrier_withheld_home_page && r.decl_name == carrier_withheld_decl_page })
-        // (4) nothing ELSE targets a withheld home: a new ref into one of them enters the resolved
-        // population below and must read and resolve, which makes this claim RED rather than
-        // silently withheld.
+        // (3) every pinned citation is PRESENT in its live carrier population.
+        let pins_present = length(xs: filter(carrier_withheld_pairs, p => !any(xs: withheld, predicate: fn(r) {
+          r.module_path == p.module_path && r.decl_name == p.decl_name
+        }))) == 0
+        // (4) nothing ELSE targets a withheld home: a new ref into one of them is a STRAY (neither
+        // withheld nor readable) and goes this claim RED rather than silently joining the set.
         let no_stray = length(xs: filter(rest, r => carrier_targets_a_withheld_home(r: r))) == 0
         // (5) ONE keyed read per distinct non-withheld home (this fold is the only place in the
         // module that opens a file; each distinct home is read exactly once), every one admitted,
@@ -300,4 +368,139 @@ test fn carrier_ref_refusal_distinguishes_declaration_from_module_absence() -> B
       }
     _ => false
   }
+}
+
+// ================================================================================================
+// RESTORED UNCHANGED FROM MAIN (the 43-line population-only version main still carries; pure carrier
+// operations, no census, no keyed read — ledger rows 132-group/140-group survivors per the manager's
+// 2026-12-13 review: these three are NOT part of the deletion repair and are kept exactly as landed).
+// ================================================================================================
+
+test fn roster_registry_ref_population_is_not_empty() -> Bool {
+  length(xs: roster_registry_declaration_refs()) >= length(xs: roster_registry)
+}
+
+test fn instance_gap_carrier_ref_population_is_not_empty() -> Bool {
+  length(xs: lambda_typing_gate_declaration_refs()) == length(xs: lambda_typing_gate_citable_sites())
+    && length(xs: list_membership_gap_declaration_refs()) == length(xs: list_membership_gap_citable_sites())
+    && lambda_typing_gate_closed_population_count() >= 3
+    && length(xs: list_membership_gap_sites) >= 4
+    && length(xs: list_membership_gap_declaration_refs()) >= 2
+}
+
+test fn instance_gap_outside_index_population_is_counted() -> Bool {
+  lambda_typing_gate_outside_index_count() == 0
+    && list_membership_gap_outside_index_count() == 2
+    && length(xs: list_membership_gap_citable_sites()) + list_membership_gap_outside_index_count()
+         == length(xs: list_membership_gap_sites)
+}
+
+// ================================================================================================
+// SUPPLIED CONTROLS for ledger rows 135, 138, 141, 142 (manager ruling msg_4fcf2a97: individual
+// dispositions for the planted-fixture projection checks; 135: name the replacement). Each PLANTED
+// FIXTURE and the PROJECTION FUNCTION that turns it into refs are LIVE (the carrier's own
+// *_declaration_refs_from functions); only the resolution feed is supplied, shaped exactly like the
+// keyed read's output — the deleted bodies resolved the same fixtures through the retired host census
+// over corpus pool roots, which no longer exists and does not come back. THE SHARED PREDICATE RULE
+// HOLDS: every refusal is counted through is_resolved -> resolve_declaration_ref, the same function
+// the inhabitance claim uses. A planted ref must refuse for the reason under test — DeclarationAbsent
+// inside a PRESENT home — never for an absent module or an absent index.
+// ================================================================================================
+
+fn carrier_refusal_count(refs: List<DeclarationRef>, facts: List<DeclFact>, modules: List<ModuleDeclarationFact>) -> Int {
+  length(xs: filter(refs, r => !is_resolved(ref: r, facts: facts, modules: modules)))
+}
+
+fn carrier_refuses_declaration_absent(ref: DeclarationRef, facts: List<DeclFact>, modules: List<ModuleDeclarationFact>) -> Bool {
+  match resolve_declaration_ref(ref: ref, facts: facts, modules: modules) {
+    DeclarationRefDeclarationAbsent { reference: _ } => true
+    _ => false
+  }
+}
+
+// ROW 135 REPLACEMENT — one planted dangling ref over a feed whose home IS present refuses exactly
+// once, by DeclarationAbsent. The deleted body counted it through cited_declaration_ref_refusal_count
+// _live over witness_layer_roots (a corpus walk); the observation being conserved is the counter's
+// exactness on a planted dangling citation, not the corpus.
+test fn carrier_ref_refusal_count_red_on_dangling_fixture() -> Bool {
+  let modules = [ModuleDeclarationFact { module: "v2.std.node", path: "src/v2/std/node.dag" }]
+  let facts = [
+    DeclFact { qualified_name: "v2.std.node.symbol_lexeme", name: "symbol_lexeme", kind: FnItem, node: carrier_node_of(lexeme: "symbol_lexeme"), rel_path: "src/v2/std/node.dag" },
+    DeclFact { qualified_name: "v2.std.node.symbol_intern_lexeme", name: "symbol_intern_lexeme", kind: FnItem, node: carrier_node_of(lexeme: "symbol_intern_lexeme"), rel_path: "src/v2/std/node.dag" },
+  ]
+  let dangling = [DeclarationRef { module_path: "v2.std.node", decl_name: "NoSuchDecl_G1_RED", field: WholeDeclaration }]
+  carrier_refusal_count(refs: dangling, facts: facts, modules: modules) == 1
+    && carrier_refuses_declaration_absent(ref: decl_ref(module_path: "v2.std.node", decl_name: "NoSuchDecl_G1_RED"), facts: facts, modules: modules)
+    && carrier_refusal_count(refs: [decl_ref(module_path: "v2.std.node", decl_name: "symbol_lexeme")], facts: facts, modules: modules) == 0
+}
+
+// ROW 138 — planted RosterRegistration (verbatim fixture from the deleted body): the LIVE projection
+// roster_registry_declaration_refs_from emits exactly the two refs the registration carries, and
+// exactly one of them — the dangling membership predicate — refuses, by DeclarationAbsent.
+test fn roster_registry_dangling_predicate_red_control_refuses() -> Bool {
+  let planted = [
+    RosterRegistration {
+      roster: single_roster(module_path: "v2.std.node", decl_name: "NodeKind"),
+      unit_kind: "planted control unit",
+      membership: ByDerivation {
+        predicate: roster_decl(module_path: "v2.std.node", decl_name: "NoSuchProducer_G1_ROSTER_RED")
+      }
+    },
+  ]
+  let refs = roster_registry_declaration_refs_from(registrations: planted)
+  let modules = [ModuleDeclarationFact { module: "v2.std.node", path: "src/v2/std/node.dag" }]
+  let facts = [
+    DeclFact { qualified_name: "v2.std.node.NodeKind", name: "NodeKind", kind: FnItem, node: carrier_node_of(lexeme: "NodeKind"), rel_path: "src/v2/std/node.dag" },
+  ]
+  (length(xs: refs) == 2)
+    && carrier_refusal_count(refs: refs, facts: facts, modules: modules) == 1
+    && carrier_refuses_declaration_absent(ref: decl_ref(module_path: "v2.std.node", decl_name: "NoSuchProducer_G1_ROSTER_RED"), facts: facts, modules: modules)
+}
+
+// ROW 141 — planted LambdaTypingGateSite (verbatim fixture; cause fields stay
+// SiteCauseUnmeasured/NotYetProbed: a synthetic site names a declaration that does not exist, so no
+// probe could ever have measured a cause, and copying a real site's attribution here would be the
+// fabricated-receipt failure the carrier's receipt field exists to prevent). The LIVE projection
+// emits the caller ref; it refuses exactly once, by DeclarationAbsent, inside a present home.
+test fn instance_gap_carrier_dangling_caller_red_control_refuses() -> Bool {
+  let planted = [
+    LambdaTypingGateSite {
+      caller: decl_ref(module_path: "v2.compiler.parse", decl_name: "G1_planted_instance_gap_caller_control_RED"),
+      callee_spelled: "fold_list",
+      miss: AbsentFromRoster,
+      index_coverage: CitableThroughDeclIndex,
+      cause: SiteCauseUnmeasured,
+      cause_receipt: NotYetProbed,
+    },
+  ]
+  let refs = lambda_typing_gate_declaration_refs_from(sites: planted)
+  let modules = [ModuleDeclarationFact { module: "v2.compiler.parse", path: "src/v2/compiler/parse.dag" }]
+  let facts = [
+    DeclFact { qualified_name: "v2.compiler.parse.declared_neighbour_ok", name: "declared_neighbour_ok", kind: FnItem, node: carrier_node_of(lexeme: "declared_neighbour_ok"), rel_path: "src/v2/compiler/parse.dag" },
+  ]
+  (length(xs: refs) == 1)
+    && carrier_refusal_count(refs: refs, facts: facts, modules: modules) == 1
+    && carrier_refuses_declaration_absent(ref: decl_ref(module_path: "v2.compiler.parse", decl_name: "G1_planted_instance_gap_caller_control_RED"), facts: facts, modules: modules)
+}
+
+// ROW 142 — planted ListMembershipGapSite (verbatim fixture from the deleted body): the LIVE
+// projection emits the collection_producer ref; it refuses exactly once, by DeclarationAbsent.
+test fn instance_gap_membership_dangling_producer_red_control_refuses() -> Bool {
+  let planted = [
+    ListMembershipGapSite {
+      collection_producer: decl_ref(module_path: "gunbc.publication_policy", decl_name: "G1_planted_instance_gap_producer_control_RED"),
+      element_type: "String",
+      occurrences: 1,
+      argument_shape: PositionalPair,
+      index_coverage: CitableThroughDeclIndex,
+    },
+  ]
+  let refs = list_membership_gap_declaration_refs_from(sites: planted)
+  let modules = [ModuleDeclarationFact { module: "gunbc.publication_policy", path: "dag/gunbc/publication_policy.dag" }]
+  let facts = [
+    DeclFact { qualified_name: "gunbc.publication_policy.known_publication_roots", name: "known_publication_roots", kind: FnItem, node: carrier_node_of(lexeme: "known_publication_roots"), rel_path: "dag/gunbc/publication_policy.dag" },
+  ]
+  (length(xs: refs) == 1)
+    && carrier_refusal_count(refs: refs, facts: facts, modules: modules) == 1
+    && carrier_refuses_declaration_absent(ref: decl_ref(module_path: "gunbc.publication_policy", decl_name: "G1_planted_instance_gap_producer_control_RED"), facts: facts, modules: modules)
 }
