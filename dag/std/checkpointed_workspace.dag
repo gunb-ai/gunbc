@@ -15,11 +15,11 @@ import std.attempt_workspace_identity {
   workspace_key_spelling, workspace_writer_of, WorkspaceWriterAdmitted, WorkspaceWriterGenerationRefused,
   workspace_writer_of_generation, workspace_writer_key, workspace_writer_fence, workspace_writer_generation,
   workspace_fence_admits_successor,
-  WorkspaceInvocation, workspace_invocation_name, WorkspaceCandidate, workspace_candidate_key,
+  WorkspaceInvocation, workspace_invocation_name, workspace_invocation_key, WorkspaceCandidate, workspace_candidate_key,
   workspace_candidate_revision,
 }
 import std.nat { nat_sub, NatDifference, NatSubtrahendExceedsMinuend }
-import std.fabric_blob { FabricBlobAddress, fabric_blob_object_name }
+import std.fabric_blob { FabricBlobAddress, fabric_blob_object_name, fabric_blob_address_eq }
 import std.content_hash { sha256_hex_digest }
 import std.coercion { unicode_scalar_unfold, unicode_scalar_fold }
 import std.fabric_storage {
@@ -597,6 +597,7 @@ type WorkspaceFinalizeReceipt
 type InterruptionPoint
   = AfterCommittedRevision { revision: FabricObjectRef }
   | AfterFenceOnly
+  | BeforeAnyCommit
 
 fn interruption_point_of(stored: WorkspaceStoredEntry) -> InterruptionPoint {
   match workspace_stored_entry_entry(stored: stored) {
@@ -612,6 +613,7 @@ type WorkspaceInvocationStanding
   = StandingRunning { invocation: WorkspaceInvocation }
   | StandingEnded { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate, recovered: WorkspaceStoredEntry }
   | StandingInterrupted { invocation: WorkspaceInvocation, recovered: WorkspaceStoredEntry, at: InterruptionPoint }
+  | StandingEndedWithoutCommitment { invocation: WorkspaceInvocation }
 
 // WHAT KEEPS A STANDING FROM BEING REPORTED AT ALL -- the arm that refuses to guess. A store fault is
 // never read as `StandingRunning`, and a receipt naming a candidate over a workspace with nothing
@@ -622,6 +624,21 @@ type StandingUnobservedCause
   = StandingRecoveryUnreadable { cause: WorkspaceRecoveryCause }
   | StandingReceiptUnreadable { fault: FabricStorageFault }
   | StandingReceiptWithoutCommit { candidate: WorkspaceCandidate }
+  | StandingLifecycleUnestablished
+  | StandingRecoveryOfForeignWorkspace { foreign_key: NonEmptyStr }
+
+// THE END OBSERVATION -- A FACT ABOUT THIS INVOCATION, NOT ABOUT THE WORKSPACE. The finalize receipt
+// is the only STORE fact that ends an invocation; nothing else in the store can, and neither can an
+// absence. An absent receipt is silence, not evidence of termination; an absent head is silence, not
+// evidence of a run. Where no observation establishes that this invocation ran, or ended, the
+// lifecycle stays UNOBSERVED -- a caller that receives it has learned the store cannot answer for
+// this invocation, which is not an invitation to pick a standing. Who watched the invocation is the
+// one who supplies this: the run's own completion (or killing) by the party that holds it, a lease
+// supervisor's verdict where one exists. Nothing in L2 mints it from a head or a receipt.
+type WorkspaceInvocationEnding
+  = InvocationEndingEstablished
+  | InvocationEndingRunning
+  | InvocationEndingUnestablished
 
 type WorkspaceStandingVerdict
   = StandingObserved { standing: WorkspaceInvocationStanding }
@@ -635,25 +652,77 @@ type WorkspaceStandingVerdict
 fn workspace_invocation_standing(
   invocation: WorkspaceInvocation,
   recovery: WorkspaceRecovery,
-  receipt: WorkspaceFinalizeReceipt
+  receipt: WorkspaceFinalizeReceipt,
+  ending: WorkspaceInvocationEnding
 ) -> WorkspaceStandingVerdict {
   match recovery {
     WorkspaceUnreadable { cause: c } => StandingUnobserved { invocation: invocation, cause: StandingRecoveryUnreadable { cause: c } }
     WorkspaceNothingCommitted =>
       match receipt {
-        FinalizeReceiptAbsent => StandingObserved { standing: StandingRunning { invocation: invocation } }
+        FinalizeReceiptAbsent =>
+          match ending {
+            InvocationEndingRunning => StandingObserved { standing: StandingRunning { invocation: invocation } }
+            InvocationEndingEstablished =>
+              StandingObserved { standing: StandingEndedWithoutCommitment { invocation: invocation } }
+            InvocationEndingUnestablished =>
+              StandingUnobserved { invocation: invocation, cause: StandingLifecycleUnestablished }
+          }
         FinalizeReceiptPresent { candidate: c } => StandingUnobserved { invocation: invocation, cause: StandingReceiptWithoutCommit { candidate: c } }
         FinalizeReceiptFault { fault: f } => StandingUnobserved { invocation: invocation, cause: StandingReceiptUnreadable { fault: f } }
       }
     WorkspaceRecovered { stored: s } =>
-      match receipt {
-        FinalizeReceiptPresent { candidate: c } =>
-          StandingObserved { standing: StandingEnded { invocation: invocation, candidate: c, recovered: s } }
-        FinalizeReceiptAbsent =>
-          StandingObserved {
-            standing: StandingInterrupted { invocation: invocation, recovered: s, at: interruption_point_of(stored: s) }
-          }
-        FinalizeReceiptFault { fault: f } => StandingUnobserved { invocation: invocation, cause: StandingReceiptUnreadable { fault: f } }
+      if workspace_key_spelling(key: workspace_invocation_key(invocation: invocation)) != workspace_key_spelling(key: workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: s))) {
+        // THE RECOVERY BELONGS TO ANOTHER WORKSPACE. A valid, correctly hashed entry from workspace B
+        // is never workspace A's recovery, whatever the store answered: the identity check is on the
+        // ENTRY, not on the fetch, because a head can be made to name any object and content-address
+        // verification only proves the object is internally correct. The foreign key's own spelling is
+        // named so the caller can see WHAT was refused, without the refusal being an observation of B.
+        StandingUnobserved { invocation: invocation, cause: StandingRecoveryOfForeignWorkspace { foreign_key: workspace_key_spelling(key: workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: s))) } }
+      } else {
+        match receipt {
+          FinalizeReceiptPresent { candidate: c } =>
+            StandingObserved { standing: StandingEnded { invocation: invocation, candidate: c, recovered: s } }
+          FinalizeReceiptAbsent =>
+            match ending {
+              InvocationEndingEstablished =>
+                StandingObserved { standing: StandingInterrupted { invocation: invocation, recovered: s, at: interruption_point_of(stored: s) } }
+              InvocationEndingRunning => StandingObserved { standing: StandingRunning { invocation: invocation } }
+              InvocationEndingUnestablished =>
+                StandingUnobserved { invocation: invocation, cause: StandingLifecycleUnestablished }
+            }
+          FinalizeReceiptFault { fault: f } => StandingUnobserved { invocation: invocation, cause: StandingReceiptUnreadable { fault: f } }
+        }
+      }
+  }
+}
+
+// THE FILE RECOVERY, AS A VERDICT OVER SUPPLIED BYTES. The reader carries the chunk bytes it fetched
+// under the entry's own address (the file transport of the chunk plane re-digests what it read and
+// refuses bytes that do not answer to the name -- gunbc.fabric.fabric_storage_file_blobs); this
+// function is the second wall: the bytes recovered for an entry are the bytes THIS ENTRY named, and
+// bytes under any other address -- or no bytes at all -- recover nothing. Recovery is keyed, never
+// merely handy.
+type WorkspaceChunkReading sole_constructor {
+  address: FabricBlobAddress
+  content: NonEmptyStr
+}
+
+type WorkspaceFileUnavailableCause
+  = ChunkNotSupplied
+  | ChunkAddressMismatch { named: FabricBlobAddress, asked: FabricBlobAddress }
+
+type WorkspaceFileRecovery
+  = WorkspaceFileBytes { path: NonEmptyStr, content: NonEmptyStr }
+  | WorkspaceFileUnavailable { path: NonEmptyStr, cause: WorkspaceFileUnavailableCause }
+
+fn workspace_file_recovery_of(entry: WorkspaceEntry, chunk: WorkspaceChunkReading?) -> WorkspaceFileRecovery {
+  match chunk {
+    Absent => WorkspaceFileUnavailable { path: entry.path, cause: ChunkNotSupplied }
+    Present { value: c } =>
+      if fabric_blob_address_eq(a: c.address, b: entry.chunk) {
+        WorkspaceFileBytes { path: entry.path, content: c.content }
+      } else {
+        WorkspaceFileUnavailable { path: entry.path, cause: ChunkAddressMismatch { named: c.address, asked: entry.chunk } }
       }
   }
 }

@@ -18,10 +18,12 @@ module test.claim.std.checkpointed_workspace_kill_recover_wet_witness
 // THE WET CLAIM runs over a declared temporary root: the file-backed fabric store the same claim-shaped
 // route every wet fabric witness uses opens (`fabric_wet_scenario` + `fabric_wet_run` over
 // `fabric_storage_slots`, gunbc.fabric.fabric_storage_placement's declared directories created by
-// `fabric_wet_provision`), and the blob plane is the blob plane's own reading,
-// std.fabric_blob `read_staged_fabric_blob`, over a file this claim staged in that temporary root. No
-// new route and no adapter: one mint, one declared member chain, one host directory the test owns. The
-// real R2 workspace bucket and every real host store are nowhere near this file.
+// `fabric_wet_provision`), and the chunk plane is that plane's own file transport
+// (gunbc.fabric.fabric_storage_file_blobs, naming chunks by the placement policy's own
+// fabric_workspace_chunk_key and re-digesting every read), staged through std.fabric_blob
+// `read_staged_fabric_blob`, over files this claim created in that temporary root. No new route and no
+// adapter: one mint, one declared member chain, one host directory the test owns. The real R2 workspace
+// bucket and every real host store are nowhere near this file.
 
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.types { Bool, NonEmptyStr, String, List, FilePath }
@@ -65,11 +67,20 @@ import std.checkpointed_workspace {
   workspace_recovery_of,
   WorkspaceFinalizeReceipt, FinalizeReceiptPresent, FinalizeReceiptAbsent, FinalizeReceiptFault,
   workspace_finalize_receipt_name, workspace_candidate_name,
-  WorkspaceInvocationStanding, StandingRunning, StandingEnded, StandingInterrupted,
+  WorkspaceInvocationStanding, StandingRunning, StandingEnded, StandingInterrupted, StandingEndedWithoutCommitment,
   InterruptionPoint, AfterCommittedRevision, AfterFenceOnly,
   WorkspaceStandingVerdict, StandingObserved, StandingUnobserved,
   StandingUnobservedCause, StandingRecoveryUnreadable, StandingReceiptWithoutCommit, StandingReceiptUnreadable,
+  StandingLifecycleUnestablished, StandingRecoveryOfForeignWorkspace,
+  WorkspaceInvocationEnding, InvocationEndingEstablished, InvocationEndingRunning, InvocationEndingUnestablished,
   workspace_invocation_standing,
+  WorkspaceChunkReading, WorkspaceFileRecovery, WorkspaceFileBytes, WorkspaceFileUnavailable,
+  ChunkNotSupplied, ChunkAddressMismatch, workspace_file_recovery_of,
+}
+import gunbc.fabric.fabric_storage_file_blobs {
+  FabricBlobFilePutVerdict, FabricBlobFileStored, FabricBlobFilePutRefused,
+  FabricBlobFileAnswer, FabricBlobFileContent, FabricBlobFileMissing, FabricBlobFileFault,
+  fabric_blob_file_put, fabric_blob_file_get,
 }
 
 // ── THE TWO READINGS, TAKEN THROUGH THE STORE'S OWN READS ──────────────────────────────────────
@@ -200,7 +211,8 @@ test fn one_invocation_that_ends_without_finalizing_leaves_its_files_recoverable
     FabricWetScenarioUnready { detail: _ } => false
     FabricWetScenarioReady { instance: instance, root: root } => {
       let staged = join([root as String, "/main.rs"], "") as NonEmptyStr
-      let staged_ok = Filesystem.Write(path: staged as FilePath, content: "fn main() {} // the worker's only file").success
+      let worker_bytes = "fn main() {} // the worker's only file"
+      let staged_ok = Filesystem.Write(path: staged as FilePath, content: worker_bytes).success
       let blob = match read_staged_fabric_blob(path: staged) {
         FabricBlobRead { reading: r } => Present { value: r }
         FabricBlobReadRefused { fault: _ } => Absent
@@ -215,6 +227,17 @@ test fn one_invocation_that_ends_without_finalizing_leaves_its_files_recoverable
           let subject = "stage-0-run-1"
           let slot = "checkpoint-worker"
           let invocation = ws_invocation(subject: subject, slot: slot, nonce: "run-a")
+          // A SECOND, HONESTLY DIGESTED file: its address is minted by the plane's own reading, never
+          // by hand, and it is NOT a chunk the plane holds -- the wrong-bytes and missing-name legs.
+          let tampered = join([root as String, "/tampered.rs"], "") as NonEmptyStr
+          let tampered_ok = Filesystem.Write(path: tampered as FilePath, content: "fn main() {} // NOT the worker's file").success
+          let tampered_addr =
+            if !tampered_ok {
+              Absent
+            } else { match read_staged_fabric_blob(path: tampered) {
+              FabricBlobRead { reading: tr } => Present { value: FabricBlobAddress { key: fabric_blob_reading_digest(reading: tr) } }
+              FabricBlobReadRefused { fault: _ } => Absent
+            } }
           // THE WRITER'S RUN: stage the chunk object, then commit the manifest through the store's
           // append at the plan's own head name, then END -- no finalize, no candidate, nothing written
           // at the invocation's receipt name.
@@ -223,6 +246,10 @@ test fn one_invocation_that_ends_without_finalizing_leaves_its_files_recoverable
             let put = match fabric_storage_file_put(root: store, object: chunk_object) {
               FabricObjectStored { object: r } => fabric_object_ref_eq(a: r, b: fabric_object_ref_of(object: chunk_object))
               FabricPutRefused { fault: _ } => false
+            }
+            let placed = match fabric_blob_file_put(root: root, address: address, reading: reading, content: worker_bytes as NonEmptyStr) {
+              FabricBlobFileStored { address: _, path: _ } => true
+              FabricBlobFilePutRefused { address: _, cause: _ } => false
             }
             let plan = match workspace_advance_plan(
               writer: ws_writer(subject: subject, slot: slot, generation: 1),
@@ -236,6 +263,7 @@ test fn one_invocation_that_ends_without_finalizing_leaves_its_files_recoverable
               Absent => false
               Present { value: p } =>
                 put
+                  && placed
                   && match fabric_storage_file_append(root: store, name: workspace_plan_head(plan: p), expected: workspace_plan_expected(plan: p), object: workspace_plan_object(plan: p)) {
                     FabricHeadAdvanced { object: r, generation: _ } => fabric_object_ref_eq(a: r, b: fabric_object_ref_of(object: workspace_plan_object(plan: p)))
                     _ => false
@@ -244,17 +272,28 @@ test fn one_invocation_that_ends_without_finalizing_leaves_its_files_recoverable
           })
           // THE FRESH READER: a store opened again over the same root, by a reader that carried no
           // value over from the writer's run -- it re-derives the plan's ref from the minted identity.
+          match tampered_addr {
+            Absent => false
+            Present { value: tampered_address } =>
           wrote && fabric_wet_run(members: fabric_storage_slots, instance: instance, body: fn(store) {
             let recovery = workspace_recovery_of(reading: ws_read_head(store: store, name: workspace_head_name(writer: ws_writer(subject: subject, slot: slot, generation: 1))))
             let receipt = ws_read_receipt(store: store, name: workspace_finalize_receipt_name(invocation: invocation))
-            let verdict = workspace_invocation_standing(invocation: invocation, recovery: recovery, receipt: receipt)
+            let verdict = workspace_invocation_standing(invocation: invocation, recovery: recovery, receipt: receipt, ending: InvocationEndingEstablished)
             let second = ws_invocation(subject: subject, slot: slot, nonce: "run-b")
             let second_receipt = ws_read_receipt(store: store, name: workspace_finalize_receipt_name(invocation: second))
-            let second_verdict = workspace_invocation_standing(invocation: second, recovery: recovery, receipt: second_receipt)
+            let second_verdict = workspace_invocation_standing(invocation: second, recovery: recovery, receipt: second_receipt, ending: InvocationEndingUnestablished)
             let no_candidate = ws_name_is_absent(store: store, name: workspace_candidate_name(candidate: ws_candidate(subject: subject, slot: slot, revision: "rev-1")))
             // 1. THE FILES. Recovered, and the recovered manifest is the one the writer committed:
             //    one entry, the path it wrote, the bytes' own digest as the chunk address, the byte
             //    count the blob plane measured off the staged file.
+            // 1. THE FILES, BYTED -- through the recovered manifest's OWN durable references. The
+            //    entry names the chunk address; the plane's file transport fetches under that name and
+            //    re-digests what it read (bytes that do not answer to the name are a fault, never
+            //    content); workspace_file_recovery_of then refuses any chunk reading that does not
+            //    answer to THIS entry. The staging file and its captured reading appear nowhere in this
+            //    reader: lose the staging file, lose the writer's put response, and these legs still
+            //    read the worker's bytes back out of the store -- while a wrong address is missing and
+            //    wrong bytes under a true-looking address recover nothing.
             let files = match recovery {
               WorkspaceRecovered { stored: s } => match workspace_stored_entry_entry(stored: s) {
                 WorkspaceRevision { writer: _, parent: _, entries: es } =>
@@ -264,6 +303,28 @@ test fn one_invocation_that_ends_without_finalizing_leaves_its_files_recoverable
                         && (e.path as String) == "src/main.rs"
                         && fabric_blob_address_eq(a: e.chunk, b: address)
                         && measure_count(m: e.size) == measure_count(m: size)
+                        && match fabric_blob_file_get(root: root, address: e.chunk) {
+                          FabricBlobFileContent { address: got_addr, content: got, size: _ } =>
+                            fabric_blob_address_eq(a: got_addr, b: e.chunk)
+                              && (got as String) == worker_bytes
+                              && match workspace_file_recovery_of(entry: e, chunk: Present { value: WorkspaceChunkReading { address: got_addr, content: got } }) {
+                                WorkspaceFileBytes { path: p, content: c } => (p as String) == "src/main.rs" && (c as String) == worker_bytes
+                                _ => false
+                              }
+                              && match fabric_blob_file_get(root: root, address: tampered_address) {
+                                FabricBlobFileMissing { address: _ } => true
+                                _ => false
+                              }
+                              && match workspace_file_recovery_of(entry: e, chunk: Present { value: WorkspaceChunkReading { address: tampered_address, content: got } }) {
+                                WorkspaceFileUnavailable { path: _, cause: ChunkAddressMismatch { named: _, asked: _ } } => true
+                                _ => false
+                              }
+                              && match workspace_file_recovery_of(entry: e, chunk: Absent) {
+                                WorkspaceFileUnavailable { path: _, cause: ChunkNotSupplied } => true
+                                _ => false
+                              }
+                          _ => false
+                        }
                     Absent => false
                   }
                 WorkspaceFence { writer: _, parent: _ } => false
@@ -279,11 +340,14 @@ test fn one_invocation_that_ends_without_finalizing_leaves_its_files_recoverable
               _ => false
             }
             // 3. NO CANDIDATE, read at the candidate's own name -- an observation, not a silence.
-            // 4. SEPARATE HISTORIES. The second invocation of identical source asks a DIFFERENT
-            //    receipt name, and its own standing is interrupted at the same committed revision:
-            //    one invocation's ending cannot be answered for the other.
-            let separate = match second_verdict {
-              StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: AfterCommittedRevision { revision: _ } } } => true
+            // 4. SEPARATE HISTORIES, THE HONEST READING. run-a ended (witnessed inside this claim: its
+            //    callback completed in `wrote` without finalizing) and is interrupted at the committed
+            //    revision. run-b NEVER RAN -- no callback, no lease, no watcher can testify to its
+            //    lifecycle -- so its standing is UNOBSERVED, and the claim insists: an invocation that
+            //    never ran is not interrupted merely because its receipt is absent. And the two ask
+            //    DIFFERENT receipt names, so one invocation's ending can never answer for the other.
+            let run_b_unobserved = match second_verdict {
+              StandingUnobserved { invocation: i2, cause: StandingLifecycleUnestablished } => i_nonce_matches(i: i2, nonce: "run-b")
               _ => false
             }
             let names_apart = (workspace_finalize_receipt_name(invocation: invocation) as String) != (workspace_finalize_receipt_name(invocation: second) as String)
@@ -291,8 +355,9 @@ test fn one_invocation_that_ends_without_finalizing_leaves_its_files_recoverable
               StandingObserved { standing: StandingEnded { invocation: _, candidate: _, recovered: _ } } => false
               _ => true
             }
-            files && standing && no_candidate && separate && names_apart && not_ended
+            files && standing && no_candidate && run_b_unobserved && names_apart && not_ended
           })
+          }
         }
       }
       }
@@ -316,7 +381,8 @@ test fn a_store_that_did_not_answer_the_head_is_reported_unobserved_and_never_a_
   let verdict = workspace_invocation_standing(
     invocation: invocation,
     recovery: workspace_recovery_of(reading: ReadingHeadFault { fault: FabricStoreUnreachable { detail: "the store did not answer" as NonEmptyStr } }),
-    receipt: FinalizeReceiptAbsent
+    receipt: FinalizeReceiptAbsent,
+    ending: InvocationEndingEstablished
   )
   match verdict {
     StandingUnobserved { invocation: i, cause: StandingRecoveryUnreadable { cause: RecoveryHeadFault { fault: _ } } } => i_nonce_matches(i: i, nonce: "run-a")
@@ -337,7 +403,8 @@ test fn a_head_naming_an_object_the_store_cannot_return_is_unreadable_naming_its
   let verdict = workspace_invocation_standing(
     invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
     recovery: recovery,
-    receipt: FinalizeReceiptAbsent
+    receipt: FinalizeReceiptAbsent,
+    ending: InvocationEndingEstablished
   )
   match recovery {
     WorkspaceUnreadable { cause: RecoveryObjectAbsent { target: t, fault: _ } } =>
@@ -371,7 +438,8 @@ test fn a_receipt_the_store_could_not_read_is_unobserved_never_an_ending_and_nev
       let verdict = workspace_invocation_standing(
         invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
         recovery: recovery,
-        receipt: FinalizeReceiptFault { fault: FabricObjectMissing { object: target } }
+        receipt: FinalizeReceiptFault { fault: FabricObjectMissing { object: target } },
+        ending: InvocationEndingEstablished
       )
       match recovery {
         WorkspaceRecovered { stored: _ } => match verdict {
@@ -391,7 +459,8 @@ test fn a_receipt_naming_a_candidate_over_nothing_committed_is_reported_unobserv
   let verdict = workspace_invocation_standing(
     invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
     recovery: workspace_recovery_of(reading: ReadingHeadAbsent),
-    receipt: FinalizeReceiptPresent { candidate: ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: "rev-1") }
+    receipt: FinalizeReceiptPresent { candidate: ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: "rev-1") },
+    ending: InvocationEndingEstablished
   )
   match verdict {
     StandingUnobserved { invocation: _, cause: StandingReceiptWithoutCommit { candidate: _ } } => true
@@ -406,7 +475,8 @@ test fn nothing_committed_and_no_receipt_of_its_own_stands_running_and_is_not_in
   let verdict = workspace_invocation_standing(
     invocation: invocation,
     recovery: workspace_recovery_of(reading: ReadingHeadAbsent),
-    receipt: FinalizeReceiptAbsent
+    receipt: FinalizeReceiptAbsent,
+    ending: InvocationEndingRunning
   )
   match verdict {
     StandingObserved { standing: StandingRunning { invocation: i } } => i_nonce_matches(i: i, nonce: "run-a")
@@ -434,12 +504,14 @@ test fn the_interruption_point_is_read_off_the_recovered_entry_fence_and_revisio
       let at_revision = workspace_invocation_standing(
         invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
         recovery: workspace_recovery_of(reading: ReadingBodyHere { target: fabric_object_ref_of(object: revision_object), content: revision_object }),
-        receipt: FinalizeReceiptAbsent
+        receipt: FinalizeReceiptAbsent,
+        ending: InvocationEndingEstablished
       )
       let at_fence = workspace_invocation_standing(
         invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
         recovery: workspace_recovery_of(reading: ReadingBodyHere { target: fabric_object_ref_of(object: fence_object), content: fence_object }),
-        receipt: FinalizeReceiptAbsent
+        receipt: FinalizeReceiptAbsent,
+        ending: InvocationEndingEstablished
       )
       match at_revision {
         StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: AfterCommittedRevision { revision: _ } } } =>
@@ -450,5 +522,139 @@ test fn the_interruption_point_is_read_off_the_recovered_entry_fence_and_revisio
         _ => false
       }
     }
+  }
+}
+
+// ── THE LIFECYCLE AND OWNERSHIP WALLS (side-chat P1-1, P1-2, P1-3 reds target these) ──────────
+
+// AN INVOCATION WHOSE ENDING WAS NEVER OBSERVED IS NEVER REPORTED INTERRUPTED. The head is there, the
+// receipt is absent, and that is EXACTLY as much as anyone knows: no StandingInterrupted, no
+// StandingRunning -- an absent receipt is silence, not evidence of termination.
+test fn an_invocation_whose_ending_was_never_observed_is_never_reported_interrupted() -> Bool {
+  match sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
+    Absent => false
+    Present { value: digest } => {
+      let chunk = FabricBlobAddress { key: digest }
+      let size = byte_size(count: 14)
+      let object = ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size)
+      let verdict = workspace_invocation_standing(
+        invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-b"),
+        recovery: workspace_recovery_of(reading: ReadingBodyHere { target: fabric_object_ref_of(object: object), content: object }),
+        receipt: FinalizeReceiptAbsent,
+        ending: InvocationEndingUnestablished
+      )
+      match verdict {
+        StandingUnobserved { invocation: _, cause: StandingLifecycleUnestablished } => true
+        _ => false
+      }
+    }
+  }
+}
+
+// A CHECKPOINTED INVOCATION THAT IS STILL RUNNING IS REPORTED RUNNING, NOT INTERRUPTED. A committed
+// head with no receipt is also the shape of a live invocation past its first checkpoint; only the
+// end observation tells those apart, and a caller who says "still running" is heard.
+test fn a_checkpointed_invocation_still_running_is_reported_running_not_interrupted() -> Bool {
+  match sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
+    Absent => false
+    Present { value: digest } => {
+      let chunk = FabricBlobAddress { key: digest }
+      let size = byte_size(count: 14)
+      let object = ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size)
+      let verdict = workspace_invocation_standing(
+        invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-live"),
+        recovery: workspace_recovery_of(reading: ReadingBodyHere { target: fabric_object_ref_of(object: object), content: object }),
+        receipt: FinalizeReceiptAbsent,
+        ending: InvocationEndingRunning
+      )
+      match verdict {
+        StandingObserved { standing: StandingRunning { invocation: i } } => i_nonce_matches(i: i, nonce: "run-live")
+        _ => false
+      }
+    }
+  }
+}
+
+// AN ENTRY OF ANOTHER WORKSPACE IS NOT THIS INVOCATION'S RECOVERY. A valid, correctly hashed committed
+// entry belonging to workspace B, admitted through the recovery law, is never reported as invocation
+// A's interruption -- and the SAME entry over an invocation of B's own key interrupts as usual, so the
+// wall is ownership, not a blanket refusal.
+test fn a_valid_entry_from_another_workspace_is_not_reported_as_this_invocation_recovery() -> Bool {
+  match sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
+    Absent => false
+    Present { value: digest } => {
+      let chunk = FabricBlobAddress { key: digest }
+      let size = byte_size(count: 14)
+      let object = ws_revision_object(subject: "stage-1-run-9", slot: "checkpoint-worker", chunk: chunk, size: size)
+      let recovery = workspace_recovery_of(reading: ReadingBodyHere { target: fabric_object_ref_of(object: object), content: object })
+      let foreign = workspace_invocation_standing(
+        invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+        recovery: recovery,
+        receipt: FinalizeReceiptAbsent,
+        ending: InvocationEndingEstablished
+      )
+      let own = workspace_invocation_standing(
+        invocation: ws_invocation(subject: "stage-1-run-9", slot: "checkpoint-worker", nonce: "run-a"),
+        recovery: recovery,
+        receipt: FinalizeReceiptAbsent,
+        ending: InvocationEndingEstablished
+      )
+      match foreign {
+        StandingUnobserved { invocation: _, cause: StandingRecoveryOfForeignWorkspace { foreign_key: fk } } =>
+          (fk as String) == subject_slot_spelling(subject: "stage-1-run-9", slot: "checkpoint-worker")
+            && match own {
+              StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: AfterCommittedRevision { revision: _ } } } => true
+              _ => false
+            }
+        _ => false
+      }
+    }
+  }
+}
+
+// THE FILE WALL. The bytes recovered for an entry are the bytes THIS ENTRY named: a chunk reading
+// under the entry's own address recovers them; the same bytes under any other address recover nothing;
+// and no reading at all recovers nothing. The wet claim holds the same wall against a live plane.
+test fn recovered_file_bytes_must_answer_to_the_very_address_the_entry_names() -> Bool {
+  match sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
+    Absent => false
+    Present { value: digest } => {
+      match sha256_hex_digest(hex: "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809") {
+        Absent => false
+        Present { value: other } => {
+          let entry = ws_entry(chunk: FabricBlobAddress { key: digest }, size: byte_size(count: 14))
+          let bytes = "fn main() {} // the worker's only file" as NonEmptyStr
+          match workspace_file_recovery_of(entry: entry, chunk: Present { value: WorkspaceChunkReading { address: FabricBlobAddress { key: digest }, content: bytes } }) {
+            WorkspaceFileBytes { path: p, content: c } =>
+              (p as String) == "src/main.rs"
+                && (c as String) == "fn main() {} // the worker's only file"
+                && match workspace_file_recovery_of(entry: entry, chunk: Present { value: WorkspaceChunkReading { address: FabricBlobAddress { key: other }, content: bytes } }) {
+                  WorkspaceFileUnavailable { path: _, cause: ChunkAddressMismatch { named: _, asked: _ } } => true
+                  _ => false
+                }
+                && match workspace_file_recovery_of(entry: entry, chunk: Absent) {
+                  WorkspaceFileUnavailable { path: _, cause: ChunkNotSupplied } => true
+                  _ => false
+                }
+            _ => false
+          }
+        }
+      }
+    }
+  }
+}
+
+// AN INVOCATION THAT ENDED BEFORE ITS FIRST COMMIT ENDED WITHOUT COMMITMENT: not running (it ended),
+// not interrupted carrying files (there are none), no candidate and no recovered entry to misplace.
+test fn an_invocation_ended_before_its_first_commit_is_ended_without_commitment() -> Bool {
+  let verdict = workspace_invocation_standing(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-early"),
+    recovery: workspace_recovery_of(reading: ReadingHeadAbsent),
+    receipt: FinalizeReceiptAbsent,
+    ending: InvocationEndingEstablished
+  )
+  match verdict {
+    StandingObserved { standing: StandingEndedWithoutCommitment { invocation: i } } => i_nonce_matches(i: i, nonce: "run-early")
+    _ => false
   }
 }
