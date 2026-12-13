@@ -172,7 +172,7 @@ test fn floor_record_completeness_bare_name_refuses_every_field() -> CompileFixt
 data tag_reference_at_discriminant_seam_source: String = "module probe_floor_tag_ref_seam\nimport v2.std.compilers.target_model { PrefixToken }\nfn f() -> String { discriminant(v: PrefixToken {}) }\n"
 data tag_reference_unlisted_owner_source: String = "module probe_floor_tag_ref_unlisted\ntype Shape = Fielded { token: Int } | Bare\nfn f() -> String { discriminant(v: Fielded {}) }\n"
 data tag_reference_listed_arms_other_module_source: String = "module probe_floor_tag_ref_other_module\nimport v2.std.compilers.target_model { InfixToken, AlgebraPrimitive }\nfn f() -> Bool { discriminant(v: AlgebraPrimitive {}) == discriminant(v: InfixToken {}) }\n"
-data tag_reference_off_the_seam_source: String = "module probe_floor_tag_ref_off\ntype Shape = Fielded { token: Int } | Bare\nfn f() -> String { let v = Fielded {}\n  discriminant(v: v) }\n"
+data tag_reference_off_the_seam_source: String = "module probe_floor_tag_ref_off\ntype Shape = Fielded { token: Int } | Bare\nfn f() -> String { let v = Fielded { token: 0 }\n  discriminant(v: v) }\n"
 
 test fn floor_record_completeness_discriminant_tag_reference_stays_clean() -> CompileFixtureRow {
   blocking_count_is(source: tag_reference_at_discriminant_seam_source, wanted: "MissingField", expected: 0)
