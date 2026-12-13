@@ -1356,6 +1356,9 @@ data roadmap_decompositions: List<WorkDecomposition> = [
     // roadmap_authority.dag (child factory-attempt-execution-on-fabric-lease parent attempt-workspace-keyed-and-fenced).
     // The documented default: the parent's last stage (it decomposes into four, 0..3) into this item's stage 0.
     waits(item: "attempt-workspace-keyed-and-fenced", from_stage: 3, into_stage: 0),
+    // execution-attempt-one-record decomposes into two stages (0: the record migration + compatibility reader,
+    // delivered in #17958; 1: the controller identity + effect-attempt record); this item consumes its final stage.
+    waits(item: "execution-attempt-one-record", from_stage: 1, into_stage: 0),
   ], stages: [
     [
       leaf(label: "cut 1 of section 7 of gunbc.plans.factory_dogfood: attempt_standing(node), a pure fold over recorded facts with every reader on it, derives never-started, running or unobserved, and terminal standing from the same facts across a controller restart; the capture store, capture intent, commit outcome and CaptureOwed are deleted in the same change", days: 5),
@@ -1496,7 +1499,7 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "L1: gunbc.compute.attempt_lifecycle AttemptRecord re-expressed on the canonical product.fabric.execution Attempt<P>/ExecutionAttemptLineage<P>; its duplicated String identity/reference DELETED, and every consumer of that identity (host_capacity, test_run, compute_attempt_slots_root, and the harness/systemd/dispatch importers) migrated in the same PR; the compute provider reads it; red: a retry that does not cite its cause receipt is refused, and the compute provider's recovery still refuses a stale generation after migration; positive controls on the real compute route", days: 3),
     ],
     [
-      leaf(label: "L2: gunbc.compute.durable_attempt_controller ControllerAttempt's duplicated identity DELETED with its consumers migrated in the same PR; the effect-attempt record added in std.temporal_effect beside EffectAttemptIntent (a work Attempt holds its effect attempts -- submission, publication, cancellation, release -- each bound to its own authorization and EffectAttemptIntent), referenced by product.fabric.execution; red: an effect attempt authorized for one intent cannot be replayed for another", days: 4),
+      leaf(label: "L2: gunbc.compute.durable_attempt_controller ControllerAttempt's duplicated identity DELETED with its consumers migrated in the same PR; the effect-attempt record added in std.temporal_effect beside EffectAttemptIntent (a work Attempt holds its effect attempts -- submission, publication, cancellation, release -- each bound to its own authorization and EffectAttemptIntent), referenced by product.fabric.execution; ALSO carries the std.temporal_effect.LeaseEpoch representation migration carried forward from S4b's accepted handback (roadmap_authority lease-fence-one-identity, PR #17850) -- the fence stays std.durable_fence, but LeaseEpoch's representation is reconciled with the one execution-attempt record here; red: an effect attempt authorized for one intent cannot be replayed for another", days: 4),
     ],
   ]),
   decomposition(node: "demand-serve-program-image", waits_on: [
