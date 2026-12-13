@@ -5998,22 +5998,13 @@ pub fn ambiguous_leaf_value_ref_diagnostics(
 
 pub fn shared_type_consistency_diagnostics(
     typed: Rc<ResolvedGraph>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    shared_types: Rc<SharedTypes>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     {
-        let built = crate::v1_compiler_infer::emit_graph_info_build_state(typed.modules.clone());
-        let index = built.type_summaries.clone();
-        let recursive_type_set =
-            crate::v1_compiler_infer::compute_emit_recursive_type_set(typed.modules.clone());
-        let shared = build_shared_types(
-            index,
-            recursive_type_set,
-            RenderTarget::Rust,
-            built.type_decl_items.clone(),
-        );
+        let source_indices = merged_module_source_indices(typed.modules.clone());
         Rc::new({
             let mut __result = Vec::new();
-            for leaf in shared.inconsistent_leaves.clone().iter().cloned() {
+            for leaf in shared_types.inconsistent_leaves.clone().iter().cloned() {
                 __result.extend(
                     (*{
                         let declarers = ambiguous_leaf_owner_candidates(
@@ -7981,6 +7972,16 @@ pub fn emit_rust_selected(
             return Rc::new(EmitResult {
                 files: Rc::new(vec![]),
                 diagnostics: symbol_collisions.clone(),
+                emitted_edges: Rc::new(vec![]),
+                rust_crates: Rc::new(vec![]),
+            });
+        }
+        let shared_consistency_diags =
+            shared_type_consistency_diagnostics(typed.clone(), shared_types);
+        if ((shared_consistency_diags.clone().len() as i64) > 0) {
+            return Rc::new(EmitResult {
+                files: Rc::new(vec![]),
+                diagnostics: shared_consistency_diags.clone(),
                 emitted_edges: Rc::new(vec![]),
                 rust_crates: Rc::new(vec![]),
             });
