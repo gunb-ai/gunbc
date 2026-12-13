@@ -1,12 +1,6 @@
 module test.claim.process_lease_plan_is_not_a_refusal_witness
 
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-}
+import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_located, severity_blocking, cmp_eq }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -28,11 +22,10 @@ data refusal_as_a_plan_source: String = "module process_lease_plan_negative\nimp
 data start_as_a_plan_source: String = "module process_lease_plan_positive\nimport gunbc.session_lease { ProcessLeasePlan, Start }\nimport std.upsert_decision { UpsertDecision, Apply }\nfn f() -> UpsertDecision<ProcessLeasePlan> {\n  Apply { plan: Start }\n}\n"
 
 // THE COUNT IS SCOPED TO A CLASS AND A SUBJECT, WHICH IS WHAT THIS INSTRUMENT CAN SAY.
-// compile_dag_diagnostic_census reports the rows of the WHOLE compilation the fixture is handed
-// to, its imported closure included -- its own carrier note says so -- so a total count is a
-// claim about the corpus rather than about the fixture. Measured here: the two sources carry 3
-// and 2 rows and differ at exactly one key. Scoping to it is what makes the remaining row
-// attributable to the plan these two fixtures differ by.
+// The runner fixture compiles the WHOLE compilation the source is handed to, its imported closure
+// included -- so a total count is a claim about the corpus rather than about the fixture. Measured
+// here: the two sources carry 3 and 2 rows and differ at exactly one key. Scoping to it is what
+// makes the remaining row attributable to the plan these two fixtures differ by.
 data target_class: String = "InternalError"
 
 data target_subject: String = "variable:RefuseForeignOwner"
@@ -40,32 +33,10 @@ data target_subject: String = "variable:RefuseForeignOwner"
 // Absent, not zero, on the NotRunnable arm: a census that could not run is not a census that
 // saw nothing, and collapsing them would be the fail-open the census module deleted from its
 // own API.
-fn census_rows(source: String) -> List<CompileDiagnosticCensusRow>? {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => Present { value: rows }
-    CensusNotRunnable { cause: _ } => Absent
-  }
+test fn w_a_refusal_cannot_be_written_as_a_lease_plan() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: refusal_as_a_plan_source)), selector: selector_located(diagnostic_class: target_class, subject_name: target_subject, severity: severity_blocking()), cmp: cmp_eq(), k: 1)
 }
 
-fn target_key_count_of(source: String) -> Int {
-  match census_rows(source: source) {
-    Present { value: rows } =>
-      census_total_count(
-        rows: rows
-          |> filter(r =>
-            (r.diagnostic_class as String) == target_class
-              && r.subject_name == target_subject
-              && r.blocking
-          )
-      )
-    Absent => -1
-  }
-}
-
-test fn w_a_refusal_cannot_be_written_as_a_lease_plan() -> Bool {
-  target_key_count_of(source: refusal_as_a_plan_source) == 1
-}
-
-test fn w_a_real_plan_on_the_same_arm_is_admitted() -> Bool {
-  target_key_count_of(source: start_as_a_plan_source) == 0
+test fn w_a_real_plan_on_the_same_arm_is_admitted() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: start_as_a_plan_source)), selector: selector_located(diagnostic_class: target_class, subject_name: target_subject, severity: severity_blocking()), cmp: cmp_eq(), k: 0)
 }

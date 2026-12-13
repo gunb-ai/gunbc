@@ -82,6 +82,7 @@ use crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::{
     DataVariantBareString, DataVariantInternalTagged, DataVariantSpellingRefused,
     DataVariantUntagged,
 };
+pub use crate::v1_compiler_infer_emit_info::SharedTypes;
 pub use crate::v1_compiler_infer_emit_info::{DataVariantWireSpelling, EmitGraphInfo, TypeSummary};
 use crate::v1_compiler_infer_env::GlobalBareLookupState::*;
 use crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::{
@@ -1603,7 +1604,12 @@ pub fn emit_node_type(
     target: RenderTarget,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
-    render_node_type(n, target, v1_rt::rc_empty_set::<String>(), source_indices)
+    render_node_type(
+        n,
+        target,
+        crate::v1_compiler_infer_emit_info::empty_shared_types(),
+        source_indices,
+    )
 }
 
 pub fn named_type_vars_in_inferred(inferred: Option<Rc<InferredNode>>) -> Rc<Vec<String>> {
@@ -1663,7 +1669,7 @@ pub fn render_named_type_base(
                 __result.push(render_node_type(
                     crate::v1_std_core::param_node_type_expr(p.clone()),
                     target.clone(),
-                    v1_rt::rc_empty_set::<String>(),
+                    crate::v1_compiler_infer_emit_info::empty_shared_types(),
                     source_indices.clone(),
                 ));
             }
@@ -1695,7 +1701,7 @@ pub fn render_named_type_base(
 pub fn render_node_type(
     n: Rc<Node>,
     target: RenderTarget,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
@@ -1826,9 +1832,13 @@ pub fn render_node_type(
         }
         let is_conj = (n.connective.clone() == Connective::Conj);
         let is_disj = (n.connective.clone() == Connective::Disj);
-        let shared = v1_rt::set_contains(
-            &shared_types,
+        let shared = crate::v1_compiler_infer_emit_info::reference_is_shared_type(
+            n.clone(),
             crate::v1_std_core::qualified_last_segment(tn.clone()),
+            shared_types.clone(),
+            source_indices.clone(),
+            crate::v1_compiler_infer_env::empty_type_env(),
+            "render_node_type".to_string(),
         );
         if is_disj.clone() {
             {
@@ -2865,7 +2875,7 @@ pub fn shell_channel_realized_by_target(c: ShellResultChannel, target: RenderTar
         if ((c.clone() == ShellResultChannel::ShellChanOverran)
             || (c.clone() == ShellResultChannel::ShellChanWallDeadlineSeconds))
         {
-            false
+            target_is_rust(target.clone())
         } else {
             target_renders_shell_transport(target.clone())
         }
@@ -6302,6 +6312,54 @@ pub fn shell_argv_expression_diagnostics(
     }
 }
 
+pub fn declares_deadline_and_capture_channels(
+    op_node: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    {
+        let chans = Rc::new({
+            let mut __result = Vec::new();
+            for ch in shell_output_channel_fields(op_node).iter().cloned() {
+                __result.extend(
+                    (*match shell_result_channel_of_key(shell_output_channel_of_field(
+                        ch.clone(),
+                        source_indices.clone(),
+                    )) {
+                        Some(c) => Rc::new(vec![c.clone()]),
+                        std::option::Option::None => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let has_deadline = {
+            let mut __found = false;
+            for c in chans.iter().cloned() {
+                if ((c.clone() == ShellResultChannel::ShellChanOverran)
+                    || (c.clone() == ShellResultChannel::ShellChanWallDeadlineSeconds))
+                {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        };
+        let has_capture = {
+            let mut __found = false;
+            for c in chans.iter().cloned() {
+                if shell_channel_is_capture_accounting(c.clone()) {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        };
+        (has_deadline.clone() && has_capture.clone())
+    }
+}
+
 pub fn unmodeled_shell_transport_operation_diagnostics(
     tm: Rc<TypedModule>,
     item: Rc<Node>,
@@ -6380,7 +6438,20 @@ match crate::v1_std_core::classify_transport(t.clone(), si.clone()) {
                     },
 }).iter().cloned()); } __result })
                 };
-v1_rt::concat(shell_argv_expression_diagnostics(t.clone(), op_node.clone(), env.clone(), module_name.clone(), service_name.clone(), target.clone()), output_diags.clone())
+let deadline_capture_diags = if (target_is_rust(target.clone()) && declares_deadline_and_capture_channels(op_node.clone(), si.clone())) {
+                    Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
+    transport_kind: "shell".to_string(),
+    service: service_name.clone(),
+    operation: crate::v1_compiler_infer_env::authored_name(env.clone(), op_node.clone()),
+    declaring_module: module_name.clone(),
+    target: render_target_name(target.clone()),
+    missing_realization_fact: "the overrun/wall-deadline result pair and the capture-accounting channels cannot both be realized by one compiled shell lowering; bind a realization handler or drop one".to_string(),
+    span: t.span.clone(),
+}), module_name.clone())])
+                } else {
+                    Rc::new(vec![])
+                };
+v1_rt::concat(v1_rt::concat(shell_argv_expression_diagnostics(t.clone(), op_node.clone(), env.clone(), module_name.clone(), service_name.clone(), target.clone()), deadline_capture_diags.clone()), output_diags.clone())
 },
     _ => Rc::new(vec![]),
 }

@@ -7,7 +7,7 @@ import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 import std.content_hash { Sha256Digest, sha256_hex_digest, sha256_hex_of_text }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused, filesystem_read_outcome }
-import gunbc.compute.restricted_compile_units { RestrictedCompileApprovedBundles, RestrictedCompileBundleBuild, restricted_compile_approved_bundles }
+import gunbc.compute.restricted_compile_units { RestrictedCompileApprovedBundles, RestrictedCompileBundleBuild, RestrictedCompileBundleBuiltByTheRecipe, restricted_compile_approved_bundles }
 import extdeps.toolchain.types { TargetTriple, Aarch64, X86_64, UnknownVendor, Linux, Gnu }
 
 // It reads the checkout's Cargo.lock.
@@ -77,8 +77,8 @@ data w_changed_text: String = "fixture Cargo.lock, a dependency line added\n"
 fn w_bundle() -> RestrictedCompileApprovedBundles? {
   match sha256_hex_digest(hex: sha256_hex_of_text(text: w_approved_text)) {
     Present { value: d } => Present { value: RestrictedCompileApprovedBundles { lockfile_sha256: d, builds: [
-      RestrictedCompileBundleBuild { triple: TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } }, version: "fixture-lock" },
-      RestrictedCompileBundleBuild { triple: TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } }, version: "fixture-lock-x86_64-unknown-linux-gnu" },
+      RestrictedCompileBundleBuild { triple: TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } }, version: "fixture-lock", digests: RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256: d, archive_sha256: d } },
+      RestrictedCompileBundleBuild { triple: TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } }, version: "fixture-lock-x86_64-unknown-linux-gnu", digests: RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256: d, archive_sha256: d } },
     ] } }
     Absent => none
   }
