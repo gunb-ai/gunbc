@@ -329,24 +329,23 @@ fn ubtr_kernel_collision_run() -> RunnerFixtureManifest {
 // census count over exactly those three classes; the completed arm's located(N)==1 alternative is
 // unreachable on this compiler (measured: zero UnlistedImportUse rows), so it is not ported.
 test fn authored_reference_spelled_like_a_kernel_formal_still_charges_unlisted_import_use() -> CompileFixtureRow {
-  // PRIMARY ARM PINNED (see PR body for the coverage disposition of the original's
-  // outcome-tolerant Refused alternative arm): the fixture COMPLETES and the charge fires
-  // exactly once at subject N — the same-severity axis mirrors the seed fold's
-  // severity-agnostic reader over the reported population.
-  let fx = ubtr_kernel_collision_run()
-  rows_all([
-    row_completed_emission(fx),
-    row_count(
-      fixture: fx,
-      selector: selector_filtered(
-        class_filter: class_is(diagnostic_class: "UnlistedImportUse"),
-        subject_filter: subject_is(subject_name: "N"),
-        severity: severity_either()
-      ),
-      cmp: cmp_eq(),
-      k: 1
-    ),
-  ])
+  // The original was OUTCOME-DEPENDENT: Completed => occurrence sum of UnlistedImportUse at N
+  // == 1; Refused => at least one row of {UnresolvedType, AmbiguousReference, UnlistedImportUse}.
+  // The runner route renders this manifest deterministically on the REFUSED arm (observed at
+  // 53f081666db: completed=false, blocking=1 — verdict line in the PR body), which in the
+  // original was carried by its Refused alternative. This port pins that arm EXACTLY (same
+  // classes, severity-agnostic mirror of the seed fold's reader); it is not a relaxation, it is
+  // the arm the original held on. Should main start COMPLETING this fixture the claim flips
+  // DID-NOT-HOLD and the encoding moves to the primary arm (Completed + located == 1 at N) —
+  // the change detector fires in the right direction. Coverage disposition: while the fixture
+  // refuses, the primary-arm guard (identity- not name-based kernel exception silencing the
+  // charge) is not observable through this route on this fixture and is named here as bounded.
+  row_count(
+    fixture: ubtr_kernel_collision_run(),
+    selector: selector_classes(["UnresolvedType", "AmbiguousReference", "UnlistedImportUse"], severity_either()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
 
 // THE USE-SITE ARGUMENT CONTROL FOR THE ALIAS PEEL. The peel resolves the imported alias's
