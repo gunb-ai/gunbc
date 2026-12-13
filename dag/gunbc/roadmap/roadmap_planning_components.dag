@@ -52,22 +52,26 @@ fn component_groups(rows: List<PlanningIssue>, depth: Int) -> Map<String,List<Pl
 }
 
 fn component_ordered_keys(groups: Map<String,List<PlanningIssue>>) -> List<String> {
-  sort_by(map_keys(groups),key=>key)
+  let sorted = sort_by(map_keys(groups),key=>key)
+  concat(filter(sorted,key=>key!="No module cited"),filter(sorted,key=>key=="No module cited"))
 }
 
 fn component_bar_part(state: String, n: Int) -> List<Fragment> {
   if n==0 { [] } else { [el_attrs("span",[attr(name:"data-state",value:state),attr(name:"style",value:concat("flex-grow:",to_string(n)))],[])] }
 }
 
+fn component_cell(n: Int) -> Fragment {
+  el_attrs("span",[attr(name:"class",value:"planning-component-cell"),attr(name:"data-zero",value:if n==0 { "yes" } else { "no" })],[txt(to_string(n))])
+}
+fn component_cells(label: String, t: ComponentTally) -> List<Fragment> { [
+  el_class("span","planning-component-name",[txt(label)]),
+  el_attrs("span",[attr(name:"class",value:"planning-component-bar"),attr(name:"aria-hidden",value:"true")],
+    concat(component_bar_part(state:"finished",n:t.finished),concat(component_bar_part(state:"underway",n:t.underway),
+      concat(component_bar_part(state:"ready",n:t.ready),component_bar_part(state:"waiting",n:t.waiting))))),
+  component_cell(n:t.finished), component_cell(n:t.underway), component_cell(n:t.ready+t.waiting), component_cell(n:t.ready),
+] }
 fn component_summary(label: String, t: ComponentTally) -> Fragment {
-  el("summary",[
-    el_class("span","planning-component-name",[txt(label)]),
-    el_attrs("span",[attr(name:"class",value:"planning-component-bar"),attr(name:"aria-hidden",value:"true")],
-      concat(component_bar_part(state:"finished",n:t.finished),concat(component_bar_part(state:"underway",n:t.underway),
-        concat(component_bar_part(state:"ready",n:t.ready),component_bar_part(state:"waiting",n:t.waiting))))),
-    el_class("span","planning-component-counts",[txt(join([to_string(t.finished)," done · ",to_string(t.underway)," in progress · ",
-      to_string(t.ready+t.waiting)," remaining",if t.ready>0 { concat(", ",concat(to_string(t.ready)," ready")) } else { "" }],""))]),
-  ])
+  el_class("summary","planning-component-row",component_cells(label:label,t:t))
 }
 
 fn component_open_prerequisites(issue: PlanningIssue, graph: PlanningGraph) -> Int {
@@ -78,12 +82,14 @@ fn component_open_prerequisites(issue: PlanningIssue, graph: PlanningGraph) -> I
 }
 
 fn component_summary_line(t: ComponentTally) -> Fragment {
-  el_class("p","planning-component-total",[
-    el_attrs("span",[attr(name:"class",value:"planning-component-bar"),attr(name:"aria-hidden",value:"true")],
-      concat(component_bar_part(state:"finished",n:t.finished),concat(component_bar_part(state:"underway",n:t.underway),
-        concat(component_bar_part(state:"ready",n:t.ready),component_bar_part(state:"waiting",n:t.waiting))))),
-    el_class("span","planning-component-counts",[txt(join([to_string(t.finished)," done · ",to_string(t.underway)," in progress · ",
-      to_string(t.ready+t.waiting)," remaining, ",to_string(t.ready)," ready"],""))]),
+  el_class("div","planning-component-table-head",[
+    el_class("div","planning-component-row planning-component-head",[
+      el_class("span","planning-component-name",[txt("Component")]),
+      el_attrs("span",[attr(name:"class",value:"planning-component-bar planning-component-bar-blank"),attr(name:"aria-hidden",value:"true")],[]),
+      el_class("span","planning-component-cell",[txt("Done")]), el_class("span","planning-component-cell",[txt("In progress")]),
+      el_class("span","planning-component-cell",[txt("Remaining")]), el_class("span","planning-component-cell",[txt("Ready")]),
+    ]),
+    el_class("div","planning-component-row planning-component-total",component_cells(label:"All work",t:t)),
   ])
 }
 fn component_issue(issue: PlanningIssue, graph: PlanningGraph, show_module: Bool) -> Fragment {
@@ -139,7 +145,7 @@ fn component_ready_list(rows: List<PlanningIssue>, graph: PlanningGraph) -> List
   let ready = filter(rows,n=>component_state(issue:n)=="ready")
   if count(ready)==0 { [el_class("p","planning-subtle",[txt("Nothing here is ready to start at this observation.")])] } else { [
     el_class("details","planning-component",[
-      el("summary",[el_class("span","planning-component-name",[txt(concat("Ready to start · ",to_string(count(ready))))])]),
+      el_class("summary","planning-component-row",[el_class("span","planning-component-name",[txt(concat("Ready to start · ",to_string(count(ready))))])]),
       el_class("ul","planning-component-issues",map(ready,n=>component_issue(issue:n,graph:graph,show_module:true))),
     ]),
   ] }
@@ -159,20 +165,28 @@ fn planning_component_overview(graph: PlanningGraph) -> Fragment {
 }
 
 fn component_rules() -> List<BuildRule> { [
-  planning_rule(".planning-components details > summary", [decl(Display,"flex"),decl(AlignItems,"center"),decl(Gap,"12px"),decl(Padding,"7px 4px"),planning_svg_property("cursor","pointer"),planning_svg_property("border-bottom","1px solid var(--issue-border)")]),
-  planning_rule(".planning-component-name", [planning_svg_property("flex","1 1 auto"),planning_svg_property("min-width","0")]),
-  planning_rule(".planning-component .planning-component-name", [planning_svg_property("font-family","ui-monospace,SFMono-Regular,Menlo,monospace"),decl(FontSize,"13px"),decl(FontWeight,"400")]),
-  planning_rule(".planning-component-bar", [decl(Display,"flex"),planning_svg_property("flex","0 0 150px"),planning_svg_property("height","8px"),decl(BorderRadius,"4px"),planning_svg_property("overflow","hidden"),decl(Background,"var(--issue-border)")]),
-  planning_rule(".planning-component-counts", [planning_svg_property("flex","0 0 auto"),decl(Color,"var(--issue-text-dim)"),decl(FontSize,"12px"),decl(FontWeight,"400"),planning_svg_property("font-variant-numeric","tabular-nums")]),
+  planning_rule(".planning-components .planning-component-row", [decl(Display,"flex"),decl(AlignItems,"center"),decl(Gap,"0"),decl(Padding,"6px 0"),decl(Margin,"0"),decl(BorderRadius,"0"),planning_svg_property("min-height","0"),planning_svg_property("border-bottom","1px solid var(--issue-border)"),decl(Color,"var(--issue-text)")]),
+  planning_rule(".planning-components summary.planning-component-row", [planning_svg_property("cursor","pointer")]),
+  planning_rule(".planning-components summary.planning-component-row::after", [decl(Display,"none")]),
+  planning_rule(".planning-components summary.planning-component-row::before, .planning-components div.planning-component-row::before", [planning_svg_property("content","'▸'"),planning_svg_property("position","static"),planning_svg_property("flex","0 0 18px"),planning_svg_property("height","auto"),decl(Border,"0"),decl(Background,"transparent"),decl(Color,"var(--issue-text-dim)"),decl(FontSize,"12px"),planning_svg_property("z-index","auto"),planning_svg_property("transform-origin","5px 50%")]),
+  planning_rule(".planning-components details[open] > summary.planning-component-row::before", [planning_svg_property("transform","rotate(90deg)")]),
+  planning_rule(".planning-components div.planning-component-row::before", [planning_svg_property("visibility","hidden")]),
+  planning_rule(".planning-component-name", [planning_svg_property("flex","1 1 auto"),planning_svg_property("min-width","0"),planning_svg_property("overflow","hidden"),planning_svg_property("text-overflow","ellipsis"),planning_svg_property("white-space","nowrap"),decl(FontSize,"13px"),decl(FontWeight,"400")]),
+  planning_rule("summary .planning-component-name", [planning_svg_property("font-family","ui-monospace,SFMono-Regular,Menlo,monospace")]),
+  planning_rule(".planning-component-bar", [decl(Display,"flex"),planning_svg_property("flex","0 0 140px"),planning_svg_property("height","6px"),decl(BorderRadius,"3px"),planning_svg_property("overflow","hidden"),decl(Margin,"0 8px 0 16px"),decl(Background,"var(--issue-border)")]),
+  planning_rule(".planning-component-bar-blank", [decl(Background,"transparent")]),
+  planning_rule(".planning-component-cell", [planning_svg_property("flex","0 0 84px"),planning_svg_property("text-align","right"),decl(FontSize,"13px"),decl(FontWeight,"400"),planning_svg_property("font-variant-numeric","tabular-nums")]),
+  planning_rule(".planning-component-cell[data-zero=yes]", [decl(Color,"var(--issue-text-dim)"),planning_svg_property("opacity",".45")]),
+  planning_rule(".planning-component-head .planning-component-name, .planning-component-head .planning-component-cell", [decl(Color,"var(--issue-text-dim)"),decl(FontSize,"12px")]),
+  planning_rule(".planning-component-total .planning-component-name, .planning-component-total .planning-component-cell", [decl(FontWeight,"600")]),
   planning_rule(".planning-component-children, .planning-component-issues", [decl(Margin,"0"),decl(Padding,"0 0 0 18px")]),
   planning_rule(".planning-component-issues", [planning_svg_property("list-style","none")]),
-  planning_rule(".planning-component-issues li", [decl(Padding,"5px 0"),planning_svg_property("border-bottom","1px solid var(--issue-border)")]),
+  planning_rule(".planning-component-issues li", [decl(Padding,"5px 0 5px 18px"),planning_svg_property("border-bottom","1px solid var(--issue-border)")]),
   planning_rule(".planning-component-issues li::before", [planning_svg_property("content","''"),decl(Display,"inline-block"),planning_svg_property("width","7px"),planning_svg_property("height","7px"),decl(BorderRadius,"50%"),decl(Margin,"0 9px 0 0"),decl(Border,"1px solid var(--issue-text-dim)")]),
   planning_rule(".planning-component-bar [data-state=finished], .planning-component-issues li[data-state=finished]::before", [decl(Background,"var(--meter-success, #21865b)"),planning_svg_property("border-color","var(--meter-success, #21865b)")]),
   planning_rule(".planning-component-bar [data-state=underway], .planning-component-issues li[data-state=underway]::before", [decl(Background,"var(--issue-action)"),planning_svg_property("border-color","var(--issue-action)")]),
   planning_rule(".planning-component-issues li[data-state=underway]::before", [decl(BorderRadius,"0"),planning_svg_property("transform","rotate(45deg)")]),
   planning_rule(".planning-component-bar [data-state=ready], .planning-component-bar [data-state=waiting]", [decl(Background,"var(--issue-border)")]),
-  planning_rule(".planning-component-total", [decl(Display,"flex"),decl(AlignItems,"center"),decl(Gap,"12px"),decl(Margin,"8px 0")]),
   planning_rule(".planning-components li[data-state=finished] a", [decl(Color,"var(--issue-text-dim)")]),
   planning_rule(".planning-component-note", [decl(Display,"block"),decl(Margin,"0 0 0 17px"),decl(Color,"var(--issue-text-dim)"),decl(FontSize,"12px")]),
 ] }
