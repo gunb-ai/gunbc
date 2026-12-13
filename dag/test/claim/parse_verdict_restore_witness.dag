@@ -11,71 +11,46 @@ import gunbc.parse_verdict_restore {
   parse_verdict_locate_script,
   parse_verdict_ancestor_sha_expr,
   parse_verdict_receipts_restore_step,
+  parse_verdict_receipts_restore_id,
   parse_verdict_restore_if,
+  parse_verdict_restore_receipts_key,
+  parse_verdict_restore_receipts_restore_keys,
   parse_verdict_reuse_command,
   parse_verdict_reuse_walk_step,
   parse_verdict_record_step,
   parse_verdict_record_script,
-  parse_verdict_restored_ancestor_expression,
+  parse_verdict_restored_publication_expression,
+  parse_verdict_population_digest_script,
 }
-import gunbc.parse_verdict_publish { parse_verdict_identity_blob_file, parse_verdict_receipts_file, parse_verdict_unit_path }
+import gunbc.parse_verdict_publish {
+  parse_verdict_identity_blob_file,
+  parse_verdict_receipts_file,
+  parse_verdict_unit_path,
+  parse_verdict_publish_cache_key,
+}
+import gunbc.parse_verdict_schema { parse_verdict_restore_cache_key_basename }
 import extdeps.github.expressions { serialize_expression }
 
-fn restore_step_is_exact_restore_on_pull_request(step: Step, key_marker: String) -> Bool {
-  match step {
-    UsesStep { name: _, id: _, uses: u, with: w, env: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
-      (action_release_uses_text(action_release: u) == action_release_uses_text(action_release: cache_restore_action))
-        && (action_release_uses_text(action_release: u) != action_release_uses_text(action_release: cache_save_action))
-        && (match c { Present { value: v } => string_contains(s: v, pattern: parse_verdict_restore_if())  Absent => false })
-        && match w {
-          Present { value: kvs } =>
-            any(kvs, kv => kv.key == "key")
-              && any(kvs, kv => kv.key == "path")
-              && (any(kvs, kv => kv.key == "restore-keys") == false)
-          Absent => false
-        }
-    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
-  }
-}
-
-// POSITIVE CONTROL, ROUTE ASSERTED: the restore is the cache RESTORE action (not save), guarded by
-// the pull-request scope, with an exact key and no restore-keys, which a near-identity hit would need.
-test fn the_base_sha_entries_are_restored_exactly_on_pull_request_only() -> Bool {
-  restore_step_is_exact_restore_on_pull_request(step: parse_verdict_receipts_restore_step(ordinal: 3), key_marker: "")
-    && (parse_verdict_restore_if() != materialization_publish_if())
-}
-
-// The walk that consumes them is the reuse walk: it names --reuse-from, and writes nothing.
-test fn the_pull_request_walk_reuses_and_does_not_publish() -> Bool {
-  string_contains(s: parse_verdict_reuse_command(), pattern: " --reuse-from ")
-    && (string_contains(s: parse_verdict_reuse_command(), pattern: "--receipts") == false)
-    && (string_contains(s: parse_verdict_reuse_command(), pattern: "--write-identity") == false)
-}
-
-// The locator is bounded newest-first: ordinal 0 is the base itself (--skip=0), the script walks
-// first-parent only, and the restore key reads the ordinal's own output, not a prefix.
-test fn the_locator_walks_first_parent_ancestors_of_the_base_exactly() -> Bool {
-  string_contains(s: parse_verdict_locate_script(), pattern: "--first-parent")
-    && string_contains(s: parse_verdict_locate_script(), pattern: "--skip=0")
-    && string_contains(s: parse_verdict_locate_script(), pattern: "--skip=11")
-    && (string_contains(s: parse_verdict_locate_script(), pattern: "--skip=12") == false)
-    && string_contains(s: parse_verdict_ancestor_sha_expr(ordinal: 3), pattern: "steps.parse_ancestors.outputs.a3")
-}
-
-fn yaml_text(v: YamlValue) -> String {
-  match v {
-    YamlString { value: t } => t
-    _ => ""
-  }
-}
-
-fn step_cache_path(step: Step) -> String {
+fn step_with_value(step: Step, wanted: String) -> String {
   match step {
     UsesStep { name: _, id: _, uses: _, with: w, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
       match w {
-        Present { value: kvs } => fold(kvs, init: "", f: fn(acc, e) { if e.key == "path" { yaml_text(v: e.value) } else { acc } })
+        Present { value: kvs } =>
+          fold(kvs, init: "", f: fn(acc, e) {
+            if e.key == wanted {
+              match e.value { YamlString { value: t } => t  _ => acc }
+            } else { acc }
+          })
         Absent => ""
       }
+    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => ""
+  }
+}
+
+fn step_uses_text(step: Step) -> String {
+  match step {
+    UsesStep { name: _, id: _, uses: u, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      action_release_uses_text(action_release: u)
     RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => ""
   }
 }
@@ -89,34 +64,119 @@ fn step_condition(step: Step) -> String {
   }
 }
 
-// THE CHAIN IS GATED ON A COMPLETE PUBLICATION: the restore for ordinal 3 runs only while no
-// nearer ordinal hit, so the nearest COMPLETE, COMPATIBLE publication is the one the verb decides
-// against. Identity and receipts are one cache unit under a key embedding the compiler identity,
-// so a miss (incompatible or evicted) means both are absent and the chain proceeds to the next ancestor.
-test fn the_restore_chain_takes_the_first_complete_publication_and_never_falls_through() -> Bool {
-  let receipts = step_condition(step: parse_verdict_receipts_restore_step(ordinal: 3))
-  string_contains(s: receipts, pattern: "steps.parse_receipts_0.outputs['cache-hit'] != 'true'")
-    && string_contains(s: receipts, pattern: "steps.parse_receipts_2.outputs['cache-hit'] != 'true'")
-    && (string_contains(s: receipts, pattern: "parse_receipts_3") == false)
-    && (string_contains(s: receipts, pattern: "parse_receipts_4") == false)
+fn step_cache_path(step: Step) -> String {
+  step_with_value(step: step, wanted: "path")
+}
+
+// THE PARSE UNIT IS RESTORED BY CONTENT, UNDER A COMPILER-IDENTITY PREFIX. POSITIVE CONTROL, ROUTE
+// ASSERTED: the step is the cache RESTORE action (not save), guarded by the pull-request scope, and it
+// carries BOTH a key and a DECLARED restore-keys fallback. That is the shape the content-not-commit ruling
+// leaves the parse family with (gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01):
+// the exact key is <compiler identity>-<population digest>, and the fallback is the compiler identity ALONE,
+// which is what makes reuse partial. A near-identity that dropped the fallback turns reuse all-or-nothing
+// (a one-module PR reparses all 10,771) and fails here; one that put a commit into either key fails on the
+// two negative assertions below.
+test fn the_parse_unit_is_restored_by_content_under_the_compiler_prefix() -> Bool {
+  let step = parse_verdict_receipts_restore_step()
+  let key = step_with_value(step: step, wanted: "key")
+  let keys = step_with_value(step: step, wanted: "restore-keys")
+  (step_uses_text(step: step) == action_release_uses_text(action_release: cache_restore_action))
+    && (step_uses_text(step: step) != action_release_uses_text(action_release: cache_save_action))
+    && (match step_condition(step: step) { v => string_contains(s: v, pattern: parse_verdict_restore_if()) })
+    && (step_cache_path(step: step) == parse_verdict_unit_path())
+    && string_contains(s: key, pattern: parse_verdict_compiler_identity_marker())
+    && string_contains(s: key, pattern: parse_verdict_population_digest_marker())
+    && string_contains(s: keys, pattern: parse_verdict_compiler_identity_marker())
+    && (string_contains(s: keys, pattern: parse_verdict_population_digest_marker()) == false)
+    && (string_contains(s: key, pattern: "github.sha") == false)
+    && (string_contains(s: keys, pattern: "github.sha") == false)
+    && (string_contains(s: key, pattern: "steps.parse_ancestors.outputs.") == false)
+    && (string_contains(s: keys, pattern: "steps.parse_ancestors.outputs.") == false)
+    && (parse_verdict_restore_if() != materialization_publish_if())
+}
+
+// NO CHAIN, NO LOOKBACK: the parse family consulted the ancestor locator to choose a publication by
+// COMMIT, so its restore was gated on the nearest earlier `cache-hit`. What the computation decides is
+// which RECORDING to compare digests against, and that decision needs no commit: one restore, no chain.
+// The assertion is negative on purpose — the locator still exists (the fast-lane family reads it), so a
+// control that merely counted restore steps would pass on a shape that had quietly re-added the chain.
+test fn the_parse_restore_chains_on_no_ancestor_and_consults_no_locator() -> Bool {
+  let step = parse_verdict_receipts_restore_step()
+  let condition = step_condition(step: step)
+  (string_contains(s: condition, pattern: "steps.parse_receipts_") == false)
+    && (string_contains(s: condition, pattern: "cache-hit") == false)
+    && (string_contains(s: step_with_value(step: step, wanted: "key"), pattern: "steps.parse_ancestors.") == false)
+    && (string_contains(s: parse_verdict_reuse_command(), pattern: "--reuse-from ")
+        && (string_contains(s: parse_verdict_reuse_command(), pattern: "--ancestor") == false))
+}
+
+// The walk that consumes them is the reuse walk: it names --reuse-from, and writes nothing.
+test fn the_pull_request_walk_reuses_and_does_not_publish() -> Bool {
+  string_contains(s: parse_verdict_reuse_command(), pattern: " --reuse-from ")
+    && (string_contains(s: parse_verdict_reuse_command(), pattern: "--receipts") == false)
+    && (string_contains(s: parse_verdict_reuse_command(), pattern: "--write-identity") == false)
+}
+
+// THE LOCATOR IS STILL BOUNDED NEWEST-FIRST, for the family that keeps it (the fast-lane read set restores
+// a compiler PRODUCT by ancestor key, which this row does not migrate): ordinal 0 is the base itself
+// (--skip=0), the script walks first-parent only, and the restore key reads the ordinal's own output.
+test fn the_locator_walks_first_parent_ancestors_of_the_base_exactly() -> Bool {
+  string_contains(s: parse_verdict_locate_script(), pattern: "--first-parent")
+    && string_contains(s: parse_verdict_locate_script(), pattern: "--skip=0")
+    && string_contains(s: parse_verdict_locate_script(), pattern: "--skip=11")
+    && (string_contains(s: parse_verdict_locate_script(), pattern: "--skip=12") == false)
+    && string_contains(s: parse_verdict_ancestor_sha_expr(ordinal: 3), pattern: "steps.parse_ancestors.outputs.a3")
+}
+
+// WRITER AND READER KEY THE SAME PUBLICATION. The pull request may only fall back to the newest entry under
+// its compiler because the publisher writes under the SAME content key the pull request matches exactly:
+// both sides read one builder, so neither can drift into a key the other cannot produce. A publisher that
+// keyed by something else (a sha, a path, a date) would publish entries no pull request could name, and the
+// counts line would read as zero reuse with every step still green.
+test fn the_publisher_and_the_pull_request_key_the_same_publication() -> Bool {
+  let published = parse_verdict_publish_cache_key()
+  let restored = parse_verdict_restore_receipts_key()
+  (published == restored)
+    && string_contains(s: published, pattern: parse_verdict_compiler_identity_marker())
+    && string_contains(s: published, pattern: parse_verdict_population_digest_marker())
+}
+
+// THE DIGEST COVERS EXACTLY THE WALKED ROOTS, AS CONTENT: one `git rev-parse HEAD:<root>` per declared root
+// and a step output, no history walk and no commit sha. `--first-parent` in this script would mean the
+// digest had become a lineage again; an unreadable root yields an empty segment, which costs a miss.
+test fn the_digest_step_digests_the_walked_roots_without_a_history_walk() -> Bool {
+  let script = parse_verdict_population_digest_script()
+  string_contains(s: script, pattern: "HEAD:dag")
+    && string_contains(s: script, pattern: "HEAD:src/v2")
+    && string_contains(s: script, pattern: "population-digest=")
+    && string_contains(s: script, pattern: "GITHUB_OUTPUT")
+    && (string_contains(s: script, pattern: "--first-parent") == false)
+    && (string_contains(s: script, pattern: "rev-list") == false)
 }
 
 // POSITIVE CONTROL, ROUTE ASSERTED: publisher and restore spell the SAME relative paths, which is what
 // makes a cache entry's version (a hash of the path) agree across runners. A path through the runner's
 // temp directory is a version only that runner can reproduce.
 test fn publisher_and_restore_share_one_runner_independent_path() -> Bool {
-  (step_cache_path(step: parse_verdict_receipts_restore_step(ordinal: 7)) == parse_verdict_unit_path())
+  (step_cache_path(step: parse_verdict_receipts_restore_step()) == parse_verdict_unit_path())
     && (string_contains(s: parse_verdict_identity_blob_file(), pattern: "runner") == false)
     && (string_contains(s: parse_verdict_receipts_file(), pattern: "/") == false)
 }
 
-// The walk is told the ancestor by the first ordinal whose RECEIPTS hit (the nearest complete, compatible
-// publication), through env (an expression never enters the script), and the script only writes that
-// variable to the record the verb reads.
-test fn the_record_step_names_the_first_hit_through_env() -> Bool {
-  let e = serialize_expression(expression: parse_verdict_restored_ancestor_expression())
-  string_contains(s: e, pattern: "steps.parse_receipts_0.outputs['cache-hit'] == 'true' && steps.parse_ancestors.outputs.a0")
-    && string_contains(s: e, pattern: "steps.parse_ancestors.outputs.a11")
-    && string_contains(s: parse_verdict_record_script(), pattern: "RESTORED_ANCESTOR")
+// The walk is told which publication it reused by the KEY the restore matched (the cache action's own
+// cache-matched-key output, which names the prefix fallback when the exact key missed), through env — an
+// expression never enters the script — and the script only writes that variable to the record the verb
+// reads. The record's file is the CONTENT key's file, not the ancestor's: the parse family keeps no sha.
+test fn the_record_step_names_the_matched_publication_through_env() -> Bool {
+  let e = serialize_expression(expression: parse_verdict_restored_publication_expression())
+  string_contains(s: e, pattern: join(["steps.", parse_verdict_receipts_restore_id(), ".outputs['cache-matched-key']"], ""))
+    && string_contains(s: parse_verdict_record_script(), pattern: "RESTORED_PUBLICATION")
+    && string_contains(s: parse_verdict_record_script(), pattern: parse_verdict_restore_cache_key_basename)
     && (string_contains(s: parse_verdict_record_script(), pattern: "steps.") == false)
+    && (string_contains(s: parse_verdict_record_script(), pattern: "gunbc-parse-ancestor") == false)
 }
+
+// The two markers these controls assert on, spelled here so a key builder cannot quietly drop a half.
+fn parse_verdict_compiler_identity_marker() -> String { "steps.parse_verdict_identity" }
+
+fn parse_verdict_population_digest_marker() -> String { "steps.parse_population_digest.outputs" }

@@ -231,13 +231,28 @@ fn compiler_gate_invocation_contract_rows() -> List<String> {
 // the same fold. Two halves come from producers, one from the locator's own declared window -- never from
 // a row typed here, which is how the previous version's "plain walk" row came to describe a walk that no
 // generated step performs.
+// THE REUSE STANDING'S TWO GUARDS, stamped. A module reuses only when BOTH hold, and the claim that reuse
+// happens at all rests on them: the restored recording's GENERATOR IDENTITY equals this run's compiler
+// identity, and the source digest the recording sealed for the module's path equals that module's CURRENT
+// source digest -- v2.std.read_set's digest mode, decided in gunbc.parse_verdict_schema::parse_verdict_standing.
+// These are what the content-keyed restore leaves DECIDING: the key only LOCATES a publication, it never
+// admits a module, which is the whole content-not-commit ruling
+// (gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01). Stamped as rows because a
+// restore that stopped comparing either would otherwise print the same counts line and exit green.
+fn compiler_gate_parse_verdict_reuse_standing_rows() -> List<String> {
+  ["reuse:standing:generator-identity", "reuse:standing:source-digest"]
+}
+
 fn compiler_gate_invocation_contract_rows_from(
   argv_rows: List<String>,
   output_rows: List<String>
 ) -> List<String> {
   list_append(
-    left: list_append(left: argv_rows, right: output_rows),
-    right: compiler_gate_invocation_locator_rows()
+    left: list_append(
+      left: list_append(left: argv_rows, right: output_rows),
+      right: compiler_gate_invocation_locator_rows()
+    ),
+    right: compiler_gate_parse_verdict_reuse_standing_rows()
   )
 }
 
