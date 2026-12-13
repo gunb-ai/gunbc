@@ -308,22 +308,50 @@ fn read_one_source_file_acquired(
   acquisition: List<String>,
   on_text: fn(String) -> ModuleFileReading
 ) -> ModuleFileReading {
-  if !is_empty(xs: acquisition) && contains(xs: acquisition, item: path, eq: string_eq) {
-    let read = Filesystem.Read(path: path)
-    if !read.success {
-      ModuleFileUnread { path: path, cause: concat("unreadable ", path) }
-    } else {
-      on_text(read.content)
+  match acquisition_presence_decision(path: path, acquisition: acquisition) {
+    AcquisitionHeld { path: p } => {
+      let read = Filesystem.Read(path: p)
+      if !read.success {
+        ModuleFileUnread { path: p, cause: concat("unreadable ", p) }
+      } else {
+        on_text(read.content)
+      }
     }
+    AcquisitionEnumeratedAbsent { path: p, directory: d } => ModuleFileAbsent {
+      path: p,
+      established: true,
+      cause: concat("not acquired under ", concat(d, ": the acquisition enumerated this directory and holds no such file"))
+    }
+    AcquisitionOutside { path: p } =>
+      read_one_source_file(path: p, prepared: prepared, lex: lex, on_text: on_text)
+  }
+}
+
+// THE ONE acquisition-presence decision, shared by BOTH keyed doors -- the full-read door
+// (read_one_source_file_acquired, via module_source_read_acquired) and the presence-only door
+// (module_file_presence_acquired). No second copy of this law may be spelled beside it (reviewer
+// P1, keen-otter-775 msg_9d1cb741): the three answers are the whole law -- HELD (the acquisition
+// holds the path: present, no listing consulted), ENUMERATED-ABSENT (a directory the acquisition
+// enumerated holds no such path: ESTABLISHED-ABSENT, the loader's edge law), OUTSIDE (the
+// acquisition says nothing: only this arm may reach the listing probe). The listing dispatch
+// (listed_entry_presence) is evaluated by the caller ONLY in the AcquisitionOutside arm, so a
+// file the acquisition holds never pays a Filesystem.List.
+type AcquisitionPresence
+  = AcquisitionHeld { path: String }
+  | AcquisitionEnumeratedAbsent { path: String, directory: String }
+  | AcquisitionOutside { path: String }
+
+fn acquisition_presence_decision(
+  path: String,
+  acquisition: List<String>
+) -> AcquisitionPresence {
+  if !is_empty(xs: acquisition) && contains(xs: acquisition, item: path, eq: string_eq) {
+    AcquisitionHeld { path: path }
   } else if !is_empty(xs: acquisition)
     && contains(xs: acquisition_directories(acquisition: acquisition), item: parent_directory_of(path: path), eq: string_eq) {
-    ModuleFileAbsent {
-      path: path,
-      established: true,
-      cause: concat("not acquired under ", concat(parent_directory_of(path: path), ": the acquisition enumerated this directory and holds no such file"))
-    }
+    AcquisitionEnumeratedAbsent { path: path, directory: parent_directory_of(path: path) }
   } else {
-    read_one_source_file(path: path, prepared: prepared, lex: lex, on_text: on_text)
+    AcquisitionOutside { path: path }
   }
 }
 
@@ -353,7 +381,10 @@ fn acquisition_directories(acquisition: List<String>) -> List<String> {
 // body_lowering_reason_uses_clause_unmodeled). That refusal is correct for a READING and wrong for
 // PRESENCE -- the loader compiled the file, so its existence is not in question, and a fold that
 // re-lowered to ask "is it there" answers presence-indeterminate for files the acquisition holds.
-// No second presence law may be spelled beside this one.
+// No second presence law may be spelled beside this one: the acquisition answers come from THE
+// shared decision acquisition_presence_decision, and the listing probe (listed_entry_presence) is
+// reached ONLY on the AcquisitionOutside arm -- a file the acquisition holds establishes presence
+// here without any Filesystem.List dispatch (reviewer P1, msg_9d1cb741).
 fn module_file_presence_acquired(
   module_name: String,
   acquisition: List<String>
@@ -365,36 +396,33 @@ fn module_file_presence_acquired(
     }
     ModuleFileDerived { file: f } => {
       let path = repository_path_of_module_file(file: f)
-      let presence = listed_entry_presence(
-        directory: parent_directory_of(path: path),
-        name: final_path_segment_of(path: path)
-      )
-      if !is_empty(xs: acquisition) && contains(xs: acquisition, item: path, eq: string_eq) {
-        ModuleFileRead { path: path, declared_module: module_name, imports: [] }
-      } else if !is_empty(xs: acquisition)
-        && contains(xs: acquisition_directories(acquisition: acquisition), item: parent_directory_of(path: path), eq: string_eq) {
-        ModuleFileAbsent {
-          path: path,
+      match acquisition_presence_decision(path: path, acquisition: acquisition) {
+        AcquisitionHeld { path: p } =>
+          ModuleFileRead { path: p, declared_module: module_name, imports: [] }
+        AcquisitionEnumeratedAbsent { path: p, directory: d } => ModuleFileAbsent {
+          path: p,
           established: true,
-          cause: concat("not acquired under ", concat(parent_directory_of(path: path), ": the acquisition enumerated this directory and holds no such file"))
+          cause: concat("not acquired under ", concat(d, ": the acquisition enumerated this directory and holds no such file"))
         }
-      } else {
-        match presence {
+        AcquisitionOutside { path: p } => match listed_entry_presence(
+          directory: parent_directory_of(path: p),
+          name: final_path_segment_of(path: p)
+        ) {
           FilesystemEntryListed { directory: _, name: _ } =>
-            ModuleFileRead { path: path, declared_module: module_name, imports: [] }
+            ModuleFileRead { path: p, declared_module: module_name, imports: [] }
           FilesystemEntryAbsent(established) => ModuleFileAbsent {
-            path: path,
+            path: p,
             established: true,
             cause: filesystem_established_absence_detail(absence: established)
           }
           FilesystemEntryPresenceIndeterminate { cause: c } => ModuleFileAbsent {
-            path: path,
+            path: p,
             established: false,
             cause: c
           }
           FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => ModuleFileUnread {
-            path: path,
-            cause: concat("the filesystem refused to state whether ", path, " is listed: ", c)
+            path: p,
+            cause: concat("the filesystem refused to state whether ", p, " is listed: ", c)
           }
         }
       }
