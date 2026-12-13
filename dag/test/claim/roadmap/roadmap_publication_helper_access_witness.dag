@@ -18,7 +18,7 @@ import extdeps.time.rfc3339 { Rfc3339Timestamp }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.repository { gunbc_repository }
 import gunbc.host.host_layout { srv1_host_layout, publication_bare_mirror_path, publication_started_dir, publication_answer_dir }
-import gunbc.roadmap.roadmap_dashboard_instance {
+import gunbc.roadmap.roadmap_dashboard_instance { DeclaredStore
   HostDashboardInstance, isolated_dashboard_instance_admitting, DashboardActuating, DashboardGitBundle,
   dashboard_instance_child, dashboard_inbox_under, fleet_admitted_revision_source, WorkerIsServiceUser,
   dashboard_home_provision_parent_root, belt_max_concurrent_default, dispatch_worker_memory_ceiling,
@@ -69,8 +69,8 @@ fn helper_instance(tag: String, mode: SpawnMode) -> HostDashboardInstance {
     worker: WorkerIsServiceUser,
     provision_parent_root: dashboard_home_provision_parent_root,
     belt_max_concurrent: belt_max_concurrent_default,
-    belt_spawn_mode: mode,
-    materialization_store_root_override: none,
+    belt_spawn_mode_override: Present { value: mode },
+    materialization_store_root: DeclaredStore { root: none },
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
   )
 }

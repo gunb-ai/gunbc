@@ -81,6 +81,15 @@ data dev_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
   materialization_store_root: none,
 }
 
+// THE MATERIALIZATION STORE SELECTION a row declares (side-chat review, 2026-12-13): InheritStageStore
+// means the instance takes its stage's store; DeclaredStore names an explicit value, including an
+// explicit none ("this instance has no store"). The two are never conflated: an absent declaration is
+// inheritance, not silence. The lab's PersistentInstanceWorkspace is a DeclaredStore ROW OVERRIDE;
+// the Test default stays DurableHostVolume.
+type DashboardStoreSelection
+  = InheritStageStore
+  | DeclaredStore { root: MaterializationStoreRoot? }
+
 // THE ONE SWITCH reading the ladder. Every derived accessor routes through this.
 fn deployment_stage_defaults(stage: DeploymentStage) -> DeploymentStageDefaults {
   match stage {

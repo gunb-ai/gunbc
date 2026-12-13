@@ -5,6 +5,20 @@ module test.claim.roadmap.deployment_stage_ladder_witness
 
 import std.types { Bool, String, NonEmptyStr, List }
 import std.optional { Present, Absent }
+import gunbc.deployment_risk { srv1_lab_codex_feedback_deployment }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
+import gunbc.ensure { EnsureObserved, EnsurePlanUnavailable }
+import extdeps.posix.identity { PosixOwnerNames }
+import extdeps.access.posix { FileMode, PermissionBits }
+import gunbc.owned_directory {
+  OwnedDirectoryReading, owned_directory_plan,
+  ForeignOwnershipRefuses, SameUserRegroupToDeclaredGroup, SameUserRegroupFromPriorGroup,
+}
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_spawn_mode { WorkWithheldBy, WorkWithheld, WithheldByMode, Launch, Timer }
+import gunbc.roadmap.roadmap_work_gate_read { work_gate_for_instance }
+import test.claim.roadmap.dedicated_worker_probe { dedicated_worker_probe_instance }
 import gunbc.roadmap.roadmap_deployment_stage {
   DeploymentStage, Prod, Stage, Test, Dev,
   deployment_stage_spawn_mode, deployment_stage_dispatch_admitted,
@@ -12,9 +26,18 @@ import gunbc.roadmap.roadmap_deployment_stage {
 }
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, ManualReady, AutomaticReady, Paused }
 import gunbc.roadmap.roadmap_dashboard_instance {
+  DeclaredStore, InheritStageStore, DashboardStoreSelection,
   HostDashboardInstance, srv1_live_dashboard_instance, srv1_lab_dashboard_instance,
-  dashboard_instance_spawn_mode, dashboard_instance_dispatch_admitted,
-  public_builtin_dashboard_instances,
+  dashboard_instance_spawn_mode, dashboard_instance_store_root,
+  dashboard_instance_dispatch_admitted, public_builtin_dashboard_instances,
+  dashboard_instance_dispatch_worktree_directory,
+  dashboard_instance_dispatch_attempt_state_directory, dashboard_instance_provider_state_directory,
+  dashboard_instance_worker_writable_group_adoption,
+  isolated_dashboard_instance_admitting, DashboardSeededByConvergence,
+  BuildInPlaceFromAdmittedRevision, dashboard_apply_neutral_workdir, WorkerIsServiceUser,
+  srv1_dashboard_lab_root, srv1_dashboard_lab_provision_parent,
+  srv1_lab_admitted_revision_source, srv1_lab_publication_base_branch,
+  srv1_lab_belt_max_concurrent, srv1_lab_dispatch_worker_memory_max,
 }
 
 // ── CONTROL 1: dispatch admission derived from stage, not a list ──────────────────────────────
@@ -36,8 +59,11 @@ test fn control_dispatch_admission_from_stage() -> Bool {
 
 // ── CONTROL 2: spawn mode derived from stage, no per-row literal ───────────────────────────────
 
-// A test-stage instance reads AutomaticReady and a prod one reads ManualReady.
-// A red that sets test's spawn_mode to ManualReady flips this to false.
+// The effective spawn policy has ONE authority: the row's declared override wins, the stage default
+// is the fallback. A Test instance with no override reads AutomaticReady, a Prod one ManualReady, and
+// the Dev instance's declared Paused override is honoured. A red that hardcodes the other stage's
+// mode into a row flips its leg; a consumer-side accessor that stops honouring the override flips
+// the Dev leg.
 test fn control_spawn_mode_from_stage() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   let prod = srv1_live_dashboard_instance()
@@ -51,6 +77,23 @@ test fn control_spawn_mode_from_stage() -> Bool {
     && deployment_stage_spawn_mode(Dev) == ManualReady
 }
 
+// ── CONTROL 2b: the store has ONE authority too: the declared override, else the stage ─────────
+
+// A Test row declaring InheritStageStore reads the Test default (DurableHostVolume); the same row
+// shape declaring an explicit none has NO store; a Prod row inherits ManualReady-stage durable store.
+// RED SENSOR: a store accessor that treats InheritStageStore as no store, or that collapses
+// "inherit" and "explicitly none", flips the first or second leg.
+test fn control_store_contract_from_stage() -> Bool {
+  let inherited = lab_row(stage: Test, store: InheritStageStore, spawn_override: Absent)
+  let explicit_none = lab_row(stage: Test, store: DeclaredStore { root: Absent }, spawn_override: Absent)
+  dashboard_instance_store_root(inherited)
+    == deployment_stage_materialization_store_root(Test)
+    && match dashboard_instance_store_root(explicit_none) {
+      Absent => true
+      Present { value: _ } => false
+    }
+}
+
 // ── CONTROL 3: no policy decision compares an instance id to a literal ─────────────────────────
 
 // Every declared instance's dispatch_admitted equals its stage's value; its spawn_mode equals its
@@ -61,10 +104,54 @@ test fn control_no_instance_id_comparison() -> Bool {
   all(instances, inst =>
     dashboard_instance_dispatch_admitted(inst) == deployment_stage_dispatch_admitted(inst.stage)
   )
-    && all(instances, inst =>
-      dashboard_instance_spawn_mode(inst) == deployment_stage_spawn_mode(inst.stage)
-    )
+    // Spawn: for every rostered instance the EFFECTIVE mode is exactly what the one authority says
+    // -- its declared override when it has one, its stage default otherwise. A row carrying the
+    // other stage's mode, or an accessor that ignores either half, fails this leg on that instance.
+    && all(instances, inst => match inst.belt_spawn_mode_override {
+         Present { value: mode } => dashboard_instance_spawn_mode(inst) == mode
+         Absent => dashboard_instance_spawn_mode(inst) == deployment_stage_spawn_mode(inst.stage)
+       })
+    // Store: for every rostered instance the EFFECTIVE store is exactly what the one authority says
+    // -- its declared root when the row declares one, its stage default when it inherits.
+    && all(instances, inst => match inst.materialization_store_root {
+         DeclaredStore { root } => dashboard_instance_store_root(inst) == root
+         InheritStageStore =>
+           dashboard_instance_store_root(inst)
+             == deployment_stage_materialization_store_root(inst.stage)
+       })
 }
+
+fn lab_row(
+  stage: DeploymentStage,
+  store: DashboardStoreSelection,
+  spawn_override: SpawnMode?,
+) -> HostDashboardInstance {
+  isolated_dashboard_instance_admitting(
+    deployment: srv1_lab_codex_feedback_deployment,
+    instance_id: "stage-contract-lab" as NonEmptyStr,
+    stage: stage,
+    layout: srv1_host_layout(),
+    root: srv1_dashboard_lab_root,
+    serve_function: "roadmap_serve_handle_stage_contract" as NonEmptyStr,
+    listen_port: 18098,
+    source_seed: DashboardSeededByConvergence {
+      serve_binary_origin: BuildInPlaceFromAdmittedRevision,
+      apply_workdir: dashboard_apply_neutral_workdir,
+    },
+    actuation: DashboardActuating,
+    actuator_host: "srv1" as NonEmptyStr,
+    admitted_revision: srv1_lab_admitted_revision_source,
+    dispatch_base_ref: srv1_lab_admitted_revision_source.ref_name as NonEmptyStr,
+    publication_base_branch: srv1_lab_publication_base_branch,
+    worker: WorkerIsServiceUser,
+    provision_parent_root: srv1_dashboard_lab_provision_parent,
+    belt_max_concurrent: srv1_lab_belt_max_concurrent,
+    belt_spawn_mode_override: spawn_override,
+    materialization_store_root: store,
+    dispatch_worker_memory_max: srv1_lab_dispatch_worker_memory_max,
+  )
+}
+
 
 // ── CONTROL 4: every instance carries a stage (structural: required field) ─────────────────────
 
@@ -85,4 +172,127 @@ fn stage_label_is_valid(stage: DeploymentStage) -> Bool {
     Test => true
     Dev => true
   }
+}
+
+// ── CONTROL 2c: the REAL work gate consumes the one authority ──────────────────────────────────
+
+// The reviewer's P1: the accessor said one thing and the gate read another. work_gate_for_instance
+// (gunbc.roadmap.roadmap_work_gate_read) resolves the effective mode INTERNALLY through the same
+// accessor the controls read -- so a row that disagrees with its stage is judged by its row here,
+// exactly as the accessor says. Four legs, two rows carrying an override and two inheriting, over
+// the timer cause whose verdict is purely the effective mode.
+// RED SENSOR: a consumer that reads the stage default while the row carries an override (the
+// split-authority red) flips the paused_lab leg to WorkPassed and the auto_prod leg to withheld; an
+// accessor that drops the stage fallback flips the inherited_lab leg.
+test fn control_consumer_follows_effective_spawn_policy() -> Bool {
+  let paused_lab = lab_row(stage: Test, store: DeclaredStore { root: Absent }, spawn_override: Present { value: Paused })
+  let auto_prod = lab_row(stage: Prod, store: DeclaredStore { root: Absent }, spawn_override: Present { value: AutomaticReady })
+  let inherited_lab = lab_row(stage: Test, store: DeclaredStore { root: Absent }, spawn_override: Absent)
+  let inherited_prod = lab_row(stage: Prod, store: DeclaredStore { root: Absent }, spawn_override: Absent)
+  let timer_work = Launch { node_id: "stage-contract-node" as RoadmapNodeId, cause: Timer }
+  match work_gate_for_instance(instance: paused_lab, work: timer_work) {
+    WorkWithheldBy { withheld } => match withheld.cause {
+      WithheldByMode { mode } => mode == Paused
+      _ => false
+    }
+    WorkPassed => false
+  }
+    && match work_gate_for_instance(instance: auto_prod, work: timer_work) {
+      WorkPassed => true
+      WorkWithheldBy { withheld: _ } => false
+    }
+    && match work_gate_for_instance(instance: inherited_lab, work: timer_work) {
+      WorkPassed => true
+      WorkWithheldBy { withheld: _ } => false
+    }
+    && match work_gate_for_instance(instance: inherited_prod, work: timer_work) {
+      WorkWithheldBy { withheld } => match withheld.cause {
+        WithheldByMode { mode } => mode == ManualReady
+        _ => false
+      }
+      WorkPassed => false
+    }
+}
+
+// ── CONTROL 5: the lab's ownership transition is scoped; prod's teeth are untouched ────────────
+
+// Moving the srv1 lab to the service user (lab branch 2aaa88e4b5e, operator 2026-12-05
+// "unsandboxed is fine for the lab") changed the group its writable roots expect and the posture
+// that adopts an existing directory. The Test stage carries the scoped transition
+// SameUserRegroupFromPriorGroup, admitting EXACTLY the old dedicated-worker state (correct owner
+// user, the shared worker group); every other stage keeps prod's ForeignOwnershipRefuses, and the
+// dedicated route keeps SameUserRegroupToDeclaredGroup.
+// RED SENSOR: dropping the stage scope (Test == Prod posture) flips the lab plan legs; weakening
+// prod flips the srv1-live leg; a posture that adopts any group (not just the prior one) flips the
+// third-group leg.
+test fn control_ownership_transition_follows_the_stage() -> Bool {
+  let lab = srv1_lab_dashboard_instance()
+  let live = srv1_live_dashboard_instance()
+  match dashboard_instance_worker_writable_group_adoption(instance: lab) {
+    SameUserRegroupFromPriorGroup { prior_group } => (prior_group as String) == (fleet_posix_worker_shared_group_name as String)
+    _ => false
+  }
+    && match dashboard_instance_worker_writable_group_adoption(instance: live) {
+      ForeignOwnershipRefuses => true
+      _ => false
+    }
+    && match dashboard_instance_worker_writable_group_adoption(instance: dedicated_worker_probe_instance()) {
+      SameUserRegroupToDeclaredGroup => true
+      _ => false
+    }
+    && match owned_directory_plan(
+         t: dashboard_instance_dispatch_worktree_directory(instance: lab),
+         o: EnsureObserved { evidence: old_admitted_reading(instance: lab, group: fleet_posix_worker_shared_group_name) },
+       ) {
+      EnsurePlanUnavailable { reason: _ } => false
+      _ => true
+    }
+    && match owned_directory_plan(
+         t: dashboard_instance_dispatch_attempt_state_directory(instance: lab),
+         o: EnsureObserved { evidence: old_admitted_reading(instance: lab, group: fleet_posix_worker_shared_group_name) },
+       ) {
+      EnsurePlanUnavailable { reason: _ } => false
+      _ => true
+    }
+    && match owned_directory_plan(
+         t: dashboard_instance_provider_state_directory(instance: lab),
+         o: EnsureObserved { evidence: old_admitted_reading(instance: lab, group: fleet_posix_worker_shared_group_name) },
+       ) {
+      EnsurePlanUnavailable { reason: _ } => false
+      _ => true
+    }
+    // A group beyond the declared and the prior one stays foreign -- the transition is scoped, not
+    // a blanket adoption.
+    && match owned_directory_plan(
+         t: dashboard_instance_dispatch_worktree_directory(instance: lab),
+         o: EnsureObserved { evidence: old_admitted_reading(instance: lab, group: "not-the-worker-group" as NonEmptyStr) },
+       ) {
+      EnsurePlanUnavailable { reason: _ } => true
+      _ => false
+    }
+    // Production's teeth: the SAME old-admitted observation at srv1-live's own root is refused.
+    && match owned_directory_plan(
+         t: dashboard_instance_dispatch_worktree_directory(instance: live),
+         o: EnsureObserved { evidence: old_admitted_reading(instance: live, group: fleet_posix_worker_shared_group_name) },
+       ) {
+      EnsurePlanUnavailable { reason: _ } => true
+      _ => false
+    }
+}
+
+fn old_admitted_reading(instance: HostDashboardInstance, group: NonEmptyStr) -> OwnedDirectoryReading {
+  OwnedDirectoryReading {
+    is_directory: true,
+    owner: PosixOwnerNames { user: instance.directory_owner.user, group: group },
+    mode: witness_dir_mode,
+  }
+}
+
+data witness_dir_mode: FileMode = FileMode {
+  owner: PermissionBits { read: true, write: true, execute: true },
+  group: PermissionBits { read: true, write: true, execute: true },
+  other: PermissionBits { read: false, write: false, execute: false },
+  setuid: false,
+  setgid: false,
+  sticky: false,
 }

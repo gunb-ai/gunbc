@@ -30,7 +30,7 @@ import gunbc.roadmap.roadmap_attempt_state_layout_move { MoveRow, LegacyWriterFe
 import gunbc.roadmap.roadmap_attempt_state_move_rows { attempt_state_move_rows }
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, roadmap_belt_production_spawn_mode }
 import gunbc.roadmap.roadmap_deployment_stage {
-  DeploymentStage, Prod, Stage, Test, Dev,
+  DeploymentStage, Prod, Stage, Test, Dev, DashboardStoreSelection, InheritStageStore, DeclaredStore,
   deployment_stage_spawn_mode, deployment_stage_dispatch_admitted,
   deployment_stage_materialization_store_root,
 }
@@ -381,7 +381,7 @@ type HostDashboardInstance {
   // and the launch-deployment receipt's tick-standing check. An instance that does not override carries
   // roadmap_belt_production_spawn_mode; derived from the instance's deployment stage
   // (deployment-stage-ladder, R1). The srv1 lab carries AutomaticReady from the test stage.
-  belt_spawn_mode: SpawnMode
+  belt_spawn_mode_override: SpawnMode?
   directory_owner: PosixOwnerNames
   // THE ACCOUNT A DISPATCHED WORKER UNIT RUNS AS. Equal to directory_owner is the STAGED form of a
   // replacement migration (gunbc.design_argument::replacement_migration, gap-intolerant boundary): the worker as the service user is
@@ -390,7 +390,7 @@ type HostDashboardInstance {
   // lab and decides the cutover, at which point this field is deleted and the worker is always the
   // dedicated account. The group of a distinct worker_user is the shared attempt group.
   worker: WorkerIdentity
-  materialization_store_root: MaterializationStoreRoot?
+  materialization_store_root: DashboardStoreSelection
 }
 
 // THE TOOLCHAIN IS CARRIED, NOT ONLY CONSUMED, because provisioning needs it too and provisioning
@@ -442,10 +442,18 @@ fn dashboard_instance_risk_class(instance: HostDashboardInstance) -> DeploymentR
   deployment_risk_class(selection: prod_role_selection, deployment: instance.deployment)
 }
 
-// THE SPAWN MODE, DERIVED FROM THE STAGE (deployment-stage-ladder, R1). A test-stage instance reads
-// AutomaticReady and a prod one reads ManualReady, with no per-row literal.
+// THE EFFECTIVE SPAWN MODE, RESOLVED ONCE (deployment-stage-ladder, R1; side-chat review 2026-12-13).
+// The stage default is the policy; a row may carry an EXPLICIT override (belt_spawn_mode_override),
+// which is the model's only deviation channel and is stated, not implied. Absent means the instance
+// inherits its stage: a test-stage instance reads AutomaticReady and a prod one reads ManualReady,
+// with no per-row literal. Every consumer (the work gate, belt reconciliation, launch standing, the
+// tick and launch CLIs, the publication hold) asks THIS accessor; nothing reads the row field to gate
+// work, so the accessor and the gate can never disagree.
 fn dashboard_instance_spawn_mode(instance: HostDashboardInstance) -> SpawnMode {
-  deployment_stage_spawn_mode(instance.stage)
+  match instance.belt_spawn_mode_override {
+    Present { value: mode } => mode
+    Absent => deployment_stage_spawn_mode(instance.stage)
+  }
 }
 
 // DISPATCH ADMISSION, DERIVED FROM THE STAGE (deployment-stage-ladder, R1). An instance whose stage
@@ -454,10 +462,16 @@ fn dashboard_instance_dispatch_admitted(instance: HostDashboardInstance) -> Bool
   deployment_stage_dispatch_admitted(instance.stage)
 }
 
-// THE MATERIALIZATION STORE ROOT, read from the instance row (which may override the stage default
-// with its own value). The stage default applies when the row declares none for that field.
+// THE MATERIALIZATION STORE ROOT, RESOLVED ONCE (side-chat review, 2026-12-13). The row declares a
+// DashboardStoreSelection: InheritStageStore takes the stage's store; DeclaredStore { root } is an
+// explicit value -- including an explicit none, "this instance has no store". Inheritance and an
+// explicit no-store are therefore distinct declarations, and every consumer asks THIS accessor
+// rather than matching the field.
 fn dashboard_instance_store_root(instance: HostDashboardInstance) -> MaterializationStoreRoot? {
-  instance.materialization_store_root
+  match instance.materialization_store_root {
+    InheritStageStore => deployment_stage_materialization_store_root(instance.stage)
+    DeclaredStore { root } => root
+  }
 }
 
 // The fleet's authority is origin/main: a revision is admitted when it has landed on the default
@@ -1314,10 +1328,10 @@ fn macbook_local_dashboard_instance() -> HostDashboardInstance {
     belt_obligation_memory_max: belt_obligation_memory_max_default,
     belt_reviewer_memory_max: belt_reviewer_memory_max_default,
     belt_max_concurrent: belt_max_concurrent_default,
-    belt_spawn_mode: roadmap_belt_production_spawn_mode,
+    belt_spawn_mode_override: none,
     directory_owner: macbook_local_directory_owner,
     worker: WorkerIsServiceUser,
-    materialization_store_root: Present { value: PersistentInstanceWorkspace { scope: MacbookLocal } },
+    materialization_store_root: DeclaredStore { root: Present { value: PersistentInstanceWorkspace { scope: MacbookLocal } } },
   }
 }
 
@@ -1424,10 +1438,10 @@ fn srv1_live_dashboard_instance() -> HostDashboardInstance {
     belt_obligation_memory_max: belt_obligation_memory_max_default,
     belt_reviewer_memory_max: belt_reviewer_memory_max_default,
     belt_max_concurrent: belt_max_concurrent_default,
-    belt_spawn_mode: roadmap_belt_production_spawn_mode,
+    belt_spawn_mode_override: none,
     directory_owner: linux_service_directory_owner(),
     worker: WorkerIsServiceUser,
-    materialization_store_root: Present { value: DurableHostVolume },
+    materialization_store_root: InheritStageStore,
   }
 }
 
@@ -1691,8 +1705,8 @@ fn isolated_dashboard_instance(
     worker: WorkerIsServiceUser,
     provision_parent_root: dashboard_home_provision_parent_root,
     belt_max_concurrent: belt_max_concurrent_default,
-    belt_spawn_mode: deployment_stage_spawn_mode(stage),
-    materialization_store_root_override: deployment_stage_materialization_store_root(stage),
+    belt_spawn_mode_override: none,
+    materialization_store_root: InheritStageStore,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
   )
 }
@@ -1722,8 +1736,8 @@ fn isolated_dashboard_instance_admitting(
   worker: WorkerIdentity,
   provision_parent_root: FilePath,
   belt_max_concurrent: Nat,
-  belt_spawn_mode: SpawnMode,
-  materialization_store_root_override: MaterializationStoreRoot?,
+  belt_spawn_mode_override: SpawnMode?,
+  materialization_store_root: DashboardStoreSelection,
   dispatch_worker_memory_max: ByteSize,
 ) -> HostDashboardInstance {
   HostDashboardInstance {
@@ -1768,10 +1782,10 @@ fn isolated_dashboard_instance_admitting(
     belt_obligation_memory_max: belt_obligation_memory_max_default,
     belt_reviewer_memory_max: belt_reviewer_memory_max_default,
     belt_max_concurrent: belt_max_concurrent,
-    belt_spawn_mode: belt_spawn_mode,
+    belt_spawn_mode_override: belt_spawn_mode_override,
     directory_owner: linux_service_directory_owner(),
     worker: worker,
-    materialization_store_root: materialization_store_root_override,
+    materialization_store_root: materialization_store_root,
   }
 }
 
@@ -1836,10 +1850,10 @@ fn srv1_lab_dashboard_instance() -> HostDashboardInstance {
     // the operator's slice figure -- widening the slice is a separate operator decision (see the ruling).
     belt_max_concurrent: srv1_lab_belt_max_concurrent,
     // THE LAB'S SPAWN MODE COMES FROM THE TEST STAGE: AutomaticReady (decision 2).
-    belt_spawn_mode: deployment_stage_spawn_mode(Test),
+    belt_spawn_mode_override: none,
     // THE LAB'S STORE IS A TEST-STAGE VALUE (local-validation, decision 3; lab-branch commit
     // 4be975fb004). Planned cutover: lab-workers-validate-on-the-remote-compile-route.
-    materialization_store_root_override: Present { value: PersistentInstanceWorkspace { scope: Srv1Lab } },
+    materialization_store_root: DeclaredStore { root: Present { value: PersistentInstanceWorkspace { scope: Srv1Lab } } },
     // 8 GiB WORKER-SESSION policy (srv1_lab_dispatch_worker_memory_max; ruling worker_session_memory_is_a_per_instance_policy_figure).
     // It governs ONLY the worker unit's MemoryMax and the session pool; the lab's compute build ceiling stays
     // compute_build_memory_ceiling_default (a separate field), so builds and the build pool keep 22 GiB.
@@ -1851,6 +1865,7 @@ fn srv2_preview_dashboard_instance() -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: srv2_preview_codex_feedback_deployment,
     instance_id: srv2_dashboard_preview_id,
+  // THE STAGE OF THIS ROW was decided by gunbc.design_ruling::deployment_stage_unobserved_rows_classified_2026_12_13 (operator, 2026-12-13: Dev, behaviour unchanged; read from source, not observed live).
     stage: Dev,
     layout: srv2_host_layout(),
     root: srv2_dashboard_preview_root,
@@ -1941,6 +1956,7 @@ fn srv2_deploy_dashboard_instance() -> HostDashboardInstance {
   HostDashboardInstance {
     deployment: srv2_deploy_deployment,
     instance_id: srv2_deploy_dashboard_id,
+  // THE STAGE OF THIS ROW was decided by gunbc.design_ruling::deployment_stage_unobserved_rows_classified_2026_12_13 (operator, 2026-12-13: Prod, behaviour unchanged; read from source, not observed live).
     stage: Prod,
     host_identity: srv2_host_layout().host_identity,
     provision_parent_root: dashboard_home_provision_parent_root,
@@ -1981,10 +1997,10 @@ fn srv2_deploy_dashboard_instance() -> HostDashboardInstance {
     belt_obligation_memory_max: belt_obligation_memory_max_default,
     belt_reviewer_memory_max: belt_reviewer_memory_max_default,
     belt_max_concurrent: belt_max_concurrent_default,
-    belt_spawn_mode: roadmap_belt_production_spawn_mode,
+    belt_spawn_mode_override: none,
     directory_owner: linux_service_directory_owner(),
     worker: WorkerIsServiceUser,
-    materialization_store_root: Present { value: PersistentInstanceWorkspace { scope: Srv2Deploy } },
+    materialization_store_root: DeclaredStore { root: Present { value: PersistentInstanceWorkspace { scope: Srv2Deploy } } },
   }
 }
 
@@ -1996,6 +2012,7 @@ fn srv2_lab_dashboard_instance() -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: srv2_lab_v1_deletion_deployment,
     instance_id: srv2_dashboard_lab_id,
+  // THE STAGE OF THIS ROW was decided by gunbc.design_ruling::deployment_stage_unobserved_rows_classified_2026_12_13 (operator, 2026-12-13: Dev, behaviour unchanged; read from source, not observed live).
     stage: Dev,
     layout: srv2_host_layout(),
     root: srv2_dashboard_lab_root,
@@ -2087,6 +2104,7 @@ fn fleet_compute_hermetic_dashboard_instance_at(workspace: FilePath, frame: Int,
   HostDashboardInstance {
     deployment: fleet_compute_hermetic_deployment,
     instance_id: fleet_compute_hermetic_dashboard_id,
+  // THE STAGE OF THIS ROW was decided by gunbc.design_ruling::deployment_stage_unobserved_rows_classified_2026_12_13 (operator, 2026-12-13: Dev, behaviour unchanged; read from source, not observed live).
     stage: Dev,
     host_identity: "ghrunner-hermetic" as NonEmptyStr,
     provision_parent_root: instance_root,
@@ -2127,10 +2145,10 @@ fn fleet_compute_hermetic_dashboard_instance_at(workspace: FilePath, frame: Int,
     belt_obligation_memory_max: belt_obligation_memory_max_default,
     belt_reviewer_memory_max: belt_reviewer_memory_max_default,
     belt_max_concurrent: belt_max_concurrent_default,
-    belt_spawn_mode: roadmap_belt_production_spawn_mode,
+    belt_spawn_mode_override: none,
     directory_owner: fleet_compute_hermetic_directory_owner,
     worker: WorkerIsServiceUser,
-    materialization_store_root: Present { value: FrameJobWorkspace { frame: frame } },
+    materialization_store_root: DeclaredStore { root: Present { value: FrameJobWorkspace { frame: frame } } },
   }
 }
 
@@ -2359,9 +2377,23 @@ fn dashboard_instance_worker_writable_mode(instance: HostDashboardInstance, stag
 // the posture is ForeignOwnershipRefuses -- the historical "ownership is never adopted", so prod is
 // untouched (WorkerIsServiceUser). The group it may move to is always the target's OWN declared group
 // (owned_directory_owner(t).group, named by the install), never an observed one.
+// THE LAB'S SCOPED OWNERSHIP TRANSITION (side-chat review, 2026-12-13). The lab row moved from the
+// dedicated account to the service user (lab branch 2aaa88e4b5e, operator decision 2026-12-05) WITHOUT
+// a live move, so its writable roots still sit in the OLD admitted state: the correct service-user
+// owner with the shared worker group. Under the bare service-user declaration that state is foreign
+// and the plan refuses (EnsurePlanUnavailable) instead of regrouping -- the lab's first deploy from
+// main would stall. The Test stage therefore adopts the SameUserRegroupFromPriorGroup posture, scoped
+// to EXACTLY that prior state (correct owner user, prior group = the shared worker group): any other
+// group is still foreign, and every other stage keeps ForeignOwnershipRefuses, so prod's "ownership is
+// never adopted" is untouched.
 fn dashboard_instance_worker_writable_group_adoption(instance: HostDashboardInstance) -> OwnedDirectoryGroupAdoption {
   match instance.worker {
-    WorkerIsServiceUser => ForeignOwnershipRefuses
+    WorkerIsServiceUser => match instance.stage {
+      Test => SameUserRegroupFromPriorGroup { prior_group: fleet_posix_worker_shared_group_name }
+      Prod => ForeignOwnershipRefuses
+      Stage => ForeignOwnershipRefuses
+      Dev => ForeignOwnershipRefuses
+    }
     WorkerDedicatedAccount => SameUserRegroupToDeclaredGroup
   }
 }

@@ -26,7 +26,7 @@ import std.types { Bool, NonEmptyStr }
 import gunbc.deployment_risk { srv1_lab_codex_feedback_deployment }
 import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, deployment_stage_spawn_mode }
-import gunbc.roadmap.roadmap_dashboard_instance {
+import gunbc.roadmap.roadmap_dashboard_instance { DeclaredStore
   HostDashboardInstance, DashboardSeededByConvergence, BuildInPlaceFromAdmittedRevision,
   DashboardActuationPosture, DashboardActuating, DashboardAdmittedRevisionSource,
   WorkerIdentity, WorkerIsServiceUser, WorkerDedicatedAccount, isolated_dashboard_instance_admitting,
@@ -62,8 +62,8 @@ fn dedicated_worker_probe_instance() -> HostDashboardInstance {
     worker: WorkerDedicatedAccount,
     provision_parent_root: srv1_dashboard_lab_provision_parent,
     belt_max_concurrent: srv1_lab_belt_max_concurrent,
-    belt_spawn_mode: deployment_stage_spawn_mode(Prod),
-    materialization_store_root_override: none,
+    belt_spawn_mode_override: Present { value: deployment_stage_spawn_mode(Prod) },
+    materialization_store_root: DeclaredStore { root: none },
     dispatch_worker_memory_max: srv1_lab_dispatch_worker_memory_max,
   )
 }

@@ -35,7 +35,7 @@ import gunbc.host.host_layout {
 }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.roadmap.roadmap_spawn_mode { roadmap_belt_production_spawn_mode }
-import gunbc.roadmap.roadmap_dashboard_instance {
+import gunbc.roadmap.roadmap_dashboard_instance { DeclaredStore
   dashboard_instance_own_directory_demands, macbook_local_dashboard_instance,
   dashboard_instance_converged_ref,
   DashboardServeBinaryOrigin,
@@ -899,10 +899,10 @@ fn witness_production_slot(
     belt_obligation_memory_max: belt_obligation_memory_max_default,
     belt_reviewer_memory_max: belt_reviewer_memory_max_default,
     belt_max_concurrent: belt_max_concurrent_default,
-    belt_spawn_mode: roadmap_belt_production_spawn_mode,
+    belt_spawn_mode_override: Present { value: roadmap_belt_production_spawn_mode },
     directory_owner: srv1_live_dashboard_instance().directory_owner,
     worker: WorkerIsServiceUser,
-    materialization_store_root: none,
+    materialization_store_root: DeclaredStore { root: none },
   }
 }
 
@@ -1283,7 +1283,7 @@ fn outside_instance_claiming_live_id_on_live_footprint() -> HostDashboardInstanc
     belt_obligation_memory_max: live.belt_obligation_memory_max,
     belt_reviewer_memory_max: live.belt_reviewer_memory_max,
     belt_max_concurrent: live.belt_max_concurrent,
-    belt_spawn_mode: live.belt_spawn_mode,
+    belt_spawn_mode_override: live.belt_spawn_mode_override,
     directory_owner: live.directory_owner,
     worker: WorkerIsServiceUser,
     materialization_store_root: live.materialization_store_root,
