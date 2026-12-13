@@ -6,7 +6,8 @@ module gunbc.integration_concern.h11ssl_unit3_host_key_login_admits_on_no_read_t
 
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap, h11ssl_unit3_console_host_key_confirmation_revision, h11ssl_unit3_operator_answers_revision, h11ssl_unit3_reach_report_sighting_revision, h11ssl_unit3_srv9_endpoint_retirement_revision, h11ssl_unit3_lan_address_superseded_revision }
+import std.content_hash { Sha256Digest, Sha256DigestHex }
+import gunbc.integration_concern { CitesArtifact, CitesDeclaration, ConcernSighting, Integrated, IntegrationConcern, IntegrationEvidence, RequirementEstablished, RetainedExecutionResult, SuspectedCapabilityGap, h11ssl_unit3_console_host_key_confirmation_revision, h11ssl_unit3_fleet_access_read_revision, h11ssl_unit3_operator_answers_revision, h11ssl_unit3_reach_report_sighting_revision, h11ssl_unit3_srv9_endpoint_retirement_revision, h11ssl_unit3_lan_address_superseded_revision }
 
 // A HAND-PLACED KEY POPULATION THE FLEET HAS NOT REPEATED, AT A CONTESTED ADDRESS.
 //
@@ -108,7 +109,48 @@ CitesDeclaration {
         },
         account: "FOURTH SIGHTING -- clause 2 is superseded, not discharged. Operator decision D4 (2026-12-11): this unit is reached by its tailnet name plus its pinned host key, so which machine holds the LAN lease is no fact the fleet acts on. The lease-observation row in gunbc.fleet.fleet_intent_network is deleted and the intake address standing now names the anchor that superseded it. No lease, ARP or in-band address read was taken, and none is claimed. WHAT THIS ROW STILL REFUSES: clause 1 -- the anchor is a route, not a read; the enrollment row stays HostKeyLoginRefused until a fleet-converge dispatch over that anchor returns host-authored output naming the account and its key population, and that receipt is this row's dissolution.",
       },
+      ConcernSighting {
+        revision: h11ssl_unit3_fleet_access_read_revision,
+        evidence: FreeSemigroup {
+          head: CitesArtifact {
+            label: "fleet-converge run 49106140164 (2026-12-13), mode administrator_access_observe, subject host-e2d4b7: the administrator-access-read-receipt artifact, verdict key-population-drifted",
+            sha256: Sha256Digest { hex: "1fc15e163da1cc1ac74d31b98f9f81b4bfe60fcb52e360a1bc38b99619e3aa5c" as Sha256DigestHex },
+          },
+          tail: [
+            CitesArtifact {
+              label: "fleet-converge run 49108904214 (2026-12-13), mode administrator_access_observe, subject host-e2d4b7: the administrator-access-read-receipt artifact, verdict grounded",
+              sha256: Sha256Digest { hex: "e7cb13cadc548c06e84d90ec700d0efe41a00362fdfff9b74b72c54a4da26ab6" as Sha256DigestHex },
+            },
+            CitesDeclaration {
+              declaration: decl_ref(module_path: "gunbc.fleet.fleet_enrollment", decl_name: "ken_administrator_access_read_receipt"),
+            },
+          ],
+        },
+        account: "FIFTH SIGHTING -- clause 1 is discharged, by the read this row has named since its first sighting. Two fleet-converge dispatches from main, mode administrator_access_observe, as the fleet-automation principal over this unit's tailnet anchor, each returned host-authored output naming the account and its key population, with password login refused and the privileged probe passing. The first (run 49106140164) found the three rostered principals plus one key no roster names, and its verdict was key-population-drifted: the login was proven, the population was not the modeled one. That key was removed by the approved hand step (operator decision D2), by fingerprint, every other line kept. The second (run 49108904214) found exactly the three rostered principals and its verdict is grounded. Its receipt artifact is what the enrollment row now carries as AdmittedByFleetRead (gunbc.fleet.fleet_enrollment::ken_administrator_access_read_receipt). The operator's 2026-11-16 report is now repeated by the fleet, so this row closes.",
+      },
     ],
   },
-  disposition: Open,
+  disposition: Integrated { evidence: IntegrationEvidence {
+    integrated_at: h11ssl_unit3_fleet_access_read_revision,
+    superseded: [],
+    replacement: FreeSemigroup {
+      head: decl_ref(module_path: "gunbc.fleet.fleet_multi_principal_probe", decl_name: "administrator_access_read_from_legs"),
+      tail: [
+        decl_ref(module_path: "gunbc.fleet.fleet_multi_principal_probe", decl_name: "administrator_access_read_ci_wet"),
+        decl_ref(module_path: "gunbc.host.host_authorized_keys_reconcile", decl_name: "ground_host_access"),
+      ],
+    },
+    executions: FreeSemigroup {
+      head: RetainedExecutionResult {
+        control: decl_ref(module_path: "gunbc.fleet.fleet_multi_principal_probe", decl_name: "administrator_access_read_ci_wet"),
+        run: "fleet-converge run 49106140164, 2026-12-13, main d201926c575cbd993b5ddbfd021e7af905291c5c, mode administrator_access_observe, subject host-e2d4b7",
+        conclusion: "verdict key-population-drifted: login as the fleet-automation principal proven, one key no roster names present; the job exited 1.",
+      },
+      tail: [RetainedExecutionResult {
+        control: decl_ref(module_path: "gunbc.fleet.fleet_multi_principal_probe", decl_name: "administrator_access_read_ci_wet"),
+        run: "fleet-converge run 49108904214, 2026-12-13, main d201926c575cbd993b5ddbfd021e7af905291c5c, mode administrator_access_observe, subject host-e2d4b7",
+        conclusion: "verdict grounded after the D2 removal: exactly the rostered principals, password login refused, privileged probe passing; the job succeeded.",
+      }],
+    },
+  } },
 }

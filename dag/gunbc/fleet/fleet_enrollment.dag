@@ -168,6 +168,15 @@ data host_key_login_unavailable_reason: NonEmptyStr = "host key login unavailabl
 // administrator_access_observe run over that anchor.
 data dan_host_key_login_unanchored_reason: NonEmptyStr = "no host-key anchor row and no fleet access read yet; located reach refusal while siblings continue"
 
+// ken's (host-e2d4b7) administrator-access read, the evidence its row is admitted on: fleet-converge run 49108904214
+// (2026-12-13, main d201926c575), verdict grounded, and the sha256 of the administrator-access-read-receipt artifact
+// that run uploaded. The control is the fold that turns the read's legs into the verdict.
+data ken_administrator_access_read_receipt: AdministratorAccessReadReceipt = AdministratorAccessReadReceipt {
+  control: decl_ref(module_path: "gunbc.fleet.fleet_multi_principal_probe", decl_name: "administrator_access_read_from_legs"),
+  run: GitHubWorkflowRunId { value: 49108904214 },
+  artifact_sha256: "e7cb13cadc548c06e84d90ec700d0efe41a00362fdfff9b74b72c54a4da26ab6",
+}
+
 // The federation a branch run of this host signs in under: which dispatch mode carries it, which
 // service account it is, and the names it is provisioned with. A host whose branch runs do not get
 // their own short-lived federation SAYS SO on its row, rather than being defaulted into one.
@@ -307,20 +316,19 @@ data fleet_enrollments: List<HostEnrollmentIntent> = concat([
   // runner executors -- the same footing as dan. It was enrolled for both participations until that decision.
   // The backing is the owned-BMC route: the machine is ours and its BMC is how it is controlled, and its unit comes from the one physical-binding admission like every
   // owned row, so it is Absent until `dmidecode -t baseboard` yields a serial -- the hand install never read
-  // one. Reach is REFUSED, on the same convention srv3 and srv4 carry: no read in this repository has
-  // established host-key login at this host, and a report -- even the operator's -- does not open a
-  // sudo-bearing gate. Read-only probes from srv1 (2026-11-15 and 2026-11-16) are refused, and correctly so,
-  // because srv1 holds none of the three fleet principals' private keys; they describe srv1, not this host.
-  // What the operator reported on 2026-11-16 -- all three principals' public keys now on this box's ubuntu
-  // account (the operator's and fleet-automation's already there, node-orch's added), ubuntu with
-  // passwordless sudo, ssh answering at 192.168.1.236 -- is carried as data where it was reported and where
-  // it collides: the intake rows in gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation (whose
-  // address standing is now superseded by this host's tailnet anchor, operator decision D4), and the open register row
-  // gunbc.integration_concern::h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat, which names
-  // the ONE dispatch that would ground the report: a fleet-converge read as the fleet-automation principal,
-  // returning host-authored output and a receipt (the lease/ARP read it once named beside that is superseded, D4).
-  // Until that receipt exists the gate stays shut -- an effect aimed at this host on the strength of a report
-  // could be applied at srv9. What was true when this row was first written (2026-11-15: publickey refused
+  // one. Reach is ADMITTED ON THE RECEIPT ARM, the first row to carry it (gunbc.design_ruling::
+  // reach_admission_carries_its_evidence_operator_ruled_2026_12_13): fleet-converge run 49108904214, mode
+  // administrator_access_observe dispatched from main as the fleet-automation principal over this unit's tailnet anchor
+  // (operator decision D4), returned host-authored output naming the account and its key population and the verdict
+  // grounded; the receipt below is that run's administrator-access-read-receipt artifact, by digest. The read before it
+  // (run 49106140164) reached the host the same way and found one key no roster names; that key was removed by the
+  // approved hand step (operator decision D2) and the re-read is what grounds. Until those reads the row was refused, on
+  // the srv3/srv4 convention, because the operator's 2026-11-16 report -- all three principals' public keys on this box's
+  // ubuntu account, ubuntu with passwordless sudo -- was a report and not a read; it is carried where it was reported,
+  // in the intake rows of gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation and in the register row
+  // gunbc.integration_concern::h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat, which these reads
+  // close.
+  // What was true when this row was first written (2026-11-15: publickey refused
   // for briansrls, ubuntu, gunbc and admin; no roster seeded; host key unconfirmed) stays
   // in the register as
   // gunbc.integration_concern::h11ssl_unit3_hand_install_route_seeded_no_fleet_authorized_keys_roster,
@@ -336,7 +344,7 @@ data fleet_enrollments: List<HostEnrollmentIntent> = concat([
   // h11ssl_unit3_build_pool_join_is_held_pending_its_ledger_home, pointing at that same carve authority.
   HostEnrollmentIntent { host: operator_host_e2d4b7, participation: inference_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_e2d4b7) },
     apply_mode: ExistingHostQuiescentReload,
-    reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason },
+    reach_policy: HostKeyLoginAdmitted { evidence: AdmittedByFleetRead { receipt: ken_administrator_access_read_receipt } },
     run_scoped_federation: NoRunScopedFederation },
   // dan (SUPERMICRO H11SSL UNIT 1, gunbc.hostname_allocation fleet_machine_dan): a serving host (operator
   // decision D3, 2026-12-11) -- it runs no CI runner, so it is enrolled for serving only and never appears among
