@@ -2388,12 +2388,7 @@ fn dashboard_instance_worker_writable_mode(instance: HostDashboardInstance, stag
 // never adopted" is untouched.
 fn dashboard_instance_worker_writable_group_adoption(instance: HostDashboardInstance) -> OwnedDirectoryGroupAdoption {
   match instance.worker {
-    WorkerIsServiceUser => match instance.stage {
-      Test => SameUserRegroupFromPriorGroup { prior_group: fleet_posix_worker_shared_group_name }
-      Prod => ForeignOwnershipRefuses
-      Stage => ForeignOwnershipRefuses
-      Dev => ForeignOwnershipRefuses
-    }
+    WorkerIsServiceUser => SameUserRegroupFromPriorGroup { prior_group: fleet_posix_worker_shared_group_name }
     WorkerDedicatedAccount => SameUserRegroupToDeclaredGroup
   }
 }
