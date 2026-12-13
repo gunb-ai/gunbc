@@ -368,29 +368,41 @@ fn unmounted_subject_source_fold(
         ComparedWithSubject { slot: _, source_route: source_route, subject_key: _ } =>
           unmounted_subject_source_fold(
             cases: rest,
-            so_far:
-              if source_is_mounted(source_route: source_route) {
-                so_far
-              } else {
-                let note = join(
-                  [
-                    "the reader names ",
-                    source_route,
-                    " as the document the subject of ",
-                    case.raw,
-                    " is read from, and the mounted table carries no such GET: this is a defect in this",
-                    " instrument, not a fact about the served state (owner: this leaf,",
-                    " node://demand-serve-program-image; completion: the reader names the source the table mounts)",
-                  ],
-                  "",
-                )
-                if so_far == "" { note } else { join([so_far, "\n  ", note], "") }
-              },
+            so_far: if source_is_mounted(source_route: source_route) {
+              so_far
+            } else {
+              with_reason(so_far: so_far, note: unmounted_note(source_route: source_route, raw: case.raw))
+            },
           )
         other => unmounted_subject_source_fold(cases: rest, so_far: so_far)
       }
     Empty => so_far
   }
+}
+
+// THE REASONS, JOINED IN THE ORDER THE TABLE CARRIES THEM. An empty accumulator takes the note alone, so the
+// first defect is not prefixed with a separator.
+fn with_reason(so_far: String, note: String) -> String {
+  if so_far == "" {
+    note
+  } else {
+    join([so_far, "\n  ", note], "")
+  }
+}
+
+fn unmounted_note(source_route: String, raw: String) -> String {
+  join(
+    [
+      "the reader names ",
+      source_route,
+      " as the document the subject of ",
+      raw,
+      " is read from, and the mounted table carries no such GET: this is a defect in this",
+      " instrument, not a fact about the served state (owner: this leaf,",
+      " node://demand-serve-program-image; completion: the reader names the source the table mounts)",
+    ],
+    "",
+  )
 }
 
 // THE DEFERRALS THIS LEAF OWES BY NAME, each with the reason read from the handler that answers the route
