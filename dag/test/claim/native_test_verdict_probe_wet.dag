@@ -1,0 +1,183 @@
+module test.claim.native_test_verdict_probe_wet
+
+// WET BY NECESSITY (the v2-native CLI door, `cargo --version`, `git rev-parse`, Filesystem.Write and a
+// `cargo test` subprocess), so not enrolled in the hermetic floor -- the same standing as
+// test.claim.native_test_verdict_realization_wet, and run locally with `--wet`. It lives in the addressable
+// test.claim universe because it is RUN by the seed claim route: a src/v2/test/claim carrier gets no executed
+// verdict on the native route after the 2026-12-12 cut, and having it judged there through v2.compiler.eval
+// is the verdict route the ruling stops pursuing
+// (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12).
+//
+// THE LITERAL PROBE PAIR, LABELED "PROBE, NOT THE SUBJECT" (quiet-bear-113 msg_10722c4c, fierce-dove-781
+// msg_fd245380). The subject the operator's relay fixed --
+// v2.test.claim.logic.native_bool_arm_interpretation::bool_arms_match_the_host_values over negate_by_arms,
+// whose arms are the kernel Bool's constructors -- needs the target-side arm realization and lands in PR 2;
+// THIS module's acceptance is narrower and it does not claim the slice: it runs the LITERAL arm family
+// through the SAME route (the door emits both members' Rust; the realization step writes the Cargo test
+// target and the test-to-function manifest together; `cargo test` answers), and it is the first pair of
+// verdicts any test has produced through v2-emitted code on this route.
+//
+// THE SOUND SUBJECT: v2.test.fixture.native_probe_literal_arms::literal_arms_match_the_host_values, over the
+// helper flip_by_literal_arms. THE BROKEN COUNTERPART: v2.test.fixture.native_probe_literal_arms_counterpart,
+// emitted by the same door with the same arguments, whose test requires the arms to realize as the host
+// values they are not. Neither `.rs` is written by hand: the step writes the door's bytes verbatim, and the
+// `#[test]` it writes may only call the emitted function and bind its result (D15: no hand-written harness,
+// no second evaluator).
+import std.algebra { Cons, Empty, for_all, length }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.optional { Absent, Present }
+import std.types { Bool, List, NonEmptyStr, String }
+import v2.compiler.self_host.native_test_verdict_realization {
+  RefusedDoorMember,
+  RosterManifestOnDisk,
+  NativeTestRealizationInput,
+  NativeTestSubjectPlan,
+  NativeTestVerdictRealization,
+  NativeTestVerdictRefused,
+  NativeTestVerdictsRealized,
+  realize_native_test_verdicts,
+  receipt_content_text,
+  receipt_reports_pass,
+  roster_manifest_read
+}
+import v2.std.text { string_contains, string_eq }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data probe_module: String = "v2.test.fixture.native_probe_literal_arms"
+data probe_test: String = "literal_arms_match_the_host_values"
+data probe_helper: String = "flip_by_literal_arms"
+data counterpart_module: String = "v2.test.fixture.native_probe_literal_arms_counterpart"
+data counterpart_test: String = "literal_arms_match_the_host_values_is_broken"
+data door_binary: String = "target/v2-native-cli/v2-native-cli-gen-one"
+data probe_crate_dir: String = "target/native-test-verdict-realization/probe"
+data counterpart_crate_dir: String = "target/native-test-verdict-realization/probe-counterpart"
+data source_roots: String = "--source-root dag --source-root src/v2"
+
+fn door_command(module: String) -> String {
+  join([door_binary, " emit --entry ", module, " ", source_roots, " --target rust"], "")
+}
+
+fn probe_plans() -> List<NativeTestSubjectPlan> {
+  [NativeTestSubjectPlan {
+    module: probe_module as NonEmptyStr,
+    test: probe_test as NonEmptyStr,
+    reached: [probe_helper as NonEmptyStr]
+  }]
+}
+
+fn counterpart_plans() -> List<NativeTestSubjectPlan> {
+  [NativeTestSubjectPlan {
+    module: counterpart_module as NonEmptyStr,
+    test: counterpart_test as NonEmptyStr,
+    reached: [probe_helper as NonEmptyStr]
+  }]
+}
+
+fn probe_run() -> NativeTestVerdictRealization {
+  realize_native_test_verdicts(
+    input: NativeTestRealizationInput {
+      door_command: door_command(module: probe_module),
+      door_binary: door_binary,
+      repository_root: ".",
+      crate_dir: probe_crate_dir,
+      crate_name: "native_test_verdict_probe",
+      module: probe_module as NonEmptyStr,
+      target_spelling: "rust",
+      plans: probe_plans()
+    }
+  )
+}
+
+fn counterpart_run() -> NativeTestVerdictRealization {
+  realize_native_test_verdicts(
+    input: NativeTestRealizationInput {
+      door_command: door_command(module: counterpart_module),
+      door_binary: door_binary,
+      repository_root: ".",
+      crate_dir: counterpart_crate_dir,
+      crate_name: "native_test_verdict_probe_counterpart",
+      module: counterpart_module as NonEmptyStr,
+      target_spelling: "rust",
+      plans: counterpart_plans()
+    }
+  )
+}
+
+// (1) THE PASSING HALF, BY CARGO. The door emitted the probe's Rust (helper and test body), the step wrote
+// it verbatim with the manifest, cargo exited 0, and the one roster row reports a pass under its test's
+// semantic identity. A refusal anywhere on the route makes this false rather than absent.
+test fn the_literal_probe_passes_under_cargo_test() -> Bool {
+  match probe_run() {
+    NativeTestVerdictRefused { cause: _ } => false
+    NativeTestVerdictsRealized {
+      roster: roster,
+      receipts: receipts,
+      cargo_success: success,
+      members: members,
+      carried_modules: carried,
+      recorded_refusals: recorded
+    } =>
+      success
+        && length(xs: roster.rows) == 1
+        && length(xs: receipts) == 1
+        && members_hold(members: members, module: probe_module)
+        && members_hold(members: carried, module: probe_module)
+        && for_all(xs: carried, predicate: fn(m) { !recorded_holds(members: recorded, module: m as String) })
+        && for_all(xs: receipts, predicate: fn(r) { receipt_reports_pass(receipt: r) })
+  }
+}
+
+// (2) THE FAILING HALF, ON THE SAME ROUTE. The counterpart's emitted Rust is the probe's, arm for arm; its
+// test asks for the opposite host values, so cargo exits non-zero AND the step still binds the result: a
+// receipt whose content says `failed`, not an absence and not a refusal. A counterpart that passed, or a
+// route that refused instead of running, makes this false.
+test fn the_broken_literal_counterpart_fails_under_cargo_test() -> Bool {
+  match counterpart_run() {
+    NativeTestVerdictRefused { cause: _ } => false
+    NativeTestVerdictsRealized { roster: roster, receipts: receipts, cargo_success: success } =>
+      !success
+        && length(xs: roster.rows) == 1
+        && length(xs: receipts) == 1
+        && match receipts {
+             Cons { head: receipt, tail: _ } =>
+               !receipt_reports_pass(receipt: receipt)
+                 && string_contains(s: receipt_content_text(receipt: receipt), pattern: "failed")
+             Empty => false
+           }
+  }
+}
+
+// (3) THE TESTS FILE CALLS THE EMITTED FUNCTION AND NOTHING ELSE. The manifest on disk is the one the step
+// minted, its row binds the probe's test to the emitted fn the door produced, and the crate carries the
+// door's bytes for both members. This is the D15 boundary made checkable: the harness the step writes is
+// bound to emitted code, and no re-statement of the probe's logic exists in it.
+test fn the_probe_manifest_binds_each_result_to_its_emitted_fn() -> Bool {
+  match probe_run() {
+    NativeTestVerdictRefused { cause: _ } => false
+    NativeTestVerdictsRealized { roster: roster } =>
+      match roster_manifest_read(crate_dir: probe_crate_dir) {
+        Absent => false
+        Present { value: read } =>
+          match read {
+            RosterManifestOnDisk { module: m, rows: rows } =>
+              string_eq(a: m as String, b: probe_module)
+                && length(xs: rows) == 1
+                && match rows {
+                     Cons { head: row, tail: _ } =>
+                       string_eq(a: row.test as String, b: probe_test)
+                         && string_eq(a: row.emitted_fn as String, b: probe_test)
+                     Empty => false
+                   }
+          }
+      }
+  }
+}
+
+fn members_hold(members: List<NonEmptyStr>, module: String) -> Bool {
+  any(xs: members, predicate: fn(m) { string_eq(a: m as String, b: module) })
+}
+
+fn recorded_holds(members: List<RefusedDoorMember>, module: String) -> Bool {
+  any(xs: members, predicate: fn(r) { string_eq(a: r.module as String, b: module) })
+}

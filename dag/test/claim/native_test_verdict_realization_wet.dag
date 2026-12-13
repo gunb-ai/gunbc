@@ -1,11 +1,12 @@
 module test.claim.native_test_verdict_realization_wet
 
 import std.algebra { Cons, Empty, for_all, length, list_find_first }
-import std.native_test_realization { NativeTestVerdictReceipt, PerTestEmittedFnBinding }
+import std.native_test_realization { PerTestEmittedFnBinding }
 import std.optional { Absent, Optional, Present }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.types { Bool, Int, List, NonEmptyStr, String }
+import std.types { Bool, List, NonEmptyStr, String }
 import v2.compiler.self_host.native_test_verdict_realization {
+  RefusedDoorMember,
   NativeTestRealizationInput,
   NativeTestSubjectPlan,
   NativeTestVerdictRealization,
@@ -21,7 +22,7 @@ import v2.compiler.self_host.native_test_verdict_realization {
   receipt_reports_pass,
   roster_manifest_read
 }
-import v2.std.text { string_contains, string_eq }
+import v2.std.text { string_contains, string_eq, string_replace }
 
 // WET BY NECESSITY (the v2-native CLI door, `sha256sum`, `cargo --version`, `git rev-parse`, Filesystem.Write
 // and a `cargo test` subprocess), so not enrolled in the hermetic floor -- the same standing as
@@ -47,7 +48,7 @@ import v2.std.text { string_contains, string_eq }
 // `target/native-test-verdict-realization/`. All paths are workspace-relative, as the route's cwd is the
 // workspace root.
 
-data native_test_verdict_realization_live_tree: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 data sound_module: String = "v2.test.claim.logic.native_bool_arm_interpretation"
 data broken_module: String = "v2.test.fixture.native_test_realization_counterpart"
@@ -109,11 +110,20 @@ fn broken_run() -> NativeTestVerdictRealization {
 test fn the_v2_emitted_subject_test_passes_under_cargo_test() -> Bool {
   match sound_run() {
     NativeTestVerdictRefused { cause: _ } => false
-    NativeTestVerdictsRealized { roster: roster, receipts: receipts, cargo_success: success, members: members } =>
+    NativeTestVerdictsRealized {
+      roster: roster,
+      receipts: receipts,
+      cargo_success: success,
+      members: members,
+      carried_modules: carried,
+      recorded_refusals: recorded
+    } =>
       success
         && length(xs: roster.rows) == 1
         && length(xs: receipts) == 1
         && members_hold(members: members, module: sound_module)
+        && members_hold(members: carried, module: sound_module)
+        && for_all(xs: carried, predicate: fn(m) { !(recorded_hold(members: recorded, module: m as String)) })
         && for_all(xs: receipts, predicate: fn(r) { receipt_reports_pass(receipt: r) })
   }
 }
@@ -126,8 +136,15 @@ test fn the_v2_emitted_subject_test_passes_under_cargo_test() -> Bool {
 test fn the_realization_writes_the_target_and_the_manifest_together() -> Bool {
   match sound_run() {
     NativeTestVerdictRefused { cause: _ } => false
-    NativeTestVerdictsRealized { roster: roster, files_written: files, members: members } =>
-      match roster_manifest_read(crate_dir: sound_crate_dir) {
+    NativeTestVerdictsRealized {
+      roster: roster,
+      files_written: files,
+      members: members,
+      carried_modules: carried,
+      recorded_refusals: recorded
+    } =>
+      written_files_cover_the_package(files: files, carried: carried, recorded: recorded)
+        && match roster_manifest_read(crate_dir: sound_crate_dir) {
         Absent => false
         Present { value: manifest } =>
           match module_source_test_count(path: sound_module_source) {
@@ -186,6 +203,39 @@ fn any_row(rows: List<PerTestEmittedFnBinding>, test: String, emitted_fn: String
 // this is the emission's, and it is a member of the closure the door itself reported.
 fn members_hold(members: List<NonEmptyStr>, module: String) -> Bool {
   any(xs: members, predicate: fn(m) { string_eq(a: m as String, b: module) })
+}
+
+// A REFUSED MEMBER THE SUBJECT NEVER REACHED, named by identity in the receipt.
+fn recorded_hold(members: List<RefusedDoorMember>, module: String) -> Bool {
+  any(xs: members, predicate: fn(r) { string_eq(a: r.module as String, b: module) })
+}
+
+// WHAT RAN IS WHAT THE RECEIPT SAYS RAN, checked against the crate on disk: every carried module has its
+// verbatim emitted file in the write list, and no recorded refusal contributes one. So the verdict's stated
+// subject -- the subject plus the members its emitted code references -- cannot read wider than the crate
+// cargo was handed, and a member the package dropped cannot be described as having run.
+fn written_files_cover_the_package(
+  files: List<RealizationFile>,
+  carried: List<NonEmptyStr>,
+  recorded: List<RefusedDoorMember>
+) -> Bool {
+  for_all(xs: carried, predicate: fn(m) { a_file_carries(files: files, module: m as String) })
+    && for_all(xs: recorded, predicate: fn(r) { !a_file_carries(files: files, module: r.module as String) })
+}
+
+fn a_file_carries(files: List<RealizationFile>, module: String) -> Bool {
+  any(
+    xs: files,
+    predicate: fn(f) {
+      string_eq(a: f.path as String, b: join(["src/", module_stem_of(module: module), "_emitted.rs"], ""))
+    }
+  )
+}
+
+// The step's own file-stem rule, restated here only as the DOT-TO-UNDERSCORE shape the claim asserts on: a
+// carried module `a.b.C` is written at `src/a_b_C_emitted.rs`.
+fn module_stem_of(module: String) -> String {
+  string_replace(haystack: module, needle: ".", replacement: "_")
 }
 
 fn file_at(files: List<RealizationFile>, path: String) -> Optional<String> {

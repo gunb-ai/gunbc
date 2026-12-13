@@ -1,0 +1,62 @@
+module gunbc.integration_concern.target_model_record_literally_rebuilt_at_every_profile_site
+
+// EVERY TARGET PROFILE REBUILDS TargetModel FROM SCRATCH, SO EVERY NEW PER-TARGET FIELD COSTS THE CORPUS.
+// `v2.std.compilers.target_model` is target-neutral: everything target-specific it can use arrives as a field
+// of `TargetModel` (bundle, lex, binding_spellings, token_class_emit_transforms, authority_source_text,
+// runtime_row, produced_decl_support, primitive_realizations). The corpus has no base value those
+// constructions derive from: measured 2026-12-13 over the record literals that name the block-level fields,
+// `token_class_emit_transforms: target_model_emit_transforms_empty` is spelled by hand at 102 sites,
+// `primitive_realizations: PrimitiveRealizationsUnwired` at 91, `produced_decl_support: ProducedDeclUnwired`
+// at 87, `runtime_row: target_emit_host_runtime_row_unconfigured` at 67, across 89 files and ~353 `TargetModel
+// { ... }` literals. So adding ONE field is an ~89-file mechanical edit whose content is the same default typed
+// out hundreds of times, and it has now happened three times: `e6a3a687a7e` ("Mechanical: TargetModel carries
+// ProducedDeclSupport, unwired everywhere", 55 files), `7451c1c90d2` (wire it for Rust and C), and the
+// kernel-variant realization field PR 2 of roadmap node native-test-verdict-realization must add.
+//
+// THE BASE ALREADY EXISTS IN IDIOM, WHICH IS WHY THIS IS A GAP AND NOT A DISPUTE. A constructor is declared
+// (`target_model_make_with_emit_transforms`) and has 10 callers repo-wide, and several sites already read
+// `base.token_class_emit_transforms` / `base.primitive_realizations` from a base record. What is missing is the
+// single base value that owns every DEFAULTING field, so a site names only what it configures -- typically
+// `bundle`, `lex`, `binding_spellings` -- and a new field touches one function instead of the corpus.
+//
+// WHY IT IS A CONCERN AND NOT A RIDE-ALONG. The migration is its own mechanical change, the same size as the
+// change it would have saved, and putting it in a PR whose subject is arm realization would make that PR
+// unreviewable. It is recorded here so the third instance is the one that files it and the fourth is the one
+// that stops happening.
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }
+
+data target_model_record_literally_rebuilt_at_every_profile_site: IntegrationConcern = IntegrationConcern {
+  identity: "target_model_record_literally_rebuilt_at_every_profile_site",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "TargetModel"),
+    requirement: "one base value or constructor owns every defaulting field of TargetModel, so a site names only what it configures and a new per-target field is added in one place",
+    standing: RequirementUnestablished {
+      decided_by: "the counts read at rev 5dd8e397bb293663f085b83c499b82c3092db92f on main's tree: 102 hand-spelled `token_class_emit_transforms: target_model_emit_transforms_empty`, 91 `primitive_realizations: PrimitiveRealizationsUnwired`, 87 `produced_decl_support: ProducedDeclUnwired`, 67 `runtime_row: target_emit_host_runtime_row_unconfigured`, over ~353 literals in 89 files, with the existing constructor at 10 callers"
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "TargetModel"),
+    tail: [
+      decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "target_model_make_with_emit_transforms"),
+      decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "target_model_emit_transforms_empty"),
+      decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "TargetPrimitiveRealizations"),
+      decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "ProducedDeclSupport"),
+    ],
+  },
+  question: "What is the base value every TargetModel construction should derive from, and which lane owns migrating the ~353 literals to it -- so the fourth mechanical per-target field does not cost another 89-file diff?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "5dd8e397bb293663f085b83c499b82c3092db92f",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "TargetModel") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "target_model_make_with_emit_transforms") },
+        ],
+      },
+      account: "Found while placing the kernel-Bool arm realization (roadmap node native-test-verdict-realization, PR 2): every per-target channel the module already carries was measured and rejected (the projection and the catalog are decoded from the bundle, the lex is consulted before token_class_emit_transforms and keys on spelling not identity, binding_spellings keys on bindings, runtime_row and authority_source_text are not expression channels, produced_decl_support is declaration-grain), leaving a new TargetModel field -- and then the ~353 literal constructions. The counts above are from that measurement.",
+    },
+  },
+  disposition: Open,
+}

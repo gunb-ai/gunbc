@@ -1,7 +1,7 @@
 module v2.test.claim.body_lowering.function_value_body_route
 
 import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty }
+import std.algebra { Cons, Empty, string_contains }
 import v2.compiler.source_root_eval {
   NativeTestContext,
   native_test_context_from_ingest,
@@ -348,24 +348,37 @@ test fn a_branch_body_at_an_int_return_emits_both_arm_delimiters() -> Bool {
   }
 }
 
-// THE MATCH ARM OF THIS BOUNDARY IS NOT WIRED IN THE TARGET, AND THIS PIN SAYS SO. A match at an item
-// body with arrow-typed arms never reaches emission text: it refuses `target_lex_rule_literal_not_found`,
-// because the target's match shape spells itself with `rust_token_unwired_match` and
-// `rust_token_unwired_fat_arrow`, and rules for those classes live only in
-// `rust_staging_match_additional_lex_rules`, not in the production lex.
-// This is the same wall v2.test.claim.self_host.closure_emission pins for a match in a record field, and
-// that pin names its own trigger: wiring the production match tokens is a separate item, and it flips
-// that pin on purpose. The projection side is threaded by this item (v2.std.compilers.target_model
-// target_project_match), so when the tokens land the arms are already projected at the position.
+// THE MATCH ARM OF THIS BOUNDARY IS WIRED IN THE TARGET, AND THIS CLAIM IS THE POSITIVE SIDE OF THAT. A
+// match at an item body with arrow-typed arms reaches emission text: the target's match shape spells itself
+// with `rust_token_unwired_match` and `rust_token_unwired_fat_arrow`, and rules for those classes now live in
+// ONE home, `v2.extdeps.languages.rust rust_match_form_lex_rules`, read by the production lex
+// (`rust_production_lex_rules`) and by the staging profile
+// (`rust_staging_match_additional_lex_rules`) alike.
+//
+// THIS IS THE DECLARED TRIGGER, TAKEN, NOT THE PIN DELETED. What was here pinned today's behaviour and
+// named its own trigger: "wiring the production match tokens is a separate item, and it flips that pin on
+// purpose" (same words in v2.test.claim.self_host.closure_emission). Roadmap node
+// native-test-verdict-realization's first slice needed a `match` to emit at all -- its subject is a match
+// over kernel Bool -- and the recorded earliest unjustified boundary was that the Rust match-form spellings
+// were homed as a STAGING-profile property. The provenance (`git log -S rust_staging_match_additional_lex_rules`)
+// is 7352bf16cf1 (2026-07-12, gunbai-bot, #6512, "Arm wiring still returns empty (next unblock)"): an
+// unfinished wire, not a trust gate, so admitting the rows for every production subject needs no new trust
+// claim. The refusal side that STAYS true after this PR is the arm's REALIZATION, not its delimiters: a match
+// whose arm patterns are the kernel Bool's constructors `True`/`False` still refuses, located and reasoned, at
+// `target_lex_rule_literal_not_found` -- see test.claim.native_kernel_bool_arm_target_refusal -- because the
+// target has no channel for a source member's realization yet.
 data fvb_emit_match_source: String = "module fvb_emit_probe\n\nfn fvb_match_tail(k: Int) -> fn(Int) -> Int {\n  match true {\n    true => fn(q) -> Int { q }\n    false => fn(r) -> Int { r }\n  }\n}\n"
 
 fn fvb_emit_match_verdict() -> FvbEmitVerdict {
   fvb_emit_verdict_of(source: fvb_emit_match_source)
 }
 
-test fn a_match_body_with_closure_arms_refuses_for_want_of_production_match_tokens() -> Bool {
+test fn a_match_body_with_closure_arms_emits_the_match_form() -> Bool {
   match fvb_emit_match_verdict() {
-    FvbEmitted { text: _ } => false
-    FvbEmitRefused { reason: r } => r == ^target_lex_rule_literal_not_found
+    FvbEmitted { text: t } =>
+      string_contains(s: t, pattern: "match")
+        && string_contains(s: t, pattern: " => ")
+        && string_contains(s: t, pattern: "fn(q)")
+    FvbEmitRefused { reason: _ } => false
   }
 }

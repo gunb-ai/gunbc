@@ -1,0 +1,24 @@
+module v2.test.fixture.native_probe_literal_arms_counterpart
+
+// THE BROKEN COUNTERPART OF THE LITERAL PROBE, emitted on the SAME route (2026-12-13, roadmap node
+// native-test-verdict-realization first slice). The helper is the probe's, arm for arm, byte for byte; the
+// TEST is broken: it requires the literal arms to realize as the host values they are NOT, so its emitted
+// Rust returns false and the `#[test]` the realization step writes fails under `cargo test`.
+//
+// IT IS A SUBJECT OF THE ROUTE, not an edited artifact: the realization step emits this module through the
+// very v2-native CLI invocation it uses for the sound probe, and writes its Cargo test target and fn roster
+// by the same declarations. A hand-edited `.rs` would let the red be manufactured outside the compiler,
+// which is what the control forbids.
+import std.types { Bool }
+
+fn flip_by_literal_arms(b: Bool) -> Bool {
+  match b {
+    true => false
+    false => true
+  }
+}
+
+// BROKEN ON PURPOSE: the same helper, the inverted expectation.
+fn literal_arms_match_the_host_values_is_broken() -> Bool {
+  flip_by_literal_arms(b: true) == true && flip_by_literal_arms(b: false) == false
+}

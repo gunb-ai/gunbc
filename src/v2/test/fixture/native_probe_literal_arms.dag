@@ -1,0 +1,35 @@
+module v2.test.fixture.native_probe_literal_arms
+
+// THE LITERAL PROBE, NOT THE SLICE'S SUBJECT (2026-12-13, roadmap node native-test-verdict-realization
+// first slice, quiet-bear-113 msg_10722c4c). The subject the operator's relay fixed is
+// v2.test.claim.logic.native_bool_arm_interpretation::negate_by_arms, whose arms are the kernel Bool's
+// CONSTRUCTORS `True`/`False`; the target renders a nullary constructor arm through the body renderer,
+// which asks the lex for a rule by the SOURCE spelling, so that pair needs the target-side realization
+// (a per-target channel for std.target_representation's rows) and lands in PR 2. This module is the
+// LITERAL family of the same question: `match b { true => false false => true }`, whose arms are read by
+// target_value_expr_bool_literal_value_from_source_symbol and rendered through the projection's own
+// bool_literal_form tokens -- a route that already reaches Rust. It exists to produce the FIRST executed
+// pass/fail pair through v2-EMITTED code on this route, with cargo test as the verdict, and to pin the
+// two halves the subject's pair will also need: the broken counterpart fails on the SAME route, and a
+// refused arm refuses located rather than silently. Nothing here is the slice's acceptance.
+//
+// The declaration below is a plain `fn`, not a `test fn`, for the same reason the counterpart's is: the
+// `#[test]` cargo runs is WRITTEN by the realization step around the emitted function the roster names,
+// and a `test fn` here would let the hermetic floor run an interpreter verdict over a verdict that
+// belongs to cargo alone
+// (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12).
+import std.types { Bool }
+
+// THE ONE HELPER THE PROBE TEST REACHES. Canonical literal arms over the kernel Bool, no host effect, no
+// other module but std.types for the type itself.
+fn flip_by_literal_arms(b: Bool) -> Bool {
+  match b {
+    true => false
+    false => true
+  }
+}
+
+// WHAT THE PROBE ASSERTS OF ITS OWN EMITTED CODE: the arms realize as the host values they are.
+fn literal_arms_match_the_host_values() -> Bool {
+  flip_by_literal_arms(b: true) == false && flip_by_literal_arms(b: false) == true
+}

@@ -646,22 +646,28 @@ test fn a_nested_nullary_arm_in_a_record_field_emits_its_parents_arm_holds() -> 
   )
 }
 
-// DECLARED PIN of today's production behaviour, not the target one. A match whose arm pattern is a
-// nullary coproduct arm refuses `target_lex_rule_literal_not_found`: the production Rust lex
-// (`rust_production_lex_rules`) has no rule for `rust_token_unwired_match` or `rust_token_unwired_fat_arrow`;
-// those exist only in `rust_staging_match_additional_lex_rules`. The pattern-position recognition itself is
-// held by `v2.test.claim.emit.nested_arm_pattern_position`. TRIGGER: the production match-emission wiring
-// (rustc-validated rules), which flips this to the positive assertion that the emission contains
-// `CeTsiScheme::Https =>`; this pin then goes red on purpose and is rewritten, not deleted.
-test fn a_match_with_a_nullary_arm_pattern_refuses_for_want_of_production_match_tokens_holds() -> Bool {
-  match ce_emit(
-    ingest: [ce_read(source: ce_nested_arm_match_source, id: ^ce_nested_arm_match_read, path: "src/v2/test/ce_nested_arm_match.dag")],
-    entry: "v2.test.ce_nested_arm_match"
-  ).outcome {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: e, diagnostics: _ } =>
-      ce_arm_is_refused_with(arm: ce_arm_of(e: e, name: "v2.test.ce_nested_arm_match"), reason: ^target_lex_rule_literal_not_found)
-  }
+// THE PRODUCTION MATCH TOKENS ARE WIRED, AND THIS CLAIM IS THE POSITIVE SIDE THE PIN NAMED. What was here
+// declared today's behaviour -- a match whose arm pattern is a nullary coproduct arm refuses
+// `target_lex_rule_literal_not_found` because rules for `rust_token_unwired_match` and
+// `rust_token_unwired_fat_arrow` lived only in `rust_staging_match_additional_lex_rules` -- and its own
+// comment gave the trigger: "the production match-emission wiring (rustc-validated rules), which flips this
+// to the positive assertion that the emission contains `CeTsiScheme::Https =>`; this pin then goes red on
+// purpose and is rewritten, not deleted." This is that rewrite.
+//
+// It is also the production-profile control beyond kernel Bool that the shared lex home owes: a `match` over
+// an ORDINARY DECLARED COPRODUCT (nothing kernel about `CeTsiScheme`) now emits, with the arm spelled as the
+// parent's arm -- the same spelling the record-field position above proves, in the arm position. The
+// refusal that still holds after this PR is a different one, and it is pinned where it belongs: arm
+// REALIZATION of the kernel Bool's constructors, in
+// test.claim.native_kernel_bool_arm_target_refusal.
+test fn a_match_with_a_nullary_arm_pattern_emits_its_parents_arm_holds() -> Bool {
+  ce_nested_arm_emitted_contains(
+    source: ce_nested_arm_match_source,
+    id: ^ce_nested_arm_match_read,
+    path: "src/v2/test/ce_nested_arm_match.dag",
+    module: "v2.test.ce_nested_arm_match",
+    pattern: "CeTsiScheme::Https =>"
+  )
 }
 
 // RED. A marked reference to a nullary ARROW constant is not an arm: the facts-aware rule must not spell it
