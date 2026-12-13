@@ -15,15 +15,26 @@ import gunbc.provider_account {
   admitted_single_session_binding, codex_roadmap_account_selection, codex_roadmap_account_evidence,
 }
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, ManualReady, roadmap_belt_production_spawn_mode }
-import gunbc.roadmap.roadmap_deployment_stage { Prod }
-import gunbc.roadmap.roadmap_dashboard_instance { DeclaredStore
-  HostDashboardInstance, DispatchStateHostShared, DashboardExistingProviderState,
-  DefaultTmuxServer, DashboardActuating, DashboardExistingRepo,
-  fleet_admitted_revision_source, srv1_linux_toolchain, srv1_dashboard_live_id,
-  dispatch_worker_memory_ceiling, compute_build_memory_ceiling_default,
-  belt_obligation_memory_max_default, belt_reviewer_memory_max_default,
-  belt_max_concurrent_default, linux_service_directory_owner,
-  WorkerIsServiceUser, DurableHostVolume, dashboard_execution_environment,
+import gunbc.roadmap.roadmap_deployment_stage { Prod, InheritStageWorker, InheritStageAcceptanceSource
+}
+import gunbc.roadmap.roadmap_dashboard_instance {
+  DeclaredStore,
+  HostDashboardInstance,
+  DispatchStateHostShared,
+  DashboardExistingProviderState,
+  DefaultTmuxServer,
+  DashboardActuating,
+  DashboardExistingRepo,
+  srv1_linux_toolchain,
+  srv1_dashboard_live_id,
+  dispatch_worker_memory_ceiling,
+  compute_build_memory_ceiling_default,
+  belt_obligation_memory_max_default,
+  belt_reviewer_memory_max_default,
+  belt_max_concurrent_default,
+  linux_service_directory_owner,
+  DurableHostVolume,
+  dashboard_execution_environment,
   dashboard_instance_spawn_mode,
 }
 
@@ -63,7 +74,7 @@ test fn control_direct_literal_with_stage_compiles() -> Bool {
     actuation: DashboardActuating,
     actuator_host: "macbook" as NonEmptyStr,
     source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: fleet_admitted_revision_source,
+    admitted_revision: InheritStageAcceptanceSource,
     toolchain: srv1_linux_toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -72,7 +83,7 @@ test fn control_direct_literal_with_stage_compiles() -> Bool {
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: Present { value: roadmap_belt_production_spawn_mode },
     directory_owner: linux_service_directory_owner(),
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     materialization_store_root: DeclaredStore { root: Present { value: DurableHostVolume } },
   }
   inst.listen_port == 8080
