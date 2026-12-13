@@ -3513,32 +3513,42 @@ fn ambiguous_leaf_value_ref_diagnostics(typed: ResolvedGraph, source_indices: Ma
   typed.modules |> flat_map(tm => ambiguous_leaf_value_ref_diagnostics_in_module(tm: tm, emit_info: emit_info, registry: typed.item_registry, source_indices: source_indices))
 }
 
-// THE (1b) CONSISTENCY GUARD, RUN ON THE PRE-EMISSION LOCATED-DIAGNOSTIC CHANNEL -- the same
-// List<ErrorNode> route ambiguous_leaf_value_ref_diagnostics rides (collected into the resolution
-// boundary's diagnostics in compile.dag), NOT a new error channel on the emitter entry points. For
-// every leaf the emitter can be asked about it reads EACH declarer's own identity answer through the
-// one marking rule (maybe_mark_shared_type, via type_summary_declarer_is_marked); a leaf with both a
+// THE (1b) CONSISTENCY GUARD, REFUSED BY THE REALIZATION WHOSE REPRESENTATION IT PROTECTS. For every
+// leaf the emitter can be asked about it reads EACH declarer's own identity answer through the one
+// marking rule (maybe_mark_shared_type, via type_summary_declarer_is_marked); a leaf with both a
 // marked and an unmarked declarer is refused: an identity site resolving to the marked declaration
 // renders Rc while a same-spelling residual site renders it bare -- the E0308 class by a second route.
-// It reads the SAME inputs the carrier (build_shared_types) does -- type_summaries from the emitter's
-// own fold (build_value_ref_graph_info reuses emit_graph_info_build_state) and recursive_type_set via
-// compute_emit_recursive_type_set -- so the guard and the carrier can never disagree on which leaves
-// are inconsistent. Located at a module that authors the offending leaf (the module node span, the
-// same located span the reference-derived diagnostics use), naming the leaf and every disagreeing
-// declaration identity.
-fn shared_type_consistency_diagnostics(typed: ResolvedGraph, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
-  // The SAME guard the carrier computes (build_shared_types), so the located refusal and the carrier can
-  // never disagree on which residual-served leaves have an unmarked declarer. Read through the emitter's
-  // OWN fold, v1.compiler.infer.emit_graph_info_build_state -- the same call the emit entry (line 4377/5105)
-  // feeds build_shared_types -- so the guard sees the REAL type_decl_items: build_value_ref_graph_info
-  // keeps type_decl_items EMPTY (it carries summaries and fn items only; the routed resolver's
-  // declaration index comes from the fold itself). With an empty index route_divergent could never fire;
-  // with the fold's index it sees exactly the identities resolve_type_decl_routed can produce.
-  let built = v1.compiler.infer.emit_graph_info_build_state(modules: typed.modules)
-  let index = built.type_summaries
-  let recursive_type_set = v1.compiler.infer.compute_emit_recursive_type_set(modules: typed.modules)
-  let shared = build_shared_types(type_summaries: index, recursive_type_set: recursive_type_set, target: Rust, type_decl_items: built.type_decl_items)
-  shared.inconsistent_leaves |> flat_map(leaf =>
+//
+// IT READS THE CARRIER'S OWN ANSWER, NOT A RECOMPUTATION OF IT. The leaves it refuses are
+// SharedTypes.inconsistent_leaves of the SharedTypes emit_rust_selected renders with
+// (build_emit_rust_context -> build_shared_types), so the refusal and the emission are one value: the
+// guard cannot refuse a leaf the emission would have served consistently, nor admit one it would not.
+//
+// WHY IT RUNS HERE AND NOT AT THE RESOLUTION BOUNDARY (where it first landed, beside
+// ambiguous_leaf_value_ref_diagnostics in v1.compiler.compile compile_frontend_with_options). Its
+// subject is a fact about ONE realization -- whether Rust renders a declaration behind Rc
+// (sharing_for_target(Rust)) -- and nothing about the program's meaning: two modules declaring one
+// leaf are two declarations, and resolution, typing and interpretation all key on the declaration
+// (DESIGN section 4: compatibility keys on the exact declaration, never its leaf name). Refused at the
+// resolution boundary it was a target's inability imposed on every route, so `gunbc run`, the claim
+// route and the Python/Go targets refused closures they realize correctly (fleet-converge
+// approval_broker_dark_install on main cc8d1d185d9: TeardownRefusalCause, ServingTopology and EntryKind,
+// each two unrelated declarations). DESIGN section 4's rule for conversions applies unchanged: target
+// realization may refuse its own inability to realize, and never decides what the program is. The
+// ambiguous-leaf guard stays at resolution because an ambiguous VALUE reference is a semantic fact
+// every route needs; a representation disagreement is not.
+//
+// The leaf key is the emitter's, not the guard's: Rust value sites still read the leaf-keyed residual
+// (SharedTypes.leaf_shared), which is why two distinct declarations of one leaf can render
+// inconsistently at all -- gunbc.recurring_failure_mode emitter_index_keyed_on_a_type_leaf_takes_the_last_declarer
+// names shared_types among the indexes still leaf-keyed. When every reader is keyed on the declaration,
+// inconsistent_leaves is empty by construction and this refusal deletes with it.
+//
+// Located at a module that authors the offending leaf (the module node span, the same located span
+// the reference-derived diagnostics use), naming the leaf and every disagreeing declaration identity.
+fn shared_type_consistency_diagnostics(typed: ResolvedGraph, shared_types: v1.compiler.infer_emit_info.SharedTypes) -> List<ErrorNode> {
+  let source_indices = merged_module_source_indices(modules: typed.modules)
+  shared_types.inconsistent_leaves |> flat_map(leaf =>
     let declarers = ambiguous_leaf_owner_candidates(leaf: leaf, registry: typed.item_registry)
     match shared_type_first_declaring_site(typed: typed, leaf: leaf, source_indices: source_indices) {
       Present { value: site } => [make_error_node(
@@ -4550,6 +4560,12 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
   let symbol_collisions = emitted_symbol_collision_diagnostics(typed: typed)
   if symbol_collisions |> count > 0 {
     return EmitResult { files: [], diagnostics: symbol_collisions, emitted_edges: [], rust_crates: [] }
+  }
+  // The shared-type consistency refusal is this realization's, so it is refused here, over the
+  // SharedTypes the render below uses (see shared_type_consistency_diagnostics).
+  let shared_consistency_diags = shared_type_consistency_diagnostics(typed: typed, shared_types: shared_types)
+  if shared_consistency_diags |> count > 0 {
+    return EmitResult { files: [], diagnostics: shared_consistency_diags, emitted_edges: [], rust_crates: [] }
   }
   let test_projections = ctx.test_projections
   let module_emissions = typed.modules
@@ -19448,6 +19464,32 @@ fn emit_modifier_doc_from_props(properties: List<Node>, source_indices: Map<Stri
   }
 }
 
+// AN OPERATION'S RETURN / CLIENT-STUB TYPE RENDERS FROM THE AUTHORED OUTPUT TYPE EXPRESSIONS,
+// THE ONE RENDERER RECORD FIELDS ALREADY USE. `render_rust_field_type_with_applied_binding` reads
+// each output field's authored type expr (`field_node_type_expr`), so a zero-parameter alias keeps
+// its authored name (`Second`) instead of losing it to the resolved expansion (`Measure<Time,One,Nat>`),
+// and the host optional/carrier mapping matches the field position -- exactly the two ways the old
+// `render_rust_type(resolved_type(op_node))` diverged from the decode body, which already produces
+// `Option<Second>`-shaped values. No resolved-type -> alias inference, no per-alias special case.
+fn render_operation_output_tuple_type(op_node: Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
+  // The operation's output record already lives on `inferred`: outputs_to_inferred builds a Conj
+  // whose children are field_to_child_node(output field) nodes, each carrying its AUTHORED type
+  // expression as `resolved_type(child)`. Rendering that Conj as a whole through render_rust_type
+  // routes every field through resolve_conj_field_type, which expands a zero-parameter alias to its
+  // expansion (Second -> Measure<Time, One, Nat>). Rendering each field individually from its own
+  // authored expression -- the same field path render_rust_field_type_with_applied_binding takes --
+  // keeps the authored alias name. No resolved->alias guessing, no Second special case.
+  match op_node.inferred {
+    Present { value: Resolved { node: conj } } =>
+      if conj.children |> count == 0 {
+        "()"
+      } else {
+        concat("(", conj.children |> map(f => render_rust_type(n: resolved_type(n: f), shared_types: shared_types, source_indices: source_indices, emit_info: emit_info_with_fn_type_context(emit_info: empty_emit_graph_info(), generic_param_names: [], env: env))) |> join(separator: ", "), ")")
+      }
+    _ => "()"
+  }
+}
+
 fn emit_operation_method(service_name: String, transport: Node, op_node: Node, registry: Map<String, ItemInfo>, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, env: TypeEnv, service_item: Node, emit_info: EmitGraphInfo, endpoint_answer: ServiceEndpointSupply) -> String {
   let op_text = authored_name(env: env, node: op_node)
   let input_params = op_node.params |> map(p =>
@@ -19459,7 +19501,7 @@ fn emit_operation_method(service_name: String, transport: Node, op_node: Node, r
   } else {
     concat("&self, ", params_str)
   }
-  let output_type = render_rust_type(n: resolved_type(n: op_node), shared_types: shared_types, source_indices: env.source_indices, emit_info: empty_emit_graph_info())
+  let output_type = render_operation_output_tuple_type(op_node: op_node, shared_types: shared_types, source_indices: env.source_indices, env: env)
   let eff_transport = effective_operation_transport(op_node: op_node, fallback: transport)
   let bound = bind_operation_transport(t: eff_transport, op_node: op_node, source_indices: env.source_indices)
   let is_rest = match bound {
@@ -19599,7 +19641,7 @@ fn emit_rest_call(op_name: String, transport: Node, registry: Map<String, ItemIn
     let val_str = emit_simple_expr(expr: hval, target: Rust, source_indices: source_indices)
     concat("let request = request.header(\"", field_init_node_name_at(n: h, source_indices: source_indices), "\", ", val_str, ");")
   )
-  let output_type = render_rust_type(n: resolved_type(n: op_node), shared_types: shared_types, source_indices: source_indices, emit_info: empty_emit_graph_info())
+  let output_type = render_operation_output_tuple_type(op_node: op_node, shared_types: shared_types, source_indices: source_indices, env: env)
   let result_lowering = emit_rust_rest_result_lowering(op_node: op_node, transport: transport, output_type: output_type, source_indices: source_indices, shared_types: shared_types, env: env)
   let all_lines = concat([client_init, url_line, auth_line, basic_auth_line],
     header_lines, [query_line, body_line, result_lowering])
@@ -21504,15 +21546,13 @@ fn emit_candidate_compile_host_method(params: String) -> String {
     "        match &run.disposition {\n",
     "            cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n",
     "                eprintln!(\"gunbc compile: {}: {}\", earlier_phase, cause);\n",
-    "                cli_run::pre_entry_phase::print_invocation_receipt();\n",
-    "                end_process_without_teardown(1);\n",
+    "                std::process::exit(1);\n",
     "            }\n",
     "            cli_run::CompileDisposition::Refused { phase, cause } => {\n",
     "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n",
     "                eprintln!(\"gunbc compile: refused at {}: {}\", phase, cause);\n",
     "                for emission in &run.emissions { render_diagnostics(&emission.result); }\n",
-    "                cli_run::pre_entry_phase::print_invocation_receipt();\n",
-    "                end_process_without_teardown(1);\n",
+    "                std::process::exit(1);\n",
     "            }\n",
     "            cli_run::CompileDisposition::Completed { emitted_count } => {\n",
     "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n",
@@ -21526,8 +21566,7 @@ fn emit_candidate_compile_host_method(params: String) -> String {
     "                    total_diagnostics += emission.result.diagnostics.len();\n",
     "                }\n",
     "                eprintln!(\"compiled: {} files emitted, {} diagnostics\", emitted_count, total_diagnostics);\n",
-    "                cli_run::pre_entry_phase::print_invocation_receipt();\n",
-    "                end_process_without_teardown(0);\n",
+    "                std::process::exit(0);\n",
     "            }\n",
     "        }\n",
     "    }\n")
