@@ -2,7 +2,7 @@ module test.claim.host_text_structural_to_host_wall
 
 import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_located, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_located, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -29,11 +29,11 @@ fn implicit_return() -> String {
 }
 
 test fn r_code_point_sequence_at_host_text_return_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: implicit_return())), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: implicit_return())), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn r_code_point_sequence_at_host_text_return_names_the_fold_route() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: implicit_return())), selector: selector_located(diagnostic_class: "TextCrossingHasNoImplicitRoute", subject_name: "unicode_scalar_fold", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: implicit_return())), selector: selector_located(diagnostic_class: "TextCrossingHasNoImplicitRoute", subject_name: "unicode_scalar_fold", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // AN IMPLICIT STRUCTURAL -> HOST USE AT A CALL ARGUMENT: the same crossing one position earlier, so a
@@ -49,7 +49,7 @@ fn implicit_argument() -> String {
 // REFUSES: this row stays correct when the arm is fixed to name the route, and goes red if the argument
 // position ever admits an implicit crossing. It does not certify the class.
 test fn r_code_point_sequence_at_host_text_argument_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: implicit_argument())), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: implicit_argument())), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE DECLARED CROSSING AT THE SAME POSITION: the inverse called by name admits, with no blocking row
@@ -59,7 +59,7 @@ fn declared_return() -> String {
 }
 
 test fn a_declared_inverse_call_at_host_text_return_admits() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: declared_return())), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: declared_return())), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // THE SAME POSITION THROUGH THE CONVERSION PLAN'S ROUTE: std.coercion unicode_scalar_fold, the name the
@@ -69,7 +69,7 @@ fn route_return() -> String {
 }
 
 test fn a_conversion_plan_route_at_host_text_return_admits() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: route_return())), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: route_return())), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // A CONTROL WITH NO CROSSING: the same carriers meeting their OWN representation, so a wall that
@@ -79,5 +79,5 @@ fn no_crossing() -> String {
 }
 
 test fn c_no_crossing_admits() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: no_crossing())), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: no_crossing())), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }

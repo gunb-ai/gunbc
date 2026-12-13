@@ -1,13 +1,17 @@
 module test.claim.alias_head_identity_probe_witness
 
-import std.types { String, Bool, Int }
-import extdeps.filesystem.filesystem_io
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
+import std.types { String, List }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
+  CompileFixtureRow,
+  row_count,
+  rows_all,
+  single_module_fixture,
+  tree_file_fixture_module,
+  selector_located,
+  severity_blocking,
+  cmp_eq,
+  cmp_at_least,
 }
-
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 // THE TRANSPARENT-ALIAS HEAD RELATION, ENROLLED AS EXECUTED EVIDENCE (gunbc.recurring_failure_mode
 // transparent_alias_relation_read_the_brand_keeping_peel; review 73656 on gunbc#12896). Each probe
@@ -15,43 +19,51 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // refusal by CLASS and SUBJECT, where a TypeMismatch's subject is the type it got. A probe refusing
 // for any other reason therefore measures another wall. The accepted control and the refusals are
 // separate modules, so the control's census carries no refusal this witness authored.
-data probe_dir: String = "dag/test/probe/"
-
-fn probe_census(name: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(filesystem_read(path: probe_dir + name + ".dag").content)
-}
-
-// -1 when the census could not run, so neither a ">= 1" nor an "== 0" claim reads could-not-measure
-// as its answer.
-fn blocking_count(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
-
 // THE ACCEPTED CONTROL. A transparent alias of a record receives its own body's literal: no head
 // mismatch on the record it got. This was the red before the head identity reached v1 infer.
-test fn a_record_alias_receives_its_own_body_literal() -> Bool {
-  blocking_count(c: probe_census(name: "alias_head_identity_accepts_probe"), wanted: "TypeMismatch", subject: "Product(WrScratchRec)") == 0
+test fn a_record_alias_receives_its_own_body_literal() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_accepts_probe.dag")),
+    selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(WrScratchRec)", severity: severity_blocking()),
+    cmp: cmp_eq(),
+    k: 0, measure: measure_occurrences()
+  )
 }
 
 // A DIFFERENT RECORD INTO EITHER ALIAS REFUSES AT THE HEAD.
-test fn a_different_record_into_either_alias_is_refused() -> Bool {
-  let c = probe_census(name: "alias_head_identity_refuses_probe")
-  blocking_count(c: c, wanted: "TypeMismatch", subject: "Product(WrScratchOtherRec)") >= 1
-    && blocking_count(c: c, wanted: "TypeMismatch", subject: "Product(WrScratchOtherFrac)") >= 1
+test fn a_different_record_into_either_alias_is_refused() -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_refuses_probe.dag")),
+      selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(WrScratchOtherRec)", severity: severity_blocking()),
+      cmp: cmp_at_least(),
+      k: 1, measure: measure_occurrences()
+    ),
+    row_count(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_refuses_probe.dag")),
+      selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(WrScratchOtherFrac)", severity: severity_blocking()),
+      cmp: cmp_at_least(),
+      k: 1, measure: measure_occurrences()
+    ),
+  ])
 }
 
 // A LITERAL WHOSE HEAD AGREES IS STILL JUDGED PER FIELD.
-test fn a_wrong_field_through_a_record_alias_is_refused_per_field() -> Bool {
-  blocking_count(c: probe_census(name: "alias_head_identity_refuses_probe"), wanted: "TypeMismatch", subject: "Primitive(String)") >= 1
+test fn a_wrong_field_through_a_record_alias_is_refused_per_field() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_refuses_probe.dag")),
+    selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1, measure: measure_occurrences()
+  )
 }
 
 // A SAME-LEAF RECORD FROM ANOTHER MODULE IS NOT THE ALIAS'S DECLARATION.
-test fn a_same_leaf_record_from_another_module_is_refused() -> Bool {
-  blocking_count(c: probe_census(name: "alias_head_identity_homonym_probe"), wanted: "TypeMismatch", subject: "Product(WrHomRec)") >= 1
+test fn a_same_leaf_record_from_another_module_is_refused() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_homonym_probe.dag")),
+    selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(WrHomRec)", severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1, measure: measure_occurrences()
+  )
 }

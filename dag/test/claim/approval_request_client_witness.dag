@@ -12,7 +12,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   severity_blocking,
   cmp_eq,
   cmp_at_least,
-  CompileFixtureRow,
+  CompileFixtureRow, measure_occurrences,
 }
 import gunbc.auth.approval_request_client {
   approval_loopback_origin, approval_loopback_origin_for, approval_loopback_origin_of, approval_request_submit_path,
@@ -156,8 +156,8 @@ fn forged_route_refusal(class: String, subject: String) -> CompileFixtureRow {
     fixture: single_module_fixture(source: inline_fixture_module(content: forged_approval_routes_source)),
     selector: selector_located(diagnostic_class: class, subject_name: subject, severity: severity_blocking()),
     cmp: cmp_at_least(),
-    k: 1
-  )
+    k: 1,
+  measure: measure_occurrences())
 }
 
 // (1) An outside module cannot mint the token: not through the mint, not as a literal, and not by
@@ -186,8 +186,8 @@ test fn the_canonical_filing_and_standing_read_routes_compile() -> CompileFixtur
     fixture: single_module_fixture(source: inline_fixture_module(content: canonical_approval_routes_source)),
     selector: selector_classes(classes: ["ConstructorCallAdmissionRefused"], severity: severity_blocking()),
     cmp: cmp_eq(),
-    k: 0
-  )
+    k: 0,
+  measure: measure_occurrences())
 }
 
 // THE REGRESSION run 37265259209 hit: the live origin is the declared writer's, the broker's loopback
