@@ -127,6 +127,22 @@ test fn the_same_source_with_the_import_line_compiles_clean() -> CompileFixtureR
   ])
 }
 
+data ubtr_kernel_collision_definer_source: String = "module ubtr.kdef\n\ntype N {\n  code: Int\n}\n"
+
+// The user's text references N before the kernel mints its synthetic formal of the same name;
+// the caller lists no such name, which is what arms the UnlistedImportUse charge.
+data ubtr_kernel_collision_user_source: String = "module ubtr.kuser\n\ntype UbtrRowN {\n  payload: N\n  seq: Int\n}\n"
+
+fn ubtr_kernel_collision_run() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("ubtr/kdef.dag", ubtr_kernel_collision_definer_source),
+      inline_fixture_module_at("ubtr/kuser.dag", ubtr_kernel_collision_user_source)
+    ],
+    "ubtr/kuser.dag"
+  )
+}
+
 // THE KERNEL-FORMAL ARM — ORIGINAL IDENTITY RETIRED (see PR body):
 // authored_reference_spelled_like_a_kernel_formal_still_charges_unlisted_import_use demanded, on
 // the Completed arm, the EXACT charge (occurrence sum of UnlistedImportUse at N == 1) and, on the
