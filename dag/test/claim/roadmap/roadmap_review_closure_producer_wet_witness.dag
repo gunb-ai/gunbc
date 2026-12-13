@@ -443,11 +443,20 @@ test fn the_producer_answers_a_newline_separated_import_instead_of_dying() -> Bo
   base != ""
     && head != ""
     // the claim RAN: either the statement was read into the reach, or the closure said out what it
-    // could not decide -- and on the undecided arm the whole roster stands
-    && spelling_is_read_or_said_out(closure: closure, imported: "std.temporal_effect")
-    && (!dependency_closure_is_decided(closure: closure)
-          || (count(review_criterion_keys_for_closure(closure: closure)) < count(review_criteria)
-                && keeps_key(closure: closure, key: leasing_key())))
+    // could not decide -- and on the undecided arm the whole roster stands. The refusal arm locates
+    // itself by FILE, not by module name: the module parser stops at the newline BEFORE reading the
+    // path (`parse-failed ... expected name, found Newline`), so what the producer can honestly say
+    // out is which file's import it could not read -- and it does say that out.
+    && (
+      (dependency_closure_is_decided(closure: closure)
+        && closure_reaches(closure: closure, module_name: "std.temporal_effect")
+        && keeps_key(closure: closure, key: leasing_key()))
+      || (
+        !dependency_closure_is_decided(closure: closure)
+        && string_contains(s: undecided_cause(closure: closure), pattern: "unsplit.dag")
+        && undecided_says_what_it_could_not_read(closure: closure)
+      )
+    )
 }
 
 test fn the_producer_reads_a_tab_separated_import_that_a_capture_must_not_drop() -> Bool {

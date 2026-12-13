@@ -35,16 +35,24 @@ import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.optional { Absent, Present }
+import extdeps.filesystem.filesystem_io { FilesystemWriteOutcome, FilesystemWritten }
+import std.content_hash { Fnv1a64Structural, fnv1a64_structural_hex_digest, content_hash_validate_lower_hex_length }
+import gunbc.git_diff_change_window { git_diff_window_identity_hex }
+import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_branch_name }
+import gunbc.roadmap.roadmap_dispatch_environment { dispatch_environment_receipt_schema }
+import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady }
+import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worktree_path_for_instance }
+import gunbc.roadmap.roadmap_attempt_exit_spool { attempt_exit_record_put_mkdir_name, AttemptExitRecordPut, AttemptExitRecordPutOk, AttemptExitRecordPutFailed, attempt_reviewer_role_prefix, attempt_exit_entry_separator }
 import gunbc.worker_lifecycle { WorkerProcessAbsent }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.roadmap.roadmap_attempt_state_store { AttemptReviewVerdict, attempt_state_text }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNode, node_criteria_digest }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_dispatch_attempt_state_root }
+import gunbc.roadmap.roadmap_attempt_state_store { AttemptStateMember, AttemptKeyRecord, AttemptEnvironmentAdmission, AttemptVerificationSelection, AttemptVerificationReceipt, AttemptReviewVerdict, attempt_state_text, attempt_state_write_at }
 import gunbc.roadmap.roadmap_review_role { ReviewReceiptSource, ReviewReceiptAbsent, ReviewReceiptPresent, ReviewReceiptUnreadable }
 import gunbc.roadmap.roadmap_review_criteria { dependency_closure_is_decided, review_criteria, all_homes_dependency_closure, change_dependency_closure_text }
 import gunbc.roadmap.roadmap_review_function {
   ReviewSubject, ReviewPlan, ReviewCall, ReviewObservation, ReviewJoin, ReviewJoined, ReviewJoinRefused, ReviewObservationForOtherRevision,
   review_plan, review_join, review_subject_id, full_reach_subject,
-  review_report_approved,
+  review_report_approved, ReviewReport,
   CandidateFinding, compare_one_review_against_the_full_roster, roster_findings_report_text, roster_findings_comparison_loses_nothing,
   comparison_arm_verdict_gaps, comparison_candidate_input_differences,
   standing_key, criterion_standing_text_of, review_reuse_is_permitted, review_reuse_identity,
@@ -58,6 +66,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_review_computation_for_window, BeltReviewComputation, BeltReviewComputationReady, BeltReviewComputationRefused,
   belt_review_plan_for_head, BeltReviewPlan, BeltReviewPlanned, BeltReviewPlanRefused,
   belt_review_report_for_instance, belt_review_resume_for_instance, BeltReviewResumeResult, BeltReviewResumeRefused, BeltReviewResumed,
+  belt_lookup_node, BeltNodeLookup, AuthorityProjectionRefused, NodeMissing, NodeFound,
 }
 import gunbc.roadmap.roadmap_review_compare_cli { review_join_standings, arm_findings }
 import test.claim.roadmap.witness_supplied_instance {
@@ -141,11 +150,19 @@ type RoundFixture {
 }
 
 fn round_fixture(tag: String) -> RoundFixture {
-  let scratch = wet_out(command: witness_scratch_parent_command())
+  round_fixture_at(tag: tag, parent: wet_out(command: witness_scratch_parent_command()))
+}
+
+// ONE PLACEMENT RULE, ONE FN. Every round fixture lives under the declared scratch prefix -- the witness
+// admission (`witness_supplied_root_is_refused`) refuses roots outside it -- and the census keys an
+// out-of-tree absolute path by its absolute spelling (module_index_path_key), which is what lets a BUILDER
+// claim drive the production review over a scratch candidate at all. A caller that wants a named parent
+// passes it; every current caller passes the scratch leaf.
+fn round_fixture_at(tag: String, parent: String) -> RoundFixture {
+  let scratch = parent
   let candidate = join([scratch, "/candidate-", tag], "")
   let repo = join([scratch, "/source-", tag], "")
   let usable = trim(s: scratch) != ""
-    && wet_argv_ok(program: "test", arguments: ["-d", scratch])
     && wet_argv_ok(program: "mkdir", arguments: ["-p", repo])
     && wet_argv_ok(program: "mkdir", arguments: ["-p", candidate])
   let supplied = witness_supplied_instance(scratch_parent: scratch as FilePath, repo: repo as FilePath, principal: wet_principal())
@@ -584,4 +601,259 @@ test fn no_review_route_computes_a_plan_on_an_unestablished_verification_detail(
     // the detail defaulted is a different review, so no route could have reused it by accident.
     && with_detail.revision != without_detail.revision
     && with_detail.revision != ""
+}
+
+// ================================================================ THE ONE PLAN IDENTITY, RUN
+// THE POSITIVE ARM the negative row above cannot reach, and the arm the run kit alone could not answer:
+// an attempt with a CURRENT key pointer, a worktree whose head git can read, and a verification receipt the
+// attempt's own selection addresses. Launch (the builder the launch path uses -- belt_review_computation_for_window
+// is the one builder that path calls), report and resume must then all speak ONE plan identity for ONE
+// attempt: not three readings that happen to agree, because every one of them RE-COMPUTES the subject from
+// the attempt store, the worktree and the roadmap authority. The node named below is the REAL node this
+// witness exists to serve -- the prose, the criteria digest and the roster are the authority's, not the
+// fixture's. The first claim drives the clean positive (verdicts recorded, report approved, resume of a
+// review that is not the environment's refusal refuses in its own words); the second drives the operator
+// resume of an ELIGIBLE ENVIRONMENT-REFUSED review -- every reviewer ended without a verdict -- and the
+// resumed report still carries the builder's identity.
+
+data identity_node: String = "derived-reviewers-skip-only-on-established-reach"
+data witness_oracle_wire: String = "0123456789abcdef"
+data witness_verification_command: String = "gunbc test --wet //test/claim/roadmap/roadmap_review_round_wet_witness:all"
+
+fn lower_hex_16(text: String) -> Bool {
+  content_hash_validate_lower_hex_length(text: text, expected_hex_digits: 16)
+}
+
+// THE SAME ISOLATED INSTANCE, IN THE MODE WHERE THE BELT RUNS ITS OWN STEPS. The lab row carries Paused,
+// and an automatic step under Paused is withheld by the work gate before it can reach anything -- which is
+// correct for the lab and wrong for a claim that must drive resume. Only the spawn mode moves.
+fn instance_automatic(instance: HostDashboardInstance) -> HostDashboardInstance {
+  HostDashboardInstance {
+    deployment: instance.deployment,
+    instance_id: instance.instance_id,
+    host_identity: instance.host_identity,
+    provision_parent_root: instance.provision_parent_root,
+    instance_root: instance.instance_root,
+    local_origin_root: instance.local_origin_root,
+    local_origin_publish_ref: instance.local_origin_publish_ref,
+    repo_root: instance.repo_root,
+    dispatch_base_ref: instance.dispatch_base_ref,
+    publication_base_branch: instance.publication_base_branch,
+    dispatch_state_scope: instance.dispatch_state_scope,
+    execution_environment: instance.execution_environment,
+    provider_state: instance.provider_state,
+    serve_binary: instance.serve_binary,
+    serve_function: instance.serve_function,
+    listen_host: instance.listen_host,
+    listen_port: instance.listen_port,
+    tmux_server: instance.tmux_server,
+    actuation: instance.actuation,
+    actuator_host: instance.actuator_host,
+    source_seed: instance.source_seed,
+    admitted_revision: instance.admitted_revision,
+    toolchain: instance.toolchain,
+    dispatch_worker_memory_max: instance.dispatch_worker_memory_max,
+    compute_build_memory_ceiling: instance.compute_build_memory_ceiling,
+    belt_obligation_memory_max: instance.belt_obligation_memory_max,
+    belt_reviewer_memory_max: instance.belt_reviewer_memory_max,
+    belt_max_concurrent: instance.belt_max_concurrent,
+    belt_spawn_mode: AutomaticReady,
+    directory_owner: instance.directory_owner,
+    worker: instance.worker,
+    materialization_store_root: instance.materialization_store_root,
+  }
+}
+
+fn state_write_ok(outcome: FilesystemWriteOutcome) -> Bool {
+  match outcome {
+    FilesystemWritten { path: _ } => true
+    FilesystemWriteRefused { path: _, error: _ } => false
+  }
+}
+
+// THE SUBJECT THE RECEIPT MUST ANSWER, built by the authority's own readers: the node the roadmap
+// projection returns, its criteria digest as the emitter renders it, the derived branch name, the observed
+// head. Nothing here is invented; if the authority cannot name the node or its digest, the fixture refuses
+// ("" below) and the claim does not run.
+fn identity_receipt_subject(nid: String, head: String, window_hex: String) -> String {
+  match belt_lookup_node(node_id: nid) {
+    NodeFound { node } =>
+      match node_criteria_digest(rn: node) {
+        Present { value: digest } =>
+          join([
+            "{\"node_identity\": \"", node.identity as String,
+            "\", \"criteria_digest\": \"", digest.digest as String,
+            "\", \"attempt_key\": \"", witness_attempt,
+            "\", \"branch\": \"", dispatch_branch_name(node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt),
+            "\", \"head_sha\": \"", head,
+            "\", \"change_window_identity\": \"", window_hex, "\"}",
+          ], "")
+        Absent => ""
+      }
+    AuthorityProjectionRefused { detail: _ } => ""
+    NodeMissing => ""
+  }
+}
+
+// THE ATTEMPT, ESTABLISHED -- everything the negative row lacks, written through the store's own writers:
+// the current-key pointer naming this attempt, an admission receipt the emitter's own prefix admits, and a
+// verification selection naming the worktree's head, plus the exact-head receipt the selection addresses.
+fn establish_attempt(instance: HostDashboardInstance, nid: String, head: String) -> Bool {
+  let window_hex = witness_oracle_wire
+  // THE PROVISIONING THE ACTUATOR'S state-prepare ARGVS PERFORM IN PRODUCTION: the attempt's directory,
+  // its verification subdirectory and the node's `-current` pointer directory. The store treats an
+  // unlisted directory as an UNPROVISIONED attempt and refuses every write -- a claim that drives the
+  // store must provision the way the actuator provisions, with mkdir, and never write into a store that
+  // was never listed.
+  let attempt_root = join([dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", nid, "-a", witness_attempt], "")
+  let current_root = join([dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", nid, "-current"], "")
+  lower_hex_16(text: window_hex)
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", join([attempt_root, "/verification"], "")])
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", current_root])
+    && write_file(path: join([current_root, "/attempt-key"], ""), content: witness_attempt)
+    && state_write_ok(outcome: attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: AttemptKeyRecord, content: witness_attempt))
+    && state_write_ok(outcome: attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: AttemptEnvironmentAdmission, content: join(["{\"schema\": \"", dispatch_environment_receipt_schema, "\", \"status\": \"admitted\"}"], "")))
+    && state_write_ok(outcome: attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: AttemptVerificationSelection { head_sha: head }, content: join(["{\"schema\": \"roadmap-verification-current-selection/v1\", \"head_sha\": \"", head, "\", \"change_window_identity\": \"", window_hex, "\"}"], "")))
+    && identity_receipt_subject(nid: nid, head: head, window_hex: window_hex) != ""
+    && state_write_ok(outcome: attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: AttemptVerificationReceipt { head_sha: head, window_identity_hex: window_hex }, content: join(["{\"schema\": \"roadmap-verification-receipt/v2\", \"subject\": ", identity_receipt_subject(nid: nid, head: head, window_hex: window_hex), ", \"oracle_identity\": \"", witness_oracle_wire, "\", \"verdict\": {\"key\": \"passed\", \"command\": \"", witness_verification_command, "\", \"oracle_identity\": \"", witness_oracle_wire, "\"}, \"executions\": []}"], "")))
+}
+
+// THE ATTEMPT'S WORKTREE, AS A REPOSITORY GIT CAN ANSWER IN: the candidate cloned (objects complete, no
+// checkout the claim needs -- head and diff are object reads) with its origin ref moved to the window's
+// base, so the review base production computes -- merge-base(dispatch_base_ref, head) -- IS the fixture's
+// window rather than the empty one.
+fn prepare_identity_worktree(instance: HostDashboardInstance, nid: String, candidate: String, base_a: String) -> Bool {
+  let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt)
+  let parent = parent_of(path: worktree)
+  wet_argv_ok(program: "mkdir", arguments: ["-p", parent])
+    && git_in(dir: parent, args: ["clone", "-q", "--no-checkout", candidate, worktree])
+    // THE REF PRODUCTION ASKS GIT ABOUT IS THE INSTANCE'S OWN dispatch_base_ref -- not a hardcoded
+    // origin/main. The witness instance names its admitted base ref; the review base production computes
+    // is merge-base(dispatch_base_ref, head), so THAT is the ref the fixture has to point at the window.
+    && git_in(dir: worktree, args: ["update-ref", instance.dispatch_base_ref as String, base_a])
+}
+
+// THE VERDICTS, WRITTEN BY A SPAWNED PROCESS AT THE PATH THE STORE MINTS -- the reuse control's writer,
+// addressed by NODE (these claims run against the real node's store, not the fixture node's). skip_for
+// names the criteria left WITHOUT a verdict: their reviewers' deaths are the environment's.
+fn spawn_verdicts_for_node(instance: HostDashboardInstance, nid: String, head: String, plan: ReviewPlan, round: Int, defect_for: List<String>, skip_for: List<String>) -> Bool {
+  all(plan.calls, call =>
+    if any(skip_for, k => k == call.id) {
+      // still create the review directory: the round ledger reads its listing, and an unreadable listing
+      // is not a defaulted zero -- the directory must exist for round 0 to be READ as zero.
+      wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: attempt_state_text(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, member: AttemptReviewVerdict { head_sha: head, criterion_key: "witness-directory-fixture" }))])
+    } else {
+      spawn_verdict(
+        instance: instance,
+        head: head,
+        plan: plan,
+        call_key: belt_review_call_key(plan: plan, call: call, round: round),
+        round: round,
+        verdict: if any(defect_for, k => k == call.id) { defect_verdict_text() } else { approve_verdict_text() },
+      )
+    })
+}
+
+fn spawn_reviewer_death(instance: HostDashboardInstance, nid: String, head: String, criterion: String) -> Bool {
+  let role_token = join([attempt_reviewer_role_prefix, criterion, ".", head], "")
+  let entry = join([nid, attempt_exit_entry_separator, witness_attempt, attempt_exit_entry_separator, role_token, attempt_exit_entry_separator, "witness-invocation", attempt_exit_entry_separator, "exit-code", attempt_exit_entry_separator, "exited", attempt_exit_entry_separator, "137"], "")
+  match attempt_exit_record_put_mkdir_name(instance_root: instance.instance_root as String, entry_name: entry) {
+    AttemptExitRecordPutOk => true
+    AttemptExitRecordPutFailed { reason: _ } => false
+  }
+}
+
+// CONTROL -- THE ESTABLISHED ATTEMPT GIVES LAUNCH, REPORT AND RESUME ONE PLAN IDENTITY. The verification
+// detail is the attempt's OWN text (the receipt's passed verdict, naming its command and the head), the
+// builder computes the review, the verdicts land at the paths that identity mints, and the report -- which
+// RE-BUILDS the plan from the store, the worktree and the authority -- finds them: approval, because the
+// verdicts are findable under the recomputed identity. The resume refuses, in its own words: this review is
+// not the environment's refusal, so nothing is owed and nothing re-runs.
+test fn the_established_attempt_gives_builder_report_and_resume_one_plan_identity() -> Bool {
+  let fixture = round_fixture(tag: "identity")
+  let instance = instance_automatic(fixture.instance)
+  let nid = identity_node
+  let prepared = fixture.ok
+    && prepare_identity_worktree(instance: instance, nid: nid, candidate: fixture.candidate, base_a: fixture.base_a)
+    && establish_attempt(instance: instance, nid: nid, head: fixture.head)
+  let detail = belt_review_verification_detail(instance: instance, node_id: nid, attempt_key: witness_attempt)
+  let computation = belt_review_computation_for_window(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, base_sha: fixture.base_a, head_sha: fixture.head)
+  let builder_revision = match computation {
+    BeltReviewComputationReady { plan: p } => p.revision
+    BeltReviewComputationRefused { reason: _ } => ""
+  }
+  let planned = belt_review_plan_for_head(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, head_sha: fixture.head)
+  let spawned = match computation {
+    BeltReviewComputationReady { plan: p } => spawn_verdicts_for_node(instance: instance, nid: nid, head: fixture.head, plan: p, round: 0, defect_for: [], skip_for: [])
+    BeltReviewComputationRefused { reason: _ } => false
+  }
+  let report = belt_review_report_for_instance(instance: instance, node_id: nid, attempt_key: witness_attempt)
+  let resumed = belt_review_resume_for_instance(instance: instance, node_id: nid, attempt_key: witness_attempt)
+  prepared
+    // the detail is ESTABLISHED -- the attempt's own verification text, not a default, not a refusal
+    && (match detail {
+         VerificationDetailObserved { detail: d } =>
+           trim(s: d) != ""
+             && string_contains(s: d, pattern: witness_verification_command)
+             && string_contains(s: d, pattern: fixture.head)
+         VerificationDetailUnreadable { reason: _ } => false
+       })
+    && builder_revision != ""
+    && (match computation {
+         BeltReviewComputationReady { plan: p } => count(p.calls) > 0 && any(p.calls, c => c.id == leasing_key)
+         BeltReviewComputationRefused { reason: _ } => false
+       })
+    && (match planned {
+         BeltReviewPlanned { plan: q } => q.revision == builder_revision && count(q.calls) > 0
+         BeltReviewPlanRefused { reason: _ } => false
+       })
+    && spawned
+    // the report finds the verdicts: same revision, approval, because findability IS identity agreement
+    && review_report_approved(report: report)
+    && report.plan_revision == builder_revision
+    // and the resume of a review that is NOT an environment refusal refuses with its own reason
+    && (match resumed {
+         BeltReviewResumeRefused { reason } => count(trim(reason)) > 0
+         BeltReviewResumed { node_id: _, attempt_key: _, round: _, report: _ } => false
+       })
+}
+
+// CONTROL -- THE ELIGIBLE ENVIRONMENT-REFUSED REVIEW RESUMES UNDER THE BUILDER'S IDENTITY. Every planned
+// reviewer ends WITHOUT a verdict (the OOM signature the refused route turns on), none objects, so the
+// standing is the environment's and the operator resume advances the round rather than refusing. The
+// report the resumed arm carries -- recomputed again, from the store and the authority -- still names the
+// ONE plan identity the builder computed. Spawn side effects belong to the pass the resume drives; this
+// claim asserts the identity the resume reports, not what the cohort's room answer was.
+test fn the_environment_refused_review_resumes_under_the_same_plan_identity() -> Bool {
+  let fixture = round_fixture(tag: "identity_resume")
+  let instance = instance_automatic(fixture.instance)
+  let nid = identity_node
+  let prepared = fixture.ok
+    && prepare_identity_worktree(instance: instance, nid: nid, candidate: fixture.candidate, base_a: fixture.base_a)
+    && establish_attempt(instance: instance, nid: nid, head: fixture.head)
+  let computation = belt_review_computation_for_window(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, base_sha: fixture.base_a, head_sha: fixture.head)
+  let builder_revision = match computation {
+    BeltReviewComputationReady { plan: p } => p.revision
+    BeltReviewComputationRefused { reason: _ } => ""
+  }
+  let died = match computation {
+    BeltReviewComputationReady { plan: p } =>
+      all(p.calls, c => spawn_reviewer_death(instance: instance, nid: nid, head: fixture.head, criterion: belt_review_call_key(plan: p, call: c, round: 0)))
+        // the review directory must exist for round 0 to be READ (an unreadable listing is not a zero)
+        && wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: attempt_state_text(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, member: AttemptReviewVerdict { head_sha: fixture.head, criterion_key: "witness-directory-fixture" }))])
+    BeltReviewComputationRefused { reason: _ } => false
+  }
+  let resumed = belt_review_resume_for_instance(instance: instance, node_id: nid, attempt_key: witness_attempt)
+  prepared
+    && builder_revision != ""
+    && (match computation {
+         BeltReviewComputationReady { plan: p } => count(p.calls) > 0
+         BeltReviewComputationRefused { reason: _ } => false
+       })
+    && died
+    && (match resumed {
+         BeltReviewResumed { node_id: n2, attempt_key: a2, round: r, report: rep } =>
+           n2 == nid && a2 == witness_attempt && r == 1 && rep.plan_revision == builder_revision
+         BeltReviewResumeRefused { reason: _ } => false
+       })
 }

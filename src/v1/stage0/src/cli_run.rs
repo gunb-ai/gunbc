@@ -19576,7 +19576,15 @@ fn rel_path_for_layer_import(path: &Path) -> String {
     if path.is_relative() {
         return path.to_string_lossy().replace('\\', "/");
     }
-    repo_relative_path_normalized(path)
+    // An OUT-OF-TREE absolute path -- a temp fixture tree, or the graph-tree checkout of a
+    // witness instance whose repository lives under the scratch prefix -- has no
+    // workspace-relative spelling. The module index already accepts such a path's absolute
+    // spelling as its canonical, readable key (`module_index_path_key`, and the corpus uses
+    // that key at its own fact sites); the importer walk must key the SAME files the SAME way
+    // instead of aborting the process on the panic arm. A RELATIVE spelling anchored outside
+    // the process root stays the panicking refusal -- that one is the fabricated-key hazard
+    // this guard was written for.
+    module_index_path_key(path)
 }
 
 const TOP_LEVEL_DECL_KEYWORDS: [&str; 8] = [
@@ -19758,6 +19766,18 @@ pub fn dependency_resolution_facts_accounted(
         location,
         cause,
     };
+    // v2.lens.module_graph's reference-derived dependencies ride the SAME acquisition, and the
+    // reference half is observed FIRST: it is total (it never exits), so a file whose edges it
+    // cannot account for is reported at its OWN stage even when the module index would refuse
+    // the same file moments later. A reference-accounting refusal is carried, never parked
+    // beside the facts.
+    let reference_edges =
+        reference_resolution_facts(pool_roots, importer_roots, exclude_substrings);
+    if let Some(r) =
+        reference_accounting_refusals(pool_roots, importer_roots, exclude_substrings).first()
+    {
+        return refused("reference_accounting", r.path.clone(), r.cause.clone());
+    }
     // The module index, asked the non-fatal way: a refusal is a located outcome, never a process
     // exit. `refuse_module_index` stays exactly where it was for every other caller.
     let index = match entry_resolve::try_build_module_path_index(&entry_resolve::pool_roots_abs(
@@ -19786,13 +19806,6 @@ pub fn dependency_resolution_facts_accounted(
         entry_resolve::import_resolution_facts_walk(&declared, importer_roots, exclude_substrings);
     if let Some((path, cause)) = imports.read_refusals.first() {
         return refused("import_walk", path.clone(), cause.clone());
-    }
-    let reference_edges =
-        reference_resolution_facts(pool_roots, importer_roots, exclude_substrings);
-    if let Some(r) =
-        reference_accounting_refusals(pool_roots, importer_roots, exclude_substrings).first()
-    {
-        return refused("reference_accounting", r.path.clone(), r.cause.clone());
     }
     DependencyAcquisition::Complete(union_dedup_import_facts_reference_first(
         reference_edges_as_import_facts(&reference_edges, /* strict */ true),

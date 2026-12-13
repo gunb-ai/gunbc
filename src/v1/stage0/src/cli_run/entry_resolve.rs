@@ -2679,7 +2679,7 @@ pub(crate) fn import_resolution_facts_walk(
         }
         let mut dag_files = Vec::new();
         if let Err(cause) = collect_dag_files_tolerant(root_path, &mut dag_files) {
-            read_refusals.push((workspace_relative_repo_path(root), cause));
+            read_refusals.push((workspace_relative_entry_path(root), cause));
             continue;
         }
         dag_files.sort();
@@ -2688,11 +2688,11 @@ pub(crate) fn import_resolution_facts_walk(
             if is_excluded_import_path(&rel, exclude_substrings) {
                 continue;
             }
-            observed_paths.insert(workspace_relative_repo_path(&rel));
+            observed_paths.insert(workspace_relative_entry_path(&rel));
             let content = match file.read() {
                 Ok(c) => c,
                 Err(e) => {
-                    read_refusals.push((workspace_relative_repo_path(&rel), e.to_string()));
+                    read_refusals.push((workspace_relative_entry_path(&rel), e.to_string()));
                     continue;
                 }
             };
