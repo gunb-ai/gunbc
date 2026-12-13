@@ -5,7 +5,7 @@ import v2.compiler.normalized_tree { CensusTree, census_tree_binding_source }
 import v2.test.claim.parse.supplied_token_stream_support { supplied_stream_matches_tokenize, supplied_stream_parse }
 import v2.std.compilers.lexing { Token, TokenStream, token_stream_new }
 import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
-import v2.std.node { Atom, Node, OccurrenceSynthetic, Symbol, TypeNode, core_edge_target_lookup, ArrowResourceRequirementsEdge, Found, node_subtree_nodes }
+import v2.std.node { Atom, Authored, Edge, Node, OccurrenceSynthetic, Symbol, TypeNode, core_edge_target_lookup, ArrowResourceRequirementsEdge, Found, node_subtree_nodes }
 import v2.std.node { symbol_lexeme }
 
 // PORTED FROM THE LAYER-0 DELETION (gunbc #17517 / 3839fd3e9b7^). The deleted
@@ -181,24 +181,36 @@ test fn requires_words_stream_is_what_tokenize_produces_holds() -> Bool {
 
 // THE PER-OPERATION CARRIER: the requirements edge the operation's OWN Arrow carries. Reading the
 // named operation's own edge is what makes the states exact -- a tree-wide count cannot tell which
-// operation said which word.
+// operation said which word. The operation's name rides the Authored EDGE LABEL of its service
+// member (v2.compiler.body_lowering_fold body_lower_operation: Edge { label: Authored { name:
+// op_name }, target: Arrow }); the requirements edge rides the Arrow's own children
+// (body_lower_operation_arrow_children), so the per-operation subject is the arrow the label
+// selects -- never an Atom standing for the name.
 fn named_op_requirements_target(root: Node, op_name: String) -> Optional<Node> {
   fold(node_subtree_nodes(root: root), init: Absent, f: fn(acc, n) {
     match acc {
       Present { value: v } => Present { value: v }
       Absent =>
-        match n.kind {
-          TypeNode { connective: Atom { identity: id } } =>
-            if symbol_lexeme(sym: id) == op_name {
-              match core_edge_target_lookup(children: n.children, marker: ArrowResourceRequirementsEdge) {
-                Found { target: t } => Present { value: t }
-                _ => Absent
-              }
-            } else {
-              Absent
+        match named_op_arrow(edges: n.children, op_name: op_name) {
+          Present { value: arrow } =>
+            match core_edge_target_lookup(children: arrow.children, marker: ArrowResourceRequirementsEdge) {
+              Found { target: t } => Present { value: t }
+              _ => Absent
             }
-          _ => Absent
+          Absent => Absent
         }
+    }
+  })
+}
+
+fn named_op_arrow(edges: List<Edge>, op_name: String) -> Optional<Node> {
+  fold(edges, init: Absent, f: fn(acc, e) {
+    match acc {
+      Present { value: v } => Present { value: v }
+      Absent => match e.label {
+        Authored { name } => if symbol_lexeme(sym: name) == op_name { Present { value: e.target } } else { Absent }
+        _ => Absent
+      }
     }
   })
 }
