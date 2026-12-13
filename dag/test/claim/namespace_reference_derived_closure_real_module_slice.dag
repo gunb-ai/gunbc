@@ -344,41 +344,22 @@ test fn real_module_slice_first_slice_sets_are_the_observed_pair() -> Bool {
     && !slice_any(xs: a, keep: fn(x) { !(slice_any(xs: b, keep: fn(m) { m == x }) || x == slice_referenced_only_owner) })
 }
 
-// ---- temporary debug probes (seed route; deleted before the PR) ------------------------------------
+// ---- sighting legs (seed run route; the fold-machinery observation for the hand-back) ---------------
 
 fn slice_tag(b: Bool) -> String {
   if b { "T" } else { "F" }
 }
 
 // Shape of the fixture-witness located fold over THIS subject's population: the hand-back row for the
-// zero-edges-with-unreadable-importer sighting (the resolve arm above is the production Set A).
+// zero-edges sighting (the resolve arm above is the production Set A). Executed: ACC any_edges=F
+// sub_edge=F integer=F.
 fn probe_fold_shape() -> String {
   match slice_fold_of_roots(population_paths: slice_population_paths()) {
-    v2.std.diagnostic.Accepted { value: f, diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: f, diagnostics: _ } =>
       "ACC"
-        + " any_edges=" + slice_tag(any(xs: f.edges, e => true))
-        + " sub_edge=" + slice_tag(any(xs: f.edges, e => e.path == slice_subject_path))
-        + " integer=" + slice_tag(any(xs: f.edges, e => e.target_module == slice_referenced_only_owner))
-        + " unreadable=" + slice_tag(any(xs: f.unreadable_roots, u => true))
-        + " diags=" + slice_tag(any(xs: d, x => true))
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      "REJ diags=" + slice_tag(any(xs: d, x => true))
-  }
-}
-
-// The ticket-named producer (the census-cut fold route, fail-closed on unreadable roots) over this
-// subject: its verdict and content on the seed route. Sighting row for the hand-back.
-fn probe_producer_leg() -> String {
-  match v2.lens.module_graph.reference_derived_resolution_facts(
-    pool_roots: slice_pool_roots,
-    importer_roots: ["dag/std"],
-    exclude_substrings: []
-  ) {
-    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } =>
-      "ACC any=" + slice_tag(any(xs: edges, e => true))
-        + " subj=" + slice_tag(any(xs: edges, e => e.path == slice_subject_path))
-        + " integer=" + slice_tag(any(xs: edges, e => e.target_module == slice_referenced_only_owner))
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      "REJ diags=" + slice_tag(any(xs: d, x => true))
+        + " any_edges=" + slice_tag(!std.algebra.is_empty(xs: std.algebra.list_map(xs: f.edges, f: fn(e) { e.target_module })))
+        + " sub_edge=" + slice_tag(slice_any(xs: std.algebra.list_map(xs: f.edges, f: fn(e) { e.path }), keep: fn(x) { x == slice_subject_path }))
+        + " integer=" + slice_tag(slice_any(xs: std.algebra.list_map(xs: f.edges, f: fn(e) { e.target_module }), keep: fn(x) { x == slice_referenced_only_owner }))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "REJ"
   }
 }
