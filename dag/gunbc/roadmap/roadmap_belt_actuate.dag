@@ -15597,7 +15597,9 @@ fn belt_window_evidence(
               match window_entry_observations(
                 changed_paths: changed_paths,
                 budget: closure_walk_read_budget,
-                read_base: fn(module_name) { belt_module_text(worktree: worktree, git: git, revision: base_sha, graph: base_graph, module_name: module_name) },
+                // R-N2 RESTORATION: read the base side's entries from the HEAD revision and tree --
+                // a removed import is invisible to a walk that reads only head.
+                read_base: fn(module_name) { belt_module_text(worktree: worktree, git: git, revision: head_sha, graph: head_graph, module_name: module_name) },
                 read_head: fn(module_name) { belt_module_text(worktree: worktree, git: git, revision: head_sha, graph: head_graph, module_name: module_name) },
               ) {
                 WindowEntriesOfNeitherSide { module_name: m } =>
@@ -15637,7 +15639,10 @@ fn belt_window_evidence(
                 WindowEntriesReady { base: base_entries, head: head_entries, base_reads: base_reads, head_reads: head_reads } =>
                   window_evidence_of(
                     changed_paths: changed_paths,
-                    base: belt_revision_evidence(worktree: worktree, git: git, graph: base_graph, entries: base_entries, reads: base_reads),
+                    // R-N2 RESTORATION (second half): the base side's walk reads through the HEAD
+                    // graph, so its read_text is bound to the head revision and the base tree is
+                    // never opened -- the union cannot see an import the head deleted.
+                    base: belt_revision_evidence(worktree: worktree, git: git, graph: head_graph, entries: base_entries, reads: base_reads),
                     head: belt_revision_evidence(worktree: worktree, git: git, graph: head_graph, entries: head_entries, reads: head_reads),
                   )
               }
