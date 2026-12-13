@@ -1,6 +1,7 @@
 module std.kernel_spelling
 
-import std.types { List, String, Bool }
+import std.types { Int, List, String, Bool }
+import std.algebra { Cons, Empty, length }
 import std.decl_ref { DeclarationRef, decl_ref }
 
 type KernelSpellingForeignDeclaration
@@ -59,6 +60,34 @@ data kernel_spelling_rows: List<KernelSpelling> = [
   KernelSpelling { spelling: "Present", declarations: [decl_ref(module_path: "std.optional", decl_name: "Present")], foreign_declaration: ForeignDeclarationRefuses },
   KernelSpelling { spelling: "Absent", declarations: [decl_ref(module_path: "std.optional", decl_name: "Absent")], foreign_declaration: ForeignDeclarationRefuses }
 ]
+
+// WHICH DECLARATION DECLARES A KERNEL MINT'S MEMBERSHIP, read from the ONE pairing this module holds.
+// A kernel name is admitted from `kernel_type_set` and its value type is the node its std authority owns
+// (v2.extdeps.languages.dag dag_kernel_value_type_roster), so a use site holds a MINT with no declaration
+// behind it -- that is what the mint's "the name IS its identity" means, and it is why a checker asking
+// "is this scrutinee a coproduct, and which members does it have" cannot answer from the mint alone. The
+// mint is not a second declaration: the membership is declared once, by the declaration this row lists,
+// and this is the only reader that joins the two. Zero declarations lists no home; two or more is
+// ambiguous and answers nothing, because a consumer that must join a mint to ONE declaration cannot be
+// handed a list and left to choose. Today every row lists exactly one. Nothing here names a target: this
+// module imports std.types, std.algebra and std.decl_ref and stops.
+type KernelDeclarationHome
+  = KernelDeclarationHomeDeclared { spelling: String, declaration: DeclarationRef }
+  | KernelDeclarationHomeUnlisted { spelling: String }
+  | KernelDeclarationHomeAmbiguous { spelling: String, candidate_count: Int }
+
+fn kernel_declaration_home(kernel: KernelSpelling) -> KernelDeclarationHome {
+  match kernel.declarations {
+    Empty => KernelDeclarationHomeUnlisted { spelling: kernel.spelling }
+    Cons { head: declared, tail: Empty } =>
+      KernelDeclarationHomeDeclared { spelling: kernel.spelling, declaration: declared }
+    Cons { head: _, tail: Cons { head: _, tail: _ } } =>
+      KernelDeclarationHomeAmbiguous {
+        spelling: kernel.spelling,
+        candidate_count: length(xs: kernel.declarations)
+      }
+  }
+}
 
 fn is_kernel_spelling(name: String) -> Bool {
   kernel_spelling_rows |> filter(row => row.spelling == name) |> count > 0
