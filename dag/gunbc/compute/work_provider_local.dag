@@ -96,7 +96,7 @@ import gunbc.compute.seat_cgroup_absence { SeatCgroupEndProof, SeatCgroupEnded, 
 import gunbc.compute.remote_build_hosts { remote_build_host_is_serving_candidate, remote_build_host_is_restricted_compile }
 import product.host_identity { HostIdentity }
 import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, dashboard_instance_for_repo_root, DashboardInstanceResolved, DashboardInstanceRootUnknown,
+  HostDashboardInstance, dashboard_instance_for_repo_root, dashboard_instance_store_root, DashboardInstanceResolved, DashboardInstanceRootUnknown,
 }
 import gunbc.roadmap.roadmap_execution_contract {
   ExecutionCapability, GitWorkspaceCapability, CargoCapability, RustcCapability, AttemptStateDirectoryCapability,
@@ -266,7 +266,7 @@ type ComputeLayout {
 // THE LAYOUT EXISTS ONLY FOR AN INSTANCE THAT DECLARES A STORE, because its staging directory is
 // derived from that store. Production, which already holds the store, builds it with compute_layout_in.
 fn compute_layout(instance: HostDashboardInstance, identity_hex: String) -> ComputeLayout? {
-  match instance.materialization_store_root {
+  match dashboard_instance_store_root(instance: instance) {
     Absent => none
     Present { value: store_root } => Present { value: compute_layout_in(instance: instance, store_root: store_root, identity_hex: identity_hex) }
   }
@@ -2317,7 +2317,7 @@ fn compute_return_outputs_over_readings(pairs: List<ComputeOutputCapturePair>) -
 // the store root's path, never re-spelled. A staged file is named by the work identity and the
 // declared output, and is removed once the commit has linked it.
 fn compute_staging_dir(instance: HostDashboardInstance) -> String? {
-  match instance.materialization_store_root {
+  match dashboard_instance_store_root(instance: instance) {
     Absent => none
     Present { value: store_root } => Present { value: materialization_store_staging_root_path(root: store_root) }
   }
@@ -3325,7 +3325,7 @@ type ComputeStore {
 }
 
 fn compute_store(instance: HostDashboardInstance) -> ComputeStore? {
-  match instance.materialization_store_root {
+  match dashboard_instance_store_root(instance: instance) {
     Absent => none
     Present { value: store_root } => Present {
       value: ComputeStore { root: store_root, budgets: materialization_store_family_budgets_for(root: store_root) },

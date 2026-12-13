@@ -15361,37 +15361,31 @@ pub fn parse_caret_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                     r.ctx.clone(),
                     Rc::new(ParsedExtentAt::AtToken { span: span.clone() }),
                 );
-                let callee = crate::v1_std_core::make_named_expr_node(
-                    callee_mint.identity.clone(),
-                    "discriminant".to_string(),
-                    Rc::new(ExprData::ExprVar {
-                        binding_kind: std::option::Option::None,
-                    }),
-                    Rc::new(vec![]),
-                    std::option::Option::None,
-                    call_span.clone(),
-                    crate::v1_std_core::kernel_span("discriminant".to_string()),
-                );
-                let call_mint = mint_parsed_node_identity(
-                    callee_mint.ctx.clone(),
-                    Rc::new(ParsedExtentAt::FromToken {
-                        start: span.clone(),
-                        to: r2.tokens.clone(),
-                    }),
-                );
-                let call = make_call_expr(
-                    call_mint.identity.clone(),
-                    callee,
-                    Rc::new(vec![r.expr.clone()]),
-                    call_span.clone(),
-                    ctx.source_indices.clone(),
-                );
-                Rc::new(ExprResult {
-                    expr: call.clone(),
-                    tokens: r2.tokens.clone(),
-                    ctx: call_mint.ctx.clone(),
-                    err: std::option::Option::None,
-                })
+                match crate::std_primitive_projection::primitive_projection_row_for_primitive(crate::std_primitive_projection::primitive_discriminant()) {
+    std::option::Option::None => Rc::new(ExprResult {
+    expr: parse_recovery_expr(span.clone(), "no std.reflection::discriminant primitive projection row".to_string()),
+    tokens: r2.tokens.clone(),
+    ctx: r.ctx.clone(),
+    err: Some(parse_error("no std.reflection::discriminant primitive projection row for primitive_discriminant".to_string(), span.clone())),
+}),
+    Some(projection_row) => {
+                let caret_callee_path = v1_rt::concat(v1_rt::concat(projection_row.declaration.module_path.clone(), ".".to_string()), projection_row.declaration.decl_name.clone());
+let callee = crate::v1_std_core::make_named_expr_node(callee_mint.identity.clone(), caret_callee_path.clone(), Rc::new(ExprData::ExprVar {
+    binding_kind: std::option::Option::None,
+}), Rc::new(vec![]), std::option::Option::None, call_span.clone(), crate::v1_std_core::kernel_span(caret_callee_path.clone()));
+let call_mint = mint_parsed_node_identity(callee_mint.ctx.clone(), Rc::new(ParsedExtentAt::FromToken {
+    start: span.clone(),
+    to: r2.tokens.clone(),
+}));
+let call = make_call_expr(call_mint.identity.clone(), callee, Rc::new(vec![r.expr.clone()]), call_span.clone(), ctx.source_indices.clone());
+Rc::new(ExprResult {
+    expr: call.clone(),
+    tokens: r2.tokens.clone(),
+    ctx: call_mint.ctx.clone(),
+    err: std::option::Option::None,
+})
+},
+}
             }
             _ => {
                 let found = match next_shape.clone() {

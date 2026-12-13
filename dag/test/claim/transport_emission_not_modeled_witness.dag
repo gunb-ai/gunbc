@@ -1,21 +1,21 @@
 module test.claim.transport_emission_not_modeled_witness
 
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_located, selector_all_blocking, severity_blocking, cmp_eq }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_located, selector_all_blocking, severity_blocking, cmp_eq }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 // A TransportEmissionNotModeled BLOCKING row is the wall refusing one operation; its subject is
 // "<Service>.<Operation>". A clean module has zero such rows and zero blocking rows of any class.
 fn not_modeled_rows(source: String, k: Int) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_classes(classes: ["TransportEmissionNotModeled"], severity: severity_blocking()), cmp: cmp_eq(), k: k)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_classes(classes: ["TransportEmissionNotModeled"], severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_occurrences())
 }
 fn clean_all_blocking_rows(source: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 fn own_operation_rows(source: String, subject: String, k: Int) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: "TransportEmissionNotModeled", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: "TransportEmissionNotModeled", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_occurrences())
 }
 fn qualified_verb_rows(source: String, diagnostic_class: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: diagnostic_class, subject_name: "std.effect_grant.Verb", severity: severity_blocking()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: diagnostic_class, subject_name: "std.effect_grant.Verb", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly

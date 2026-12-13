@@ -24,6 +24,7 @@ module test.claim.dispatch_attempt_report_outcome_witness
 // Each claim creates its stage with mktemp -d, writes through attempt_state_write_at (never by a path this
 // module built), and removes the stage before it answers. Nothing outside the stage is touched.
 
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { Bool, FilePath, Int, String }
 import std.optional { Present }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
@@ -138,6 +139,7 @@ fn report_instance(root: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: "attempt-report-outcome" as NonEmptyStr),
     instance_id: srv1_dashboard_lab_id,
+    stage: Dev,
     layout: srv1_host_layout(),
     root: root as FilePath,
     serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,

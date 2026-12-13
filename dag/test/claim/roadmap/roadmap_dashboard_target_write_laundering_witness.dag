@@ -7,7 +7,7 @@ import std.roster_frontier { frontier_rows_well_formed }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, inline_fixture_module, single_module_fixture,
   row_count, selector_located, severity_blocking, cmp_eq,
-  row_census_pair, census_relation_total_blocking_delta, delta_cmp_at_least, rows_all,
+  row_census_pair, census_relation_total_blocking_delta, delta_cmp_at_least, rows_all, measure_occurrences,
 }
 import gunbc.roadmap.roadmap_attempt_state_move_rows { attempt_state_move_frontier_rows }
 
@@ -47,8 +47,8 @@ test data no_exit_code_fold_mints_created_new_written: CompileFixtureRow =
       fixture: single_module_fixture(source: inline_fixture_module(content: deleted_fold_source)),
       selector: selector_located(diagnostic_class: "MissingExport", subject_name: "dashboard_create_new_outcome", severity: severity_blocking()),
       cmp: cmp_eq(),
-      k: 1
-    ),
+      k: 1,
+    measure: measure_occurrences()),
     row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: deleted_fold_source)),
       source_b: baseline_source,
@@ -61,8 +61,8 @@ test data the_surviving_function_resolves_where_the_deleted_fold_does_not: Compi
     fixture: single_module_fixture(source: inline_fixture_module(content: lawful_control_source)),
     selector: selector_located(diagnostic_class: "MissingExport", subject_name: "dashboard_target_write_create_new", severity: severity_blocking()),
     cmp: cmp_eq(),
-    k: 0
-  )
+    k: 0,
+  measure: measure_occurrences())
 
 // THE DECLARED FRONTIER ROW IS DISCHARGED, not merely absent: dashboard_target_write_create_new has a production
 // consumer (DashboardMoveAttemptStateEntries), and the one frontier row left on the move rows (session placement

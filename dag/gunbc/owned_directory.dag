@@ -66,7 +66,7 @@ import std.realization_reconcile {
 // WHAT A DECLARED TARGET PERMITS WHEN IT FINDS A DIRECTORY ALREADY PRESENT UNDER A DIFFERENT
 // PRINCIPAL. The base module never reads a host to decide this -- the demanding consumer declares it
 // on the target (gunbc.design_argument::single_authority, policy travels with the consumer; gunbc.design_argument::fail_closed, no fabricated default: every site
-// binds one of these two cases explicitly).
+// binds one of these cases explicitly).
 //
 //   ForeignOwnershipRefuses        -- the historical, invariant-preserving posture: a present directory
 //       owned by anyone other than the exact demanded principal is refused, "ownership is never
@@ -83,9 +83,19 @@ import std.realization_reconcile {
 //       arbitrary group is ever adopted. The interior of a git subtree this regroups at the top level
 //       is carried by the instance-apply migration (dashboard_instance_worker_git_subtree_migration),
 //       which this posture unblocks by letting the plan derive instead of refuse.
+//
+//   SameUserRegroupFromPriorGroup { prior_group } -- the LAB-CUTOVER posture, bound ONLY by the
+//       writable roots of a Test-stage service-user instance (deployment-stage-ladder R1). The lab's
+//       worker arm moved from the dedicated account to the service user without a live move, so its
+//       roots sit in the OLD admitted state: the demanded owner USER with the PREVIOUS declared GROUP
+//       (the shared worker group). This posture regroups exactly that state -- the owner user must
+//       already match, and the present group must be either the target's own declared group or the
+//       named prior_group, nothing else. Any other group stays foreign and refused, so it is a scoped
+//       transition, not an adoption policy; production rows keep ForeignOwnershipRefuses.
 type OwnedDirectoryGroupAdoption
   = ForeignOwnershipRefuses
   | SameUserRegroupToDeclaredGroup
+  | SameUserRegroupFromPriorGroup { prior_group: NonEmptyStr }
 
 type OwnedDirectoryTarget
   = OwnedDirectoryDeclared {
@@ -365,6 +375,10 @@ fn owned_directory_present_owner_is_foreign(t: OwnedDirectoryTarget, got: PosixO
   match owned_directory_group_adoption(t: t) {
     ForeignOwnershipRefuses => !owned_directory_owner_matches(want: want, got: got)
     SameUserRegroupToDeclaredGroup => (want.user as String) != (got.user as String)
+    SameUserRegroupFromPriorGroup { prior_group } =>
+      (want.user as String) != (got.user as String)
+        || ((got.group as String) != (want.group as String)
+          && (got.group as String) != (prior_group as String))
   }
 }
 

@@ -3,7 +3,7 @@
 
 use self::CitationIndexCoverage::*;
 use self::DeclField::*;
-use crate::std_algebra::Ordering::*;
+use crate::std_algebra::Ordering::Equal;
 pub use crate::std_algebra::{
     collection_concat_shape, int_compare_canonical, string_compare_canonical, Ordering,
 };

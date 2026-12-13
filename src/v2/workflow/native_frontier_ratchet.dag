@@ -11,7 +11,9 @@ import extdeps.bazel.target_pattern { TargetPattern, target_pattern_within }
 import gunbc.native_route_universe { native_route_default_pattern }
 import v2.compiler.native_test_vocabulary {
   NativeTestVerdict, NativeTestPassed, NativeTestReturnedFalse, NativeTestReturnedOther, NativeTestRefused,
+  NativeTestTyped,
   NativeTestStage, NativeTestStageContext, NativeTestStagePrepare, NativeTestStageEntry, NativeTestStageEval,
+  NativeTestStageExecutionUnavailable,
   NativeRouteMemberRow, NativeRouteTestIdentity, native_route_identity_qualified
 }
 import v2.workflow.v2_native_route {
@@ -123,6 +125,7 @@ fn native_frontier_reading(
   let refused_at =
     match row.verdict {
       NativeTestRefused { stage: s, diagnostics: _ } => optional_present(value: s)
+      NativeTestTyped => optional_absent()
       NativeTestPassed => optional_absent()
       NativeTestReturnedFalse => optional_absent()
       NativeTestReturnedOther => optional_absent()
@@ -151,8 +154,32 @@ fn native_frontier_debt_as_baseline(debt: NativeFrontierDebt) -> NativeBaselineA
   }
 }
 
+// THE ROUTE-WIDE CEILING (one rule, from gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12).
+// After the cut no member can attain past "typed, then refused at ExecutionUnavailable, owned by
+// native-test-verdict-realization" on THIS route, so BaselineAgreed (rank 6), BaselineDiverged (rank 5)
+// and a stale Refused@Eval (rank 4) are all UNREACHABLE expectations for EVERY member of the native
+// universe -- not only native-seven's. The expected standing is clamped DOWN to the route ceiling
+// wherever the default baseline is decided (this fn's only caller is native_frontier_baseline_rows, which
+// is also the sole materializer of the BaselineAgreed default): a member with no row and a member with a
+// Refused@Eval row become ONE case, and a newly added test is just data. The clamp is a comparison-side
+// lens ONLY -- the re-mint proposal (native_frontier_proposal_of) still records the run's raw observed
+// debt and no recorded reading row is rewritten. Its restoration trigger is the SAME capability as the
+// live-pair drop gunbc.rung_drop::native_lane_live_pair_expected_red: "a false test fails and a true test
+// passes under cargo test over v2-emitted Rust (native-test-verdict-realization's first slice)".
+fn native_route_clamp_baseline(attained: NativeBaselineAttainment) -> NativeBaselineAttainment {
+  let ceiling: NativeBaselineAttainment = BaselineRefused {
+    stage: NativeTestStageExecutionUnavailable,
+    cause: NativeEvalBoundary { reason: ^native_test_verdict_owned_by_native_test_verdict_realization }
+  }
+  if native_baseline_rank(b: attained) > native_baseline_rank(b: ceiling) {
+    ceiling
+  } else {
+    attained
+  }
+}
+
 fn native_frontier_row_as_baseline(row: NativeFrontierDebtRow) -> NativeProgressBaselineRow {
-  NativeProgressBaselineRow { identity: row.identity, attained: native_frontier_debt_as_baseline(debt: row.debt) }
+  NativeProgressBaselineRow { identity: row.identity, attained: native_route_clamp_baseline(attained: native_frontier_debt_as_baseline(debt: row.debt)) }
 }
 
 // THE DEBT AN OBSERVATION OWES, or none. An agreement owes nothing. An unreached reading has no
@@ -457,7 +484,7 @@ fn native_frontier_baseline_rows(
     right: list_flat_map(xs: universe, f: fn(i) {
       match map_lookup(m: debt_index, key: native_route_identity_qualified(identity: i)) {
         Present { value: _ } => []
-        Absent => [NativeProgressBaselineRow { identity: i, attained: BaselineAgreed }]
+        Absent => [NativeProgressBaselineRow { identity: i, attained: native_route_clamp_baseline(attained: BaselineAgreed) }]
       }
     })
   )
@@ -707,6 +734,7 @@ fn native_frontier_stage_constructor(stage: NativeTestStage) -> String {
     NativeTestStagePrepare => "NativeTestStagePrepare"
     NativeTestStageEntry => "NativeTestStageEntry"
     NativeTestStageEval => "NativeTestStageEval"
+    NativeTestStageExecutionUnavailable => "NativeTestStageExecutionUnavailable"
   }
 }
 

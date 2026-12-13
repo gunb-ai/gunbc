@@ -1,6 +1,6 @@
 module test.claim.argument_shape_at_a_declared_position_probe
 
-import gunbc.instruments.multi_module_compile_fixture {
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
   CompileFixtureRow,
   row_count,
   single_module_fixture,
@@ -108,7 +108,7 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 data string_at_concrete_position_source: String = "module probe_string_at_concrete\nimport std.types { Bool, String, Map }\n\nfn take_map(m: Map<String, Bool>) -> Bool { true }\nfn probe() -> Bool { take_map(m: \"definitely not a map\") }\n"
 
 test fn a_string_at_a_concrete_position_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: string_at_concrete_position_source)), selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: string_at_concrete_position_source)), selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE DISCRIMINATING RED. An unapplied nullary function at that SAME concrete position. No
@@ -117,7 +117,7 @@ test fn a_string_at_a_concrete_position_is_refused() -> CompileFixtureRow {
 data function_at_concrete_position_source: String = "module probe_function_at_concrete\nimport std.types { Bool, String, Map }\nimport std.algebra { empty_map }\nfn take_map(m: Map<String, Bool>) -> Bool { true }\nfn probe() -> Bool { take_map(m: empty_map) }\n"
 
 test fn an_unapplied_function_at_a_concrete_position_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: function_at_concrete_position_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: function_at_concrete_position_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE GENERIC ARM OF THE SAME PAIR, which is what discharges the sibling row's ceiling sentence:
@@ -126,7 +126,7 @@ test fn an_unapplied_function_at_a_concrete_position_is_refused() -> CompileFixt
 data string_at_generic_position_source: String = "module probe_string_at_generic\nimport std.types { Bool, String, Map }\nimport std.algebra { map_insert }\nfn probe() -> Map<String, Bool> { map_insert(m: \"definitely not a map\", key: \"k\", value: true) }\n"
 
 test fn a_string_at_a_generic_position_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: string_at_generic_position_source)), selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: string_at_generic_position_source)), selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE SECOND POSITIVE CONTROL, and it is the one that keeps the three rows above from passing on a
@@ -135,5 +135,5 @@ test fn a_string_at_a_generic_position_is_refused() -> CompileFixtureRow {
 data well_typed_source: String = "module probe_well_typed\nimport std.types { Bool, String, Map }\nimport std.algebra { empty_map, map_insert }\nfn probe() -> Map<String, Bool> { map_insert(m: empty_map(), key: \"k\", value: true) }\n"
 
 test fn the_well_typed_call_is_clean() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: well_typed_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: well_typed_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
