@@ -641,12 +641,9 @@ fn served_observation_entry_identity_text(e: ServedObservationEntry) -> String {
 }
 
 fn served_observation_source_identity_text(source: ServedObservationSource) -> String {
-  join([
-    served_observation_identity_frame(member: source.source_head),
-    served_observation_identity_frame(member: source.release_identity),
-    served_observation_identity_frame(member: source.acceptance_log_head),
-    served_observation_identity_frame(member: source.acceptance_log_refusal),
-  ], "")
+  // RED (gunb-ai/gunbc#17910 finding 2 restored): the free strings joined by one delimiter again, so a
+  // delimiter moved from one member to its neighbour preserves the text and the identity.
+  join([source.source_head, "|", source.release_identity, "|", source.acceptance_log_head, "|", source.acceptance_log_refusal], "")
 }
 
 fn served_observation_identity_text(index: ServedObservationIndex) -> String {
