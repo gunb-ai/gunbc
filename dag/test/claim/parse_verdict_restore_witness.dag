@@ -1,6 +1,8 @@
 module test.claim.parse_verdict_restore_witness
 
-import std.types { Bool, String }
+import std.types { Bool, Int, String }
+import std.algebra { fold_list }
+import std.integer { int_to_decimal_string }
 import extdeps.languages.yaml.types { YamlString }
 import std.optional { Absent, Present }
 import extdeps.github.actions { Step, RunStep, UsesStep }
@@ -28,7 +30,7 @@ import gunbc.parse_verdict_publish {
   parse_verdict_compiler_expr,
   parse_verdict_population_digest_expr,
 }
-import gunbc.parse_verdict_schema { parse_verdict_restore_cache_key_basename }
+import gunbc.parse_verdict_schema { parse_verdict_restore_ancestor_ordinals, parse_verdict_restore_cache_key_basename }
 import extdeps.github.expressions { serialize_expression }
 
 fn step_with_value(step: Step, wanted: String) -> String {
@@ -118,7 +120,7 @@ test fn the_pull_request_walk_reuses_and_does_not_publish() -> Bool {
     && (string_contains(s: parse_verdict_reuse_command(), pattern: "--receipts") == false)
     && (string_contains(s: parse_verdict_reuse_command(), pattern: "--write-identity") == false)
     && match walk {
-      RunStep { name: _, id: _, run: Present { value: r }, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
         r == parse_verdict_reuse_command()
       _ => false
     }
@@ -127,11 +129,22 @@ test fn the_pull_request_walk_reuses_and_does_not_publish() -> Bool {
 // THE LOCATOR IS STILL BOUNDED NEWEST-FIRST, for the family that keeps it (the fast-lane read set restores
 // a compiler PRODUCT by ancestor key, which this row does not migrate): ordinal 0 is the base itself
 // (--skip=0), the script walks first-parent only, and the restore key reads the ordinal's own output.
+// THE WINDOW IS THE DECLARED ORDINAL LIST AND NOTHING DEEPER: the bound below is read from
+// parse_verdict_restore_ancestor_ordinals, so it cannot rot when the window moves. It is named here because
+// the row this one replaces asserted `--skip=11` present and `--skip=12` ABSENT while the declared ordinals
+// were already 0..29 -- a row red by construction, invisible only because no lane on a PR run evaluates a
+// claim (the same failure mode recorded at the top of test.claim.compiler_gate_contract_stamp_witness).
 test fn the_locator_walks_first_parent_ancestors_of_the_base_exactly() -> Bool {
-  string_contains(s: parse_verdict_locate_script(), pattern: "--first-parent")
-    && string_contains(s: parse_verdict_locate_script(), pattern: "--skip=0")
-    && string_contains(s: parse_verdict_locate_script(), pattern: "--skip=11")
-    && (string_contains(s: parse_verdict_locate_script(), pattern: "--skip=12") == false)
+  let script = parse_verdict_locate_script()
+  let deepest = fold_list(
+    xs: parse_verdict_restore_ancestor_ordinals,
+    empty: 0,
+    cons: fn(acc: Int, ordinal: Int) { if ordinal > acc { ordinal } else { acc } }
+  )
+  string_contains(s: script, pattern: "--first-parent")
+    && string_contains(s: script, pattern: "--skip=0")
+    && string_contains(s: script, pattern: join(["--skip=", int_to_decimal_string(value: deepest)], ""))
+    && (string_contains(s: script, pattern: join(["--skip=", int_to_decimal_string(value: deepest + 1)], "")) == false)
     && string_contains(s: parse_verdict_ancestor_sha_expr(ordinal: 3), pattern: "steps.parse_ancestors.outputs.a3")
 }
 
