@@ -220,6 +220,14 @@ fn controller_delegate(store: ControllerStore, request: HostAcceptedRequest, att
   } else { match work_restore(wire: request.payload as String, expected_principal: store.principal) {
     WorkRestoreRefused { cause: _ } => ControllerDelegationRefused { detail: "accepted payload is not a canonical supported Work" }
     WorkRestored { work } => {
+      // THE DELEGATED ATTEMPT MUST NAME THE SAME WORK THE ACCEPTED REQUEST CARRIES. The nested record's attempt
+      // is copied from the proposal, while work_wire is the accepted payload and the decoder restores them
+      // independently -- so a proposal could persist Work A's wire beside an Attempt.work naming Work B. Refuse
+      // the disagreement on the full FabricIdentity (principal AND key), never invent one side (gunbc.design_argument::single_authority).
+      if (proposed.attempt.work.principal as String) != (work.id.principal as String)
+        || (proposed.attempt.work.key as String) != (work.id.key as String) {
+        ControllerDelegationRefused { detail: "the proposed attempt names a different Work than the accepted request carries" }
+      } else {
       let initial = ControllerAttempt { request: host_request_identity_wire(identity: request.identity) as NonEmptyStr, attempt_key: attempt_key, work_wire: request.payload,
         record: AttemptRecord { attempt: proposed.attempt, unit: proposed.unit, granted: proposed.granted,
           opened_at: proposed.opened_at, launch_deadline: proposed.launch_deadline, state: AttemptReserved, owner: proposed.owner }, claim: none, waiting: none, cancellation: none }
@@ -240,6 +248,7 @@ fn controller_delegate(store: ControllerStore, request: HostAcceptedRequest, att
           }
         }
         _ => ControllerDelegationRefused { detail: "request delegation is not slot-addressable" }
+      }
       }
     }
   } }
