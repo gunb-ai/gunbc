@@ -1910,30 +1910,16 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
             stage_dir.display()
         ),
     };
-    let staged = (|| -> Result<(), std::io::Error> {
-        std::fs::DirBuilder::new().create(&stage_dir)?;
-        let exe = std::env::current_exe().map_err(std::io::Error::other)?;
-        let staged_exe = stage_dir.join("gunbc");
-        std::fs::copy(&exe, &staged_exe)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&staged_exe, std::fs::Permissions::from_mode(0o755))?;
-        }
-        let store = cli_run::resolved_program_store::store_root_beside(&staged_exe)
-            .ok_or_else(|| std::io::Error::other("the staged binary has no parent directory"))?;
-        let mut dirs = std::fs::DirBuilder::new();
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            dirs.mode(0o700);
-        }
-        dirs.create(&store)?;
-        Ok(())
-    })();
-    if let Err(cause) = staged {
-        let _ = std::fs::remove_dir_all(&stage_dir);
-        return refuse_stage(cause);
-    }
+    // THE GUARD IS TAKEN BY AN EXCLUSIVE CREATE, so ownership is a fact and not a name: a refusal hands
+    // back no guard, and nothing from here on can reach a directory this invocation never acquired.
+    let stage = match InterpretedServeStage::take(stage_dir.clone()) {
+        Ok(stage) => stage,
+        Err(cause) => return refuse_stage(cause),
+    };
+    let staged_exe = match stage.stage_binary() {
+        Ok(staged) => staged,
+        Err(cause) => return refuse_stage(cause),
+    };
 
     let mut argv: Vec<String> = vec!["run".to_string()];
     for root in &serve_roots {
@@ -1960,7 +1946,6 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         .into_iter(),
     );
 
-    let staged_exe = stage_dir.join("gunbc");
     // THE SUBJECTS, BOUND ONCE. The plain cases are asked of both arms as the mounted table orders them;
     // then the FIRST arm's own answer to a subject's source document is handed to the reader, which decides
     // what an existing subject is and what the bound path is. That one bound path -- never a per-boot choice
@@ -1994,12 +1979,10 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     ) {
         Ok(door) => door,
         Err(outcome) => {
-            let _ = std::fs::remove_dir_all(&stage_dir);
             return outcome;
         }
     };
     if let Err(outcome) = door1.send(&requests) {
-        let _ = std::fs::remove_dir_all(&stage_dir);
         return outcome;
     }
     let mut bound: Vec<String> = Vec::new();
@@ -2016,7 +1999,6 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         ) {
             Ok(source) => source,
             Err(cause) => {
-                let _ = std::fs::remove_dir_all(&stage_dir);
                 return InvocationOutcome {
                     termination: Termination::Refused,
                     message: format!("{label_name}: {cause}"),
@@ -2048,7 +2030,6 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                 );
                 match binding {
                     Err(cause) => {
-                        let _ = std::fs::remove_dir_all(&stage_dir);
                         return InvocationOutcome {
                             termination: Termination::Refused,
                             message: format!(
@@ -2068,7 +2049,6 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         }
     }
     if let Err(outcome) = door1.send(&bound) {
-        let _ = std::fs::remove_dir_all(&stage_dir);
         return outcome;
     }
     let boot1 = door1.finish();
@@ -2096,11 +2076,9 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     ) {
         Ok(boot) => boot,
         Err(outcome) => {
-            let _ = std::fs::remove_dir_all(&stage_dir);
             return outcome;
         }
     };
-    let _ = std::fs::remove_dir_all(&stage_dir);
     // THE DISPOSITION ROWS, AND NOTHING ELSE, SAY WHAT EACH CASE WAS. The reader writes a compared-subject
     // row from the host's own binding result (one `{template}|{path}` row per template, `{template}|` when no
     // subject of the right kind was served), so a case is reported as compared exactly when a path was bound
@@ -3111,6 +3089,64 @@ fn interpreted_serve_response_declared_octets(head: &str, path: &str) -> Result<
     ))
 }
 
+/// THE STAGING TREE THIS INVOCATION CREATED, and nothing else.
+///
+/// The instrument stages one executable under a temporary name and starts both doors from it, so the tree
+/// belongs to this run and this run must remove it -- and it may remove ONLY what it made. The instrument
+/// used to create the directory inside one fallible block whose common error handler then removed the
+/// directory unconditionally: when the create refused because a directory of that name was already there,
+/// this invocation had never acquired the tree, and still deleted it. A pid-and-time name makes that
+/// collision unlikely, not impossible, and unlikelihood is not ownership.
+///
+/// So ownership is established by the only thing that can establish it -- an exclusive create that SUCCEEDED.
+/// `take` returns a guard, or it returns the refusal and hands back no guard, which is what makes the
+/// boundary structural: no path out of a failed creation can reach the directory at all. And cleanup is not a
+/// step to remember -- the tree goes when the guard goes, so a run that refuses part-way through binding its
+/// subjects leaves no staged executable behind without every early return having to carry a call. The doors
+/// are declared after this guard, so they are dropped (killed and reaped) before its files go.
+struct InterpretedServeStage {
+    dir: std::path::PathBuf,
+}
+
+impl InterpretedServeStage {
+    /// TAKE THE DIRECTORY BY CREATING IT EXCLUSIVELY. A name already in use is a refusal from a call that
+    /// acquired nothing, so the caller holds no claim on whatever that other directory contains.
+    fn take(dir: std::path::PathBuf) -> Result<Self, std::io::Error> {
+        std::fs::DirBuilder::new().create(&dir)?;
+        Ok(Self { dir })
+    }
+
+    /// COPY IN THE EXECUTABLE BOTH BOOTS RUN, and hand back the staged copy the doors are started from: the
+    /// same bytes for both arms, and the modelled store created beside it, so the reuse the instrument
+    /// measures happens beside the binary that is actually running.
+    fn stage_binary(&self) -> Result<std::path::PathBuf, std::io::Error> {
+        let exe = std::env::current_exe().map_err(std::io::Error::other)?;
+        let staged = self.dir.join("gunbc");
+        std::fs::copy(&exe, &staged)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
+        }
+        let store = cli_run::resolved_program_store::store_root_beside(&staged)
+            .ok_or_else(|| std::io::Error::other("the staged binary has no parent directory"))?;
+        let mut dirs = std::fs::DirBuilder::new();
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            dirs.mode(0o700);
+        }
+        dirs.create(&store)?;
+        Ok(staged)
+    }
+}
+
+impl Drop for InterpretedServeStage {
+    /// DISPOSE OF WHAT THIS INVOCATION CREATED, by whatever way out the run took.
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
 /// A DOOR THIS INSTRUMENT HAS STARTED AND NOT YET CLOSED.
 ///
 /// The instrument used to spawn a door, ask it every route and kill it in one breath. It cannot do that any
@@ -3127,15 +3163,34 @@ fn interpreted_serve_response_declared_octets(head: &str, path: &str) -> Result<
 /// reader that waited for EOF would see nothing until the door was killed, and the announcement -- the fact
 /// that the door bound under the contract this run armed -- arrives long before any close.
 struct InterpretedServeDoor {
-    child: std::process::Child,
-    out_reader: std::thread::JoinHandle<()>,
-    err_reader: std::thread::JoinHandle<()>,
+    /// THE CHILD THIS RUN STARTED AND STILL OWNS, until it has been killed and reaped -- by `finish`, or by
+    /// the `Drop` below when a refusal skips that. The option is what lets both be true at once: the door can
+    /// be dropped without being consumed (so an early return reaps what it started), and `finish` can still
+    /// take the answers out of it. `None` says the child is gone and there is nothing left to close.
+    child: Option<std::process::Child>,
+    /// THE TWO PIPE DRAINERS, while the door is alive. They end when the pipes close, which is after the
+    /// child is gone; `finish` takes them to join once it has reaped the child.
+    out_reader: Option<std::thread::JoinHandle<()>>,
+    err_reader: Option<std::thread::JoinHandle<()>>,
     err: std::sync::Arc<std::sync::Mutex<String>>,
     port: u16,
     announce_prefix: String,
     announce_suffix: String,
     statuses: Vec<i64>,
     bodies: Vec<String>,
+}
+
+impl Drop for InterpretedServeDoor {
+    /// A DOOR THIS INSTRUMENT STARTED AND DID NOT CLOSE STILL HAS TO BE CLOSED. The instrument's early
+    /// refusals between the first boot and the second -- a subject source that refused, a served document that
+    /// carried no subject -- used to return straight out of the run, dropping the child handle and leaving
+    /// the door listening on its port: the refusal the report carried was paid for by an orphan process this
+    /// run had started. Killing and reaping is therefore what DROPPING a door does, so it happens on every
+    /// way out, and no refusal path has to remember it. `finish` is still how a run closes a door it means to
+    /// read the receipt of; it kills the child first so the readers it joins reach their end.
+    fn drop(&mut self) {
+        self.reap();
+    }
 }
 
 impl InterpretedServeDoor {
@@ -3150,7 +3205,8 @@ impl InterpretedServeDoor {
                     self.bodies.push(body);
                 }
                 Err(cause) => {
-                    self.kill();
+                    // The door is dropped as this refusal unwinds, and dropping a door it started is what
+                    // kills and reaps it: a transport failure cannot leave a listener answering on the port.
                     return Err(InvocationOutcome {
                         termination: Termination::SubjectUnreached,
                         message: format!(
@@ -3163,18 +3219,27 @@ impl InterpretedServeDoor {
         Ok(())
     }
 
-    fn kill(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+    /// KILL AND REAP THE CHILD THIS DOOR OWNS, and give the ownership up so nothing reaches it twice. Every
+    /// way out of a started door comes through here: `finish` asks for it, and a run that returns without
+    /// asking gets it from `Drop`.
+    fn reap(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 
     /// CLOSE THE DOOR AND TAKE ITS RECEIPT. The whole stderr is the receipt the reader judges: the
     /// announcement, the `[resolved-program]` lines the run verb wrote for THIS boot, and the `[pre-entry]`
     /// phase rows that say what the boot spent before it answered.
-    fn finish(mut self) -> InterpretedServeBoot {
-        self.kill();
-        let _ = self.out_reader.join();
-        let _ = self.err_reader.join();
+    fn finish(&mut self) -> InterpretedServeBoot {
+        self.reap();
+        if let Some(reader) = self.out_reader.take() {
+            let _ = reader.join();
+        }
+        if let Some(reader) = self.err_reader.take() {
+            let _ = reader.join();
+        }
         let stderr = self.err.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let announcement = stderr
             .lines()
@@ -3186,8 +3251,8 @@ impl InterpretedServeDoor {
             .to_string();
         InterpretedServeBoot {
             announcement,
-            statuses: self.statuses,
-            bodies: self.bodies,
+            statuses: std::mem::take(&mut self.statuses),
+            bodies: std::mem::take(&mut self.bodies),
             receipt: stderr,
         }
     }
@@ -3317,9 +3382,9 @@ fn interpreted_serve_door_start(
     };
     let _ = out;
     Ok(InterpretedServeDoor {
-        child,
-        out_reader,
-        err_reader,
+        child: Some(child),
+        out_reader: Some(out_reader),
+        err_reader: Some(err_reader),
         err,
         port,
         announce_prefix: announce_prefix.to_string(),
@@ -8429,5 +8494,83 @@ mod test_batch_admission_controls {
             "the line is keyed on the full label: {:?}",
             fold.lines
         );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod interpreted_serve_lifecycle_tests {
+    use super::*;
+
+    /// A TEMPORARY PARENT FOR THE STAGING CONTROLS, in claim-owned space: the control creates the directory
+    /// under it, and the control -- not the guard -- is what clears the parent at the end.
+    fn control_parent(name: &str) -> std::path::PathBuf {
+        let parent = std::env::temp_dir().join(format!(
+            "gunbc-interpreted-serve-lifecycle-control-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&parent);
+        std::fs::create_dir_all(&parent).expect("the control makes its own parent");
+        parent
+    }
+
+    /// A CREATION REFUSAL MUST NOT COST ANYONE THEIR DIRECTORY. The instrument used to hand a collided name
+    /// to the same cleanup as a successful create: this invocation never had the tree, and deleted it anyway.
+    /// The guard can only be got by an exclusive create that succeeded, so this run asks for a name that is
+    /// already taken and checks that the thing inside it survives the refusal.
+    #[test]
+    fn staging_refuses_a_name_that_exists_and_leaves_the_other_directory_alone() {
+        let parent = control_parent("unowned");
+        let dir = parent.join("staged");
+        std::fs::create_dir(&dir).expect("the control creates the directory in advance");
+        let sentinel = dir.join("a-file-this-run-did-not-write");
+        std::fs::write(&sentinel, b"somebody else's staged executable")
+            .expect("the control writes its sentinel");
+
+        let taken = InterpretedServeStage::take(dir.clone());
+        assert!(
+            taken.is_err(),
+            "taking a staging directory whose name is already in use must refuse, and it was granted"
+        );
+        drop(taken);
+        assert!(
+            sentinel.exists(),
+            "a refusal to create the staging directory deleted a directory this invocation never created: {}",
+            dir.display()
+        );
+        let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    /// WHAT A RUN TOOK, A RUN LETS GO. The same guard that refuses an unowned name removes the tree it did
+    /// create, so no path out of a run -- held, refused, or returned early -- leaves a staged executable
+    /// behind, and no path has to remember to ask.
+    #[test]
+    fn staging_removes_the_directory_this_invocation_took_when_the_guard_goes() {
+        let parent = control_parent("owned");
+        let dir = parent.join("staged");
+
+        let stage = InterpretedServeStage::take(dir.clone()).expect("a free name is taken");
+        assert!(dir.is_dir(), "taking the staging directory must create it");
+        assert!(
+            stage.stage_binary().is_ok(),
+            "the guard stages the executable both doors run beside the store"
+        );
+        assert!(
+            dir.join("gunbc").is_file(),
+            "the staged executable is there to boot"
+        );
+
+        let again = InterpretedServeStage::take(dir.clone());
+        assert!(
+            again.is_err(),
+            "a second invocation must not be handed the same staging tree"
+        );
+
+        drop(stage);
+        assert!(
+            !dir.exists(),
+            "the directory this invocation created outlived its guard: {}",
+            dir.display()
+        );
+        let _ = std::fs::remove_dir_all(&parent);
     }
 }
