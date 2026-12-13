@@ -1129,10 +1129,9 @@ fn bounded_drain(
   match queue |> first {
     std.optional.Present { value: key } => {
       let rest = queue |> skip(1)
-      let _progress = mark(
-        field: "drain_step_reached",
-        value: to_string(value: std.algebra.length(xs: reached))
-      )
+      // NO per-step mark(): v1_rt::trace_mark calls trace_process_tree_cpu_ms() (a /proc
+      // tree walk) on EVERY mark (v1_rt.rs:1791) — a per-step host walk that crawled the
+      // drain (observed walk_500d, 2026-12-13). Step counting stays OUT of the drain.
       let step = v2.lens.module_graph.closure_step_for_module_minted(
         module_name: key,
         importer_names: importer_names,
