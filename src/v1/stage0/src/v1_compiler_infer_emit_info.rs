@@ -9,6 +9,9 @@ use self::TypeRepr::*;
 use self::TypeSummaryLookup::*;
 use self::TypeSummaryQuestion::*;
 pub use crate::gunbc_structural_realization_bindings::kernel_mint_declaration_rows;
+use crate::std_coercion::TypeDeclarationProvenance::*;
+use crate::std_coercion::TypeRealizationDecision::*;
+pub use crate::std_coercion::{TypeDeclarationProvenance, TypeRealizationDecision};
 use crate::std_decl_ref::DeclField::{NamedField, TypeParameter, WholeDeclaration};
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
 use crate::std_dissolution::DissolutionCondition::*;
@@ -1006,6 +1009,25 @@ pub fn type_decl_routed_resolution_label(routed: Rc<TypeDeclRoutedResolution>) -
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SharedTypes {
+    pub leaf_shared: Rc<BTreeSet<String>>,
+    pub identity_shared: Rc<BTreeSet<String>>,
+    pub type_decl_items: Rc<TypeDeclIndex>,
+    pub inconsistent_leaves: Rc<Vec<String>>,
+    pub representation_keys: Rc<BTreeSet<String>>,
+}
+
+pub fn empty_shared_types() -> Rc<SharedTypes> {
+    Rc::new(SharedTypes {
+        leaf_shared: v1_rt::rc_empty_set::<String>(),
+        identity_shared: v1_rt::rc_empty_set::<String>(),
+        type_decl_items: empty_type_decl_index(),
+        inconsistent_leaves: Rc::new(vec![]),
+        representation_keys: v1_rt::rc_empty_set::<String>(),
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EmitGraphInfo {
     pub type_summaries: Rc<TypeSummaryIndex>,
     pub type_decl_items: Rc<TypeDeclIndex>,
@@ -1017,7 +1039,7 @@ pub struct EmitGraphInfo {
     pub recursive_type_set: Rc<BTreeSet<String>>,
     pub fielded_variants: Rc<BTreeSet<String>>,
     pub positional_payload_variants: Rc<BTreeSet<String>>,
-    pub shared_types: Rc<BTreeSet<String>>,
+    pub shared_types: Rc<SharedTypes>,
     pub ownership_index: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
     pub moved_argument_index: Rc<HashMap<String, Rc<BTreeSet<i64>>>>,
     pub movable: Rc<BTreeSet<String>>,
@@ -1066,7 +1088,7 @@ pub fn empty_emit_graph_info() -> Rc<EmitGraphInfo> {
         recursive_type_set: v1_rt::rc_empty_set::<String>(),
         fielded_variants: v1_rt::rc_empty_set::<String>(),
         positional_payload_variants: v1_rt::rc_empty_set::<String>(),
-        shared_types: v1_rt::rc_empty_set::<String>(),
+        shared_types: empty_shared_types(),
         ownership_index: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
         moved_argument_index: v1_rt::rc_empty_map::<String, Rc<BTreeSet<i64>>>(),
         movable: v1_rt::rc_empty_set::<String>(),
@@ -2616,6 +2638,223 @@ pub fn emit_dependency_registration_dissolve_on_note() -> Rc<DissolutionConditio
         };
     }
     CACHED.with(|c: &Rc<DissolutionCondition>| c.clone())
+}
+
+pub fn type_reference_provenance_in_env(
+    n: Rc<Node>,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<TypeDeclarationProvenance> {
+    match n.inferred.clone().as_deref().cloned() {
+        Some(InferredNode::Resolved { node: _, .. }) => {
+            crate::v1_std_core::type_reference_provenance(n.clone())
+        }
+        _ => {
+            let node_is_own_declaration = ((n.connective.clone() == Connective::Conj)
+                || (n.connective.clone() == Connective::Disj));
+            if node_is_own_declaration.clone() {
+                crate::v1_std_core::type_reference_provenance(n.clone())
+            } else {
+                {
+                    let leaf = rust_fn_sig_leaf_name(source_indices.clone(), n.clone());
+                    if (leaf.clone() == "".to_string()) {
+                        crate::v1_std_core::type_reference_provenance(n.clone())
+                    } else {
+                        match crate::v1_compiler_infer_env::lookup_type_by_name(env, leaf.clone()) {
+                            Some(decl) => {
+                                if (crate::v1_std_core::authored_name_at(
+                                    source_indices.clone(),
+                                    decl.clone(),
+                                ) == leaf.clone())
+                                {
+                                    crate::v1_std_core::declaration_provenance_of(decl.clone())
+                                } else {
+                                    crate::v1_std_core::type_reference_provenance(n.clone())
+                                }
+                            }
+                            std::option::Option::None => {
+                                crate::v1_std_core::type_reference_provenance(n.clone())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn type_reference_realization_in_env(
+    n: Rc<Node>,
+    dag_name: String,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<TypeRealizationDecision> {
+    {
+        let resolved = match n.inferred.clone().as_deref().cloned() {
+            Some(InferredNode::Resolved { node: rt, .. }) => rt.clone(),
+            _ => match crate::v1_compiler_infer_env::lookup_type_for(env.clone(), n.clone()) {
+                Some(d) => d.clone(),
+                std::option::Option::None => n.clone(),
+            },
+        };
+        let identity_ok = match resolved.declaration.clone() {
+            Some(d) => crate::std_kernel_spelling::kernel_spelling_holds_home(
+                d.module_path.clone(),
+                d.decl_name.clone(),
+            ),
+            std::option::Option::None => true,
+        };
+        if (!identity_ok.clone()
+            && crate::v1_compiler_coercion::target_has_checkpoint_row(
+                RenderTarget::Rust,
+                dag_name.clone(),
+            ))
+        {
+            crate::v1_compiler_coercion::home_gate_refused_decision()
+        } else {
+            crate::v1_compiler_coercion::type_realization_decision(
+                RenderTarget::Rust,
+                dag_name.clone(),
+                type_reference_provenance_in_env(n.clone(), env.clone(), source_indices),
+            )
+        }
+    }
+}
+
+pub fn rust_carrier_realizes_as_machine_scalar(n: Rc<Node>, type_name: String) -> bool {
+    match crate::v1_compiler_coercion::realization_host_numeric_spelling(
+        crate::v1_compiler_coercion::type_reference_realization(n, type_name, RenderTarget::Rust),
+    ) {
+        Some(_) => true,
+        std::option::Option::None => false,
+    }
+}
+
+pub fn declaration_realizes_as_machine_scalar(decl: Rc<Node>, dag_name: String) -> bool {
+    match crate::v1_compiler_coercion::realization_host_numeric_spelling(
+        crate::v1_compiler_coercion::declaration_realization(
+            decl,
+            dag_name,
+            RenderTarget::Rust,
+            "".to_string(),
+        ),
+    ) {
+        Some(_) => true,
+        std::option::Option::None => false,
+    }
+}
+
+pub fn decision_realizes_as_machine_scalar_in_env(
+    n: Rc<Node>,
+    dag_name: String,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    match crate::v1_compiler_coercion::provenance_host_numeric_alias(
+        dag_name,
+        type_reference_provenance_in_env(n, env, source_indices),
+    ) {
+        Some(_) => true,
+        std::option::Option::None => false,
+    }
+}
+
+pub fn rust_fn_sig_leaf_name(
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    n: Rc<Node>,
+) -> String {
+    crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(
+        source_indices,
+        n,
+    ))
+}
+
+pub fn reference_declaration_owns_host_option(identity: String) -> bool {
+    match (*crate::std_literal_elaboration::kernel_mint_declaration_for(
+        kernel_mint_declaration_rows(),
+        crate::gunbc_structural_realization_bindings::kernel_optional_mint_name(),
+    ))
+    .clone()
+    {
+        KernelMintDeclarationLookup::KernelMintDeclarationFound {
+            declaration: bound, ..
+        } => {
+            (identity.clone()
+                == v1_rt::concat(
+                    v1_rt::concat(bound.module_path.clone(), ".".to_string()),
+                    bound.decl_name.clone(),
+                ))
+        }
+        KernelMintDeclarationLookup::KernelMintDeclarationAbsent => false,
+        KernelMintDeclarationLookup::KernelMintDeclarationAmbiguous { row_count: _, .. } => false,
+    }
+}
+
+pub fn reference_is_shared_type(
+    n: Rc<Node>,
+    leaf: String,
+    shared_types: Rc<SharedTypes>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
+    family: String,
+) -> bool {
+    if (rust_carrier_realizes_as_machine_scalar(n.clone(), leaf.clone())
+        || decision_realizes_as_machine_scalar_in_env(
+            n.clone(),
+            leaf.clone(),
+            env,
+            source_indices.clone(),
+        ))
+    {
+        false
+    } else {
+        match (*resolve_type_decl_routed(
+            shared_types.type_decl_items.clone(),
+            n.clone(),
+            source_indices.clone(),
+        )
+        .resolution
+        .clone())
+        .clone()
+        {
+            TypeDeclResolution::TypeDeclResolved { identity, decl, .. } => {
+                if declaration_realizes_as_machine_scalar(decl.clone(), leaf.clone()) {
+                    false
+                } else {
+                    if (crate::v1_std_core::qualified_last_segment(identity.clone())
+                        != leaf.clone())
+                    {
+                        false
+                    } else {
+                        if reference_declaration_owns_host_option(identity.clone()) {
+                            false
+                        } else {
+                            if v1_rt::set_contains(
+                                &shared_types.representation_keys.clone(),
+                                identity.clone(),
+                            ) {
+                                v1_rt::set_contains(
+                                    &shared_types.identity_shared.clone(),
+                                    identity.clone(),
+                                )
+                            } else {
+                                false
+                            }
+                        }
+                    }
+                }
+            }
+            TypeDeclResolution::TypeDeclLeafAmbiguous {
+                leaf: ambiguous, ..
+            } => v1_rt::set_contains(&shared_types.leaf_shared.clone(), ambiguous.clone()),
+            TypeDeclResolution::TypeDeclKernelSpellingUndecided {
+                leaf: undecided, ..
+            } => v1_rt::set_contains(&shared_types.leaf_shared.clone(), undecided.clone()),
+            TypeDeclResolution::TypeDeclNotDeclared => {
+                v1_rt::set_contains(&shared_types.leaf_shared.clone(), leaf.clone())
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

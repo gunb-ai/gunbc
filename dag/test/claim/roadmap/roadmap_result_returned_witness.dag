@@ -217,8 +217,12 @@ test fn a_published_state_without_a_pull_request_or_head_is_unstatable() -> Bool
 // issue's current one; the binding is C1, because the log is read to ESTABLISH the carried claim,
 // never to choose the current one. A request made for another issue cannot bind this attempt. A
 // claim id the issue's history does not carry as a claim -- absent, another issue's, or an event of
-// another kind -- cannot bind. An autonomous launch binds as autonomous without consulting the log
-// at all (it is admitted over a log that could not even be read).
+// another kind -- cannot bind. An AUTONOMOUS launch hands no binding in at all: the gate refuses it,
+// over a readable log and over one that could not even be read, because the claim an automatic
+// dispatch answers is the one the launch OPENS, written by the launch commit beside the one grain
+// guard -- never a claim a caller names (ruling
+// gunbc.design_ruling::automatic_dispatch_declares_the_leaf_it_dispatches_2026_12_11; the pair is
+// pinned at the real consumer by //test/claim/roadmap/roadmap_dispatch_claim_witness).
 test fn a_launch_binds_the_claim_its_dispatch_decision_carried() -> Bool {
   let c1 = rr_claim_by(node: rr_node(), requester: rr_alice(), parent: none, at: "t1")
   let c2 = rr_claim_by(node: rr_node(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
@@ -229,8 +233,17 @@ test fn a_launch_binds_the_claim_its_dispatch_decision_carried() -> Bool {
   let note = rr_ev(node: rr_node(), kind: Progress { note: "started" as NonEmptyStr }, parent: Present { value: c2.id }, author: rr_fabric(), at: "t3")
   let no_such_claim = all(["0000000000000000" as RoadmapEventId, foreign.id, note.id], id =>
     rr_binding_refused_at(a: attempt_request_binding_admission(request: LaunchForClaim { node: rr_node(), claim: id }, node_id: rr_node(), read: EventsRead { node: rr_node(), envelopes: [c1, c2, note] }), step: "request-claim"))
-  let autonomous = attempt_request_binding_admission(request: LaunchAutonomous, node_id: rr_node(), read: EventsReadRefused { node: rr_node(), step: "sync/fetch", reason: "exit 128" }) == RequestBindingAdmitted { binding: RequestAutonomous }
-  bound_to_c1 && other_issue && no_such_claim && autonomous
+  // THE AUTONOMOUS REQUEST REFUSES AT THE GATE, AND NOT BECAUSE OF THE LOG: the same request over a
+  // log that reads and over one that cannot be read is refused at the same step, with the reason named.
+  // Its binding is not an input -- the launch commit opens the claim and binds the attempt to the id it
+  // wrote, which is what the dispatch-claim witness establishes over a real ledger.
+  let autonomous_refuses = rr_binding_refused_at(
+    a: attempt_request_binding_admission(request: LaunchAutonomous { grain: Pathless }, node_id: rr_node(), read: log),
+    step: "request-autonomous")
+  let autonomous_refuses_even_unreadable = rr_binding_refused_at(
+    a: attempt_request_binding_admission(request: LaunchAutonomous { grain: Pathless }, node_id: rr_node(), read: EventsReadRefused { node: rr_node(), step: "sync/fetch", reason: "exit 128" }),
+    step: "request-autonomous")
+  bound_to_c1 && other_issue && no_such_claim && autonomous_refuses && autonomous_refuses_even_unreadable
 }
 
 fn rr_binding_refused_at(a: AttemptRequestBindingAdmission, step: String) -> Bool {

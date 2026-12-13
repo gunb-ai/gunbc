@@ -243,6 +243,17 @@ fn find_other_children_exec_command(root: String, keep_name: String, exec_argv: 
   )
 }
 
+// RUN ONE COMMAND OVER EVERY ENTRY OF ONE TYPE BENEATH ROOT WHOSE NAME MATCHES A GLOB (find(1) -type, -name,
+// -exec ... {} +). The walk includes root itself when root matches; find does not follow symbolic links by default,
+// so a link is never handed to the command as its target. `kind` is find's own -type letter (d, f), and the glob is
+// find's -name pattern, matched against the last path component only.
+fn find_typed_named_entries_exec_command(root: String, kind: NonEmptyStr, name_glob: NonEmptyStr, exec_argv: List<String>) -> ArgvCommand {
+  argv_command(
+    program: find_program(),
+    arguments: concat([root, "-type", kind as String, "-name", name_glob as String, "-exec"], concat(exec_argv, ["{}", "+"])),
+  )
+}
+
 fn find_owner_executable_files_command(root: String) -> ArgvCommand {
   argv_command(program: find_program(), arguments: [root, "-type", "f", "-perm", "-u+x", "-printf", "x %P\\n"])
 }

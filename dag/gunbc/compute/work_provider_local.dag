@@ -215,7 +215,7 @@ import gunbc.compute.work_request {
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, UnitLaunchRefused, SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused, ProviderClosedOnRestrictedHost,
   ToolchainUnobserved, DependencyNotSucceeded, SubjectUnresolved, UnitMemoryGrantExceeded, UnitEndingUnclassifiable,
-  work_outcome_wire, work_outcome_ending, work_outcome_ending_of, work_operation_canonical, work_outcome_identity, StoredOutcomeRead, StoredOutcomeFound, StoredOutcomeUnreadable, stored_outcome_decode, stored_outcome_is_success,
+  work_outcome_wire, work_outcome_wire_refused_after_run, work_outcome_ended_after_execution, work_outcome_ended_log, work_outcome_ending, work_outcome_ending_of, work_operation_canonical, work_outcome_identity, StoredOutcomeRead, StoredOutcomeFound, StoredOutcomeUnreadable, stored_outcome_decode, stored_outcome_is_success,
 }
 import gunbc.systemd_unit_names { compute_unit_name, compute_unit_identity_from_name }
 
@@ -2689,11 +2689,11 @@ fn compute_run_opened(
             let retry_reservation = compute_reserve_termed(instance: instance, reference: retry_reference, term_expires_at: term_expires_at, request: ceiling)
             match retry_reservation {
               ComputeCapacityFull { wire: w } =>
-                compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: retry_opened, cause: HostComputeCapacityFull { wire: w })
+                compute_refused_after_open_after_run(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: retry_opened, cause: HostComputeCapacityFull { wire: w }, ended_as: work_outcome_ending(o: attempt.outcome), log_path: work_outcome_ended_log(o: attempt.outcome))
               ComputeHostBelowFloor { requested: rq, available: av } =>
-                compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: retry_opened, cause: HostBelowMemoryFloor { requested: rq, available: av })
+                compute_refused_after_open_after_run(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: retry_opened, cause: HostBelowMemoryFloor { requested: rq, available: av }, ended_as: work_outcome_ending(o: attempt.outcome), log_path: work_outcome_ended_log(o: attempt.outcome))
               ComputeReservationRefused { detail: d } =>
-                compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: retry_opened, cause: ComputeCapacityLedgerUnavailable { detail: d })
+                compute_refused_after_open_after_run(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: retry_opened, cause: ComputeCapacityLedgerUnavailable { detail: d }, ended_as: work_outcome_ending(o: attempt.outcome), log_path: work_outcome_ended_log(o: attempt.outcome))
               ComputeReserved { grant: retry_lease, partition: _, amount: _, store: _, writers: _ } =>
                 compute_run_ceiling_retry(
                   instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op,
@@ -3105,7 +3105,22 @@ fn compute_unreleased_record(
       " and any declared outputs are in the store. ", compute_stuck_reservation_remedy,
     ], ""),
   }
-  compute_fresh(outcome: WorkRefusedByInfrastructure { identity: identity, cause: cause }, subject: subject, op: op)
+  // THE REFUSAL SAYS WHETHER THE WORK ITSELF GOT ITS TURN. This record files a capacity refusal for
+  // work that already ENDED, so when that ending is one only a run can produce the document carries
+  // the provider's phase, the ended-as word and the log the attempt left: a capacity word emitted
+  // HERE must never read as an established nothing-ran. When the ending does not speak of a run
+  // (a cancellation, a refusal that itself preceded the unit) the document says nothing about
+  // invocation either -- unestablished, which reads as unreadable, never as nothing-ran.
+  if work_outcome_ended_after_execution(o: outcome) {
+    compute_fresh_after_run(
+      outcome: WorkRefusedByInfrastructure { identity: identity, cause: cause },
+      subject: subject, op: op,
+      ended_as: work_outcome_ending(o: outcome),
+      log_path: work_outcome_ended_log(o: outcome),
+    )
+  } else {
+    compute_fresh(outcome: WorkRefusedByInfrastructure { identity: identity, cause: cause }, subject: subject, op: op)
+  }
 }
 
 // THE REMEDY SENTENCE FOR A SEAT THIS PROVIDER COULD NOT GIVE BACK ITSELF. The seat is a termed lease
@@ -3907,6 +3922,34 @@ fn compute_refused_after_open(
     carried: attempt_settlement_host_record(s: closed))
 }
 
+// A RESERVATION REFUSED AFTER AN EARLIER ATTEMPT OF THIS OPERATION ALREADY RAN -- the ceiling-retry
+// seat. The kind words here (`host-capacity-full`, `host-below-memory-floor`, `capacity-ledger-unavailable`)
+// are the ones the provider emits on BOTH sides of execution, so this site says so in the document:
+// the phase, the ended-as word of the attempt that ran, and its log when it left one. Without them a
+// reader could only call the whole operation unestablished; with them it can read what ran.
+fn compute_refused_after_open_after_run(
+  instance: HostDashboardInstance,
+  identity: String,
+  subject: WorkSubject,
+  op: WorkOperation,
+  layout: ComputeLayout,
+  opened: AttemptGate,
+  cause: WorkInfrastructureRefusal,
+  ended_as: String,
+  log_path: String,
+) -> ProvideResult {
+  let closed = compute_settle_attempt(instance: instance, gate: opened, verdict: AttemptRecovered, detail: join(["reservation refused after a first attempt that ran: ", work_refusal_detail(r: cause)], ""))
+  let dropped = compute_drop_producer_lease(layout: layout)
+  provide_result_with_host_record(
+    r: match compute_fresh_after_run(outcome: WorkRefusedByInfrastructure { identity: identity, cause: cause }, subject: subject, op: op, ended_as: ended_as, log_path: log_path) {
+      ProvideFresh { outcome: o, document: d, host_record: _ } =>
+        ProvideFresh { outcome: o, document: d, host_record: compute_lease_drop_record(dropped: dropped, layout: layout) }
+      ProvideAttached { identity: i, ending: e, document: d, host_record: h } =>
+        ProvideAttached { identity: i, ending: e, document: d, host_record: h }
+    },
+    carried: attempt_settlement_host_record(s: closed))
+}
+
 
 // THE CONSUMPTION READING IS ITS OWN FILE AND MUST NOT JOIN THE OUTCOME DOCUMENT. It was appended
 // to outcome.json first, and the first real run on srv1 (2026-09-21) is what said why that is
@@ -4044,6 +4087,25 @@ fn compute_release_wire(r: ComputeRelease) -> String {
 
 fn compute_fresh(outcome: WorkOutcome, subject: WorkSubject, op: WorkOperation) -> ProvideResult {
   ProvideFresh { outcome: outcome, document: work_outcome_wire(o: outcome, subject: subject, op: op), host_record: HostRecordWritten }
+}
+
+// THE FRESH RECORD FOR A REFUSAL THAT FOLLOWS AN ATTEMPT THAT RAN. The document carries the provider's
+// own phase word and what the attempt ended as (gunbc.compute.work_request work_outcome_json_refused_after_run),
+// plus the log that ended attempt left behind when it has one: a reader of the population reads WHAT
+// RAN from the referenced output, never from prose in `cause`, and never has to guess whether a
+// capacity-flavoured refusal came before or after the unit's turn.
+fn compute_fresh_after_run(
+  outcome: WorkOutcome,
+  subject: WorkSubject,
+  op: WorkOperation,
+  ended_as: String,
+  log_path: String,
+) -> ProvideResult {
+  ProvideFresh {
+    outcome: outcome,
+    document: work_outcome_wire_refused_after_run(o: outcome, subject: subject, op: op, ended_as: ended_as, log_path: log_path),
+    host_record: HostRecordWritten,
+  }
 }
 
 // ONE ATTEMPT AND WHAT ITS UNIT'S MANAGER SAID ABOUT IT. The summary is read off the launcher's

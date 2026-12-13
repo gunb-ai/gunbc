@@ -778,7 +778,7 @@ fn keyed_container_has_target_inhabitant(container_name: String, target: RenderT
 }
 
 fn emit_node_type(n: Node, target: RenderTarget, source_indices: Map<String, NewlineIndex>) -> String {
-  render_node_type(n: n, target: target, shared_types: empty_set(), source_indices: source_indices)
+  render_node_type(n: n, target: target, shared_types: v1.compiler.infer_emit_info.empty_shared_types(), source_indices: source_indices)
 }
 
 fn named_type_vars_in_inferred(inferred: InferredNode?) -> List<String> {
@@ -799,7 +799,7 @@ fn named_type_vars_in_node(n: Node) -> List<String> {
 fn render_named_type_base(n: Node, target: RenderTarget, source_indices: Map<String, NewlineIndex>) -> String {
   let tn = authored_name_at(source_indices: source_indices, node: n)
   let base = coerce_primitive_type(decision: type_reference_realization(n: n, dag_name: tn, target: target), dag_name: tn)
-  let explicit_params = n.params |> map(p => render_node_type(n: param_node_type_expr(n: p), target: target, shared_types: empty_set(), source_indices: source_indices))
+  let explicit_params = n.params |> map(p => render_node_type(n: param_node_type_expr(n: p), target: target, shared_types: v1.compiler.infer_emit_info.empty_shared_types(), source_indices: source_indices))
   let inferred_params = if explicit_params |> count == 0 { named_type_vars_in_node(n: n) } else { [] }
   let param_names = concat(explicit_params, inferred_params)
   if param_names |> count == 0 {
@@ -810,7 +810,7 @@ fn render_named_type_base(n: Node, target: RenderTarget, source_indices: Map<Str
   }
 }
 
-fn render_node_type(n: Node, target: RenderTarget, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>) -> String {
+fn render_node_type(n: Node, target: RenderTarget, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>) -> String {
   let tn = authored_name_at(source_indices: source_indices, node: n)
   let n_is_error = if n.inferred != none { is_compiler_error(inferred: n.inferred.value) } else { false }
   let n_is_type_var = if n.inferred != none { is_type_variable(inferred: n.inferred.value) } else { false }
@@ -863,7 +863,13 @@ fn render_node_type(n: Node, target: RenderTarget, shared_types: Set<String>, so
 
   let is_conj = n.connective == Conj
   let is_disj = n.connective == Disj
-  let shared = set_contains(shared_types, qualified_last_segment(name: tn))
+  // THE SHARED/Rc DECISION AT THE v1 RENDER SITE, ASKED OF THE ONE PREDICATE (manager ruling
+  // msg_5cc409a9 point 1: the predicate lives in v1.compiler.infer_emit_info, upstream of this
+  // module -- reached by full path, no import change, no downward edge). The leaf-keyed
+  // set_contains(this leaf) this line replaces is the by-spelling key the series removes; the
+  // routed predicate answers on the resolved declaration and refuses the wrap for machine scalars
+  // and aliases (condition-1: the PositiveInt alias field renders its target's representation).
+  let shared = v1.compiler.infer_emit_info.reference_is_shared_type(n: n, leaf: qualified_last_segment(name: tn), shared_types: shared_types, source_indices: source_indices, env: v1.compiler.infer_env.empty_type_env(), family: "render_node_type")
 
   if is_disj {
     let base = if n.ident_span != none {
@@ -1435,8 +1441,17 @@ fn shell_channel_realized_by_target(c: ShellResultChannel, target: RenderTarget)
   if shell_channel_is_capture_accounting(c: c) {
     target_is_rust(target: target)
   } else if c == ShellChanOverran || c == ShellChanWallDeadlineSeconds {
-    // @ref(gunbc.guarantee_stall.compiled_shell_leg_deadline_enforcement_stall::compiled_shell_leg_deadline_enforcement_stall)
-    false
+    // NOW REALIZED ON THE RUST TARGET. The compiled shell lowering (emit_shell_call, the
+    // `deadline_taken` branch in 05_emit_rust.dag) arms a per-leg process-group kill on the
+    // declared `wall_deadline`: it spawns the argv with process_group(0), drains stdout/stderr on
+    // reader threads, and runs a single deadline timer that on trip SIGKILLs the group via
+    // libc::killpg (the target crate carries libc) and sets `overran` true; exit_code/success on an
+    // overrun come from the `__overran` binding (exit_code -1), never from a synthesized status, and
+    // `wall_deadline_seconds` echoes the declared ceiling, mirroring the interpreter's
+    // map_shell_outputs. A non-rust target has no route to those group-kill primitives (they live in
+    // the stage0 runtime), so it stays unrealized there and the emit gate still refuses it loudly.
+    // @ref(gunbc.recurring_failure_mode.a_compiled_shell_leg_runs_past_its_declared_wall_deadline::a_compiled_shell_leg_runs_past_its_declared_wall_deadline)
+    target_is_rust(target: target)
   } else {
     target_renders_shell_transport(target: target)
   }
@@ -3039,6 +3054,24 @@ fn shell_argv_expression_diagnostics(t: Node, op: Node, env: TypeEnv, module_nam
   }
 }
 
+// AN OPERATION MAY NOT declare the overrun/wall-deadline result pair AND the capture-accounting channels
+// together. The deadline lowering (emit_shell_call's `deadline_taken` branch) enforces a per-leg
+// wall-deadline group kill but never builds the bounded-capture bindings, so a projection naming
+// `stderr_truncated` would reference an undefined binding and silently bypass the stderr_capture policy;
+// the capture lowering has no deadline at all. No single compiled realization honours both, so the
+// combination is refused at emit as one located diagnostic rather than emitting code that cannot keep the
+// declared bound (gunbc.recurring_failure_mode.a_compiled_shell_leg_runs_past_its_declared_wall_deadline).
+fn declares_deadline_and_capture_channels(op_node: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+  let chans = shell_output_channel_fields(op_node: op_node) |> flat_map(ch =>
+    match shell_result_channel_of_key(key: shell_output_channel_of_field(ch: ch, source_indices: source_indices)) {
+      Present { value: c } => [c]
+      Absent => []
+    })
+  let has_deadline = any(chans, c => c == ShellChanOverran || c == ShellChanWallDeadlineSeconds)
+  let has_capture = any(chans, c => shell_channel_is_capture_accounting(c: c))
+  has_deadline && has_capture
+}
+
 fn unmodeled_shell_transport_operation_diagnostics(tm: TypedModule, item: Node, target: RenderTarget) -> List<ErrorNode> {
   let env = tm.type_env
   let si = env.source_indices
@@ -3107,7 +3140,21 @@ fn unmodeled_shell_transport_operation_diagnostics(tm: TypedModule, item: Node, 
                 },
                 module_name: module_name)] }
           }) }
-        concat(shell_argv_expression_diagnostics(t: t, op: op_node, env: env, module_name: module_name, service_name: service_name, target: target), output_diags)
+        let deadline_capture_diags =
+          if target_is_rust(target: target) && declares_deadline_and_capture_channels(op_node: op_node, source_indices: si) {
+            [make_error_node(
+              diagnostic: TransportEmissionNotModeled {
+                transport_kind: "shell",
+                service: service_name,
+                operation: authored_name(env: env, node: op_node),
+                declaring_module: module_name,
+                target: render_target_name(target: target),
+                missing_realization_fact: "the overrun/wall-deadline result pair and the capture-accounting channels cannot both be realized by one compiled shell lowering; bind a realization handler or drop one",
+                span: t.span
+              },
+              module_name: module_name)]
+          } else { [] }
+        concat(shell_argv_expression_diagnostics(t: t, op: op_node, env: env, module_name: module_name, service_name: service_name, target: target), deadline_capture_diags, output_diags)
       }
       _ => []
     }
