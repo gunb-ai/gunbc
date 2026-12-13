@@ -24,12 +24,12 @@ module gunbc.instruments.alloc_memo_retention
 // Scaffolding imports follow the instrument convention (reference_derived_pool_residency.dag);
 // no production name binding is added by this file.
 
-import std.algebra { Cons, Empty, fold_list, length }
+import std.algebra { fold_list, length }
 import std.process { ExitSuccess, ProcessExit, exit_failure }
 import std.types { Bool, Int, List, String }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import gunbc.instruments.reference_derived_projection_support { mark_peak_under, mark_under }
-import v2.std.diagnostic { Accepted, Diagnostic, Rejected }
+import v2.std.diagnostic { Accepted, Diagnostic, NonEmptyDiagnostics, Rejected }
 import v2.compiler.parse { PreparedGrammar, ParseArtifact, parse_artifact_span_index, parse_module_prepared }
 import v2.compiler.tokenize { tokenize_prepared }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
@@ -46,10 +46,9 @@ data small_source: String = "fn f0(x: Int) -> Int {\n  let y0 = g0(x)\n  let a0 
 
 data reps: List<Int> = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
-fn diagnostic_reason_head(ds: List<Diagnostic>) -> String {
+fn diagnostic_reason_head(ds: NonEmptyDiagnostics) -> String {
   match ds {
-    Cons { head: d, tail: _ } => d.reason
-    Empty => "empty"
+    NonEmptyDiagnostics { head: d, tail: _ } => d.reason
   }
 }
 
