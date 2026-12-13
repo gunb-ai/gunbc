@@ -2799,7 +2799,7 @@ fn claim_settlement(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> 
             Claimed { assignee: _, return_to: _, grain: _ } =>
               match find_index(envs: chain, id: claim) {
                 Absent => ClaimHistoryUnestablished { reason: ClaimHistoryNoSuchEntry { entry: claim } }
-                Present { value: idx } => claim_answer_on_chain(chain: chain, after_idx: idx + 1, claim: claim)
+                Present { value: idx } => claim_answer_on_chain(chain: envs, after_idx: idx + 1, claim: claim)  // MUTATION: walk the RAW listing, not the admitted causal chain
               }
             Progress { note: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
             Released => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
