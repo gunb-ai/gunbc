@@ -8,16 +8,15 @@ import gunbc.action_use_admission { cache_restore_action, cache_save_action }
 import extdeps.github.action_release { action_release_uses_text }
 import gunbc.parse_verdict_publish { materialization_publish_if }
 import gunbc.parse_verdict_restore {
+  parse_verdict_reuse_walk_step,
   parse_verdict_locate_script,
   parse_verdict_ancestor_sha_expr,
   parse_verdict_receipts_restore_step,
   parse_verdict_receipts_restore_id,
   parse_verdict_restore_if,
   parse_verdict_restore_receipts_key,
-  parse_verdict_restore_receipts_restore_keys,
   parse_verdict_reuse_command,
   parse_verdict_reuse_walk_step,
-  parse_verdict_record_step,
   parse_verdict_record_script,
   parse_verdict_restored_publication_expression,
   parse_verdict_population_digest_script,
@@ -27,6 +26,8 @@ import gunbc.parse_verdict_publish {
   parse_verdict_receipts_file,
   parse_verdict_unit_path,
   parse_verdict_publish_cache_key,
+  parse_verdict_compiler_expr,
+  parse_verdict_population_digest_expr,
 }
 import gunbc.parse_verdict_schema { parse_verdict_restore_cache_key_basename }
 import extdeps.github.expressions { serialize_expression }
@@ -84,10 +85,9 @@ test fn the_parse_unit_is_restored_by_content_under_the_compiler_prefix() -> Boo
     && (step_uses_text(step: step) != action_release_uses_text(action_release: cache_save_action))
     && (match step_condition(step: step) { v => string_contains(s: v, pattern: parse_verdict_restore_if()) })
     && (step_cache_path(step: step) == parse_verdict_unit_path())
-    && string_contains(s: key, pattern: parse_verdict_compiler_identity_marker())
-    && string_contains(s: key, pattern: parse_verdict_population_digest_marker())
-    && string_contains(s: keys, pattern: parse_verdict_compiler_identity_marker())
-    && (string_contains(s: keys, pattern: parse_verdict_population_digest_marker()) == false)
+    && key_carries_both_content_halves(text: key)
+    && string_contains(s: keys, pattern: parse_verdict_compiler_expr())
+    && (string_contains(s: keys, pattern: parse_verdict_population_digest_expr()) == false)
     && (string_contains(s: key, pattern: "github.sha") == false)
     && (string_contains(s: keys, pattern: "github.sha") == false)
     && (string_contains(s: key, pattern: "steps.parse_ancestors.outputs.") == false)
@@ -136,9 +136,7 @@ test fn the_locator_walks_first_parent_ancestors_of_the_base_exactly() -> Bool {
 test fn the_publisher_and_the_pull_request_key_the_same_publication() -> Bool {
   let published = parse_verdict_publish_cache_key()
   let restored = parse_verdict_restore_receipts_key()
-  (published == restored)
-    && string_contains(s: published, pattern: parse_verdict_compiler_identity_marker())
-    && string_contains(s: published, pattern: parse_verdict_population_digest_marker())
+  (published == restored) && key_carries_both_content_halves(text: published)
 }
 
 // THE DIGEST COVERS EXACTLY THE WALKED ROOTS, AS CONTENT: one `git rev-parse HEAD:<root>` per declared root
@@ -176,7 +174,10 @@ test fn the_record_step_names_the_matched_publication_through_env() -> Bool {
     && (string_contains(s: parse_verdict_record_script(), pattern: "gunbc-parse-ancestor") == false)
 }
 
-// The two markers these controls assert on, spelled here so a key builder cannot quietly drop a half.
-fn parse_verdict_compiler_identity_marker() -> String { "steps.parse_verdict_identity" }
-
-fn parse_verdict_population_digest_marker() -> String { "steps.parse_population_digest.outputs" }
+// The two halves a content key must carry, read from the SAME builders the key composes: the compiler
+// identity expression and the population-digest step output. Asserting on the builders rather than on typed
+// strings means a key that dropped either half fails here, and neither half is a commit.
+fn key_carries_both_content_halves(text: String) -> Bool {
+  string_contains(s: text, pattern: parse_verdict_compiler_expr())
+    && string_contains(s: text, pattern: parse_verdict_population_digest_expr())
+}
