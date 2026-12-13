@@ -275,23 +275,33 @@ fn plan_binds_source_ref_translation(
 test fn dashboard_provision_plan_consumes_one_instance() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   let plan = dashboard_instance_provision_plan(instance: lab)
-  // ELEVEN, where srv2_lab -- the otherwise-identical instance whose worker is STILL the service user --
-  // stays at nine. The tenth and eleventh ops are WORKER-ROOT-EQUIVALENT-3's shared-repository posture
-  // and its one-time subtree migration, and they exist for one reason each: with a dedicated worker the
-  // repository must be group-shared BEFORE an attempt's linked worktree is added, because git stamps the
-  // worktree's private files (index, HEAD, logs/HEAD) with the mode it has at creation time; and the
-  // directories that ALREADY EXIST in that repository (objects/f9 and the rest of the fan-out, refs/,
-  // logs/) were created by the owner alone, so a group bit asserted on the three tops does not reach
-  // them -- the first worker commit dies inside objects/f9. Both are named by the ops below rather than
-  // only counted, and their ORDER is pinned by name in the other witness. Asserted by count as well as
-  // by name, so a rename or a silently dropped op cannot hide behind either.
-  // TEN since the lab is seeded by convergence: the four controller-side ops (hydrate, prepare,
-  // stage, local origin) are gone, and the one source op resets to the dispatch base ref.
-  // ELEVEN with DashboardRetireLegacyWriters, the new FIRST op: the lab's legacy writer is retired (stop, rename
-  // into the rollback store, daemon-reload) before anything the writer could clobber.
-  count(plan) == 11
-    && plan_has_one_shared_repository_posture(plan: plan, instance: lab)
-    && plan_has_one_worker_subtree_migration(plan: plan, instance: lab)
+  // NINE, on the Test-stage service-user worker this ladder lands (test stage, R1). The tenth and
+  // eleventh ops were WORKER-ROOT-EQUIVALENT-3's shared-repository posture and its one-time subtree
+  // migration, and they existed for one reason each, both reasons named by the witness they come from:
+  // with a DEDICATED worker the repository must be group-shared BEFORE an attempt's linked worktree is
+  // added (git stamps the worktree's private files with the mode it has at creation time), and the
+  // directories that already exist in that repository (objects/f9 and the rest of the fan-out, refs/,
+  // logs/) were created by the owner alone, so a group bit on the three tops does not reach them. The
+  // Test stage puts the lab's worker back on the service user -- the same account that owns the
+  // repository -- so BOTH reasons are gone and the lab now matches the otherwise-identical srv2_lab,
+  // whose service-user worker kept it at nine throughout. The dedicated route keeps its own coverage:
+  // test.claim.roadmap.worker_dedicated_account_witness carries the posture and migration ops on the
+  // dedicated-account probe, asserting presence, cardinality, order and group there. Here the ABSENCE
+  // is asserted, so a plan that grew these ops under a service-user worker -- or a row quietly flipped
+  // back to a dedicated account -- goes red in this file, beside the plan's own cardinality.
+  // The nine, named by role: (1) DashboardRetireLegacyWriters FIRST: the lab's legacy writer is retired
+  // (stop, rename into the rollback store, daemon-reload) before anything the writer could clobber;
+  // (2,3) the two attempt-state entry moves, attempt_identity_slots and dogfood_start_slots;
+  // (4) DashboardEnsureServeBinary; (5) DashboardEnsureOwnershipMarker; (6) the one source op, the
+  // source-repo reset to the dispatch base ref (the lab is seeded by convergence: the four
+  // controller-side ops -- hydrate, prepare, stage, local origin -- are gone); (7,8) the provider
+  // runtime and auth verifications; (9) DashboardAssertLegacyWriterExcluded.
+  count(plan) == 9
+    && !any(plan, op => match op {
+      DashboardEnsureGitSharedRepositoryPosture { repo: _ } => true
+      DashboardMigrateGitWorkerSubtree { repo: _, group: _, reader: _ } => true
+      _ => false
+    })
     && demands_cover_every_auth_store(instance: lab)
     && plan_binds_instance_paths(plan: plan, instance: lab)
     && any(plan, op => match op {
@@ -299,27 +309,6 @@ test fn dashboard_provision_plan_consumes_one_instance() -> Bool {
       DashboardResetConvergedSourceRepo { repo: _, anchor_ref } => anchor_ref == lab.dispatch_base_ref
       _ => false
     })
-}
-
-// THE POSTURE OP, exactly once, bound to THIS instance's repository. Exactly once matters: two of them
-// would mean the plan is not a single pass over one instance. The claim lives here, with the plan's own
-// cardinality, because this is the claim that goes red when the op is dropped -- and a dropped posture op
-// is invisible to every other claim about this plan.
-fn plan_has_one_shared_repository_posture(plan: List<DashboardInstanceProvisionOp>, instance: HostDashboardInstance) -> Bool {
-  count(filter(xs: plan, predicate: op => match op {
-    DashboardEnsureGitSharedRepositoryPosture { repo } => repo == instance.repo_root
-    _ => false
-  })) == 1
-}
-
-// THE MIGRATION OP, exactly once, bound to THIS instance's repository. It is the op that makes the
-// follow-up to #14270 real: the provider asserts the grant on the three subtree TOPS, and this is the
-// declared, bounded, readback-checked step that carries it down into the entries git already made.
-fn plan_has_one_worker_subtree_migration(plan: List<DashboardInstanceProvisionOp>, instance: HostDashboardInstance) -> Bool {
-  count(filter(xs: plan, predicate: op => match op {
-    DashboardMigrateGitWorkerSubtree { repo } => repo == instance.repo_root
-    _ => false
-  })) == 1
 }
 
 fn lab_observed(
@@ -1051,7 +1040,6 @@ test fn the_binary_hazard_stays_closed_across_instances_on_one_host() -> Bool {
 // The other two cases separate host identity from port: neither coordinate alone is unique.
 fn witness_endpoint_instance(
   instance_id: NonEmptyStr,
-    stage: Dev,
   layout: GunbcHostLayout,
   listen_port: Port,
 ) -> HostDashboardInstance {
@@ -1076,13 +1064,11 @@ test fn a_same_host_same_port_roster_is_refused() -> Bool {
   !dashboard_instances_listen_endpoints_are_unique(instances: [
     witness_endpoint_instance(
       instance_id: "srv2-lab-v1-deletion" as NonEmptyStr,
-    stage: Dev,
       layout: srv2_host_layout(),
       listen_port: 18082,
     ),
     witness_endpoint_instance(
       instance_id: "srv2-deploy" as NonEmptyStr,
-    stage: Dev,
       layout: srv2_host_layout(),
       listen_port: 18082,
     ),
@@ -1092,7 +1078,6 @@ test fn a_same_host_same_port_roster_is_refused() -> Bool {
 test fn different_hosts_or_different_ports_do_not_collide() -> Bool {
   let first = witness_endpoint_instance(
     instance_id: "first" as NonEmptyStr,
-    stage: Dev,
     layout: srv2_host_layout(),
     listen_port: 18082,
   )
@@ -1100,7 +1085,6 @@ test fn different_hosts_or_different_ports_do_not_collide() -> Bool {
     first,
     witness_endpoint_instance(
       instance_id: "other-port" as NonEmptyStr,
-    stage: Dev,
       layout: srv2_host_layout(),
       listen_port: 18083,
     ),
@@ -1108,7 +1092,6 @@ test fn different_hosts_or_different_ports_do_not_collide() -> Bool {
     first,
     witness_endpoint_instance(
       instance_id: "other-host" as NonEmptyStr,
-    stage: Dev,
       layout: srv1_host_layout(),
       listen_port: 18082,
     ),
