@@ -24,6 +24,8 @@ module test.claim.host.host_held_state_retention_witness
 import std.types { Bool, String, List, NonEmptyStr, Int, EpochSecs, checked_int_to_epoch_secs }
 import std.optional { Present, Absent }
 import std.measure { second }
+import std.integer { nat_to_int }
+import std.nat { nat_range_inclusive }
 import gunbc.persistent_instance_roots {
   ExitSpoolDoneStage, FailedAttemptUnit, HostHeldStateRetention,
   host_held_state_retention, host_held_state_uncollected_reason,
@@ -45,6 +47,11 @@ import gunbc.host.host_held_state_collector {
   host_held_state_decide, host_held_state_release_plan, host_held_state_screen, host_held_state_merge,
   host_held_state_unit_admission, host_held_state_retention_seconds, host_held_state_action_name,
   host_held_state_effect_run, host_held_state_entry_time, host_held_state_snapshot_root,
+  host_held_state_release_plan_within, host_held_state_allowance_left,
+  HostHeldStateUnitListing, HostHeldStateUnitsRead, HostHeldStateUnitsUnreadable,
+  HostHeldStateAccountAttribution, HostHeldStateAccountMatched, HostHeldStateAccountMismatched, HostHeldStateAccountUnreadable,
+  HostHeldStatePrincipal, HostHeldStatePrincipalRead, HostHeldStatePrincipalUnreadable,
+  host_held_state_account_attribution, host_held_state_attributed_unit_section,
   HostHeldStateRouteGate, HostHeldStateRouteMayAskUserManager, HostHeldStateRouteRefused,
   host_held_state_unit_route_gate,
 }
@@ -56,6 +63,7 @@ import gunbc.roadmap.roadmap_attempt_exit_spool {
 }
 import gunbc.systemd_unit_names { dispatch_review_unit_name }
 import extdeps.systemd.service_exec { ServiceResultExitCode, ServiceResultSuccess }
+import extdeps.posix.identity { PosixOwnerNames }
 import gunbc.roadmap.roadmap_dispatch_actuator {
   AttemptUnitObservation, AttemptUnitAbsent, AttemptUnitActive, AttemptUnitFinished, AttemptUnitUnreadable,
 }
@@ -371,6 +379,160 @@ test fn the_per_run_bound_holds_back_the_rest_and_reports_each() -> Bool {
     && all(caps, c => match c { HostStateCapAction { entry, age_seconds, reason } => string_contains(s: reason, pattern: "per-run bound of 2") && age_seconds >= 10 _ => false })
 }
 
+// THE SAME BOUND, COUNTED ONCE FOR THE WHOLE RUN AND NOT ONCE PER CLASS. The aggregate run drains three classes;
+// if each class started its own count, one run could authorize 200 unit resets PLUS 200 done-record removals
+// PLUS 200 snapshot removals while its report promised "at most 200 removals per run" -- three times the reach the
+// policy declares and three times what an operator approves against. This control spans classes: one hundred fifty
+// entries each in the done-stage class and the snapshot class, both past retention, planned through the run's own
+// two functions -- host_held_state_allowance_left, which decides what a later class may still release, and
+// host_held_state_release_plan_within, which applies that allowance. Exactly two hundred are released and the
+// other one hundred are reported as capped, each with its age. The single-class bound control above cannot see
+// this defect: it exercises one class, where a per-class count and a run-wide count agree.
+//
+// THE RED THAT DISCRIMINATES IT resets the allowance per class -- host_held_state_allowance_left handing every
+// class the whole figure -- which leaves the age comparison and the single-class bound intact and turns only this
+// claim red.
+test fn the_per_run_bound_is_counted_once_for_the_whole_run_not_once_per_class() -> Bool {
+  let bound = host_held_state_collection_max_entries_per_run
+  // ONE HUNDRED FIFTY ELIGIBLE ENTRIES IN EACH OF TWO CLASSES, against a run bound of two hundred: the first
+  // class takes the whole of what it has (150), the second may release only the fifty the run has left, and the
+  // other one hundred of its entries are the run's to report as capped. A per-class count would release all 300.
+  let class_size = 150
+  let done_policy = host_held_state_retention(class: ExitSpoolDoneStage)
+  let snapshot_policy = host_held_state_retention(class: RoadmapEventSnapshotWorktree)
+  let first_class = map(nat_range_inclusive(lo: 0, hi: 149), n =>
+    readable(name: join(["done-", to_string(value: nat_to_int(n: n))], ""), age_seconds: 30 * a_day() + 3600))
+  let second_class = map(nat_range_inclusive(lo: 0, hi: 149), n =>
+    readable(name: join(["snapshot-", to_string(value: nat_to_int(n: n))], ""), age_seconds: 3 * a_day()))
+  let first_plan = host_held_state_release_plan_within(readings: first_class, now: run_instant(), policy: done_policy, allowance: bound)
+  let first_released = count(filter(first_plan, a => match a { HostStateReleaseAction { entry: _ } => true _ => false }))
+  let second_allowance = host_held_state_allowance_left(used: first_released, bound: bound)
+  let second_plan = host_held_state_release_plan_within(readings: second_class, now: run_instant(), policy: snapshot_policy, allowance: second_allowance)
+  let second_released = count(filter(second_plan, a => match a { HostStateReleaseAction { entry: _ } => true _ => false }))
+  let second_caps = filter(second_plan, a => match a { HostStateCapAction { entry: _ } => true _ => false })
+  first_released == class_size
+    && second_released == bound - class_size
+    && count(second_caps) == class_size - (bound - class_size)
+    && all(second_caps, c => match c {
+         HostStateCapAction { entry: _, age_seconds, reason: _ } => age_seconds >= 3 * a_day()
+         HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => false
+         HostStateKeepAction { entry: _, reason: _ } => false
+         HostStateUnreadableAction { entry: _, reason: _ } => false
+       })
+}
+
+// NO CLASS MAY EXCEED THE RUN'S FIGURE EITHER, AND THE RUN MAY NOT EXCEED IT BY ACCIDENT OF COUNTING. A class's
+// own declared figure and the run's figure are the same number today; the bound that bites is the smaller, so a
+// later revision that raises one figure without the other cannot silently widen the run.
+test fn the_smaller_of_the_class_figure_and_the_run_allowance_is_the_bound_that_bites() -> Bool {
+  let policy = short_policy(bound: 200)
+  let entries = map(nat_range_inclusive(lo: 0, hi: 9), n =>
+    readable(name: join(["past-", to_string(value: nat_to_int(n: n))], ""), age_seconds: 10 + nat_to_int(n: n)))
+  let tight = host_held_state_release_plan_within(readings: entries, now: run_instant(), policy: policy, allowance: 3)
+  let loose = host_held_state_release_plan_within(readings: entries, now: run_instant(), policy: policy, allowance: 500)
+  count(filter(tight, a => match a { HostStateReleaseAction { entry: _ } => true _ => false })) == 3
+    && count(filter(tight, a => match a { HostStateCapAction { entry: _ } => true _ => false })) == 7
+    && count(filter(loose, a => match a { HostStateReleaseAction { entry: _ } => true _ => false })) == 10
+    && count(filter(loose, a => match a { HostStateCapAction { entry: _ } => true _ => false })) == 0
+}
+
+// ── THE FAILED-UNIT CENSUS IS ATTRIBUTED ONLY TO THE ACCOUNT WHOSE MANAGER WAS READ ─────────────
+//
+// `systemctl --user` answers for the user manager of the account RUNNING the collector, never for the account
+// that owns some instance's directories. So a census of failed units is a fact about the declared instance ONLY
+// when the running principal is the account the instance's own declaration names as its owner. The defect this
+// pair of controls holds shut is subtle and fully plausible: the listing SUCCEEDS, returns no rows -- because
+// this account has no failed units -- and the report prints "this account's user manager holds none" as a fact
+// about an instance whose manager was never contacted. A connection failure would not discriminate it: an
+// unreadable manager is already refused. The wrong account must answer successfully and say nothing.
+//
+// The comparison and the presentation are both pure, so this is claimed over supplied values: the principal the
+// host would state, the declared owner from the same field the report reads, and the listing the manager
+// returned. The wet sibling runs the real comparison against this account's own manager.
+data witness_instance_owner: String = "briansrls"
+
+fn witness_declared_owner() -> PosixOwnerNames {
+  PosixOwnerNames { user: witness_instance_owner as NonEmptyStr, group: witness_instance_owner as NonEmptyStr }
+}
+
+// THE COMPARISON: the stated principal against the declared owner's USER. A manager belongs to a user; the group
+// half of the pair governs directories, not units, so only the user is compared.
+test fn the_account_attribution_compares_the_running_principal_with_the_declared_owner_user() -> Bool {
+  let matched = host_held_state_account_attribution(
+    principal: HostHeldStatePrincipalRead { name: witness_instance_owner as NonEmptyStr },
+    declared_owner: witness_declared_owner(),
+  )
+  let foreign = host_held_state_account_attribution(
+    principal: HostHeldStatePrincipalRead { name: "some-other-principal" as NonEmptyStr },
+    declared_owner: witness_declared_owner(),
+  )
+  let unreadable = host_held_state_account_attribution(
+    principal: HostHeldStatePrincipalUnreadable { reason: "whoami exited 1" },
+    declared_owner: witness_declared_owner(),
+  )
+  match matched {
+    HostHeldStateAccountMatched { principal } => principal as String == witness_instance_owner
+    HostHeldStateAccountMismatched { principal: _, declared: _ } => false
+    HostHeldStateAccountUnreadable { reason: _ } => false
+  }
+    && match foreign {
+         HostHeldStateAccountMismatched { principal, declared } =>
+           principal as String == "some-other-principal" && string_contains(s: declared, pattern: witness_instance_owner)
+         HostHeldStateAccountMatched { principal: _ } => false
+         HostHeldStateAccountUnreadable { reason: _ } => false
+       }
+    && match unreadable {
+         HostHeldStateAccountUnreadable { reason } => string_contains(s: reason, pattern: "whoami exited 1")
+         HostHeldStateAccountMatched { principal: _ } => false
+         HostHeldStateAccountMismatched { principal: _, declared: _ } => false
+       }
+}
+
+// A WRONG ACCOUNT WHOSE MANAGER ANSWERS SUCCESSFULLY AND EMPTY IS STILL UNOBSERVED FOR THE INSTANCE. The listing
+// is not the failure here -- it succeeded, with no rows -- so the ONLY thing that can stop the report claiming
+// "this instance has no failed units" is the account check.
+test fn a_wrong_account_answering_the_manager_successfully_and_empty_leaves_the_census_unobserved() -> Bool {
+  let section = host_held_state_attributed_unit_section(
+    attribution: HostHeldStateAccountMismatched {
+      principal: "some-other-principal" as NonEmptyStr,
+      declared: "briansrls:briansrls",
+    },
+    listing: HostHeldStateUnitsRead { rows: [] },
+    admitted: [],
+  )
+  string_contains(s: section, pattern: "failed-unit class: UNOBSERVED for this instance")
+    && string_contains(s: section, pattern: "some-other-principal")
+    && string_contains(s: section, pattern: "not the declared owner briansrls:briansrls")
+    && !string_contains(s: section, pattern: "holds none")
+}
+
+// THE UNREADABLE PRINCIPAL IS UNOBSERVED TOO, AND FOR THE SAME REASON: whatever the manager said, it cannot be
+// attributed to the instance if nobody can say who asked.
+test fn an_unreadable_running_principal_leaves_the_census_unobserved() -> Bool {
+  let section = host_held_state_attributed_unit_section(
+    attribution: HostHeldStateAccountUnreadable { reason: "the principal could not be stated" },
+    listing: HostHeldStateUnitsRead { rows: [] },
+    admitted: [],
+  )
+  string_contains(s: section, pattern: "failed-unit class: UNOBSERVED")
+    && string_contains(s: section, pattern: "the principal could not be stated")
+    && !string_contains(s: section, pattern: "holds none")
+}
+
+// THE POSITIVE CONTROL OF THE SAME PRESENTATION: when the account matches, the census IS the instance's and the
+// empty answer is reported as an observed empty census -- the wording the two controls above forbid. Without
+// this, an attribution that always said UNOBSERVED would pass them both.
+test fn the_matched_account_reports_its_empty_census_as_observed() -> Bool {
+  let section = host_held_state_attributed_unit_section(
+    attribution: HostHeldStateAccountMatched { principal: witness_instance_owner as NonEmptyStr },
+    listing: HostHeldStateUnitsRead { rows: [] },
+    admitted: [],
+  )
+  string_contains(s: section, pattern: "failed-unit class: listed through")
+    && string_contains(s: section, pattern: "this account's user manager holds none")
+    && !string_contains(s: section, pattern: "UNOBSERVED")
+}
+
 // ── THE SCREEN: NAMES THE DECODERS REFUSE ARE REPORTED AND NEVER REMOVED ────────────────────────
 //
 // The other half of control 3: an entry can be unreadable because the host will not state its age, or because
@@ -553,13 +715,15 @@ test fn a_unit_the_user_manager_runs_reaches_the_live_read() -> Bool {
   }
 }
 
-// ── THE DRY RUN REACHES NO EFFECT ROUTE ─────────────────────────────────────────────────────────
+// ── EVERY EFFECT THE DRY RUN REPORTS IS "NOT ATTEMPTED" ─────────────────────────────────────────
 //
-// The property that makes it safe to point the first srv1 run at srv1-live at all: with the mode the run was
-// given as a dry run, the effect route is never entered -- not once, for any entry, however released -- and the
-// report says "would remove". This executes the production effect fold, so the claim fails if a dry run ever
-// grows a path to a host call.
-test fn a_dry_run_enters_no_effect_route_for_any_entry() -> Bool {
+// WHAT THIS INSPECTS, SAID PLAINLY: the effect DISPOSITION the production effect fold RETURNS for each released
+// entry -- HostStateEffectNotAttempted, with the dry-run reason, and never a HostStateEffectRan or a refusal. It
+// does not inspect the source of the production dispatcher and cannot: a mutation that deleted an entry while
+// returning "not attempted" would pass this claim and is caught instead by the wet sibling, which checks that
+// its own entries survive the dry run. What it does prove is that no dry-run action carries a host answer, so
+// the report the operator approves against says "would remove" and never "removed".
+test fn a_dry_run_reports_no_effect_attempted_for_any_entry() -> Bool {
   let policy = short_policy(bound: 200)
   let readings = [readable(name: "past-a", age_seconds: 10), readable(name: "past-b", age_seconds: 20)]
   let plan = host_held_state_release_plan(readings: readings, now: run_instant(), policy: policy)
@@ -786,9 +950,11 @@ test fn an_unreadable_snapshot_is_reported_and_never_removed() -> Bool {
   }
 }
 
-// A DRY RUN OF THIS CLASS REACHES NO EFFECT ROUTE EITHER. Same property as the spool class's, claimed on its
-// own because it is a different root and a different effect arm: this is the mode the first srv1 pass runs in.
-test fn a_snapshot_dry_run_enters_no_effect_route() -> Bool {
+// THE SAME DISPOSITION READ ON THIS CLASS, WHICH IS A DIFFERENT ROOT AND A DIFFERENT EFFECT ARM: every effect
+// the snapshot dry run reports is not attempted. Claimed separately because the arms differ, and because this is
+// the mode the first srv1 pass runs in. Like its sibling above, this inspects the RETURNED disposition; the wet
+// sibling is what shows nothing was removed from a real root.
+test fn a_snapshot_dry_run_reports_no_effect_attempted() -> Bool {
   let policy = host_held_state_retention(class: RoadmapEventSnapshotWorktree)
   let leaked = readable(name: private_snapshot_name(), age_seconds: 3 * a_day())
   let plan = host_held_state_release_plan(readings: [leaked], now: run_instant(), policy: policy)

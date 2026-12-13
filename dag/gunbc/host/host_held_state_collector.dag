@@ -73,10 +73,11 @@ import gunbc.persistent_instance_roots {
   host_held_state_roadmap_event_snapshot_retention_days, host_held_state_collection_max_entries_per_run,
 }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, public_builtin_dashboard_instances }
-import extdeps.posix.identity { posix_owner_names_text }
+import extdeps.posix.identity { posix_owner_names_text, PosixOwnerNames }
 import extdeps.systemd.systemctl {
   systemctl_path_resolved_program, systemctl_list_all_user_service_units_argv, systemctl_reset_failed_user_argv,
 }
+import extdeps.tools.gnu_coreutils { whoami_command }
 import gunbc.systemctl_list_units { systemctl_list_units_line_as_unit, systemctl_list_units_line_nonempty }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.access.posix { FileMode, PermissionBits, file_mode_bits }
@@ -403,12 +404,30 @@ type HostStatePlanWalk {
   actions: List<HostHeldStateAction>
 }
 
+// ONE CALLER'S PLAN, OVER THE FULL FIGURE ITS CLASS DECLARES. This is the shape a single-class run takes; an
+// aggregate run must not call it per class, because the bound below is then counted from zero once per class and
+// the run acts on N times the bound. An aggregate run threads one allowance through
+// host_held_state_release_plan_within, which is where the bound is actually applied.
 fn host_held_state_release_plan(
   readings: List<HostHeldStateEntryReading>,
   now: EpochSecs,
   policy: HostHeldStateRetention,
 ) -> List<HostHeldStateAction> {
-  let bound = policy.max_entries_per_run
+  host_held_state_release_plan_within(readings: readings, now: now, policy: policy, allowance: policy.max_entries_per_run)
+}
+
+// THE BOUND, APPLIED TO ONE CLASS'S READINGS AGAINST THE ALLOWANCE THIS RUN HAS LEFT. The bound is the SMALLER of
+// the class's own figure and what the run may still release, so neither can be exceeded: a class may never reach
+// past its own declaration, and a run may never reach past one figure however many classes it drains. Entries
+// held back by the run's allowance are CAP ACTIONS, not silence -- each carries its age and the reason, and the
+// report the operator approves against lists them beside the releases.
+fn host_held_state_release_plan_within(
+  readings: List<HostHeldStateEntryReading>,
+  now: EpochSecs,
+  policy: HostHeldStateRetention,
+  allowance: Int,
+) -> List<HostHeldStateAction> {
+  let bound = if allowance < policy.max_entries_per_run { allowance } else { policy.max_entries_per_run }
   let decisions = map(readings, r => host_held_state_decide(reading: r, now: now, policy: policy))
   let walked = fold(
     decisions,
@@ -719,7 +738,11 @@ fn host_held_state_snapshot_root() -> String {
 // only the private shape the carrier declares is ever admitted as a name, and the listing is a read while the
 // only effect is a removal of a path inside that shape. The unit effect is unreachable from this class: no
 // arm of the effect's class match routes a snapshot entry to reset-failed.
-fn host_held_state_snapshot_drain(root_dir: String, now: EpochSecs, mode: HostStateCollectionMode) -> HostHeldStatePass {
+// THE ALLOWANCE IS AN INPUT, NOT A CONSTANT READ HERE. A drain is one class's pass; the figure it may release is
+// whatever the run that called it has left. A single-class run hands over its class's whole declared figure; an
+// aggregate run hands over what remains after the classes before it, so the bound is one control over the run
+// rather than one control per class.
+fn host_held_state_snapshot_drain(root_dir: String, now: EpochSecs, mode: HostStateCollectionMode, allowance: Int) -> HostHeldStatePass {
   let policy = host_held_state_retention(class: RoadmapEventSnapshotWorktree)
   match spool_directory_listing(directory: root_dir) {
     SpoolListingUnreadable { reason } => HostHeldStatePassRefused {
@@ -746,7 +769,7 @@ fn host_held_state_snapshot_drain(root_dir: String, now: EpochSecs, mode: HostSt
           root_dir: root_dir,
           mode: mode,
           now: now,
-          actions: host_held_state_merge(screened: screened, plan: host_held_state_release_plan(readings: readings, now: now, policy: policy)),
+          actions: host_held_state_merge(screened: screened, plan: host_held_state_release_plan_within(readings: readings, now: now, policy: policy, allowance: allowance)),
         ),
       }
     }
@@ -759,7 +782,12 @@ fn collect_roadmap_event_snapshot_worktrees(mode: HostStateCollectionMode) -> Ho
       class: RoadmapEventSnapshotWorktree,
       detail: "the host clock could not be read as epoch seconds, and every disposition in this pass is an age read against it",
     }
-    Present { value: now } => host_held_state_snapshot_drain(root_dir: host_held_state_snapshot_root(), now: now, mode: mode)
+    Present { value: now } => host_held_state_snapshot_drain(
+      root_dir: host_held_state_snapshot_root(),
+      now: now,
+      mode: mode,
+      allowance: host_held_state_retention(class: RoadmapEventSnapshotWorktree).max_entries_per_run,
+    )
   }
 }
 
@@ -768,6 +796,7 @@ fn host_held_state_drain(
   instance_root: String,
   now: EpochSecs,
   mode: HostStateCollectionMode,
+  allowance: Int,
 ) -> HostHeldStatePass {
   let policy = host_held_state_retention(class: class)
   match spool_role_path(store: host_held_state_done_store(instance_root: instance_root), role: RoleDone) {
@@ -802,7 +831,7 @@ fn host_held_state_drain(
               now: now,
               actions: host_held_state_unit_review(
                 class: class,
-                actions: host_held_state_merge(screened: screened, plan: host_held_state_release_plan(readings: readings, now: now, policy: policy)),
+                actions: host_held_state_merge(screened: screened, plan: host_held_state_release_plan_within(readings: readings, now: now, policy: policy, allowance: allowance)),
               ),
             ),
           }
@@ -905,18 +934,50 @@ type HostHeldStateRun
   = HostHeldStateRunRan { now: EpochSecs, passes: List<HostHeldStatePass> }
   | HostHeldStateRunRefused { detail: String }
 
+// ONE BOUND, COUNTED ACROSS THE WHOLE RUN. The declared figure limits the collector's reach across all three
+// classes, not once per class: the passes run in the fixed order below and each receives only the allowance the
+// run has left when it starts. Counting it per class would let one run reset 200 units, delete 200 done records
+// and delete 200 snapshots while the report promised "at most 200 removals per run" -- a reach three times what
+// the policy declares and three times what the operator approves against. Entries held back by the shared
+// allowance are reported as capped, with their ages, so the bound is auditable rather than silent: they are the
+// next run's to take.
+fn host_held_state_released_count(pass: HostHeldStatePass) -> Int {
+  match pass {
+    HostHeldStatePassRefused { class: _, detail: _ } => 0
+    HostHeldStatePassRan { class: _, mode: _, actions } => count(filter(actions, a => match a {
+      HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => true
+      HostStateKeepAction { entry: _, reason: _ } => false
+      HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+      HostStateUnreadableAction { entry: _, reason: _ } => false
+    }))
+  }
+}
+
+fn host_held_state_allowance_left(used: Int, bound: Int) -> Int {
+  if used >= bound { 0 } else { bound - used }
+}
+
 fn collect_host_held_state(instance_root: String, mode: HostStateCollectionMode) -> HostHeldStateRun {
+  let run_bound = host_held_state_collection_max_entries_per_run
   match now_epoch_seconds() {
     Absent => HostHeldStateRunRefused {
       detail: "the host clock could not be read as epoch seconds, and every disposition in this run is an age read against it",
     }
-    Present { value: now } => HostHeldStateRunRan {
-      now: now,
-      passes: [
-        host_held_state_drain(class: FailedAttemptUnit, instance_root: instance_root, now: now, mode: mode),
-        host_held_state_drain(class: ExitSpoolDoneStage, instance_root: instance_root, now: now, mode: mode),
-        host_held_state_snapshot_drain(root_dir: host_held_state_snapshot_root(), now: now, mode: mode),
-      ],
+    Present { value: now } => {
+      let unit_pass = host_held_state_drain(class: FailedAttemptUnit, instance_root: instance_root, now: now, mode: mode, allowance: run_bound)
+      let after_units = host_held_state_allowance_left(used: host_held_state_released_count(pass: unit_pass), bound: run_bound)
+      let done_pass = host_held_state_drain(class: ExitSpoolDoneStage, instance_root: instance_root, now: now, mode: mode, allowance: after_units)
+      let after_done = host_held_state_allowance_left(
+        used: host_held_state_released_count(pass: unit_pass) + host_held_state_released_count(pass: done_pass),
+        bound: run_bound,
+      )
+      let snapshot_pass = host_held_state_snapshot_drain(
+        root_dir: host_held_state_snapshot_root(),
+        now: now,
+        mode: mode,
+        allowance: after_done,
+      )
+      HostHeldStateRunRan { now: now, passes: [unit_pass, done_pass, snapshot_pass] }
     }
   }
 }
@@ -1070,6 +1131,101 @@ fn host_held_state_listed_unit_line(row: String, admitted: List<String>) -> Stri
   )
 }
 
+// WHO IS RUNNING THIS ENTRY, AND WHETHER THE INSTANCE'S CENSUS MAY BE ATTRIBUTED TO THEM.
+// `systemctl --user` talks to the user manager of the account RUNNING the process, never to the account that owns
+// some other instance's directories. So a census of failed units is about the declared instance ONLY when the
+// running principal IS the account that declaration names as its owner. Without that check the report can print
+// "this account's user manager holds none" as a fact about an instance whose manager was never read -- a wrong
+// account with a working, EMPTY manager is exactly that case: the listing succeeds, says nothing, and the report
+// would attribute the silence. The comparison is therefore made before the census is presented, and a mismatch or
+// an unreadable identity yields the UNOBSERVED disposition the report already names.
+//
+// WHOAMI IS READ THROUGH THE MODELED ROUTE (extdeps.tools.gnu_coreutils::whoami_command), and nothing is inferred
+// from readable metadata: a directory's ownership as stated by `stat` does not establish which principal created
+// it, so the report does not claim that another account would find every entry unreadable.
+type HostHeldStatePrincipal
+  = HostHeldStatePrincipalRead { name: NonEmptyStr }
+  | HostHeldStatePrincipalUnreadable { reason: String }
+
+fn host_held_state_running_principal() -> HostHeldStatePrincipal {
+  let cmd = whoami_command()
+  let run = shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
+  match run.outcome {
+    ShellSpawnRefused { program, cause } => HostHeldStatePrincipalUnreadable {
+      reason: join([program as String, " could not be spawned (", cause as String, ")"], ""),
+    }
+    ShellExited =>
+      if run.exit_code != 0 {
+        HostHeldStatePrincipalUnreadable {
+          reason: join(["the principal could not be stated: ", cmd.program.invocation as String, " exited ", to_string(value: run.exit_code)], ""),
+        }
+      } else {
+        let name = trim(s: run.stdout)
+        if name == "" {
+          HostHeldStatePrincipalUnreadable { reason: join([cmd.program.invocation as String, " stated an empty principal"], "") }
+        } else {
+          HostHeldStatePrincipalRead { name: name as NonEmptyStr }
+        }
+      }
+  }
+}
+
+// THE COMPARISON ITSELF: the stated principal against the user half of the instance's declared directory owner.
+// Only the user is compared -- a manager belongs to a user, and the group half of a PosixOwnerNames governs the
+// directories, not the manager.
+type HostHeldStateAccountAttribution
+  = HostHeldStateAccountMatched { principal: NonEmptyStr }
+  | HostHeldStateAccountMismatched { principal: NonEmptyStr, declared: String }
+  | HostHeldStateAccountUnreadable { reason: String }
+
+fn host_held_state_account_attribution(
+  principal: HostHeldStatePrincipal,
+  declared_owner: PosixOwnerNames,
+) -> HostHeldStateAccountAttribution {
+  match principal {
+    HostHeldStatePrincipalUnreadable { reason } =>
+      HostHeldStateAccountUnreadable {
+        reason: join(["the running principal is not readable (", reason, "), so the manager this entry read cannot be attributed to any account"], ""),
+      }
+    HostHeldStatePrincipalRead { name } => {
+      let running = name as String
+      let owner = declared_owner.user as String
+      if running == owner {
+        HostHeldStateAccountMatched { principal: name }
+      } else {
+        HostHeldStateAccountMismatched {
+          principal: name,
+          declared: posix_owner_names_text(names: declared_owner),
+        }
+      }
+    }
+  }
+}
+
+// THE FAILED-UNIT SECTION OF THE REPORT, ATTRIBUTED OR NOT. When the account matches, the census is the
+// instance's: this account's manager was read, and its rows are shown with the admission's verdict beside each.
+// When it does not -- another principal's manager, or no principal at all -- the class is UNOBSERVED for the
+// instance and NO row is presented as the instance's state, not even an empty census.
+fn host_held_state_attributed_unit_section(
+  attribution: HostHeldStateAccountAttribution,
+  listing: HostHeldStateUnitListing,
+  admitted: List<String>,
+) -> String {
+  match attribution {
+    HostHeldStateAccountUnreadable { reason } =>
+      join(["failed-unit class: UNOBSERVED -- ", reason, "; the listing this entry read is not attributed to the declared instance, and no reset-failed is named for any unit"], "")
+    HostHeldStateAccountMismatched { principal, declared } => join(
+      [
+        "failed-unit class: UNOBSERVED for this instance -- this entry runs as ", principal as String,
+        ", which is not the declared owner ", declared, "; `systemctl --user` reads the manager of the RUNNING account, so the listing below",
+        " belongs to ", principal as String, " and is not the instance's census; no reset-failed is named for any unit of this instance",
+      ],
+      "",
+    )
+    HostHeldStateAccountMatched { principal: _ } => host_held_state_listed_unit_section(listing: listing, admitted: admitted)
+  }
+}
+
 fn host_held_state_listed_unit_section(listing: HostHeldStateUnitListing, admitted: List<String>) -> String {
   match listing {
     HostHeldStateUnitsUnreadable { reason } =>
@@ -1095,7 +1251,28 @@ fn host_held_state_figures_line() -> String {
      " exit-spool done stage ", to_string(value: nat_to_int(n: host_held_state_exit_spool_done_retention_days)), " days;",
      " failed attempt units ", to_string(value: nat_to_int(n: host_held_state_failed_attempt_unit_retention_days)), " days;",
      " roadmap event-snapshot worktrees ", to_string(value: nat_to_int(n: host_held_state_roadmap_event_snapshot_retention_days)), " day;",
-     " at most ", to_string(value: host_held_state_collection_max_entries_per_run), " removals per run"],
+     " at most ", to_string(value: host_held_state_collection_max_entries_per_run),
+     " removals in the WHOLE run, shared across the three classes rather than allowed once each"],
+    "",
+  )
+}
+
+// THE QUALIFICATION THAT TRAVELS WITH THE SNAPSHOT FIGURE. The admitted namespace is host-wide, and it is not
+// occupied only by the dashboard's serve path, so the dashboard's own bound on a snapshot's lifetime does not
+// bound this class. It goes beside the figure wherever the figure is proposed, so the operator reads the two
+// together rather than finding the second sentence after an apply.
+fn host_held_state_snapshot_figure_qualification() -> String {
+  join(
+    [
+      "  -- the snapshot class's ", to_string(value: nat_to_int(n: host_held_state_roadmap_event_snapshot_retention_days)),
+      "-day figure is NOT bounded by the dashboard's serve deadline: the same root also holds snapshots opened by",
+      " CLI event appends, which call the snapshot-owning append route (gunbc.roadmap.roadmap_event_carrier::roadmap_event_append",
+      " at gunbc/roadmap/roadmap_event_carrier.dag:543-553, called from gunbc/roadmap/roadmap_event_cli.dag:271) on a host transport",
+      " that carries no fleet-leg deadline of its own (gunbc.fleet.fleet_known_hosts_anchor:1333-1341: non-fleet dispatches pass no",
+      " deadline at all). So the serve-path bound (dashboard_serve_wall_limit) says nothing about how long a CLI-opened snapshot",
+      " stays in use, and nothing here OBSERVES a snapshot being read: the figure rests on the retention premise alone -- that a",
+      " snapshot older than the figure is no longer in use -- and it is offered as proposed, not ruled.",
+    ],
     "",
   )
 }
@@ -1121,6 +1298,10 @@ fn host_held_state_dry_run_report(instance: String) -> HostHeldStateDryRunOutcom
       let listing = host_held_state_user_unit_listing()
       let admitted = host_held_state_released_unit_names(pass: host_held_state_failed_unit_pass(run: run))
       let owner = declared.directory_owner
+      // THE ACCOUNT IS ESTABLISHED BEFORE THE CENSUS IS ATTRIBUTED. Read first, compared second, presented only
+      // if it matches: see host_held_state_account_attribution for why a successful listing proves nothing about
+      // the instance until the running principal is known.
+      let attribution = host_held_state_account_attribution(principal: host_held_state_running_principal(), declared_owner: owner)
       let stamp = match run {
         HostHeldStateRunRan { now, passes: _ } => to_string(value: now as Int)
         HostHeldStateRunRefused { detail: _ } => "clock-unreadable"
@@ -1132,14 +1313,14 @@ fn host_held_state_dry_run_report(instance: String) -> HostHeldStateDryRunOutcom
           join(["instance: ", declared.instance_id as String, "  host: ", declared.host_identity as String], ""),
           join(["expected account: ", posix_owner_names_text(names: owner),
             " -- instance_root and attempt-exit-spool/done belong to it, and the snapshot root's entries belong to whichever"
-              + " instance serves the port. Run as another account, every entry reads unreadable and nothing is removed, and the"
-              + " failed-unit listing below is THIS running account's own manager: for another principal's instance the class is"
-              + " reported UNOBSERVED rather than observed for the wrong account."], ""),
+              + " instance or CLI invocation opened them. The failed-unit census below is attributed to this instance only because"
+              + " the running principal was read and compared with that owner BEFORE it was presented; see that section."], ""),
           join(["roots read, all declared and never caller-supplied: instance_root=", declared.instance_root as String,
             "  done_stage=", host_held_state_done_stage_text(instance_root: declared.instance_root as String),
             "  snapshot_root=", host_held_state_snapshot_root()], ""),
           host_held_state_figures_line(),
-          host_held_state_listed_unit_section(listing: listing, admitted: admitted),
+          host_held_state_snapshot_figure_qualification(),
+          host_held_state_attributed_unit_section(attribution: attribution, listing: listing, admitted: admitted),
           host_held_state_run_wire(run: run),
         ],
         "\n",
