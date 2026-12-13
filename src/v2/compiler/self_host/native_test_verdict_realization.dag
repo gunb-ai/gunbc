@@ -1,7 +1,7 @@
 module v2.compiler.self_host.native_test_verdict_realization
 
-import std.algebra { Cons, Empty, FreeSemigroup, for_all, fold_list, length, list_append, list_find_first, list_map, string_contains }
-import std.coercion { unicode_scalar_fold }
+import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, for_all, fold_list, length, list_append, list_find_first, list_map, string_contains }
+import std.coercion { unicode_scalar_fold, unicode_scalar_unfold }
 import std.content_hash { ContentHash, as_content_hash_structural, content_hash_atom, serialize_content_hash }
 import std.materialization_provider { EvaluationIdentity, ResultContentIdentity, result_content_identity }
 import std.native_test_realization {
@@ -320,6 +320,31 @@ type PackageWalk {
   pending: List<NonEmptyStr>
 }
 
+// THE CROSSING IN, AND BACK OUT. Every text this step reads is HOST text (std.types String): the door's JSON
+// answer, cargo's stdout, the source it counts declarations in, and the names it writes files under. The
+// splitter and the replacer it walks with (v2.std.text string_split, string_replace) walk the STRUCTURAL
+// carrier -- v2.std.text.String is FreeMonoid<Char>, "a list of Unicode scalars the language can fold, split
+// and compare", while std.host_text states that host text and structural text are "distinct representations
+// of one meaning" and that a host-text value reaches the carrier only through a declared crossing. Asked
+// about host text, a structural fold matches neither Cons nor Empty and answers with NOTHING: the reader that
+// did that reported a run with no result lines, a source with no test declarations and a module name with no
+// dot -- three silently-empty answers, each shaped exactly like a real one. So every structural walk begins
+// at realization_structural (std.coercion.unicode_scalar_unfold, one of the two declared routes) and every
+// field that leaves one crosses back out (unicode_scalar_fold, the other) -- which is also the only spelling
+// that compares equal to the host literals these readers test against.
+fn realization_structural(text: String) -> FreeMonoid<Char> {
+  unicode_scalar_unfold(s: text)
+}
+
+// Split host text on one char, handing back HOST fields: the crossing pair wrapped once, so no reader below
+// can remember one half and forget the other.
+fn realization_fields(text: String, delimiter: Char) -> List<String> {
+  list_map(
+    xs: string_split(source: realization_structural(text: text), delimiter: FreeSemigroup { head: delimiter, tail: Empty }),
+    f: fn(field) { unicode_scalar_fold(xs: field) }
+  )
+}
+
 // A REFERENCE ROW NAMES A MEMBER (`<module>.<member>`), while the walk's worklist carries MODULE identities,
 // which is what the crate is written per and what a refusal is located by. The join between the two lives
 // HERE and nowhere else: a name is answered for as a module, and if nothing answers for it, as the module
@@ -327,7 +352,7 @@ type PackageWalk {
 // declaring module. A name no module answers for stays a located refusal: the walk never skips one, and it
 // never guesses an ancestor two segments up, which would carry a module that does not declare the reference.
 fn dotted_segments(name: String) -> List<String> {
-  string_split(source: name, delimiter: FreeSemigroup { head: realization_dot_char, tail: Empty })
+  realization_fields(text: name, delimiter: realization_dot_char)
 }
 
 fn drop_last_segment(parts: List<String>) -> List<String> {
@@ -536,9 +561,9 @@ fn roster_rows_of_plans(plans: List<NativeTestSubjectPlan>) -> List<PerTestEmitt
 // declare a test fn; the wet claim requires it to equal the roster's row count for that module.
 fn source_test_fn_count(source: String) -> Int {
   fold_list(
-    xs: string_split(source: source, delimiter: FreeSemigroup { head: realization_line_char, tail: Empty }),
+    xs: realization_fields(text: source, delimiter: realization_line_char),
     empty: 0,
-    cons: fn(acc, line) { if string_contains(s: unicode_scalar_fold(xs: line), pattern: "test fn ") { acc + 1 } else { acc } }
+    cons: fn(acc, line) { if string_contains(s: line, pattern: "test fn ") { acc + 1 } else { acc } }
   )
 }
 
@@ -555,11 +580,12 @@ type RealizationFile {
 fn module_file_stem(module: String) -> String {
   unicode_scalar_fold(
     xs: string_replace(
-      source: module,
+      source: realization_structural(text: module),
       needle: FreeSemigroup { head: realization_dot_char, tail: Empty },
-      replacement: "_"
+      replacement: realization_structural(text: "_")
     )
   )
+}
 }
 
 // THE BUILD MANIFEST. No dependencies: the subject is plain Rust over host bools, so cargo resolves
@@ -809,7 +835,7 @@ type CargoTestLine {
 }
 
 fn lines_of(text: String) -> List<String> {
-  string_split(source: text, delimiter: FreeSemigroup { head: realization_line_char, tail: Empty })
+  realization_fields(text: text, delimiter: realization_line_char)
 }
 
 // WHAT A RESULT LINE IS, measured against what cargo prints: `test <path>::<fn> ... ok` is FOUR
@@ -820,7 +846,7 @@ fn lines_of(text: String) -> List<String> {
 // the_binding_refuses_an_unreported_row_an_unbound_line_and_an_empty_run) is what stops an ignored test
 // passing as silence.
 fn cargo_line_of(line: String) -> Optional<CargoTestLine> {
-  match string_split(source: line, delimiter: FreeSemigroup { head: realization_space_char, tail: Empty }) {
+  match realization_fields(text: line, delimiter: realization_space_char) {
     Cons { head: verb, tail: Cons { head: name, tail: Cons { head: dots, tail: Cons { head: verdict, tail: Empty } } } } =>
       if string_eq(a: verb, b: "test")
         && string_eq(a: dots, b: "...")
@@ -850,7 +876,7 @@ fn cargo_lines_of(stdout: String) -> List<CargoTestLine> {
 // test that name carries, so attribution takes the last `:`-separated segment of the reported path
 // (`<module>::native_verdict_tests::<fn>`), which is the name the roster binds.
 fn cargo_name_segment(name: String) -> String {
-  match last_of(items: string_split(source: name, delimiter: FreeSemigroup { head: realization_colon_char, tail: Empty })) {
+  match last_of(items: realization_fields(text: name, delimiter: realization_colon_char)) {
     Present { value: last } => last
     Absent => name
   }
@@ -1144,7 +1170,7 @@ fn realize_native_test_verdicts(input: NativeTestRealizationInput) -> NativeTest
 fn first_word_of(text: String) -> String {
   match list_find_first(xs: lines_of(text: text), predicate: fn(l) { length(xs: l) > 0 }) {
     Present { value: line } =>
-      match list_find_first(xs: string_split(source: line, delimiter: FreeSemigroup { head: realization_space_char, tail: Empty }), predicate: fn(w) { length(xs: w) > 0 }) {
+      match list_find_first(xs: realization_fields(text: line, delimiter: realization_space_char), predicate: fn(w) { length(xs: w) > 0 }) {
         Present { value: w } => w
         Absent => ""
       }
