@@ -1,0 +1,60 @@
+module test.claim.generic_cast_declared_generic_witness
+
+// REAL-ROUTE CONTROLS for leaf generic-casts-in-host-effect-realize-closure-realize. The repair grounds a
+// fold accumulator's element from an element-carrying concat operand (unify_template binds a ReceiverSelf
+// arity-1 operand's child as __element__, gated on container_expected_arity). The P1 correction restricts
+// that grounding to a genuine INFERENCE HOLE: it must NOT fire when the receiver's element is an ENCLOSING
+// DECLARED generic parameter (InferScope.enclosing_declared_type_param_names), or the receiver is rebuilt
+// and the declared T erased -- wrongly admitting a cast the emit gate must refuse. These rows are the
+// executable regression for both halves. Acquisition: single_module_fixture compiles the v1 pipeline to the
+// RUST render target through emit, so the emit cast-realization refusal (v1.compiler.emit
+// cast_realization_refusal_fact, src/v1/05_emit.dag:3517) is observed as a blocking row.
+
+import std.types { String }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  single_module_fixture,
+  RunnerFixtureManifest,
+  row_count,
+  selector_all_blocking,
+  cmp_eq,
+  cmp_at_least,
+  measure_occurrences
+}
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data generic_cast_control_charter_note: String = "DISCRIMINATING EVIDENCE for the two halves of the cast repair. THE GROUNDS half: the router_dev_policy.dag:1469 shape -- an UNANNOTATED fold seeded from init: [] whose step does concat(acc, map(..)) -- must let the fold accumulator's element resolve, so the downstream `p as Int` cast REALIZES (no blocking row). Before the repair the accumulator element was stranded unresolved and the cast refused (the leaf's two red sites at :1470:70 / :1470:87). THE DECLARED-GENERIC half (the P1 correction): concat must NOT ground a receiver whose element is an enclosing declared generic parameter from its other operand. A pre-correction compiler inferred mixed as List<Int> in fn bad<T>(xs: List<T>, ints: List<Int>), erasing T and admitting a cast that the emit gate must refuse; the two refusing rows below go red exactly on that regression. concat(List<T>, List<T>) is asserted to keep T (its element is a declared parameter, so neither operand grounds it). The gate is FAIL-CLOSED: a mis-gate can only skip a recovery (keep the receiver, refuse the cast), never admit -- so the only risk it could carry is over-refusal, which these rows also bound. The fold-accumulator inference hole is named FoldAccumulator, never a user identifier, so it cannot collide with a declared-parameter name; and router_dev_upstream_ports itself is non-generic (empty roster), so its recovery is never gated."
+
+fn cast_fixture(source: String) -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(source))
+}
+
+// THE GROUNDS CONTROL (admits). The fold accumulator seeded from init: [] is a genuine inference hole; concat
+// grounds its element to Int from map(r.ports, p => p): List<Int>, so `x as Int` realizes. Red (blocking >= 1)
+// if the accumulator element strands unresolved again -- the original leaf refusal.
+data grounds_source: String = "module test.claim.generic_cast_grounds_probe\nimport std.types { Int, List }\ntype Row { ports: List<Int> }\nfn upstream(rows: List<Row>) -> List<Int> {\n  let xs = fold(rows, init: [], f: (acc, r) => concat(acc, map(r.ports, p => p)))\n  map(xs, x => x as Int)\n}\n"
+
+test fn unannotated_fold_accumulator_element_grounds_and_cast_realizes() -> CompileFixtureRow {
+  row_count(cast_fixture(grounds_source), selector_all_blocking(), cmp_eq(), 0, measure: measure_occurrences())
+}
+
+// THE DECLARED-GENERIC CONTROL (must refuse). fn bad<T>(xs: List<T>, ints: List<Int>): T is an enclosing declared
+// parameter, so concat must NOT replace it with Int from the second operand. If the repair (or a future edit)
+// erases T to Int, map's key `p as Int` is admitted and this row goes red -- the P1 regression.
+data bad_source: String = "module test.claim.generic_cast_bad_probe\nimport std.types { Int, List }\nfn bad<T>(xs: List<T>, ints: List<Int>) -> List<Int> {\n  let mixed = concat(xs, ints)\n  map(mixed, p => p as Int)\n}\n"
+
+test fn concat_does_not_erase_an_enclosing_declared_generic_element() -> CompileFixtureRow {
+  row_count(cast_fixture(bad_source), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+}
+
+// THE KEEPS-T CONTROL (must refuse). concat(List<T>, List<T>) is the honest same-element case: both operands carry
+// the declared T, so no operand grounds anything and the result keeps List<T>; the `p as Int` over the kept T must
+// refuse. Red (0 blocking) only if a concat of two List<T> wrongly resolves to a concrete carrier.
+data keeps_t_source: String = "module test.claim.generic_cast_keeps_t_probe\nimport std.types { Int, List }\nfn keeps<T>(a: List<T>, b: List<T>) -> List<Int> {\n  let m = concat(a, b)\n  map(m, p => p as Int)\n}\n"
+
+test fn concat_of_two_list_t_keeps_the_parameter() -> CompileFixtureRow {
+  row_count(cast_fixture(keeps_t_source), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+}
