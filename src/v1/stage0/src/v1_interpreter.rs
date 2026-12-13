@@ -2657,9 +2657,23 @@ const ALLOCATION_KEYED_MEMO_ROSTER_SPELLINGS: [&str; 6] = [
     "v2.std.node.node_subtree_count",
 ];
 
-/// Counted and disclosed, never silent (the shape the cross-claim tier uses at
-/// CROSS_CLAIM_PURE_MEMO_ENTRY_CAP / CROSS_CLAIM_PURE_MEMO_BYTE_BUDGET): a refusal to store
-/// costs a recomputation, never correctness, and every refusal is counted.
+/// Counted and disclosed, never silent: a refusal to store costs a recomputation, never
+/// correctness, and every refusal is counted. The VALUES coincide with the cross-claim tier's
+/// (CROSS_CLAIM_PURE_MEMO_ENTRY_CAP / CROSS_CLAIM_PURE_MEMO_BYTE_BUDGET) but this is NOT the
+/// same policy and does not share the constants:
+/// - The entry cap sizes THIS memo's legitimate population: admitted callees are the six
+///   v2.std.node readers, and every distinct LIVE argument allocation that is called more than
+///   once deserves a key. Floor-shaped work (normalize over whole trees, one claim's worth at
+///   a time) asks thousands of distinct carriers per run at most; 4096 bounds the population
+///   against a fold that mints an unbounded stream of one-call carriers, past which storing
+///   is waste anyway (each such entry is never hit again).
+/// - The byte budget guards a different hazard than cross-claim's: the five digest/Bool/Int
+///   callees return at most a few hundred bytes, so the cap alone bounds them; the budget
+///   exists for FOLD_NODE, whose result is the fold's R and can be any value the program
+///   builds. 256 MiB is orders of magnitude above any legitimate fold result stored by one
+///   context, and its harm class is the same ctx-lifetime retention regression
+///   (the 2026-07-10 20 GiB class) the cross-claim budget cites -- same harm, its own line
+///   of defence, sized by this memo's result shape rather than cross-claim's fill population.
 const ALLOCATION_KEYED_MEMO_ENTRY_CAP: usize = 4096;
 const ALLOCATION_KEYED_MEMO_BYTE_BUDGET: usize = 256 * 1024 * 1024;
 
