@@ -1,0 +1,165 @@
+module gunbc.roadmap.roadmap_claim_balance_document
+
+// THE CLAIM-BALANCE DOCUMENT (GET /claim-balance.json): the claim ledger's balance over the roadmap
+// event log, served on the daily workspace BESIDE the standings document
+// (gunbc.roadmap.roadmap_standings_document). Its sibling by name and by read: the same tick, the same
+// one admitted snapshot, the same envelope set the work-item projection folds from
+// (roadmap_served_observation ServedObservationAccount), and the same rule that a log which cannot be
+// read is a located refusal and never an empty ledger (gunbc.design_argument::fail_closed).
+//
+// WHAT IT ANSWERS, and why these numbers and no others. The node boundary
+// (gunbc.roadmap.roadmap_authority, node dispatched-claims-close-with-one-terminal-entry) records that
+// on the 2026-12-10 log 37 claims were re-claimed over an open claim and 9 claims were open with
+// nothing after them. The claim-ledger law (gunbc.roadmap.roadmap_event_log claim_is_open) reads 46
+// claims OPEN over that same log, and 37 + 9 = 46 is exactly the split: the 37 are the open claims a
+// later Claimed took the node up again (the ledger still owes each a ResultReturned naming it —
+// nothing can close them, which is why they block nothing and are reported as debt), and the 9 are the
+// open claims with nothing after them at all. ALL THREE ARE SERVED, kept distinct: `open_claims` is the
+// law's own total, `re_claims_over_open` and `open_never_reclaimed` are the boundary's two figures, and
+// `totals.balances` says every claim sits in exactly one bucket. Suppressing the 46 to reproduce a
+// recorded 9 would be re-deriving settlement in a view; dropping the 9 because the law's total is
+// larger would lose the figure the plan is measured against.
+//
+// IT READS SETTLEMENT ONLY THROUGH THE LAW. This module renders; it decides nothing. Every bucket is
+// `claim_settlement`'s variant read through gunbc.roadmap.roadmap_event_log's projection, and no member
+// here counts terminal kinds.
+//
+// WHY A DOCUMENT OF ITS OWN RATHER THAN A MEMBER OF /standings.json. The standings arm is a closed
+// path with its own witnesses and its own readers (the ctrl session dashboard admits only the schema it
+// knows), and the manager ruling of 2026-11-24 that put /projection.json beside it exists to keep new
+// projections from disturbing it. This surface takes the same shape: rendered at the tick from the
+// tick's own account, refused as its own 503, and never able to fail the standings beside it.
+
+import std.types { String, Int, Bool, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import gunbc.roadmap.roadmap_event_log {
+  ClaimBalanceProjection, ClaimBalanceObserved, ClaimBalanceUnobserved, ClaimNodeBalance,
+  ClaimBalanceTotals, ClaimLedgerRow, claim_balance_balances, claim_balance_open_ids,
+  claim_balance_re_claimed_ids, claim_balance_open_never_reclaimed_ids, claim_balance_unestablished_ids,
+  claim_settlement_word, claim_history_unestablished_reason_word, ReClaimAppendAdmission, ReClaimAdmitted,
+  ReClaimRefusedOverOpen, ReClaimRefusedUnestablished, ClaimSettlement, ClaimHistoryUnestablished,
+  ClaimNotSettled, ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement, ClaimClosedByAcceptance,
+}
+import gunbc.roadmap.roadmap_standings_document { ServedReleaseIdentity }
+import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_object, json_kv, json_string, json_array, json_bool, json_int }
+import extdeps.git.object_store { git_object_id_wire_hex }
+import std.content_hash { Fnv1a64Structural }
+
+// v1. The identity members (source_head, release_identity) are present from the first version for the
+// reason the standings document carries them: this body is pre-rendered at the belt tick and served as
+// stored bytes, so a body that names no release identity cannot have its source recovered by a reader
+// (gunbc.recurring_failure_mode.a_prerendered_body_carries_no_identity_of_its_source). Both are echoed
+// from the ONE verified serve-gate binding the tick renders the standings from, never re-spelled here.
+data roadmap_claim_balance_document_schema: String = "roadmap-claim-balance/v1"
+
+// THE REFUSAL IS THE DOCUMENT, located. A log the carrier could not read is `refused` with the reason
+// the read named — never a totals object of zeroes, which is the shape a reader would take as "the
+// ledger is balanced" (gunbc.design_argument::fail_closed).
+fn roadmap_claim_balance_document_refusal_json(observed_at: String, reason: String) -> JsonValue {
+  json_object(members: [
+    json_kv(key: "schema", value: json_string(s: roadmap_claim_balance_document_schema)),
+    json_kv(key: "observed_at", value: json_string(s: observed_at)),
+    json_kv(key: "refused", value: json_object(members: [
+      json_kv(key: "reason", value: json_string(s: reason)),
+    ])),
+  ])
+}
+
+fn roadmap_claim_balance_new_claim_word(admission: ReClaimAppendAdmission) -> String {
+  match admission {
+    ReClaimAdmitted => "admitted"
+    ReClaimRefusedOverOpen { latest: _ } => "refused_over_open"
+    ReClaimRefusedUnestablished { latest: _, reason: _ } => "refused_history_unestablished"
+  }
+}
+
+// THE TOTALS, as the law computed them. `balances` is in the document so a reader sees the projection
+// checked itself: false here means a claim fell out of every bucket.
+fn roadmap_claim_balance_totals_json(t: ClaimBalanceTotals) -> JsonValue {
+  json_object(members: [
+    json_kv(key: "nodes", value: json_int(n: t.nodes)),
+    json_kv(key: "claims", value: json_int(n: t.claims)),
+    json_kv(key: "open_claims", value: json_int(n: t.open_claims)),
+    json_kv(key: "re_claims_over_open", value: json_int(n: t.re_claims_over_open)),
+    json_kv(key: "open_never_reclaimed", value: json_int(n: t.open_never_reclaimed)),
+    json_kv(key: "unestablished_claims", value: json_int(n: t.unestablished_claims)),
+    json_kv(key: "settled_by_result", value: json_int(n: t.settled_by_result)),
+    json_kv(key: "closed_by_release", value: json_int(n: t.closed_by_release)),
+    json_kv(key: "closed_by_retirement", value: json_int(n: t.closed_by_retirement)),
+    json_kv(key: "closed_by_acceptance", value: json_int(n: t.closed_by_acceptance)),
+    json_kv(key: "nodes_with_open_claims", value: json_int(n: t.nodes_with_open_claims)),
+    json_kv(key: "nodes_a_new_claim_is_refused_on", value: json_int(n: t.nodes_a_new_claim_is_refused_on)),
+    json_kv(key: "balances", value: json_bool(b: claim_balance_balances(t: t))),
+  ])
+}
+
+// THE UNESTABLISHED CAUSE, when the row's answer is one. Rendered only when the law refused; a claim
+// the law answered never carries the member.
+fn roadmap_claim_balance_reason_member(row: ClaimLedgerRow) -> List<JsonKeyValue> {
+  match row.settlement {
+    ClaimHistoryUnestablished { reason } => [json_kv(key: "history_refusal", value: json_string(s: claim_history_unestablished_reason_word(reason: reason)))]
+    ClaimNotSettled => []
+    ClaimSettledByResult { by: _ } => []
+    ClaimClosedByRelease { by: _ } => []
+    ClaimClosedByRetirement { by: _ } => []
+    ClaimClosedByAcceptance { by: _ } => []
+  }
+}
+
+fn roadmap_claim_balance_node_json(b: ClaimNodeBalance) -> JsonValue {
+  json_object(members: concat(concat([
+    json_kv(key: "node", value: json_string(s: b.node as String)),
+    json_kv(key: "new_claim_admission", value: json_string(s: roadmap_claim_balance_new_claim_word(admission: b.new_claim))),
+  ], match b.new_claim {
+    // WHICH CLAIM A NEW Claimed WOULD HAVE TO SUPERSDE, and what the law said about it: the id the
+    // refusal named, never only the word. A reader told "refused_over_open" without the claim cannot
+    // tell which node owes what.
+    ReClaimRefusedOverOpen { latest } => [
+      json_kv(key: "new_claim_refused_over", value: json_string(s: latest as String))]
+    ReClaimRefusedUnestablished { latest, reason } => concat([
+      json_kv(key: "history_refusal", value: json_string(s: claim_history_unestablished_reason_word(reason: reason)))],
+      match latest {
+        Present { value: id } => [json_kv(key: "new_claim_asked_of", value: json_string(s: id as String))]
+        Absent => [] })
+    ReClaimAdmitted => []
+  }), [
+    json_kv(key: "tip", value: match b.tip {
+      Present { value: t } => json_string(s: t as String)
+      Absent => json_string(s: "") }),
+    json_kv(key: "open_claims", value: json_array(elements: map(claim_balance_open_ids(b: b), id => json_string(s: id as String)))),
+    json_kv(key: "re_claims_over_open", value: json_array(elements: map(claim_balance_re_claimed_ids(b: b), id => json_string(s: id as String)))),
+    json_kv(key: "open_never_reclaimed", value: json_array(elements: map(claim_balance_open_never_reclaimed_ids(b: b), id => json_string(s: id as String)))),
+    json_kv(key: "unestablished", value: json_array(elements: map(claim_balance_unestablished_ids(b: b), id => json_string(s: id as String)))),
+    json_kv(key: "claims", value: json_array(elements: map(b.rows, r => json_object(members: concat(concat([
+      json_kv(key: "claim", value: json_string(s: r.claim as String)),
+      json_kv(key: "settlement", value: json_string(s: claim_settlement_word(s: r.settlement))),
+      json_kv(key: "re_claimed_over_open", value: json_bool(b: r.re_claimed_over_open)),
+    ], match r.superseded_by {
+      Present { value: by } => [json_kv(key: "superseded_by", value: json_string(s: by as String))]
+      Absent => []
+    }), roadmap_claim_balance_reason_member(row: r)))))),
+  ]))
+}
+
+// THE OBSERVED DOCUMENT. The caller (roadmap_served_observation) hands this only a projection it read
+// whole; an unobserved projection renders as the refusal document through
+// roadmap_claim_balance_document_json below, never as these members.
+fn roadmap_claim_balance_document_json(
+  observed_at: String,
+  log_head: NonEmptyStr,
+  identity: ServedReleaseIdentity,
+  projection: ClaimBalanceProjection,
+) -> JsonValue {
+  match projection {
+    ClaimBalanceUnobserved { reason } => roadmap_claim_balance_document_refusal_json(observed_at: observed_at, reason: reason)
+    ClaimBalanceObserved { totals, nodes } => json_object(members: [
+      json_kv(key: "schema", value: json_string(s: roadmap_claim_balance_document_schema)),
+      json_kv(key: "observed_at", value: json_string(s: observed_at)),
+      json_kv(key: "log_head", value: json_string(s: log_head as String)),
+      json_kv(key: "source_head", value: json_string(s: git_object_id_wire_hex(oid: identity.revision) as String)),
+      json_kv(key: "release_identity", value: json_string(s: identity.surface.digest as String)),
+      json_kv(key: "totals", value: roadmap_claim_balance_totals_json(t: totals)),
+      json_kv(key: "nodes", value: json_array(elements: map(nodes, b => roadmap_claim_balance_node_json(b: b)))),
+    ])
+  }
+}
