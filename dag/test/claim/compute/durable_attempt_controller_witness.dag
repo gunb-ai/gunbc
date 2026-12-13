@@ -26,6 +26,7 @@ import gunbc.compute.attempt_lifecycle {
   attempt_claim_lease, AttemptPayloadAbsent, AttemptPayloadUnreadable, AttemptFenceUnreadable,
   AttemptFenceWrongSubject, AttemptClaimRecover, AttemptFenceRecoveryRefused,
   AttemptTerminal, AttemptRecovered, AttemptWorkEnded, AttemptFenceStateRefused, attempt_verdict_wire,
+  attempt_record_initial, attempt_record_reference,
 }
 import gunbc.compute.work_request { WorkEndedFailed }
 import test.claim.fabric.work_restore_witness { base_wire }
@@ -62,8 +63,9 @@ fn delegated_fixture() -> ControllerDelegation? {
     identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: base_wire() as NonEmptyStr) {
     HostRequestAccepted { request } => match controller_delegate(
       store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr), request: request, attempt_key: "execution-one" as ExecutionAttemptKey,
-      proposed: AttemptRecord { identity: "work-one", reference: "reservation-one", unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
-        state: AttemptReserved, owner: DirectInvocation { why: "isolated controller witness" } }) {
+      proposed: attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr, work_key: "work-one" as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr, unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "isolated controller witness" },
+  )) {
       ControllerDelegated { delegation } => Present { value: delegation }
       _ => none
     }
@@ -308,7 +310,7 @@ test fn crash_after_delegation_before_open_retains_one_unclaimed_intent() -> Boo
     let first = controller_attempt_open(delegation: d)
     let second = controller_attempt_open(delegation: d)
     let unclaimed = match controller_attempt_read(delegation: d) {
-      AttemptPayloadHeld { record, generation: _ } => (record.record.reference == "reservation-one") && (match record.claim { Absent => true _ => false })
+      AttemptPayloadHeld { record, generation: _ } => (attempt_record_reference(r: record.record) == "reservation-one") && (match record.claim { Absent => true _ => false })
       _ => false
     }
     absent && (match first { ControllerAttemptOpened { generation: _ } => true _ => false }) &&
@@ -324,7 +326,7 @@ test fn malformed_attempt_refuses_claim_and_reopen_without_remint() -> Bool {
     match controller_attempt_read(delegation: d) {
       AttemptPayloadHeld { record: _, generation } => {
         let bytes = "malformed-record" as NonEmptyStr
-        match admit_cas_attempt(attempt: cas_attempt(key: d.initial.record.reference as NonEmptyStr, expected: ExpectSlotGeneration { generation: generation }, proposed: bytes, proposed_content: content_hash_of_value(value: bytes))) {
+        match admit_cas_attempt(attempt: cas_attempt(key: attempt_record_reference(r: d.initial.record) as NonEmptyStr, expected: ExpectSlotGeneration { generation: generation }, proposed: bytes, proposed_content: content_hash_of_value(value: bytes))) {
           CasAttemptAdmitted { verified } => {
             let corrupted = slot_commit(store: d.store.attempts, publication: DefaultAccessCreateOnly, verified: verified)
             let attempted = controller_attempt_prepare(delegation: d, action: AttemptClaimAcquire { owner: "new-owner" as DurableHoldOwnerRef })
@@ -350,8 +352,9 @@ test fn independent_principal_mismatch_refuses_delegation_with_matching_positive
   match host_request_submit(root: join([root, "/accepted"], "") as NonEmptyStr,
     identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: base_wire() as NonEmptyStr) {
     HostRequestAccepted { request } => {
-      let record = AttemptRecord { identity: "work-one", reference: "reservation-one", unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
-        state: AttemptReserved, owner: DirectInvocation { why: "isolated principal witness" } }
+      let record = attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr, work_key: "work-one" as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr, unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "isolated principal witness" },
+  )
       let wrong = controller_delegate(store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "other" as NonEmptyStr), request: request, attempt_key: "execution-one" as ExecutionAttemptKey, proposed: record)
       let right = controller_delegate(store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr), request: request, attempt_key: "execution-one" as ExecutionAttemptKey, proposed: record)
       (match wrong { ControllerDelegationRefused { detail: _ } => true _ => false }) && (match right { ControllerDelegated { delegation: _ } => true _ => false })
@@ -369,10 +372,12 @@ test fn competing_delegators_resume_the_committed_link_not_their_new_candidate()
     identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: base_wire() as NonEmptyStr) {
     HostRequestAccepted { request } => {
       let store = controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr)
-      let first_record = AttemptRecord { identity: "work-one", reference: "reservation-one", unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
-        state: AttemptReserved, owner: DirectInvocation { why: "competing first" } }
-      let second_record = AttemptRecord { identity: "work-one", reference: "reservation-two", unit: "unit-two", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
-        state: AttemptReserved, owner: DirectInvocation { why: "competing second" } }
+      let first_record = attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr, work_key: "work-one" as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr, unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "competing first" },
+  )
+      let second_record = attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr, work_key: "work-one" as NonEmptyStr, attempt_key: "reservation-two" as NonEmptyStr, unit: "unit-two", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "competing second" },
+  )
       match controller_delegate(store: store, request: request, attempt_key: "execution-one" as ExecutionAttemptKey, proposed: first_record) {
         ControllerDelegationRefused { detail: _ } => false
         ControllerDelegated { delegation: first } => match controller_delegate(store: store, request: request, attempt_key: "execution-two" as ExecutionAttemptKey, proposed: second_record) {
@@ -380,7 +385,7 @@ test fn competing_delegators_resume_the_committed_link_not_their_new_candidate()
           ControllerDelegated { delegation: second } => {
             let opened1 = controller_attempt_open(delegation: first)
             let opened2 = controller_attempt_open(delegation: second)
-            first.initial.record.reference == second.initial.record.reference && (second.initial.attempt_key as String) == "execution-one" &&
+            attempt_record_reference(r: first.initial.record) == attempt_record_reference(r: second.initial.record) && (second.initial.attempt_key as String) == "execution-one" &&
               (match opened1 { ControllerAttemptOpened { generation: _ } => true _ => false }) && (match opened2 { ControllerAttemptReattached { state: _, generation: _ } => true _ => false })
           }
         }

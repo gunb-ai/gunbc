@@ -33,7 +33,7 @@ import gunbc.compute.attempt_lifecycle {
   AttemptPayloadUnreadable, AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
   AttemptFencedAction, AttemptFencedPreparation, AttemptOwnerChange, attempt_fenced_prepare, attempt_record_wire,
   attempt_record_decode, attempt_record_with_state, attempt_member, attempt_member_int, attempt_payload_read,
-  attempt_open_payload,
+  attempt_open_payload, attempt_record_reference,
 }
 import extdeps.languages.json.emit { json_object, json_kv, json_string, json_int, serialize_json }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
@@ -161,7 +161,7 @@ fn controller_attempt_decode(text: String, principal: NonEmptyStr) -> Controller
   }
 }
 
-fn controller_reference(r: ControllerAttempt) -> String { r.record.reference }
+fn controller_reference(r: ControllerAttempt) -> String { attempt_record_reference(r: r.record) }
 fn controller_state(r: ControllerAttempt) -> AttemptState { r.record.state }
 fn controller_opened(r: ControllerAttempt) -> EpochSecs { r.record.opened_at }
 fn controller_deadline(r: ControllerAttempt) -> EpochSecs { r.record.launch_deadline }
@@ -221,7 +221,7 @@ fn controller_delegate(store: ControllerStore, request: HostAcceptedRequest, att
     WorkRestoreRefused { cause: _ } => ControllerDelegationRefused { detail: "accepted payload is not a canonical supported Work" }
     WorkRestored { work } => {
       let initial = ControllerAttempt { request: host_request_identity_wire(identity: request.identity) as NonEmptyStr, attempt_key: attempt_key, work_wire: request.payload,
-        record: AttemptRecord { identity: work.id.key as String, reference: proposed.reference, unit: proposed.unit, granted: proposed.granted,
+        record: AttemptRecord { attempt: proposed.attempt, unit: proposed.unit, granted: proposed.granted,
           opened_at: proposed.opened_at, launch_deadline: proposed.launch_deadline, state: AttemptReserved, owner: proposed.owner }, claim: none, waiting: none, cancellation: none }
       let bytes = controller_attempt_wire(r: initial) as NonEmptyStr
       match admit_cas_attempt(attempt: cas_attempt(key: controller_delegation_key(request: request), expected: ExpectSlotAbsent, proposed: bytes, proposed_content: content_hash_of_value(value: bytes))) {
@@ -269,11 +269,11 @@ fn controller_attempt_open(delegation: ControllerDelegation) -> ControllerAttemp
   }
 }
 fn controller_attempt_read(delegation: ControllerDelegation) -> AttemptPayloadReading<ControllerAttempt> {
-  attempt_payload_read(store: delegation.store.attempts, reference: delegation.initial.record.reference as NonEmptyStr,
+  attempt_payload_read(store: delegation.store.attempts, reference: attempt_record_reference(r: delegation.initial.record) as NonEmptyStr,
     codec: controller_bound_codec(delegation: delegation))
 }
 fn controller_attempt_prepare(delegation: ControllerDelegation, action: AttemptFencedAction, event: ControllerEvent? = none) -> AttemptFencedPreparation {
-  attempt_fenced_prepare(store: delegation.store.attempts, reference: delegation.initial.record.reference as NonEmptyStr,
+  attempt_fenced_prepare(store: delegation.store.attempts, reference: attempt_record_reference(r: delegation.initial.record) as NonEmptyStr,
     codec: controller_fenced_codec(delegation: delegation, change: fn(r) { match event { Absent => none Present { value: e } => controller_event_apply(r: r, event: e) } }), action: action)
 }
 
@@ -368,7 +368,7 @@ fn controller_event_apply(r: ControllerAttempt, event: ControllerEvent) -> Contr
 // evidence that anything launched/stopped. Lost acknowledgment and lost receipt
 // take the same durable Launching attempt back to the executor for observation.
 fn controller_next_obligation(r: ControllerAttempt) -> ControllerObligation {
-  let reference = r.record.reference as NonEmptyStr
+  let reference = attempt_record_reference(r: r.record) as NonEmptyStr
   match r.record.state {
     AttemptTerminal { verdict: _, detail: _ } => ControllerObserveQuiescence { reference: reference }
     AttemptLaunching => match r.cancellation {
