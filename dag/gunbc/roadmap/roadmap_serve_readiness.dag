@@ -60,7 +60,6 @@ import gunbc.roadmap.roadmap_served_observation {
   ObservationFreshnessUnread,
   served_observation_read_for_instance, served_observation_events_for_instance,
   served_observation_freshness_for_read, served_observation_age_verdict_over,
-  served_observation_admit_instant,
   served_provenance_age_word, served_provenance_source_head_word,
   served_provenance_release_identity_word, served_provenance_acceptance_log_word,
   served_provenance_identity_word, served_provenance_fields, served_provenance_headers,
@@ -314,13 +313,9 @@ fn roadmap_serve_readiness_probe(
 // an event-log reader that refused beside a WELL-SPELLED stamp still answers ObservationFreshnessUnread
 // and is still refused — only the stamp's own inadmissibility is re-classified.
 fn served_observation_verdict_for_readiness(freshness: ServedObservationFreshness, observed_at: String, now: ClockUnixMillisRead) -> ServedObservationFreshness {
-  match served_observation_admit_instant(text: observed_at) {
-    Absent => ObservationUnparseable { observed_at: observed_at }
-    Present { value: _ } =>
-      match freshness {
-        ObservationCurrent => served_observation_age_verdict_over(observed_at: observed_at, now: now)
-        _ => freshness
-      }
+  match freshness {
+    ObservationCurrent => served_observation_age_verdict_over(observed_at: observed_at, now: now)
+    _ => freshness
   }
 }
 
