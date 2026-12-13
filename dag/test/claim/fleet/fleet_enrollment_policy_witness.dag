@@ -16,6 +16,8 @@ import gunbc.fleet.fleet_enrollment {
   PreReceiptSrv1,
   PreReceiptHetznerGuests,
   PreReceiptRentedAllocation,
+  PreReceiptAdmittedRow,
+  hetzner_guest_intents,
   inference_serving_enrollment_participation,
   HostKeyLoginRefused,
   FreshStandup,
@@ -35,6 +37,9 @@ import gunbc.runner.runner_connectivity_recovery { host_reach_admission_for_flee
 import gunbc.fleet.fleet_reach_admission { reach_admission_for_enrollment }
 import gunbc.fleet.hetzner_cloud_acquisition { hetzner_guest_bindings }
 import std.list { first_where }
+import gunbc.fleet.fleet_host_backing { ProviderGuest, OwnedMachine }
+import product.fabric.provider_route { ProviderRoute }
+import product.supplier.vast_ai { vast_ai_provider_ref }
 import test.claim.fleet.reach_admission_fixture { fixture_fleet_read_admission }
 import gunbc.runner.runner_broker_progress_watchdog { HostReachAdmitted, HostReachRefused }
 import gunbc.auth.branch_dispatch_federation {
@@ -222,6 +227,42 @@ test fn a_seventh_row_on_the_pre_receipt_arm_refuses() -> Bool {
   refuses_naming_the_ruling(row: ken_row_with(policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptSrv1 } }))
     && refuses_naming_the_ruling(row: ken_row_with(policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptHetznerGuests } }))
     && refuses_naming_the_ruling(row: ken_row_with(policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptRentedAllocation } }))
+}
+
+// THE RENTED-ALLOCATION VARIANT COVERS A VAST.AI GUEST AND NOTHING ELSE, held by SUPPLIED rows (witness_one_interface):
+// a Hetzner guest's own row, its route re-pointed at the Vast.ai provider, under a host no binding names. As the
+// rented-allocation row it is admitted; under the Hetzner-guests name it refuses, because no guest binding names it.
+// The real derivation's row is admitted in
+// test.claim.serving.rented_allocation_enrollment_seat_witness::the_derived_intent_is_admitted_as_the_rented_allocation_pre_receipt_row.
+fn vast_guest_row(row: PreReceiptAdmittedRow) -> HostEnrollmentIntent? {
+  match first(hetzner_guest_intents) {
+    Absent => Absent
+    Present { value: g } =>
+      match g.backing {
+        ProviderGuest { route: r, entitlement: en, resource: res } =>
+          Present { value: HostEnrollmentIntent {
+            host: "host-rented-fixture" as HostIdentity,
+            participation: inference_serving_enrollment_participation,
+            backing: ProviderGuest { route: ProviderRoute { provider: vast_ai_provider_ref(), service: r.service, region: r.region }, entitlement: en, resource: res },
+            apply_mode: g.apply_mode,
+            reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: row } },
+            run_scoped_federation: g.run_scoped_federation,
+          } }
+        OwnedMachine { provisioning: _, unit: _ } => Absent
+      }
+  }
+}
+
+test fn the_rented_allocation_variant_admits_a_vast_guest_that_the_hetzner_variant_refuses() -> Bool {
+  match vast_guest_row(row: PreReceiptRentedAllocation) {
+    Absent => false
+    Present { value: rented } =>
+      admitted(e: rented)
+        && match vast_guest_row(row: PreReceiptHetznerGuests) {
+             Absent => false
+             Present { value: borrowed } => admitted(e: borrowed) == false
+           }
+  }
 }
 
 // THE GREEN FOR A NEW ADMISSION: the same row carrying a fleet read's receipt is admitted. This is the arm ken takes
