@@ -37,7 +37,7 @@ data join_clearance:Micrometer = micrometer(count: 250)
 // PlainSeat: nothing beyond the tab; the plates rest on the rails and the board's weight. SplitSnap: the head is
 // split so its halves flex together while it is pressed in, and a ridge round its middle springs into a groove
 // in the socket; the flex is only during insertion, the seated tab is not preloaded. SteppedUndercut: the lower
-// half of the head is wider than the upper, and the socket matches, so the receiver is lowered over the donor's
+// half of the head is wider than the upper, narrowing at 45 degrees, and the socket matches, so the receiver is lowered over the donor's
 // tab and the donor cannot then lift out from under it. The operator asked for a tapered wedge; a wedge holds by
 // friction, which needs a lasting elastic preload, and PETG creeps (brief: "relying on continuing elastic preload
 // to stay closed is not [allowed]"), so the third trial is the stepped undercut, which holds by its shape.
@@ -105,9 +105,20 @@ fn tab_adds(c:Connection,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> List<Primitive> {
    let r=um(m: split_snap_ridge_height)/2
    [split_head(run:c.run,n:h,a:a,radius:dia/2,notch_from:dia/4,y_lo:y_lo,y_hi:y_hi,cx:cx,cz:cz),split_head(run:c.run,n:h,a:a,radius:dia/2+um(m: split_snap_catch),notch_from:dia/4,y_lo:mid-r,y_hi:mid+r,cx:cx,cz:cz)]
   }
-  SteppedUndercut=>[seam_round(run:c.run,n:h,a:a,diameter:dia+2*um(m: stepped_undercut_step),y_lo:y_lo,y_hi:mid,cx:cx,cz:cz),seam_round(run:c.run,n:h,a:a,diameter:dia,y_lo:mid,y_hi:y_hi,cx:cx,cz:cz)]
+  SteppedUndercut=>{
+   let st=um(m: stepped_undercut_step)
+   concat([seam_round(run:c.run,n:h,a:a,diameter:dia+2*st,y_lo:y_lo,y_hi:mid-st,cx:cx,cz:cz),seam_round(run:c.run,n:h,a:a,diameter:dia,y_lo:mid-st,y_hi:y_hi,cx:cx,cz:cz)],
+    map(undercut_slope(),i=>seam_round(run:c.run,n:h,a:a,diameter:dia+2*st-2*(i+1)*st/count(undercut_slope()),y_lo:mid-st+i*st/count(undercut_slope()),y_hi:mid-st+(i+1)*st/count(undercut_slope()),cx:cx,cz:cz)))
+  }
  }))
 }
+// THE STEP IS A 45-DEGREE SLOPE, NOT A LEDGE. A flat step left the receiver's socket a 0.5 mm ceiling over its
+// wider lower half, and the slicer supported it (dry run of the r09 tray's P4 on srv1, 2026-12-13: "Support in
+// a support-free functional part" under the stepped-undercut sockets). Narrowing by the step over a height
+// equal to it is a 45-degree ceiling, which prints without support, and still holds by its shape. It is drawn
+// as sub-steps of a tenth of the step: the tab's sub-step takes the smaller diameter of its band and the
+// socket's the larger, so the socket stays at least the clearance clear of the tab at every height.
+fn undercut_slope() -> List<Int> {[0,1,2,3,4]}
 // THE SPLIT SNAP'S HEAD, as the printed shape itself: the round head with the slit as a notch, running from a
 // quarter of the way into the head (notch_from before its centre) out through its far edge, the full height, so
 // the two halves close on it during insertion. Drawing the notch into the outline, rather than cutting a slit
@@ -143,7 +154,11 @@ fn socket_cuts(c:Connection,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> List<Primitive> 
    let r=um(m: split_snap_ridge_height)/2+k
    [seam_round(run:c.run,n:h,a:a,diameter:dia,y_lo:y_lo-1000,y_hi:y_hi+1000,cx:cx,cz:cz),seam_round(run:c.run,n:h,a:a,diameter:dia+2*um(m: split_snap_catch),y_lo:mid-r,y_hi:mid+r,cx:cx,cz:cz)]
   }
-  SteppedUndercut=>[seam_round(run:c.run,n:h,a:a,diameter:dia+2*um(m: stepped_undercut_step),y_lo:y_lo-1000,y_hi:mid+k,cx:cx,cz:cz),seam_round(run:c.run,n:h,a:a,diameter:dia,y_lo:mid+k,y_hi:y_hi+1000,cx:cx,cz:cz)]
+  SteppedUndercut=>{
+   let st=um(m: stepped_undercut_step)
+   concat([seam_round(run:c.run,n:h,a:a,diameter:dia+2*st,y_lo:y_lo-1000,y_hi:mid-st+k,cx:cx,cz:cz),seam_round(run:c.run,n:h,a:a,diameter:dia,y_lo:mid+k,y_hi:y_hi+1000,cx:cx,cz:cz)],
+    map(undercut_slope(),i=>seam_round(run:c.run,n:h,a:a,diameter:dia+2*st-2*i*st/count(undercut_slope()),y_lo:mid-st+k+i*st/count(undercut_slope()),y_hi:mid-st+k+(i+1)*st/count(undercut_slope()),cx:cx,cz:cz)))
+  }
  }))
 }
 
