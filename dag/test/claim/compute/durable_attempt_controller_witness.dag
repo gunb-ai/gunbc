@@ -482,11 +482,12 @@ test fn a_delegated_attempt_binds_the_accepted_work_on_read_back() -> Bool {
       // accepted Work. Round-trip the EXACT bytes controller_attempt_wire committed -- the decoder restores
       // work_wire and the nested Attempt.work independently and does not compare them -- so a faithful read of
       // those bytes still binds: work_wire is the accepted payload and Attempt.work is unchanged across the wire.
-      let accepted_wire = (d.initial.work_wire as String) == base_wire()
+      let accepted = base_wire()
+      let accepted_wire = (d.initial.work_wire as String) == accepted
       match controller_attempt_decode(text: controller_attempt_wire(r: d.initial), principal: "gunbc" as NonEmptyStr) {
         Absent => false
         Present { value: c } => accepted_wire
-          && (c.work_wire as String) == base_wire()
+          && (c.work_wire as String) == accepted
           && (c.record.attempt.work.principal as String) == "gunbc"
           && (c.record.attempt.work.key as String) == (d.initial.record.attempt.work.key as String)
           && (c.record.attempt.work.key as String) != ""
