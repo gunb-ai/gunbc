@@ -2637,12 +2637,25 @@ struct AllocationKeyedMemo {
     /// call) are gone -- liveness is validated, not prevented.
     roster_keepalive: Vec<Rc<Node>>,
     roster_unresolved: u64,
+    /// Which resolved declaration each rostered address answers to, so a store can be
+    /// ATTRIBUTED to the callee whose result holds bytes (manager msg_7cfc1408: "name which
+    /// callee's results hold the bytes"). Built once, beside `roster_ptrs`, from the same
+    /// qualified lookups -- no second binder.
+    roster_qn_by_ptr: std::collections::HashMap<usize, String>,
+    /// (stores, accounted bytes) per qualified callee name.
+    stores_by_qn: std::collections::HashMap<String, (u64, usize)>,
     hits: u64,
     misses: u64,
     stale_refusals: u64,
     stores: u64,
     refused_entry_cap: u64,
     refused_byte_budget: u64,
+    /// Stores of results that TRANSITIVELY CARRY a tree (Value::Fn / Value::Closure, or a
+    /// container holding one). A stored tree-carrying result pins what the weak keys no longer
+    /// do -- retention through the payload instead of the key. The memo's job is answering pure
+    /// scalar producers (content_hash, well_formed, ...); a fold whose result IS a tree is
+    /// recomputed, not hoarded (leaf #17984 done-when: normalizing N fresh modules stays FLAT).
+    refused_tree_payload: u64,
     non_portable_stores: u64,
     bytes: usize,
 }
@@ -8461,6 +8474,13 @@ impl InterpContext {
 
     pub fn interner_stats_snapshot(&self) -> InternStats {
         self.symbols.borrow().stats()
+    }
+
+    pub fn allocation_keyed_memo_tree_counts(
+        &self,
+    ) -> (u64, std::collections::HashMap<String, (u64, usize)>) {
+        let m = self.allocation_keyed_memo.borrow();
+        (m.refused_tree_payload, m.stores_by_qn.clone())
     }
 
     pub fn account_retained_memory(&self, extra_roots: &[&Value]) -> MemoryAccounting {
@@ -16813,9 +16833,13 @@ fn allocation_keyed_memo_admits(ctx: &InterpContext, fn_node: &Rc<Node>) -> bool
     }
     let mut nodes = Vec::new();
     let mut unresolved = 0u64;
+    let mut qn_by_ptr = std::collections::HashMap::new();
     for spelling in ALLOCATION_KEYED_MEMO_ROSTER_SPELLINGS {
         match ctx.lookup_fn(spelling) {
-            Some(node) => nodes.push(node.clone()),
+            Some(node) => {
+                qn_by_ptr.insert(Rc::as_ptr(&node) as usize, (*spelling).to_string());
+                nodes.push(node.clone())
+            }
             None => unresolved += 1,
         }
     }
@@ -16824,6 +16848,7 @@ fn allocation_keyed_memo_admits(ctx: &InterpContext, fn_node: &Rc<Node>) -> bool
     let admitted = ptrs.contains(&ptr);
     let mut memo = ctx.allocation_keyed_memo.borrow_mut();
     memo.roster_ptrs = Some(ptrs);
+    memo.roster_qn_by_ptr = qn_by_ptr;
     memo.roster_keepalive = nodes;
     memo.roster_unresolved += unresolved;
     admitted
@@ -16850,6 +16875,44 @@ fn allocation_keyed_memo_key(
         arg_weaks,
         fn_weak: Rc::downgrade(fn_node),
     })
+}
+
+fn value_carries_tree(v: &Value, depth: u32) -> bool {
+    // A stored result that reaches an Rc<Node> (directly via Fn/Closure, or through a
+    // container) would keep that tree alive for the memo's whole lifetime -- retention
+    // re-entering through the payload after the weak keys closed the door through the key.
+    match v {
+        Value::Null
+        | Value::Unit
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Str(_)
+        | Value::Set(_) => false,
+        Value::Fn { .. } | Value::Closure { .. } => true,
+        Value::List(xs) => {
+            depth > 0
+                && xs
+                    .iter()
+                    .any(|x| value_depth_guarded(|| value_carries_tree(x, depth - 1)))
+        }
+        Value::Map(m) => {
+            depth > 0
+                && m.iter()
+                    .any(|(_k, x)| value_depth_guarded(|| value_carries_tree(x, depth - 1)))
+        }
+        Value::Record { fields, .. } | Value::Variant { fields, .. } => {
+            depth > 0
+                && fields
+                    .iter()
+                    .any(|(_k, x)| value_depth_guarded(|| value_carries_tree(x, depth - 1)))
+        }
+    }
+}
+
+fn alloc_memo_stats_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("GUNBC_ALLOC_MEMO_STATS").as_deref() == Ok("1"))
 }
 
 fn allocation_keyed_memo_get(ctx: &InterpContext, k: &AllocationKeyedMemoKey) -> Option<Value> {
@@ -16879,8 +16942,31 @@ fn allocation_keyed_memo_get(ctx: &InterpContext, k: &AllocationKeyedMemoKey) ->
 }
 
 fn allocation_keyed_memo_put(ctx: &InterpContext, k: &AllocationKeyedMemoKey, result: Value) {
-    let sized = portable_value_from_ctx(ctx, &result).map(|pv| portable_value_size_bytes(&pv));
     let mut memo = ctx.allocation_keyed_memo.borrow_mut();
+    let qn = memo
+        .roster_qn_by_ptr
+        .get(&(k.fn_weak.as_ptr() as usize))
+        .cloned();
+    if value_carries_tree(&result, 24) {
+        memo.refused_tree_payload += 1;
+        if alloc_memo_stats_on() {
+            eprintln!(
+                "[amr-memo] tree_refusal qn={:?} entries={} stores={} bytes={} hits={} misses={} stale={} refused_budget={} refused_cap={} tree_refusals={}",
+                qn,
+                memo.map.len(),
+                memo.stores,
+                memo.bytes,
+                memo.hits,
+                memo.misses,
+                memo.stale_refusals,
+                memo.refused_byte_budget,
+                memo.refused_entry_cap,
+                memo.refused_tree_payload,
+            );
+        }
+        return;
+    }
+    let sized = portable_value_from_ctx(ctx, &result).map(|pv| portable_value_size_bytes(&pv));
     if memo.map.len() >= ALLOCATION_KEYED_MEMO_ENTRY_CAP {
         memo.refused_entry_cap += 1;
         return;
@@ -16889,6 +16975,17 @@ fn allocation_keyed_memo_put(ctx: &InterpContext, k: &AllocationKeyedMemoKey, re
         Some(add) => {
             if memo.bytes.saturating_add(add) > ALLOCATION_KEYED_MEMO_BYTE_BUDGET {
                 memo.refused_byte_budget += 1;
+                if alloc_memo_stats_on() {
+                    eprintln!(
+                        "[amr-memo] budget_refusal qn={:?} entries={} stores={} bytes={} refused_budget={} tree_refusals={}",
+                        qn,
+                        memo.map.len(),
+                        memo.stores,
+                        memo.bytes,
+                        memo.refused_byte_budget,
+                        memo.refused_tree_payload,
+                    );
+                }
                 return;
             }
             memo.bytes = memo.bytes.saturating_add(add);
@@ -16900,13 +16997,38 @@ fn allocation_keyed_memo_put(ctx: &InterpContext, k: &AllocationKeyedMemoKey, re
         arg_weaks: k.arg_weaks.clone(),
         fn_weak: k.fn_weak.clone(),
     };
-    match memo.map.get_mut(&k.key) {
-        Some(existing) => *existing = entry,
+    let added = match memo.map.get_mut(&k.key) {
+        Some(existing) => {
+            *existing = entry;
+            false
+        }
         None => {
             memo.map.insert(k.key.clone(), entry);
+            true
         }
-    }
+    };
     memo.stores += 1;
+    if let Some(ref q) = qn {
+        let e = memo.stores_by_qn.entry(q.clone()).or_insert((0, 0));
+        e.0 += 1;
+        e.1 += sized.unwrap_or(0);
+    }
+    if alloc_memo_stats_on() {
+        eprintln!(
+            "[amr-memo] store qn={:?} new={} entries={} stores={} bytes={} hits={} misses={} stale={} refused_budget={} tree_refusals={} by_qn={:?}",
+            qn,
+            added,
+            memo.map.len(),
+            memo.stores,
+            memo.bytes,
+            memo.hits,
+            memo.misses,
+            memo.stale_refusals,
+            memo.refused_byte_budget,
+            memo.refused_tree_payload,
+            memo.stores_by_qn,
+        );
+    }
 }
 
 fn eval_method_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
@@ -36725,5 +36847,31 @@ mod allocation_keyed_memo_test {
         let (_entries, _hits, _misses, stale, _stores, _cap, _budget, _nonport, _bytes) =
             ctx.allocation_keyed_memo_counts();
         assert_eq!(stale, 1, "the refusal is counted, never silent");
+    }
+
+    #[test]
+    fn tree_carrying_result_is_refused_the_store() {
+        // The payload door is closed too: a result that reaches an Rc<Node> (Value::Fn here)
+        // would pin the tree the weak keys refuse to pin. Scalar results stay memoized.
+        let node = fn_node("well_formed");
+        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let arg = record_arg(&ctx);
+        let args = args_of(&arg);
+        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        allocation_keyed_memo_put(&ctx, &k, Value::Int(3));
+        assert_eq!(allocation_keyed_memo_get(&ctx, &k), Some(Value::Int(3)));
+        allocation_keyed_memo_put(&ctx, &k, Value::Fn { node: fn_node("g") });
+        assert_eq!(
+            allocation_keyed_memo_get(&ctx, &k),
+            Some(Value::Int(3)),
+            "the refused tree store must not displace the scalar entry"
+        );
+        let (tree_refusals, by_qn) = ctx.allocation_keyed_memo_tree_counts();
+        assert_eq!(tree_refusals, 1, "the tree store is refused and counted");
+        assert_eq!(
+            by_qn.get("v2.std.node.well_formed").map(|c| c.0),
+            Some(1),
+            "the accepted store is attributed to the resolved declaration"
+        );
     }
 }
