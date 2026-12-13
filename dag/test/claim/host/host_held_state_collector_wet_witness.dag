@@ -497,33 +497,54 @@ test fn the_dry_run_entry_writes_its_report_and_removes_nothing() -> Bool {
 // THE CENSUS IS ATTRIBUTED BY THE ACCOUNT, NOT ASSUMED. The report may present a failed-unit census as the
 // instance's only when the account RUNNING this entry is the account the instance's own declaration names as its
 // directory owner: `systemctl --user` answers for the running account's manager, so a different account's empty
-// manager is not this instance's empty manager. This claim reads the principal through the modeled route and
-// makes the SAME comparison the report makes, then holds the report to agreeing with it -- UNOBSERVED when they
-// differ, an attributed census when they match. On the dev box the two accounts do differ (the container runs as
-// a different principal than macbook-local's declared owner), so this is the mismatch branch executed on a real
-// host; run as the owner it exercises the other arm. Either way, a report that presented a census it had not
-// earned goes red.
+// manager is not this instance's empty manager. This claim reads the principal through the modeled route, makes
+// the SAME comparison the report makes, and then holds the report to the wording THAT BRANCH AND ONLY THAT BRANCH
+// emits -- each of the three arms asserted separately, because the two unobserved arms do not say the same thing:
+// a mismatch says "UNOBSERVED for this instance", an unreadable principal says "UNOBSERVED --". The matched arm
+// asks only what a match actually earns: the census is presented as this account's (`listed through ...`), or the
+// listing itself failed and the report says so plainly (`UNOBSERVED --`). A successful listing is NOT assumed on
+// the matched arm; a manager that will not answer is a real possibility, and it belongs to the class the account
+// was earned for. On this dev box the accounts differ (the container runs as a principal other than
+// macbook-local's declared owner), so the HELD row recorded for this label is the MISMATCH arm executed on a real
+// host; run as the declared owner it exercises the matched arm, and an unreadable `whoami` exercises the third.
+// Which arm ran is decided by the attribution value here, never guessed from the report's text.
 test fn the_dry_run_report_attributes_the_census_by_the_running_account() -> Bool {
   let principal = host_held_state_running_principal()
   let attribution = host_held_state_account_attribution(
     principal: principal,
     declared_owner: macbook_local_dashboard_instance().directory_owner,
   )
-  let expect_unobserved = match attribution {
+  let is_matched = match attribution {
+    HostHeldStateAccountMatched { principal: _ } => true
+    HostHeldStateAccountMismatched { principal: _, declared: _ } => false
+    HostHeldStateAccountUnreadable { reason: _ } => false
+  }
+  let is_mismatched = match attribution {
     HostHeldStateAccountMatched { principal: _ } => false
     HostHeldStateAccountMismatched { principal: _, declared: _ } => true
+    HostHeldStateAccountUnreadable { reason: _ } => false
+  }
+  let is_unreadable_principal = match attribution {
+    HostHeldStateAccountMatched { principal: _ } => false
+    HostHeldStateAccountMismatched { principal: _, declared: _ } => false
     HostHeldStateAccountUnreadable { reason: _ } => true
   }
   match host_held_state_dry_run_outcome(instance: macbook_local_dashboard_instance().instance_id as String) {
     HostHeldStateDryRunRefused { reason: _ } => false
     HostHeldStateDryRunWritten { report_path, ran: _ } => {
       let readback = Filesystem.Read(path: report_path as FilePath)
-      let agrees = readback.success
-        && if expect_unobserved {
-             string_contains(s: readback.content, pattern: "failed-unit class: UNOBSERVED for this instance")
-           } else {
-             string_contains(s: readback.content, pattern: "failed-unit class: listed through")
-           }
+      let has_this_instance = string_contains(s: readback.content, pattern: "failed-unit class: UNOBSERVED for this instance")
+      let has_plain_unobserved = string_contains(s: readback.content, pattern: "failed-unit class: UNOBSERVED -- ")
+      let has_listed = string_contains(s: readback.content, pattern: "failed-unit class: listed through ")
+      let agrees = readback.success && (
+        // the mismatch arm: the census is not this instance's, and nothing is presented as listed for it.
+        (is_mismatched && has_this_instance && !has_listed)
+        // the unreadable-principal arm: its own wording, not the mismatch sentence.
+        || (is_unreadable_principal && has_plain_unobserved && !has_this_instance && !has_listed)
+        // the matched arm: the census is this account's, listed or honestly reported as unlistable; it may never
+        // borrow the mismatch sentence, which would disown a census the account comparison just attributed.
+        || (is_matched && (has_listed || has_plain_unobserved) && !has_this_instance)
+      )
       let cleaned = shell.Remove.RecursiveForce(path: report_path as FilePath).success
       agrees && cleaned
     }

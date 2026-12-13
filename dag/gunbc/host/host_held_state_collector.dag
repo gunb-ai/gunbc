@@ -1013,12 +1013,17 @@ fn collect_host_held_state(instance_root: String, mode: HostStateCollectionMode)
 //
 // WHICH ACCOUNT, stated in the report and read from the model rather than assumed. Each instance declares the
 // owner of its directories (HostDashboardInstance::directory_owner), and the instance's attempt-exit-spool and
-// its records belong to that account; the roadmap event-snapshot root is /tmp, whose entries the SERVING
-// instance's account creates 0700, so another account can list the name but cannot read the worktree -- which
-// lands in the report as an unreadable entry, the refusal, not a collection. The failed-unit half is sharper
-// and the report says it: `systemctl --user` reaches the user manager of the account RUNNING this entry, so if
-// that is not the instance's account, the listing names some other principal's units and the class is reported
-// UNOBSERVED for the instance rather than observed for the wrong one.
+// its records belong to that account. The roadmap event-snapshot root is /tmp, and each worktree there belongs to
+// the account whose serve created it -- a different running account does NOT make those entries unreadable as a
+// class: the age this collector decides on is the entry's own `stat -c %Y`, which the modeled route reads on the
+// entry itself. An entry reaches the report as unreadable only when one of the route's own reads fails FOR THAT
+// ENTRY (the stat fails, or the re-stat before the effect disagrees with the deciding stat), and the report names
+// that entry by entry as `REPORTED, NOT REMOVED -- <reason>`; a name outside the private shape the carrier
+// declares is screened out with its own reason, not reported as unreadable. Attribution is a different question
+// and it is narrower: `systemctl --user` reaches the user manager of the account RUNNING this entry, so if that is
+// not the instance's declared owner, the listing names some other principal's units and the FAILED-UNIT class is
+// reported UNOBSERVED for the instance rather than observed for the wrong one. Snapshot entries are never
+// attributed by that comparison; they are read by name and disposed of by their own age and shape.
 
 data host_held_state_dry_run_heading: String =
   "host-held-state DRY RUN: no entry was removed and no unit's failed standing was reset by this run"
