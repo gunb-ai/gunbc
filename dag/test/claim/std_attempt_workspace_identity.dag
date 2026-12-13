@@ -1,0 +1,461 @@
+// Node attempt-workspace-keyed-and-fenced (S5, wave 1), leaf L1 keyed-and-fenced. Witness module for
+// dag/std/attempt_workspace_identity.dag -- the five identities that must never be transparent aliases
+// of one spelling, and the writer (a workspace key plus the shared std.durable_fence Fence) that every
+// checkpointed workspace is written under.
+//
+// Supplied values at this module's OWN interface (gunbc.design_argument::witness_one_interface): the
+// spellings, nonces, revisions and digests here are inputs a caller would hand the mints, and every
+// assertion is over what the mints and the shared fence law answer. Nothing here reaches a store, a
+// host, or a process. The kill-and-recover receipt (a workspace bound to a durable store over a
+// declared temporary root, read back after an invocation that ends without finalizing) is leaf L2; the
+// finalization operation is leaf L3; the containment inputs are leaf L4.
+//
+// THE DISTINCTNESS IS TESTED TWO WAYS, because a sole_constructor carrier only keeps five identities
+// apart if both halves hold:
+//   (1) RUNTIME -- each identity refuses the same empty and hostile spellings at its OWN derivation,
+//       with its OWN cause field, so an attempt's subject, a key's slot, an invocation's nonce, a
+//       candidate's revision and a reusable key's digest never share a refusal to read off; and
+//   (2) COMPILE TIME -- a fixture source that hands one identity where another is expected is refused
+//       by the compiler, located by class and by the subject the refusal names (the parameter whose
+//       identity was misplaced), with the correctly-typed fixture as the accepted control. A red that
+//       only counted refusals would green on a program that never named the identities at all.
+
+module test.claim.std_attempt_workspace_identity
+
+import std.types { String, NonEmptyStr, Int, Bool, List }
+import std.optional { Present, Absent }
+import std.content_hash { ContentHash, content_hash_of_value }
+import std.durable_fence { fence_admits_current }
+import std.attempt_workspace_identity {
+  WorkspaceAttempt,
+  WorkspaceAttemptAdmitted,
+  WorkspaceAttemptRefused,
+  WorkspaceKey,
+  WorkspaceKeyParts,
+  WorkspaceKeyAdmitted,
+  WorkspaceKeyRefused,
+  WorkspaceInvocation,
+  WorkspaceInvocationAdmitted,
+  WorkspaceInvocationRefused,
+  WorkspaceCandidate,
+  WorkspaceCandidateAdmitted,
+  WorkspaceCandidateRefused,
+  ReusableComputationKey,
+  ReusableComputationKeyAdmitted,
+  ReusableComputationKeyRefused,
+  IdentitySpellingEmpty,
+  IdentitySpellingHostile,
+  identity_spelling_cause,
+  workspace_attempt_of,
+  workspace_attempt_subject,
+  workspace_key_of,
+  workspace_key_spelling,
+  workspace_key_split,
+  workspace_invocation_of,
+  workspace_invocation_name,
+  workspace_candidate_of,
+  workspace_candidate_eq,
+  reusable_computation_key_of,
+  reusable_computation_key_eq,
+  workspace_fence_scope,
+  workspace_fence_resource,
+  WorkspaceWriter,
+  WorkspaceWriterAdmitted,
+  WorkspaceWriterSubjectRefused,
+  WorkspaceWriterSlotRefused,
+  WorkspaceWriterGenerationRefused,
+  workspace_writer_of,
+  workspace_writer_of_spelling,
+  workspace_writer_key,
+  workspace_writer_fence,
+  workspace_writer_generation,
+  workspace_fence_admits_successor
+}
+import gunbc.compile_diagnostic_census {
+  CompileDiagnosticCensus,
+  CensusObserved,
+  CensusNotRunnable,
+  census_blocking_rows,
+  census_count_at_key,
+  census_total_count
+}
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+fn admitted_attempt(subject: String) -> WorkspaceAttempt? {
+  match workspace_attempt_of(subject: subject) {
+    WorkspaceAttemptAdmitted { attempt: a } => Present { value: a }
+    WorkspaceAttemptRefused { subject: _, cause: _ } => none
+  }
+}
+
+fn admitted_key(subject: String, slot: String) -> WorkspaceKey? {
+  match workspace_attempt_of(subject: subject) {
+    WorkspaceAttemptRefused { subject: _, cause: _ } => none
+    WorkspaceAttemptAdmitted { attempt: a } => match workspace_key_of(attempt: a, slot: slot) {
+      WorkspaceKeyAdmitted { key: k } => Present { value: k }
+      WorkspaceKeyRefused { slot: _, cause: _ } => none
+    }
+  }
+}
+
+fn admitted_writer(subject: String, slot: String, generation: Int) -> WorkspaceWriter? {
+  match workspace_writer_of_spelling(subject: subject, slot: slot, generation: generation) {
+    WorkspaceWriterAdmitted { writer: w } => Present { value: w }
+    _ => none
+  }
+}
+
+// EACH OF THE FIVE IDENTITIES REFUSES THE SAME SPELLINGS AT ITS OWN DERIVATION, with its own cause
+// field. The five refusals are not interchangeable: the empty-subject refusal is the ATTEMPT's, the
+// empty-slot refusal is the KEY's, the empty-nonce refusal the INVOCATION's, the empty-revision refusal
+// the CANDIDATE's, and an empty reusable subject is refused by the reusable key's own derivation -- each
+// names the part it refused, so a caller is sent to the fact it actually got wrong.
+test fn each_identity_refuses_its_own_parts_at_its_own_derivation() -> Bool {
+  let attempt_empty = match workspace_attempt_of(subject: "") {
+    WorkspaceAttemptRefused { subject: s, cause: IdentitySpellingEmpty } => s == ""
+    _ => false
+  }
+  let attempt_hostile = match workspace_attempt_of(subject: "../vault") {
+    WorkspaceAttemptRefused { subject: s, cause: IdentitySpellingHostile } => s == "../vault"
+    _ => false
+  }
+  let key_empty_slot = match admitted_attempt(subject: "ops") {
+    Absent => false
+    Present { value: a } => match workspace_key_of(attempt: a, slot: "") {
+      WorkspaceKeyRefused { slot: s, cause: IdentitySpellingEmpty } => s == ""
+      _ => false
+    }
+  }
+  let key_hostile_slot = match admitted_attempt(subject: "ops") {
+    Absent => false
+    Present { value: a } => match workspace_key_of(attempt: a, slot: "two/paths") {
+      WorkspaceKeyRefused { slot: s, cause: IdentitySpellingHostile } => s == "two/paths"
+      _ => false
+    }
+  }
+  let invocation_empty_nonce = match admitted_key(subject: "ops", slot: "worker") {
+    Absent => false
+    Present { value: k } => match workspace_invocation_of(key: k, nonce: "") {
+      WorkspaceInvocationRefused { nonce: s, cause: IdentitySpellingEmpty } => s == ""
+      _ => false
+    }
+  }
+  let invocation_hostile_nonce = match admitted_key(subject: "ops", slot: "worker") {
+    Absent => false
+    Present { value: k } => match workspace_invocation_of(key: k, nonce: "../run") {
+      WorkspaceInvocationRefused { nonce: s, cause: IdentitySpellingHostile } => s == "../run"
+      _ => false
+    }
+  }
+  let candidate_empty_revision = match admitted_key(subject: "ops", slot: "worker") {
+    Absent => false
+    Present { value: k } => match workspace_candidate_of(key: k, revision: "") {
+      WorkspaceCandidateRefused { revision: s, cause: IdentitySpellingEmpty } => s == ""
+      _ => false
+    }
+  }
+  let candidate_hostile_revision = match admitted_key(subject: "ops", slot: "worker") {
+    Absent => false
+    Present { value: k } => match workspace_candidate_of(key: k, revision: "a\\b") {
+      WorkspaceCandidateRefused { revision: s, cause: IdentitySpellingHostile } => s == "a\\b"
+      _ => false
+    }
+  }
+  let reusable_empty_subject = match reusable_computation_key_of(subject: "", digest: content_hash_of_value(value: "digest")) {
+    ReusableComputationKeyRefused { subject: s, cause: IdentitySpellingEmpty } => s == ""
+    _ => false
+  }
+  let reusable_hostile_subject = match reusable_computation_key_of(subject: "~/secrets", digest: content_hash_of_value(value: "digest")) {
+    ReusableComputationKeyRefused { subject: s, cause: IdentitySpellingHostile } => s == "~/secrets"
+    _ => false
+  }
+  // THE ACCEPTED CONTROL ON THE SAME SHAPE: every one of the five admits its own well-spelled input.
+  let all_admit = match admitted_attempt(subject: "ops") {
+    Absent => false
+    Present { value: a } => match workspace_key_of(attempt: a, slot: "worker") {
+      WorkspaceKeyAdmitted { key: k } => match workspace_invocation_of(key: k, nonce: "run-1") {
+        WorkspaceInvocationAdmitted { invocation: _ } => match workspace_candidate_of(key: k, revision: "rev-1") {
+          WorkspaceCandidateAdmitted { candidate: _ } => match reusable_computation_key_of(subject: "build", digest: content_hash_of_value(value: "digest")) {
+            ReusableComputationKeyAdmitted { key: _ } => workspace_attempt_subject(attempt: a) == "ops"
+            _ => false
+          }
+          _ => false
+        }
+        _ => false
+      }
+      _ => false
+    }
+  }
+  // The emptiness/hostility wall is ONE law read by all five (std.types path_segment_is_safe), so a
+  // spelling that is safe for one identity is safe for all: the same safe text admits in each.
+  let one_law = match identity_spelling_cause(spelling: "safe-part") { Absent => true  Present { value: _ } => false }
+    && match identity_spelling_cause(spelling: "") { Present { value: IdentitySpellingEmpty } => true  _ => false }
+    && match identity_spelling_cause(spelling: "..") { Present { value: IdentitySpellingHostile } => true  _ => false }
+    && match identity_spelling_cause(spelling: "a/b") { Present { value: IdentitySpellingHostile } => true  _ => false }
+  attempt_empty && attempt_hostile && key_empty_slot && key_hostile_slot && invocation_empty_nonce
+    && invocation_hostile_nonce && candidate_empty_revision && candidate_hostile_revision
+    && reusable_empty_subject && reusable_hostile_subject && all_admit && one_law
+}
+
+// THE WRITER HAS NO OTHER CONSTRUCTION: the composed mint refuses at the first derivation that refuses,
+// naming which one it was, and a generation the shared compare-and-set law refuses to name refuses the
+// writer rather than clamping it. A caller cannot hand a key it did not derive, either: the only mint
+// from a key routes the generation through std.durable_compare_and_set cas_generation.
+test fn a_writer_is_admitted_only_through_the_attempt_key_and_generation_derivations() -> Bool {
+  let subject_refused = match workspace_writer_of_spelling(subject: "", slot: "worker", generation: 1) {
+    WorkspaceWriterSubjectRefused { subject: s, cause: IdentitySpellingEmpty } => s == ""
+    _ => false
+  }
+  let subject_hostile = match workspace_writer_of_spelling(subject: "..", slot: "worker", generation: 1) {
+    WorkspaceWriterSubjectRefused { subject: s, cause: IdentitySpellingHostile } => s == ".."
+    _ => false
+  }
+  // The order is the one the caller was asked in: whose work first, then where, then which standing.
+  let slot_refused_only_when_the_attempt_is_good = match workspace_writer_of_spelling(subject: "ops", slot: "", generation: 1) {
+    WorkspaceWriterSlotRefused { slot: s, cause: IdentitySpellingEmpty } => s == ""
+    _ => false
+  }
+  let slot_hostile = match workspace_writer_of_spelling(subject: "ops", slot: "..", generation: 1) {
+    WorkspaceWriterSlotRefused { slot: s, cause: IdentitySpellingHostile } => s == ".."
+    _ => false
+  }
+  let zero_generation = match workspace_writer_of_spelling(subject: "ops", slot: "worker", generation: 0) {
+    WorkspaceWriterGenerationRefused { generation: g } => g == 0
+    _ => false
+  }
+  let negative_generation = match workspace_writer_of_spelling(subject: "ops", slot: "worker", generation: 0 - 1) {
+    WorkspaceWriterGenerationRefused { generation: g } => g == 0 - 1
+    _ => false
+  }
+  let key_at_zero_generation = match admitted_key(subject: "ops", slot: "worker") {
+    Absent => false
+    Present { value: k } => match workspace_writer_of(key: k, generation: 0) {
+      WorkspaceWriterGenerationRefused { generation: g } => g == 0
+      _ => false
+    }
+  }
+  let admitted_with_the_generation_the_law_named = match admitted_writer(subject: "ops", slot: "worker", generation: 3) {
+    Absent => false
+    Present { value: w } => workspace_writer_generation(writer: w) == 3
+      && (workspace_key_spelling(key: workspace_writer_key(writer: w)) as String) == "A3:opsS6:worker"
+  }
+  subject_refused && subject_hostile && slot_refused_only_when_the_attempt_is_good && slot_hostile
+    && zero_generation && negative_generation && key_at_zero_generation && admitted_with_the_generation_the_law_named
+}
+
+// THE KEY SPELLING IS ONE-TO-ONE AND SPLITS BACK TO ITS PARTS. The length prefix in BOTH parts is what
+// makes it so: ("a","b") and ("ab","") -- which a bare concatenation of free spellings would identify --
+// cannot share a spelling, and each admitted pair splits back to what it was. A spelling whose declared
+// length does not match its text, whose markers are wrong, whose digits are not digits, or whose slot
+// part is absent splits to nothing rather than to a shorter key: the read side never invents an owner.
+test fn a_key_spelling_is_one_to_one_and_splits_back_to_its_parts() -> Bool {
+  let short_pair = match admitted_key(subject: "a", slot: "b") {
+    Absent => ""
+    Present { value: k } => workspace_key_spelling(key: k) as String
+  }
+  // The pair a bare concatenation would collide with ("ab" + "") is REFUSED outright, so no spelling of
+  // an admitted key can be read as another's.
+  let empty_slot_never_gets_a_spelling = match admitted_key(subject: "ab", slot: "") {
+    Absent => true
+    Present { value: k } => (workspace_key_spelling(key: k) as String) != "A2:abS0:"
+  }
+  let round_trips = match admitted_key(subject: "ops", slot: "worker") {
+    Absent => false
+    Present { value: k } => match workspace_key_split(spelling: workspace_key_spelling(key: k)) {
+      Absent => false
+      Present { value: parts } => parts.subject == "ops" && parts.slot == "worker"
+    }
+  }
+  let digits_overrun = match workspace_key_split(spelling: "A2:aS1:b") { Absent => true  Present { value: _ } => false }
+  let wrong_marker = match workspace_key_split(spelling: "B1:aS1:b") { Absent => true  Present { value: _ } => false }
+  let missing_slot = match workspace_key_split(spelling: "A1:a") { Absent => true  Present { value: _ } => false }
+  let digits_not_digits = match workspace_key_split(spelling: "Ax:aS1:b") { Absent => true  Present { value: _ } => false }
+  // A hostile part SPLITS and is then refused by the mints -- the split is a read, never an admission.
+  let split_is_not_admission = match workspace_key_split(spelling: "A4:../.S1:b") {
+    Absent => false
+    Present { value: parts } => match workspace_attempt_of(subject: parts.subject) {
+      WorkspaceAttemptRefused { subject: s, cause: IdentitySpellingHostile } => s == "../."
+      _ => false
+    }
+  }
+  short_pair == "A1:aS1:b" && empty_slot_never_gets_a_spelling && round_trips && digits_overrun
+    && wrong_marker && missing_slot && digits_not_digits && split_is_not_admission
+}
+
+// TWO WORKSPACES ARE NEVER ONE FENCED RESOURCE, AND A GENERATION NEVER SHARDS ONE. The resource is the
+// KEY's spelling and the scope is the module's own -- neither is a parameter, so no caller fences one
+// workspace with another's family or slot, and the two generations of one writer address the same
+// resource. The admissions that follow are the shared law's answers, not a comparison written here.
+test fn two_workspaces_are_never_one_fenced_resource_and_a_generation_never_shards_one() -> Bool {
+  match admitted_writer(subject: "ops", slot: "worker", generation: 1) {
+    Absent => false
+    Present { value: one } => match admitted_writer(subject: "ops", slot: "worker", generation: 2) {
+      Absent => false
+      Present { value: two } => match admitted_writer(subject: "ops", slot: "worker", generation: 3) {
+        Absent => false
+        Present { value: three } => match admitted_writer(subject: "ops", slot: "other-worker", generation: 1) {
+          Absent => false
+          Present { value: other_slot } => match admitted_writer(subject: "alpha", slot: "worker", generation: 1) {
+            Absent => false
+            Present { value: alpha } => {
+              let one_fence = workspace_writer_fence(writer: one)
+              let two_fence = workspace_writer_fence(writer: two)
+              let three_fence = workspace_writer_fence(writer: three)
+              let other_slot_fence = workspace_writer_fence(writer: other_slot)
+              let alpha_fence = workspace_writer_fence(writer: alpha)
+              let same_resource_across_generations = (one_fence.resource as String) == (two_fence.resource as String)
+              let slot_shards_the_resource = (one_fence.resource as String) != (other_slot_fence.resource as String)
+              let attempt_shards_the_resource = (one_fence.resource as String) != (alpha_fence.resource as String)
+              let one_scope_for_all = (one_fence.counter_scope as String) == (workspace_fence_scope() as String)
+                && (alpha_fence.counter_scope as String) == (workspace_fence_scope() as String)
+              let resource_is_the_key_spelling = (workspace_fence_resource(key: workspace_writer_key(writer: one)) as String)
+                == (workspace_key_spelling(key: workspace_writer_key(writer: one)) as String)
+              // THE SHARED LAW, ASKED RATHER THAN REIMPLEMENTED: only the generation standing behind the
+              // counter admits, and only the immediate successor is admitted as the next one.
+              let current_admits = fence_admits_current(current: one_fence, presented: one_fence)
+              let same_generation_of_another_workspace_refuses = !fence_admits_current(current: one_fence, presented: alpha_fence)
+              let successor_admits = workspace_fence_admits_successor(current: one_fence, presented: two_fence)
+              let two_ahead_is_not_the_successor = !workspace_fence_admits_successor(current: one_fence, presented: three_fence)
+              let same_generation_is_not_its_own_successor = !workspace_fence_admits_successor(current: one_fence, presented: one_fence)
+              let older_is_never_the_successor = !workspace_fence_admits_successor(current: two_fence, presented: one_fence)
+              let cross_workspace_is_never_the_successor = !workspace_fence_admits_successor(current: one_fence, presented: alpha_fence)
+              same_resource_across_generations && slot_shards_the_resource && attempt_shards_the_resource
+                && one_scope_for_all && resource_is_the_key_spelling && current_admits
+                && same_generation_of_another_workspace_refuses && successor_admits
+                && two_ahead_is_not_the_successor && same_generation_is_not_its_own_successor
+                && older_is_never_the_successor && cross_workspace_is_never_the_successor
+            }
+            _ => false
+          }
+          _ => false
+        }
+        _ => false
+      }
+      _ => false
+    }
+  }
+}
+
+// THE INVOCATION AND THE CANDIDATE ARE NAMED APART FROM THE WORKSPACE THEY BELONG TO -- which is why
+// "the files came back", "the invocation was interrupted" and "a candidate was published" cannot be read
+// off one another. Two invocations of ONE workspace key with different nonces have different names; the
+// same nonce names the same invocation; a candidate is the same candidate only for the same revision of
+// the same workspace, so two attempts that built identical source never share a candidate.
+test fn the_invocation_and_the_candidate_are_named_apart_from_their_workspace() -> Bool {
+  match admitted_key(subject: "ops", slot: "worker") {
+    Absent => false
+    Present { value: k } => match admitted_key(subject: "alpha", slot: "worker") {
+      Absent => false
+      Present { value: other } => {
+        let names_are_apart = match workspace_invocation_of(key: k, nonce: "run-1") {
+          WorkspaceInvocationAdmitted { invocation: i1 } => match workspace_invocation_of(key: k, nonce: "run-2") {
+            WorkspaceInvocationAdmitted { invocation: i2 } => match workspace_invocation_of(key: k, nonce: "run-1") {
+              WorkspaceInvocationAdmitted { invocation: i1_again } =>
+                (workspace_invocation_name(invocation: i1) as String) != (workspace_invocation_name(invocation: i2) as String)
+                  && (workspace_invocation_name(invocation: i1) as String) == (workspace_invocation_name(invocation: i1_again) as String)
+                  && (workspace_invocation_name(invocation: i1) as String) != (workspace_key_spelling(key: k) as String)
+              _ => false
+            }
+            _ => false
+          }
+          _ => false
+        }
+        let candidates_are_named_by_workspace_and_revision = match workspace_candidate_of(key: k, revision: "rev-1") {
+          WorkspaceCandidateAdmitted { candidate: a } => match workspace_candidate_of(key: k, revision: "rev-1") {
+            WorkspaceCandidateAdmitted { candidate: a_again } => match workspace_candidate_of(key: k, revision: "rev-2") {
+              WorkspaceCandidateAdmitted { candidate: b } => match workspace_candidate_of(key: other, revision: "rev-1") {
+                WorkspaceCandidateAdmitted { candidate: c } =>
+                  workspace_candidate_eq(left: a, right: a_again)
+                    && !workspace_candidate_eq(left: a, right: b)
+                    && !workspace_candidate_eq(left: a, right: c)
+                _ => false
+              }
+              _ => false
+            }
+            _ => false
+          }
+          _ => false
+        }
+        let reusable_keys_agree_only_on_subject_and_digest = match reusable_computation_key_of(subject: "build", digest: content_hash_of_value(value: "one")) {
+          ReusableComputationKeyAdmitted { key: r1 } => match reusable_computation_key_of(subject: "build", digest: content_hash_of_value(value: "one")) {
+            ReusableComputationKeyAdmitted { key: r1_again } => match reusable_computation_key_of(subject: "build", digest: content_hash_of_value(value: "two")) {
+              ReusableComputationKeyAdmitted { key: r2 } => match reusable_computation_key_of(subject: "package", digest: content_hash_of_value(value: "one")) {
+                ReusableComputationKeyAdmitted { key: r3 } =>
+                  reusable_computation_key_eq(left: r1, right: r1_again)
+                    && !reusable_computation_key_eq(left: r1, right: r2)
+                    && !reusable_computation_key_eq(left: r1, right: r3)
+                _ => false
+              }
+              _ => false
+            }
+            _ => false
+          }
+          _ => false
+        }
+        names_are_apart && candidates_are_named_by_workspace_and_revision && reusable_keys_agree_only_on_subject_and_digest
+      }
+      _ => false
+    }
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════════════════
+// THE COMPILE-TIME HALF OF DISTINCTNESS. A sole_constructor carrier whose five types were really one
+// spelling would let these fixtures compile. The refusal the compiler raises for handing one identity
+// into another's position is class DeclaredTypeNotInhabited, and its SUBJECT IS THE POSITION the refusal
+// names -- here "the direct call argument for parameter 'p'" -- so a located count at a parameter name is
+// the compiler saying WHICH identity's place was taken, not a blob of errors to count. The accepted
+// control is the same program with each identity in its own place: no blocking row at all, which is what
+// makes the red's three refusals the difference the five identities make.
+//
+// The counts are whole-compile (the imported closure included). That is exact for these two fixtures:
+// each imports one module and nothing else refuses, and the red's whole-compile total is exactly the
+// three sites it authors -- which is what makes the control's zero a statement about the fixture rather
+// than about the corpus (the warning in gunbc.compile_diagnostic_census about a census's row set is
+// answered by that agreement, not ignored). A census the harness could not take answers -1, never 0, so
+// a non-run fails every claim below rather than greening it.
+// ══════════════════════════════════════════════════════════════════════════════════════════
+
+data confusion_source: String = "module probe_workspace_identity_confusion\nimport std.attempt_workspace_identity { WorkspaceAttempt, WorkspaceKey, workspace_key_of, WorkspaceKeyDerivation }\nfn take_attempt(a: WorkspaceAttempt) -> Int = 1\nfn take_key(k: WorkspaceKey) -> Int = 1\nfn probe_attempt_where_key_expected(k: WorkspaceKey) -> Int = take_attempt(a: k)\nfn probe_key_where_attempt_expected(a: WorkspaceAttempt) -> Int = take_key(k: a)\nfn probe_key_of_gets_a_key(k: WorkspaceKey) -> WorkspaceKeyDerivation = workspace_key_of(attempt: k, slot: \"s\")\n"
+
+data control_source: String = "module probe_workspace_identity_control\nimport std.attempt_workspace_identity { WorkspaceAttempt, WorkspaceKey, workspace_attempt_of, workspace_key_of, WorkspaceAttemptAdmitted, WorkspaceAttemptRefused, WorkspaceKeyAdmitted, WorkspaceKeyRefused }\nfn take_attempt(a: WorkspaceAttempt) -> Int = 1\nfn take_key(k: WorkspaceKey) -> Int = 1\nfn probe_take_both() -> Int = match workspace_attempt_of(subject: \"ops\") { WorkspaceAttemptAdmitted { attempt: a } => match workspace_key_of(attempt: a, slot: \"worker\") { WorkspaceKeyAdmitted { key: k } => take_attempt(a: a) + take_key(k: k)  WorkspaceKeyRefused { slot: _, cause: _ } => 0 }  WorkspaceAttemptRefused { subject: _, cause: _ } => 0 }\n"
+
+fn blocking_total(source: String) -> Int {
+  match compile_dag_diagnostic_census(source: source) {
+    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
+    CensusNotRunnable { cause: _ } => 0 - 1
+  }
+}
+
+fn refused_at_parameter(source: String, parameter: String) -> Int {
+  match compile_dag_diagnostic_census(source: source) {
+    CensusObserved { rows: rows } => census_count_at_key(
+      rows: rows,
+      diagnostic_class: "DeclaredTypeNotInhabited",
+      // The census row's subject is the diagnostic's own POSITION text, which the elaborator builds
+      // as "direct call argument for parameter '<name>'" (v1_compiler_infer PositionDirectCallArgument);
+      // the compile PRINTER prefixes it with "at the ", so the row and the printed line differ.
+      subject_name: join(["direct call argument for parameter '", parameter, "'"], ""),
+      blocking: true
+    )
+    CensusNotRunnable { cause: _ } => 0 - 1
+  }
+}
+
+// THE RED: handing the key where the attempt is expected, and the attempt where the key is expected, is
+// refused by the compiler -- twice at the parameter whose declared type was the attempt and once at the
+// one whose declared type was the key, so each refusal is located at the identity that was misplaced.
+test fn an_identity_handed_where_another_is_expected_is_refused_by_the_compiler() -> Bool {
+  blocking_total(source: confusion_source) == 3
+    && refused_at_parameter(source: confusion_source, parameter: "a") == 1
+    && refused_at_parameter(source: confusion_source, parameter: "k") == 1
+    && refused_at_parameter(source: confusion_source, parameter: "attempt") == 1
+}
+
+// THE ACCEPTED CONTROL: the same identities, each in its own place, refuses nothing. Without this the
+// red above would green on a program the compiler could not type at all.
+test fn the_identities_in_their_own_places_compile() -> Bool {
+  blocking_total(source: control_source) == 0
+}

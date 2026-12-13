@@ -1,7 +1,7 @@
 module test.claim.algebra_expansion_evidence_witness
 
 import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture {
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
   CompileFixtureRow,
   row_count,
   single_module_fixture,
@@ -41,7 +41,7 @@ data nominal_receiver_source: String = "module test.claim.nominal_receiver_probe
 // regression this stall exists to prevent -- including the regression of narrowing the wall's
 // predicate to dodge this shape.
 test fn expansion_receiver_raises_the_evidence_diagnostic() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: expansion_receiver_source)), selector: selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: expansion_receiver_source)), selector: selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // ACCEPTED POSITIVE CONTROL, enrolled beside the red per gunbc.design_argument::guarantee_ladder (dissolution on climb). Same fold, same lambda,
@@ -51,5 +51,5 @@ test fn expansion_receiver_raises_the_evidence_diagnostic() -> CompileFixtureRow
 // the expansion rather than firing on every fold, which is what makes the cell above mean
 // "this construct" instead of "this compiler".
 test fn nominal_receiver_raises_no_evidence_diagnostic() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_receiver_source)), selector: selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: severity_either()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_receiver_source)), selector: selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }

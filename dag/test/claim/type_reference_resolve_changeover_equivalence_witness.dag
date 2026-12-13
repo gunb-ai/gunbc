@@ -8,7 +8,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   selector_classes,
   severity_blocking,
   cmp_at_least,
-  cmp_eq,
+  cmp_eq, measure_occurrences,
 }
 
 import gunbc.type_reference_binding_context {
@@ -42,15 +42,15 @@ data cross_module_pool_homonym_consumer_source: String = "module equiv_consumer_
 data irrelevant_import_control_source: String = "module equiv_irrelevant_import\n\nimport std.types { String }\n\nfn use_type(x: std.content_hash.ContentHash) -> std.content_hash.ContentHash { x }\n"
 
 test fn cross_module_import_reachable_stays_green() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(cross_module_consumer_import_reachable_source)), selector_classes(["UnresolvedType"], severity_blocking()), cmp_eq(), 0)
+  row_count(single_module_fixture(inline_fixture_module(cross_module_consumer_import_reachable_source)), selector_classes(["UnresolvedType"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 test fn cross_module_pool_homonym_without_import_is_fail_closed_red() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(cross_module_pool_homonym_consumer_source)), selector_classes(["UnresolvedType"], severity_blocking()), cmp_at_least(), 1)
+  row_count(single_module_fixture(inline_fixture_module(cross_module_pool_homonym_consumer_source)), selector_classes(["UnresolvedType"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
 test fn irrelevant_import_does_not_rescue_pool_homonym_red() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(irrelevant_import_control_source)), selector_classes(["UnresolvedType"], severity_blocking()), cmp_at_least(), 1)
+  row_count(single_module_fixture(inline_fixture_module(irrelevant_import_control_source)), selector_classes(["UnresolvedType"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
 test fn pr_b_hardening_note_carries_equivalence_and_fail_closed_obligations() -> Bool {
