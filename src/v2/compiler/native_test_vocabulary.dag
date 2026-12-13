@@ -38,6 +38,13 @@ type NativeTestStage
   | NativeTestStagePrepare
   | NativeTestStageEntry
   | NativeTestStageEval
+  // THE ROUTE STOPS AT TYPED; EXECUTION REFUSES. gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12
+  // cut this route's own use of the v2.compiler.eval tree-walker for a native test verdict. A
+  // request for an EXECUTION verdict (a runtime true/false) now refuses at this stage with a reason
+  // naming native-test-verdict-realization as the owner of that verdict, rather than descending into
+  // the interpreter. Typing keeps its own success result (`NativeTestTyped`), distinct from
+  // execution; this arm is only ever a refusal, never a success.
+  | NativeTestStageExecutionUnavailable
 
 // A REFUSAL CARRIES WHAT THE FAILING STAGE SAID, NOT ONE SYMBOL COPIED OUT OF IT. The arm used to
 // carry `reason: Symbol` -- the fatal diagnostic's reason and nothing else -- so the stage
@@ -52,10 +59,88 @@ type NativeTestStage
 // prepends the advisories that rode along -- so a consumer that classifies by reason reads the same symbol
 // it always read, and a consumer that needs the position reads it from the same value.
 type NativeTestVerdict
-  = NativeTestPassed
+  = NativeTestTyped
+  | NativeTestPassed
   | NativeTestReturnedFalse
   | NativeTestReturnedOther
   | NativeTestRefused { stage: NativeTestStage, diagnostics: NonEmptyDiagnostics }
+
+// TYPING'S OWN SUCCESS, DISTINCT FROM EXECUTION (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12).
+// A member that reached this arm was ACCEPTED through prepare and infer with no refusal for that
+// identity: the producer mints it only on the path where the prepared module's inference carried the
+// test's arrow body, and never where an Arrow merely exists somewhere in the tree. It is NOT an
+// execution result -- it claims nothing about the value the body would return -- so it is not
+// NativeTestPassed, and the census never reads it as an agreement. The execution verdict a typed
+// member would go on to produce is owned by native-test-verdict-realization, not this route.
+data native_test_typed_verdict: NativeTestVerdict = NativeTestTyped
+
+// THE OWNER OF THE VERDICT THIS ROUTE NO LONGER MINTS, and the class tag the live-pair enrollment
+// pins alongside it. The fatal reason (the chain's LAST diagnostic) names the owner of the execution
+// verdict; the class tag (carried earlier in the chain) distinguishes this refusal from any other
+// refusal that shares the owner reason, so a moved wall -- a refusal at another stage, or at this
+// stage for a different cause -- reads as NOT the enrolled red.
+data native_test_execution_owner_reason: Symbol = ^native_test_verdict_owned_by_native_test_verdict_realization
+
+data native_test_execution_class_reason: Symbol = ^native_test_execution_unavailable
+
+// A REQUEST FOR EXECUTION REFUSES, LOCATED. The chain is head = the class tag, fatal (last) = the
+// owner reason, both located where the route stopped. This is the ONLY mint for an
+// execution-unavailable verdict; a producer that has no position uses the Locus arms rather than
+// omitting one.
+fn native_test_execution_unavailable_located(at: Locus) -> NativeTestVerdict {
+  NativeTestRefused {
+    stage: NativeTestStageExecutionUnavailable,
+    diagnostics: NonEmptyDiagnostics {
+      head: Diagnostic {
+        reason: native_test_execution_class_reason,
+        at: at,
+        correction: Unavailable { reason: UserInputBoundary }
+      },
+      tail: [Diagnostic {
+        reason: native_test_execution_owner_reason,
+        at: at,
+        correction: Unavailable { reason: UserInputBoundary }
+      }]
+    }
+  }
+}
+
+// THE ROUTE'S TWO POSITIVES, TOLD APART. Typing success and execution success are different answers;
+// a consumer that wants one must not read it off the other. `is_typed` is typing's own success; the
+// execution verdicts (Passed/ReturnedFalse/ReturnedOther) are reached only by native-test-verdict-realization.
+fn native_test_verdict_is_typed(verdict: NativeTestVerdict) -> Bool {
+  match verdict {
+    NativeTestTyped => true
+    NativeTestPassed => false
+    NativeTestReturnedFalse => false
+    NativeTestReturnedOther => false
+    NativeTestRefused { stage: _, diagnostics: _ } => false
+  }
+}
+
+fn native_test_verdict_is_execution_result(verdict: NativeTestVerdict) -> Bool {
+  match verdict {
+    NativeTestTyped => false
+    NativeTestPassed => true
+    NativeTestReturnedFalse => true
+    NativeTestReturnedOther => true
+    NativeTestRefused { stage: _, diagnostics: _ } => false
+  }
+}
+
+// IS THIS REFUSAL THE ROUTE STOPPING AT TYPED? A refusal at the execution-unavailable stage is not a
+// capability wall the frontier grew -- it is the cut this ruling ordered. Consumers that must not
+// count it as a classified (green-keeping) exclusion read it here.
+fn native_test_verdict_is_execution_unavailable(verdict: NativeTestVerdict) -> Bool {
+  match verdict {
+    NativeTestTyped => false
+    NativeTestPassed => false
+    NativeTestReturnedFalse => false
+    NativeTestReturnedOther => false
+    NativeTestRefused { stage: stage, diagnostics: _ } =>
+      native_test_stage_eq(a: stage, b: NativeTestStageExecutionUnavailable)
+  }
+}
 
 // THE ROUTE'S OWN REFUSALS ARE DIAGNOSTICS TOO, LOCATED WHERE THE ROUTE STOPPED. The Entry stage
 // refuses for reasons the pipeline never minted (a declaration the scope does not hold, a
@@ -100,6 +185,7 @@ fn native_test_stage_text(stage: NativeTestStage) -> String {
     NativeTestStagePrepare => "prepare"
     NativeTestStageEntry => "entry"
     NativeTestStageEval => "eval"
+    NativeTestStageExecutionUnavailable => "execution_unavailable"
   }
 }
 
@@ -116,6 +202,7 @@ fn native_test_stage_eq(a: NativeTestStage, b: NativeTestStage) -> Bool {
         NativeTestStagePrepare => false
         NativeTestStageEntry => false
         NativeTestStageEval => false
+        NativeTestStageExecutionUnavailable => false
       }
     NativeTestStagePrepare =>
       match b {
@@ -123,6 +210,7 @@ fn native_test_stage_eq(a: NativeTestStage, b: NativeTestStage) -> Bool {
         NativeTestStagePrepare => true
         NativeTestStageEntry => false
         NativeTestStageEval => false
+        NativeTestStageExecutionUnavailable => false
       }
     NativeTestStageEntry =>
       match b {
@@ -130,6 +218,7 @@ fn native_test_stage_eq(a: NativeTestStage, b: NativeTestStage) -> Bool {
         NativeTestStagePrepare => false
         NativeTestStageEntry => true
         NativeTestStageEval => false
+        NativeTestStageExecutionUnavailable => false
       }
     NativeTestStageEval =>
       match b {
@@ -137,6 +226,15 @@ fn native_test_stage_eq(a: NativeTestStage, b: NativeTestStage) -> Bool {
         NativeTestStagePrepare => false
         NativeTestStageEntry => false
         NativeTestStageEval => true
+        NativeTestStageExecutionUnavailable => false
+      }
+    NativeTestStageExecutionUnavailable =>
+      match b {
+        NativeTestStageContext => false
+        NativeTestStagePrepare => false
+        NativeTestStageEntry => false
+        NativeTestStageEval => false
+        NativeTestStageExecutionUnavailable => true
       }
   }
 }
@@ -147,6 +245,7 @@ fn native_test_stage_eq(a: NativeTestStage, b: NativeTestStage) -> Bool {
 // re-derived by the host from the bytes it just wrote.
 fn native_test_verdict_text(verdict: NativeTestVerdict) -> String {
   match verdict {
+    NativeTestTyped => "typed (execution owned by native-test-verdict-realization)"
     NativeTestPassed => "passed"
     NativeTestReturnedFalse => "returned false"
     NativeTestReturnedOther => "returned a non-Boolean value"
