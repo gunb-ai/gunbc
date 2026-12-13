@@ -103,6 +103,7 @@ import gunbc.roadmap.roadmap_verification_receipt {
   VerificationEvidenceUnreadable,
   VerificationEvidenceV1LegacyExactHead,
   VerificationFileEvidence,
+  VerificationFileLegacyShape,
   VerificationFileAbsent,
   VerificationFileUnreadable,
   VerificationFileDecoded,
@@ -115,6 +116,12 @@ import gunbc.roadmap.roadmap_verification_receipt {
   verification_file_evidence_for,
   verification_evidence_moves_lamp,
   legacy_validation_receipt_detail,
+  ExecutedPopulation,
+  executed_population_key,
+  executed_population_text,
+  executed_population_establishes_nothing_ran,
+  legacy_attempt_record_key,
+  legacy_attempt_record_detail,
 }
 import gunbc.roadmap.roadmap_publish {
   RoadmapPublicationSubject,
@@ -784,6 +791,10 @@ fn handoff_verification_standing(
         VerificationFileAbsent => VerificationOutstanding
         VerificationFileUnreadable { reason } =>
           VerificationStandingRefused { reason: reason }
+        // A LEGACY SHAPE SETTLES NOTHING, so the obligation is outstanding exactly as it is when no
+        // receipt exists -- and, as there, the belt's next verify pass re-establishes it. It is NOT a
+        // standing refusal: the file was read, and what it says is that it predates the population.
+        VerificationFileLegacyShape { shape_key: _, reason: _ } => VerificationOutstanding
         VerificationFileDecoded { evidence } =>
           match evidence {
             VerificationEvidenceForSubject { receipt } =>
@@ -801,7 +812,7 @@ fn handoff_verification_standing(
                   field as String, " should be ", expected, " and the receipt records ", found,
                 ], ""),
               }
-            VerificationEvidenceLegacyAttemptLevel { verdict_key: _ } => VerificationOutstanding
+            VerificationEvidenceLegacyAttemptLevel { record: _ } => VerificationOutstanding
             VerificationEvidenceUnreadable { reason } =>
               VerificationStandingRefused { reason: reason }
             VerificationEvidenceV1LegacyExactHead { legacy: _ } =>
@@ -1034,6 +1045,20 @@ fn verification_evidence_segment(
           reason,
         ], ""),
       }
+    // THE LEGACY SHAPE IS RENDERED AS PENDING WITH ITS SHAPE NAMED, not as a refusal and not as an
+    // absence: there is a receipt, it was read, and it predates the executed population, so the
+    // validation still owes a run at this head. A reader who sees only "refused" would stop; a reader
+    // who sees this knows the next verify pass replaces it.
+    VerificationFileLegacyShape { shape_key, reason: _ } =>
+      WorkflowSegment {
+        kind: VerificationWorkflowSegment,
+        state: WorkflowSegmentPending,
+        detail: join([
+          "a verification receipt exists for this attempt's head in a legacy shape (",
+          shape_key,
+          ") that carries no executed population, so it settles nothing: the belt re-establishes it by running the declared validation at this head",
+        ], ""),
+      }
     VerificationFileDecoded { evidence: decoded } =>
       match decoded {
         VerificationEvidenceForSubject { receipt } =>
@@ -1048,9 +1073,14 @@ fn verification_evidence_segment(
             } else {
               WorkflowSegmentRefused
             },
+            // THE POPULATION IS RENDERED FROM THE FIELD, not from a count of a list: what ran, an
+            // established nothing-ran, and an unreadable population are three different sentences a
+            // person reads, and the last two differ in what they do next.
             detail: join([
               validation_verdict_detail(verdict: receipt.verdict),
-              " (",
+              " [",
+              executed_population_text(population: receipt.executed),
+              "] (",
               receipt.subject.branch as String,
               " at ",
               receipt.subject.head_sha as String,
@@ -1066,14 +1096,20 @@ fn verification_evidence_segment(
               field as String, " should be ", expected, " and the receipt records ", found,
             ], ""),
           }
-        VerificationEvidenceLegacyAttemptLevel { verdict_key } =>
+        VerificationEvidenceLegacyAttemptLevel { record } =>
           WorkflowSegment {
             kind: VerificationWorkflowSegment,
             state: WorkflowSegmentPending,
+            // THE CAUSE REACHES THE SEGMENT. A legacy receipt that recorded a refusal carries its
+            // cause as a field -- it does not parse without one -- and the reader that refuses the
+            // document says WHICH refusal, instead of leaving the operator to walk back to the run
+            // that wrote it (census K2: a refusal's cause is several hops from the refusal).
             detail: join([
               legacy_validation_receipt_detail,
               " (verdict key: ",
-              verdict_key,
+              legacy_attempt_record_key(record: record),
+              "; ",
+              legacy_attempt_record_detail(record: record),
               ")",
             ], ""),
           }

@@ -4,7 +4,7 @@ import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 import v1.std.core { TextFile }
 import v1.compiler.emit_rust { emit_non_empty_wrappers, emit_cargo_dep, emit_cargo_dep_no_default_features, emit_cargo_features_section, generated_rust_lint_relaxations }
-import v1.compiler.runtime_rust { rust_runtime_cargo_features }
+import v1.compiler.runtime_rust { rust_runtime_cargo_features, rt_text_lookup_work_counter_forward }
 import extdeps.rust.cargo { CargoDependency, CargoFeature, RegistryDep, LocalPathDep }
 import gunbc.rust_emitted_crate { EmittedCrateDependencyDemand }
 import extdeps.rust.version { render_cargo_package_header_prefix }
@@ -18,7 +18,8 @@ import gunbc.rust_crate_package_ident {
   rust_crate_package_idents
 }
 import gunbc.stage0.stage0_partition_package_graph {
-  partition_package_dependency_names_over
+  partition_package_dependency_names_over,
+  stage0_host_shell_dependency_names
 }
 import gunbc.stage0.stage0_emitted_edge_admission { partition_module_owner_packages_over }
 import gunbc.stage0.stage0_cargo_manifest { stage0_package_root, stage0_source_dir_relative_to_package }
@@ -418,8 +419,88 @@ fn stage0_features_for_crate_kind(kind: GeneratedPartitionCrateKind) -> List<Car
   }
 }
 
-fn stage0_partition_row_features(row: GeneratedPartitionCrateRow) -> List<CargoFeature> {
-  stage0_features_for_crate_kind(kind: row.kind)
+// THE SAME FEATURE, SEEN FROM THE SIDE OF AN EDGE. `stage0_features_for_crate_kind` above declares
+// the feature on the package that COMPILES the gated bodies; a package above the foundation reaches
+// those bodies through the re-export chain, and cargo carries a requested feature down an edge only
+// when the manifest on that edge forwards it. So `--features text_lookup_work_counter` at the top of
+// the partition — the witness build's invocation, `cargo build -p v1-compiler --release --features
+// text_lookup_work_counter --bin parse_witness` — names a feature whose `cfg` bodies live in the
+// foundation crate's emitted `v1_rt`, and it reaches them only if the host shell forwards to the one
+// partition crate it links and that crate forwards to the foundation. The host shell's forward is its
+// own hand-maintained manifest (`src/v1/stage0/Cargo.toml`); this renders the forward on the edge
+// below it, on exactly the crate the host shell links (`stage0_host_shell_dependency_names`) that
+// links the foundation crate: a forward on an edge no build asks at would be a manifest entry with no
+// consumer, and a forward naming a package the crate does not depend on is a manifest cargo refuses.
+// The foundation package is read from THE ROW SET HANDED IN, so the one renderer still serves the
+// committed partition and any derived partition alike.
+fn stage0_partition_row_features(
+  row: GeneratedPartitionCrateRow,
+  deps: List<CargoDependency>,
+  rows: List<GeneratedPartitionCrateRow>
+) -> List<CargoFeature> {
+  match row.kind {
+    GeneratedFoundationCrate => rust_runtime_cargo_features()
+    GeneratedLayeredCoreCrate =>
+      if stage0_partition_row_forwards_work_counter(row: row, deps: deps, rows: rows) {
+        [rt_text_lookup_work_counter_forward(dependency_package: stage0_foundation_package_name(rows: rows))]
+      } else {
+        []
+      }
+    GeneratedEmitCoreCrate => []
+    GeneratedFacadeCrate => []
+  }
+}
+
+fn stage0_partition_row_forwards_work_counter(
+  row: GeneratedPartitionCrateRow,
+  deps: List<CargoDependency>,
+  rows: List<GeneratedPartitionCrateRow>
+) -> Bool {
+  stage0_partition_row_is_layered_core(row: row)
+    && stage0_list_contains_package(
+         names: stage0_host_shell_dependency_names(),
+         package_name: row.package_name
+       )
+    && stage0_deps_link_package(
+         deps: deps,
+         package_name: stage0_foundation_package_name(rows: rows)
+       )
+}
+
+fn stage0_partition_row_is_layered_core(row: GeneratedPartitionCrateRow) -> Bool {
+  match row.kind {
+    GeneratedFoundationCrate => false
+    GeneratedLayeredCoreCrate => true
+    GeneratedEmitCoreCrate => false
+    GeneratedFacadeCrate => false
+  }
+}
+
+fn stage0_foundation_package_name(rows: List<GeneratedPartitionCrateRow>) -> String {
+  fold(rows, init: "", f: fn(acc, row) {
+    if acc != "" { acc } else { stage0_foundation_row_package_name(row: row) }
+  })
+}
+
+fn stage0_foundation_row_package_name(row: GeneratedPartitionCrateRow) -> String {
+  match row.kind {
+    GeneratedFoundationCrate => row.package_name
+    GeneratedLayeredCoreCrate => ""
+    GeneratedEmitCoreCrate => ""
+    GeneratedFacadeCrate => ""
+  }
+}
+
+fn stage0_deps_link_package(deps: List<CargoDependency>, package_name: String) -> Bool {
+  package_name != "" && fold(deps, init: false, f: fn(acc, dep) {
+    if acc { true } else { dep.name == package_name }
+  })
+}
+
+fn stage0_list_contains_package(names: List<String>, package_name: String) -> Bool {
+  package_name != "" && fold(names, init: false, f: fn(acc, name) {
+    if acc { true } else { name == package_name }
+  })
 }
 
 fn stage0_partition_row_to_spec_outcome(
@@ -441,7 +522,7 @@ fn stage0_partition_row_to_spec_outcome(
           modules: row.modules,
           reexport_packages: row.reexport_packages,
           dependencies: deps,
-          features: stage0_partition_row_features(row: row),
+          features: stage0_partition_row_features(row: row, deps: deps, rows: rows),
           carries_non_empty_wrappers: row.carries_non_empty_wrappers,
           package_idents: package_idents,
           partition_rows: rows

@@ -1,0 +1,177 @@
+module test.probe.roadmap_dispatch_claim_premise_probe
+
+// THE PREMISE OF node://dispatched-claims-close-with-one-terminal-entry LEAF 2, EXECUTED WHERE IT WAS
+// OBSERVED: the revision this branch was cut from, 40ca8e765aaeb2b8cec3540ad6c0f6fa0fcd675e (an ancestor of
+// main 7a34b6ecb217de0295aff1bc5081bdb791dfcf69; the three modules this probe measures --
+// roadmap_attempt_request_binding, roadmap_attempt_request_record, roadmap_result_returned -- are byte-for-byte
+// the same at both, so the verdict below is main's behaviour, not a stale tree's).
+//
+// A PROBE, NOT A WITNESS. It states what an automatic dispatch does TODAY, at the two real consumers the
+// leaf names: the launch commit (gunbc.roadmap.roadmap_attempt_request_binding
+// attempt_request_binding_commit_for_instance, the entry belt_attempt_state_initialize_for_instance calls
+// before the worker starts) and the settlement (gunbc.roadmap.roadmap_result_returned
+// result_return_precheck, the decision result_return_attempt makes over the attempt's durable record). It
+// is written against the pre-change spelling of the launch request -- LaunchAutonomous carries nothing --
+// which IS the fact under test, so it does not compile on the branch that adds the declared leaf: that
+// refusal to compile is the change, and this file's verdict is the red it answers.
+//
+// ENROLLED IN NO LANE, by construction: the runner refuses a SET form for //test/probe/... (no route's
+// universe holds it), so nothing executes it automatically; it is measured by hand at the revision whose
+// behaviour it records:
+//
+//   gunbc test --wet --source-root dag --source-root src/v1 --source-root src/v2 \
+//     //test/probe/roadmap_dispatch_claim_premise_probe:an_automatic_dispatch_at_main_starts_an_attempt_that_the_ledger_never_sees
+//
+// Run at THIS branch's revision it fails closed the way a probe of a superseded world should: the closure
+// refuses with "missing required field 'grain' in literal of type 'LaunchAutonomous'", naming the very
+// declaration this leaf adds.
+//
+// WHAT THE PAIR IS. The green half is //test/claim/roadmap/roadmap_dispatch_claim_witness on the branch:
+// the same item, the same commit entry, the same settlement, over a real carrier -- where the dispatch
+// opens exactly one Claimed and the settlement OWES its result under that claim. The two rows differ only
+// by the change under review, so the difference in verdict is the change.
+//
+// WHY THIS ROW IS NOT VACUOUS: it does not merely note an empty log. It requires the launch to have
+// COMMITTED (an attempt that was started and durably recorded), requires the ledger to hold nothing at all
+// (not an unreadable ledger), and requires the settlement to answer the silence as an outcome rather than
+// owe a result.
+
+import std.types { Bool, Int, String, NonEmptyStr, FilePath }
+import std.algebra { string_contains }
+import extdeps.shell
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_event_log { RoadmapEventEnvelope }
+import gunbc.roadmap.roadmap_event_carrier {
+  roadmap_event_carrier_layout_for_instance, roadmap_events_read, EventsRead, EventsReadRefused, CarrierClosed,
+}
+import gunbc.roadmap.roadmap_attempt_request_record {
+  AttemptRequestBinding, RequestAutonomous, RequestBindingRead, RequestBindingAbsent, RequestBindingUnreadable,
+  AttemptRequestBindingCommit, RequestBindingCommitted, RequestBindingCommitRefused,
+  attempt_request_binding_read_for_instance,
+}
+import gunbc.roadmap.roadmap_attempt_request_binding {
+  LaunchAutonomous, attempt_request_binding_commit_for_instance,
+}
+import gunbc.roadmap.roadmap_result_returned {
+  result_return_precheck, ResultReturnPrecheck, ResultPrecheckSettled, ResultPrecheckOwed, ResultReturnOutcome,
+  ResultReturnNoRequest,
+}
+import gunbc.roadmap.roadmap_attempt_state_store { AttemptDirectoryRoot, attempt_state_directory_text }
+import test.claim.roadmap.roadmap_event_carrier_fixture {
+  RoadmapEventCarrierReady, RoadmapEventCarrierRefused, RoadmapEventCarrierScratch,
+  roadmap_event_carrier_provision, roadmap_event_carrier_run_scoped,
+  RoadmapCarrierScopedMintRefused, RoadmapCarrierScopedRan,
+}
+import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
+
+fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
+
+// THE SAME ITEM the branch's witness dispatches: a real decomposition whose stage 0 holds one leaf, so
+// the claim it should have opened was a fact available to the launch and used by none of it.
+fn item() -> RoadmapNodeId { "emitter-produces-main-rs" as NonEmptyStr as RoadmapNodeId }
+
+fn attempt_key() -> String { "9f3c1a7e5b2d8046" }
+
+type ProbeRun { judged: Bool, torn_down: Bool }
+
+fn with_scenario(template: String, body: fn(HostDashboardInstance) -> Bool) -> ProbeRun {
+  match roadmap_event_carrier_run_scoped(
+    template: template as NonEmptyStr,
+    body: fn(scratch) { judgement(body: body, scratch: scratch) }) {
+    RoadmapCarrierScopedMintRefused { detail: d } => {
+      let _unjudged = claim("the scratch carrier could not be minted: " + d, false)
+      ProbeRun { judged: false, torn_down: true }
+    }
+    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
+      ProbeRun { judged: judged, torn_down: torn_down }
+  }
+}
+
+fn judgement(body: fn(HostDashboardInstance) -> Bool, scratch: RoadmapEventCarrierScratch) -> Bool {
+  let instance: HostDashboardInstance = fabric_fixture_instance(root: scratch.path)
+  match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+    RoadmapEventCarrierRefused { step: step, detail: detail } =>
+      claim("the scratch event carrier could not be stood up at " + step + ": " + detail, false)
+    RoadmapEventCarrierReady { instance: provisioned, layout: _, scratch: _ } => body(provisioned)
+  }
+}
+
+type LogSnapshot = Observed { events: Int } | Unreadable { step: String, reason: String }
+
+fn read_log(instance: HostDashboardInstance) -> LogSnapshot {
+  match roadmap_events_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance), node: item()) {
+    CarrierClosed { result: EventsRead { node: _, envelopes: envelopes }, close: _ } =>
+      Observed { events: count(envelopes) }
+    CarrierClosed { result: EventsReadRefused { node: _, step: step, reason: reason }, close: _ } =>
+      Unreadable { step: step, reason: reason }
+  }
+}
+
+// THE RED: an automatic dispatch at main -- the launch's own commit entry, then the settlement over what
+// that launch left durable.
+test fn an_automatic_dispatch_at_main_starts_an_attempt_that_the_ledger_never_sees() -> Bool {
+  let run = with_scenario("/tmp/gunbc_dispatch_claim_premise_probe.XXXXXX", fn(instance) {
+    let _made = shell.Mkdir.Parents(
+      path: attempt_state_directory_text(instance: instance, node_id: item(), attempt_key: attempt_key(), directory: AttemptDirectoryRoot) as FilePath)
+    match attempt_request_binding_commit_for_instance(
+      instance: instance, node_id: item(), attempt_key: attempt_key(), request: LaunchAutonomous,
+    ) {
+      RequestBindingCommitRefused { step, detail } =>
+        claim("the launch refused at " + step + ": " + detail + " -- the probe cannot judge a dispatch that did not run", false)
+      RequestBindingCommitted { binding } =>
+        claim("THE ATTEMPT WAS STARTED AND RECORDED AS UNCLAIMED (" + binding_words(binding: binding)
+              + "): no claim was opened for work that ran",
+             match binding { RequestAutonomous => true _ => false })
+          && match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+               RequestBindingRead { binding: read_back } =>
+                 claim("the attempt's durable record is readable, so the settlement below reads a real record, not an absence",
+                      match read_back { RequestAutonomous => true _ => false })
+               RequestBindingAbsent => claim("the launch committed nothing durable -- the probe's premise is wrong", false)
+               RequestBindingUnreadable { reason: reason } =>
+                 claim("the durable record cannot be read (" + reason + ") -- the probe's premise is wrong", false)
+             }
+          && match read_log(instance: instance) {
+               Observed { events: events } =>
+                 claim("THE LEDGER SAW NOTHING: the item's log holds " + to_string(value: events)
+                       + " event(s) after a dispatch that ran -- not a Claimed, not a release, nothing",
+                      events == 0)
+               Unreadable { step: step, reason: reason } =>
+                 claim("the log could not be read (" + step + ": " + reason + ") -- an unreadable ledger is not the finding", false)
+             }
+          && match result_return_precheck(
+                 node_id: item() as String,
+                 attempt_key: attempt_key(),
+                 binding: attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()),
+                 envelopes: [],
+               ) {
+               ResultPrecheckSettled { outcome } => match outcome {
+                 ResultReturnNoRequest { node_id: node_id, attempt_key: key, reason } =>
+                   claim("THE SETTLEMENT CALLED THE SILENCE AN OUTCOME (" + reason + "): the result of work that ran was "
+                         + "returned to no one, as " + node_id + " attempt " + key,
+                        node_id == (item() as String) && key == attempt_key()
+                          && string_contains(s: reason, pattern: "no request"))
+                 _ => claim("the settlement said something else: " + outcome_words(outcome: outcome), false)
+               }
+               ResultPrecheckOwed { binding: owed } =>
+                 claim("the settlement OWED a result under " + (owed.claim as String)
+                       + " -- that is the changed behaviour, which belongs on the branch, not at main", false)
+             }
+    }
+  })
+  run.judged && run.torn_down
+}
+
+fn binding_words(binding: AttemptRequestBinding) -> String {
+  match binding {
+    RequestAutonomous => "autonomous: no request, no claim"
+    _ => "some other binding"
+  }
+}
+
+fn outcome_words(outcome: ResultReturnOutcome) -> String {
+  match outcome {
+    ResultReturnNoRequest { node_id: _, attempt_key: _, reason } => join(["ResultReturnNoRequest(", reason, ")"], "")
+    _ => "another settlement"
+  }
+}

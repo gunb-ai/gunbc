@@ -1,7 +1,15 @@
 module test.claim.anonymous_record_literal_roster_witness
 
-import gunbc.compile_census_probe { blocking_subject_census, census_verdict, census_verdict_all, total_blocking_census, census_exit }
-import std.process { ProcessExit }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  row_count,
+  rows_all,
+  row_located_blocking_eq,
+  single_module_fixture,
+  inline_fixture_module,
+  selector_all_blocking,
+  cmp_eq,
+}
 import std.types { Bool, String }
 
 import gunbc.instruments.multi_module_compile_fixture {
@@ -69,22 +77,42 @@ data arlz_omitted_required_field_source: String = "module arlz_default_red\ntype
 data arlz_named_literal_omitted_defaulted_field_source: String = "module arlz_default_named_ctl\ntype ZzArlzSpec3 {\n  a: Int\n  b: Int = 2\n}\n\ndata s: ZzArlzSpec3 = ZzArlzSpec3 { a: 1 }\n\nfn f() -> Int {\n  s.a\n}\n"
 
 // THE ACCEPTED HALF: omitting a field that carries a declared default owes nothing -- zero blocking rows.
-test fn an_omitted_field_with_a_declared_default_is_accepted_test() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: arlz_omitted_defaulted_field_source), holds: fn(n) { n == 0 }))
+test fn an_omitted_field_with_a_declared_default_is_accepted_test() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: arlz_omitted_defaulted_field_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0
+  )
 }
 
 // THE REFUSED HALF, PAIRED IN THIS SAME COMMIT: omitting a field that carries NO declared default refuses
 // with exactly one MissingField AT THE FIELD NAME ('a' -- the omitted required field, not the supplied
 // defaulted one), and the total blocking count is that single refusal, not a cascade.
-test fn an_omitted_field_without_a_declared_default_refuses_naming_the_field_test() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: blocking_subject_census(source: arlz_omitted_required_field_source, wanted_class: "MissingField", wanted_subject: "a"), holds: fn(n) { n == 1 }),
-    census_verdict(census: total_blocking_census(source: arlz_omitted_required_field_source), holds: fn(n) { n == 1 }),
+test fn an_omitted_field_without_a_declared_default_refuses_naming_the_field_test() -> CompileFixtureRow {
+  rows_all([
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: arlz_omitted_required_field_source)),
+      diagnostic_class: "MissingField",
+      subject_name: "a",
+      k: 1
+    ),
+    row_count(
+      fixture: single_module_fixture(source: inline_fixture_module(content: arlz_omitted_required_field_source)),
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(),
+      k: 1
+    ),
   ])
 }
 
 // THE NAMED-LITERAL CONTROL: the same declared-default omission through the NAMED constructor is accepted,
 // pinning that the default rule is the declaration's, not an artifact of the anonymous arm.
-test fn a_named_literal_omitting_a_declared_default_field_is_accepted_test() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: arlz_named_literal_omitted_defaulted_field_source), holds: fn(n) { n == 0 }))
+test fn a_named_literal_omitting_a_declared_default_field_is_accepted_test() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: arlz_named_literal_omitted_defaulted_field_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0
+  )
 }

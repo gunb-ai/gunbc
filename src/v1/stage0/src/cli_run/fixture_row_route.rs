@@ -213,6 +213,25 @@ enum CensusPredicate {
         cmp: CensusCmp,
         k: i64,
     },
+    /// `count(sel_a)` compared to `count(sel_b)` over ONE fixture, both selectors summed over the SAME
+    /// observed rows (never a second compile, unlike `row_census_pair`'s double fold). Reuses
+    /// `census_count_sum` and the existing `CensusCmp` (`Eq | AtLeast`); no new comparator. A census
+    /// that could not be taken is the runner's typed `CensusNotRunnable` (gated at the top of
+    /// `run_census_check`), so the row is never satisfied at `0 == 0` when the compile was unrunnable.
+    SelectorCountsEq {
+        sel_a: CensusSelector,
+        cmp: CensusCmp,
+        sel_b: CensusSelector,
+    },
+    /// THE PRIMARY-BLOCKING-CLASS test. The runner's selectors only SUM counts and have no notion of
+    /// row ORDER, so this is the one predicate that reads the census's FIRST blocking row: it holds iff
+    /// the first blocking row (in census order) has `diagnostic_class == expected_class`. It mirrors
+    /// `guarantee_probe_corpus::observation_is_blocking_refusal`, which is `census_primary_observation`
+    /// (first blocking row -> `RefusedTyped`) compared by class -- count is ignored and any number of
+    /// other classes may follow the primary. No blocking row at all -> `DidNotHold` (the seed reads that
+    /// as `AcceptedClean`, which is not a blocking refusal); an unrunnable census is the typed
+    /// `CensusNotRunnable` refused at the top of `run_census_check`.
+    PrimaryBlockingClass { expected_class: String },
 }
 
 /// THE SEVERITY filter a `Count` selector applies, closed: blocking rows only, advisory rows only, or
@@ -462,6 +481,22 @@ fn parse_census_predicate(
                     None => return Err("field `k` is absent".to_string()),
                 };
                 Ok(CensusPredicate::Count { selector, cmp, k })
+            }
+            "SelectorCountsEq" => {
+                let sel_a_value = ctx
+                    .field(fields, "selector_a")
+                    .ok_or_else(|| "`selector_a` is absent".to_string())?;
+                let sel_a = parse_census_selector(ctx, sel_a_value)?;
+                let cmp = parse_census_cmp(ctx, fields)?;
+                let sel_b_value = ctx
+                    .field(fields, "selector_b")
+                    .ok_or_else(|| "`selector_b` is absent".to_string())?;
+                let sel_b = parse_census_selector(ctx, sel_b_value)?;
+                Ok(CensusPredicate::SelectorCountsEq { sel_a, cmp, sel_b })
+            }
+            "PrimaryBlockingClass" => {
+                let expected_class = str_field(ctx, fields, "expected_class")?;
+                Ok(CensusPredicate::PrimaryBlockingClass { expected_class })
             }
             other => Err(format!(
                 "`CensusPredicate` variant `{other}` is not one the runner realizes"
@@ -1624,6 +1659,58 @@ fn run_census_check(
                 CheckVerdict::Held { detail }
             } else {
                 CheckVerdict::DidNotHold { detail }
+            }
+        }
+        CensusPredicate::SelectorCountsEq { sel_a, cmp, sel_b } => {
+            // Both sums come off the SAME observed rows: one fold, one fixture, two selectors. The
+            // comparator is the existing CensusCmp applied to (sum_a, sum_b) -- Eq means the two
+            // selector counts are equal, AtLeast means sel_a is at least sel_b. A NotRunnable census
+            // was already refused at the top of this fn, so this arm never sees an empty histogram.
+            let triples: Vec<CensusRowTriple> = observed_all
+                .iter()
+                .map(|r| {
+                    (
+                        r.diagnostic_class.clone(),
+                        r.subject_name.clone(),
+                        r.blocking,
+                        r.count,
+                    )
+                })
+                .collect();
+            let sum_a = census_count_sum(sel_a, &triples);
+            let sum_b = census_count_sum(sel_b, &triples);
+            let detail = format!(
+                "arm=census selector_counts_eq sum_a={sum_a} sel_a={sel_a:?} cmp={cmp:?} sum_b={sum_b} sel_b={sel_b:?}"
+            );
+            if census_count_holds(sum_a, cmp, sum_b) {
+                CheckVerdict::Held { detail }
+            } else {
+                CheckVerdict::DidNotHold { detail }
+            }
+        }
+        CensusPredicate::PrimaryBlockingClass { expected_class } => {
+            // The census is read in fold order; the primary is the first row that is blocking. This is
+            // the ONLY census predicate that depends on row order (the selectors only sum). A missing
+            // blocking row is the seed's AcceptedClean -> not a refusal -> DidNotHold; an unrunnable
+            // census was refused at the top of this fn, so we never reach here with no rows to trust.
+            match observed_all.iter().find(|r| r.blocking) {
+                None => CheckVerdict::DidNotHold {
+                    detail: format!(
+                        "arm=census primary_blocking_class expected={expected_class} observed=no_blocking_rows"
+                    ),
+                },
+                Some(first) => {
+                    let held = first.diagnostic_class == *expected_class;
+                    let detail = format!(
+                        "arm=census primary_blocking_class expected={expected_class} first_blocking_class={} subject={}",
+                        first.diagnostic_class, first.subject_name
+                    );
+                    if held {
+                        CheckVerdict::Held { detail }
+                    } else {
+                        CheckVerdict::DidNotHold { detail }
+                    }
+                }
             }
         }
     }
@@ -3385,8 +3472,22 @@ mod tests {
             cmp: CensusCmp::AtLeast,
             k: 0,
         };
-        // Two different predicates over the SAME shared observation both refuse.
-        for predicate in [&pin, &sum] {
+        // The two order-agnostic new predicates must obey the SAME gate: a compile that never produced
+        // a histogram is the typed refusal, never a SelectorCountsEq read as `0 == 0` (Held) and never a
+        // PrimaryBlockingClass read as "no blocking rows" (DidNotHold) -- both must REFUSE.
+        let counts_eq = CensusPredicate::SelectorCountsEq {
+            sel_a: CensusSelector::AllBlocking,
+            cmp: CensusCmp::Eq,
+            sel_b: CensusSelector::Classes {
+                classes: vec!["MissingField".to_string()],
+                severity: Severity::Blocking,
+            },
+        };
+        let primary = CensusPredicate::PrimaryBlockingClass {
+            expected_class: "MissingField".to_string(),
+        };
+        // Predicates over the SAME shared observation all refuse -- including the 0==0 trap arm.
+        for predicate in [&pin, &sum, &counts_eq, &primary] {
             match run_census_check(predicate, &not_runnable) {
                 CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable { .. }) => {}
                 other => {

@@ -752,7 +752,7 @@ fn elided_head_binding_entries(elided: Node, x: ResolveExpectation, path: Qualif
 }
 
 fn resolved_atom_recorded(node: Node, at: Node, binding: OccurrenceResolution) -> ResolvedAtom {
-  ResolvedAtom { node: node, bindings: occurrence_resolution_entries(n: at, binding: binding) }
+  ResolvedAtom { node: node, bindings: occurrence_resolution_entries(n: at, binding: binding), dependencies: declaration_dependency_entries(binding: binding) }
 }
 
 // type_scope IS THE TYPE-ROLE FRAME: the scope a name in a TYPE position resolves in. It is the
@@ -1679,6 +1679,51 @@ fn resolved_reference_node(identity: ResolvedReferenceIdentity, occurrence_id: N
   }
 }
 
+// THE ONE CLASSIFICATION AUTHORITY (moved out of v2.compiler.name_resolve's phase1 arm, manager
+// msg_b3538d3a (a)). It projects a BINDING -- not an entry -- to the declaration path it names, or
+// Absent. Entries bound to a lexical binder, parameter, type parameter, kernel symbol, admitted
+// kernel name, grammar token class or language-model mint name carry NO declaration dependency and
+// are dropped; roster, expected-type and generated-reference rung entries whose identity is a
+// declaration path are kept, exactly as the occurrence census reports them. The accepted rung table
+// exists ONCE, here; phase1 reads only the dependency carrier this module mints with it.
+fn resolved_declaration_path(binding: OccurrenceResolution) -> Optional<QualifiedName> {
+  match binding {
+    BoundByLexicalBinder { binding: _ } => optional_absent()
+    BoundToParameter { path: _ } => optional_absent()
+    BoundToTypeParameter { canonical: _ } => optional_absent()
+    BoundToDeclaration { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
+    BoundToDeclaration { identity: ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
+    BoundAdmittedKernelName { identity: _ } => optional_absent()
+    BoundByGrammarTokenClass { token_class: _ } => optional_absent()
+    BoundByLanguageModelMint { identity: _ } => optional_absent()
+    BoundCollectionRosterRung { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
+    BoundCollectionRosterRung { identity: ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
+    BoundByExpectedType { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
+    BoundByExpectedType { identity: ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
+    BoundByGeneratedReference { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
+    BoundByGeneratedReference { identity: ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
+  }
+}
+
+// THE DECLARATION DEPENDENCY CARRIER (manager msg_37249a8d P1, design GO msg_b3538d3a). A reference
+// the walk BINDS to a corpus declaration is a dependency of the declaration being walked, WHICHEVER
+// occurrence identity the reference carries: occurrence-resolution entries are occurrence-grain rows
+// for the census, gated on a minted key; dependencies here are declaration-grain edges and are not
+// gated. The populations stay distinct -- no occurrence id is minted for a dependency, no dependency
+// is dropped for an unkeyed (OccurrenceSynthetic/OccurrencePending) reference. COMPLETENESS PREMISE
+// (manager msg_b3538d3a (b), verified from source 2026-12-10): resolved_atom_recorded, through its
+// three entry-record siblings, is the only route by which the walk binds a reference to a
+// declaration; the only other OccurrenceResolutionEntry construction is the lexical-binder site in
+// resolve_frame_bound_reference, whose binding the classification drops, and every ChildWalk merge
+// forwards entries it was handed -- it mints none.
+fn declaration_dependency_entries(binding: OccurrenceResolution) -> List<QualifiedName> {
+  match resolved_declaration_path(binding: binding) {
+    Present { value: p } => [p]
+    Absent => []
+  }
+}
+
+
 type SymbolIndexAtomLookup
   = SymbolIndexAtomHit { path: QualifiedName }
   | SymbolIndexAtomAmbiguous { class: AmbiguousLookupClass }
@@ -1858,7 +1903,8 @@ fn resolve_bound_head_projection(
                       field_projection_node(base: acc, field: field_segment, source: n)
                     }
                   ),
-                  bindings: base.bindings
+                  bindings: base.bindings,
+                  dependencies: base.dependencies
                 },
                 diagnostics: pending
               )
@@ -2545,7 +2591,8 @@ fn resolve_lexical_reference_keyed(
       bindings: [OccurrenceResolutionEntry {
         reference: id,
         record: OccurrenceResolutionRecord { authored: occurrence_resolution_authored(n: n), binding: BoundByLexicalBinder { binding: binding } }
-      }]
+      }],
+      dependencies: []
     },
     diagnostics: pending
   }
@@ -2555,21 +2602,22 @@ fn resolve_lexical_reference_keyed(
 // for a reference that bound (by whatever frame, door or table answered), none for a literal.
 type ResolvedAtom {
   node: Node
-  bindings: List<OccurrenceResolutionEntry>
+  bindings: List<OccurrenceResolutionEntry>,
+  dependencies: List<QualifiedName>
 }
 
 // A CHECK OVER AN ATOM'S NODE THAT KEEPS THE ATOM'S BINDING RECORD: the check answers the node, and
 // the record the door wrote stays with it.
 fn resolved_atom_kept(atom: ResolvedAtom, checked: Outcome<Node>) -> Outcome<ResolvedAtom> {
   match checked {
-    Accepted { value: v, diagnostics: d } => Accepted { value: ResolvedAtom { node: v, bindings: atom.bindings }, diagnostics: d }
+    Accepted { value: v, diagnostics: d } => Accepted { value: ResolvedAtom { node: v, bindings: atom.bindings, dependencies: atom.dependencies }, diagnostics: d }
     Rejected { diagnostics: r } => Rejected { diagnostics: r }
   }
 }
 
 fn resolved_atom_plain(o: Outcome<Node>) -> Outcome<ResolvedAtom> {
   match o {
-    Accepted { value: v, diagnostics: d } => Accepted { value: ResolvedAtom { node: v, bindings: [] }, diagnostics: d }
+    Accepted { value: v, diagnostics: d } => Accepted { value: ResolvedAtom { node: v, bindings: [], dependencies: [] }, diagnostics: d }
     Rejected { diagnostics: r } => Rejected { diagnostics: r }
   }
 }
@@ -2591,7 +2639,7 @@ fn resolved_atom_node(o: Outcome<ResolvedAtom>) -> Outcome<Node> {
 
 fn resolve_walk_of_atom(o: Outcome<ResolvedAtom>) -> ResolveNodeWalk {
   match o {
-    Accepted { value: a, diagnostics: d } => ResolveWalkAccepted { value: a.node, diagnostics: d, bindings: a.bindings }
+    Accepted { value: a, diagnostics: d } => ResolveWalkAccepted { value: a.node, diagnostics: d, bindings: a.bindings, dependencies: a.dependencies }
     Rejected { diagnostics: r } => resolve_walk_refused_one(chain: r)
   }
 }
@@ -2939,7 +2987,7 @@ type InstantiationKinds
 // changes nothing else. `first` is therefore the one the old short-circuiting walk would have
 // stopped at, which is what makes the legacy projection below answer exactly what it answered.
 type ResolveNodeWalk
-  = ResolveWalkAccepted { value: Node, diagnostics: Diagnostics, bindings: List<OccurrenceResolutionEntry> }
+  = ResolveWalkAccepted { value: Node, diagnostics: Diagnostics, bindings: List<OccurrenceResolutionEntry>, dependencies: List<QualifiedName> }
   | ResolveWalkRefused {
       first: NonEmptyDiagnostics
       rest: List<NonEmptyDiagnostics>
@@ -2948,16 +2996,17 @@ type ResolveNodeWalk
       // the refusals. A refused tree is never returned, and this does not make it accepted: it is read
       // only by the binding census as binding_partial rows (v2.compiler.occurrence_resolution_census),
       // so a wave that moves one name of a still-refused module is judged at occurrence grain.
-      partial: List<OccurrenceResolutionEntry>
+      partial: List<OccurrenceResolutionEntry>,
+      partial_dependencies: List<QualifiedName>
     }
 
 fn resolve_walk_refused_one(chain: NonEmptyDiagnostics) -> ResolveNodeWalk {
-  ResolveWalkRefused { first: chain, rest: [], observation: ObservationComplete, partial: [] }
+  ResolveWalkRefused { first: chain, rest: [], observation: ObservationComplete, partial: [], partial_dependencies: [] }
 }
 
 fn resolve_walk_of_outcome(o: Outcome<Node>) -> ResolveNodeWalk {
   match o {
-    Accepted { value: v, diagnostics: d } => ResolveWalkAccepted { value: v, diagnostics: d, bindings: [] }
+    Accepted { value: v, diagnostics: d } => ResolveWalkAccepted { value: v, diagnostics: d, bindings: [], dependencies: [] }
     Rejected { diagnostics: r } => resolve_walk_refused_one(chain: r)
   }
 }
@@ -2968,8 +3017,8 @@ fn resolve_walk_of_outcome(o: Outcome<Node>) -> ResolveNodeWalk {
 // itself through resolve_walk_in_context.
 fn resolve_walk_outcome(w: ResolveNodeWalk) -> Outcome<Node> {
   match w {
-    ResolveWalkAccepted { value: v, diagnostics: d, bindings: _ } => Accepted { value: v, diagnostics: d }
-    ResolveWalkRefused { first: f, rest: _, observation: _, partial: _ } => Rejected { diagnostics: f }
+    ResolveWalkAccepted { value: v, diagnostics: d, bindings: _, dependencies: _ } => Accepted { value: v, diagnostics: d }
+    ResolveWalkRefused { first: f, rest: _, observation: _, partial: _, partial_dependencies: _ } => Rejected { diagnostics: f }
   }
 }
 
@@ -2984,12 +3033,12 @@ fn resolved_tree_outcome(
   type_declaration_modifiers: TypeDeclarationModifierChannel
 ) -> Outcome<ResolvedTree> {
   match w {
-    ResolveWalkAccepted { value: v, diagnostics: d, bindings: l } =>
+    ResolveWalkAccepted { value: v, diagnostics: d, bindings: l, dependencies: _ } =>
       Accepted {
         value: resolved_tree_of(root: v, symbol_index: symbol_index, closure_declarations: closure_declarations, module_outcomes: module_outcomes, outcome_index: outcome_index, member_kinds: member_kinds, type_declaration_modifiers: type_declaration_modifiers, bindings: l),
         diagnostics: d
       }
-    ResolveWalkRefused { first: f, rest: _, observation: _, partial: _ } => Rejected { diagnostics: f }
+    ResolveWalkRefused { first: f, rest: _, observation: _, partial: _, partial_dependencies: _ } => Rejected { diagnostics: f }
   }
 }
 
@@ -3000,14 +3049,15 @@ fn resolved_tree_outcome(
 // Advisories raised after the last refusal are dropped with the rejected tree, as they were.
 fn resolve_walk_prefix_pending(pending: Diagnostics, w: ResolveNodeWalk) -> ResolveNodeWalk {
   match w {
-    ResolveWalkAccepted { value: v, diagnostics: d, bindings: l } =>
-      ResolveWalkAccepted { value: v, diagnostics: diagnostics_merge(outer: pending, inner: d), bindings: l }
-    ResolveWalkRefused { first: f, rest: r, observation: o, partial: p } =>
+    ResolveWalkAccepted { value: v, diagnostics: d, bindings: l, dependencies: dl } =>
+      ResolveWalkAccepted { value: v, diagnostics: diagnostics_merge(outer: pending, inner: d), bindings: l, dependencies: dl }
+    ResolveWalkRefused { first: f, rest: r, observation: o, partial: p, partial_dependencies: dp } =>
       ResolveWalkRefused {
         first: rejected_with_pending(pending: pending, rejected: f),
         rest: r,
         observation: o,
-        partial: p
+        partial: p,
+        partial_dependencies: dp
       }
   }
 }
@@ -3019,7 +3069,8 @@ type ChildWalk {
   failures: List<NonEmptyDiagnostics>
   observation: ObservationCompleteness
   scope_prerequisite_refused: Bool
-  bindings: List<OccurrenceResolutionEntry>
+  bindings: List<OccurrenceResolutionEntry>,
+  deps: List<QualifiedName>
 }
 
 fn child_walk_init() -> ChildWalk {
@@ -3030,7 +3081,8 @@ fn child_walk_init() -> ChildWalk {
     failures: [],
     observation: ObservationComplete,
     scope_prerequisite_refused: false,
-    bindings: []
+    bindings: [],
+    deps: []
   }
 }
 
@@ -3043,7 +3095,8 @@ fn child_walk_refused(
   first: NonEmptyDiagnostics,
   rest: List<NonEmptyDiagnostics>,
   observation: ObservationCompleteness,
-  partial: List<OccurrenceResolutionEntry>
+  partial: List<OccurrenceResolutionEntry>,
+  partial_deps: List<QualifiedName>
 ) -> ChildWalk {
   ChildWalk {
     ordinal: w.ordinal + 1,
@@ -3055,11 +3108,12 @@ fn child_walk_refused(
     ),
     observation: observation_meet(a: w.observation, b: observation),
     scope_prerequisite_refused: w.scope_prerequisite_refused,
-    bindings: list_append(left: w.bindings, right: partial)
+    bindings: list_append(left: w.bindings, right: partial),
+    deps: list_append(left: w.deps, right: partial_deps)
   }
 }
 
-fn child_walk_accepted(w: ChildWalk, edge: Edge, d: Diagnostics, bindings: List<OccurrenceResolutionEntry>) -> ChildWalk {
+fn child_walk_accepted(w: ChildWalk, edge: Edge, d: Diagnostics, bindings: List<OccurrenceResolutionEntry>, deps: List<QualifiedName>) -> ChildWalk {
   ChildWalk {
     ordinal: w.ordinal + 1,
     edges: list_snoc_item(xs: w.edges, item: edge),
@@ -3067,7 +3121,8 @@ fn child_walk_accepted(w: ChildWalk, edge: Edge, d: Diagnostics, bindings: List<
     failures: w.failures,
     observation: w.observation,
     scope_prerequisite_refused: w.scope_prerequisite_refused,
-    bindings: list_append(left: w.bindings, right: bindings)
+    bindings: list_append(left: w.bindings, right: bindings),
+    deps: list_append(left: w.deps, right: deps)
   }
 }
 
@@ -3082,16 +3137,17 @@ fn child_walk_unobservable(w: ChildWalk, reason: Symbol) -> ChildWalk {
     failures: w.failures,
     observation: ObservationIncomplete { reason: reason },
     scope_prerequisite_refused: w.scope_prerequisite_refused,
-    bindings: w.bindings
+    bindings: w.bindings,
+    deps: w.deps
   }
 }
 
 fn child_walk_step(w: ChildWalk, e: Edge, r: ResolveNodeWalk) -> ChildWalk {
   match r {
-    ResolveWalkRefused { first: f, rest: rs, observation: o, partial: p } =>
-      child_walk_refused(w: w, first: f, rest: rs, observation: o, partial: p)
-    ResolveWalkAccepted { value: t, diagnostics: ed, bindings: l } =>
-      child_walk_accepted(w: w, edge: Edge { label: e.label, target: t, declaration: e.declaration }, d: ed, bindings: l)
+    ResolveWalkRefused { first: f, rest: rs, observation: o, partial: p, partial_dependencies: dp } =>
+      child_walk_refused(w: w, first: f, rest: rs, observation: o, partial: p, partial_deps: dp)
+    ResolveWalkAccepted { value: t, diagnostics: ed, bindings: l, dependencies: l2 } =>
+      child_walk_accepted(w: w, edge: Edge { label: e.label, target: t, declaration: e.declaration }, d: ed, bindings: l, deps: l2)
   }
 }
 
@@ -3106,10 +3162,11 @@ fn child_walk_step_prerequisite(w: ChildWalk, e: Edge, r: ResolveNodeWalk) -> Ch
     failures: stepped.failures,
     observation: stepped.observation,
     scope_prerequisite_refused: match r {
-      ResolveWalkRefused { first: _, rest: _, observation: _, partial: _ } => true
-      ResolveWalkAccepted { value: _, diagnostics: _, bindings: _ } => false
+      ResolveWalkRefused { first: _, rest: _, observation: _, partial: _, partial_dependencies: _ } => true
+      ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => false
     },
-    bindings: stepped.bindings
+    bindings: stepped.bindings,
+    deps: stepped.deps
   }
 }
 
@@ -3126,7 +3183,8 @@ fn child_walk_node(w: ChildWalk, n: Node) -> ResolveNodeWalk {
           ResolveWalkAccepted {
             value: node_with_occurrence_id(kind: n.kind, children: w.edges, occurrence_id: n.occurrence_id),
             diagnostics: w.pending,
-            bindings: w.bindings
+            bindings: w.bindings,
+            dependencies: w.deps
           }
         ObservationIncomplete { reason: _ } =>
           resolve_walk_refused_one(chain: diagnostics_singleton(d: Diagnostic {
@@ -3136,7 +3194,7 @@ fn child_walk_node(w: ChildWalk, n: Node) -> ResolveNodeWalk {
           }))
       }
     Cons { head: first, tail: rest } =>
-      ResolveWalkRefused { first: first, rest: rest, observation: w.observation, partial: w.bindings }
+      ResolveWalkRefused { first: first, rest: rest, observation: w.observation, partial: w.bindings, partial_dependencies: w.deps }
   }
 }
 
@@ -3523,7 +3581,7 @@ fn resolve_sole_declared_payload_path(ctx: ResolveContext, paths: List<Qualified
 // comparing an atom's spelling to `_`.
 fn resolve_pattern_node_walk(ctx: ResolveContext, pat: Node) -> ResolveNodeWalk {
   if is_wildcard_pattern(pattern: pat) {
-    ResolveWalkAccepted { value: pat, diagnostics: None, bindings: [] }
+    ResolveWalkAccepted { value: pat, diagnostics: None, bindings: [], dependencies: [] }
   } else {
     match construct_tag_optional(n: pat) {
       Absent => resolve_node_walk(ctx: ctx, n: pat)
@@ -3564,8 +3622,8 @@ fn resolve_construct_walk_with_tag(
   field: fn(Edge, Optional<QualifiedName>) -> ResolveNodeWalk
 ) -> ResolveNodeWalk {
   let tag_path = match tag {
-    ResolveWalkAccepted { value: resolved, diagnostics: _, bindings: _ } => declaration_reference_path_optional(node: resolved)
-    ResolveWalkRefused { first: _, rest: _, observation: _, partial: _ } => Absent
+    ResolveWalkAccepted { value: resolved, diagnostics: _, bindings: _, dependencies: _ } => declaration_reference_path_optional(node: resolved)
+    ResolveWalkRefused { first: _, rest: _, observation: _, partial: _, partial_dependencies: _ } => Absent
   }
   child_walk_node(n: n, w: fold(n.children, init: child_walk_init(), f: fn(acc, e) {
     if edge_is_core(e: e, marker: ConstructTagEdge) {
@@ -3747,7 +3805,8 @@ fn resolve_elided_construct_walk(ctx: ResolveContext, n: Node, x: ResolveExpecta
                 tag: ResolveWalkAccepted {
                   value: declaration_reference_node(qn: path, occurrence_id: elided.occurrence_id),
                   diagnostics: None,
-                  bindings: elided_head_binding_entries(elided: elided, x: x, path: path)
+                  bindings: elided_head_binding_entries(elided: elided, x: x, path: path),
+                  dependencies: [path]
                 },
                 field: fn(e, record) { resolve_record_field_edge(ctx: ctx, e: e, record: record) }
               )
@@ -3940,12 +3999,12 @@ fn resolve_map_literal_entries(ctx: ResolveContext, n: Node, entries: List<MapIn
           })
           let carrier = node_with_occurrence_id(kind: ComputationNode { behavior: Transform }, children: [], occurrence_id: n.occurrence_id)
           match child_walk_node(w: walked, n: carrier) {
-            ResolveWalkRefused { first: f, rest: r, observation: o, partial: p } => ResolveWalkRefused { first: f, rest: r, observation: o, partial: p }
-            ResolveWalkAccepted { value: resolved, diagnostics: d, bindings: l } =>
+    ResolveWalkRefused { first: f, rest: r, observation: o, partial: p, partial_dependencies: dp } => ResolveWalkRefused { first: f, rest: r, observation: o, partial: p, partial_dependencies: dp }
+    ResolveWalkAccepted { value: resolved, diagnostics: d, bindings: l, dependencies: dl } =>
               match resolve_map_pairs(pairs: resolve_map_pair_targets(items: resolved.children)) {
                 ResolveMapPairMalformed { at: p } => resolve_anonymous_record_refused(n: p, reason: ^resolve_anonymous_map_entry_malformed)
                 ResolveMapPairsRead { entries: resolved_entries } =>
-                  ResolveWalkAccepted { value: lower_map_introduction(entries: resolved_entries, source: n), diagnostics: d, bindings: l }
+                  ResolveWalkAccepted { value: lower_map_introduction(entries: resolved_entries, source: n), diagnostics: d, bindings: l, dependencies: dl }
               }
           }
       }
@@ -3957,7 +4016,7 @@ fn resolve_map_literal_entries(ctx: ResolveContext, n: Node, entries: List<MapIn
 fn resolve_map_entry_walk(ctx: ResolveContext, entry: Node, value_x: ResolveExpectation) -> ResolveNodeWalk {
   child_walk_node(n: entry, w: fold(entry.children, init: child_walk_init(), f: fn(acc, e) {
     if acc.ordinal == 0 {
-      child_walk_step(w: acc, e: e, r: ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [] })
+        child_walk_step(w: acc, e: e, r: ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [], dependencies: [] })
     } else {
       match e.label {
         Authored { name: nm } =>
@@ -4350,8 +4409,8 @@ fn resolve_candidate_is_value(ctx: ResolveContext, candidate: LexicalBindingCand
 fn resolve_catch_all_binder_read_gate(ctx: ResolveContext, pat: Node, walk: ResolveNodeWalk) -> ResolveNodeWalk {
   match walk {
     // Workaround for gunbc.recurring_failure_mode accepted_source_emits_uncompilable_target (x): bind one field of an all-wildcard multi-field pattern; delete when the emitter keeps the braces.
-    ResolveWalkRefused { first: _first, rest: _, observation: _, partial: _ } => walk
-    ResolveWalkAccepted { value: _, diagnostics: _, bindings: bindings } =>
+    ResolveWalkRefused { first: _first, rest: _, observation: _, partial: _, partial_dependencies: _ } => walk
+    ResolveWalkAccepted { value: _, diagnostics: _, bindings: bindings, dependencies: _ } =>
       if any(xs: pattern_binders(ctx: ctx, pat: pat), predicate: fn(c) {
         match c.site {
           ArmPatternBinderSite => !resolve_binder_site_read(site: c.atom.occurrence_id, bindings: bindings)
@@ -4448,7 +4507,7 @@ fn resolve_arm_scope_exit_bind(arm_ctx: ResolveContext, outer_ctx: ResolveContex
           ),
           f: fn(acc, e) {
             if edge_is_core(e: e, marker: MatchArmScopeExitEdge) {
-              child_walk_step(w: acc, e: e, r: ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [] })
+              child_walk_step(w: acc, e: e, r: ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [], dependencies: [] })
             } else if edge_is_type_annotation(e: e) {
               child_walk_step(w: acc, e: e, r: resolve_type_role_target(ctx: outer_ctx, target: e.target))
             } else {
@@ -4530,7 +4589,7 @@ fn resolve_node_walk_entered(
         Present { value: path } =>
           match resolve_generated_declaration_reference(ctx: ctx, n: n, path: path) {
             Accepted { value: v, diagnostics: d } =>
-              ResolveWalkAccepted { value: v, diagnostics: d, bindings: generated_reference_binding_entries(n: n, path: path) }
+              ResolveWalkAccepted { value: v, diagnostics: d, bindings: generated_reference_binding_entries(n: n, path: path), dependencies: [path] }
             Rejected { diagnostics: r } => resolve_walk_refused_one(chain: r)
           }
         Absent =>
@@ -4613,8 +4672,8 @@ fn resolve_no_admitted_kinds() -> List<InstantiationPosition> {
 
 fn resolve_instantiation_head_kinds(ctx: ResolveContext, head_walk: ResolveNodeWalk) -> InstantiationKinds {
   match head_walk {
-    ResolveWalkAccepted { value: head, diagnostics: _, bindings: _ } => resolve_instantiation_argument_kinds(ctx: ctx, head: head)
-    ResolveWalkRefused { first: _, rest: _, observation: _, partial: _ } => InstantiationKindsOutsideCheck
+    ResolveWalkAccepted { value: head, diagnostics: _, bindings: _, dependencies: _ } => resolve_instantiation_argument_kinds(ctx: ctx, head: head)
+    ResolveWalkRefused { first: _, rest: _, observation: _, partial: _, partial_dependencies: _ } => InstantiationKindsOutsideCheck
   }
 }
 
@@ -4733,16 +4792,16 @@ fn resolve_instantiation_argument_ctx(ctx: ResolveContext, kinds: List<Instantia
 // ambiguity where the head resolved.
 fn resolve_type_application(ctx: ResolveContext, walked: ResolveNodeWalk) -> ResolveNodeWalk {
   match walked {
-    ResolveWalkAccepted { value: resolved, diagnostics: d, bindings: l } =>
+    ResolveWalkAccepted { value: resolved, diagnostics: d, bindings: l, dependencies: dl } =>
       match resolve_type_application_refusal_optional(ctx: ctx, n: resolved) {
         Absent =>
           match resolve_optional_application_contract_refusal_optional(ctx: ctx, n: resolved) {
-            Absent => ResolveWalkAccepted { value: resolved, diagnostics: d, bindings: l }
+            Absent => ResolveWalkAccepted { value: resolved, diagnostics: d, bindings: l, dependencies: dl }
             Present { value: refusal } => resolve_walk_refused_one(chain: diagnostics_singleton(d: refusal))
           }
         Present { value: refusal } => resolve_walk_refused_one(chain: diagnostics_singleton(d: refusal))
       }
-    ResolveWalkRefused { first: _, rest: _, observation: _, partial: _ } => walked
+    ResolveWalkRefused { first: _, rest: _, observation: _, partial: _, partial_dependencies: _ } => walked
   }
 }
 
@@ -5093,7 +5152,7 @@ fn resolve_loop_carrier_binder(ctx: ResolveContext, carrier: Node) -> ResolveNod
     TypeNode { connective: Atom { identity: id } } =>
       match lookup_chain(s: ctx.scope, name: id) {
         Accepted { value: BoundInFrame { canonical: canonical, kind: _ }, diagnostics: pending } =>
-          ResolveWalkAccepted { value: canonical_atom(identity: canonical, occurrence_id: carrier.occurrence_id), diagnostics: pending, bindings: [] }
+          ResolveWalkAccepted { value: canonical_atom(identity: canonical, occurrence_id: carrier.occurrence_id), diagnostics: pending, bindings: [], dependencies: [] }
         _ => resolve_walk_of_atom(o: resolve_atom_answer(ctx: ctx, n: carrier, identity: id))
       }
     _ => resolve_node_walk(ctx: ctx, n: carrier)
@@ -5293,9 +5352,9 @@ fn resolve_where_refinement_clause(ctx: ResolveContext, n: Node) -> ResolveNodeW
           if sym == ^grammar_production_captured_node_projection {
             resolve_where_predicate_set(ctx: ctx, set: e.target)
           } else {
-            ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [] }
+        ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [], dependencies: [] }
           }
-        StructuralLabel { label: _ } => ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [] }
+    StructuralLabel { label: _ } => ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [], dependencies: [] }
         Positional => resolve_walk_refused_one(chain: diagnostics_singleton(d: malformed_tree_diagnostic(n: e.target)))
       }
     )
@@ -5320,7 +5379,7 @@ fn resolve_child_edge(
     Positional =>
       if ctx.under_module_root
         && dag_resolve_preserve_module_metadata_subtree(node: e.target) {
-        ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [] }
+        ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [], dependencies: [] }
       } else {
         resolve_node_walk(ctx: ctx, n: e.target)
       }
@@ -5331,7 +5390,7 @@ fn resolve_child_edge(
 // (label_sort_key), except a preserved metadata edge, which is accepted as its own target.
 fn resolve_labeled_child_edge(ctx: ResolveContext, e: Edge) -> ResolveNodeWalk {
   if ctx.under_module_root && resolve_preserve_module_root_named_edge(e: e) {
-    ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [] }
+        ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [], dependencies: [] }
   } else {
     let child_ctx = if ctx.under_module_root && !dag_surface_module_header_metadata_edge(e: e) && !binder_node_edge(e: e) {
       resolve_ctx_snoc_position(ctx: ctx, segment: label_sort_key(label: e.label))
@@ -5382,7 +5441,7 @@ fn arrow_domain_has_named_bindings(n: Node) -> Bool {
 fn resolve_value_projection_walk(ctx: ResolveContext, n: Node) -> ResolveNodeWalk {
   child_walk_node(n: n, w: fold(n.children, init: child_walk_init(), f: fn(acc, e) {
     match field_projection_edge_field_optional(e: e) {
-      Present { value: _ } => child_walk_step(w: acc, e: e, r: ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [] })
+      Present { value: _ } => child_walk_step(w: acc, e: e, r: ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [], dependencies: [] })
       Absent => child_walk_step(w: acc, e: e, r: resolve_child_edge(ctx: ctx, e: e))
     }
   }))
@@ -5531,10 +5590,10 @@ fn resolve_type_param_binder(ctx: ResolveContext, binder: Node) -> ResolveNodeWa
 fn resolve_type_param_binder_kind(ctx: ResolveContext, binder: Node, identity: Symbol) -> ResolveNodeWalk {
   match type_param_kind_optional(binder: binder) {
     Absent =>
-      ResolveWalkAccepted { value: canonical_atom(identity: identity, occurrence_id: binder.occurrence_id), diagnostics: None, bindings: [] }
+      ResolveWalkAccepted { value: canonical_atom(identity: identity, occurrence_id: binder.occurrence_id), diagnostics: None, bindings: [], dependencies: [] }
     Present { value: kind } =>
       match resolve_node_walk(ctx: ctx, n: kind) {
-        ResolveWalkAccepted { value: resolved_kind, diagnostics: d, bindings: l } =>
+        ResolveWalkAccepted { value: resolved_kind, diagnostics: d, bindings: l, dependencies: dl } =>
           ResolveWalkAccepted {
             value: node_with_occurrence_id(
               kind: TypeNode { connective: Atom { identity: identity } },
@@ -5542,9 +5601,10 @@ fn resolve_type_param_binder_kind(ctx: ResolveContext, binder: Node, identity: S
               occurrence_id: binder.occurrence_id
             ),
             diagnostics: d,
-            bindings: l
+            bindings: l,
+            dependencies: dl
           }
-        ResolveWalkRefused { first: f, rest: r, observation: o, partial: p } => ResolveWalkRefused { first: f, rest: r, observation: o, partial: p }
+        ResolveWalkRefused { first: f, rest: r, observation: o, partial: p, partial_dependencies: dp } => ResolveWalkRefused { first: f, rest: r, observation: o, partial: p, partial_dependencies: dp }
       }
   }
 }
@@ -5554,7 +5614,7 @@ fn resolve_type_param_binder_kind(ctx: ResolveContext, binder: Node, identity: S
 fn resolve_type_params_conj(ctx: ResolveContext, conj: Node) -> ResolveNodeWalk {
   child_walk_node(n: conj, w: fold(conj.children, init: child_walk_init(), f: fn(acc, e) {
     if edge_is_core(e: e, marker: ArrowSignatureOrderEdge) {
-      child_walk_step(w: acc, e: e, r: ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [] })
+      child_walk_step(w: acc, e: e, r: ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [], dependencies: [] })
     } else {
       child_walk_step(w: acc, e: e, r: resolve_type_param_binder(ctx: ctx, binder: e.target))
     }
@@ -5700,7 +5760,7 @@ fn resolve_arrow_node_admitted(outer_ctx: ResolveContext, ctx: ResolveContext, n
       ArrowTypeParamsSlot =>
         child_walk_step(w: acc, e: e, r: resolve_type_params_slot(ctx: outer_ctx, arrow: n, value_params: value_params, conj: e.target))
       ArrowCarriedSlot =>
-        child_walk_step(w: acc, e: e, r: ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [] })
+              child_walk_step(w: acc, e: e, r: ResolveWalkAccepted { value: e.target, diagnostics: None, bindings: [], dependencies: [] })
       ArrowResourceRequirementsSlot =>
         child_walk_step(w: acc, e: e, r: resolve_arrow_resource_requirements(ctx: resolve_ctx_type_role(ctx: inner_ctx, scope: slot_scope), requirements: e.target))
       ArrowBodyOrNamedSlot =>
@@ -5795,7 +5855,7 @@ fn resolve_binder_part(type_ctx: ResolveContext, default_ctx: ResolveContext, pa
 fn resolve_arrow_resource_requirements(ctx: ResolveContext, requirements: Node) -> ResolveNodeWalk {
   match requirements.kind {
     TypeNode { connective: Atom { identity: _ } } =>
-      ResolveWalkAccepted { value: requirements, diagnostics: None, bindings: [] }
+      ResolveWalkAccepted { value: requirements, diagnostics: None, bindings: [], dependencies: [] }
     // total over Connective and Behavior: every variant is named here, so adding a variant must be handled at this site.
     TypeNode { connective: Conj } => resolve_arrow_resource_requirement_members(ctx: ctx, requirements: requirements)
     TypeNode { connective: Disj } => resolve_arrow_resource_requirement_members(ctx: ctx, requirements: requirements)
@@ -5815,11 +5875,11 @@ fn resolve_arrow_resource_requirements(ctx: ResolveContext, requirements: Node) 
 // names declarations.
 fn resolve_arrow_resource_requirement_members(ctx: ResolveContext, requirements: Node) -> ResolveNodeWalk {
   match resolve_node_walk(ctx: ctx, n: requirements) {
-    ResolveWalkRefused { first: f, rest: rs, observation: o, partial: p } => ResolveWalkRefused { first: f, rest: rs, observation: o, partial: p }
-    ResolveWalkAccepted { value: resolved, diagnostics: d, bindings: l } =>
+    ResolveWalkRefused { first: f, rest: rs, observation: o, partial: p, partial_dependencies: dp } => ResolveWalkRefused { first: f, rest: rs, observation: o, partial: p, partial_dependencies: dp }
+    ResolveWalkAccepted { value: resolved, diagnostics: d, bindings: l, dependencies: dl } =>
       match resolve_requirement_member_refusal_optional(index: ctx.namespace.symbol_index, members: resolved.children) {
         Present { value: refusal } => resolve_walk_refused_one(chain: diagnostics_singleton(d: refusal))
-        Absent => ResolveWalkAccepted { value: resolved, diagnostics: d, bindings: l }
+        Absent => ResolveWalkAccepted { value: resolved, diagnostics: d, bindings: l, dependencies: dl }
       }
   }
 }
@@ -5864,7 +5924,7 @@ fn resolve_requirement_diagnostic(reason: Symbol, n: Node) -> Diagnostic {
 fn resolve_bind_binder_target(t: Node) -> ResolveNodeWalk {
   match t.kind {
     TypeNode { connective: Atom { identity: id } } =>
-      ResolveWalkAccepted { value: canonical_atom(identity: id, occurrence_id: t.occurrence_id), diagnostics: None, bindings: [] }
+      ResolveWalkAccepted { value: canonical_atom(identity: id, occurrence_id: t.occurrence_id), diagnostics: None, bindings: [], dependencies: [] }
     // total over Connective and Behavior: every variant is named here, so adding a variant must be handled at this site.
     TypeNode { connective: Conj } =>
       resolve_walk_refused_one(chain: diagnostics_singleton(d: malformed_tree_diagnostic(n: t)))

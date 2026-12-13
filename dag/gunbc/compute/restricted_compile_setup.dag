@@ -61,7 +61,7 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_approved_kernel_release, restricted_compile_approved_net_dev, restricted_compile_approved_systemd_version, restricted_compile_empty_root,
   RestrictedCompileApproved, RestrictedCompileUnapproved,
 }
-import gunbc.compute.restricted_compile_time_rule { restricted_compile_times, RestrictedCompileTimesDerived, RestrictedCompileTimesRefused }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_times_for_host, RestrictedCompileTimesDerived, RestrictedCompileTimesMeasuring, RestrictedCompileTimesRefused, restricted_compile_measuring_line }
 import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes, remote_build_serve_hand_off }
 import gunbc.resolved_program_store_root { resolved_program_store_root }
 import extdeps.tools.util_linux_setpriv { setpriv_reuid_regid_argv }
@@ -723,9 +723,13 @@ fn restricted_compile_setup_cli(host: String, mode: String = "print", serve_bina
   if !restricted_compile_host_admitted(host: host) {
     restricted_compile_mode_refused(reason: concat("restricted-compile setup: not an intended restricted compile host: ", host))
   } else {
-    match restricted_compile_times() {
+    match restricted_compile_times_for_host(host: host as HostIdentity) {
       RestrictedCompileTimesRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused, the time rule does not derive the limits: ", reason))
       RestrictedCompileTimesDerived { times } => restricted_compile_setup_standing(host: host, mode: mode, serve_binary: serve_binary, times: times)
+      // THE MEASURING STANDING IS SAID, NOT ONLY RENDERED: the units carry the outer bound so the launch check can
+      // run, and the first line of setup's answer names the standing and what would end it.
+      RestrictedCompileTimesMeasuring { times, host: h, architecture, read_obligation } =>
+        restricted_compile_with_first_line(response: restricted_compile_setup_standing(host: host, mode: mode, serve_binary: serve_binary, times: times), line: restricted_compile_measuring_line(host: h, architecture: architecture, read_obligation: read_obligation))
     }
   }
 }
@@ -841,6 +845,13 @@ fn restricted_compile_running_systemd() -> String? {
   }
 }
 
+fn restricted_compile_with_first_line(response: CliWireResponse, line: String) -> CliWireResponse {
+  match response {
+    CliWirePrintable { bytes, exit } => CliWirePrintable { bytes: join([line, "\n", bytes], ""), exit: exit }
+    _ => response
+  }
+}
+
 fn restricted_compile_mode_refused(reason: String) -> CliWireResponse {
   CliWirePrintable { bytes: concat(reason, "\n"), exit: ExitFailure { code: 2, reason: reason } }
 }
@@ -849,16 +860,20 @@ fn restricted_compile_check_cli(host: String) -> CliWireResponse {
   if !restricted_compile_host_admitted(host: host) {
     restricted_compile_mode_refused(reason: concat("restricted-compile check: not an intended restricted compile host: ", host))
   } else {
-    match restricted_compile_times() {
+    match restricted_compile_times_for_host(host: host as HostIdentity) {
       RestrictedCompileTimesRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused, the time rule does not derive the limits: ", reason))
-      RestrictedCompileTimesDerived { times } => restricted_compile_check_standing(host: host, times: times)
+      RestrictedCompileTimesDerived { times } => restricted_compile_check_standing(host: host, times: times, standing: [])
+      // A HOST IN ITS MEASURING STANDING DOES NOT PASS ITS LAUNCH CHECK: every other finding is read as usual, and
+      // this one does not hold until the architecture's work is read and committed.
+      RestrictedCompileTimesMeasuring { times, host: h, architecture, read_obligation } =>
+        restricted_compile_check_standing(host: host, times: times, standing: [RestrictedCompileFinding { subject: "time rule", holds: false, detail: restricted_compile_measuring_line(host: h, architecture: architecture, read_obligation: read_obligation) }])
     }
   }
 }
 
 // THE CHECK WITH THE TIME RULE'S TIMES (gunbc.compute.restricted_compile_time_rule): the installed units must equal
 // the ones rendered with them.
-fn restricted_compile_check_standing(host: String, times: RemoteBuildRenderedTimes) -> CliWireResponse {
+fn restricted_compile_check_standing(host: String, times: RemoteBuildRenderedTimes, standing: List<RestrictedCompileFinding>) -> CliWireResponse {
   match restricted_compile_standing_for_host(host: host as HostIdentity) {
     RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused, the route is not approved: ", reason))
     RestrictedCompileApproved { bundle, limits } =>
@@ -870,7 +885,7 @@ fn restricted_compile_check_standing(host: String, times: RemoteBuildRenderedTim
           let findings = concat(concat(
             restricted_compile_unit_findings(units: units, installed: installed, dropins_present: dropins),
             restricted_compile_reload_findings(units: units, need_reload: map(units, u => restricted_compile_need_reload(unit: u.name))),
-          ), [restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_optional(path: restricted_compile_approved_systemd_version()))])
+          ), concat([restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_optional(path: restricted_compile_approved_systemd_version()))], standing))
           let text = restricted_compile_findings_text(findings: findings)
           if all(findings, f => f.holds) {
             CliWirePrintable { bytes: concat(text, "\n"), exit: ExitSuccess }
