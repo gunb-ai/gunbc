@@ -60,21 +60,31 @@ import gunbc.parse_verdict_publish {
 }
 
 // THE PULL-REQUEST SIDE OF THE PARSE-VERDICT CACHE (gunbc.parse_verdict_publish is the main side).
-// A pull-request run restores the ONE cache unit (identity + receipts, same path set, same key) that
-// main saved for the nearest published ancestor of base.sha, then walks the population with
-// `--reuse-from`; the verb (v2.cli.parse_verdict_reuse) reads them and decides each module's
+// A pull-request run restores the ONE cache unit (identity + receipts, same path set, same key) that the
+// scheduled audit published for THIS content -- <compiler identity>-<population digest> -- then walks the
+// population with `--reuse-from`; the verb (v2.cli.parse_verdict_reuse) reads them and decides each module's
 // standing. NOTHING HERE DECIDES REUSE: a restore that found no entry leaves no file, and the verb
 // reads that as a typed miss (MissIdentityAbsent / MissEntryAbsent), so eviction is a re-parse and
-// never a pass and never an error (gunbc.design_argument::fail_closed). The restore keys are exact; there are no
-// restore-keys, because a prefix hit would be a near identity and reuse is exact or it is a miss.
+// never a pass and never an error (gunbc.design_argument::fail_closed).
+//
+// WHERE THE NO-PREFIX RULE NO LONGER APPLIES: this family asks for its exact content key AND declares
+// `restore-keys: <compiler identity>-`, which returns the newest entry published for that compiler. That is
+// safe here, and only here, because reuse is decided per module on the module's own sealed source digest and
+// the compiler that produced it (parse_verdict_standing): a prefix hit on a population that has since changed
+// costs the changed modules a MISS and reuses the unchanged ones -- never a verdict (the fast-lane family in
+// gunbc/read_set_restore.dag, which restores a compiler PRODUCT, keeps exact-match keys with no restore-keys,
+// where a prefix hit would be somebody else's build). Authority:
+// gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01.
 //
 // The guard is derived from the pull-request scope in the cache model, as the publisher's is from the
 // default-branch scope, so the two sides cannot both fire on one event.
 
 data parse_verdict_locate_step_name: String = "Locate first-parent ancestors of base.sha"
 data parse_verdict_locate_step_id: String = "parse_ancestors"
-data parse_verdict_record_step_name: String = "Record the restored parse-verdict ancestor"
-data parse_verdict_reuse_walk_step_name: String = "Walk parse-population reusing the nearest published ancestor's receipts"
+// THE RECORD NAMES THE PUBLICATION THE RESTORE ACTUALLY MATCHED (the key actions/cache reported), not an
+// ancestor commit: the family that consults no locator reports what it consulted.
+data parse_verdict_record_step_name: String = "Record the restored parse-verdict publication"
+data parse_verdict_reuse_walk_step_name: String = "Walk parse-population reusing the published receipts for this content"
 
 fn parse_verdict_restore_if() -> String {
   serialize_expression(expression: materialization_scope_guard(scope: GhaCachePullRequestMergeRefScope))
