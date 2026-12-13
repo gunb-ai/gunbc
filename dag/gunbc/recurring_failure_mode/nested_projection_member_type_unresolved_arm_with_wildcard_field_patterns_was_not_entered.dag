@@ -1,0 +1,33 @@
+module gunbc.recurring_failure_mode.nested_projection_member_type_unresolved_arm_with_wildcard_field_patterns_was_not_entered
+
+import std.types { NonEmptyStr }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
+import gunbc.rung_climb { AwaitsOneGrounding, GroundingUndeclared }
+
+// ONE MEASURED NON-ENTRY, NOT A RULE ABOUT WILDCARDS. In one claim-route control, an arm written
+// `ProjectionMemberTypeUnresolved { qualified_name: ..., site: _, cause: _ }` -- explicit wildcards in
+// the two unread fields of a NESTED match scrutinee -- was not entered, while the byte-comparable body
+// with every field bound to a NAME entered both arms. This row records that observation and its cost
+// signature, and says plainly what it does NOT say: field wildcards are NOT inert in general (the very
+// route that measured them uses them and they match), and the mechanism is UNRESOLVED because the
+// landed change confounded the discriminator.
+
+data nested_projection_member_type_unresolved_arm_with_wildcard_field_patterns_was_not_entered: RecurringFailureMode = RecurringFailureMode {
+  identity: "nested_projection_member_type_unresolved_arm_with_wildcard_field_patterns_was_not_entered" as NonEmptyStr,
+
+  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: BelowCeiling { current: FoundOnRung { rung: Mitigatable }, ceiling: MechanicallyPreventable, blocker: AwaitsOneGrounding { grounding: GroundingUndeclared }, trigger_capability: "a RETAINED discriminator: a claim-route witness pinning the same arm in both spellings (wildcard fields and bound fields) to one verdict, differing only in pattern style, so the non-entry is isolated to the patterns or eliminated as confounding -- until such a witness exists the mechanism stays unresolved and no general wildcard rule may be stated from this row" } },
+
+  receipts: [
+    "**ONE claim-route arm with explicit wildcard FIELD patterns was not entered** (INVALID STATE: the variant and shape match, yet evaluation falls through as if the arm could not be entered, with no diagnostic and no counted refusal; the claim answers as a false verdict on correct code). The OBSERVED case, stated narrowly: the outer arm `ProjectionMemberTypeUnresolved { qualified_name: ..., site: _, cause: _ }` of a nested match in the foreign-checked-tree control -- the wildcards sit on two unread fields of a variant carried one level deep inside a `ResolvedMemberTypeNotResolved` arm. This row claims nothing beyond that context.",
+    "WHERE, cited by measurement. Found on the claim route (interpreter) at head 37cad8373c while writing the foreign-checked-tree control for node://resolved-data-initializer-projection-is-compiler-output (gunbc PR #17820), in `test.claim.decl_facts_reflection_witness` `w_producer_refuses_a_checked_output_that_is_not_this_resolutions`. The discriminator was COST, not verdict text: the wildcard version DID-NOT-HOLD at 4,180,000 eval_steps -- exactly ONE leg's cost, i.e. the conjunct's arm was never entered -- while the byte-comparable body with bound names HELD with both legs evaluated (5.5M steps total). The bound-name form is what landed; every arm in it binds a name, including fields it does not read.",
+    "WHAT THIS ROW IS NOT. It is NOT 'field `_` never matches' -- that generalization is CONTRADICTED by the healthy route in the same file and control, which writes field wildcards (`Accepted { value, diagnostics: _ }`, `Present { value: _ }`) and those arms DO match and run. It is also NOT a resolved mechanism: the landed commit 37cad8373c changed BOTH the bindings and the expectation in one edit, so no retained artifact isolates 'wildcard fields in that nested context' from the other edit that rode with it; the two costed runs are the entire evidence, and they support only the observation above. Siblings own adjacent defects: `a_pattern_binding_a_subset_of_fields_is_an_implicit_wildcard` (omitted fields become implicit wildcards; the arm matches and silently ignores data), `a_wildcard_match_arm_resolves_as_an_unbound_name` (resolve-stage naming), `interpreter_ignores_match_arm_guards` (guards).",
+    "RECEIPTS. The measured pair (identical bodies, wildcard fields vs bound fields) executed on the claim route; logs and eval_steps in the gunbc PR #17820 evidence comment (issuecomment-7667447272, 2026-12-13). The replica that demonstrated the fall-through was a scratch file (not landed); the landed artifact is the bound-names control, green by execution at a54f705a72 (5,590,146 targeted / 5,587,889 in :all). DISCLOSURE: ONE instance, ONE context (the nested ProjectionMemberTypeUnresolved arm), mechanism UNRESOLVED -- the confounded edit (bindings and expectation changed together at 37cad8373c) is exactly why the rung names a retained discriminator as the trigger, and why no second sighting elsewhere may be read as confirming a language-wide wildcard defect from this row.",
+    "PRACTICE WHILE UNREAD: in claims, bind a name in every field pattern of an arm whose ENTRY a verdict depends on (name unused bindings deliberately, e.g. `site: unused_site`), and when a match answers unexpectedly, suspect the PATTERNS before the subject: cost equal to exactly one leg's worth, with nothing naming the refusal, is this row's signature. Do NOT conclude field wildcards are inert -- the healthy arms in the same file use them.",
+  ],
+
+  evidence: [
+    DeclarationRef { module_path: "test.claim.decl_facts_reflection_witness", decl_name: "w_producer_refuses_a_checked_output_that_is_not_this_resolutions", field: WholeDeclaration },
+  ],
+}
