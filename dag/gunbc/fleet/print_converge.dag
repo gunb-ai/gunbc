@@ -41,7 +41,7 @@ import gunbc.fleet.printer_report { report_using_session }
 import gunbc.fleet.printer_job_monitor { observe_job }
 import gunbc.fleet.printer_project_delivery { remote_name_for_attempt }
 import gunbc.fleet.printer_actuation {
-  attempt_claim_key, report_allows_start, PrinterStartClaims, printer_start_claims, PrinterStartClaimsReady, PrinterStartClaimsUnready,
+  attempt_claim_key, report_allows_start, report_readiness_reading, PrinterStartClaims, printer_start_claims, PrinterStartClaimsReady, PrinterStartClaimsUnready,
   printer_start_claim_listed, printer_start_claim_version,
 }
 import gunbc.fleet.printer_operator_approval { approve_and_print }
@@ -57,7 +57,7 @@ import gunbc.fleet.printer_credential_source { read_printer_custody_version, Pri
 import gunbc.fleet.print_request { completion_text, plate_plan_files,
   PrintRequest, PrintRequestRecord, print_attempt_id, request_record_name,
   PrintEvidence, NoRequestRecord, RecordedNotClaimed, ClaimedObserved, CompletionRecorded, CompletionRecordMismatched,
-  print_standing, print_standing_name, print_action, Prepare, RequestBedClearThenStart, RecordCompletion, ObserveOnly, Stop,
+  PrinterBusy, print_standing, print_standing_name, print_action, Prepare, RequestBedClearThenStart, RecordCompletion, ObserveOnly, Stop,
 }
 import product.printed_chassis.print_workflow { prepare_request_plates, RequestPlatePrepared, RequestPlateRefused }
 import extdeps.tools.sha256sum { sha256sum_file_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
@@ -270,7 +270,11 @@ fn converge_print(tree: HostStateTree, request: PrintRequest, source_revision: N
     Present { value: report } => if claimed { ClaimedObserved { job: observe_job(text: report, remote: remote as String) } } else { RecordedNotClaimed { printer_ready: report_allows_start(text: report) } }
   }
   let standing = print_standing(evidence: evidence)
-  let name = print_standing_name(s: standing)
+  // A busy printer's standing names what it reported, so a refused start is never a guess.
+  let name = match standing {
+    PrinterBusy => match observed { Present { value: t } => join([print_standing_name(s: standing), "; printer reports ", report_readiness_reading(text: t)], "") Absent => print_standing_name(s: standing) }
+    _ => print_standing_name(s: standing)
+  }
   match print_action(s: standing) {
     Prepare => exit_failure(reason: "A recorded request cannot need preparation")
     ObserveOnly => write_receipt(printer: record.request.printer, standing: name, version: version as String, remote: remote as String, digest: record.artifact_sha256.hex as String, credential_source: credential_source)
