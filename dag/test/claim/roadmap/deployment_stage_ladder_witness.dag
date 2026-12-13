@@ -5,7 +5,19 @@ module test.claim.roadmap.deployment_stage_ladder_witness
 
 import std.types { Bool, String, NonEmptyStr, List }
 import std.optional { Present, Absent }
-import gunbc.deployment_risk { srv1_lab_codex_feedback_deployment }
+import gunbc.deployment_risk {
+  srv1_lab_codex_feedback_deployment, srv2_deploy_deployment,
+  DeploymentRiskClass, ProdRisk, TestRisk, prod_role_selection, deployment_risk_class,
+  deployment_external_binding_table, DeploymentBindingsResolved, DeploymentBindingSetAbsent,
+  resolve_deployment_bindings,
+}
+import gunbc.host.host_effect_realize { deploy_apply_spec_risk_class }
+import gunbc.live_deploy.apply_legs {
+  deploy_apply_leg_selection, ApplyWithoutWitness, ApplyRefusedWithoutApproval, ApplyLegReport,
+}
+import gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }
+import gunbc.live_deploy.desired { deployment_spec_srv1 }
+import gunbc.live_deploy.spec { DeploymentSpec }
 import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
 import gunbc.ensure { EnsureObserved, EnsurePlanUnavailable }
@@ -32,7 +44,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_instance_dispatch_admitted, public_builtin_dashboard_instances,
   dashboard_instance_dispatch_worktree_directory,
   dashboard_instance_dispatch_attempt_state_directory, dashboard_instance_provider_state_directory,
-  dashboard_instance_worker_writable_group_adoption,
+  dashboard_instance_worker_writable_group_adoption, dashboard_instance_risk_class,
   isolated_dashboard_instance_admitting, DashboardSeededByConvergence,
   BuildInPlaceFromAdmittedRevision, dashboard_apply_neutral_workdir, WorkerIsServiceUser,
   srv1_dashboard_lab_root, srv1_dashboard_lab_provision_parent,
@@ -295,4 +307,109 @@ data witness_dir_mode: FileMode = FileMode {
   setuid: false,
   setgid: false,
   sticky: false,
+}
+
+
+// ── CONTROL 5 (L2): the approval class IS the authority's answer, consumed at the real routes ──
+
+// The ticket word "approval class ... comes from that stage" is DISCHARGED (roadmap_deployment_stage
+// header, R1 L2): the stage names NO class. The approval class of a row is what
+// gunbc.deployment_risk answers over prod_role_selection for that row's deployment, and the real
+// consumers -- the apply's risk answer (gunbc.host.host_effect_realize deploy_apply_spec_risk_class),
+// the witness selection (gunbc.live_deploy.apply_legs deploy_apply_leg_selection, whose refusal IS
+// the witness question over MintsInstanceConfinedReach{risk}, per
+// gunbc.design_ruling::labs_derive_no_approval_from_risk_class_and_confined_reach_2026_12_03), and
+// the external bindings (resolve_deployment_bindings) -- must each answer that same value. A red
+// that flips the apply's answer to a stage-to-class switch cannot survive the srv2-deploy legs: the
+// row is stage Prod and the authority answers TestRisk.
+
+fn approval_spec_carrying(instance_id: NonEmptyStr) -> DeploymentSpec {
+  // The consumer reads ONLY spec.instance_id (the roster lookup behind it); the base is the
+  // production srv1 apply spec, so no fixture of the witness's own invention stands in the route.
+  let base = deployment_spec_srv1()
+  DeploymentSpec {
+    target: base.target,
+    steps: base.steps,
+    role_singletons: base.role_singletons,
+    service: base.service,
+    approval_broker: base.approval_broker,
+    names: base.names,
+    instance_id: instance_id,
+    directories: base.directories,
+  }
+}
+
+fn approval_pair_row(stage: DeploymentStage) -> HostDashboardInstance {
+  // Two rows on ONE non-holder deployment, differing only in stage: the same deployment must
+  // answer one class whatever the stage says. srv2-deploy's deployment is used because the roster
+  // already proves that deployment answers TestRisk.
+  isolated_dashboard_instance_admitting(
+    deployment: srv2_deploy_deployment,
+    instance_id: "approval-class-pair" as NonEmptyStr,
+    stage: stage,
+    layout: srv1_host_layout(),
+    root: srv1_dashboard_lab_root,
+    serve_function: "roadmap_serve_handle_approval_pair" as NonEmptyStr,
+    listen_port: 18099,
+    source_seed: DashboardSeededByConvergence {
+      serve_binary_origin: BuildInPlaceFromAdmittedRevision,
+      apply_workdir: dashboard_apply_neutral_workdir,
+    },
+    actuation: DashboardActuating,
+    actuator_host: "srv1" as NonEmptyStr,
+    admitted_revision: srv1_lab_admitted_revision_source,
+    dispatch_base_ref: srv1_lab_admitted_revision_source.ref_name as NonEmptyStr,
+    publication_base_branch: srv1_lab_publication_base_branch,
+    worker: WorkerIsServiceUser,
+    provision_parent_root: srv1_dashboard_lab_provision_parent,
+    belt_max_concurrent: srv1_lab_belt_max_concurrent,
+    belt_spawn_mode_override: Absent,
+    materialization_store_root: InheritStageStore,
+    dispatch_worker_memory_max: srv1_lab_dispatch_worker_memory_max,
+  )
+}
+
+fn approval_rows_answer_the_authority(row: HostDashboardInstance) -> Bool {
+  let derived = deployment_risk_class(selection: prod_role_selection, deployment: row.deployment)
+  // (a) THE CONSUMER'S ANSWER equals the authority's, for this row's own deployment.
+  deploy_apply_spec_risk_class(spec: approval_spec_carrying(instance_id: row.instance_id)) == derived
+    // (b) THE WITNESS SELECTION answers what that class implies: a TestRisk confined apply runs
+    // with no witness; the ProdRisk holder's owes one, and with the route holding none it REFUSES
+    // -- the refusal is the witness question, asked through the one consumer, not a second gate.
+    && match deploy_apply_leg_selection(
+      instance_id: row.instance_id,
+      legs: [ApplyLegReport { step: "approval-class-control", line: "confined report leg" }],
+      risk: deploy_apply_spec_risk_class(spec: approval_spec_carrying(instance_id: row.instance_id)),
+      approval: RouteHoldsNoApproval { route: "approval-class-control" as NonEmptyStr },
+    ) {
+      ApplyWithoutWitness { legs: _ } => derived == TestRisk
+      ApplyRefusedWithoutApproval { reason: _ } => derived == ProdRisk
+      _ => false
+    }
+    // (c) THE BINDINGS follow the same derived class: only a holder-derived ProdRisk row resolves
+    // to an external set; every TestRisk row refuses with its own class -- a Prod-STAGE row is
+    // never auto-granted the prod set.
+    && match resolve_deployment_bindings(
+      selection: prod_role_selection,
+      table: deployment_external_binding_table,
+      deployment: row.deployment,
+    ) {
+      DeploymentBindingsResolved { deployment: _, class: c, bindings: _ } => c == ProdRisk && derived == ProdRisk
+      DeploymentBindingSetAbsent { deployment: _, class: c } => c == TestRisk && derived == TestRisk
+    }
+}
+
+test fn control_approval_class_is_the_authoritys_answer() -> Bool {
+  // Every rostered row: the three consumers answer the authority's value for that row's deployment.
+  all(public_builtin_dashboard_instances(), row => approval_rows_answer_the_authority(row))
+    // The named positive: the prod-role holder's realization answers ProdRisk, and the lab TestRisk.
+    && dashboard_instance_risk_class(instance: srv1_live_dashboard_instance()) == ProdRisk
+    && dashboard_instance_risk_class(instance: srv1_lab_dashboard_instance()) == TestRisk
+    // STAGE INVARIANCE at the accessor: two rows on one non-holder deployment, stage Prod and
+    // stage Test, answer one value -- TestRisk -- because the answer is the deployment's, not the
+    // stage's. (The consumer legs above carry the same invariance for the rostered rows: srv2-deploy
+    // is stage Prod and its consumer legs demand the TestRisk answers, which is exactly what a
+    // stage-to-class switch cannot give.)
+    && dashboard_instance_risk_class(instance: approval_pair_row(Prod)) == TestRisk
+    && dashboard_instance_risk_class(instance: approval_pair_row(Test)) == TestRisk
 }
