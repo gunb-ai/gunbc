@@ -1,6 +1,6 @@
 module test.claim.observation_unrepresentable_reason_witness
 
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_all_blocking, cmp_eq, cmp_at_least }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_all_blocking, cmp_eq, cmp_at_least }
 import std.types { Bool, Int, String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.optional { Absent, Present }
@@ -21,13 +21,13 @@ data reason_nonempty_green_source: String = "module probe_reason_nonempty_green\
 // The positive control. The same shape with a NonEmptyStr compiles clean, so the REDs are the
 // field type and not the import or the harness refusing everything.
 test fn a_nonempty_str_reason_is_accepted_by_the_retyped_field() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: reason_nonempty_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: reason_nonempty_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 data reason_empty_literal_red_source: String = "module probe_reason_empty_literal_red\nimport v2.workflow.floor_terminal_ledger { ClaimObservation, ObservationUnrepresentable }\nfn f() -> ClaimObservation { ObservationUnrepresentable { reason: \"\" } }\n"
 
 // The RED. An empty literal is not a NonEmptyStr.
 test fn an_empty_literal_reason_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: reason_empty_literal_red_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: reason_empty_literal_red_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
