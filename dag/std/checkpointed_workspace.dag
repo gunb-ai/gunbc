@@ -27,7 +27,7 @@ import std.fabric_storage {
   FabricHeadExpectation, ExpectHeadAbsent, ExpectHeadAt,
   FabricHeadReading, FabricHeadAbsent, FabricHeadAt, fabric_object_ref_eq,
   FabricHeadAdvance, FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
-  FabricStorageFault, fabric_object_ref_of,
+  FabricStorageFault, fabric_object_ref_of, fabric_object_ref_wire,
   fabric_object_verified, FabricObjectVerified, FabricObjectVerificationFailed, FabricObjectCorrupt,
 }
 
@@ -1088,6 +1088,97 @@ fn workspace_loss_classify(policy: WorkspaceDurabilityPolicy, state: WorkspaceDu
             CheckpointPathMaintainingCoverage =>
               if at_least(span: a, bound: policy.window) { WorkspaceLossBeyondWindowUndeclared { uncovered_age: a, window: policy.window } }
               else { WorkspaceLossWithinWindow { uncovered_age: a } }
+          }
+      }
+  }
+}
+
+// =================== THE FINALIZATION OPERATION (S5 leaf L3, node attempt-workspace-keyed-and-fenced) ===================
+//
+// FINALIZE IS THE ONE OPERATION THAT ENDS AN INVOCATION BY PUBLISHING A CANDIDATE, and it is admitted
+// only over a COMMITTED revision: the candidate must name, in its own revision field, the very object
+// the invocation's workspace head holds (the committed entry's ref wire), for the SAME workspace key,
+// at an invocation whose own receipt name has not yet been written and whose store answered. Like
+// workspace_advance_plan this operation mints a PLAN -- sole_constructor, built in one expression from
+// the admitted facts -- and the write itself belongs to the store. Every refusal mints no plan: over an
+// uncommitted workspace, a candidate naming another object, another workspace's candidate, an ending
+// already fixed, and an ending the store could not answer, there is NO constructor for a plan.
+//
+// WHY THE CANDIDATE MUST NAME THE COMMITTED REF. The candidate is what a later reader is asked to
+// trust as THE published result of this invocation. If it could name an arbitrary string, or the ref of
+// an object the head does not hold, publication would outrun commitment -- the exact collapse the three
+// outcomes exist to prevent, with the standing reading Ended around a manifest nobody committed. The
+// check is equality of two SPELLINGS THIS MODULE already uses as identity: the candidate's revision
+// field and `fabric_object_ref_wire` of the committed entry's ref -- the same wire the head read and
+// the body re-encode already speak.
+
+// THE PLAN. The candidate object carries the committed entry's own bytes under the candidate's derived
+// name, and the receipt is to be written at the invocation's derived name under an absent-head
+// expectation: a finalization can only ever be the FIRST object at its receipt name, which is what
+// makes the ending single.
+type WorkspaceFinalizePlan sole_constructor {
+  invocation: WorkspaceInvocation
+  candidate: WorkspaceCandidate
+  candidate_object: FabricObject
+  receipt_head: NonEmptyStr
+  expected: FabricHeadExpectation
+}
+
+fn workspace_finalize_plan_invocation(plan: WorkspaceFinalizePlan) -> WorkspaceInvocation { plan.invocation }
+fn workspace_finalize_plan_candidate(plan: WorkspaceFinalizePlan) -> WorkspaceCandidate { plan.candidate }
+fn workspace_finalize_plan_candidate_object(plan: WorkspaceFinalizePlan) -> FabricObject { plan.candidate_object }
+fn workspace_finalize_plan_receipt_head(plan: WorkspaceFinalizePlan) -> NonEmptyStr { plan.receipt_head }
+fn workspace_finalize_plan_expected(plan: WorkspaceFinalizePlan) -> FabricHeadExpectation { plan.expected }
+
+// THE DECISION. Each refusal names the invocation it refuses (no refusal can be filed under a
+// different run) and the candidate it refused or found already standing, except the unreadable one,
+// which names only the fault -- it cannot name a candidate it was never allowed to read.
+type WorkspaceFinalizeDecision
+  = WorkspaceFinalizePlanned { plan: WorkspaceFinalizePlan }
+  | WorkspaceFinalizeUncommitted { invocation: WorkspaceInvocation }
+  | WorkspaceFinalizeReceiptAlreadyWritten { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate }
+  | WorkspaceFinalizeReceiptUnreadable { invocation: WorkspaceInvocation, fault: FabricStorageFault }
+  | WorkspaceFinalizeForeignWorkspace { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate }
+  | WorkspaceFinalizeCandidateNotCommitted { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate }
+
+// THE OPERATION, supplied values at this module's own interface: `committed` is what
+// workspace_recovery_of answered for the workspace head, and `existing_receipt` is what the store
+// answered at workspace_finalize_receipt_name(invocation) -- the SAME two readings the standing takes.
+// The order of the guards IS the law: the receipt already standing is refused before anything is read
+// off the candidate (an ending already fixed is not renegotiated, and its bytes are not re-judged); an
+// unreadable receipt refuses rather than guesses, because writing over an unreadable prior receipt is
+// how a second ending would overwrite the first; then commitment, then identity, then the ref.
+fn workspace_finalize_plan(
+  invocation: WorkspaceInvocation,
+  committed: WorkspaceStoredEntry?,
+  existing_receipt: WorkspaceFinalizeReceipt,
+  candidate: WorkspaceCandidate
+) -> WorkspaceFinalizeDecision {
+  match existing_receipt {
+    FinalizeReceiptPresent { candidate: prior } =>
+      WorkspaceFinalizeReceiptAlreadyWritten { invocation: invocation, candidate: prior }
+    FinalizeReceiptFault { fault: f } =>
+      WorkspaceFinalizeReceiptUnreadable { invocation: invocation, fault: f }
+    FinalizeReceiptAbsent =>
+      match committed {
+        none => WorkspaceFinalizeUncommitted { invocation: invocation }
+        Present { value: stored } =>
+          let entry = workspace_stored_entry_entry(stored: stored)
+          if workspace_key_spelling(key: workspace_candidate_key(candidate: candidate)) != workspace_key_spelling(key: workspace_head_entry_key(entry: entry)) {
+            WorkspaceFinalizeForeignWorkspace { invocation: invocation, candidate: candidate }
+          } else if workspace_candidate_revision(candidate: candidate) != fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: stored)) {
+            WorkspaceFinalizeCandidateNotCommitted { invocation: invocation, candidate: candidate }
+          } else {
+            let committed_object = workspace_head_entry_object(entry: entry)
+            WorkspaceFinalizePlanned {
+              plan: WorkspaceFinalizePlan {
+                invocation: invocation,
+                candidate: candidate,
+                candidate_object: FabricObject { links: [], body: committed_object.body },
+                receipt_head: workspace_finalize_receipt_name(invocation: invocation),
+                expected: ExpectHeadAbsent,
+              }
+            }
           }
       }
   }
