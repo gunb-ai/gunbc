@@ -836,47 +836,21 @@ fn enrich_kernel_type(name: String, base: Node, source_indices: Map<String, Newl
 // A CallableOf return variable binds to what a CALL of the argument produces: a lambda argument is
 // typed as its body, a function value (named, or a let-bound lambda) as its arrow, so an arrow is
 // read at its return.
-fn unify_template(template: AlgebraTypeTemplate, concrete: Node, receiver: Node, receiver_element_is_declared_param: Bool, subst: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
+fn unify_template(template: AlgebraTypeTemplate, concrete: Node, receiver: Node, subst: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
   match template {
     AlgebraTypeVariable { id: var_id } =>
       if map_get(subst, var_id) != none { subst }
       else { map_insert(subst, var_id, concrete) }
     ReceiverSelf =>
-      // A ReceiverSelf ARGUMENT is a run whose shape is the receiver's own, so it binds the receiver's
-      // type parameters positionally. WHICH parameter children[0] answers is decided by the container's
-      // DECLARED ARITY (container_expected_arity), the same authority apply_type_substitution reads when
-      // it renders the result: an arity-1 collection (List, Set) carries its sole type parameter as the
-      // ELEMENT, so its first child is __element__, not __key__. Reading it as __key__/value unconditionally
-      // -- the previous behaviour -- mis-bound a resolved List<Port> argument for a receiver whose element
-      // was unresolved (concat(acc: List<?>, map(...): List<Port>)), so the receiver-self result, which is
-      // rebuilt from __element__, never saw the operand's element and stranded T. That stranding is the first
-      // loss behind generic-casts-in-host-effect-realize-closure-realize: the fold accumulator seeded from
-      // `init: []` never unified with the element-carrying operand, so the element reached the call unresolved.
-      let arity = container_expected_arity(name: container_kind_canonical(name: authored_name_at(source_indices: source_indices, node: concrete)))
-      if arity == Present { value: 1 } {
-        // Recovery is for a genuine INFERENCE HOLE only. When the receiver's element is an ENCLOSING
-        // DECLARED generic parameter, the other operand cannot establish it, so binding __element__ from
-        // the operand here would let apply_type_substitution's is_bare arm reconstruct the receiver and
-        // ERASE the declared T (fn bad<T>(xs: List<T>, ints: List<Int>) must keep List<T> and still refuse
-        // the cast). The declared roster is the authority that tells a hole from a parameter.
-        if receiver_element_is_declared_param { subst } else {
-          match concrete.children |> first {
-            Present { value: e } =>
-              if map_get(subst, "__element__") != none { subst } else { map_insert(subst, "__element__", child_type_node(ch: e)) }
-            Absent => subst
-          }
-        }
-      } else {
-        let s1 = match concrete.children |> first {
-          Present { value: k } =>
-            if map_get(subst, "__key__") != none { subst } else { map_insert(subst, "__key__", child_type_node(ch: k)) }
-          Absent => subst
-        }
-        match concrete.children |> skip(1) |> first {
-          Present { value: v } =>
-            if map_get(s1, "__value__") != none { s1 } else { map_insert(s1, "__value__", child_type_node(ch: v)) }
-          Absent => s1
-        }
+      let s1 = match concrete.children |> first {
+        Present { value: k } =>
+          if map_get(subst, "__key__") != none { subst } else { map_insert(subst, "__key__", child_type_node(ch: k)) }
+        Absent => subst
+      }
+      match concrete.children |> skip(1) |> first {
+        Present { value: v } =>
+          if map_get(s1, "__value__") != none { s1 } else { map_insert(s1, "__value__", child_type_node(ch: v)) }
+        Absent => s1
       }
     ReceiverKey =>
       if map_get(subst, "__key__") != none { subst }
@@ -897,11 +871,11 @@ fn unify_template(template: AlgebraTypeTemplate, concrete: Node, receiver: Node,
         let carrier = collection_carrier_node(n: concrete)
         match carrier.children |> first {
           Present { value: child } =>
-            unify_template(template: ReceiverElement, concrete: child_type_node(ch: child), receiver: receiver, receiver_element_is_declared_param: receiver_element_is_declared_param, subst: subst, source_indices: source_indices)
+            unify_template(template: ReceiverElement, concrete: child_type_node(ch: child), receiver: receiver, subst: subst, source_indices: source_indices)
           Absent => subst
         }
       } else {
-        unify_template(template: ReceiverElement, concrete: concrete, receiver: receiver, receiver_element_is_declared_param: receiver_element_is_declared_param, subst: subst, source_indices: source_indices)
+        unify_template(template: ReceiverElement, concrete: concrete, receiver: receiver, subst: subst, source_indices: source_indices)
       }
     ReceiverElement =>
       if map_get(subst, "__element__") != none { subst }
@@ -911,28 +885,28 @@ fn unify_template(template: AlgebraTypeTemplate, concrete: Node, receiver: Node,
         Arrow => match concrete.inferred { Present { value: Resolved { node: r } } => r  _ => concrete }
         _ => concrete
       }
-      unify_template(template: ret_template, concrete: produced, receiver: receiver, receiver_element_is_declared_param: receiver_element_is_declared_param, subst: subst, source_indices: source_indices)
+      unify_template(template: ret_template, concrete: produced, receiver: receiver, subst: subst, source_indices: source_indices)
     ContainerOf { source: src, element: elem_template } =>
       let expected_name = match src { SameAsReceiver => container_kind_canonical(name: authored_name_at(source_indices: source_indices, node: receiver))  Named { name: n } => n }
       if container_kind_canonical(name: authored_name_at(source_indices: source_indices, node: concrete)) != expected_name { subst }
       else {
         match concrete.children |> first {
-          Present { value: child } => unify_template(template: elem_template, concrete: child_type_node(ch: child), receiver: receiver, receiver_element_is_declared_param: receiver_element_is_declared_param, subst: subst, source_indices: source_indices)
+          Present { value: child } => unify_template(template: elem_template, concrete: child_type_node(ch: child), receiver: receiver, subst: subst, source_indices: source_indices)
           Absent => subst
         }
       }
     OptionalOf { inner: inner_template } =>
       match concrete.children |> first {
-        Present { value: child } => unify_template(template: inner_template, concrete: child_type_node(ch: child), receiver: receiver, receiver_element_is_declared_param: receiver_element_is_declared_param, subst: subst, source_indices: source_indices)
+        Present { value: child } => unify_template(template: inner_template, concrete: child_type_node(ch: child), receiver: receiver, subst: subst, source_indices: source_indices)
         Absent => subst
       }
     TupleOf { first: ft, second: st } =>
       let s2 = match concrete.children |> first {
-        Present { value: c } => unify_template(template: ft, concrete: child_type_node(ch: c), receiver: receiver, receiver_element_is_declared_param: receiver_element_is_declared_param, subst: subst, source_indices: source_indices)
+        Present { value: c } => unify_template(template: ft, concrete: child_type_node(ch: c), receiver: receiver, subst: subst, source_indices: source_indices)
         Absent => subst
       }
       match concrete.children |> skip(1) |> first {
-        Present { value: c } => unify_template(template: st, concrete: child_type_node(ch: c), receiver: receiver, receiver_element_is_declared_param: receiver_element_is_declared_param, subst: s2, source_indices: source_indices)
+        Present { value: c } => unify_template(template: st, concrete: child_type_node(ch: c), receiver: receiver, subst: s2, source_indices: source_indices)
         Absent => s2
       }
     _ => subst
@@ -946,11 +920,7 @@ fn is_receiver_self(t: AlgebraTypeTemplate) -> Bool {
   }
 }
 
-fn build_type_substitution(param_templates: List<AlgebraTypeTemplate>, arg_types: List<Node>, receiver: Node, enclosing_declared_type_param_names: List<String>, base_subst: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
-  let receiver_element_is_declared_param = match receiver.children |> first {
-    Present { value: c } => (enclosing_declared_type_param_names |> filter(n => n == authored_name_at(source_indices: source_indices, node: child_type_node(ch: c))) |> count) > 0
-    Absent => false
-  }
+fn build_type_substitution(param_templates: List<AlgebraTypeTemplate>, arg_types: List<Node>, receiver: Node, base_subst: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
   let first_is_self = match param_templates |> first {
     Present { value: t } => is_receiver_self(t: t)
     Absent => false
@@ -964,7 +934,7 @@ fn build_type_substitution(param_templates: List<AlgebraTypeTemplate>, arg_types
       Present { value: a } => a
       Absent => error_type
     }
-    unify_template(template: pair.second, concrete: arg_type, receiver: receiver, receiver_element_is_declared_param: receiver_element_is_declared_param, subst: subst, source_indices: source_indices)
+    unify_template(template: pair.second, concrete: arg_type, receiver: receiver, subst: subst, source_indices: source_indices)
   )
 }
 
@@ -1109,12 +1079,11 @@ fn has_type_variable(t: AlgebraTypeTemplate) -> Bool {
   }
 }
 
-fn resolve_type_variables_from_template(template: AlgebraFieldTemplate, arg_types: List<Node>, receiver_type: Node, overrides: Map<String, Node>, enclosing_declared_type_param_names: List<String>, source_indices: Map<String, NewlineIndex>) -> KernelTypeBuild {
+fn resolve_type_variables_from_template(template: AlgebraFieldTemplate, arg_types: List<Node>, receiver_type: Node, overrides: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> KernelTypeBuild {
   let subst = build_type_substitution(
     param_templates: template.param_types,
     arg_types: arg_types,
     receiver: receiver_type,
-    enclosing_declared_type_param_names: enclosing_declared_type_param_names,
     base_subst: overrides,
     source_indices: source_indices
   )
