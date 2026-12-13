@@ -173,6 +173,11 @@ fn parse_door_emission(text: String) -> DoorEmission {
             FieldRead { value: names } =>
               match json_field(obj: doc, key: "modules") {
                 FieldRead { value: JsonArray { elements: rows } } => door_emission_of_rows(entry: entry, names: names, rows: rows)
+                // A `modules` key holding anything but the array of member rows carries no roster: a scalar
+                // or an object there is a door speaking a different shape, and reading it as "no members"
+                // would package a crate whose members were never emitted.
+                FieldRead { value: _ } =>
+                  DoorEmissionUnreadable { cause: "the document's modules key is not an array of member rows" }
                 FieldAbsent => DoorEmissionUnreadable { cause: "the document names no modules" }
                 FieldMalformed { cause: c } => DoorEmissionUnreadable { cause: c }
               }
@@ -586,7 +591,6 @@ fn module_file_stem(module: String) -> String {
     )
   )
 }
-}
 
 // THE BUILD MANIFEST. No dependencies: the subject is plain Rust over host bools, so cargo resolves
 // nothing and the run stays offline. `[lib] path` is stated so the packaged modules are the only source of
@@ -621,7 +625,11 @@ fn crate_lib_text(stems: List<String>) -> String {
 // in lib.rs resolves without a second copy of the emitted text anywhere. The subject module gets this same
 // line as the first line of its test-carrying file.
 fn crate_include_shim_text(module: String) -> String {
-  join(["include!(\"", module_file_stem(module), "_emitted.rs\");", ""], "\n")
+  // ONE LINE: the pieces are joined by nothing, and this single element is the whole join. Joining the
+  // pieces by "\n" wrote an `include!` split across three lines, which is not Rust and never compiled;
+  // the control `the_written_test_target_pulls_in_the_emitted_file_and_asserts_only_the_binding` is what
+  // measures it, because it asks for the spelling the emitter's crate paths need, not for a fragment.
+  join(["include!(\"", module_file_stem(module), "_emitted.rs\");"], "")
 }
 
 // THE CARGO TEST TARGET FOR THE SUBJECT MODULE: the emitted bytes pulled in verbatim with `include!`, then
@@ -1408,6 +1416,8 @@ fn parse_roster_manifest_text(text: String) -> RosterManifestRead {
                   }
                 )
               }
+            FieldRead { value: _ } =>
+              RosterManifestUnreadable { cause: "the roster manifest's rows key is not an array of bindings" }
             FieldAbsent => RosterManifestUnreadable { cause: "the roster manifest names no rows" }
             FieldMalformed { cause: c } => RosterManifestUnreadable { cause: c }
           }

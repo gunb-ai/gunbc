@@ -153,8 +153,8 @@ test fn the_realization_writes_the_target_and_the_manifest_together() -> Bool {
     } =>
       written_files_cover_the_package(files: files, carried: carried, recorded: recorded)
         && match roster_manifest_read(crate_dir: sound_crate_dir) {
-        Absent => false
-        Present { value: manifest } =>
+        RosterManifestUnreadable { cause: _ } => false
+        RosterManifestOnDisk { module: _, rows: manifest } =>
           match module_source_test_count(path: sound_module_source) {
             Absent => false
             Present { value: declared_tests } =>
@@ -193,14 +193,11 @@ test fn the_broken_counterpart_fails_under_cargo_test_on_the_same_route() -> Boo
   }
 }
 
-fn rows_on_disk_match(manifest: RosterManifestRead, roster: List<PerTestEmittedFnBinding>) -> Bool {
-  match manifest {
-    RosterManifestOnDisk { module: _, rows: disk_rows } =>
-      length(xs: disk_rows) == length(xs: roster)
-        && for_all(xs: roster, predicate: fn(r) {
-             any_row(rows: disk_rows, test: r.test as String, emitted_fn: r.emitted_fn as String)
-           })
-  }
+fn rows_on_disk_match(manifest: List<PerTestEmittedFnBinding>, roster: List<PerTestEmittedFnBinding>) -> Bool {
+  length(xs: manifest) == length(xs: roster)
+    && for_all(xs: roster, predicate: fn(r) {
+         any_row(rows: manifest, test: r.test as String, emitted_fn: r.emitted_fn as String)
+       })
 }
 
 fn any_row(rows: List<PerTestEmittedFnBinding>, test: String, emitted_fn: String) -> Bool {

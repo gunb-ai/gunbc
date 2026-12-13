@@ -164,19 +164,16 @@ test fn the_probe_manifest_binds_each_result_to_its_emitted_fn() -> Bool {
     NativeTestVerdictRefused { cause: _ } => false
     NativeTestVerdictsRealized { roster: roster } =>
       match roster_manifest_read(crate_dir: probe_crate_dir) {
-        Absent => false
-        Present { value: read } =>
-          match read {
-            RosterManifestOnDisk { module: m, rows: rows } =>
-              string_eq(a: m as String, b: probe_module)
-                && length(xs: rows) == 1
-                && match rows {
-                     Cons { head: row, tail: _ } =>
-                       string_eq(a: row.test as String, b: probe_test)
-                         && string_eq(a: row.emitted_fn as String, b: probe_test)
-                     Empty => false
-                   }
-          }
+        RosterManifestUnreadable { cause: _ } => false
+        RosterManifestOnDisk { module: m, rows: rows } =>
+          string_eq(a: m as String, b: probe_module)
+            && length(xs: rows) == 1
+            && match rows {
+                 Cons { head: row, tail: _ } =>
+                   string_eq(a: row.test as String, b: probe_test)
+                     && string_eq(a: row.emitted_fn as String, b: probe_test)
+                 Empty => false
+               }
       }
   }
 }
