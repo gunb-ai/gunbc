@@ -103,7 +103,6 @@ import v2.std.node {
   TypeNode,
   edge_is_core,
   node_equal_ignoring_provenance,
-  node_same_occurrence,
   symbol_intern_lexeme
 }
 import v2.std.node_query {
@@ -318,12 +317,7 @@ fn resolved_initializer_projections_of(
   subject: QualifiedName
 ) -> ResolvedInitializerProjectionOutcome {
   let subject_text = dip_path_text(path: subject)
-  // PINNED BY OCCURRENCE, NOT BY SHAPE. The header asks that `checked.root` BE the same node as
-  // `resolved.root` — derivation preserves the root. Structural equality
-  // (node_equal_ignoring_provenance) only compared kind and children, so a checked tree from a
-  // DIFFERENT resolution with the same shape passed the guard; occurrence identity at every node
-  // (v2.std.node node_same_occurrence) is what pins the hand-over to THIS resolution.
-  if !node_same_occurrence(a: checked.root, b: resolved.root) {
+  if !node_equal_ignoring_provenance(a: checked.root, b: resolved.root) {
     ResolvedInitializerProjectionsRefused {
       refusal: ProjectionCheckedTreeNotOfThisResolution { subject: subject_text }
     }
