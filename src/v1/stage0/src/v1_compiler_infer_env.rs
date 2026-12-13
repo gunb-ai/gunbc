@@ -2508,6 +2508,23 @@ pub fn type_ref_qualifier_is_imported_module(env: Rc<TypeEnv>, qualifier: String
     }
 }
 
+pub fn type_ref_qualifier_is_declaring_module(
+    env: Rc<TypeEnv>,
+    qualifier: String,
+    segment: String,
+) -> bool {
+    match symbol_index_lookup(
+        env.symbol_index.clone(),
+        v1_rt::concat(
+            qualifier.clone(),
+            v1_rt::concat(".".to_string(), segment.clone()),
+        ),
+    ) {
+        Some(_) => true,
+        std::option::Option::None => false,
+    }
+}
+
 pub fn type_ref_measure_binding_authority(env: Rc<TypeEnv>, name: String) -> TypeRefMeasureBinding {
     match lookup_binding_on_chain(env.clone(), name.clone()) {
         Some(_) => TypeRefMeasureBinding::TypeRefMeasureBound,
@@ -2530,12 +2547,16 @@ pub fn type_ref_measure_binding_authority(env: Rc<TypeEnv>, name: String) -> Typ
                                 TypeRefMeasureBinding::TypeRefMeasureUnbound
                             }
                             Some(_) => {
-                                if (type_ref_module_path_is_containment_prefix(
+                                if ((type_ref_module_path_is_containment_prefix(
                                     prefix.clone(),
                                     env.module_path.clone(),
                                 ) || type_ref_qualifier_is_imported_module(
                                     env.clone(),
                                     prefix.clone(),
+                                )) || type_ref_qualifier_is_declaring_module(
+                                    env.clone(),
+                                    prefix.clone(),
+                                    crate::v1_std_core::qualified_last_segment(name.clone()),
                                 )) {
                                     TypeRefMeasureBinding::TypeRefMeasureBound
                                 } else {

@@ -1410,8 +1410,10 @@ fn declaration_substitution_basis(n: Node, env: TypeEnv, generic_names: List<Str
 
 // MEASUREMENT-ONLY — see gunbc.type_ref_hit_ne_bind_measure.authority
 // type_ref_measure_binding_authority_note. Arms: bare exact import/local key; bare unit variant;
-// qualified symbol_index hit whose qualifier is an ancestor or an imported module. A qualified hit
-// that is neither answers DisagreesWithProduction, never Unbound. No same-leaf×span OR-arm.
+// qualified symbol_index hit whose qualifier is an ancestor, an imported module, or the loaded
+// module that DECLARES the last segment (the import-cut full-path direct read — gunbc.plans.
+// names_without_imports PR 2, sharp-koi-11, 2026-12-13). A qualified hit that is none of these
+// answers DisagreesWithProduction, never Unbound. No same-leaf×span OR-arm.
 
 fn type_ref_module_path_is_containment_prefix(ancestor: String, descendant: String) -> Bool {
   let a_segs = module_path_segments(path: ancestor)
@@ -1532,6 +1534,22 @@ fn type_ref_qualifier_is_imported_module(env: TypeEnv, qualifier: String) -> Boo
   env.parents |> any(p => p.module_path == qualifier)
 }
 
+// THE QUALIFIER AS DECLARING MODULE — THE FULL-PATH DIRECT READ (gunbc.plans.names_without_imports
+// PR 2, sharp-koi-11, 2026-12-13). A qualified reference whose qualifier is a LOADED MODULE PATH
+// that DECLARES the last segment is justified without any import: the census entries are keyed by
+// full path, so `entries[prefix . segment]` is the declaration p's own. Before the import cut the
+// measure deliberately refused this shape — DisagreesWithProduction charged production's binding
+// to drift, because the ONLY justification for binding a foreign name was an import (gunbc#15097).
+// The import cut made production's direct read the declared rule, so the read is justified, not
+// drift, and this arm adopts it. Drift (a symbol hit the declaring-module read cannot justify)
+// still answers DisagreesWithProduction; an absent hit stays Unbound.
+fn type_ref_qualifier_is_declaring_module(env: TypeEnv, qualifier: String, segment: String) -> Bool {
+  match symbol_index_lookup(index: env.symbol_index, qualified_name: concat(qualifier, concat(".", segment))) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
 fn type_ref_measure_binding_authority(env: TypeEnv, name: String) -> TypeRefMeasureBinding {
   match lookup_binding_on_chain(env: env, name: name) {
     Present { value: _ } => TypeRefMeasureBound
@@ -1550,7 +1568,8 @@ fn type_ref_measure_binding_authority(env: TypeEnv, name: String) -> TypeRefMeas
             Absent => TypeRefMeasureUnbound
             Present { value: _ } =>
               if type_ref_module_path_is_containment_prefix(ancestor: prefix, descendant: env.module_path)
-                || type_ref_qualifier_is_imported_module(env: env, qualifier: prefix) {
+                || type_ref_qualifier_is_imported_module(env: env, qualifier: prefix)
+                || type_ref_qualifier_is_declaring_module(env: env, qualifier: prefix, segment: qualified_last_segment(name: name)) {
                 TypeRefMeasureBound
               } else {
                 TypeRefMeasureDisagreesWithProduction
