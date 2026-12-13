@@ -1,6 +1,7 @@
 module test.claim.declared_type_inhabitance_direct_call_witness
 
 import gunbc.instruments.multi_module_compile_fixture {
+  measure_occurrences,
   CompileFixtureRow,
   row_count,
   row_census_pair,
@@ -68,7 +69,7 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 data peano_nat_arg_source: String = "module probe_inhabit_peano\nimport test.fixture.structural_peano_nat { StructuralNat }\nfn takes_peano(n: StructuralNat) -> Int { 1 }\nfn probe() -> Int { takes_peano(n: 5) }\n"
 
 test fn w_kernel_numeric_at_the_peano_nat_is_admitted_through_its_homomorphism() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(peano_nat_arg_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(inline_fixture_module(peano_nat_arg_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // GREEN -- the same literal at the NATIVE Nat. Structurally this is a kernel value at an
@@ -78,7 +79,7 @@ test fn w_kernel_numeric_at_the_peano_nat_is_admitted_through_its_homomorphism()
 data native_nat_arg_source: String = "module probe_inhabit_native\nimport std.nat { Nat }\nfn takes_native(n: Nat) -> Int { 1 }\nfn probe() -> Int { takes_native(n: 40) }\n"
 
 test fn w_kernel_numeric_at_the_natively_realized_nat_is_admitted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(native_nat_arg_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(inline_fixture_module(native_nat_arg_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // THE ADMISSION IS WRITTEN AS A CONJUNCTION -- the declared side must realize natively AND the
@@ -94,7 +95,7 @@ test fn w_kernel_numeric_at_the_natively_realized_nat_is_admitted() -> CompileFi
 data string_at_native_nat_source: String = "module probe_inhabit_native_str\nimport std.nat { Nat }\nfn takes_native(n: Nat) -> Int { 1 }\nfn probe() -> Int { takes_native(n: \"forty\") }\n"
 
 test fn w_non_numeric_kernel_at_the_natively_realized_nat_is_still_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(string_at_native_nat_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(string_at_native_nat_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // REACHABILITY, ON A DIFFERENT CLASS THAN THE WALL'S. An undefined name at the same argument
@@ -105,7 +106,7 @@ test fn w_non_numeric_kernel_at_the_natively_realized_nat_is_still_refused() -> 
 data undefined_name_arg_source: String = "module probe_inhabit_dc_reach\nimport std.nat { Nat }\nfn takes_native(n: Nat) -> Int { 1 }\nfn probe() -> Int { takes_native(n: nosuchname_zzz_dc) }\n"
 
 test fn w_undefined_name_at_the_direct_call_position_still_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(undefined_name_arg_source)), selector: selector_classes(["InternalError"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(undefined_name_arg_source)), selector: selector_classes(["InternalError"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE TOP-LEVEL COLLECTION/NON-COLLECTION DISJOINTNESS ARM. Before this arm landed, a value
@@ -119,13 +120,13 @@ test fn w_undefined_name_at_the_direct_call_position_still_refuses() -> CompileF
 data list_value_at_non_empty_str_source: String = "module probe_inhabit_list_at_text\nimport std.types { Int, String, NonEmptyStr, List }\nfn takes_text(text: NonEmptyStr) -> Int { 1 }\nfn probe() -> Int {\n  let words: List<String> = [\"forty\"]\n  takes_text(text: words)\n}\n"
 
 test fn w_list_typed_value_at_non_empty_str_argument_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(list_value_at_non_empty_str_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(list_value_at_non_empty_str_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 data collection_disjointness_positive_source: String = "module probe_inhabit_list_text_ok\nimport std.types { Int, String, NonEmptyStr, List }\nfn takes_text(text: NonEmptyStr) -> Int { 1 }\nfn takes_words(words: List<String>) -> Int { 1 }\nfn probe() -> Int {\n  let words: List<String> = [\"forty\"]\n  takes_text(text: \"forty\" as NonEmptyStr) + takes_words(words: words)\n}\n"
 
 test fn w_collection_disjointness_keeps_conforming_arguments_admitted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(collection_disjointness_positive_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(inline_fixture_module(collection_disjointness_positive_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 data record_value_at_scalar_source: String = "module probe_inhabit_record_at_scalar\nimport std.types { Int, String }\ntype Box { value: String }\nfn make_box() -> Box { Box { value: \"forty\" } }\nfn takes_text(text: String) -> Int { 1 }\nfn probe() -> Int { takes_text(text: make_box()) }\n"
@@ -135,13 +136,13 @@ data record_value_at_scalar_source: String = "module probe_inhabit_record_at_sca
 // UndecidableProducedIdentityErased. The undecided count is not asserted: the fixture's closure
 // carries unrelated list-element advisories from std.algebra.
 test fn w_record_typed_value_at_scalar_argument_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(record_value_at_scalar_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(record_value_at_scalar_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 data coproduct_value_at_record_source: String = "module probe_inhabit_coproduct_at_record\nimport std.types { Int, String }\ntype Box { value: String }\ntype Choice = | ChoiceA { value: String } | ChoiceB\nfn make_choice() -> Choice { ChoiceA { value: \"forty\" } }\nfn takes_box(box: Box) -> Int { 1 }\nfn probe() -> Int { takes_box(box: make_choice()) }\n"
 
 test fn w_coproduct_typed_value_at_record_argument_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(coproduct_value_at_record_source)), selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'box' [RefusedProductCoproductHeadMismatch]", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(coproduct_value_at_record_source)), selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'box' [RefusedProductCoproductHeadMismatch]", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE DUAL, AND THE #13198 SPECIMEN. A generic product APPLICATION (CarrierClosed<T> / Wrap<Inner>)
@@ -152,25 +153,25 @@ test fn w_coproduct_typed_value_at_record_argument_is_refused() -> CompileFixtur
 data generic_product_at_its_argument_coproduct_source: String = "module probe_inhabit_generic_product_at_coproduct\nimport std.types { Int, String }\ntype Inner = | InnerA { v: String } | InnerB\ntype Wrap<T> { result: T, tag: String }\nfn mk_wrap() -> Wrap<Inner> { Wrap { result: InnerA { v: \"z\" }, tag: \"c\" } }\nfn takes_inner(x: Inner) -> Int { 1 }\nfn probe() -> Int { takes_inner(x: mk_wrap()) }\n"
 
 test fn w_a_generic_product_at_the_coproduct_it_wraps_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(generic_product_at_its_argument_coproduct_source)), selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'x' [RefusedProductCoproductHeadMismatch]", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(generic_product_at_its_argument_coproduct_source)), selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'x' [RefusedProductCoproductHeadMismatch]", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 data unapplied_product_at_coproduct_source: String = "module probe_inhabit_product_at_coproduct\nimport std.types { Int, String }\ntype Box { value: String }\ntype Choice = | ChoiceA { value: String } | ChoiceB\nfn make_box() -> Box { Box { value: \"forty\" } }\nfn takes_choice(x: Choice) -> Int { 1 }\nfn probe() -> Int { takes_choice(x: make_box()) }\n"
 
 test fn w_an_unapplied_product_at_a_coproduct_argument_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(unapplied_product_at_coproduct_source)), selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'x' [RefusedProductCoproductHeadMismatch]", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(unapplied_product_at_coproduct_source)), selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'x' [RefusedProductCoproductHeadMismatch]", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 data generic_product_at_matching_product_source: String = "module probe_inhabit_generic_product_ok\nimport std.types { Int, String }\ntype Inner = | InnerA { v: String } | InnerB\ntype Wrap<T> { result: T, tag: String }\nfn mk_wrap() -> Wrap<Inner> { Wrap { result: InnerA { v: \"z\" }, tag: \"c\" } }\nfn takes_wrap(x: Wrap<Inner>) -> Int { 1 }\nfn probe() -> Int { takes_wrap(x: mk_wrap()) }\n"
 
 test fn w_a_generic_product_at_its_own_declared_application_is_admitted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(generic_product_at_matching_product_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(inline_fixture_module(generic_product_at_matching_product_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 data generic_product_field_projected_source: String = "module probe_inhabit_generic_product_field\nimport std.types { Int, String }\ntype Inner = | InnerA { v: String } | InnerB\ntype Wrap<T> { result: T, tag: String }\nfn mk_wrap() -> Wrap<Inner> { Wrap { result: InnerA { v: \"z\" }, tag: \"c\" } }\nfn takes_inner(x: Inner) -> Int { 1 }\nfn probe() -> Int { takes_inner(x: mk_wrap().result) }\n"
 
 test fn w_the_inner_field_of_a_generic_product_at_that_coproduct_is_admitted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(generic_product_field_projected_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(inline_fixture_module(generic_product_field_projected_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // ZERO-FIELD PRODUCT BY DECLARATION KIND, NOT CHILD COUNT. `type Wrap<T> {}` is Conj with
@@ -179,13 +180,13 @@ test fn w_the_inner_field_of_a_generic_product_at_that_coproduct_is_admitted() -
 data zero_field_product_at_coproduct_source: String = "module probe_inhabit_zero_field_product\nimport std.types { Int, String }\ntype Inner = | InnerA { v: String } | InnerB\ntype Wrap<T> {}\nfn make_wrap() -> Wrap<Inner> { Wrap {} }\nfn takes_inner(x: Inner) -> Int { 1 }\nfn probe() -> Int { takes_inner(x: make_wrap()) }\n"
 
 test fn w_a_zero_field_generic_product_at_the_coproduct_it_wraps_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(zero_field_product_at_coproduct_source)), selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'x' [RefusedProductCoproductHeadMismatch]", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(zero_field_product_at_coproduct_source)), selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'x' [RefusedProductCoproductHeadMismatch]", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 data zero_field_product_at_matching_product_source: String = "module probe_inhabit_zero_field_product_ok\nimport std.types { Int, String }\ntype Inner = | InnerA { v: String } | InnerB\ntype Wrap<T> {}\nfn make_wrap() -> Wrap<Inner> { Wrap {} }\nfn takes_wrap(x: Wrap<Inner>) -> Int { 1 }\nfn probe() -> Int { takes_wrap(x: make_wrap()) }\n"
 
 test fn w_a_zero_field_generic_product_at_its_own_declared_application_is_admitted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(zero_field_product_at_matching_product_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(inline_fixture_module(zero_field_product_at_matching_product_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // APPLIED COPRODUCT ApplicationHead. Box<T> is a product application; Choice<T> is a
@@ -194,7 +195,7 @@ test fn w_a_zero_field_generic_product_at_its_own_declared_application_is_admitt
 data applied_product_at_applied_coproduct_source: String = "module probe_inhabit_applied_product_at_applied_coproduct\nimport std.types { Int, String }\ntype Box<T> { value: T }\ntype Choice<T> = | ChoiceA { value: T } | ChoiceB\nfn make_box() -> Box<String> { Box { value: \"forty\" } }\nfn takes_choice(x: Choice<String>) -> Int { 1 }\nfn probe() -> Int { takes_choice(x: make_box()) }\n"
 
 test fn w_an_applied_product_at_an_applied_coproduct_argument_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(applied_product_at_applied_coproduct_source)), selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'x' [RefusedProductCoproductHeadMismatch]", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(applied_product_at_applied_coproduct_source)), selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'x' [RefusedProductCoproductHeadMismatch]", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // The syntax contrast that exposed the application hole. The cast seam already refused the same
@@ -204,7 +205,7 @@ test fn w_an_applied_product_at_an_applied_coproduct_argument_is_refused() -> Co
 data optional_value_cast_to_required_source: String = "module probe_inhabit_optional_cast_required\nimport std.types { String }\nfn maybe_text() -> String? { none }\nfn probe() -> String { maybe_text() as String }\n"
 
 test fn w_optional_value_cast_to_required_is_independently_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(optional_value_cast_to_required_source)), selector: selector_classes(["OptionalCastNotEliminated"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(optional_value_cast_to_required_source)), selector: selector_classes(["OptionalCastNotEliminated"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // DECLARED COUNTED BOUNDARY. A generic formal has no instantiated type evidence at this seam, so
@@ -213,7 +214,7 @@ test fn w_optional_value_cast_to_required_is_independently_refused() -> CompileF
 data generic_formal_counted_boundary_source: String = "module probe_inhabit_generic_boundary\nimport std.types { String }\nfn identity<T>(value: T) -> T { value }\nfn probe() -> String { identity(value: \"forty\") }\n"
 
 test fn w_generic_formal_admission_is_visible_in_the_diagnostic_census() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(generic_formal_counted_boundary_source)), selector: selector_classes(["DeclaredTypeInhabitanceUndecided"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(generic_formal_counted_boundary_source)), selector: selector_classes(["DeclaredTypeInhabitanceUndecided"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE LIST-ELEMENT GAP, AUTHORED AS A FIXTURE SO THE PRODUCTION SITE CAN BE REPAIRED.
@@ -254,7 +255,7 @@ test fn w_generic_formal_admission_is_visible_in_the_diagnostic_census() -> Comp
 data record_element_in_list_arg_source: String = "module probe_inhabit_dc_list_elem\nimport std.types { Int, String, List }\ntype Cop = | CopA { v: Int } | CopB { w: Int }\nfn takes_list(xs: List<Cop>) -> Int { 1 }\nfn probe() -> Int { takes_list(xs: [\"forty\"]) }\n"
 
 test fn w_wrong_element_type_in_a_list_at_a_direct_call_argument_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(record_element_in_list_arg_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(record_element_in_list_arg_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE CONTROL THAT MAKES THAT RED READABLE, and it separates "the relation cannot judge this
@@ -266,7 +267,7 @@ test fn w_wrong_element_type_in_a_list_at_a_direct_call_argument_is_refused() ->
 data record_directly_at_coproduct_arg_source: String = "module probe_inhabit_dc_bare_elem\nimport std.types { Int, String, List }\ntype Cop = | CopA { v: Int } | CopB { w: Int }\nfn takes_one(x: Cop) -> Int { 1 }\nfn probe() -> Int { takes_one(x: \"forty\") }\n"
 
 test fn w_the_same_wrong_pair_directly_at_the_argument_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(record_directly_at_coproduct_arg_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(record_directly_at_coproduct_arg_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE NOMINAL-PRODUCT ARM, AND THE THREE SHAPES IT WAS BUILT FROM. Each source below was
@@ -289,7 +290,7 @@ test fn w_the_same_wrong_pair_directly_at_the_argument_is_refused() -> CompileFi
 data applied_distinct_constructor_source: String = "module probe_inhabit_applied_ctor\nimport std.types { String }\ntype Alpha<P> { a: P }\ntype Beta<P> { b: P }\nfn mk_alpha() -> Alpha<String> { Alpha { a: \"z\" } }\nfn takes_beta(x: Beta<String>) -> String { x.b }\nfn probe() -> String { takes_beta(x: mk_alpha()) }\n"
 
 test fn w_distinct_applied_constructors_at_a_direct_call_argument_are_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(applied_distinct_constructor_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(applied_distinct_constructor_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // RED BEFORE, GREEN NOW -- ONE CONSTRUCTOR, DISTINCT TYPE ARGUMENTS. Wrapper<KindB> reaching a
@@ -301,7 +302,7 @@ test fn w_distinct_applied_constructors_at_a_direct_call_argument_are_refused() 
 data applied_distinct_type_argument_source: String = "module probe_inhabit_applied_arg\nimport std.types { String }\ntype KindA { ka: String }\ntype KindB { kb: String }\ntype Wrapper<K> { v: String }\nfn mk_b() -> Wrapper<KindB> { Wrapper { v: \"z\" } }\nfn takes_a(x: Wrapper<KindA>) -> String { x.v }\nfn probe() -> String { takes_a(x: mk_b()) }\n"
 
 test fn w_distinct_applied_type_arguments_at_a_direct_call_argument_are_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(applied_distinct_type_argument_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(applied_distinct_type_argument_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // RED BEFORE, GREEN NOW -- AND IT IS WHY THIS ARM IS NOT NAMED FOR GENERICS. The same distinct
@@ -311,7 +312,7 @@ test fn w_distinct_applied_type_arguments_at_a_direct_call_argument_are_refused(
 data unapplied_distinct_constructor_source: String = "module probe_inhabit_unapplied_ctor\nimport std.types { String }\ntype Alpha { a: String }\ntype Beta { b: String }\nfn mk_alpha() -> Alpha { Alpha { a: \"z\" } }\nfn takes_beta(x: Beta) -> String { x.b }\nfn probe() -> String { takes_beta(x: mk_alpha()) }\n"
 
 test fn w_distinct_unapplied_product_constructors_through_a_call_are_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(unapplied_distinct_constructor_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(unapplied_distinct_constructor_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE ANTI-REFUSE-EVERYTHING CONTROL, and it is not a formality: an arm that refused every
@@ -320,7 +321,7 @@ test fn w_distinct_unapplied_product_constructors_through_a_call_are_refused() -
 data applied_matching_source: String = "module probe_inhabit_applied_match\nimport std.types { String }\ntype KindA { ka: String }\ntype Wrapper<K> { v: String }\nfn mk_a() -> Wrapper<KindA> { Wrapper { v: \"z\" } }\nfn takes_a(x: Wrapper<KindA>) -> String { x.v }\nfn probe() -> String { takes_a(x: mk_a()) }\n"
 
 test fn w_matching_applied_product_at_a_direct_call_argument_is_admitted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(applied_matching_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(inline_fixture_module(applied_matching_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // THE SECOND CONTROL, over the guard that keeps this arm from reaching a class it cannot decide.
@@ -331,7 +332,7 @@ test fn w_matching_applied_product_at_a_direct_call_argument_is_admitted() -> Co
 data applied_type_variable_argument_source: String = "module probe_inhabit_applied_tyvar\nimport std.types { String }\ntype Wrapper<K> { v: String }\nfn takes_w<T>(x: Wrapper<T>) -> String { x.v }\nfn mk_s() -> Wrapper<String> { Wrapper { v: \"z\" } }\nfn probe() -> String { takes_w(x: mk_s()) }\n"
 
 test fn w_a_type_variable_type_argument_is_not_read_as_a_disagreement() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(applied_type_variable_argument_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(inline_fixture_module(applied_type_variable_argument_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // THE PHANTOM ARM, AND IT IS NOT THE Wrapper ARM TWICE -- THE TWO FAIL ON DIFFERENT BUGS, which
@@ -379,7 +380,7 @@ data phantom_distinct_type_argument_source: String = "module probe_inhabit_phant
 // both of which EXECUTE on every floor run. So the evidence did not move to a weaker home; it
 // moved from a home where it could never fire to one where it fires every run.
 test fn w_a_phantom_type_argument_with_identical_representation_is_still_separated() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(phantom_distinct_type_argument_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(phantom_distinct_type_argument_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // REFINEMENT WIDENING ADMITS -- the positive control for refinement_inhabitance, and the
@@ -417,7 +418,7 @@ data probe_exact_brand_source: String = "module probe_exact_brand\nimport std.ty
 data refinement_widening_source: String = "module probe_refinement_widening\nimport std.types { NonEmptyStr, Int }\nimport product.host_identity { HostIdentity }\ndata probe_host: HostIdentity = \"srv1\" as HostIdentity\nfn takes_base(s: NonEmptyStr) -> Int { 1 }\nfn probe() -> Int { takes_base(s: probe_host) }\n"
 
 test fn w_a_branded_refinement_at_its_own_declared_base_inhabits() -> CompileFixtureRow {
-  rows_all([row_census_pair(fixture: single_module_fixture(inline_fixture_module(refinement_widening_source)), source_b: probe_exact_refinement_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: delta_cmp_eq(), k: 0)), row_census_pair(fixture: single_module_fixture(inline_fixture_module(refinement_widening_source)), source_b: probe_exact_refinement_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeInhabitanceUndecided"], severity_either()), cmp: delta_cmp_eq(), k: 0))])
+  rows_all([row_census_pair(fixture: single_module_fixture(inline_fixture_module(refinement_widening_source)), source_b: probe_exact_refinement_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: delta_cmp_eq(), k: 0, measure: measure_occurrences())), row_census_pair(fixture: single_module_fixture(inline_fixture_module(refinement_widening_source)), source_b: probe_exact_refinement_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeInhabitanceUndecided"], severity_either()), cmp: delta_cmp_eq(), k: 0, measure: measure_occurrences()))])
 }
 
 //
@@ -446,7 +447,7 @@ test fn w_a_branded_refinement_at_its_own_declared_base_inhabits() -> CompileFix
 data brand_horizontal_at_argument_source: String = "module probe_brand_horizontal_at_argument\nimport std.types { Int }\nimport product.placement_supply { PhysicalAssetIdentity }\nimport product.host_identity { HostIdentity }\ndata probe_host2: HostIdentity = \"srv1\" as HostIdentity\nfn takes_asset(x: PhysicalAssetIdentity) -> Int { 1 }\nfn probe() -> Int { takes_asset(x: probe_host2) }\n"
 
 test fn w_two_distinct_brands_over_one_base_are_not_refused_twice() -> CompileFixtureRow {
-  rows_all([row_census_pair(fixture: single_module_fixture(inline_fixture_module(brand_horizontal_at_argument_source)), source_b: probe_exact_brand_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: delta_cmp_eq(), k: 0)), row_census_pair(fixture: single_module_fixture(inline_fixture_module(brand_horizontal_at_argument_source)), source_b: probe_exact_brand_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeInhabitanceUndecided"], severity_either()), cmp: delta_cmp_at_least(), k: 1)), row_census_pair(fixture: single_module_fixture(inline_fixture_module(brand_horizontal_at_argument_source)), source_b: probe_exact_brand_source, relation: census_relation_count_delta(selector: selector_classes(["TypeMismatch"], severity_either()), cmp: delta_cmp_at_least(), k: 1))])
+  rows_all([row_census_pair(fixture: single_module_fixture(inline_fixture_module(brand_horizontal_at_argument_source)), source_b: probe_exact_brand_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: delta_cmp_eq(), k: 0, measure: measure_occurrences())), row_census_pair(fixture: single_module_fixture(inline_fixture_module(brand_horizontal_at_argument_source)), source_b: probe_exact_brand_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeInhabitanceUndecided"], severity_either()), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences())), row_census_pair(fixture: single_module_fixture(inline_fixture_module(brand_horizontal_at_argument_source)), source_b: probe_exact_brand_source, relation: census_relation_count_delta(selector: selector_classes(["TypeMismatch"], severity_either()), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences()))])
 }
 
 // nominal_opaque DOES NOT GROUND TO ITS BASE, and the control exists because the chain walk is
@@ -468,7 +469,7 @@ data nominal_opaque_partner_source: String = "module probe_nominal_opaque_partne
 data nominal_opaque_not_grounded_source: String = "module probe_nominal_opaque_not_grounded\nimport std.types { NonEmptyStr, Secret, Int }\ndata probe_secret: Secret = \"shh\" as Secret\nfn takes_non_empty(s: NonEmptyStr) -> Int { 1 }\nfn probe() -> Int { takes_non_empty(s: probe_secret) }\n"
 
 test fn w_a_nominal_opaque_alias_does_not_ground_through_the_refinement_chain() -> CompileFixtureRow {
-  row_census_pair(fixture: single_module_fixture(inline_fixture_module(nominal_opaque_not_grounded_source)), source_b: nominal_opaque_partner_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: delta_cmp_at_least(), k: 1))
+  row_census_pair(fixture: single_module_fixture(inline_fixture_module(nominal_opaque_not_grounded_source)), source_b: nominal_opaque_partner_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences()))
 }
 
 // THE POSITIVE CENSUS ARM IS NOT AUTHORABLE HERE, AND THAT IS THE FINDING RATHER THAN AN OMISSION.
@@ -493,7 +494,7 @@ test fn w_a_nominal_opaque_alias_does_not_ground_through_the_refinement_chain() 
 data concrete_via_global_bare_source: String = "module probe_concrete_via_global_bare\nimport std.content_hash { Sha256Digest }\nimport std.types { NonEmptyStr, Int }\nfn probe(d: Sha256Digest) -> NonEmptyStr { sha256_digest_wire_form(digest: d) }\n"
 
 test fn w_a_concrete_declared_leaf_is_not_classified_generic_through_the_census() -> CompileFixtureRow {
-  row_census_pair(fixture: single_module_fixture(inline_fixture_module(concrete_via_global_bare_source)), source_b: refinement_baseline_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeInhabitanceUndecided"], severity_either()), cmp: delta_cmp_eq(), k: 0))
+  row_census_pair(fixture: single_module_fixture(inline_fixture_module(concrete_via_global_bare_source)), source_b: refinement_baseline_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeInhabitanceUndecided"], severity_either()), cmp: delta_cmp_eq(), k: 0, measure: measure_occurrences()))
 }
 
 // THE REFINEMENT DECLINE IS THE INTRODUCTION QUESTION, NOT EVERY REFINEMENT PAIR. A reviewer's
@@ -512,7 +513,7 @@ data bare_literal_at_refinement_source: String = "module probe_bare_literal_at_r
 data cast_literal_at_refinement_source: String = "module probe_cast_literal_at_refinement\nimport std.types { NonEmptyStr, Int }\nfn takes_non_empty(s: NonEmptyStr) -> Int { 1 }\nfn probe() -> Int { takes_non_empty(s: \"x\" as NonEmptyStr) }\n"
 
 test fn w_a_bare_literal_at_a_refinement_formal_declines_and_a_cast_one_does_not() -> CompileFixtureRow {
-  row_census_pair(fixture: single_module_fixture(inline_fixture_module(bare_literal_at_refinement_source)), source_b: cast_literal_at_refinement_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeInhabitanceUndecided"], severity_either()), cmp: delta_cmp_at_least(), k: 1))
+  row_census_pair(fixture: single_module_fixture(inline_fixture_module(bare_literal_at_refinement_source)), source_b: cast_literal_at_refinement_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeInhabitanceUndecided"], severity_either()), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences()))
 }
 
 // THE TWO FIXTURES CARRY IDENTICAL CLOSURES AND DIFFER ON EXACTLY ONE TOKEN -- the actual passed.
@@ -534,7 +535,7 @@ data disjoint_refinement_at_product_source: String = "module probe_disjoint_refi
 data disjoint_partner_source: String = "module probe_disjoint_refinement_at_product\nimport std.types { Int, String }\nimport product.host_identity { HostIdentity }\ntype Box { v: String }\ndata probe_host_d: HostIdentity = \"srv1\" as HostIdentity\ndata probe_box_d: Box = Box { v: \"x\" }\nfn takes_box(b: Box) -> Int { 1 }\nfn probe() -> Int { takes_box(b: probe_box_d) }\n"
 
 test fn w_a_branded_refinement_at_an_unrelated_product_formal_still_refuses() -> CompileFixtureRow {
-  row_census_pair(fixture: single_module_fixture(inline_fixture_module(disjoint_refinement_at_product_source)), source_b: disjoint_partner_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: delta_cmp_at_least(), k: 1))
+  row_census_pair(fixture: single_module_fixture(inline_fixture_module(disjoint_refinement_at_product_source)), source_b: disjoint_partner_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences()))
 }
 
 // THE RESIDUAL OF THE DISJOINT-CHAIN HOLE, AFTER THE KERNEL-BASE SPECIMEN ABOVE CLOSED. gunbc#12695
@@ -551,7 +552,7 @@ data disjoint_product_refinement_at_product_source: String = "module probe_disjo
 data disjoint_product_refinement_partner_source: String = "module probe_disjoint_product_refinement\nimport std.types { Int, String }\ntype Other { w: Int }\ntype Tagged = Other where brand(\"Tagged\")\ntype Box { v: String }\ndata probe_tagged_d: Tagged = Other { w: 1 } as Tagged\ndata probe_box_d: Box = Box { v: \"x\" }\nfn takes_box(b: Box) -> Int { 1 }\nfn probe() -> Int { takes_box(b: probe_box_d) }\n"
 
 test fn w_a_branded_product_refinement_at_an_unrelated_product_formal_still_refuses() -> CompileFixtureRow {
-  row_census_pair(fixture: single_module_fixture(inline_fixture_module(disjoint_product_refinement_at_product_source)), source_b: disjoint_product_refinement_partner_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: delta_cmp_at_least(), k: 1))
+  row_census_pair(fixture: single_module_fixture(inline_fixture_module(disjoint_product_refinement_at_product_source)), source_b: disjoint_product_refinement_partner_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences()))
 }
 
 // THE COLLECTION-VERSUS-NOMINAL-PRODUCT CELL, IN BOTH DIRECTIONS. Measured on main ff2110b7e24,
@@ -575,7 +576,7 @@ test fn w_a_branded_product_refinement_at_an_unrelated_product_formal_still_refu
 data list_value_at_record_formal_source: String = "module probe_inhabit_list_at_record\nimport std.types { Int, String, List }\ntype Rec { a: String }\nfn takes_rec(r: Rec) -> Int { 1 }\nfn a_list() -> List<String> { [\"--quiet\"] }\nfn probe() -> Int { takes_rec(r: a_list()) }\n"
 
 test fn w_a_collection_at_a_nominal_product_formal_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(list_value_at_record_formal_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(list_value_at_record_formal_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE DUAL, and it is not the arm above with the words swapped: it exercises the other branch of
@@ -585,7 +586,7 @@ test fn w_a_collection_at_a_nominal_product_formal_is_refused() -> CompileFixtur
 data record_value_at_list_formal_source: String = "module probe_inhabit_record_at_list\nimport std.types { Int, String, List }\ntype Rec { a: String }\nfn takes_list(xs: List<Int>) -> Int { 1 }\nfn a_rec() -> Rec { Rec { a: \"x\" } }\nfn probe() -> Int { takes_list(xs: a_rec()) }\n"
 
 test fn w_a_nominal_product_at_a_collection_formal_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(record_value_at_list_formal_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(record_value_at_list_formal_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE ANTI-REFUSE-EVERYTHING CONTROLS FOR THAT RELATION. Same two shapes, each at its OWN formal.
@@ -594,7 +595,7 @@ test fn w_a_nominal_product_at_a_collection_formal_is_refused() -> CompileFixtur
 data matching_collection_and_record_source: String = "module probe_inhabit_coll_match\nimport std.types { Int, String, List }\ntype Rec { a: String }\nfn takes_rec(r: Rec) -> Int { 1 }\nfn takes_list(xs: List<String>) -> Int { 1 }\nfn a_list() -> List<String> { [\"--quiet\"] }\nfn a_rec() -> Rec { Rec { a: \"x\" } }\nfn probe() -> Int { takes_rec(r: a_rec()) + takes_list(xs: a_list()) }\n"
 
 test fn w_a_collection_and_a_product_each_at_their_own_formal_are_admitted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(matching_collection_and_record_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(inline_fixture_module(matching_collection_and_record_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // THE PEEL, AND WHY BOTH SIDES ARE PEELED. `type Words = List<String>` is a declared alias whose
@@ -606,7 +607,7 @@ test fn w_a_collection_and_a_product_each_at_their_own_formal_are_admitted() -> 
 data alias_collection_formal_source: String = "module probe_inhabit_alias_coll\nimport std.types { Int, String, List }\ntype Words = List<String>\nfn takes_words(w: Words) -> Int { 1 }\nfn a_list() -> List<String> { [\"--quiet\"] }\nfn probe() -> Int { takes_words(w: a_list()) }\n"
 
 test fn w_a_collection_at_an_alias_of_that_collection_is_admitted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(alias_collection_formal_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(inline_fixture_module(alias_collection_formal_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // THE loyal-swift-608 DISCOVERY SHAPE, ENROLLED AS A CLAIM ON THE DECLARED TYPE. A
@@ -619,7 +620,7 @@ test fn w_a_collection_at_an_alias_of_that_collection_is_admitted() -> CompileFi
 data smuggled_argv_at_builder_record_source: String = "module probe_inhabit_smuggled_argv\nimport std.types { Int, String, List }\ntype QuietInvocation { argv: List<String> }\nfn run_quiet(inv: QuietInvocation) -> Int { 1 }\nfn smuggled_argv() -> List<String> { [\"--quiet\"] }\nfn probe() -> Int { run_quiet(inv: smuggled_argv()) }\n"
 
 test fn w_a_smuggled_argv_list_at_a_builder_minted_record_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(smuggled_argv_at_builder_record_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(smuggled_argv_at_builder_record_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE LIVE SPECIMEN, PRESERVED AS AN AUTHORED FIXTURE -- and the reason it is authored is itself
@@ -646,7 +647,7 @@ test fn w_a_smuggled_argv_list_at_a_builder_minted_record_is_refused() -> Compil
 data raw_octets_at_qualified_octets_source: String = "module probe_inhabit_raw_octets\nimport std.types { Int, String, List }\nimport std.integer { UInt8 }\nimport std.encoding { base64_encode, UrlSafe }\nfn some_octets() -> List<UInt8> { [] }\nfn probe() -> Int {\n  let encoded: String = base64_encode(octets: some_octets(), variant: UrlSafe)\n  1\n}\n"
 
 test fn w_a_raw_octet_list_at_the_qualified_octets_carrier_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(raw_octets_at_qualified_octets_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(raw_octets_at_qualified_octets_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE POSITIVE CONTROL THE ARM ABOVE NEEDS, over the SAME carrier and the SAME callee. A relation
@@ -656,7 +657,7 @@ test fn w_a_raw_octet_list_at_the_qualified_octets_carrier_is_refused() -> Compi
 data qualified_octets_at_qualified_octets_source: String = "module probe_inhabit_sealed_octets\nimport std.types { Int, String, List }\nimport std.integer { uint8_octets_of_ints, QualifiedOctetsReady, QualifiedOctetsRefused }\nimport std.encoding { base64_encode, UrlSafe }\nfn probe() -> Int {\n  match uint8_octets_of_ints(values: [1, 2, 3]) {\n    QualifiedOctetsRefused { observed: _ } => 0\n    QualifiedOctetsReady { value: sealed } => {\n      let encoded: String = base64_encode(octets: sealed, variant: UrlSafe)\n      1\n    }\n  }\n}\n"
 
 test fn w_the_sealed_carrier_at_its_own_formal_is_admitted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(qualified_octets_at_qualified_octets_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(inline_fixture_module(qualified_octets_at_qualified_octets_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // THE RECORD-UPDATE FORM AT ITS BASE'S OWN FORMAL, which is the observable consequence of typing
@@ -672,7 +673,7 @@ test fn w_the_sealed_carrier_at_its_own_formal_is_admitted() -> CompileFixtureRo
 data record_update_at_its_own_formal_source: String = "module probe_with_record_update\nimport std.types { Int, String }\ntype Holder { a: String  b: Int }\nfn takes_holder(h: Holder) -> Int { 1 }\nfn probe() -> Int {\n  let base: Holder = Holder { a: \"x\", b: 1 }\n  takes_holder(h: with(base, { b: 2 }))\n}\n"
 
 test fn w_a_record_update_inhabits_its_bases_declared_type() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(record_update_at_its_own_formal_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(inline_fixture_module(record_update_at_its_own_formal_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // AND THE CONTROL THAT KEEPS THAT ADMISSION FROM BEING A HOLE, because the cheap way to green the
@@ -684,7 +685,7 @@ test fn w_a_record_update_inhabits_its_bases_declared_type() -> CompileFixtureRo
 data genuine_map_at_product_source: String = "module probe_with_genuine_map\nimport std.types { Int, String, Map }\ntype Holder { a: String  b: Int }\nfn takes_holder(h: Holder) -> Int { 1 }\nfn a_map() -> Map<String, Int> { { \"b\": 2 } }\nfn probe() -> Int { takes_holder(h: a_map()) }\n"
 
 test fn w_a_genuine_map_at_a_product_formal_still_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(genuine_map_at_product_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(genuine_map_at_product_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE SAME RELATION AT A SECOND WIRED POSITION. Every red above reaches
@@ -704,7 +705,7 @@ data collection_at_record_list_element_source: String = "module probe_inhabit_li
 // element AND that every refusal of the class is located there -- none at the direct-call argument.
 
 test fn w_a_collection_at_a_list_element_of_record_type_is_refused() -> CompileFixtureRow {
-  rows_all([row_count(fixture: single_module_fixture(inline_fixture_module(collection_at_record_list_element_source)), selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "list element", severity: severity_blocking()), cmp: cmp_at_least(), k: 1), row_selector_counts_eq(fixture: single_module_fixture(inline_fixture_module(collection_at_record_list_element_source)), selector_a: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), selector_b: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "list element", severity: severity_blocking()))])
+  rows_all([row_count(fixture: single_module_fixture(inline_fixture_module(collection_at_record_list_element_source)), selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "list element", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()), row_selector_counts_eq(fixture: single_module_fixture(inline_fixture_module(collection_at_record_list_element_source)), selector_a: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_eq(), selector_b: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "list element", severity: severity_blocking()))])
 }
 
 // THE ROUTE FILTER DISCRIMINATES: the same collection-at-record pair refused at the DIRECT-CALL
@@ -715,7 +716,7 @@ test fn w_a_direct_call_refusal_does_not_satisfy_the_list_element_route() -> Com
   // counts DeclaredTypeNotInhabited BLOCKING rows whose subject is NOT 'list element'. Blocking
   // rows of the class at 'list element' are exactly E subset-of T, so this count is T - E and
   // >= 1 is the original T > 0 && !(E > 0 && T == E) exactly.
-  row_count(fixture: single_module_fixture(inline_fixture_module(list_value_at_record_formal_source)), selector: selector_classes_not_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "list element", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(list_value_at_record_formal_source)), selector: selector_classes_not_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "list element", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE MIXED CONTROL: one direct-call refusal AND one list-element refusal in the same module.
@@ -727,7 +728,7 @@ test fn w_a_direct_call_and_list_element_refusals_together_satisfy_the_route_fil
   // THE MIXED CASE THE OLD T>=1 && E==0 PORT WRONGLY REJECTED: T=2 (one direct-call refusal, one
   // list-element refusal), E=1, so T > E holds and the original holds. The class-scoped not-located
   // count sees exactly the direct-call refusal: sum 1.
-  row_count(fixture: single_module_fixture(inline_fixture_module(mixed_direct_and_list_element_source)), selector: selector_classes_not_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "list element", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(mixed_direct_and_list_element_source)), selector: selector_classes_not_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "list element", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 
