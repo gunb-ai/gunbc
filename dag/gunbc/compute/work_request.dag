@@ -691,11 +691,18 @@ fn work_output_json(o: WorkOutput) -> JsonValue {
 
 // The durable outcome document: what the store keeps beside the outputs and what the CLI prints.
 fn work_outcome_json(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) -> JsonValue {
+  work_outcome_json_with(o: o, subject_members: work_outcome_subject_members(subject: subject), op: op)
+}
+
+// THE SUBJECT MEMBERS, once. A refusal before any subject exists carries none of them (absence is
+// stated by absence, never by a placeholder manifest that could be mistaken for one); everything that
+// does have a subject gets exactly these, whether it is committed to the store or filed beside a seat.
+fn work_outcome_subject_members(subject: WorkSubject) -> List<JsonKeyValue> {
   let provenance = match subject.provenance {
     GitTreeProvenance { tree } => [json_kv(key: "subject_tree", value: json_string(s: git_object_id_wire_hex(oid: tree) as String))]
     WorktreeProvenance { path } => [json_kv(key: "subject_worktree", value: json_string(s: path))]
   }
-  work_outcome_json_with(o: o, subject_members: concat([json_kv(key: "subject_manifest", value: json_string(s: sha256_digest_wire_form(digest: subject.manifest) as String))], provenance), op: op)
+  concat([json_kv(key: "subject_manifest", value: json_string(s: sha256_digest_wire_form(digest: subject.manifest) as String))], provenance)
 }
 
 // A REFUSAL BEFORE ANY SUBJECT EXISTS has a document with no subject members: absence is stated by
@@ -705,12 +712,24 @@ fn work_outcome_json_unresolved(o: WorkOutcome, op: WorkOperation) -> JsonValue 
 }
 
 fn work_outcome_json_with(o: WorkOutcome, subject_members: List<JsonKeyValue>, op: WorkOperation) -> JsonValue {
+  work_outcome_json_with_extra(o: o, subject_members: subject_members, extra: [], op: op)
+}
+
+// THE OUTCOME DOCUMENT, with the members the writer that holds it needs beyond the base and its own
+// arm. Today that is one thing: the provider's word on where its refusal fell, beside a refusal whose
+// operation already got its turn. Nothing may infer that from prose, so it is a member.
+fn work_outcome_json_with_extra(
+  o: WorkOutcome,
+  subject_members: List<JsonKeyValue>,
+  extra: List<JsonKeyValue>,
+  op: WorkOperation,
+) -> JsonValue {
   let base = concat([
     json_kv(key: "ending", value: json_string(s: work_outcome_ending(o: o))),
     json_kv(key: "identity", value: json_string(s: work_outcome_identity(o: o))),
     json_kv(key: "operation", value: json_string(s: work_operation_canonical(op: op))),
   ], subject_members)
-  json_object(members: concat(base, match o {
+  json_object(members: concat(base, concat(extra, match o {
     WorkSucceeded { identity: _, outputs, log_path } => [
       json_kv(key: "outputs", value: json_array(elements: map(outputs, x => work_output_json(o: x)))),
       json_kv(key: "log_path", value: json_string(s: log_path)),
@@ -733,7 +752,7 @@ fn work_outcome_json_with(o: WorkOutcome, subject_members: List<JsonKeyValue>, o
       json_kv(key: "stage", value: json_string(s: work_lease_expiry_stage_wire(s: stage))),
       json_kv(key: "detail", value: json_string(s: detail)),
     ]
-  }))
+  })))
 }
 
 fn work_outcome_wire(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) -> String {
@@ -771,6 +790,298 @@ fn stored_outcome_decode(text: String) -> StoredOutcomeRead {
             Present { value: identity } => StoredOutcomeFound { ending: ending, identity: identity, document: text }
           }
       }
+  }
+}
+
+// WHETHER A PROVIDER REFUSAL ESTABLISHES THAT THE OPERATION WAS NEVER INVOKED. The hand-in asks what
+// RAN, and the compute provider's own refusal is the only account of that at this seam: a refusal
+// rendered before the operation got its turn (no dependency, no checkout, no launch) establishes that
+// nothing of the operation ran, while a refusal after the unit started -- a memory grant exceeded, an
+// ending no classifier could read -- leaves "what ran" unread rather than empty. THE DEFAULT IS
+// UNESTABLISHED, NEVER INVOKED: a kind word this list has not read cannot make a nothing-ran claim, it
+// makes the population unreadable, which is the direction a missing entry can be forgiven in.
+// The words are the ones work_refusal_kind_word writes; the two with data constants read them from the
+// constant rather than restating the spelling.
+// A FINAL REFUSAL CATEGORY IS NOT PROOF OF NON-INVOCATION. The roster below holds only kinds the
+// provider can emit on ONE side of execution -- the side where nothing of the operation has run:
+// no dependency, no checkout, no store, no toolchain, no launch. The capacity kinds
+// (`host-capacity-full`, `host-below-memory-floor`, `capacity-ledger-unavailable`) are NOT in it,
+// because the provider emits them on both sides: `compute_unreleased_record` reaches
+// `capacity-ledger-unavailable` for work that already ENDED (its detail says what it ended as), and
+// the ceiling-retry path reaches all three after the first attempt already ran.
+// `dedicated-kernel-refused` is out for the same reason: it can follow a unit whose guest/VMM
+// readback was lost after it ran. A kind that occurs on both sides cannot establish absence; it is
+// unestablished, which reads as unreadable, unless the provider itself says where the refusal fell --
+// the phase member below. `dependency-not-succeeded` stays the definitive before-launch case: the
+// dependency's own ending is consulted before this operation is submitted.
+type ProviderRefusalInvocationStanding
+  = RefusalEstablishesNeverInvoked
+  | RefusalReportsWorkRan { ended_as: String }
+  | RefusalLeavesInvocationUnestablished { reason: String }
+
+data work_refusal_never_invoked_words: List<String> = [
+  "producer-in-flight",
+  "checkout-unavailable",
+  "materialization-store-undeclared",
+  "toolchain-unobserved",
+  "dependency-not-succeeded",
+  "subject-unresolved",
+  "claim-subject-unnameable",
+  "toolchain-mismatch",
+  "unit-launch-refused",
+  "seat-stop-observation-unrenderable",
+  "seat-lease-unrenderable",
+  "isolation-unrealized",
+  "isolation-requirement-duplicated",
+  "provider-closed-on-restricted-host",
+]
+
+// THE REFUSALS THAT OCCUR ON BOTH SIDES OF EXECUTION. Named so a reader can say WHY such a kind is
+// unestablished rather than leaving it among the kinds nobody classified, and so a control can point
+// at the exact words that must never establish a nothing-ran on their own.
+data work_refusal_ambiguous_invocation_words: List<String> = [
+  "host-capacity-full",
+  "host-below-memory-floor",
+  "capacity-ledger-unavailable",
+  "dedicated-kernel-refused",
+]
+
+fn work_refusal_establishes_never_invoked(word: String) -> Bool {
+  count(filter(work_refusal_never_invoked_words, w => w == word)) > 0
+    || word == work_refusal_claim_module_not_run_word as String
+}
+
+fn work_refusal_ambiguously_follows_execution(word: String) -> Bool {
+  count(filter(work_refusal_ambiguous_invocation_words, w => w == word)) > 0
+}
+
+// THE PROVIDER'S OWN WORD ON WHERE ITS REFUSAL FELL. Written by the provider at the points that hold
+// an ended attempt -- the capacity release that could not give the seat back, and the ceiling-retry
+// reservation that follows a first attempt that ran -- and read by whoever decides what executed. A
+// refusal without it says NOTHING about invocation, which is not the same fact as establishing that
+// the operation never got its turn. The word, not prose in `cause`, is the evidence: a cause detail is
+// written for humans and is not a phase.
+data work_invocation_phase_member_key: String = "invocation_phase"
+data work_invocation_phase_ran_word: String = "attempt-ran"
+data work_invocation_phase_before_word: String = "before-invocation"
+data work_attempt_ended_as_member_key: String = "attempt_ended_as"
+
+type WorkInvocationPhase
+  = PhaseNotStated
+  | PhaseBeforeInvocation
+  | PhaseAttemptRan { ended_as: String }
+  | PhaseUnreadable { reason: String }
+
+fn work_invocation_phase_decode(doc: JsonValue) -> WorkInvocationPhase {
+  match json_object_unique_member(v: doc, key: work_invocation_phase_member_key) {
+    JsonMemberAbsent => PhaseNotStated
+    JsonMemberDuplicated =>
+      PhaseUnreadable { reason: "the outcome document carries its `invocation_phase` member more than once" }
+    JsonMemberNotAnObject => PhaseUnreadable { reason: "the outcome document is not a JSON object" }
+    JsonMemberFound { value } =>
+      match value {
+        JsonString { value: word } =>
+          if word == work_invocation_phase_before_word {
+            PhaseBeforeInvocation
+          } else if word == work_invocation_phase_ran_word {
+            match json_object_unique_member(v: doc, key: work_attempt_ended_as_member_key) {
+              JsonMemberFound { value: ended } =>
+                match ended {
+                  JsonString { value: text } =>
+                    if text == "" {
+                      PhaseUnreadable { reason: "the outcome document says the attempt ran but names an empty `attempt_ended_as`" }
+                    } else {
+                      PhaseAttemptRan { ended_as: text }
+                    }
+                  _ => PhaseUnreadable { reason: "the outcome document says the attempt ran but its `attempt_ended_as` is not a string" }
+                }
+              JsonMemberAbsent =>
+                PhaseUnreadable { reason: "the outcome document says the attempt ran but carries no `attempt_ended_as`" }
+              JsonMemberDuplicated =>
+                PhaseUnreadable { reason: "the outcome document says the attempt ran with `attempt_ended_as` duplicated" }
+              JsonMemberNotAnObject => PhaseUnreadable { reason: "the outcome document is not a JSON object" }
+            }
+          } else {
+            PhaseUnreadable { reason: join(["the outcome document names invocation phase ", word, ", which this vocabulary does not read"], "") }
+          }
+        _ => PhaseUnreadable { reason: "the outcome document's `invocation_phase` member is not a string" }
+      }
+  }
+}
+
+fn work_refusal_invocation_standing(word: String, phase: WorkInvocationPhase) -> ProviderRefusalInvocationStanding {
+  match phase {
+    // The provider holds an ended attempt: whatever the kind says, the operation got its turn.
+    PhaseAttemptRan { ended_as } => RefusalReportsWorkRan { ended_as: ended_as }
+    // The provider says the refusal fell before the turn: that settles a kind this file has not read,
+    // and it settles an ambiguous one too -- the phase is the evidence, not the kind word.
+    PhaseBeforeInvocation => RefusalEstablishesNeverInvoked
+    PhaseNotStated =>
+      if work_refusal_establishes_never_invoked(word: word) {
+        RefusalEstablishesNeverInvoked
+      } else if work_refusal_ambiguously_follows_execution(word: word) {
+        RefusalLeavesInvocationUnestablished {
+          reason: join([word, " is a refusal the provider emits both before and after execution, and this outcome states no invocation phase"], ""),
+        }
+      } else {
+        RefusalLeavesInvocationUnestablished {
+          reason: join(["the refusal kind ", word, " is not one this vocabulary reads as preceding the operation's turn"], ""),
+        }
+      }
+    PhaseUnreadable { reason } => RefusalLeavesInvocationUnestablished { reason: reason }
+  }
+}
+
+// WHAT THE OUTCOME DOCUMENT REPORTS ABOUT THE PROVIDER'S REFUSAL, read at the seam that has only the
+// document (an attached result carries text, never the typed outcome). Absent, duplicated, non-object
+// and non-string are four different answers and are reported as four: "the provider reported no refusal"
+// is a fact about the document, while "the refusal member is unreadable" is the loss of one -- and the
+// reader of a population must not be handed the first when the second is what happened.
+type ProviderRefusalObservation
+  = ProviderRefusalReported { kind: String, detail: String, standing: ProviderRefusalInvocationStanding }
+  | ProviderRefusalNotReported
+  | ProviderRefusalUnreadable { reason: String }
+
+fn provider_refusal_observation(document: String) -> ProviderRefusalObservation {
+  match parse_json_document(s: document) {
+    JsonDocumentUnreadable { gap } =>
+      ProviderRefusalUnreadable { reason: join(["the outcome document is not readable as JSON: ", json_document_gap_text(gap: gap)], "") }
+    JsonDocumentParsed { value: doc } =>
+      match json_object_unique_member(v: doc, key: "refusal") {
+        JsonMemberAbsent => ProviderRefusalNotReported
+        JsonMemberDuplicated => ProviderRefusalUnreadable { reason: "the outcome document carries its `refusal` member more than once" }
+        JsonMemberNotAnObject => ProviderRefusalUnreadable { reason: "the outcome document is not a JSON object" }
+        JsonMemberFound { value } =>
+          match value {
+            JsonString { value: kind } =>
+              if kind == "" {
+                ProviderRefusalUnreadable { reason: "the outcome document names an empty refusal kind" }
+              } else {
+                match json_object_unique_member(v: doc, key: "cause") {
+                  JsonMemberFound { value: cause } =>
+                    match cause {
+                      JsonString { value: detail } =>
+                        ProviderRefusalReported {
+                          kind: kind,
+                          detail: detail,
+                          standing: work_refusal_invocation_standing(word: kind, phase: work_invocation_phase_decode(doc: doc)),
+                        }
+                      _ => ProviderRefusalUnreadable { reason: join(["the outcome document names refusal ", kind, " but its `cause` is not a string"], "") }
+                    }
+                  JsonMemberAbsent =>
+                    ProviderRefusalUnreadable { reason: join(["the outcome document names refusal ", kind, " but carries no `cause`"], "") }
+                  JsonMemberDuplicated =>
+                    ProviderRefusalUnreadable { reason: join(["the outcome document names refusal ", kind, " with its `cause` member duplicated"], "") }
+                  JsonMemberNotAnObject => ProviderRefusalUnreadable { reason: "the outcome document is not a JSON object" }
+                }
+              }
+            _ => ProviderRefusalUnreadable { reason: "the outcome document's `refusal` member is not a string" }
+          }
+      }
+  }
+}
+
+// Whether the document, read whole, establishes that the operation was never invoked. Anything the
+// document itself cannot be read as is NOT an establishment: only a reported refusal whose kind this
+// file's own vocabulary classifies as before-the-turn says nothing ran.
+fn provider_refusal_establishes_never_invoked(observation: ProviderRefusalObservation) -> Bool {
+  match observation {
+    ProviderRefusalReported { kind: _, detail: _, standing } =>
+      match standing {
+        RefusalEstablishesNeverInvoked => true
+        RefusalReportsWorkRan { ended_as: _ } => false
+        RefusalLeavesInvocationUnestablished { reason: _ } => false
+      }
+    ProviderRefusalNotReported => false
+    ProviderRefusalUnreadable { reason: _ } => false
+  }
+}
+
+// What the provider itself says RAN, as its own typed answer. `belt_claim_run_population` asks this
+// before it will call a silence a nothing-ran: a refusal the provider marks `attempt-ran` is an
+// account of work that happened, and the population must read as what the execution evidence shows or
+// as unreadable -- never as an established absence.
+fn provider_refusal_reports_work_ran(observation: ProviderRefusalObservation) -> String? {
+  match observation {
+    ProviderRefusalReported { kind: _, detail: _, standing } =>
+      match standing {
+        RefusalReportsWorkRan { ended_as } => Present { value: ended_as }
+        RefusalEstablishesNeverInvoked => none
+        RefusalLeavesInvocationUnestablished { reason: _ } => none
+      }
+    ProviderRefusalNotReported => none
+    ProviderRefusalUnreadable { reason: _ } => none
+  }
+}
+
+// THE REFUSAL DOCUMENT FOR WORK THAT ALREADY GOT ITS TURN. The provider writes this where it holds an
+// ended attempt: the capacity release that could not give the seat back knows what the work ended as,
+// and the ceiling-retry reservation follows a first attempt that ran. The phase is the provider's own
+// statement, in the document it files, so a reader of the population never has to read a human
+// sentence to learn whether a unit executed.
+fn work_outcome_json_refused_after_run(
+  o: WorkOutcome,
+  subject: WorkSubject,
+  op: WorkOperation,
+  ended_as: String,
+  log_path: String,
+) -> JsonValue {
+  work_outcome_json_with_extra(
+    o: o,
+    subject_members: work_outcome_subject_members(subject: subject),
+    extra: concat([
+      json_kv(key: work_invocation_phase_member_key(), value: json_string(s: work_invocation_phase_ran_word())),
+      json_kv(key: work_attempt_ended_as_member_key(), value: json_string(s: ended_as)),
+    ], if log_path == "" { [] } else { [json_kv(key: "log_path", value: json_string(s: log_path))] }),
+    op: op,
+  )
+}
+
+fn work_outcome_wire_refused_after_run(
+  o: WorkOutcome,
+  subject: WorkSubject,
+  op: WorkOperation,
+  ended_as: String,
+  log_path: String,
+) -> String {
+  serialize_json(v: work_outcome_json_refused_after_run(o: o, subject: subject, op: op, ended_as: ended_as, log_path: log_path))
+}
+
+// WHICH ENDINGS CAN ONLY HAPPEN TO A UNIT THAT GOT ITS TURN. `succeeded`, `failed` and
+// `output-mismatch` report a unit that ran: outputs came back, an exit code came back, outputs came
+// back wrong. A refusal ending and a cancellation do not: they can be written before the unit ever
+// started, so a provider that holds one says nothing about invocation by filing them, and the reader
+// is left unestablished -- which reads as unreadable, never as a nothing-ran.
+//
+// LEASE EXPIRY IS NOT ONE ENDING, IT IS THREE, AND ONLY ONE OF THEM SAYS A UNIT RAN. The stage is the
+// provider's own record of how far the attempt got: `expired-while-running` can only evict a seat a
+// command was holding, while `expired-before-launch` submitted no unit and `expired-before-start`
+// skipped the command on the unit. Reporting the two early stages as a run would let a failed seat
+// release (which files the settled refusal beside whatever the attempt ended as) claim an execution
+// that never happened; they leave the invocation unestablished like the refusal endings do. Only
+// `expired-while-running` reports the turn it took.
+fn work_outcome_ended_after_execution(o: WorkOutcome) -> Bool {
+  match o {
+    WorkSucceeded { identity: _, outputs: _, log_path: _ } => true
+    WorkFailed { identity: _, exit_code: _, log_path: _ } => true
+    WorkOutputMismatch { identity: _, detail: _ } => true
+    WorkLeaseExpired { identity: _, stage, detail: _ } => match stage {
+      ExpiredWhileRunning => true
+      _ => false
+    }
+    WorkRefusedByInfrastructure { identity: _, cause: _ } => false
+    WorkCancelled { identity: _, detail: _ } => false
+  }
+}
+
+// THE LOG THE ENDED ATTEMPT LEFT BEHIND, as the provider holds it beside an outcome it is filing as a
+// post-execution refusal: a succeeded or failed ending names its log, everything else leaves the
+// member off rather than pointing a reader at a file that does not exist.
+fn work_outcome_ended_log(o: WorkOutcome) -> String {
+  match o {
+    WorkSucceeded { identity: _, outputs: _, log_path } => log_path
+    WorkFailed { identity: _, exit_code: _, log_path } => log_path
+    _ => ""
   }
 }
 

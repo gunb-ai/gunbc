@@ -1196,6 +1196,11 @@ enum NativeMemberVerdict {
     ReturnedFalse,
     ReturnedOther,
     Refused,
+    // Typed but not executed. The native test route stopped at typing
+    // (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12);
+    // no execution verdict was observed for this member. It is NOT a pass and NOT a refusal -- it
+    // reads as unobserved, mirroring v2.workflow.native_route_member_termination's NativeTestTyped arm.
+    Typed,
 }
 
 /// `v2.workflow.native_route_member_termination` `native_route_member_termination`'s result, mirrored.
@@ -1238,7 +1243,7 @@ fn native_member_termination(
     });
     let unobserved = rows
         .iter()
-        .any(|v| matches!(v, NativeMemberVerdict::Refused));
+        .any(|v| matches!(v, NativeMemberVerdict::Refused | NativeMemberVerdict::Typed));
     // THE FOUR WAYS A SELECTION GOES UNOBSERVED ARE NAMED SEPARATELY AND THEN JOINED, rather than
     // written as four `else if` arms returning the same value. They are four distinct facts and the
     // `.dag` fold keeps them as four arms; here they collapse because Rust arms returning identical
@@ -1490,6 +1495,7 @@ fn parse_native_run_output(stdout: &str) -> Result<NativeRunOutput, String> {
                 "NativeTestReturnedFalse" => NativeMemberVerdict::ReturnedFalse,
                 "NativeTestReturnedOther" => NativeMemberVerdict::ReturnedOther,
                 "NativeTestRefused" => NativeMemberVerdict::Refused,
+                "NativeTestTyped" => NativeMemberVerdict::Typed,
                 other => {
                     return Err(format!(
                         "population row carries an unrecognized verdict variant {other:?} — the \
@@ -5174,6 +5180,25 @@ mod tests {
         );
         assert_eq!(
             native_member_termination(&[NativeMemberVerdict::ReturnedOther], 1, 0),
+            NativeMemberTermination::ObservationDidNotHold
+        );
+        // TYPED reads as UNOBSERVED (the native test route stopped at typing, per the 12-12 ruling):
+        // a lone Typed member does NOT hold -- no execution verdict was observed -- and a definite
+        // failure still outranks it. Mirrors v2.workflow.native_route_member_termination's
+        // NativeTestTyped arm (unobserved, fail-closed).
+        assert_eq!(
+            native_member_termination(&[NativeMemberVerdict::Typed], 1, 0),
+            NativeMemberTermination::SubjectUnreached
+        );
+        assert_eq!(
+            native_member_termination(
+                &[
+                    NativeMemberVerdict::Typed,
+                    NativeMemberVerdict::ReturnedFalse
+                ],
+                2,
+                0
+            ),
             NativeMemberTermination::ObservationDidNotHold
         );
     }

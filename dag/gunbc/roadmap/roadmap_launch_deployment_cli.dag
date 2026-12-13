@@ -93,7 +93,9 @@ import gunbc.live_deploy.unit_standing {
 }
 import gunbc.deploy_transition { ActuationStanding, ActuationPermitted, ActuationInhibited, ActuationStandingUnreadable, transition_actuation_standing }
 import gunbc.deploy_transition_store { transition_inhibition_store }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, prod_role_realization_refusal_detail }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  HostDashboardInstance, prod_role_realization_refusal_detail, dashboard_instance_spawn_mode,
+}
 import gunbc.roadmap.roadmap_belt_actuate {
   belt_tick_receipt_read_for_instance, BeltTickReceiptPresent, BeltTickReceiptAbsent, BeltTickReceiptUnreadable,
   belt_footprint_admission_for_instance, belt_provider_preflight_for_instance,
@@ -641,7 +643,7 @@ fn rlm_launch_deployment_receipt_bound(
     candidate_tree_oid: candidate_tree,
     host: rlm_receipt_host,
     active_instance: instance.instance_id as String,
-    spawn_mode: instance.belt_spawn_mode,
+    spawn_mode: dashboard_instance_spawn_mode(instance: instance),
     service_principal: spec.service.service_user as String,
     repository: gunbc_repository.full_name,
     workflow_path: rlm_workflow_file_path(),

@@ -6,6 +6,7 @@ import gunbc.roadmap.roadmap_decomposition {
   roadmap_decompositions, decompositions_all_have_nodes, decomposition_has_node, decomposition, decomposition_nodes_unique,
   decompositions_leaf_days_bounded, piece_leaf_days_within, leaf, probe, reading_family, findings_family, join, decision, piece, waits,
   decompositions_stages_nonempty, piece_stages_nonempty, decomposition_for, stages_leaf_count, stages_findings_families,
+  stages_leaf_days, stages_leaf_days_within, stages_leaf_labels, WorkStage, WorkPiece,
   piece_leaf_count, piece_leaf_days, piece_findings_families, decompositions_findings_probes_exist, decomposition_findings_probes_exist,
   decompositions_owners_declared, decompositions_dependencies_well_formed, dependency_is_well_formed,
   decompositions_wait_on_every_decomposed_parent, decomposition_waits_on_every_decomposed_parent,
@@ -134,4 +135,49 @@ test fn the_direct_rust_door_is_its_residual() -> Bool {
 
 test fn an_item_with_no_decomposition_reads_as_none() -> Bool {
   count(decomposition_for(node: nid(s: "shell-typed-invocation"))) == 0
+}
+
+// THE ATTEMPT-WORKSPACE NODE IS FOUR TWO-DAY LEAVES IN SERIES (node://attempt-workspace-keyed-and-fenced,
+// S5 of gunbc.plans.factory_dogfood section 9). The row rides in the L1 PR with the code it decomposes;
+// this claim is what proves it RESOLVES -- editing the plan text alone proves nothing, because CI parses
+// no roadmap plan. The checks below are the exact guard, not a bound: four stages, EACH holding one
+// piece which IS a Leaf of exactly two days, and the four leaf labels in the order the handback names.
+// (Four members, eight days and `stages_leaf_days_within` alone cannot tell four two-day leaves from one
+// eight-day leaf spread across four stage slots, or from a Family whose known membership happens to
+// multiply to two days; the per-stage Leaf test and the ordered label test are what make the label's own
+// name true. There is no FindingsOf family, so the node's four pull requests are four leaves and nothing
+// else.)
+fn one_two_day_leaf(p: WorkPiece) -> Bool {
+  match p {
+    Leaf { label: _, days: d, evidence: _ } => d == 2
+    Family { label: _, days: _, population: _, owner: _ } => false
+    Join { label: _ } => false
+    Decision { label: _, alternatives: _ } => false
+    Composite { label: _, stages: _ } => false
+  }
+}
+
+fn each_stage_holds_one_two_day_leaf(stages: List<WorkStage>) -> Bool {
+  all(stages, s => count(s.pieces) == 1 && all(s.pieces, p => one_two_day_leaf(p: p)))
+}
+
+fn the_four_leaf_labels() -> List<String> {
+  [
+    "the keyed and fenced workspace: five identities distinct by construction, the writer's epoch carried as std.durable_fence Fence with the bespoke comparisons deleted, and the key refusing a hostile spelling at its own derivation",
+    "the kill-and-recover receipt: one invocation that ends without finalizing over a declared temporary root, its files read back by a fresh reader, the standing Interrupted and no candidate",
+    "the finalization operation: a candidate published only from a committed revision, an Ended standing and an admitted writer, each absence a typed refusal",
+    "the containment inputs: declared mounts and credential references admitted only against the workspace's own roots, a reach into the operator's home or a control-plane store refusing the start",
+  ]
+}
+
+test fn the_attempt_workspace_node_is_four_two_day_leaves_in_series() -> Bool {
+  let ds = decomposition_for(node: nid(s: "attempt-workspace-keyed-and-fenced"))
+  count(ds) == 1
+    && all(ds, d => counted_members(v: stages_leaf_count(stages: d.stages), want: 4)
+      && priced_days(v: stages_leaf_days(stages: d.stages), want: 8)
+      && stages_findings_families(stages: d.stages) == 0
+      && count(d.stages) == 4
+      && stages_leaf_days_within(stages: d.stages)
+      && each_stage_holds_one_two_day_leaf(stages: d.stages)
+      && stages_leaf_labels(stages: d.stages) == the_four_leaf_labels())
 }

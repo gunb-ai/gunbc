@@ -1,23 +1,28 @@
 module test.claim.printed_chassis_admitted_realization_seal_witness
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CompileDiagnosticCensusRow,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
+  CompileFixtureRow,
+  cmp_at_least,
+  cmp_eq,
+  census_relation_count_delta,
+  delta_cmp_at_least,
+  inline_fixture_module,
+  row_count,
+  row_census_pair,
+  selector_classes,
+  selector_located,
+  severity_blocking,
+  single_module_fixture
 }
-import std.types { String, Bool, Int, List }
+import std.types { String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 // THIS FILE'S EVIDENCE EXECUTES ON DEMAND AND DOES NOT GATE, AND EVERY RUNG BELOW MUST BE READ
-// THROUGH THAT. It declares ReadsLiveTree -- truthfully, because compile_dag_diagnostic_census
-// resolves its synthetic sources against the live checkout -- and the required floor DISCOVERS then
-// DECLINES witness files carrying that disposition (v2.workflow.required_floor
+// THROUGH THAT. It declares ReadsLiveTree -- truthfully, because the test-runner census route
+// resolves each inline fixture's imports against the live checkout -- and the required floor
+// DISCOVERS then DECLINES witness files carrying that disposition (v2.workflow.required_floor
 // RequiredFloorDisposition DeclinedLiveTree). So every seal claim in this PR is green by execution
 // when run directly and is NOT enrolled in a gating lane.
 //
@@ -40,58 +45,36 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // passed decode. A probe run before the seal landed proved the arm WAS forgeable, and that probe
 // measured nothing until a must-fail control distinguished "forgery permitted" from "the file was
 // never compiled" -- so the evidence here is a DIFFERENTIAL between two sources that differ on one
-// axis, plus a class-and-subject scoped count, which are the two exact forms
-// gunbc.compile_diagnostic_census names. Asserting a total-count zero would be wrong: the imported
-// closure carries its own diagnostics into both censuses, and it is precisely their cancellation
-// under the differential that leaves the forged literal as the only difference.
+// axis, plus a class-and-subject scoped count, which are the two exact forms the runner census
+// selectors name. Asserting a total-count zero would be wrong: the imported closure carries its own
+// diagnostics into both censuses, and it is precisely their cancellation under the differential that
+// leaves the forged literal as the only difference.
 
 data forged_source: String = "module probe_chassis_forged_admitted\nimport product.printed_chassis.realization_contract { DecodedRealizationV0 }\nimport product.printed_chassis.coupon { PlateDimensions, plate_dimensions, CouponOperation }\nimport std.measure { micrometer }\nimport std.types { List }\nfn forged() -> DecodedRealizationV0 {\n  DecodedRealizationV0 {\n    plate: plate_dimensions(size_x: micrometer(count: 1), size_y: micrometer(count: 1), size_z: micrometer(count: 1)),\n    features: [],\n  }\n}\n"
-
 data lawful_source: String = "module probe_chassis_lawful_admitted\nimport product.printed_chassis.realization_contract { DecodedRealizationV0 }\nimport product.printed_chassis.coupon { PlateDimensions, plate_dimensions, CouponOperation }\nimport std.measure { micrometer }\nimport std.types { List }\nfn lawful(value: DecodedRealizationV0) -> DecodedRealizationV0 {\n  value\n}\n"
 
-fn rows_of_subject(rows: List<CompileDiagnosticCensusRow>, wanted: String) -> List<CompileDiagnosticCensusRow> {
-  rows |> filter(r => r.subject_name == wanted)
-}
-
-// -1 on the NotRunnable arm, so a harness that never ran can satisfy no witness below: every
-// assertion here compares against a non-negative quantity.
-fn seal_violation_count_of(source: String, subject: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(
-      rows: rows_of_subject(
-        rows: census_rows_of_class(
-          rows: census_blocking_rows(rows: rows),
-          wanted: "SoleConstructorViolation"
-        ),
-        wanted: subject
-      )
-    )
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
-fn seal_violation_count(source: String) -> Int {
-  seal_violation_count_of(source: source, subject: "DecodedRealizationV0")
-}
-
-test fn w_foreign_record_literal_of_admitted_realization_refuses() -> Bool {
-  seal_violation_count(source: forged_source) >= 1
+test fn w_foreign_record_literal_of_admitted_realization_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_source)), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "DecodedRealizationV0", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // The positive control. Same imports, same closure, no record literal: it proves the type is
 // resolvable and legally nameable from a foreign module, so the red above is the literal being
 // refused and not the import failing to resolve.
-test fn w_lawful_foreign_use_of_admitted_realization_is_unsealed() -> Bool {
-  seal_violation_count(source: lawful_source) == 0
+test fn w_lawful_foreign_use_of_admitted_realization_is_unsealed() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: lawful_source)), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "DecodedRealizationV0", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // The differential. Written as its own witness rather than left implicit in the pair, because the
 // two counts above could both be satisfied by a census whose rows were dominated by the shared
-// closure; the subtraction is what states that the forged literal is the whole difference.
-test fn w_the_seal_is_the_only_difference_between_the_two_sources() -> Bool {
-  seal_violation_count(source: forged_source) - seal_violation_count(source: lawful_source) >= 1
+// closure; the delta is what states that the forged literal is the whole difference. forged is
+// source_a (the left operand), so the relation is count(forged) - count(lawful) >= 1.
+test fn w_the_seal_is_the_only_difference_between_the_two_sources() -> CompileFixtureRow {
+  row_census_pair(
+    fixture: single_module_fixture(source: inline_fixture_module(content: forged_source)),
+    source_b: lawful_source,
+    relation: census_relation_count_delta(selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "DecodedRealizationV0", severity: severity_blocking()), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences())
+  )
 }
-
 
 // THE FINAL ACTUATOR CAPABILITY NEEDS ITS OWN BATTERY, BECAUSE A SEAL IS NOT INHERITED.
 //
@@ -105,25 +88,24 @@ test fn w_the_seal_is_the_only_difference_between_the_two_sources() -> Bool {
 // The forged source takes CouponSpecimen as a PARAMETER rather than constructing one, which isolates
 // this seal from the specimen's own: a red here is the admitted carrier's literal being refused, not
 // a failure to build its field.
-data forged_admitted_carrier_source: String = "module probe_chassis_forged_carrier\nimport product.printed_chassis.realization_contract { AdmittedRealizationV0 }\nimport product.printed_chassis.coupon { CouponSpecimen }\nfn forged(specimen: CouponSpecimen) -> AdmittedRealizationV0 {\n  AdmittedRealizationV0 { specimen: specimen }\n}\n"
 
+data forged_admitted_carrier_source: String = "module probe_chassis_forged_carrier\nimport product.printed_chassis.realization_contract { AdmittedRealizationV0 }\nimport product.printed_chassis.coupon { CouponSpecimen }\nfn forged(specimen: CouponSpecimen) -> AdmittedRealizationV0 {\n  AdmittedRealizationV0 { specimen: specimen }\n}\n"
 data lawful_admitted_carrier_source: String = "module probe_chassis_lawful_carrier\nimport product.printed_chassis.realization_contract { AdmittedRealizationV0 }\nimport product.printed_chassis.coupon { CouponSpecimen }\nfn lawful(value: AdmittedRealizationV0) -> AdmittedRealizationV0 {\n  value\n}\n"
 
-fn admitted_carrier_violation_count(source: String) -> Int {
-  seal_violation_count_of(source: source, subject: "AdmittedRealizationV0")
+test fn w_foreign_record_literal_of_the_admitted_carrier_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_admitted_carrier_source)), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedRealizationV0", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-test fn w_foreign_record_literal_of_the_admitted_carrier_refuses() -> Bool {
-  admitted_carrier_violation_count(source: forged_admitted_carrier_source) >= 1
+test fn w_lawful_foreign_use_of_the_admitted_carrier_is_unsealed() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: lawful_admitted_carrier_source)), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedRealizationV0", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn w_lawful_foreign_use_of_the_admitted_carrier_is_unsealed() -> Bool {
-  admitted_carrier_violation_count(source: lawful_admitted_carrier_source) == 0
-}
-
-test fn w_the_admitted_carrier_seal_is_the_only_difference() -> Bool {
-  admitted_carrier_violation_count(source: forged_admitted_carrier_source) -
-    admitted_carrier_violation_count(source: lawful_admitted_carrier_source) >= 1
+test fn w_the_admitted_carrier_seal_is_the_only_difference() -> CompileFixtureRow {
+  row_census_pair(
+    fixture: single_module_fixture(source: inline_fixture_module(content: forged_admitted_carrier_source)),
+    source_b: lawful_admitted_carrier_source,
+    relation: census_relation_count_delta(selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedRealizationV0", severity: severity_blocking()), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences())
+  )
 }
 
 // THE SEALED INSTRUCTION IS THE WALL THAT REPLACED THE BARE-GEOMETRY HELPERS, so it needs its own
@@ -146,32 +128,24 @@ test fn w_the_admitted_carrier_seal_is_the_only_difference() -> Bool {
 // Scoped by CLASS rather than by subject, since the discrimination is carried by the differential --
 // two sources identical but for the forged literal. A subject filter that matched nothing would
 // drive the red count to zero and fail loudly, so this is the weaker filter, not a weaker claim.
-fn class_violation_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(
-      rows: census_rows_of_class(
-        rows: census_blocking_rows(rows: rows),
-        wanted: "SoleConstructorViolation"
-      )
-    )
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-data forged_instruction_source: String = "module probe_chassis_forged_instruction\nimport product.printed_chassis.cadquery_realization { CadQueryInstructionV0, InstructionSubjectV0 }\nfn forged(subject: InstructionSubjectV0) -> CadQueryInstructionV0 {\n  CadQueryInstructionV0 { subject: subject }\n}\n"
 
+data forged_instruction_source: String = "module probe_chassis_forged_instruction\nimport product.printed_chassis.cadquery_realization { CadQueryInstructionV0, InstructionSubjectV0 }\nfn forged(subject: InstructionSubjectV0) -> CadQueryInstructionV0 {\n  CadQueryInstructionV0 { subject: subject }\n}\n"
 data lawful_instruction_source: String = "module probe_chassis_lawful_instruction\nimport product.printed_chassis.cadquery_realization { CadQueryInstructionV0, InstructionSubjectV0 }\nfn lawful(value: CadQueryInstructionV0) -> CadQueryInstructionV0 {\n  value\n}\n"
 
-test fn w_foreign_construction_of_a_sealed_instruction_refuses() -> Bool {
-  class_violation_count(source: forged_instruction_source) >= 1
+test fn w_foreign_construction_of_a_sealed_instruction_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_instruction_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-test fn w_lawful_foreign_use_of_a_sealed_instruction_is_unsealed() -> Bool {
-  class_violation_count(source: lawful_instruction_source) == 0
+test fn w_lawful_foreign_use_of_a_sealed_instruction_is_unsealed() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: lawful_instruction_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn w_the_instruction_seal_is_the_only_difference() -> Bool {
-  class_violation_count(source: forged_instruction_source) -
-    class_violation_count(source: lawful_instruction_source) >= 1
+test fn w_the_instruction_seal_is_the_only_difference() -> CompileFixtureRow {
+  row_census_pair(
+    fixture: single_module_fixture(source: inline_fixture_module(content: forged_instruction_source)),
+    source_b: lawful_instruction_source,
+    relation: census_relation_count_delta(selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences())
+  )
 }
 
 // THE PLAN IS SEALED SEPARATELY FROM THE INSTRUCTION, because one forgery needs no instruction at all.
@@ -185,19 +159,22 @@ test fn w_the_instruction_seal_is_the_only_difference() -> Bool {
 //
 // The empty literal is therefore the discriminating red, not a weaker one: it is the single forgery
 // the instruction seal cannot reach.
-data forged_plan_source: String = "module probe_chassis_forged_plan\nimport product.printed_chassis.cadquery_realization { CadQueryEmissionPlanV0 }\nfn forged() -> CadQueryEmissionPlanV0 {\n  CadQueryEmissionPlanV0 { instructions: [] }\n}\n"
 
+data forged_plan_source: String = "module probe_chassis_forged_plan\nimport product.printed_chassis.cadquery_realization { CadQueryEmissionPlanV0 }\nfn forged() -> CadQueryEmissionPlanV0 {\n  CadQueryEmissionPlanV0 { instructions: [] }\n}\n"
 data lawful_plan_source: String = "module probe_chassis_lawful_plan\nimport product.printed_chassis.cadquery_realization { CadQueryEmissionPlanV0 }\nfn lawful(value: CadQueryEmissionPlanV0) -> CadQueryEmissionPlanV0 {\n  value\n}\n"
 
-test fn w_foreign_construction_of_an_empty_emission_plan_refuses() -> Bool {
-  class_violation_count(source: forged_plan_source) >= 1
+test fn w_foreign_construction_of_an_empty_emission_plan_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_plan_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-test fn w_lawful_foreign_use_of_an_emission_plan_is_unsealed() -> Bool {
-  class_violation_count(source: lawful_plan_source) == 0
+test fn w_lawful_foreign_use_of_an_emission_plan_is_unsealed() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: lawful_plan_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn w_the_plan_seal_is_the_only_difference() -> Bool {
-  class_violation_count(source: forged_plan_source) -
-    class_violation_count(source: lawful_plan_source) >= 1
+test fn w_the_plan_seal_is_the_only_difference() -> CompileFixtureRow {
+  row_census_pair(
+    fixture: single_module_fixture(source: inline_fixture_module(content: forged_plan_source)),
+    source_b: lawful_plan_source,
+    relation: census_relation_count_delta(selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences())
+  )
 }

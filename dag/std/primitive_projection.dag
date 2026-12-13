@@ -281,6 +281,36 @@ fn primitive_projection_roster() -> List<PrimitiveProjection> {
   ]
 }
 
+// THE PRIMITIVE-KEYED PROJECTION LOOKUP: the ONE place the declaration identity of a runtime primitive
+// (e.g. std.reflection::discriminant, keyed by primitive_discriminant) is READ, by PrimitiveIdentity.
+// This is the single authority for "which declaration does this primitive project onto" -- both the seed
+// (v1.std.core eligibility, 02_parse caret lowering) and v2 (caret_application lowering) read module_path
+// and decl_name through it, by full path, so no tree keeps a private copy of the fact. Returns Absent when
+// the primitive has no projection row; the caller refuses with a location rather than guessing a spelling.
+// SINGULAR LOOKUP REQUIRES UNIQUENESS. The roster legitimately carries SHARED primitive keys
+// (empty_map, map_insert, lookup, get and trim each carry two rows); many-to-one is a property of the
+// roster, not a defect, and the roster is left as it is. But a caller that asks for THE one declaration
+// behind a primitive identity is asserting that exactly one exists, so zero or two-or-more matching rows
+// answer Absent -- the caller refuses at its own locus (its own location) rather than receiving an
+// arbitrary first match. This is the consumer's uniqueness obligation, not a roster constraint.
+fn primitive_projection_row_for_primitive(primitive: PrimitiveIdentity) -> PrimitiveProjection? {
+  let matching = primitive_projection_roster()
+    |> fold(init: 0, f: fn(acc, row) {
+      if row.primitive.slug == primitive.slug { acc + 1 } else { acc }
+    })
+  if matching == 1 {
+    primitive_projection_roster()
+      |> fold(init: none, f: fn(acc, row) {
+        match acc {
+          Present { value: _ } => acc
+          Absent => if row.primitive.slug == primitive.slug { Present { value: row } } else { acc }
+        }
+      })
+  } else {
+    none
+  }
+}
+
 fn primitive_projection_row_for_declaration(declaration: DeclarationRef) -> PrimitiveProjection? {
   primitive_projection_roster()
     |> fold(init: none, f: fn(acc, row) {

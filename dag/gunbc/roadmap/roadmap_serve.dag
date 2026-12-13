@@ -168,7 +168,7 @@ import gunbc.roadmap.roadmap_operator_acceptance {
 }
 import gunbc.roadmap.roadmap_status { TicketFields, line_ticket, red_observation_validate, red_kind_parse, RedKind, RedKindOutcome, KindNamed, KindUnrecognized, RedObsBuilt, RedObsRefused, RedObservationCause, RedAtAbsent, GreenAtAbsent, RedAtMalformed, GreenAtMalformed, RedAtEqualsGreenAt, MainNamesBase, MainNamesRef, ProbeNoBase, ProbeNoRef, RedBaseMalformed, RedBaseEqualsRedAt, ProbeRefMalformed }
 import gunbc.roadmap.roadmap_spawner { doc_all_nodes }
-import gunbc.roadmap.roadmap_model { RoadmapNode }
+import gunbc.roadmap.roadmap_model { RoadmapNode, ClaimGrain }
 import extdeps.github.pulls
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, json_object_unique_member, JsonMemberFound }
 import extdeps.languages.json.emit { JsonValue, JsonString, JsonObject, JsonArray, JsonNumber, JsonBool }
@@ -723,6 +723,32 @@ fn serve_after_human_write(
   }
 }
 
+// WHAT THE DISPATCH DECLARES, decided from the request's own form BEFORE anything launches: the same
+// three coordinates the assign route takes (leaf_stage, leaf_piece, leaf_member), through the one parser
+// (gunbc.roadmap.roadmap_event_log roadmap_claim_grain_parse) and the one grain guard
+// (gunbc.roadmap.roadmap_decomposition roadmap_claimed_grain_admissible) every other Claimed producer asks.
+// It is a function of the request's TEXT, so the route's declaration law is witnessable without a server,
+// a filesystem or a plan read — and the route has no other way to reach a launch: the three arms below are
+// the only doors, and a dispatch that cannot say which leaf it dispatches is refused with the guard's own
+// reason rather than launching one nobody declared (ruling gunbc.design_ruling::automatic_dispatch_declares_the_leaf_it_dispatches_2026_12_11).
+// THE BLANK IS NOT A FOURTH ARM: three blank fields parse as Pathless and the GUARD decides whether that
+// is the item's fact, so "no leaf declared" is answered by the decomposition authority, never by this file.
+type ServeDispatchClaimDeclaration
+  = ServeDispatchLeafDeclared { grain: ClaimGrain }
+  | ServeDispatchLeafMalformed { field: String, why: String }
+  | ServeDispatchLeafRefused { reason: String }
+
+fn serve_dispatch_claim_declaration(node_id: String, leaf_stage: String, leaf_piece: String, leaf_member: String) -> ServeDispatchClaimDeclaration {
+  let node = node_id as NonEmptyStr as RoadmapNodeId
+  match roadmap_claim_grain_parse(node: node, leaf_stage: leaf_stage, leaf_piece: leaf_piece, leaf_member: leaf_member) {
+    Malformed { field, why } => ServeDispatchLeafMalformed { field: field, why: why }
+    Parsed { grain } => match roadmap_claimed_grain_admissible(node: node, grain: grain) {
+      Refused { reason } => ServeDispatchLeafRefused { reason: roadmap_claimed_grain_refusal_text(reason: reason) }
+      Admitted { grain: admitted } => ServeDispatchLeafDeclared { grain: admitted }
+    }
+  }
+}
+
 // THE PLAN IS A THUNK, NOT A VALUE. roadmap_plan_projection reads fabric storage. Passing plan()
 // as an argument forced that Get before human_write_admission, so an AuthAbsent POST was
 // HostEffectRefused (NoMockResponse) instead of 403 — the unauthenticated RED unobserved.
@@ -751,10 +777,32 @@ fn serve_dispatch_handler_response_over(
             body: join(["dispatch executor ", word, " is not a known executor; accepted: ", join(known, ", "), "\n"], ""),
           )
         DispatchExecutorRequestDecoded { request: executor } =>
-          serve_dispatch_with_follow_ups(
-            instance: instance,
-            r: belt_dispatch_node_for_instance_over(instance: instance, plan: plan, node_id: node_id, request: LaunchAutonomous, executor: executor, cause: Operator),
-          )
+          // THE DECLARATION IS ASKED BEFORE THE DISPATCH, and its refusals are the route's own languages:
+          // a malformed coordinate is the caller's malformed request (400), a grain the decomposition
+          // refuses is the standing's refusal (403, the guard's words), and only a declared leaf reaches
+          // the launch. Mirrors the assign route's shape exactly, so a caller that knows one route knows
+          // this one's answers.
+          match serve_dispatch_claim_declaration(
+            node_id: node_id,
+            leaf_stage: issue_form_field(body: request.body, name: "leaf_stage"),
+            leaf_piece: issue_form_field(body: request.body, name: "leaf_piece"),
+            leaf_member: issue_form_field(body: request.body, name: "leaf_member"),
+          ) {
+            ServeDispatchLeafMalformed { field, why } => serve_text_response(
+              status: 400,
+              content_type: text_plain_utf8,
+              body: join(["dispatch refused: the leaf index '", field, "' is malformed: ", why], ""),
+            )
+            ServeDispatchLeafRefused { reason } => serve_text_response(
+              status: 403,
+              content_type: text_plain_utf8,
+              body: join(["dispatch refused: ", reason], ""),
+            )
+            ServeDispatchLeafDeclared { grain } => serve_dispatch_with_follow_ups(
+              instance: instance,
+              r: belt_dispatch_node_for_instance_over(instance: instance, plan: plan, node_id: node_id, request: LaunchAutonomous { grain: grain }, executor: executor, cause: Operator),
+            )
+          }
       }
     }
   })

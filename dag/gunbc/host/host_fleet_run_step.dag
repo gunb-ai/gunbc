@@ -18,6 +18,7 @@ import gunbc.ci.ci_run_step_target {
 }
 import gunbc.host.host_primary_network_apply { host_primary_network_receipt_path }
 import gunbc.host.host_memory_envelope_observe { host_memory_envelope_receipt_path }
+import gunbc.fleet.fleet_multi_principal_probe { administrator_access_read_receipt_path }
 import gunbc.host.host_reset_return { host_reset_return_receipt_path }
 import v2.std.diagnostic { Outcome }
 
@@ -37,6 +38,13 @@ data gunbc_ci_boot_medium_reader_probe_target: GunbcRunStepTarget = gunbc_run_st
 data gunbc_ci_host_memory_envelope_observe_target: GunbcRunStepTarget = gunbc_run_step_target(
   module: "gunbc.host.host_memory_envelope_observe",
   function: "host_memory_envelope_observe_ci_wet",
+)
+
+// THE ADMINISTRATOR ACCESS READ'S ENTRY (gunbc.fleet.fleet_multi_principal_probe): one subject, read over
+// its anchored administrator target, one receipt.
+data gunbc_ci_administrator_access_read_target: GunbcRunStepTarget = gunbc_run_step_target(
+  module: "gunbc.fleet.fleet_multi_principal_probe",
+  function: "administrator_access_read_ci_wet",
 )
 
 // THE DEPLOY PATH'S BUDGET PREFLIGHT (gunbc.host.host_budget_preflight): read the process cgroup and
@@ -116,6 +124,14 @@ fn gunbc_ci_host_primary_network_converge_invoke() -> Outcome<String> {
     source_roots: witness_layer_roots,
     target: gunbc_ci_host_primary_network_converge_target,
     receipt_rel: host_primary_network_receipt_path
+  )
+}
+
+fn gunbc_ci_administrator_access_read_invoke() -> Outcome<String> {
+  gunbc_run_step_script_for_target(
+    source_roots: witness_layer_roots,
+    target: gunbc_ci_administrator_access_read_target,
+    receipt_rel: administrator_access_read_receipt_path
   )
 }
 
