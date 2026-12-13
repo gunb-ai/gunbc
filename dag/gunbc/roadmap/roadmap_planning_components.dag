@@ -7,7 +7,7 @@ import gunbc.design.material { BuildRule, decl }
 import extdeps.languages.css.properties { Color, Background, Display, Gap, Margin, Padding, FontSize, FontWeight, Border, BorderRadius, AlignItems }
 import gunbc.roadmap.roadmap_planning_style { planning_rule, planning_svg_property }
 import gunbc.roadmap.roadmap_planning_graph { PlanningGraph, PlanningIssue }
-import gunbc.roadmap.roadmap_planning_projects { planning_issue_link, planning_progress_key }
+import gunbc.roadmap.roadmap_planning_projects { planning_issue_link, planning_progress_key, planning_staffability, ReadyToStaff, NotReadyToStaff, StaffingUndetermined }
 import gunbc.roadmap.roadmap_program_view { program_parent_ids_index }
 import gunbc.roadmap.roadmap_change_plan { ChangeConsequence, consequence_cause_text }
 
@@ -15,19 +15,20 @@ import gunbc.roadmap.roadmap_change_plan { ChangeConsequence, consequence_cause_
 // its parent chain places it under, and its prerequisites. Nothing here is positioned by hand.
 type ComponentTally { ready: Int, underway: Int, waiting: Int, finished: Int }
 
-fn component_state(issue: PlanningIssue) -> String {
+fn component_state(issue: PlanningIssue, w: Bool) -> String {
   let progress = planning_progress_key(issue:issue)
   if progress=="completed" || progress=="retired" { "finished" }
   else if progress=="in_progress" { "underway" }
-  else { match issue.unclaimed_frontier {
-    Present {value:ready} => if ready { "ready" } else { "waiting" }
-    Absent => "waiting"
+  else { match planning_staffability(issue,w) {
+    ReadyToStaff => "ready"
+    NotReadyToStaff => "waiting"
+    StaffingUndetermined => "waiting"
   } }
 }
 
-fn component_tally(rows: List<PlanningIssue>) -> ComponentTally {
+fn component_tally(rows: List<PlanningIssue>, w: Bool) -> ComponentTally {
   fold(rows,init:ComponentTally {ready:0,underway:0,waiting:0,finished:0},f:(t,n)=>{
-    let state = component_state(issue:n)
+    let state = component_state(issue:n,w:w)
     ComponentTally {
       ready:t.ready+if state=="ready" {1} else {0}, underway:t.underway+if state=="underway" {1} else {0},
       waiting:t.waiting+if state=="waiting" {1} else {0}, finished:t.finished+if state=="finished" {1} else {0},
@@ -78,9 +79,9 @@ fn component_summary(label: String, t: ComponentTally) -> Fragment {
   el_class("summary","planning-component-row",component_cells(label:label,t:t))
 }
 
-fn component_open_prerequisites(issue: PlanningIssue, graph: PlanningGraph) -> Int {
+fn component_open_prerequisites(issue: PlanningIssue, graph: PlanningGraph, w: Bool) -> Int {
   count(filter(program_parent_ids_index(index:graph.links.parents,node:issue.id),id=>match map_get(graph.by_id,id) {
-    Present {value:p} => component_state(issue:p)!="finished"
+    Present {value:p} => component_state(issue:p,w:w)!="finished"
     Absent => false
   }))
 }
@@ -96,9 +97,9 @@ fn component_summary_line(t: ComponentTally) -> Fragment {
     el_class("div","planning-component-row planning-component-total",component_cells(label:"All work",t:t)),
   ])
 }
-fn component_issue(issue: PlanningIssue, graph: PlanningGraph, show_module: Bool) -> Fragment {
-  let state = component_state(issue:issue)
-  let waits = component_open_prerequisites(issue:issue,graph:graph)
+fn component_issue(issue: PlanningIssue, graph: PlanningGraph, w: Bool, show_module: Bool) -> Fragment {
+  let state = component_state(issue:issue,w:w)
+  let waits = component_open_prerequisites(issue:issue,graph:graph,w:w)
   let note = join(filter([
     if show_module { if issue.component=="" { "No module cited" } else { issue.component } } else { "" },
     if state!="finished" && waits>0 { concat("waits on ",to_string(waits)) } else { "" },
@@ -111,46 +112,51 @@ fn component_state_order(state: String) -> Int {
   if state=="ready" {0} else if state=="underway" {1} else if state=="waiting" {2} else {3}
 }
 
-fn component_module(label: String, rows: List<PlanningIssue>, graph: PlanningGraph) -> Fragment {
+fn component_issue_list(rows: List<PlanningIssue>, graph: PlanningGraph, w: Bool) -> Fragment {
+  el_class("ul","planning-component-issues",map(sort_by(rows,n=>component_state_order(state:component_state(issue:n,w:w))),n=>component_issue(issue:n,graph:graph,w:w,show_module:false)))
+}
+fn component_module(label: String, rows: List<PlanningIssue>, graph: PlanningGraph, w: Bool) -> Fragment {
   el_class("details","planning-component",[
-    component_summary(label:label,t:component_tally(rows:rows)),
-    el_class("ul","planning-component-issues",map(sort_by(rows,n=>component_state_order(state:component_state(issue:n))),n=>component_issue(issue:n,graph:graph,show_module:false))),
+    component_summary(label:label,t:component_tally(rows:rows,w:w)),
+    component_issue_list(rows:rows,graph:graph,w:w),
   ])
 }
 
-fn component_area(label: String, rows: List<PlanningIssue>, graph: PlanningGraph) -> Fragment {
+fn component_area(label: String, rows: List<PlanningIssue>, graph: PlanningGraph, w: Bool) -> Fragment {
   let modules = component_groups(rows:rows,depth:0)
   let keys = component_ordered_keys(groups:modules)
   match first(keys) {
     Absent => el("span",[])
-    Present {value:only} => if count(keys)==1 { component_module(label:if only=="" { label } else { only },rows:rows,graph:graph) } else {
+    Present {value:only} => if count(keys)==1 { component_module(label:if only=="" { label } else { only },rows:rows,graph:graph,w:w) } else {
       el_class("details","planning-component",[
-        component_summary(label:label,t:component_tally(rows:rows)),
-        el_class("div","planning-component-children",map(keys,key=>component_module(label:key,rows:component_rows(groups:modules,key:key),graph:graph))),
+        component_summary(label:label,t:component_tally(rows:rows,w:w)),
+        el_class("div","planning-component-children",map(keys,key=>if key==label { component_issue_list(rows:component_rows(groups:modules,key:key),graph:graph,w:w) }
+          else { component_module(label:key,rows:component_rows(groups:modules,key:key),graph:graph,w:w) })),
       ])
     }
   }
 }
 
-fn component_tree(rows: List<PlanningIssue>, graph: PlanningGraph) -> Fragment {
+fn component_tree(rows: List<PlanningIssue>, graph: PlanningGraph, w: Bool) -> Fragment {
   let tops = component_groups(rows:rows,depth:1)
   el_class("div","planning-component-tree",map(component_ordered_keys(groups:tops),top=>{
     let members = component_rows(groups:tops,key:top)
     let areas = component_groups(rows:members,depth:2)
     el_class("details","planning-component",[
-      component_summary(label:top,t:component_tally(rows:members)),
+      component_summary(label:top,t:component_tally(rows:members,w:w)),
       el_class("div","planning-component-children",map(component_ordered_keys(groups:areas),area=>
-        component_area(label:area,rows:component_rows(groups:areas,key:area),graph:graph))),
+        if area==top { component_issue_list(rows:component_rows(groups:areas,key:area),graph:graph,w:w) }
+        else { component_area(label:area,rows:component_rows(groups:areas,key:area),graph:graph,w:w) })),
     ])
   }))
 }
 
-fn component_ready_list(rows: List<PlanningIssue>, graph: PlanningGraph) -> List<Fragment> {
-  let ready = filter(rows,n=>component_state(issue:n)=="ready")
+fn component_ready_list(rows: List<PlanningIssue>, graph: PlanningGraph, w: Bool) -> List<Fragment> {
+  let ready = filter(rows,n=>component_state(issue:n,w:w)=="ready")
   if count(ready)==0 { [el_class("p","planning-subtle",[txt("Nothing here is ready to start at this observation.")])] } else { [
     el_class("details","planning-component",[
       el_class("summary","planning-component-row",[el_class("span","planning-component-name",[txt(concat("Ready to start · ",to_string(count(ready))))])]),
-      el_class("ul","planning-component-issues",map(ready,n=>component_issue(issue:n,graph:graph,show_module:true))),
+      el_class("ul","planning-component-issues",map(ready,n=>component_issue(issue:n,graph:graph,w:w,show_module:true))),
     ]),
   ] }
 }
@@ -167,15 +173,15 @@ fn component_unexplained(rows: List<ChangeConsequence>) -> List<Fragment> {
   ] }
 }
 // Closing checks are counted with the node they verify, so they are not rows here.
-fn planning_component_overview(graph: PlanningGraph) -> Fragment {
+fn planning_component_overview(graph: PlanningGraph, w: Bool) -> Fragment {
   let rows = filter(graph.issues,n=>n.placement.closes=="" && set_contains(graph.subjects,n.id))
   el_attrs("section",[attr(name:"id",value:"planning-components"),attr(name:"class",value:"planning-components")],concat([
     el("h3",[txt("All work by component")]),
-    el_class("p","planning-subtle",[txt("Work is grouped by the module it cites. Ready means the dispatch frontier would hand it out now and nobody has taken it.")]),
+    el_class("p","planning-subtle",[txt("Work is grouped by the module it cites. Ready means the dispatch frontier would hand it out now, nobody holds it and no worker is running on it. Closing checks are not counted.")]),
     el_class("p","planning-legend",[el_class("span","planning-legend-done",[txt("Done")]),el_class("span","planning-legend-progress",[txt("In progress")]),el_class("span","planning-legend-ready",[txt("Ready, not staffed")]),
       el_class("span","planning-legend-attempt",[txt("Remaining")])]),
-    component_summary_line(t:component_tally(rows:rows)),
-  ],concat(component_ready_list(rows:rows,graph:graph),concat([component_tree(rows:rows,graph:graph)],component_unexplained(rows:graph.unexplained)))))
+    component_summary_line(t:component_tally(rows:rows,w:w)),
+  ],concat(component_ready_list(rows:rows,graph:graph,w:w),concat([component_tree(rows:rows,graph:graph,w:w)],component_unexplained(rows:graph.unexplained)))))
 }
 
 fn component_rules() -> List<BuildRule> { [

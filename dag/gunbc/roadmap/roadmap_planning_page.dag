@@ -10,7 +10,7 @@ import gunbc.roadmap.roadmap_planning_location { planning_client_path }
 import gunbc.roadmap.roadmap_planning_style { planning_rules }
 import gunbc.roadmap.roadmap_planning_components { planning_component_overview, component_rules }
 import gunbc.roadmap.roadmap_planning_graph { PlanningIssue, PlanningGraph }
-import gunbc.roadmap.roadmap_planning_projects { planning_project_overview, planning_current_workers, planning_issue_working, planning_issue_link, planning_progress_key }
+import gunbc.roadmap.roadmap_planning_projects { planning_current_workers, planning_issue_working, planning_issue_link, planning_progress_key }
 import gunbc.roadmap.roadmap_planning_sessions { planning_session_evidence, planning_working_sessions, planning_staffing_complete }
 import gunbc.roadmap.roadmap_intention_binding { intention_key }
 import gunbc.roadmap.roadmap_program_view { program_parent_ids_index, program_depth_lookup_map, program_int_max }
@@ -158,8 +158,7 @@ fn planning_page(graph: PlanningGraph, observed_at: String, refused: String?, st
       el_class("div","planning-heading",concat([el_class("p","planning-eyebrow",[txt("Roadmap goal")])],
         concat(if count(goals)>0 {goals} else {[el("h2",[txt("Roadmap goal unrecorded")])]},
           [el_class("p","planning-subtle",[txt(join([counts," · Observed ",replace(replace(observed_at,"T"," "),"Z"," UTC")],""))])]))),
-      planning_component_overview(graph:graph),
-      planning_project_overview(graph:graph,workers_observed:staffed),
+      planning_component_overview(graph:graph,w:staffed),
       planning_current_workers(issues:graph.issues,refused:refused,dashboard_complete:planning_staffing_complete(graph.session_roster)),
       el_attrs("section",[attr(name:"id",value:"planning-inspector"),attr(name:"class",value:"planning-inspector")],[
         el_attrs("label",[attr(name:"for",value:"planning-select")],[txt("Inspect an issue")]),
