@@ -209,33 +209,62 @@ test fn m_all_four_arms_are_enrolled() -> Bool {
 // occurrences must EQUAL the matched baseline's (the original's m.total == baseline_total), expressed
 // as a count delta of zero over all blocking rows. An unrunnable fixture reports UNOBSERVED on the
 // runner route -- never an admitted read, never a silent zero.
-test fn m_every_arm_behaves_as_declared() -> CompileFixtureRow {
-  rows_all(map(marker_arms, a =>
-    if a.expect_blocking {
+// THE MATCHED-BASELINE OPERAND IS SELECTED FROM THE ROSTER, NOT IMPORTED FROM A BINDING. The
+// original selected the inline_identical roster member by name and seeded its total to the
+// could-not-measure sentinel, so a rename or deletion of that member reds every accepting arm.
+// The port mirrors the selection: exactly one member named inline_identical supplies source_b;
+// any other selection count (zero, duplicate) yields a GUARANTEED-FAILING operand -- the blocking
+// count compared against 0 - 1, a value no occurrence sum can take (counts are never negative),
+// mirroring the fold route's 0 - 1 could-not-measure sentinel: an unmeasurable operand never
+// becomes an admitted read. The selected source is the SAME single inline_identical_source binding
+// the roster member declares -- no second copy of the fixture anywhere.
+fn matched_baseline_row(a: MarkerArm) -> CompileFixtureRow {
+  let selected = filter(marker_arms, m => m.name == "inline_identical")
+  if count(selected) == 1 {
+    row_census_pair(
+      fixture: single_module_fixture(source: inline_fixture_module(content: a.source)),
+      source_b: fold(selected, init: "", f: fn(acc, m) { if acc == "" { m.source } else { acc } }),
+      relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_eq(), k: 0, measure: measure_occurrences())
+    )
+  } else {
+    row_count(
+      fixture: single_module_fixture(source: inline_fixture_module(content: a.source)),
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(),
+      k: 0 - 1,
+      measure: measure_occurrences()
+    )
+  }
+}
+
+// THE PER-ARM CONSTRUCTION, HOMED ONCE: m_every_arm_behaves_as_declared maps it over the FULL
+// roster; a scratch witness (deleted after its run) maps it over ONE selected arm to show the
+// constructed row and its verdict follow the arm's declared expectation.
+fn arm_row(a: MarkerArm) -> CompileFixtureRow {
+  if a.expect_blocking {
+    row_count(
+      fixture: single_module_fixture(source: inline_fixture_module(content: a.source)),
+      selector: selector_classes(classes: [a.expect_class], severity: severity_blocking()),
+      cmp: cmp_eq(),
+      k: 1,
+      measure: measure_occurrences()
+    )
+  } else {
+    rows_all([
       row_count(
         fixture: single_module_fixture(source: inline_fixture_module(content: a.source)),
         selector: selector_classes(classes: [a.expect_class], severity: severity_blocking()),
         cmp: cmp_eq(),
-        k: 1,
+        k: 0,
         measure: measure_occurrences()
-      )
-    } else {
-      rows_all([
-        row_count(
-          fixture: single_module_fixture(source: inline_fixture_module(content: a.source)),
-          selector: selector_classes(classes: [a.expect_class], severity: severity_blocking()),
-          cmp: cmp_eq(),
-          k: 0,
-          measure: measure_occurrences()
-        ),
-        row_census_pair(
-          fixture: single_module_fixture(source: inline_fixture_module(content: a.source)),
-          source_b: inline_identical_source,
-          relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_eq(), k: 0, measure: measure_occurrences())
-        )
-      ])
-    }
-  ))
+      ),
+      matched_baseline_row(a: a)
+    ])
+  }
+}
+
+test fn m_every_arm_behaves_as_declared() -> CompileFixtureRow {
+  rows_all(map(marker_arms, arm_row))
 }
 
 // SELECT EXACTLY ONE ARM, AND RED WHEN THE SELECTION IS EMPTY. A by-name filter folded with `all`
