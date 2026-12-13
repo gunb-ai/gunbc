@@ -2874,9 +2874,9 @@ fn first_applicable_on_chain(envs: List<RoadmapEventEnvelope>, claim: RoadmapEve
         ResultReturned { attempt: _, claim: c, outcome: _ } =>
           if (c as String) == (claim as String) { Present { value: e } }
           else { first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded) }
-        Released => if superseded { first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded) } else { Present { value: e } }
-        Retired { reason: _ } => if superseded { first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded) } else { Present { value: e } }
-        AcceptanceRecordedEvent { receipt: _, evidence: _ } => if superseded { first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded) } else { Present { value: e } }
+        Released => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)  // MUTATION: closer skips past
+        Retired { reason: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)  // MUTATION: closer skips past
+        AcceptanceRecordedEvent { receipt: _, evidence: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)  // MUTATION: closer skips past
         Claimed { assignee: _, return_to: _, grain: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: true)
         Progress { note: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
         Blocked { reason: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
