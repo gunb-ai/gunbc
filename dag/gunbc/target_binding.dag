@@ -27,8 +27,8 @@ type TargetProducer
   | CardinalityRealizationProducer
   | NativeClaimProgramProducer { entry: String, deadline: Millisecond }
   | NativeServeProgramProducer { entry: String, probe: NativeServeProbe }
-  | InterpretedServeProgramProducer { entry: String, probe: InterpretedServeProbe }
-  | InterpretedServeParityWitnessProducer { entry: String, fixture: String }
+  | InterpretedServeProgramProducer { entry: String, probe: InterpretedServeProbe, case: String }
+  | InterpretedServeParityWitnessProducer { entry: String, fixture: String, case: String }
   | CliWireProgramProducer { target: GunbcRunStepTarget }
 
 fn native_claim_deadline_if_entry(producer: TargetProducer, want: String) -> Optional<Millisecond> {
@@ -51,17 +51,20 @@ fn native_claim_deadline_if_entry(producer: TargetProducer, want: String) -> Opt
     SelfHostFrontierProducer {} => optional_absent()
     CardinalityRealizationProducer {} => optional_absent()
     NativeServeProgramProducer { entry: _, probe: _ } => optional_absent()
-    InterpretedServeProgramProducer { entry: _, probe: _ } => optional_absent()
-    InterpretedServeParityWitnessProducer { entry: _, fixture: _ } => optional_absent()
+    InterpretedServeProgramProducer { entry: _, probe: _, case: _ } => optional_absent()
+    InterpretedServeParityWitnessProducer { entry: _, fixture: _, case: _ } => optional_absent()
     CliWireProgramProducer { target: _ } => optional_absent()
   }
 }
 
-fn interpreted_serve_probe_if_entry(producer: TargetProducer, want: String) -> Optional<InterpretedServeProbe> {
+fn interpreted_serve_probe_if_entry_and_case(producer: TargetProducer, want: String, want_case: String) -> Optional<InterpretedServeProbe> {
   match producer {
-    InterpretedServeProgramProducer { entry: e, probe: p } =>
+    InterpretedServeProgramProducer { entry: e, probe: p, case: c } =>
       match e == want {
-        true => optional_present(value: p)
+        true => match c == want_case {
+          true => optional_present(value: p)
+          false => optional_absent()
+        }
         false => optional_absent()
       }
     _ => optional_absent()

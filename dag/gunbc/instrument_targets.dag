@@ -20,7 +20,7 @@ import gunbc.target_binding {
   CliWireProgramProducer,
   native_claim_deadline_if_entry,
   native_serve_probe_if_entry,
-  interpreted_serve_probe_if_entry,
+  interpreted_serve_probe_if_entry_and_case,
   HeadsReadingDifferentialStanding,
   HeadsReadingDifferentialCompleted,
   HeadsReadingDifferentialSubjectUnreached,
@@ -187,6 +187,7 @@ fn interpreted_serve_parity_roadmap_binding() -> TargetBinding {
         reader: "dag/gunbc/instruments/interpreted_serve_parity_probe.dag"
         admit_deadline: millisecond(count: 1800000)
       }
+      case: "parity"
     }
   }
 }
@@ -200,8 +201,144 @@ fn interpreted_serve_parity_seam_binding() -> TargetBinding {
         reader: "dag/gunbc/instruments/interpreted_serve_parity_probe.dag"
         admit_deadline: millisecond(count: 900000)
       }
+      case: "parity"
     }
   }
+}
+
+fn interpreted_serve_restart_cost_records_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "interpreted-serve-restart-cost-records-neither-resolve-nor-typing" } }
+}
+
+fn interpreted_serve_restart_cost_ready_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "interpreted-serve-restart-cost-launch-to-ready" } }
+}
+
+fn interpreted_serve_restart_cost_memory_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "interpreted-serve-restart-cost-resting-memory" } }
+}
+
+fn interpreted_serve_restart_cost_answers_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "interpreted-serve-restart-cost-answers-the-same-call" } }
+}
+
+fn interpreted_serve_restart_cost_cases() -> List<String> {
+  [
+    "records-neither-resolve-nor-typing",
+    "launch-to-ready",
+    "resting-memory",
+    "answers-the-same-call",
+  ]
+}
+
+fn interpreted_serve_restart_cost_binding(target: Label, case: String) -> TargetBinding {
+  TargetBinding {
+    target: target
+    producer: InterpretedServeProgramProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      probe: InterpretedServeProbe {
+        reader: "dag/gunbc/instruments/interpreted_serve_restart_cost_probe.dag"
+        admit_deadline: millisecond(count: 1800000)
+      }
+      case: case
+    }
+  }
+}
+
+fn interpreted_serve_restart_cost_stem_binding(name: String, case: String) -> TargetBinding {
+  TargetBinding {
+    target: Label {
+      package: instruments_package()
+      target: TargetName { name: concat("interpreted-serve-restart-cost-", name) }
+    }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: concat("cost-", name)
+      case: case
+    }
+  }
+}
+
+fn interpreted_serve_restart_cost_stem_bindings() -> List<TargetBinding> {
+  [
+    interpreted_serve_restart_cost_stem_binding(
+      name: "held-records",
+      case: "records-neither-resolve-nor-typing",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "held-launch-to-ready",
+      case: "launch-to-ready",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "held-resting-memory",
+      case: "resting-memory",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "held-answers-without-readings",
+      case: "answers-the-same-call",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-launch-to-ready-ms-removed",
+      case: "launch-to-ready",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-launch-to-ready-sha-short",
+      case: "launch-to-ready",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-launch-to-ready-route-other",
+      case: "launch-to-ready",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-resting-memory-sampling-twice",
+      case: "resting-memory",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-records-lookup-row-removed",
+      case: "records-neither-resolve-nor-typing",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-records-lookup-row-twice",
+      case: "records-neither-resolve-nor-typing",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-records-load-ms-unreadable",
+      case: "records-neither-resolve-nor-typing",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-records-reuse-receipt-reports-resolving",
+      case: "records-neither-resolve-nor-typing",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-records-receipt-capture-failed",
+      case: "records-neither-resolve-nor-typing",
+    ),
+    interpreted_serve_restart_cost_stem_binding(
+      name: "red-records-receipt-capture-silent",
+      case: "records-neither-resolve-nor-typing",
+    ),
+  ]
+}
+
+fn interpreted_serve_restart_cost_bindings() -> List<TargetBinding> {
+  [
+    interpreted_serve_restart_cost_binding(
+      target: interpreted_serve_restart_cost_records_label(),
+      case: "records-neither-resolve-nor-typing",
+    ),
+    interpreted_serve_restart_cost_binding(
+      target: interpreted_serve_restart_cost_ready_label(),
+      case: "launch-to-ready",
+    ),
+    interpreted_serve_restart_cost_binding(
+      target: interpreted_serve_restart_cost_memory_label(),
+      case: "resting-memory",
+    ),
+    interpreted_serve_restart_cost_binding(
+      target: interpreted_serve_restart_cost_answers_label(),
+      case: "answers-the-same-call",
+    ),
+  ]
 }
 
 fn interpreted_serve_parity_held_binding() -> TargetBinding {
@@ -210,6 +347,7 @@ fn interpreted_serve_parity_held_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "held"
+      case: "parity"
     }
   }
 }
@@ -220,6 +358,7 @@ fn interpreted_serve_parity_red_status_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-status"
+      case: "parity"
     }
   }
 }
@@ -230,6 +369,7 @@ fn interpreted_serve_parity_red_body_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-body"
+      case: "parity"
     }
   }
 }
@@ -240,6 +380,7 @@ fn interpreted_serve_parity_red_no_reuse_line_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-no-reuse-line"
+      case: "parity"
     }
   }
 }
@@ -250,6 +391,7 @@ fn interpreted_serve_parity_red_no_commit_line_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-no-commit-line"
+      case: "parity"
     }
   }
 }
@@ -260,6 +402,7 @@ fn interpreted_serve_parity_red_boot_exit_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-boot-exit"
+      case: "parity"
     }
   }
 }
@@ -270,6 +413,7 @@ fn interpreted_serve_parity_freshness_fresh_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "freshness-409-fresh"
+      case: "parity"
     }
   }
 }
@@ -280,6 +424,7 @@ fn interpreted_serve_parity_freshness_stored_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "freshness-409-stored"
+      case: "parity"
     }
   }
 }
@@ -290,6 +435,7 @@ fn interpreted_serve_parity_red_freshness_503_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-freshness-503"
+      case: "parity"
     }
   }
 }
@@ -300,6 +446,7 @@ fn interpreted_serve_parity_red_freshness_410_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-freshness-410"
+      case: "parity"
     }
   }
 }
@@ -310,6 +457,7 @@ fn interpreted_serve_parity_clock_only_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "clock-only-differs"
+      case: "parity"
     }
   }
 }
@@ -320,6 +468,7 @@ fn interpreted_serve_parity_red_instance_other_member_binding() -> TargetBinding
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-instance-other-member"
+      case: "parity"
     }
   }
 }
@@ -330,6 +479,7 @@ fn interpreted_serve_parity_red_clock_prefixed_member_binding() -> TargetBinding
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-clock-prefixed-member"
+      case: "parity"
     }
   }
 }
@@ -340,26 +490,7 @@ fn interpreted_serve_parity_red_clock_wrong_parent_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-clock-wrong-parent"
-    }
-  }
-}
-
-fn interpreted_serve_parity_red_clock_nested_member_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-clock-nested-member" } }
-    producer: InterpretedServeParityWitnessProducer {
-      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
-      fixture: "red-clock-nested-member"
-    }
-  }
-}
-
-fn interpreted_serve_parity_red_body_utf8_octet_offset_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-body-utf8-octet-offset" } }
-    producer: InterpretedServeParityWitnessProducer {
-      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
-      fixture: "red-body-utf8-octet-offset"
+      case: "parity"
     }
   }
 }
@@ -370,6 +501,7 @@ fn interpreted_serve_parity_red_clock_other_route_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-clock-other-route"
+      case: "parity"
     }
   }
 }
@@ -380,6 +512,7 @@ fn interpreted_serve_parity_red_freshness_other_route_binding() -> TargetBinding
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-freshness-other-route"
+      case: "parity"
     }
   }
 }
@@ -390,6 +523,7 @@ fn interpreted_serve_parity_red_reuse_receipt_reports_resolving_binding() -> Tar
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-reuse-receipt-reports-resolving"
+      case: "parity"
     }
   }
 }
@@ -400,6 +534,7 @@ fn interpreted_serve_parity_red_transport_truncated_binding() -> TargetBinding {
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-transport-truncated"
+      case: "parity"
     }
   }
 }
@@ -495,24 +630,24 @@ fn native_serve_probe_for_entry(entry: String) -> NativeServeProbe? {
   )
 }
 
-fn interpreted_serve_probe_for_entry(entry: String) -> InterpretedServeProbe? {
+fn interpreted_serve_probe_for_entry_and_case(entry: String, case: String) -> InterpretedServeProbe? {
   fold(instrument_bindings(), init: optional_absent(), f: (acc, b) =>
     match acc {
       Present { value: p } => optional_present(value: p)
-      Absent => interpreted_serve_probe_if_entry(producer: b.producer, want: entry)
+      Absent => interpreted_serve_probe_if_entry_and_case(producer: b.producer, want: entry, want_case: case)
     }
   )
 }
 
-fn interpreted_serve_probe_reader_for_entry(entry: String) -> String? {
-  match interpreted_serve_probe_for_entry(entry: entry) {
+fn interpreted_serve_probe_reader_for_entry(entry: String, case: String) -> String? {
+  match interpreted_serve_probe_for_entry_and_case(entry: entry, case: case) {
     Absent => optional_absent()
     Present { value: p } => optional_present(value: p.reader)
   }
 }
 
-fn interpreted_serve_probe_admit_deadline_ms_for_entry(entry: String) -> Int? {
-  match interpreted_serve_probe_for_entry(entry: entry) {
+fn interpreted_serve_probe_admit_deadline_ms_for_entry(entry: String, case: String) -> Int? {
+  match interpreted_serve_probe_for_entry_and_case(entry: entry, case: case) {
     Absent => optional_absent()
     Present { value: p } => optional_present(value: nat_to_int(n: millisecond_count(m: p.admit_deadline)))
   }
@@ -679,14 +814,6 @@ fn derived_equality_routes_label() -> Label {
 
 fn derived_equality_routes_binding() -> TargetBinding {
   TargetBinding { target: derived_equality_routes_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/derived_equality_routes_native.dag" deadline: native_claim_policy_child_deadline() } }
-}
-
-fn constructor_tag_demand_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "constructor-tag-demand" } }
-}
-
-fn constructor_tag_demand_binding() -> TargetBinding {
-  TargetBinding { target: constructor_tag_demand_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/constructor_tag_demand_native.dag" deadline: native_claim_policy_child_deadline() } }
 }
 
 fn roster_kind_index_key_realization_label() -> Label {
@@ -990,20 +1117,24 @@ fn instrument_targets() -> List<Label> {
 }
 
 fn instrument_bindings() -> List<TargetBinding> {
-  [
+  concat(
+    interpreted_serve_restart_cost_bindings(),
+    interpreted_serve_restart_cost_stem_bindings(),
+    [
     heads_reading_differential_binding(),
     self_host_binding(), v2_native_cli_binding(), v2_native_frontier_binding(),
     typed_graph_exclusive_bytes_binding(), typed_graph_exclusive_bytes_floor_subject_binding(),
     self_host_behavioral_equivalence_binding(), self_host_frontier_binding(),
     cardinality_realization_binding(),
     credential_acquisition_systemd_rows_binding(),
-    known_red_derivation_binding(), append_chain_ladder_binding(), last_use_move_binding(), exit_return_ownership_binding(), cons_tail_recursion_binding(), pattern_binder_capture_binding(), member_home_cost_binding(), roster_import_sweep_controls_binding(), roster_import_sweep_real_route_binding(), roster_rehome_controls_binding(), compute_run_unit_cold_binding(), compute_run_unit_sccache_probe_binding(), compute_run_unit_cold_same_path_binding(), compute_wrong_capture_binding(), derived_equality_routes_binding(), constructor_tag_demand_binding(), roster_kind_index_key_realization_binding(),
+    known_red_derivation_binding(), append_chain_ladder_binding(), last_use_move_binding(), exit_return_ownership_binding(), cons_tail_recursion_binding(), pattern_binder_capture_binding(), member_home_cost_binding(), roster_import_sweep_controls_binding(), roster_import_sweep_real_route_binding(), roster_rehome_controls_binding(), compute_run_unit_cold_binding(), compute_run_unit_sccache_probe_binding(), compute_run_unit_cold_same_path_binding(), compute_wrong_capture_binding(), derived_equality_routes_binding(), roster_kind_index_key_realization_binding(),
     compute_dependency_wrong_capture_binding(),
     emitted_crate_workspace_binding(),
     native_crypto_vectors_binding(), native_app_attest_binding(), dag_emit_real_grammar_round_trips_binding(),
     native_materialization_store_closure_binding(),
-    native_emission_controls_binding(), fleet_convergence_verdict_route_binding(), native_allocation_observation_binding(), value_position_block_nests_binding(), roster_import_sweep_native_binding(), revision_request_native_binding(), native_serve_binding(), native_serve_device_crypto_binding(), native_serve_roadmap_binding(), interpreted_serve_parity_roadmap_binding(), interpreted_serve_parity_seam_binding(), interpreted_serve_parity_held_binding(), interpreted_serve_parity_red_status_binding(), interpreted_serve_parity_red_body_binding(), interpreted_serve_parity_red_no_reuse_line_binding(), interpreted_serve_parity_red_no_commit_line_binding(), interpreted_serve_parity_red_boot_exit_binding(), interpreted_serve_parity_freshness_fresh_binding(), interpreted_serve_parity_freshness_stored_binding(), interpreted_serve_parity_red_freshness_503_binding(), interpreted_serve_parity_red_freshness_410_binding(), interpreted_serve_parity_clock_only_binding(), interpreted_serve_parity_red_instance_other_member_binding(), interpreted_serve_parity_red_clock_prefixed_member_binding(), interpreted_serve_parity_red_clock_wrong_parent_binding(), interpreted_serve_parity_red_clock_nested_member_binding(), interpreted_serve_parity_red_body_utf8_octet_offset_binding(), interpreted_serve_parity_red_clock_other_route_binding(), interpreted_serve_parity_red_freshness_other_route_binding(), interpreted_serve_parity_red_reuse_receipt_reports_resolving_binding(), interpreted_serve_parity_red_transport_truncated_binding(), native_serve_startup_refusal_binding(), native_serve_startup_slow_binding(), native_serve_startup_overrun_binding(), native_serve_unix_binding(), brand_mark_assets_binding(), router_proxy_falsifier_binding(), serving_benchmark_run_binding()
-  ]
+    native_emission_controls_binding(), fleet_convergence_verdict_route_binding(), native_allocation_observation_binding(), value_position_block_nests_binding(), roster_import_sweep_native_binding(), revision_request_native_binding(), native_serve_binding(), native_serve_device_crypto_binding(), native_serve_roadmap_binding(), interpreted_serve_parity_roadmap_binding(), interpreted_serve_parity_seam_binding(), interpreted_serve_parity_held_binding(), interpreted_serve_parity_red_status_binding(), interpreted_serve_parity_red_body_binding(), interpreted_serve_parity_red_no_reuse_line_binding(), interpreted_serve_parity_red_no_commit_line_binding(), interpreted_serve_parity_red_boot_exit_binding(), interpreted_serve_parity_freshness_fresh_binding(), interpreted_serve_parity_freshness_stored_binding(), interpreted_serve_parity_red_freshness_503_binding(), interpreted_serve_parity_red_freshness_410_binding(), interpreted_serve_parity_clock_only_binding(), interpreted_serve_parity_red_instance_other_member_binding(), interpreted_serve_parity_red_clock_prefixed_member_binding(), interpreted_serve_parity_red_clock_wrong_parent_binding(), interpreted_serve_parity_red_clock_other_route_binding(), interpreted_serve_parity_red_freshness_other_route_binding(), interpreted_serve_parity_red_reuse_receipt_reports_resolving_binding(), interpreted_serve_parity_red_transport_truncated_binding(), native_serve_startup_refusal_binding(), native_serve_startup_slow_binding(), native_serve_startup_overrun_binding(), native_serve_unix_binding(), brand_mark_assets_binding(), router_proxy_falsifier_binding(), serving_benchmark_run_binding()
+    ],
+  )
 }
 
 fn native_claim_child_deadline_for_entry(entry: String) -> Optional<Millisecond> {

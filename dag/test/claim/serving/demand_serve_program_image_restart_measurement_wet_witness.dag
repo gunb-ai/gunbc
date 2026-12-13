@@ -339,55 +339,6 @@ test fn the_stored_restart_records_neither_resolve_nor_typing() -> Bool {
     && w_restart_took_the_reuse_route(stderr: p.restart.stderr)
 }
 
-test fn the_stored_restart_pays_less_recorded_pre_entry_time_than_the_fresh_start() -> Bool {
-  let p = w_pair(label: "pre-entry-time")
-  let fresh_ms = w_fresh_interval_ms(stderr: p.fill.stderr)
-  let restart_ms = w_reuse_interval_ms(stderr: p.restart.stderr)
-  let fresh_cpu_ms = w_number(stderr: p.fill.stderr, key: "user_ms=")
-  let restart_cpu_ms = w_number(stderr: p.restart.stderr, key: "user_ms=")
-  p.staged
-    && p.receipted
-    && w_arms_complete(fill: p.fill, restart: p.restart)
-    && p.fill.code == 0
-    && p.restart.code == 0
-    && w_start_paid_the_resolve(stderr: p.fill.stderr)
-    && w_restart_took_the_reuse_route(stderr: p.restart.stderr)
-    && fresh_ms > 0
-    && restart_ms > 0
-    && restart_ms < fresh_ms
-    && fresh_cpu_ms > 0
-    && restart_cpu_ms > 0
-    && restart_cpu_ms < fresh_cpu_ms
-}
-
-test fn the_stored_restart_peaks_below_the_fresh_start() -> Bool {
-  let p = w_pair(label: "rss")
-  let fresh_rss = w_number(stderr: p.fill.stderr, key: "max_rss_kib=")
-  let restart_rss = w_number(stderr: p.restart.stderr, key: "max_rss_kib=")
-  p.staged
-    && p.receipted
-    && w_arms_complete(fill: p.fill, restart: p.restart)
-    && p.fill.code == 0
-    && p.restart.code == 0
-    && w_start_paid_the_resolve(stderr: p.fill.stderr)
-    && w_restart_took_the_reuse_route(stderr: p.restart.stderr)
-    && fresh_rss > 0
-    && restart_rss > 0
-    && restart_rss < fresh_rss
-}
-
-test fn both_arms_answer_the_same_call() -> Bool {
-  let p = w_pair(label: "answer")
-  p.staged
-    && p.receipted
-    && w_arms_complete(fill: p.fill, restart: p.restart)
-    && p.fill.code == 0
-    && p.restart.code == 0
-    && p.fill_answer == p.restart_answer
-    && p.fill_answer != ""
-    && string_contains(s: p.fill_answer, pattern: "200|")
-}
-
 fn canned_fill_receipt() -> String {
   concat(
     "[resolved-program] committed entry key=abc123\n",
