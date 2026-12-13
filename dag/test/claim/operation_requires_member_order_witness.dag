@@ -86,20 +86,34 @@ fn requirement_atoms(n: Node) -> List<String> {
   }
 }
 
-fn lowered_member_order(root: Node) -> List<String> {
-  fold(node_subtree_nodes(root: root), init: [], f: fn(acc, n) {
-    match core_edge_target_lookup(children: n.children, marker: ArrowResourceRequirementsEdge) {
-      Found { target: t } => concat(acc, requirement_atoms(n: t))
-      _ => acc
-    }
-  })
+// THE RESOURCES-STATE DISCRIMINATOR (review of #17923, round 2). requirement_atoms flattens every
+// connective, so on its own it credits a bare childless Atom N or a Disj with the same members --
+// shapes the production contract REFUSES. Production's admitted states for an
+// ArrowResourceRequirementsEdge target (v2.std.arrow_contract arrow_resource_requirements_edge_target_reads,
+// src/v2/std/arrow_contract.dag) are: a NONEMPTY Conj, or one of the two reserved childless atoms
+// (declared none / declared opaque, asserted by the QUIET and EXEC claims below). A MEMBERS target
+// must therefore be a nonempty Conj BEFORE any member-list comparison -- this mirrors that admitted-
+// Conj arm exactly, so the claim cannot pass on a connective production would refuse.
+fn requirements_target_is_admitted_conj(target: Node) -> Bool {
+  match target.kind {
+    TypeNode { connective: Conj } => count(target.children) > 0
+    _ => false
+  }
 }
 
-// THE ROUTE CLAIM: lowering `requires N, F` carries BOTH members IN DECLARED ORDER.
+// THE ROUTE CLAIM: lowering `requires N, F` carries BOTH members IN DECLARED ORDER, on the named
+// operation's OWN requirements edge, and that edge is an ADMITTED CONJUNCTIVE STATE (state first,
+// members second — a Conj->Disj mutation that keeps members and order turns this claim red).
 test fn two_requires_members_lower_onto_the_requirements_edge_in_declared_order_holds() -> Bool {
   match census_of_stream(tokens: requires_two_members_stream()) {
     Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } => member_order_predicate(names: lowered_member_order(root: census_tree_binding_source(t: t).root))
+    Accepted { value: t, diagnostics: _ } =>
+      match named_op_requirements_target(root: census_tree_binding_source(t: t).root, op_name: "Op") {
+        Present { value: target } =>
+          requirements_target_is_admitted_conj(target: target)
+            && member_order_predicate(names: requirement_atoms(n: target))
+        Absent => false
+      }
   }
 }
 
@@ -223,13 +237,16 @@ fn requirements_target_is_declared_word(target: Node, identity: Symbol) -> Bool 
 }
 
 // ONE: the named operation's own edge carries EXACTLY the member it named -- one member, named N,
-// as a labelled Conj edge (not a whole-clause word).
+// in an ADMITTED CONJUNCTIVE STATE (state first, members second: a bare childless Atom N or a Disj
+// with the same member is a shape the production contract refuses, so it must not be credited here).
 test fn the_single_member_operation_lowers_its_exact_member_holds() -> Bool {
   match census_of_stream(tokens: requires_single_member_stream()) {
     Rejected { diagnostics: _ } => false
     Accepted { value: t, diagnostics: _ } =>
       match named_op_requirements_target(root: census_tree_binding_source(t: t).root, op_name: "One") {
-        Present { value: target } => requirement_atoms(n: target) == ["N"]
+        Present { value: target } =>
+          requirements_target_is_admitted_conj(target: target)
+            && requirement_atoms(n: target) == ["N"]
         Absent => false
       }
   }
