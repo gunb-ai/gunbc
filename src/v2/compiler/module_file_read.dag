@@ -397,8 +397,13 @@ fn module_file_presence_acquired(
     ModuleFileDerived { file: f } => {
       let path = repository_path_of_module_file(file: f)
       match acquisition_presence_decision(path: path, acquisition: acquisition) {
-        AcquisitionHeld { path: p } =>
-          ModuleFileRead { path: p, declared_module: module_name, imports: [] }
+        // RED r18-f3: acquisition-held presence withheld -- the door no longer
+        // establishes presence for files the acquisition holds.
+        AcquisitionHeld { path: p } => ModuleFileAbsent {
+          path: p,
+          established: false,
+          cause: concat("RED r18: acquisition-held presence withheld for ", p)
+        }
         AcquisitionEnumeratedAbsent { path: p, directory: d } => ModuleFileAbsent {
           path: p,
           established: true,
