@@ -69,7 +69,7 @@ type RouterOsEthernetWire {
 // THE REST SERVICE, AT ONE DEVICE PER CALL. `base` is the device's scheme and authority
 // (http://<address>); the caller chooses it, because which address reaches a device and whether the
 // path is encrypted (a WireGuard tunnel carries plain HTTP encrypted) are the caller's facts, not
-// RouterOS's. Every operation is a GET of a `print`, so none changes the device.
+// RouterOS's. The reads are GETs of a `print`; SetIdentity is the one write.
 service routeros.Rest {
   config {
     endpoint: base
@@ -109,6 +109,29 @@ service routeros.Rest {
     }
     response {
       200 => RouterOsResourceWire
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  // `/system/identity set name=...` as REST: RouterOS answers a successful `set` with an empty JSON
+  // array. Setting the name it already has changes nothing, so the operation is idempotent.
+  operation SetIdentity {
+    requires Network
+    input { base: String, username: String, password: Secret, name: String }
+    output { echoed: List<String> }
+    idempotent
+    transport rest {
+      method: POST,
+      path: "/rest/system/identity/set",
+      body: { name: name },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
       401 => String
       403 => String
       404 => String

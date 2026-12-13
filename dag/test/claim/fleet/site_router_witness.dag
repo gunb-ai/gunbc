@@ -2,7 +2,8 @@ module test.claim.fleet.site_router_witness
 
 import std.types { Bool, List, String }
 import std.optional { Optional, Present, Absent }
-import std.algebra { Empty }
+import std.algebra { Empty, Cons }
+import std.upsert_decision { Noop, Apply, Refuse }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.goal_assessment {
   GoalInspected, GoalObservationRefused,
@@ -16,6 +17,7 @@ import gunbc.fleet.site_router {
   SiteRouterObserveRefusal, SiteRouterUnread, EthernetFieldUnmodelled,
   SiteRouterDeviation, IdentityDiffers, RouterOsMajorDiffers, EthernetCountDiffers,
   site_router_intent, inspect_site_router,
+  SetRouterIdentity, decide_site_router,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -119,6 +121,43 @@ test fn witness_a_refused_read_is_not_assessed() -> Bool {
   match inspect_site_router(router: router_01, read: refused) {
     GoalObservationRefused { subject: _, goal: _, request: _, cause: SiteRouterUnread { operation: o, refusal: _ } } =>
       (o as String) == "routeros.Rest.GetIdentity"
+    _ => false
+  }
+}
+
+// THE DECISION. A factory router's only deviation, its name, is applied as one change to router-01.
+test fn witness_a_factory_router_is_renamed() -> Bool {
+  match decide_site_router(i: inspect_site_router(router: router_01, read: read(identity: "MikroTik", version: "7.20.8 (long-term)", ethernet: ports(n: "nine")))) {
+    Apply { plan: Cons { head: SetRouterIdentity { name: n }, tail: Empty } } => (n as String) == "router-01"
+    _ => false
+  }
+}
+
+// A converged router is left alone.
+test fn witness_a_converged_router_is_a_noop() -> Bool {
+  match decide_site_router(i: inspect_site_router(router: router_01, read: read(identity: "router-01", version: "7.20.8 (long-term)", ethernet: ports(n: "nine")))) {
+    Noop => true
+    _ => false
+  }
+}
+
+// RED for the rename: a deviation with no modelled change refuses the whole plan, even beside a name
+// the plan could set, so the router is never changed part of the way.
+test fn witness_an_unremedied_deviation_refuses_the_whole_plan() -> Bool {
+  match decide_site_router(i: inspect_site_router(router: router_01, read: read(identity: "MikroTik", version: "6.49.10 (long-term)", ethernet: ports(n: "nine")))) {
+    Refuse { reason: r } => contains(r as String, "RouterOsMajorDiffers")
+    _ => false
+  }
+}
+
+// A router that could not be observed is never written to.
+test fn witness_an_unobserved_router_is_not_changed() -> Bool {
+  let refused = SiteRouterReadRefused {
+    operation: "routeros.Rest.GetIdentity",
+    refusal: RestTransportRefused { cause: "connection refused" },
+  }
+  match decide_site_router(i: inspect_site_router(router: router_01, read: refused)) {
+    Refuse { reason: r } => contains(r as String, "could not be observed")
     _ => false
   }
 }

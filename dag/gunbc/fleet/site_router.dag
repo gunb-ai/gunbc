@@ -5,7 +5,8 @@ import std.nat { Nat }
 import std.resources { Network }
 import std.error_primitives { Never }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.algebra { length }
+import std.algebra { length, non_empty_to_list }
+import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
 import std.goal_assessment {
   ObservationAttempt, ObservationEstablished, ObservationRefused,
   GoalAssessment, GoalInspection, GoalInspected, GoalObservationRefused,
@@ -23,6 +24,9 @@ import extdeps.mikrotik.routeros {
 import extdeps.network.mikrotik_rb5009 { rb5009_facts, rb5009_factory_internet_port, rb5009_factory_setup_address }
 import gunbc.fleet.fleet_asset_identity { router_01 }
 import gunbc.secret_provision { fleet_secret_ref, secret_ref_pin_version }
+import gunbc.ensure {
+  ensure_decide, EnsureMayApply, EnsureObserved, EnsureInaccessible, EnsurePlan, EnsurePlanAvailable, EnsurePlanUnavailable,
+}
 import gunbc.auth.access_token_source {
   resolve_access_token, AccessTokenReady, AccessTokenUpsertRequired, AccessTokenEnsureRefused,
   access_token_upsert_required_reason,
@@ -32,10 +36,10 @@ import gunbc.auth.secret_ref_credential {
   SecretCredentialWireDecodeRefused, SecretCredentialFetchRefused, SecretCredentialResolvedVersionMismatch,
 }
 
-// A SITE ROUTER AS A CONVERGENCE SUBJECT: the observe and assess stages of the cycle
-// (gunbc.design_argument::selection_precedes_convergence), bound to std.goal_assessment. The decision
-// and the actuation are a declared frontier: nothing here writes to a router. Every operation it calls
-// is a GET, though the credential it reads with is the factory admin's, which could write.
+// A SITE ROUTER AS A CONVERGENCE SUBJECT (gunbc.design_argument::selection_precedes_convergence):
+// observe and assess bound to std.goal_assessment, the decision to gunbc.ensure's ensure_decide, then
+// the actuation and an independent readback. The only change modelled is the router's name; any other
+// deviation refuses the apply.
 
 // ================= THE GOAL =================
 //
@@ -202,6 +206,105 @@ fn inspect_site_router(router: PhysicalAssetIdentity, read: SiteRouterRead) -> S
   )
 }
 
+// ================= THE DECISION =================
+//
+// Each deviation either has a modelled change or refuses the whole plan: a router is never changed
+// part of the way towards a goal the plan cannot reach.
+type SiteRouterChange = SetRouterIdentity { name: NonEmptyStr }
+
+type SiteRouterRemedy
+  = SiteRouterRemedied { change: SiteRouterChange }
+  | SiteRouterUnremedied { deviation: SiteRouterDeviation }
+
+fn site_router_remedy(d: SiteRouterDeviation) -> SiteRouterRemedy {
+  match d {
+    IdentityDiffers { desired: n, reported: _ } => SiteRouterRemedied { change: SetRouterIdentity { name: n } }
+    RouterOsMajorDiffers { desired: _, reported_version: _ } => SiteRouterUnremedied { deviation: d }
+    EthernetCountDiffers { desired: _, reported: _ } => SiteRouterUnremedied { deviation: d }
+  }
+}
+
+type SiteRouterPlanFold
+  = SiteRouterPlanSoFar { changes: List<SiteRouterChange> }
+  | SiteRouterPlanBlocked { deviation: SiteRouterDeviation }
+
+fn site_router_plan(deviations: List<SiteRouterDeviation>) -> EnsurePlan<List<SiteRouterChange>> {
+  let folded = fold(deviations, init: SiteRouterPlanSoFar { changes: [] }, f: fn(acc, d) {
+    match acc {
+      SiteRouterPlanBlocked { deviation: _ } => acc
+      SiteRouterPlanSoFar { changes: cs } => match site_router_remedy(d: d) {
+        SiteRouterUnremedied { deviation: u } => SiteRouterPlanBlocked { deviation: u }
+        SiteRouterRemedied { change: c } => SiteRouterPlanSoFar { changes: cs + [c] }
+      }
+    }
+  })
+  match folded {
+    SiteRouterPlanBlocked { deviation: u } => EnsurePlanUnavailable { reason: concat("no modelled change remedies ", to_string(u)) }
+    SiteRouterPlanSoFar { changes: cs } => EnsurePlanAvailable { plan: cs }
+  }
+}
+
+fn decide_site_router(i: SiteRouterInspection) -> UpsertDecision<List<SiteRouterChange>> {
+  match i {
+    GoalObservationRefused { subject: _, goal: _, request: _, cause: c } =>
+      ensure_decide(
+        policy: EnsureMayApply,
+        observation: EnsureInaccessible { reason: concat("the router could not be observed: ", to_string(c)) },
+        observation_satisfies: false,
+        mismatch_reason: "the router could not be observed",
+        plan: EnsurePlanUnavailable { reason: "the router could not be observed" },
+      )
+    GoalInspected { subject: _, goal: _, request: _, observed: o, assessment: a } =>
+      match a {
+        GoalSatisfied { evidence: _ } =>
+          ensure_decide(
+            policy: EnsureMayApply,
+            observation: EnsureObserved { evidence: o },
+            observation_satisfies: true,
+            mismatch_reason: "the router is converged",
+            plan: EnsurePlanUnavailable { reason: "the router is converged" },
+          )
+        GoalDiverged { deviations: ds } =>
+          ensure_decide(
+            policy: EnsureMayApply,
+            observation: EnsureObserved { evidence: o },
+            observation_satisfies: false,
+            mismatch_reason: to_string(ds),
+            plan: site_router_plan(deviations: non_empty_to_list(xs: ds)),
+          )
+        GoalIndeterminate { known_deviations: _, unknowns: _ } => Refuse { reason: "unreachable: no unknown fact exists for this subject" }
+        GoalAssessmentRefused { cause: _ } => Refuse { reason: "unreachable: no refusal exists for this subject" }
+      }
+  }
+}
+
+// ================= THE ACTUATION =================
+//
+// A refused write is not evidence the router is unchanged: a 5xx, a lost answer or an undecodable
+// body may follow a write that landed. Whatever the apply answers, convergence is the readback's.
+type SiteRouterApplyOutcome
+  = SiteRouterApplied
+  | SiteRouterApplyRefused { change: SiteRouterChange, refusal: RestRefusal }
+
+fn apply_site_router_change(base: String, username: String, password: Secret, change: SiteRouterChange) -> SiteRouterApplyOutcome uses net: Network {
+  match change {
+    SetRouterIdentity { name: n } =>
+      match routeros.Rest.SetIdentity(base: base, username: username, password: password, name: n as String) {
+        RestAnswered { answer: _ } => SiteRouterApplied
+        RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+      }
+  }
+}
+
+fn apply_site_router_plan(base: String, username: String, password: Secret, changes: List<SiteRouterChange>) -> SiteRouterApplyOutcome uses net: Network {
+  fold(changes, init: SiteRouterApplied, f: fn(acc, c) {
+    match acc {
+      SiteRouterApplyRefused { change: _, refusal: _ } => acc
+      SiteRouterApplied => apply_site_router_change(base: base, username: username, password: password, change: c)
+    }
+  })
+}
+
 // ================= THE CREDENTIAL =================
 //
 // The factory admin (operator, 2026-12-12): the username is RouterOS's. The operator replaced the
@@ -279,6 +382,33 @@ fn inspect_router_01() -> ProcessExit uses net: Network {
         GoalObservationRefused { subject: _, goal: _, request: _, cause: _ } =>
           exit_failure(reason: concat(site_router_inspection_line(i: inspection), site_router_access_hint()))
         _ => exit_failure(reason: site_router_inspection_line(i: inspection))
+      }
+    }
+  }
+}
+
+// THE CONVERGENCE ENTRY: gunbc run --source-root dag --entry dag/gunbc/fleet/site_router.dag --function converge_router_01.
+// Observe, decide, apply, then read the router again; exit 0 only when that readback is converged.
+fn converge_router_01() -> ProcessExit uses net: Network {
+  match site_router_credential(router: router_01) {
+    SiteRouterCredentialRefused { cause: c } => exit_failure(reason: c as String)
+    SiteRouterCredentialReady { password: p } => {
+      let base = router_01_lan_rest_base()
+      let username = routeros_factory_admin_username as String
+      let before = inspect_site_router(router: router_01, read: read_site_router(base: base, username: username, password: p))
+      match decide_site_router(i: before) {
+        Noop => ExitSuccess
+        Refuse { reason: r } => exit_failure(reason: join([site_router_inspection_line(i: before), "; REFUSED: ", r as String], ""))
+        Apply { plan: changes } => {
+          let applied = apply_site_router_plan(base: base, username: username, password: p, changes: changes)
+          let after = inspect_site_router(router: router_01, read: read_site_router(base: base, username: username, password: p))
+          match after {
+            GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } => ExitSuccess
+            _ => exit_failure(reason: join([
+              "applied ", to_string(changes), " (", to_string(applied), "); readback: ", site_router_inspection_line(i: after),
+            ], ""))
+          }
+        }
       }
     }
   }
