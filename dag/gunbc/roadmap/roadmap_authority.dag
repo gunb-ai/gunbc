@@ -10767,6 +10767,22 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       parent: in_project(project: "gunbhub-source-of-truth", contribution: "The operator's 'get our repo on it soon' starts with one real change."),
     ),
     roadmap_node(
+      identity: "rn_7WE75SQ8YX8SMNN5PHDS2D18DW",
+      id: "gunbhub-working-mirror",
+      owner: "source-intent",
+      carriers: carrier(path: "dag/gunbc/plans/gunbhub_source_of_truth.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "gunbhub holds a working mirror of this repository in gunbc.scm that roadmap agents work out of, synced back from GitHub",
+        boundary: "Ruled by the operator on 2026-12-13 (gunbc.design_ruling::gunbhub_holds_a_working_mirror_and_github_becomes_derived_later_2026_12_13): a real mirror of this repository held in gunbc.scm on the fleet, private (tailnet, as the lab is), whose history starts at an import commit. Roadmap agents check out from it and their work is published to both gunbhub and GitHub; a change that reaches GitHub main by any other route is synced back into the mirror. GitHub main stays the authority over what landed until the cutover, so the mirror never decides a landing on its own; it need not be perfect, but each sync states which GitHub revision it reflects and a sync that cannot reflect one refuses rather than leaving the mirror silently behind.",
+        displaced_cost: "gunbc.scm has never held this repository, so its first failure at this repository's size, file kinds and change rate is unknown, and every later gunbhub row (browse, review, landing, cutover) is built against a store nobody has filled.",
+        first_slice: "Import main's tree at one revision into a gunbc.scm store on srv1 and check it out again; the checkout's paths and bytes equal git's tree at that revision, read independently. The first gap met (scale, a file kind the store cannot hold, or a missing import route) is the finding. Plan: gunbhub_source_of_truth_plan. Target: dag/gunbc/scm.",
+        red_control: "OPEN: not yet measured. The pair to execute: a mirror whose checkout differs from git's tree at the revision it claims to reflect refuses its sync; the same import with matching bytes is admitted and records the GitHub revision it reflects.",
+        out_of_scope: "Making GitHub a derived mirror (gunbhub-authoritative-cutover); public hosting; importing history older than the import commit.",
+        handback: "A gunbc.scm store on srv1 reflecting a named GitHub main revision with its readback, and the sync-back route, or the first gap named."
+      ) },
+      parent: in_project(project: "gunbhub-source-of-truth", contribution: "The mirror the operator chose as the way there: agents work out of gunbhub before it is the authority."),
+    ),
+    roadmap_node(
       identity: "rn_S8GJNH5FEC0WXJVW1S1WTKGB69",
       id: "github-actions-deleted",
       owner: "fleet",
@@ -12671,6 +12687,9 @@ fn declared_roadmap_edges() -> List<RoadmapEdge> {
     edge(child: "mtcollins1-boot-duty-retirement", parent: "operator-srv4-site-pxe-edge-apply-go"),
     edge(child: "mtcollins1-boot-duty-retirement", parent: "srv4-staging-artifact-ownership"),
     edge(child: "gunbhub-authoritative-cutover", parent: "first-change-landed-through-gunbc-scm"),
+    edge(child: "gunbhub-working-mirror", parent: "2-scm-p0-landing-spine"),
+    edge(child: "gunbhub-authoritative-cutover", parent: "gunbhub-working-mirror"),
+    edge(child: "first-change-landed-through-gunbc-scm", parent: "gunbhub-working-mirror"),
     edge(child: "github-actions-deleted", parent: "lab-workers-validate-on-the-remote-compile-route"),
     edge(child: "lab-workers-validate-on-the-remote-compile-route", parent: "claims-run-on-the-remote-compile-route"),
     edge(child: "lab-source-artifact-and-acceptance-explicit", parent: "deployment-stage-ladder"),
