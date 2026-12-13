@@ -52,7 +52,7 @@ pub use crate::v1_compiler_dag_collect_support::{connective_name};
 pub use crate::v1_compiler_emit::{render_target_name, BlockEmitState, TcoFrame, TcoReassignInput, InterpPart, rust_literal_for_pattern, emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type, emit_container, emit_keyed_container_type, keyed_container_has_target_inhabitant, render_tuple_parts, emit_ident, emit_let_binding, emit_let_binding_annotated, emit_return, emit_unary_op, emit_lambda, emit_error_expr, emit_lambda_params, emit_null_coalesce, emit_list_lit_expr, emit_shared_expr, emit_typed_cast_shared, emit_string_literal, emit_simple_expr, escape_rust_interp_text, empty_emit_scope, module_emit_scope, scope_after_expr, lookup_item_by_identity, has_nested_records_node, emit_data_value_json, emit_declared_optional_row_json, EmitterOutcome, is_null_coalesce, has_service_items, order_typed_call_args_from_semantics, is_tco_eligible, is_self_recursive, emit_shared_tco_expr, tco_reassign_core, shared_tco_reassign, tco_loop_slot_name, tco_loop_iteration_lets, service_fallback_transport, effective_operation_transport, ServiceFieldSet, compute_service_fields, service_field_decls, service_field_ctors, extract_modifier_names, seed_bindings, emit_typed_if_shared, emit_typed_let_shared, child_from_key, BoundOperation, ShellResultField, ShellResultChannel, shell_emission_refusal_fact, shell_result_channel_key, shell_channel_is_capture_accounting, operation_declares_required_stderr_capture_policy, bind_operation_transport, transport_binding_refusal_fact, emit_unbound_operation_refusal, NativeEffectRealizationAdmission, NativeEffectDeclSite, native_effect_resolution, admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal, FileVerb, FileResultField, FileResultChannel, ShellEmissionRefusal, NativeEffectContract, NativeEffectHandler};
 pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection, escape_json_string, module_filename_collision_diagnostics, emitted_symbol_collision_diagnostics, make_indent, to_snake, to_screaming_snake, is_upper, sanitize_service_name, capitalize_first, service_var_name, to_pascal, escape_string_literal_body, unique_strings, to_string, to_string_helper, test_function_name, apply_type_template1, apply_type_template2, apply_type_template3, apply_named_template, language_spec, is_type_alias_return_node, is_type_def_item, is_type_alias_item, is_type_decl_item, is_leaf_type_item, has_mock_prefix, extract_test_projections};
 pub use crate::v1_compiler_infer::{is_lambda_expr, InferScope, build_params_scope, extend_scope, build_emit_graph_info, build_value_ref_graph_info, imported_owner_of_bare_ref, declared_return_type_node, match_unguarded_absent_arm_index, optional_match_arm_sees_present_value, expr_span, resolved_type_name, expand_type_for_field_access, is_where_refinement_type, call_args_by_name, caller_resource_requirements, established_resource_binding, key_realization_judgment, KeyRealizationJudgment, map_key_realization_evidence, MapKeyRealizationEvidence};
-pub use crate::v1_compiler_infer_emit_info::{TypeDeclOccurrenceBinding};
+pub use crate::v1_compiler_infer_emit_info::{SharedTypes, TypeDeclOccurrenceBinding};
 pub use crate::v1_compiler_infer_emit_info::{declaring_span_key, type_decl_occurrence_binding, type_decl_resolution_at_identity, EmitGraphInfo, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identity, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
 pub use crate::v1_compiler_infer_env::{UnitVariantContribution};
 pub use crate::v1_compiler_infer_env::{is_static_width_index_arm, static_width_index_arm_name, static_width_index_declaring_module, lookup_unit_variant_phantom_type, type_reference_declaration_reading, TypeEnv, TypeBinding, authored_name, lookup_type_by_name, lookup_binding_by_name, lookup_type_for, GlobalBareLookupState, empty_symbol_index, empty_type_env, declaration_ref_of_declaration_node, bare_occurrence_binding, overlay_skips_kernel_name, BareOccurrenceBinding, binding_declares_span, type_reference_declaration_ref, symbol_index_lookup, UnitVariantPhantomLookup, TypeReferenceDeclarationReading};
@@ -176,7 +176,7 @@ use self::NativeIngressStartupReading::*;
 
 pub fn render_rust_applied_via_emit_info(
     n: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -192,7 +192,7 @@ pub fn render_rust_applied_via_emit_info(
 
 pub fn render_rust_type(
     n: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -246,7 +246,7 @@ pub fn render_rust_type(
 
 pub fn render_rust_arrow_position(
     n: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -266,7 +266,7 @@ pub fn rust_type_node_is_arrow(n: Rc<Node>) -> bool {
 
 pub fn render_rust_arrow_type(
     n: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -283,7 +283,7 @@ pub fn render_rust_arrow_type(
 pub fn render_rust_arrow_type_in_scope(
     n: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -363,7 +363,7 @@ pub fn rust_overlayless_alias_leaf_requires_peel(env: Rc<TypeEnv>, n: Rc<Node>) 
 
 pub fn render_rust_type_without_applied_binding(
     n: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -532,6 +532,8 @@ pub fn render_rust_type_without_applied_binding(
                                     tn.clone(),
                                     base.clone(),
                                     shared_types.clone(),
+                                    source_indices.clone(),
+                                    emit_info.fn_type_env.clone(),
                                 )
                             }
                             std::option::Option::None => crate::v1_compiler_emit::render_node_type(
@@ -575,6 +577,8 @@ pub fn render_rust_type_without_applied_binding(
                                         tn.clone(),
                                         base.clone(),
                                         shared_types.clone(),
+                                        source_indices.clone(),
+                                        emit_info.fn_type_env.clone(),
                                     )
                                 }
                                 std::option::Option::None => {
@@ -632,7 +636,7 @@ pub fn render_rust_type_without_applied_binding(
                                                 }
                                             }
                                         } else {
-                                            match crate::v1_compiler_coercion::realization_host_numeric_spelling(type_reference_realization_in_env(n.clone(), crate::v1_std_core::qualified_last_segment(tn.clone()), emit_info.fn_type_env.clone(), source_indices.clone())) {
+                                            match crate::v1_compiler_coercion::realization_host_numeric_spelling(crate::v1_compiler_infer_emit_info::type_reference_realization_in_env(n.clone(), crate::v1_std_core::qualified_last_segment(tn.clone()), emit_info.fn_type_env.clone(), source_indices.clone())) {
     Some(host) => rust_carrier_optional_wrap(n.clone(), host.clone()),
     std::option::Option::None => render_rust_leaf_type_by_declaration(n.clone(), tn.clone(), shared_types.clone(), source_indices.clone(), emit_info.fn_type_env.clone()),
 }
@@ -936,7 +940,7 @@ pub fn is_host_diagnostics_carrier_type(
     is_host_diagnostics_carrier_alias(crate::v1_std_core::authored_name_at(source_indices, n))
 }
 
-pub fn render_rust_diagnostics_carrier_applied(shared_types: Rc<BTreeSet<String>>) -> String {
+pub fn render_rust_diagnostics_carrier_applied(shared_types: Rc<SharedTypes>) -> String {
     v1_rt::concat(
         v1_rt::concat(
             "Option<".to_string(),
@@ -953,7 +957,7 @@ pub fn render_rust_diagnostics_carrier_applied(shared_types: Rc<BTreeSet<String>
 pub fn render_rust_optional_carrier_inner(
     n: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -984,7 +988,7 @@ pub fn render_rust_optional_carrier_inner(
 pub fn render_rust_optional_carrier_applied(
     n: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -1005,7 +1009,7 @@ pub fn render_rust_optional_carrier_applied(
     )
 }
 
-pub fn render_rust_text_carrier(shared_types: Rc<BTreeSet<String>>) -> String {
+pub fn render_rust_text_carrier(shared_types: Rc<SharedTypes>) -> String {
     render_rust_shared_type_if_needed("String".to_string(), "String".to_string(), shared_types)
 }
 
@@ -1211,102 +1215,24 @@ pub fn rust_checkpoint_scalar_phantom_params_note() -> String {
     CACHED.with(|c: &String| c.clone())
 }
 
-pub fn type_reference_provenance_in_env(
-    n: Rc<Node>,
-    env: Rc<TypeEnv>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<TypeDeclarationProvenance> {
-    match n.inferred.clone().as_deref().cloned() {
-        Some(InferredNode::Resolved { node: _, .. }) => {
-            crate::v1_std_core::type_reference_provenance(n.clone())
-        }
-        _ => {
-            let node_is_own_declaration = ((n.connective.clone() == Connective::Conj)
-                || (n.connective.clone() == Connective::Disj));
-            if node_is_own_declaration.clone() {
-                crate::v1_std_core::type_reference_provenance(n.clone())
-            } else {
-                {
-                    let leaf = rust_fn_sig_leaf_name(source_indices.clone(), n.clone());
-                    if (leaf.clone() == "".to_string()) {
-                        crate::v1_std_core::type_reference_provenance(n.clone())
-                    } else {
-                        match crate::v1_compiler_infer_env::lookup_type_by_name(env, leaf.clone()) {
-                            Some(decl) => {
-                                if (crate::v1_std_core::authored_name_at(
-                                    source_indices.clone(),
-                                    decl.clone(),
-                                ) == leaf.clone())
-                                {
-                                    crate::v1_std_core::declaration_provenance_of(decl.clone())
-                                } else {
-                                    crate::v1_std_core::type_reference_provenance(n.clone())
-                                }
-                            }
-                            std::option::Option::None => {
-                                crate::v1_std_core::type_reference_provenance(n.clone())
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-pub fn type_reference_realization_in_env(
-    n: Rc<Node>,
-    dag_name: String,
-    env: Rc<TypeEnv>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<TypeRealizationDecision> {
-    {
-        let resolved = match n.inferred.clone().as_deref().cloned() {
-            Some(InferredNode::Resolved { node: rt, .. }) => rt.clone(),
-            _ => match crate::v1_compiler_infer_env::lookup_type_for(env.clone(), n.clone()) {
-                Some(d) => d.clone(),
-                std::option::Option::None => n.clone(),
-            },
-        };
-        let identity_ok = match resolved.declaration.clone() {
-            Some(d) => crate::std_kernel_spelling::kernel_spelling_holds_home(
-                d.module_path.clone(),
-                d.decl_name.clone(),
-            ),
-            std::option::Option::None => true,
-        };
-        if (!identity_ok.clone()
-            && crate::v1_compiler_coercion::target_has_checkpoint_row(
-                RenderTarget::Rust,
-                dag_name.clone(),
-            ))
-        {
-            Rc::new(TypeRealizationDecision::Unrealized)
-        } else {
-            crate::v1_compiler_coercion::type_realization_decision(
-                RenderTarget::Rust,
-                dag_name.clone(),
-                type_reference_provenance_in_env(n.clone(), env.clone(), source_indices),
-            )
-        }
-    }
-}
-
 pub fn rust_render_checkpoint_scalar_bare(
     n: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
 ) -> Option<String> {
     if ((n.children.clone().len() as i64) == 0) {
         std::option::Option::None
     } else {
         {
-            let leaf = rust_fn_sig_leaf_name(source_indices.clone(), n.clone());
+            let leaf = crate::v1_compiler_infer_emit_info::rust_fn_sig_leaf_name(
+                source_indices.clone(),
+                n.clone(),
+            );
             if crate::std_types::is_container_type(leaf.clone()) {
                 return std::option::Option::None;
             }
-            let decision = type_reference_realization_in_env(
+            let decision = crate::v1_compiler_infer_emit_info::type_reference_realization_in_env(
                 n.clone(),
                 leaf.clone(),
                 env.clone(),
@@ -1321,18 +1247,7 @@ pub fn rust_render_checkpoint_scalar_bare(
                         Some(numeric) => Some(numeric.clone()),
                         std::option::Option::None => {
                             match rust_scalar_checkpoint_reference_base(decision.clone()) {
-                                Some(scalar) => {
-                                    if (v1_rt::set_contains(&shared_types, leaf.clone())
-                                        && !rust_type_is_rc_wrapped(scalar.clone()))
-                                    {
-                                        Some(crate::v1_compiler_languages::wrap_shared_type(
-                                            RenderTarget::Rust,
-                                            scalar.clone(),
-                                        ))
-                                    } else {
-                                        Some(scalar.clone())
-                                    }
-                                }
+                                Some(scalar) => Some(scalar.clone()),
                                 std::option::Option::None => std::option::Option::None,
                             }
                         }
@@ -1397,14 +1312,17 @@ pub fn rust_reference_checkpoint_spelling_at(
 ) -> Option<String> {
     match rust_exact_reference_spelling(n.clone(), source_indices.clone(), env.clone()) {
         Some(exact) => Some(exact.clone()),
-        std::option::Option::None => {
-            rust_scalar_checkpoint_reference_base(type_reference_realization_in_env(
+        std::option::Option::None => rust_scalar_checkpoint_reference_base(
+            crate::v1_compiler_infer_emit_info::type_reference_realization_in_env(
                 n.clone(),
-                rust_fn_sig_leaf_name(source_indices.clone(), n.clone()),
+                crate::v1_compiler_infer_emit_info::rust_fn_sig_leaf_name(
+                    source_indices.clone(),
+                    n.clone(),
+                ),
                 env.clone(),
                 source_indices.clone(),
-            ))
-        }
+            ),
+        ),
     }
 }
 
@@ -1604,7 +1522,7 @@ pub fn rust_witness_applied_type_arg_node(
 
 pub fn rust_witness_carrier_from_type_node(
     type_node: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
@@ -1653,7 +1571,7 @@ pub fn rust_witness_carrier_from_type_node(
 
 pub fn rust_witness_type_arg_render(
     type_node: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
@@ -1662,7 +1580,7 @@ pub fn rust_witness_type_arg_render(
 
 pub fn rust_witness_type_arg_from_holds_value_field(
     fields: Rc<Vec<Rc<Node>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
@@ -1704,7 +1622,7 @@ pub fn rust_witness_type_arg_from_holds_value_field(
 
 pub fn rust_witness_carrier_from_witness_headed_type_node(
     type_node: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
@@ -1732,7 +1650,7 @@ pub fn rust_witness_carrier_from_witness_headed_type_node(
 
 pub fn rust_witness_type_arg_from_expected_type(
     emit_info: Rc<EmitGraphInfo>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
     match emit_info.expected_type.clone() {
@@ -1750,7 +1668,7 @@ pub fn rust_witness_type_arg_for_variant(
     variant_name: String,
     resolved_type: Rc<Node>,
     fields: Rc<Vec<Rc<Node>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
@@ -1807,7 +1725,7 @@ pub fn rust_witness_variant_ctor_path(
     effective_parent: Option<String>,
     resolved_type: Rc<Node>,
     fields: Rc<Vec<Rc<Node>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<WitnessCtorPathVerdict> {
@@ -2522,7 +2440,7 @@ pub fn type_leaf_ownership_refusal_type(
 pub fn render_rust_phantom_opaque_applied_type_arg(
     n: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     scope: Rc<InferScope>,
     imports: Rc<Vec<Rc<Node>>>,
@@ -2562,7 +2480,7 @@ pub fn render_rust_phantom_opaque_applied_type_arg(
 pub fn render_rust_phantom_opaque_applied_decl_arg(
     n: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -2590,7 +2508,7 @@ pub fn render_rust_phantom_opaque_applied_decl_arg(
 pub fn render_rust_applied_type_arg(
     n: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -2667,7 +2585,7 @@ pub fn render_rust_applied_type_arg(
 pub fn render_rust_applied_type(
     n: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -2689,7 +2607,10 @@ pub fn render_rust_applied_type(
         if is_host_diagnostics_carrier_type(n.clone(), source_indices.clone()) {
             return render_rust_diagnostics_carrier_applied(shared_types.clone());
         }
-        let base_name = rust_fn_sig_leaf_name(source_indices.clone(), n.clone());
+        let base_name = crate::v1_compiler_infer_emit_info::rust_fn_sig_leaf_name(
+            source_indices.clone(),
+            n.clone(),
+        );
         if ((n.children.clone().len() as i64) == 0) {
             match rust_seed_host_container_base_of_head(
                 n.clone(),
@@ -2743,10 +2664,14 @@ pub fn render_rust_applied_type(
                                     )
                                 }
                             };
-                            render_rust_shared_type_if_needed(
+                            rust_shared_wrap_for_reference(
+                                n.clone(),
                                 base_name.clone(),
                                 bare,
                                 shared_types.clone(),
+                                source_indices.clone(),
+                                env.clone(),
+                                "applied_type_closed_alias".to_string(),
                             )
                         }
                         ClosedAliasPeelVerdict::ClosedAliasHasParams => {
@@ -2782,7 +2707,7 @@ pub fn render_rust_applied_nonpeeling_type(
     n: Rc<Node>,
     base_name: String,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -2888,9 +2813,10 @@ pub fn render_rust_applied_nonpeeling_type(
 pub fn render_rust_shared_type_if_needed(
     type_name: String,
     rendered: String,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
 ) -> String {
-    if (v1_rt::set_contains(&shared_types, type_name) && !rust_type_is_rc_wrapped(rendered.clone()))
+    if (v1_rt::set_contains(&shared_types.leaf_shared.clone(), type_name)
+        && !rust_type_is_rc_wrapped(rendered.clone()))
     {
         crate::v1_compiler_languages::wrap_shared_type(RenderTarget::Rust, rendered.clone())
     } else {
@@ -2898,26 +2824,55 @@ pub fn render_rust_shared_type_if_needed(
     }
 }
 
-pub fn rust_carrier_realizes_as_machine_scalar(n: Rc<Node>, type_name: String) -> bool {
-    match crate::v1_compiler_coercion::realization_host_numeric_spelling(
-        crate::v1_compiler_coercion::type_reference_realization(n, type_name, RenderTarget::Rust),
-    ) {
-        Some(_) => true,
-        std::option::Option::None => false,
+pub fn rust_shared_wrap_for_reference(
+    n: Rc<Node>,
+    leaf: String,
+    inner: String,
+    shared_types: Rc<SharedTypes>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
+    family: String,
+) -> String {
+    {
+        let leaf_key = crate::v1_std_core::qualified_last_segment(leaf);
+        if (crate::v1_compiler_infer_emit_info::reference_is_shared_type(
+            n,
+            leaf_key,
+            shared_types,
+            source_indices,
+            env,
+            family,
+        ) && !rust_type_is_rc_wrapped(inner.clone()))
+        {
+            crate::v1_compiler_languages::wrap_shared_type(RenderTarget::Rust, inner.clone())
+        } else {
+            inner.clone()
+        }
     }
 }
 
 pub fn rust_carrier_is_at_shared_layer(
     n: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
+    env: Rc<TypeEnv>,
+    family: String,
 ) -> bool {
     {
-        let leaf = rust_fn_sig_leaf_name(source_indices, n.clone());
-        ((((leaf.clone() != "".to_string())
-            && !rust_carrier_realizes_as_machine_scalar(n.clone(), leaf.clone()))
+        let leaf = crate::v1_compiler_infer_emit_info::rust_fn_sig_leaf_name(
+            source_indices.clone(),
+            n.clone(),
+        );
+        (((leaf.clone() != "".to_string())
             && (n.return_cardinality.clone() != Cardinality::CardOptional))
-            && v1_rt::set_contains(&shared_types, leaf.clone()))
+            && crate::v1_compiler_infer_emit_info::reference_is_shared_type(
+                n.clone(),
+                leaf.clone(),
+                shared_types,
+                source_indices.clone(),
+                env,
+                family,
+            ))
     }
 }
 
@@ -2925,15 +2880,28 @@ pub fn render_rust_shared_type_with_optional(
     n: Rc<Node>,
     type_name: String,
     rendered: String,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
 ) -> String {
     {
-        if rust_carrier_realizes_as_machine_scalar(n.clone(), type_name.clone()) {
+        if crate::v1_compiler_infer_emit_info::rust_carrier_realizes_as_machine_scalar(
+            n.clone(),
+            type_name.clone(),
+        ) {
             return rust_carrier_optional_wrap(n.clone(), rendered.clone());
         }
         rust_carrier_optional_wrap(
             n.clone(),
-            render_rust_shared_type_if_needed(type_name.clone(), rendered.clone(), shared_types),
+            rust_shared_wrap_for_reference(
+                n.clone(),
+                type_name.clone(),
+                rendered.clone(),
+                shared_types,
+                source_indices,
+                env,
+                "shared_with_optional".to_string(),
+            ),
         )
     }
 }
@@ -2941,7 +2909,7 @@ pub fn render_rust_shared_type_with_optional(
 pub fn render_rust_applied_type_shared(
     n: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -2953,17 +2921,58 @@ pub fn render_rust_applied_type_shared(
             shared_types.clone(),
             source_indices.clone(),
             variant_to_enum,
-            env,
+            env.clone(),
         );
-        let type_name = rust_fn_sig_leaf_name(source_indices.clone(), n.clone());
-        render_rust_shared_type_with_optional(n.clone(), type_name, rendered, shared_types.clone())
+        let type_name = crate::v1_compiler_infer_emit_info::rust_fn_sig_leaf_name(
+            source_indices.clone(),
+            n.clone(),
+        );
+        render_rust_shared_type_with_optional(
+            n.clone(),
+            type_name,
+            rendered,
+            shared_types.clone(),
+            source_indices.clone(),
+            env.clone(),
+        )
+    }
+}
+
+pub fn render_rust_shared_type_with_optional_on_declaration(
+    n: Rc<Node>,
+    leaf: String,
+    type_name: String,
+    rendered: String,
+    shared_types: Rc<SharedTypes>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
+) -> String {
+    {
+        if crate::v1_compiler_infer_emit_info::rust_carrier_realizes_as_machine_scalar(
+            n.clone(),
+            type_name,
+        ) {
+            return rust_carrier_optional_wrap(n.clone(), rendered.clone());
+        }
+        rust_carrier_optional_wrap(
+            n.clone(),
+            rust_shared_wrap_for_reference(
+                n.clone(),
+                leaf,
+                rendered.clone(),
+                shared_types,
+                source_indices,
+                env,
+                "decl_type_applied".to_string(),
+            ),
+        )
     }
 }
 
 pub fn render_rust_decl_type(
     n: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -2995,7 +3004,10 @@ pub fn render_rust_decl_type(
         if is_host_diagnostics_carrier_type(n.clone(), source_indices.clone()) {
             return render_rust_diagnostics_carrier_applied(shared_types.clone());
         }
-        let name = rust_fn_sig_leaf_name(source_indices.clone(), n.clone());
+        let name = crate::v1_compiler_infer_emit_info::rust_fn_sig_leaf_name(
+            source_indices.clone(),
+            n.clone(),
+        );
         let exact_leaf = if (((n.connective.clone() == Connective::NoConnective)
             && ((n.children.clone().len() as i64) == 0))
             && !{
@@ -3025,7 +3037,7 @@ pub fn render_rust_decl_type(
                 __found
             }) {
             crate::v1_compiler_coercion::realization_host_numeric_spelling(
-                type_reference_realization_in_env(
+                crate::v1_compiler_infer_emit_info::type_reference_realization_in_env(
                     n.clone(),
                     name.clone(),
                     env.clone(),
@@ -3070,76 +3082,50 @@ pub fn render_rust_decl_type(
                         } else {
                             if (((n.connective.clone() == Connective::NoConnective)
                                 && ((n.children.clone().len() as i64) == 0))
-                                && v1_rt::set_contains(&shared_types, name.clone()))
+                                && crate::v1_compiler_infer_emit_info::reference_is_shared_type(
+                                    n.clone(),
+                                    name.clone(),
+                                    shared_types.clone(),
+                                    source_indices.clone(),
+                                    env.clone(),
+                                    "decl_type".to_string(),
+                                ))
                             {
                                 {
-                                    let rendered = rust_qualified_type_reference_spelling(
+                                    let payload_n = if (n.return_cardinality.clone()
+                                        == Cardinality::CardOptional)
+                                    {
+                                        crate::v1_std_core::with_required_cardinality(n.clone())
+                                    } else {
+                                        n.clone()
+                                    };
+                                    let ordinary = render_rust_type(payload_n.clone(), shared_types.clone(), source_indices.clone(), crate::v1_compiler_infer_emit_info::emit_info_with_fn_type_context(crate::v1_compiler_infer_emit_info::empty_emit_graph_info(), Rc::new(vec![]), env.clone()));
+                                    rust_carrier_optional_wrap(
                                         n.clone(),
-                                        rust_render_type_leaf_name(
-                                            n.clone(),
+                                        rust_shared_wrap_for_reference(
+                                            payload_n.clone(),
                                             name.clone(),
+                                            ordinary,
+                                            shared_types.clone(),
+                                            source_indices.clone(),
                                             env.clone(),
+                                            "decl_type".to_string(),
                                         ),
-                                        source_indices.clone(),
-                                        env.clone(),
-                                    );
-                                    render_rust_shared_type_with_optional(
-                                        n.clone(),
-                                        name.clone(),
-                                        rendered,
-                                        shared_types.clone(),
                                     )
                                 }
                             } else {
                                 if ((n.connective.clone() == Connective::NoConnective)
                                     && ((n.children.clone().len() as i64) > 0))
                                 {
-                                    match rust_render_checkpoint_scalar_bare(
-                                        n.clone(),
-                                        source_indices.clone(),
-                                        shared_types.clone(),
-                                        env.clone(),
-                                    ) {
-                                        Some(scalar) => render_rust_shared_type_with_optional(
-                                            n.clone(),
-                                            rust_fn_sig_leaf_name(
-                                                source_indices.clone(),
-                                                n.clone(),
-                                            ),
-                                            scalar.clone(),
-                                            shared_types.clone(),
-                                        ),
-                                        std::option::Option::None => {
-                                            if (!crate::std_types::is_container_type(name.clone())
-                                                && closed_alias_peels_zero_param(
-                                                    env.clone(),
-                                                    n.clone(),
-                                                ))
-                                            {
-                                                render_rust_shared_type_with_optional(
-                                                    n.clone(),
-                                                    name.clone(),
-                                                    rust_qualified_type_reference_spelling(
-                                                        n.clone(),
-                                                        name.clone(),
-                                                        source_indices.clone(),
-                                                        env.clone(),
-                                                    ),
-                                                    shared_types.clone(),
-                                                )
-                                            } else {
-                                                {
-                                                    let base = rust_qualified_type_reference_spelling(n.clone(), rust_applied_type_base(name.clone(), crate::v1_compiler_coercion::type_reference_realization(n.clone(), name.clone(), RenderTarget::Rust)), source_indices.clone(), env.clone());
-                                                    let peel = is_parametric_opaque_type_by_name(
-                                                        env.clone(),
-                                                        name.clone(),
-                                                    );
-                                                    let arg_list = Rc::new({
-                                                        let mut __result = Vec::new();
-                                                        for arg in
-                                                            n.children.clone().iter().cloned()
-                                                        {
-                                                            __result.push({
+                                    match rust_render_checkpoint_scalar_bare(n.clone(), source_indices.clone(), shared_types.clone(), env.clone()) {
+    Some(scalar) => render_rust_shared_type_with_optional(n.clone(), crate::v1_compiler_infer_emit_info::rust_fn_sig_leaf_name(source_indices.clone(), n.clone()), scalar.clone(), shared_types.clone(), source_indices.clone(), env.clone()),
+    std::option::Option::None => if (!crate::std_types::is_container_type(name.clone()) && closed_alias_peels_zero_param(env.clone(), n.clone())) {
+                                    render_rust_shared_type_with_optional(n.clone(), name.clone(), rust_qualified_type_reference_spelling(n.clone(), name.clone(), source_indices.clone(), env.clone()), shared_types.clone(), source_indices.clone(), env.clone())
+                                } else {
+                                    {
+                                        let base = rust_qualified_type_reference_spelling(n.clone(), rust_applied_type_base(name.clone(), crate::v1_compiler_coercion::type_reference_realization(n.clone(), name.clone(), RenderTarget::Rust)), source_indices.clone(), env.clone());
+let peel = is_parametric_opaque_type_by_name(env.clone(), name.clone());
+let arg_list = Rc::new({ let mut __result = Vec::new(); for arg in n.children.clone().iter().cloned() { __result.push({
                                             let typed_arg = render_rust_decl_type_container_arg(arg.clone(), source_indices.clone(), env.clone());
 if peel.clone() {
                                                 render_rust_phantom_opaque_applied_decl_arg(typed_arg.clone(), generic_param_names.clone(), shared_types.clone(), source_indices.clone(), variant_to_enum.clone(), env.clone(), crate::v1_compiler_infer_resolve::applied_arg_is_width_resolution_position(n.clone(), arg.clone(), env.clone()))
@@ -3153,19 +3139,11 @@ if peel.clone() {
 }
                                                 }
                                             }
-});
-                                                        }
-                                                        __result
-                                                    });
-                                                    let applied_ty = if (name.clone()
-                                                        == tuple_type_name())
-                                                    {
-                                                        crate::v1_compiler_emit::render_tuple_parts(
-                                                            arg_list.clone(),
-                                                            RenderTarget::Rust,
-                                                        )
-                                                    } else {
-                                                        if crate::v1_compiler_infer_types::node_is_keyed_collection(n.clone(), source_indices.clone()) {
+}); } __result });
+let applied_ty = if (name.clone() == tuple_type_name()) {
+                                            crate::v1_compiler_emit::render_tuple_parts(arg_list.clone(), RenderTarget::Rust)
+                                        } else {
+                                            if crate::v1_compiler_infer_types::node_is_keyed_collection(n.clone(), source_indices.clone()) {
                                                 match arg_list.clone().first().cloned() {
     Some(k) => match arg_list.clone().get((1) as usize).cloned() {
     Some(v) => crate::v1_compiler_emit::emit_keyed_container_type(name.clone(), k.clone(), v.clone(), base.clone(), RenderTarget::Rust),
@@ -3183,17 +3161,11 @@ if peel.clone() {
                                                     v1_rt::concat(v1_rt::concat(v1_rt::concat(base.clone(), "<".to_string()), arg_list.clone().join(&", ".to_string())), ">".to_string())
                                                 }
                                             }
-                                                    };
-                                                    render_rust_shared_type_with_optional(
-                                                        n.clone(),
-                                                        name.clone(),
-                                                        applied_ty,
-                                                        shared_types.clone(),
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
+                                        };
+render_rust_shared_type_with_optional_on_declaration(n.clone(), crate::v1_std_core::qualified_last_segment(name.clone()), name.clone(), applied_ty, shared_types.clone(), source_indices.clone(), env.clone())
+}
+                                },
+}
                                 } else {
                                     if type_node_has_unbound_type_variable(
                                         n.clone(),
@@ -3266,7 +3238,7 @@ pub fn rust_carrier_optional_wrap(n: Rc<Node>, rendered: String) -> String {
 pub fn render_rust_fn_sig_type(
     n: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -3324,7 +3296,10 @@ pub fn render_rust_fn_sig_type(
                 env.clone(),
             );
         }
-        let name = rust_fn_sig_leaf_name(source_indices.clone(), n.clone());
+        let name = crate::v1_compiler_infer_emit_info::rust_fn_sig_leaf_name(
+            source_indices.clone(),
+            n.clone(),
+        );
         let exact_leaf = if (((n.connective.clone() == Connective::NoConnective)
             && ((n.children.clone().len() as i64) == 0))
             && !{
@@ -3380,6 +3355,8 @@ pub fn render_rust_fn_sig_type(
                                 env.clone(),
                             ),
                             shared_types.clone(),
+                            source_indices.clone(),
+                            env.clone(),
                         )
                     } else {
                         if (((((n.connective.clone() == Connective::NoConnective)
@@ -3401,6 +3378,8 @@ pub fn render_rust_fn_sig_type(
                                     env.clone(),
                                 ),
                                 shared_types.clone(),
+                                source_indices.clone(),
+                                env.clone(),
                             )
                         } else {
                             if ((generic_param_names.clone().len() as i64) > 0) {
@@ -3478,16 +3457,6 @@ pub fn alias_rhs_container_arg(
     }
 }
 
-pub fn rust_fn_sig_leaf_name(
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    n: Rc<Node>,
-) -> String {
-    crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(
-        source_indices,
-        n,
-    ))
-}
-
 pub fn rust_qualified_type_reference_spelling(
     n: Rc<Node>,
     rendered: String,
@@ -3537,7 +3506,7 @@ pub fn rust_qualified_type_reference_spelling(
 pub fn render_rust_leaf_type_by_declaration(
     n: Rc<Node>,
     tn: String,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     env: Rc<TypeEnv>,
 ) -> String {
@@ -3554,24 +3523,45 @@ pub fn render_rust_leaf_type_by_declaration(
             n.clone(),
             nominal.clone(),
             source_indices.clone(),
-            env,
+            env.clone(),
         );
         if (((n.connective.clone() != Connective::NoConnective)
             || (spelled.clone() == nominal.clone()))
             || ((n.children.clone().len() as i64) > 0))
         {
-            crate::v1_compiler_emit::render_node_type(
-                n.clone(),
-                RenderTarget::Rust,
-                shared_types.clone(),
-                source_indices.clone(),
-            )
+            {
+                let payload_n = if (n.return_cardinality.clone() == Cardinality::CardOptional) {
+                    crate::v1_std_core::with_required_cardinality(n.clone())
+                } else {
+                    n.clone()
+                };
+                let inner = crate::v1_compiler_emit::render_node_type(
+                    payload_n.clone(),
+                    RenderTarget::Rust,
+                    shared_types.clone(),
+                    source_indices.clone(),
+                );
+                rust_carrier_optional_wrap(
+                    n.clone(),
+                    rust_shared_wrap_for_reference(
+                        payload_n.clone(),
+                        crate::v1_std_core::qualified_last_segment(tn.clone()),
+                        inner,
+                        shared_types.clone(),
+                        source_indices.clone(),
+                        env.clone(),
+                        "leaf_type_by_declaration".to_string(),
+                    ),
+                )
+            }
         } else {
             render_rust_shared_type_with_optional(
                 n.clone(),
                 crate::v1_std_core::qualified_last_segment(tn.clone()),
                 spelled.clone(),
                 shared_types.clone(),
+                source_indices.clone(),
+                env.clone(),
             )
         }
     }
@@ -3652,7 +3642,7 @@ pub fn rust_alias_rhs_applied_container_or_base(
 pub fn render_rust_alias_rhs_applied_arg(
     n: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     scope: Rc<InferScope>,
     imports: Rc<Vec<Rc<Node>>>,
@@ -3692,7 +3682,7 @@ pub fn render_rust_alias_rhs_applied_arg(
 pub fn render_rust_alias_rhs_type(
     mut __tco_loop_n: Rc<Node>,
     mut __tco_loop_generic_param_names: Rc<Vec<String>>,
-    mut __tco_loop_shared_types: Rc<BTreeSet<String>>,
+    mut __tco_loop_shared_types: Rc<SharedTypes>,
     mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     mut __tco_loop_scope: Rc<InferScope>,
     mut __tco_loop_imports: Rc<Vec<Rc<Node>>>,
@@ -3803,7 +3793,7 @@ pub fn render_rust_alias_rhs_type(
                                             match rust_scalar_checkpoint_reference_base(crate::v1_compiler_coercion::type_reference_realization(n.clone(), leaf.clone(), RenderTarget::Rust)) {
     Some(scalar) => { break scalar.clone(); },
     std::option::Option::None => { let rendered = rust_qualified_type_reference_spelling(n.clone(), rust_render_type_leaf_name(n.clone(), leaf.clone(), scope.type_env.clone()), source_indices.clone(), scope.type_env.clone());
-break render_rust_shared_type_if_needed(leaf.clone(), rendered, shared_types.clone()); },
+break rust_shared_wrap_for_reference(n.clone(), leaf.clone(), rendered, shared_types.clone(), source_indices.clone(), scope.type_env.clone(), "alias_rhs_leaf".to_string()); },
 }
                                         }
                                     }
@@ -3873,16 +3863,15 @@ break render_rust_shared_type_if_needed(leaf.clone(), rendered, shared_types.clo
                         };
                         match closed_alias_peel_verdict(scope.type_env.clone(), n.clone()) {
                             ClosedAliasPeelVerdict::ClosedAliasPeelZeroParam => {
-                                if (v1_rt::set_contains(&shared_types, leaf.clone())
-                                    && !rust_type_is_rc_wrapped(base.clone()))
-                                {
-                                    break crate::v1_compiler_languages::wrap_shared_type(
-                                        RenderTarget::Rust,
-                                        base.clone(),
-                                    );
-                                } else {
-                                    break base.clone();
-                                }
+                                break rust_shared_wrap_for_reference(
+                                    n.clone(),
+                                    leaf.clone(),
+                                    base.clone(),
+                                    shared_types.clone(),
+                                    source_indices.clone(),
+                                    scope.type_env.clone(),
+                                    "applied_generic".to_string(),
+                                );
                             }
                             ClosedAliasPeelVerdict::ClosedAliasBindingAbsent => {
                                 match alias_decl_arity_verdict(
@@ -3894,16 +3883,15 @@ break render_rust_shared_type_if_needed(leaf.clone(), rendered, shared_types.clo
                                     scope.type_env.clone(),
                                 ) {
                                     AliasDeclArityVerdict::AliasDeclArityZeroParam => {
-                                        if (v1_rt::set_contains(&shared_types, leaf.clone())
-                                            && !rust_type_is_rc_wrapped(base.clone()))
-                                        {
-                                            break crate::v1_compiler_languages::wrap_shared_type(
-                                                RenderTarget::Rust,
-                                                base.clone(),
-                                            );
-                                        } else {
-                                            break base.clone();
-                                        }
+                                        break rust_shared_wrap_for_reference(
+                                            n.clone(),
+                                            leaf.clone(),
+                                            base.clone(),
+                                            shared_types.clone(),
+                                            source_indices.clone(),
+                                            scope.type_env.clone(),
+                                            "applied_generic".to_string(),
+                                        );
                                     }
                                     AliasDeclArityVerdict::AliasDeclArityHasParams => {
                                         let peel = is_parametric_opaque_type_base(
@@ -3932,16 +3920,15 @@ break render_rust_shared_type_if_needed(leaf.clone(), rendered, shared_types.clo
                                             arg_list.clone(),
                                             source_indices.clone(),
                                         );
-                                        if (v1_rt::set_contains(&shared_types, leaf.clone())
-                                            && !rust_type_is_rc_wrapped(applied_ty.clone()))
-                                        {
-                                            break crate::v1_compiler_languages::wrap_shared_type(
-                                                RenderTarget::Rust,
-                                                applied_ty.clone(),
-                                            );
-                                        } else {
-                                            break applied_ty.clone();
-                                        }
+                                        break rust_shared_wrap_for_reference(
+                                            n.clone(),
+                                            leaf.clone(),
+                                            applied_ty.clone(),
+                                            shared_types.clone(),
+                                            source_indices.clone(),
+                                            scope.type_env.clone(),
+                                            "applied_generic".to_string(),
+                                        );
                                     }
                                     AliasDeclArityVerdict::AliasDeclArityAbsent => {
                                         break alias_decl_arity_refusal_expr(leaf.clone());
@@ -3975,16 +3962,15 @@ break render_rust_shared_type_if_needed(leaf.clone(), rendered, shared_types.clo
                                     arg_list.clone(),
                                     source_indices.clone(),
                                 );
-                                if (v1_rt::set_contains(&shared_types, leaf.clone())
-                                    && !rust_type_is_rc_wrapped(applied_ty.clone()))
-                                {
-                                    break crate::v1_compiler_languages::wrap_shared_type(
-                                        RenderTarget::Rust,
-                                        applied_ty.clone(),
-                                    );
-                                } else {
-                                    break applied_ty.clone();
-                                }
+                                break rust_shared_wrap_for_reference(
+                                    n.clone(),
+                                    leaf.clone(),
+                                    applied_ty.clone(),
+                                    shared_types.clone(),
+                                    source_indices.clone(),
+                                    scope.type_env.clone(),
+                                    "applied_generic".to_string(),
+                                );
                             }
                         }
                     } else {
@@ -6013,6 +5999,97 @@ pub fn ambiguous_leaf_value_ref_diagnostics(
     }
 }
 
+pub fn shared_type_consistency_diagnostics(
+    typed: Rc<ResolvedGraph>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    {
+        let built = crate::v1_compiler_infer::emit_graph_info_build_state(typed.modules.clone());
+        let index = built.type_summaries.clone();
+        let recursive_type_set =
+            crate::v1_compiler_infer::compute_emit_recursive_type_set(typed.modules.clone());
+        let shared = build_shared_types(
+            index,
+            recursive_type_set,
+            RenderTarget::Rust,
+            built.type_decl_items.clone(),
+        );
+        Rc::new({
+            let mut __result = Vec::new();
+            for leaf in shared.inconsistent_leaves.clone().iter().cloned() {
+                __result.extend(
+                    (*{
+                        let declarers = ambiguous_leaf_owner_candidates(
+                            leaf.clone(),
+                            typed.item_registry.clone(),
+                        );
+                        match shared_type_first_declaring_site(
+                            typed.clone(),
+                            leaf.clone(),
+                            source_indices.clone(),
+                        ) {
+                            Some(site) => Rc::new(vec![crate::v1_std_core::make_error_node(
+                                Rc::new(CompilerDiagnostic::SharedTypeSharingDisagreement {
+                                    name: leaf.clone(),
+                                    declarers: declarers.clone(),
+                                    span: site.span.clone(),
+                                }),
+                                site.module_name.clone(),
+                            )]),
+                            std::option::Option::None => Rc::new(vec![]),
+                        }
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SharedTypeDeclSite {
+    pub span: Rc<SourceSpan>,
+    pub module_name: String,
+}
+
+pub fn shared_type_first_declaring_site(
+    typed: Rc<ResolvedGraph>,
+    leaf: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<SharedTypeDeclSite>> {
+    typed.modules.clone().iter().cloned().fold(
+        std::option::Option::None,
+        |acc: Option<Rc<SharedTypeDeclSite>>, tm: Rc<TypedModule>| match acc.clone() {
+            Some(_) => acc.clone(),
+            std::option::Option::None => tm.items.clone().iter().cloned().fold(
+                std::option::Option::None,
+                |inner: Option<Rc<SharedTypeDeclSite>>, item: Rc<Node>| match inner.clone() {
+                    Some(_) => inner.clone(),
+                    std::option::Option::None => {
+                        if (crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            item.clone(),
+                        ) == leaf.clone())
+                        {
+                            Some(Rc::new(SharedTypeDeclSite {
+                                span: item.span.clone(),
+                                module_name: crate::v1_std_core::authored_name_at(
+                                    source_indices.clone(),
+                                    tm.module.clone(),
+                                ),
+                            }))
+                        } else {
+                            std::option::Option::None
+                        }
+                    }
+                },
+            ),
+        },
+    )
+}
+
 pub fn ambiguous_leaf_value_ref_diagnostics_in_module(
     tm: Rc<TypedModule>,
     emit_info: Rc<EmitGraphInfo>,
@@ -6388,7 +6465,7 @@ pub fn emit_rust_block_stmts(
     mut __tco_loop_scope: Rc<InferScope>,
     mut __tco_loop_registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     mut __tco_loop_depth: i64,
-    mut __tco_loop_shared_types: Rc<BTreeSet<String>>,
+    mut __tco_loop_shared_types: Rc<SharedTypes>,
     mut __tco_loop_emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<BlockEmitState> {
     {
@@ -6455,7 +6532,7 @@ pub fn emit_rust_init_block_stmts(
     mut __tco_loop_scope: Rc<InferScope>,
     mut __tco_loop_registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     mut __tco_loop_depth: i64,
-    mut __tco_loop_shared_types: Rc<BTreeSet<String>>,
+    mut __tco_loop_shared_types: Rc<SharedTypes>,
     mut __tco_loop_emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<BlockEmitState> {
     {
@@ -7028,26 +7105,17 @@ pub fn shared_by_every_declarer(
         let mut __all = true;
         for key in crate::v1_compiler_infer_emit_info::type_summary_keys_of_leaf(
             type_summaries.clone(),
-            name.clone(),
+            name,
         )
         .iter()
         .cloned()
         {
-            if !(match crate::v1_compiler_infer_emit_info::type_summary_decided(
+            if !(type_summary_declarer_is_marked(
                 type_summaries.clone(),
                 key.clone(),
-            ) {
-                Some(summary) => v1_rt::set_contains(
-                    &maybe_mark_shared_type(
-                        v1_rt::rc_empty_set::<String>(),
-                        summary.clone(),
-                        recursive_type_set.clone(),
-                        target_needs_sharing.clone(),
-                    ),
-                    name.clone(),
-                ),
-                std::option::Option::None => true,
-            }) {
+                recursive_type_set.clone(),
+                target_needs_sharing.clone(),
+            )) {
                 __all = false;
                 break;
             }
@@ -7056,12 +7124,32 @@ pub fn shared_by_every_declarer(
     }
 }
 
+pub fn type_summary_declarer_is_marked(
+    type_summaries: Rc<TypeSummaryIndex>,
+    key: String,
+    recursive_type_set: Rc<BTreeSet<String>>,
+    target_needs_sharing: bool,
+) -> bool {
+    match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries, key) {
+        Some(summary) => v1_rt::set_contains(
+            &maybe_mark_shared_type(
+                v1_rt::rc_empty_set::<String>(),
+                summary.clone(),
+                recursive_type_set,
+                target_needs_sharing,
+            ),
+            summary.name.clone(),
+        ),
+        std::option::Option::None => false,
+    }
+}
+
 pub fn shared_type_declaration_is_marked_shared(
     module_path: String,
     name: String,
     emit_info: Rc<EmitGraphInfo>,
 ) -> bool {
-    (v1_rt::set_contains(&emit_info.shared_types.clone(), name.clone())
+    (v1_rt::set_contains(&emit_info.shared_types.leaf_shared.clone(), name.clone())
         || match crate::v1_compiler_infer_emit_info::type_summary_decided(
             emit_info.type_summaries.clone(),
             crate::v1_compiler_infer_emit_info::type_decl_identity(module_path, name.clone()),
@@ -7081,14 +7169,75 @@ pub fn shared_type_declaration_is_marked_shared(
         })
 }
 
+pub fn shared_declarer_serves_shared(
+    declarer: String,
+    leaf: String,
+    representation_keys: Rc<BTreeSet<String>>,
+    identity_shared_pop: Rc<BTreeSet<String>>,
+    leaf_with_containers: Rc<BTreeSet<String>>,
+) -> bool {
+    if v1_rt::set_contains(&representation_keys, declarer.clone()) {
+        v1_rt::set_contains(&identity_shared_pop, declarer.clone())
+    } else {
+        v1_rt::set_contains(&leaf_with_containers, leaf)
+    }
+}
+
+pub fn shared_leaf_route_divergent(
+    type_summaries: Rc<TypeSummaryIndex>,
+    leaf: String,
+    keys: Rc<Vec<String>>,
+    identity_shared: Rc<BTreeSet<String>>,
+    type_decl_items: Rc<TypeDeclIndex>,
+    recursive_type_set: Rc<BTreeSet<String>>,
+    target_needs_sharing: bool,
+    representation_keys: Rc<BTreeSet<String>>,
+) -> bool {
+    {
+        let identities =
+            crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(type_decl_items, leaf);
+        if ((identities.clone().len() as i64) == 0) {
+            {
+                let mut __found = false;
+                for key in keys.iter().cloned() {
+                    if type_summary_declarer_is_marked(
+                        type_summaries.clone(),
+                        key.clone(),
+                        recursive_type_set.clone(),
+                        target_needs_sharing.clone(),
+                    ) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            }
+        } else {
+            {
+                let mut __found = false;
+                for identity in identities.iter().cloned() {
+                    if (v1_rt::set_contains(&representation_keys, identity.clone())
+                        && !v1_rt::set_contains(&identity_shared, identity.clone()))
+                    {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            }
+        }
+    }
+}
+
 pub fn build_shared_types(
     type_summaries: Rc<TypeSummaryIndex>,
     recursive_type_set: Rc<BTreeSet<String>>,
     target: RenderTarget,
-) -> Rc<BTreeSet<String>> {
+    type_decl_items: Rc<TypeDeclIndex>,
+) -> Rc<SharedTypes> {
     {
         let sharing = crate::v1_compiler_languages::sharing_for_target(target);
-        let user_shared =
+        let leaf_shared =
             crate::v1_compiler_infer_emit_info::type_summary_values(type_summaries.clone())
                 .iter()
                 .cloned()
@@ -7126,13 +7275,156 @@ pub fn build_shared_types(
             }
             __result
         });
-        collection_keys.iter().cloned().fold(
-            user_shared.clone(),
+        let leaf_with_containers = collection_keys.iter().cloned().fold(
+            leaf_shared.clone(),
             |acc: Rc<BTreeSet<String>>, key: String| {
                 let pascal = crate::v1_compiler_emit_core_support::to_pascal(key.clone());
                 v1_rt::rc_set_insert(acc, pascal.clone())
             },
-        )
+        );
+        let forced_carrier_keys = Rc::new({
+            let mut __result = Vec::new();
+            for d in crate::gunbc_rust_source_type_bindings::forced_algebra_carrier_declarations()
+                .iter()
+                .cloned()
+            {
+                __result.push(crate::v1_compiler_infer_emit_info::type_decl_identity(
+                    d.module_path.clone(),
+                    d.decl_name.clone(),
+                ));
+            }
+            __result
+        });
+        let identity_with_containers =
+            crate::v1_compiler_infer_emit_info::type_summary_values(type_summaries.clone())
+                .iter()
+                .cloned()
+                .fold(
+                    v1_rt::rc_empty_set::<_>(),
+                    |acc: _, summary: Rc<TypeSummary>| {
+                        if (v1_rt::set_contains(
+                            &maybe_mark_shared_type(
+                                v1_rt::rc_empty_set::<String>(),
+                                summary.clone(),
+                                recursive_type_set.clone(),
+                                sharing.needs_sharing.clone(),
+                            ),
+                            summary.name.clone(),
+                        ) || {
+                            let mut __found = false;
+                            for key in forced_carrier_keys.iter().cloned() {
+                                if (key.clone() == summary.key.clone()) {
+                                    __found = true;
+                                    break;
+                                }
+                            }
+                            __found
+                        }) {
+                            v1_rt::rc_set_insert(acc, summary.key.clone())
+                        } else {
+                            acc
+                        }
+                    },
+                );
+        let representation_keys =
+            crate::v1_compiler_infer_emit_info::type_summary_values(type_summaries.clone())
+                .iter()
+                .cloned()
+                .fold(
+                    v1_rt::rc_empty_set::<_>(),
+                    |acc: _, summary: Rc<TypeSummary>| {
+                        v1_rt::rc_set_insert(acc, summary.key.clone())
+                    },
+                );
+        let inconsistent_leaves = Rc::new(v1_rt::map_keys(&type_summaries.keys_by_leaf.clone()))
+            .iter()
+            .cloned()
+            .fold(Rc::new(vec![]), |acc: _, leaf: String| {
+                let keys = crate::v1_compiler_infer_emit_info::type_summary_keys_of_leaf(
+                    type_summaries.clone(),
+                    leaf.clone(),
+                );
+                let ids = crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(
+                    type_decl_items.clone(),
+                    leaf.clone(),
+                );
+                let declarers =
+                    ids.iter()
+                        .cloned()
+                        .fold(keys.clone(), |acc2: Rc<Vec<String>>, id: String| {
+                            if {
+                                let mut __found = false;
+                                for k in acc2.iter().cloned() {
+                                    if (k.clone() == id.clone()) {
+                                        __found = true;
+                                        break;
+                                    }
+                                }
+                                __found
+                            } {
+                                acc2.clone()
+                            } else {
+                                v1_rt::concat(acc2.clone(), Rc::new(vec![id.clone()]))
+                            }
+                        });
+                let any_served_shared = {
+                    let mut __found = false;
+                    for d in declarers.iter().cloned() {
+                        if shared_declarer_serves_shared(
+                            d.clone(),
+                            leaf.clone(),
+                            representation_keys.clone(),
+                            identity_with_containers.clone(),
+                            leaf_with_containers.clone(),
+                        ) {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                };
+                let any_served_bare = {
+                    let mut __found = false;
+                    for d in declarers.iter().cloned() {
+                        if !shared_declarer_serves_shared(
+                            d.clone(),
+                            leaf.clone(),
+                            representation_keys.clone(),
+                            identity_with_containers.clone(),
+                            leaf_with_containers.clone(),
+                        ) {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                };
+                let route_divergent = (v1_rt::set_contains(&leaf_with_containers, leaf.clone())
+                    && shared_leaf_route_divergent(
+                        type_summaries.clone(),
+                        leaf.clone(),
+                        keys.clone(),
+                        identity_with_containers.clone(),
+                        type_decl_items.clone(),
+                        recursive_type_set.clone(),
+                        sharing.needs_sharing.clone(),
+                        representation_keys.clone(),
+                    ));
+                if ((any_served_shared.clone() && any_served_bare.clone())
+                    || route_divergent.clone())
+                {
+                    v1_rt::concat(acc.clone(), Rc::new(vec![leaf.clone()]))
+                } else {
+                    acc.clone()
+                }
+            });
+        Rc::new(SharedTypes {
+            leaf_shared: leaf_with_containers.clone(),
+            identity_shared: identity_with_containers.clone(),
+            type_decl_items: type_decl_items.clone(),
+            inconsistent_leaves: inconsistent_leaves.clone(),
+            representation_keys: representation_keys.clone(),
+        })
     }
 }
 
@@ -7429,6 +7721,7 @@ pub fn build_emit_rust_context(typed: Rc<ResolvedGraph>) -> Rc<EmitRustContext> 
             base_info.type_summaries.clone(),
             base_info.recursive_type_set.clone(),
             RenderTarget::Rust,
+            base_info.type_decl_items.clone(),
         );
         let closure_source_indices = merged_module_source_indices(typed.modules.clone());
         let clone_bounded = crate::v1_compiler_trait_derive_emit::v1_clone_bounded_type_params(
@@ -8794,6 +9087,7 @@ pub fn emit_module(
             base_info.type_summaries.clone(),
             base_info.recursive_type_set.clone(),
             RenderTarget::Rust,
+            base_info.type_decl_items.clone(),
         );
         let clone_bounded = crate::v1_compiler_trait_derive_emit::v1_clone_bounded_type_params(
             base_info.type_decl_items.clone(),
@@ -9624,7 +9918,7 @@ pub fn collect_rc_pattern_prelude_parent_enums(
     pattern: Rc<MatchPattern>,
     rc_analysis: Rc<RcPatternAnalysis>,
     scrut_type: String,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<Vec<String>> {
@@ -10411,7 +10705,7 @@ pub fn rust_identifier_tokens(s: String) -> Rc<Vec<String>> {
 
 pub fn collect_type_node_realized_surface_names(
     n: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<Vec<String>> {
@@ -10420,7 +10714,7 @@ pub fn collect_type_node_realized_surface_names(
 
 pub fn collect_item_realized_surface_names(
     item: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<Vec<String>> {
@@ -10839,7 +11133,7 @@ pub fn reference_derived_use_line_plan(
     typed_modules: Rc<Vec<Rc<TypedModule>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     module_index: Rc<ModuleIndex>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emitted_source: String,
     applied_type_argument_names: Rc<Vec<String>>,
 ) -> Rc<ReferenceDerivedUseLinePlan> {
@@ -11692,7 +11986,7 @@ pub fn emit_module_full(
     typed_module: Rc<TypedModule>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     emit_info: Rc<EmitGraphInfo>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     svc_module_map: Rc<HashMap<String, String>>,
     data_items: Rc<HashMap<String, Rc<Node>>>,
     export_sets: Rc<HashMap<String, Rc<HashMap<String, bool>>>>,
@@ -17146,7 +17440,7 @@ pub fn emit_typed_item(
     module_name: String,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     wire_contract_item: Option<Rc<Node>>,
     data_items: Rc<HashMap<String, Rc<Vec<Rc<Node>>>>>,
@@ -17653,7 +17947,7 @@ pub fn emit_rust_item_refusal(item_text: String, reason: String) -> String {
 pub fn needs_box_wrapping(
     mut __tco_loop_n: Rc<Node>,
     mut __tco_loop_recursive_types: Rc<BTreeSet<String>>,
-    mut __tco_loop_shared_types: Rc<BTreeSet<String>>,
+    mut __tco_loop_shared_types: Rc<SharedTypes>,
     mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     {
@@ -17668,7 +17962,7 @@ pub fn needs_box_wrapping(
             let mut source_indices = __tco_loop_source_indices;
             let authored = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
             let name = crate::v1_std_core::qualified_last_segment(authored);
-            if v1_rt::set_contains(&shared_types, name.clone()) {
+            if v1_rt::set_contains(&shared_types.leaf_shared.clone(), name.clone()) {
                 break false;
             } else {
                 if v1_rt::set_contains(&recursive_types, name.clone()) {
@@ -17958,7 +18252,7 @@ pub fn emit_item_clone_bound_refusal(
 pub fn emit_type_def_from_connective(
     item: Rc<Node>,
     recursive_types: Rc<BTreeSet<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
     emit_info: Rc<EmitGraphInfo>,
     wire_contract_item: Option<Rc<Node>>,
@@ -18452,7 +18746,10 @@ pub fn type_node_realizes_fn_field_record(
 ) -> bool {
     (!crate::v1_compiler_infer_types::node_is_keyed_collection(n.clone(), source_indices.clone())
         && type_has_fn_fields(
-            rust_fn_sig_leaf_name(source_indices.clone(), n.clone()),
+            crate::v1_compiler_infer_emit_info::rust_fn_sig_leaf_name(
+                source_indices.clone(),
+                n.clone(),
+            ),
             emit_info,
         ))
 }
@@ -18527,7 +18824,7 @@ pub fn emit_sealed_struct_accessors(
     type_params: String,
     generic_param_names: Rc<Vec<String>>,
     children: Rc<Vec<Rc<Node>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -18723,7 +19020,7 @@ pub fn emit_struct_from_children(
     header_clone_param_names: Rc<Vec<String>>,
     children: Rc<Vec<Rc<Node>>>,
     recursive_types: Rc<BTreeSet<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     sealed: bool,
     deserialize_forbidden: bool,
     env: Rc<TypeEnv>,
@@ -18890,7 +19187,7 @@ pub fn emit_struct_from_children(
 pub fn render_rust_field_type_with_applied_binding(
     field: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -18940,16 +19237,19 @@ pub fn rust_field_carrier_final_type(
     rt_field: Rc<Node>,
     ty: String,
     recursive_types: Rc<BTreeSet<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     env: Rc<TypeEnv>,
 ) -> String {
     {
         let native_scalar = crate::v1_compiler_coercion::realization_host_numeric_spelling(
-            type_reference_realization_in_env(
+            crate::v1_compiler_infer_emit_info::type_reference_realization_in_env(
                 rt_field.clone(),
-                rust_fn_sig_leaf_name(source_indices.clone(), rt_field.clone()),
-                env,
+                crate::v1_compiler_infer_emit_info::rust_fn_sig_leaf_name(
+                    source_indices.clone(),
+                    rt_field.clone(),
+                ),
+                env.clone(),
                 source_indices.clone(),
             ),
         );
@@ -18971,6 +19271,8 @@ pub fn rust_field_carrier_final_type(
                     rt_field.clone(),
                     source_indices.clone(),
                     shared_types.clone(),
+                    env.clone(),
+                    "field_carrier".to_string(),
                 ) && !rust_type_is_rc_wrapped(ty.clone()))
                 {
                     crate::v1_compiler_languages::wrap_shared_type(RenderTarget::Rust, ty.clone())
@@ -18987,7 +19289,7 @@ pub fn emit_struct_field_from_child(
     child: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
     recursive_types: Rc<BTreeSet<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     sealed: bool,
     env: Rc<TypeEnv>,
     emit_info: Rc<EmitGraphInfo>,
@@ -19049,10 +19351,14 @@ pub fn emit_struct_field_from_child(
                                         ),
                                         ">".to_string(),
                                     );
-                                    render_rust_shared_type_if_needed(
+                                    rust_shared_wrap_for_reference(
+                                        rt_child.clone(),
                                         rt_child_name.clone(),
                                         with_params,
                                         shared_types.clone(),
+                                        env.source_indices.clone(),
+                                        env.clone(),
+                                        "struct_field_params".to_string(),
                                     )
                                 }
                             } else {
@@ -19226,7 +19532,7 @@ pub fn emit_enum_from_children(
     header_clone_param_names: Rc<Vec<String>>,
     children: Rc<Vec<Rc<Node>>>,
     recursive_types: Rc<BTreeSet<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
     serde_policy: Rc<RustEnumWireSerde>,
     emit_info: Rc<EmitGraphInfo>,
@@ -19420,7 +19726,7 @@ pub fn emit_enum_shared_accessors(
     generic_param_names: Rc<Vec<String>>,
     children: Rc<Vec<Rc<Node>>>,
     recursive_types: Rc<BTreeSet<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -19912,7 +20218,7 @@ pub fn enum_variant_field_type_node(
 
 pub fn render_variant_payload_type(
     n: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     if ((n.connective.clone() == Connective::NoConnective)
@@ -19983,7 +20289,7 @@ pub fn emit_variant_from_child(
     enum_name: String,
     generic_param_names: Rc<Vec<String>>,
     recursive_types: Rc<BTreeSet<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
     serde_policy: Rc<RustEnumWireSerde>,
     emit_info: Rc<EmitGraphInfo>,
@@ -20198,7 +20504,7 @@ pub fn v1_fn_body_derived_clone_param_names(
     inferred: Rc<Node>,
     body: Rc<Node>,
     emit_info: Rc<EmitGraphInfo>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<String>> {
     {
@@ -20274,7 +20580,7 @@ pub fn v1_fn_body_derived_clone_param_names(
 pub fn v1_fn_body_rc_match_clone_bound_param_names(
     body: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<String>> {
@@ -20650,7 +20956,7 @@ pub fn v1_call_forwarding_clone_bound_param_names(
     body: Rc<Node>,
     fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
     emit_info: Rc<EmitGraphInfo>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     visited: Rc<Vec<String>>,
 ) -> Rc<Vec<String>> {
@@ -20696,7 +21002,7 @@ pub fn v1_callee_clone_bound_param_names(
     callee_body: Rc<Node>,
     fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
     emit_info: Rc<EmitGraphInfo>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     visited: Rc<Vec<String>>,
 ) -> Rc<Vec<String>> {
@@ -20921,7 +21227,7 @@ pub fn v1_fn_result_fn_value_clone_forwarded_param_names(
     body: Rc<Node>,
     fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
     emit_info: Rc<EmitGraphInfo>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     visited: Rc<Vec<String>>,
 ) -> Rc<Vec<String>> {
@@ -21002,7 +21308,7 @@ pub fn v1_call_site_clone_forwarded_param_names(
     generic_param_names: Rc<Vec<String>>,
     fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
     emit_info: Rc<EmitGraphInfo>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     visited: Rc<Vec<String>>,
 ) -> Rc<Vec<String>> {
@@ -21576,7 +21882,7 @@ pub fn emit_fn_def(
     body: Rc<Node>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -22158,7 +22464,7 @@ pub fn emit_rust_fn_body_expr(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     if return_is_unit.clone() {
@@ -22201,7 +22507,7 @@ pub fn emit_rust_unit_discarding_optional_typed(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*texpr.expr_data.clone()).clone() {
@@ -22247,7 +22553,7 @@ pub fn emit_rust_unit_discarding_stmt(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
@@ -22508,7 +22814,7 @@ pub fn emit_fn_def_non_tco(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     needs_stacker: bool,
     return_is_unit: bool,
@@ -22594,7 +22900,7 @@ pub fn emit_func_def(
     body: Rc<Node>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     svc_module_map: Rc<HashMap<String, String>>,
 ) -> String {
@@ -22804,7 +23110,7 @@ pub fn emit_func_body(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
@@ -22951,7 +23257,7 @@ pub fn emit_func_body(
 pub fn emit_tco_params(
     params: Rc<Vec<Rc<Node>>>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -22978,7 +23284,7 @@ pub fn emit_tco_params(
 pub fn emit_tco_param(
     param: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -23030,7 +23336,7 @@ pub fn emit_func_params(
     params: Rc<Vec<Rc<Node>>>,
     uses: Rc<Vec<Rc<Node>>>,
     service_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     read_only_params: Rc<BTreeSet<String>>,
     variant_to_enum: Rc<HashMap<String, String>>,
@@ -23214,7 +23520,7 @@ pub fn rust_resource_use_type_spelling(
 
 pub fn emit_func_inferred(
     inferred: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -23434,7 +23740,7 @@ pub fn v1_item_static_fn_param_names(
 pub fn emit_params(
     params: Rc<Vec<Rc<Node>>>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     read_only_params: Rc<BTreeSet<String>>,
     variant_to_enum: Rc<HashMap<String, String>>,
@@ -23479,7 +23785,7 @@ pub fn emit_params(
 pub fn render_rust_param_sig_type(
     param: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -23500,7 +23806,7 @@ pub fn render_rust_param_sig_type(
 pub fn emit_rust_param_type(
     n: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -23568,7 +23874,7 @@ pub fn emit_rust_param_type(
 pub fn emit_param(
     param: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     read_only_params: Rc<BTreeSet<String>>,
     variant_to_enum: Rc<HashMap<String, String>>,
@@ -23611,7 +23917,7 @@ pub fn emit_param(
 pub fn emit_inferred(
     inferred: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
@@ -24015,7 +24321,7 @@ pub fn has_string_lit_with_bind(arms: Rc<Vec<Rc<Node>>>) -> bool {
 pub fn emit_pattern(
     pattern: Rc<MatchPattern>,
     path_prefix: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     scrut_type: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
@@ -24407,7 +24713,7 @@ pub fn emit_variant_pattern(
     parent_identity: Rc<VariantParentIdentity>,
     field_bindings: Rc<Vec<Rc<Node>>>,
     path_prefix: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     scrut_type: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
@@ -24437,7 +24743,7 @@ pub fn emit_resolved_variant_pattern(
     parent_identity: Rc<VariantParentIdentity>,
     field_bindings: Rc<Vec<Rc<Node>>>,
     path_prefix: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     scrut_type: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
@@ -24767,7 +25073,7 @@ pub fn field_needs_rc_ref(field_name: String, rc_analysis: Rc<RcPatternAnalysis>
 pub fn analyze_rc_pattern(
     pattern: Rc<MatchPattern>,
     scrut_type: String,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<RcPatternAnalysis> {
@@ -24818,15 +25124,19 @@ pub fn analyze_rc_pattern(
                             emit_info.type_summaries.clone(),
                         );
                         let matches_rc_variant = match resolved_parent.clone() {
-                            Some(enum_name) => {
-                                v1_rt::set_contains(&shared_types, enum_name.clone())
-                            }
+                            Some(enum_name) => v1_rt::set_contains(
+                                &shared_types.leaf_shared.clone(),
+                                enum_name.clone(),
+                            ),
                             std::option::Option::None => {
                                 match crate::v1_compiler_infer_emit_info::type_summary_decided(
                                     emit_info.type_summaries.clone(),
                                     bare_n.clone(),
                                 ) {
-                                    Some(_) => v1_rt::set_contains(&shared_types, bare_n.clone()),
+                                    Some(_) => v1_rt::set_contains(
+                                        &shared_types.leaf_shared.clone(),
+                                        bare_n.clone(),
+                                    ),
                                     std::option::Option::None => false,
                                 }
                             }
@@ -24888,7 +25198,7 @@ pub fn analyze_rc_pattern(
 
 pub fn box_bound_fields_for_pattern(
     pattern: Rc<MatchPattern>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     scope: Rc<InferScope>,
 ) -> Rc<Vec<String>> {
@@ -24950,7 +25260,7 @@ pub fn box_bound_fields_for_pattern(
 pub fn rc_pattern_analysis_with_box_fields(
     rc_analysis: Rc<RcPatternAnalysis>,
     arm_pat: Rc<MatchPattern>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     scope: Rc<InferScope>,
 ) -> Rc<RcPatternAnalysis> {
@@ -24976,7 +25286,7 @@ pub fn analyze_rc_match(
     scrutinee: Rc<Node>,
     arms: Rc<Vec<Rc<Node>>>,
     scrut_type: String,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> RcMatchAnalysis {
@@ -25005,6 +25315,8 @@ pub fn analyze_rc_match(
                 rt.clone(),
                 source_indices.clone(),
                 shared_types.clone(),
+                emit_info.fn_type_env.clone(),
+                "rc_match_scrutinee".to_string(),
             ),
             _ => false,
         };
@@ -25039,6 +25351,8 @@ pub fn analyze_rc_match(
                         rt.clone(),
                         source_indices.clone(),
                         shared_types.clone(),
+                        emit_info.fn_type_env.clone(),
+                        "rc_match_scrutinee".to_string(),
                     ))
             }
             _ => false,
@@ -25068,7 +25382,7 @@ pub fn emit_pattern_rc_aware(
     pattern: Rc<MatchPattern>,
     path_prefix: Rc<Vec<String>>,
     rc_analysis: Rc<RcPatternAnalysis>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     scrut_type: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
@@ -25116,7 +25430,7 @@ pub fn emit_variant_pattern_rc_aware(
     field_bindings: Rc<Vec<Rc<Node>>>,
     path_prefix: Rc<Vec<String>>,
     rc_analysis: Rc<RcPatternAnalysis>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     scrut_type: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
@@ -25148,7 +25462,7 @@ pub fn emit_resolved_variant_pattern_rc_aware(
     field_bindings: Rc<Vec<Rc<Node>>>,
     path_prefix: Rc<Vec<String>>,
     rc_analysis: Rc<RcPatternAnalysis>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     scrut_type: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
@@ -25555,7 +25869,7 @@ pub fn resolved_variant_pattern_shape_for(
 pub fn collect_pattern_rc_variant_guards(
     pattern: Rc<MatchPattern>,
     rc_analysis: Rc<RcPatternAnalysis>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -25655,7 +25969,7 @@ pub fn rc_field_pattern_str(
     field_pattern: Rc<MatchPattern>,
     owner_variant: String,
     inner_analysis: Rc<RcPatternAnalysis>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -25753,7 +26067,7 @@ pub fn rc_field_selection_test(
     field_name: String,
     authored_pattern: Rc<MatchPattern>,
     owner_variant: String,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -25880,7 +26194,7 @@ pub fn rust_as_ref_let_is_irrefutable(
 pub fn rc_pattern_preludes(
     pattern: Rc<MatchPattern>,
     rc_analysis: Rc<RcPatternAnalysis>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -26071,7 +26385,7 @@ pub fn rc_pattern_preludes(
 pub fn explicit_record_struct_name(
     type_name: Option<String>,
     inferred_node: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
     {
@@ -26375,10 +26689,10 @@ pub fn effective_variant_parent(
 pub fn variant_ref_self_wraps(
     name: String,
     enum_name: String,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
 ) -> bool {
     (freemonoid_empty_from_variant_parent(name, enum_name.clone())
-        || v1_rt::set_contains(&shared_types, enum_name.clone()))
+        || v1_rt::set_contains(&shared_types.leaf_shared.clone(), enum_name.clone()))
 }
 
 pub fn emit_value_ref_ident(
@@ -26451,7 +26765,7 @@ pub fn emit_var_ref(
     name: String,
     binding_kind: Option<Rc<VarBindingKind>>,
     resolved_type: Option<Rc<InferredNode>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -26698,7 +27012,7 @@ pub fn emit_typed_expr_base(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -26743,7 +27057,10 @@ pub fn emit_typed_expr_base(
                             } else {
                                 rust_variant_path(enum_name.clone(), leaf_name.clone())
                             };
-                            if v1_rt::set_contains(&shared_types, enum_name.clone()) {
+                            if v1_rt::set_contains(
+                                &shared_types.leaf_shared.clone(),
+                                enum_name.clone(),
+                            ) {
                                 rust_shared_wrap_ctor(qualified)
                             } else {
                                 qualified.clone()
@@ -26807,7 +27124,7 @@ pub fn field_access_field_is_boxed(
     base: Rc<Node>,
     field: String,
     scope: Rc<InferScope>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> bool {
     {
@@ -27054,7 +27371,7 @@ pub fn emit_typed_field_access(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     emit_typed_field_access_as(
@@ -27078,7 +27395,7 @@ pub fn emit_typed_field_access_as(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
@@ -27474,7 +27791,7 @@ pub fn rust_runtime_bridge_name(function_name: String) -> String {
 
 pub fn rust_empty_map_value_type_str(
     map_type: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -27498,7 +27815,7 @@ pub fn rust_empty_map_value_type_str(
 
 pub fn rust_empty_map_kv_type_str(
     map_type: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -27560,7 +27877,7 @@ pub fn type_node_child_is_type_variable(c: Rc<Node>) -> bool {
 
 pub fn type_node_carries_applicationless_parametric_head(
     n: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> bool {
@@ -27595,7 +27912,7 @@ pub fn type_node_carries_applicationless_parametric_head(
 
 pub fn rust_type_renders_bare_parametric_head(
     t: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> bool {
@@ -27631,7 +27948,7 @@ pub fn type_node_declares_parameters(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
 
 pub fn rust_empty_map_init_expr(
     map_type: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -27713,7 +28030,7 @@ pub fn rust_btree_set_ord_name_grain_note() -> String {
 
 pub fn rust_empty_set_element_type_str(
     set_type: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -27755,7 +28072,7 @@ pub fn rust_empty_set_element_type_str(
 
 pub fn emit_rust_empty_set_expr(
     set_type: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -27841,7 +28158,7 @@ pub fn rust_plain_call_emits_as_runtime_bridge(
 pub fn emit_rust_expr_var(
     expr: Rc<Node>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     module_name: String,
@@ -27907,7 +28224,7 @@ pub fn emit_rust_expr_field_access(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -28055,7 +28372,7 @@ pub fn emit_rust_expr_call(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
@@ -28092,7 +28409,7 @@ pub fn emit_rust_expr_method_call(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
@@ -28132,7 +28449,7 @@ pub fn emit_rust_expr_match(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
@@ -28153,7 +28470,7 @@ pub fn emit_rust_expr_if(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
@@ -28175,7 +28492,7 @@ pub fn emit_rust_expr_let(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
@@ -28209,7 +28526,7 @@ pub fn emit_rust_expr_record_lit(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
@@ -28313,7 +28630,10 @@ pub fn emit_rust_expr_record_lit(
                         if ((((expanded_rt.ident_span.clone() != std::option::Option::None)
                             && (expanded_name.clone() != "".to_string()))
                             && (expanded_name.clone() != variant_name.clone()))
-                            && v1_rt::set_contains(&shared_types, expanded_name.clone()))
+                            && v1_rt::set_contains(
+                                &shared_types.leaf_shared.clone(),
+                                expanded_name.clone(),
+                            ))
                         {
                             expanded_name.clone()
                         } else {
@@ -28323,7 +28643,7 @@ pub fn emit_rust_expr_record_lit(
                 },
             };
             if (((rc_name.clone() != "".to_string())
-                && v1_rt::set_contains(&shared_types, rc_name.clone()))
+                && v1_rt::set_contains(&shared_types.leaf_shared.clone(), rc_name.clone()))
                 && !rust_expr_is_grounded_shared_value(raw.clone()))
             {
                 rust_shared_wrap_ctor(raw.clone())
@@ -28347,7 +28667,7 @@ pub fn emit_rust_expr_string_interp(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
@@ -28393,7 +28713,7 @@ pub fn emit_rust_expr_block(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
@@ -28417,7 +28737,7 @@ pub fn emit_rust_expr_cast(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
@@ -28451,7 +28771,7 @@ pub fn emit_rust_expr_for_each(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
@@ -28485,7 +28805,7 @@ pub fn emit_rust_expr_index(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
@@ -28506,7 +28826,7 @@ pub fn emit_rust_expr_slice(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
@@ -28528,7 +28848,7 @@ pub fn emit_rust_expr_bin_op(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
@@ -28561,7 +28881,7 @@ pub fn emit_typed_expr(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     fuel: i64,
 ) -> String {
@@ -28668,7 +28988,7 @@ pub fn rust_list_lit_holds_callables(texpr: Rc<Node>) -> bool {
 
 pub fn rust_list_lit_callable_element_type(
     texpr: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     scope: Rc<InferScope>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Option<String> {
@@ -28701,7 +29021,7 @@ pub fn rust_callable_list_element(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     fuel: i64,
 ) -> String {
@@ -28748,7 +29068,7 @@ pub fn emit_typed_expr_shared(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     fuel: i64,
 ) -> String {
@@ -28926,7 +29246,7 @@ pub fn emit_cloned_arg(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     emit_typed_expr(texpr, registry, scope, depth, shared_types, emit_info, 1024)
@@ -29092,7 +29412,7 @@ pub fn emit_discriminant_call_lowering(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -29119,7 +29439,7 @@ pub fn emit_discriminant_call_scrutinee_lowering(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -29185,7 +29505,10 @@ pub fn emit_discriminant_call_scrutinee_lowering(
                             }
                             __result
                         });
-                        let scrut_ref = if v1_rt::set_contains(&shared_types, ty_name.clone()) {
+                        let scrut_ref = if v1_rt::set_contains(
+                            &shared_types.leaf_shared.clone(),
+                            ty_name.clone(),
+                        ) {
                             v1_rt::concat(
                                 v1_rt::concat("&*(".to_string(), scrutinee.clone()),
                                 ")".to_string(),
@@ -29232,7 +29555,7 @@ pub fn emit_typed_call_expr(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -29472,7 +29795,7 @@ pub fn emit_typed_function_value_call(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -29590,7 +29913,7 @@ pub fn rust_emit_length_on_host_string(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Option<String> {
     if (rust_call_target_is_v2_algebra_length(call_target) == false) {
@@ -29812,7 +30135,7 @@ pub fn emit_machine_word_lowered_call(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Option<String> {
     {
@@ -29980,7 +30303,7 @@ pub fn emit_typed_call(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -30172,7 +30495,8 @@ pub fn emit_typed_call(
                     )]),
                 };
                 let fields_str = field_strs.clone().join(&", ".to_string());
-                let needs_rc = v1_rt::set_contains(&shared_types, type_name.clone());
+                let needs_rc =
+                    v1_rt::set_contains(&shared_types.leaf_shared.clone(), type_name.clone());
                 let sharing =
                     crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Rust)
                         .sharing
@@ -30710,7 +31034,7 @@ pub fn fill_default_args(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<Vec<Rc<Node>>> {
     match callee.clone() {
@@ -30791,7 +31115,7 @@ pub fn fill_op_default_args(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<Vec<Rc<Node>>> {
     {
@@ -30857,7 +31181,7 @@ pub fn fill_op_default_args(
 pub fn emit_nested_rt_concat(
     mut __tco_loop_remaining: Rc<Vec<String>>,
     mut __tco_loop_acc: String,
-    mut __tco_loop_shared_types: Rc<BTreeSet<String>>,
+    mut __tco_loop_shared_types: Rc<SharedTypes>,
 ) -> String {
     {
         loop {
@@ -30958,7 +31282,7 @@ pub fn emit_typed_iter_owned_receiver(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -30998,7 +31322,7 @@ pub fn emit_typed_for_each(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -31052,7 +31376,7 @@ pub fn emit_typed_index(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -31113,7 +31437,7 @@ pub fn emit_typed_slice(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -31180,7 +31504,7 @@ pub fn emit_typed_slice(
 
 pub fn collection_element_type(
     receiver_type: Option<Rc<InferredNode>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
     type_env: Rc<TypeEnv>,
@@ -31280,7 +31604,7 @@ pub fn lambda_param_type_strs(
     params: Rc<Vec<String>>,
     param_nodes: Rc<Vec<Rc<Node>>>,
     fallback_types: Rc<Vec<String>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
     fold_acc_uses_fallback: bool,
@@ -31395,7 +31719,7 @@ pub fn emit_typed_collection_lambda(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*lambda_expr.expr_data.clone()).clone() {
@@ -31466,7 +31790,7 @@ pub fn emit_typed_fold_lambda(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*lambda_expr.expr_data.clone()).clone() {
@@ -31610,7 +31934,7 @@ pub fn emit_rust_fold_method_call(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -31765,7 +32089,7 @@ pub fn emit_rust_fold_method_call(
         let structural_move =
             (fold_proof.eligible.clone() && fold_proof.whole_acc_single_use.clone());
         let acc_unwrap = (structural_unwrap.clone()
-            && v1_rt::set_contains(&shared_types, acc_type_name.clone()));
+            && v1_rt::set_contains(&shared_types.leaf_shared.clone(), acc_type_name.clone()));
         let fold_emit_info = if acc_unwrap.clone() {
             match (*fold_lambda_node.expr_data.clone()).clone() {
                 ExprData::ExprLambda => {
@@ -32151,7 +32475,7 @@ pub fn emit_rust_effectful_fold_loop(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*lambda_expr.expr_data.clone()).clone() {
@@ -32277,7 +32601,7 @@ pub fn emit_rust_sort_by_method_call(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -32372,7 +32696,7 @@ pub fn emit_rust_map_method_call(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -32586,7 +32910,7 @@ pub fn emit_rust_higher_order_method(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -32730,7 +33054,7 @@ pub fn emit_rust_get_method_call(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -32795,7 +33119,7 @@ pub fn emit_rust_with_method_call(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -32872,7 +33196,7 @@ pub fn emit_rust_with_method_call(
             )]),
         };
         let fields_str = field_strs.clone().join(&", ".to_string());
-        let needs_rc = v1_rt::set_contains(&shared_types, type_name.clone());
+        let needs_rc = v1_rt::set_contains(&shared_types.leaf_shared.clone(), type_name.clone());
         let sharing = crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Rust)
             .sharing
             .clone();
@@ -32913,7 +33237,7 @@ pub fn emit_rust_first_method_call(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*receiver.expr_data.clone()).clone() {
@@ -32993,7 +33317,7 @@ pub fn emit_rust_generic_method_call(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -33164,7 +33488,7 @@ pub fn emit_typed_method_call(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     if (method_semantics.clone() != std::option::Option::None) {
@@ -33706,7 +34030,7 @@ pub fn emit_typed_first_arg(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match args.clone().first().cloned() {
@@ -34445,7 +34769,7 @@ pub fn emit_native_freemonoid_match(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -34761,7 +35085,7 @@ pub fn variant_pattern_bare_name(pattern: Rc<MatchPattern>) -> String {
 pub fn rc_grouped_arm_plan(
     arm: Rc<Node>,
     scope: Rc<InferScope>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     scrut_type: String,
     allow_deeper: bool,
@@ -34942,7 +35266,7 @@ pub fn emit_rc_grouped_match_arm(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     match_result_type: Rc<Node>,
 ) -> String {
@@ -35018,7 +35342,7 @@ pub fn emit_rc_deeper_inner_arm_strs(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     match_result_type: Rc<Node>,
 ) -> Rc<Vec<String>> {
@@ -35128,7 +35452,7 @@ pub fn emit_typed_match_arm_strs(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     scrut_type: String,
     match_result_type: Rc<Node>,
@@ -35230,7 +35554,7 @@ pub fn emit_typed_match_arm_strs(
 pub fn rc_grouped_match_arm_strs(
     arms: Rc<Vec<Rc<Node>>>,
     scope: Rc<InferScope>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     scrut_type: String,
     allow_deeper: bool,
@@ -35324,7 +35648,7 @@ pub fn emit_typed_match(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -35524,7 +35848,7 @@ pub fn emit_typed_match_arm_body_str(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     match_result_type: Rc<Node>,
 ) -> String {
@@ -35624,7 +35948,7 @@ pub fn emit_typed_match_arm(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     scrut_type: String,
     match_result_type: Rc<Node>,
@@ -35857,7 +36181,7 @@ pub fn emit_typed_if(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -35900,7 +36224,7 @@ pub fn emit_typed_let(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -36181,7 +36505,7 @@ pub fn rust_callable_field_method_call(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Option<String> {
     if rust_receiver_has_callable_method_field(receiver.clone(), method_name.clone(), scope.clone())
@@ -36332,7 +36656,7 @@ pub fn rust_struct_field_type_node_from_container(
 pub fn rust_record_field_needs_box(
     scope: Rc<InferScope>,
     emit_info: Rc<EmitGraphInfo>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     struct_name: String,
     field_name: String,
 ) -> bool {
@@ -36357,7 +36681,7 @@ pub fn wrap_rust_record_field_value(
     value_node: Option<Rc<Node>>,
     scope: Rc<InferScope>,
     emit_info: Rc<EmitGraphInfo>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     struct_name: String,
     field_name: String,
 ) -> String {
@@ -36608,7 +36932,7 @@ pub fn emit_field_value_with_context(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*field_value.expr_data.clone()).clone() {
@@ -36693,7 +37017,7 @@ pub fn emit_field_value_with_context(
                     };
                     if (((rc_name.clone() != "".to_string())
                         && v1_rt::set_contains(
-                            &shared_types,
+                            &shared_types.leaf_shared.clone(),
                             crate::v1_std_core::qualified_last_segment(rc_name.clone()),
                         ))
                         && !rust_expr_is_grounded_shared_value(raw.clone()))
@@ -37220,7 +37544,7 @@ pub fn emit_typed_record_lit(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -37315,7 +37639,7 @@ pub fn emit_typed_record_lit(
                                                     let wrapped_val = wrap_rust_record_field_value(fval0, Some(crate::v1_std_core::field_init_node_value(f.clone())), scope.clone(), emit_info.clone(), shared_types.clone(), r_sn.clone(), fname0.clone());
                                                     let struct_lit = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(r_sn.clone(), " {\n    ".to_string()), crate::v1_compiler_emit::emit_ident(fname0.clone(), RenderTarget::Rust)), ": ".to_string()), wrapped_val.clone()), ",\n}".to_string());
                                                     if v1_rt::set_contains(
-                                                        &shared_types,
+                                                        &shared_types.leaf_shared.clone(),
                                                         r_sn.clone(),
                                                     ) {
                                                         rust_shared_wrap_ctor(struct_lit.clone())
@@ -37407,7 +37731,10 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                                             ),
                                             "\n}".to_string(),
                                         );
-                                        if v1_rt::set_contains(&shared_types, resolved_sn.clone()) {
+                                        if v1_rt::set_contains(
+                                            &shared_types.leaf_shared.clone(),
+                                            resolved_sn.clone(),
+                                        ) {
                                             rust_shared_wrap_ctor(struct_lit.clone())
                                         } else {
                                             struct_lit.clone()
@@ -37618,13 +37945,17 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                         );
                     }
                 }
-                let optional_variant = (is_optional_variant_name(variant_surface_name.clone())
+                let variant_leaf =
+                    crate::v1_std_core::qualified_last_segment(variant_surface_name.clone());
+                let dotted_variant_head = (variant_leaf.clone() != variant_surface_name.clone());
+                let optional_variant = (is_optional_variant_name(variant_leaf.clone())
                     && ((is_optional_parent(bare_parent_enum.clone())
                         || is_optional_parent(effective_parent.clone()))
-                        || (resolved_type.return_cardinality.clone()
-                            == Cardinality::CardOptional)));
+                        || (!dotted_variant_head.clone()
+                            && (resolved_type.return_cardinality.clone()
+                                == Cardinality::CardOptional))));
                 let rust_tn = if optional_variant.clone() {
-                    rust_optional_variant_spelling(variant_surface_name.clone())
+                    rust_optional_variant_spelling(variant_leaf.clone())
                 } else {
                     tn.clone()
                 };
@@ -37650,8 +37981,7 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                         return rust_witness_ctor_refusal_expr(r.clone())
                     }
                 };
-                if ((optional_variant.clone()
-                    && is_some_like_variant_name(variant_surface_name.clone()))
+                if ((optional_variant.clone() && is_some_like_variant_name(variant_leaf.clone()))
                     && ((fields.clone().len() as i64) == 1))
                 {
                     match fields.clone().first().cloned() {
@@ -37911,7 +38241,10 @@ Rc::new(vec![v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_s
                                         "\n}".to_string(),
                                     );
                                     if (ctor_alias_resolved.clone()
-                                        && v1_rt::set_contains(&shared_types, ctor_name.clone()))
+                                        && v1_rt::set_contains(
+                                            &shared_types.leaf_shared.clone(),
+                                            ctor_name.clone(),
+                                        ))
                                     {
                                         rust_shared_wrap_ctor(raw)
                                     } else {
@@ -37944,7 +38277,7 @@ pub fn record_field_storage(
     summary_name: String,
     ctor_name: String,
     scope: Rc<InferScope>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> FieldStorage {
     if is_optional_struct_field(emit_info.clone(), summary_name, f_name.clone()) {
@@ -37980,7 +38313,7 @@ pub fn emit_stored_record_field(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -38062,7 +38395,7 @@ pub struct DyingLitPlan {
 pub fn plain_shared_struct_literal_name(
     lit: Rc<Node>,
     scope: Rc<InferScope>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Option<String> {
     {
@@ -38099,8 +38432,10 @@ pub fn plain_shared_struct_literal_name(
     Some(ts) => ((Rc::new(v1_rt::sorted_map_keys(&ts.field_summaries.clone())).len() as i64) == (lit.children.clone().len() as i64)),
     std::option::Option::None => false,
 };
-                                if (((((v1_rt::set_contains(&shared_types, tn.clone())
-                                    && no_generics.clone())
+                                if (((((v1_rt::set_contains(
+                                    &shared_types.leaf_shared.clone(),
+                                    tn.clone(),
+                                ) && no_generics.clone())
                                     && covers_all_fields.clone())
                                     && (crate::v1_std_core::authored_name_at(si.clone(), rt)
                                         == tn.clone()))
@@ -38130,7 +38465,7 @@ pub fn dying_literal_plan(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Option<Rc<DyingLitPlan>> {
     {
@@ -38501,7 +38836,7 @@ pub fn emit_typed_bin_op(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -39352,7 +39687,7 @@ pub fn emit_typed_string_interp(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -39438,7 +39773,7 @@ pub fn typed_interp_format_part(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     has_interpolations: bool,
 ) -> Rc<InterpPart> {
@@ -39487,7 +39822,7 @@ pub fn emit_typed_block(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -39522,7 +39857,7 @@ pub fn emit_tco_init_block_stmts(
     mut __tco_loop_scope: Rc<InferScope>,
     mut __tco_loop_registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     mut __tco_loop_depth: i64,
-    mut __tco_loop_shared_types: Rc<BTreeSet<String>>,
+    mut __tco_loop_shared_types: Rc<SharedTypes>,
     mut __tco_loop_emit_info: Rc<EmitGraphInfo>,
     mut __tco_loop_params: Rc<Vec<Rc<Node>>>,
 ) -> Rc<BlockEmitState> {
@@ -39607,7 +39942,7 @@ pub fn emit_tco_init_stmt(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*stmt.expr_data.clone()).clone() {
@@ -39678,7 +40013,7 @@ pub fn emit_typed_tco_body(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -39746,7 +40081,7 @@ pub fn emit_typed_tco_body(
 pub fn emit_rust_tco_non_self_call(
     frame: Rc<TcoFrame>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*frame.expr.expr_data.clone()).clone() {
@@ -39787,7 +40122,7 @@ pub fn emit_rust_tco_if(
     fn_name: String,
     params: Rc<Vec<Rc<Node>>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*frame.expr.expr_data.clone()).clone() {
@@ -41065,7 +41400,7 @@ pub fn emit_native_freemonoid_tco_match(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -41126,7 +41461,7 @@ pub fn emit_rc_grouped_tco_match_arm(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -41180,7 +41515,7 @@ pub fn emit_rust_tco_match(
     fn_name: String,
     params: Rc<Vec<Rc<Node>>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*frame.expr.expr_data.clone()).clone() {
@@ -41427,7 +41762,7 @@ pub fn emit_rust_tco_let(
     fn_name: String,
     params: Rc<Vec<Rc<Node>>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*frame.expr.expr_data.clone()).clone() {
@@ -41522,7 +41857,7 @@ pub fn emit_rust_tco_block(
     fn_name: String,
     params: Rc<Vec<Rc<Node>>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     match (*frame.expr.expr_data.clone()).clone() {
@@ -41595,7 +41930,7 @@ pub fn emit_rust_tco_default_return(
     fn_name: String,
     params: Rc<Vec<Rc<Node>>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -41669,7 +42004,7 @@ pub fn emit_typed_tco_expr(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     crate::v1_compiler_emit::emit_shared_tco_expr(
@@ -41758,7 +42093,7 @@ pub fn emit_typed_tco_match_arm(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     scrut_type: String,
     present_binding: bool,
@@ -41981,7 +42316,7 @@ pub fn emit_typed_tco_reassign(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -42304,7 +42639,7 @@ pub fn service_imported_data_values(
 pub fn emit_service_def(
     item: Rc<Node>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
     emit_info: Rc<EmitGraphInfo>,
     data_values: Rc<Vec<Rc<Node>>>,
@@ -42447,7 +42782,7 @@ pub fn emit_service_impl(
     transport: Rc<Node>,
     op_children: Rc<Vec<Rc<Node>>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
     service_item: Rc<Node>,
     emit_info: Rc<EmitGraphInfo>,
@@ -42718,7 +43053,7 @@ pub fn emit_operation_method(
     op_node: Rc<Node>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
     service_item: Rc<Node>,
     emit_info: Rc<EmitGraphInfo>,
@@ -42923,7 +43258,7 @@ pub fn emit_dry_run_branch_from_props(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     op_node: Rc<Node>,
     env: Rc<TypeEnv>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -43028,7 +43363,7 @@ pub fn emit_transport_call(
     service_item: Rc<Node>,
     op_node: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
     emit_info: Rc<EmitGraphInfo>,
     endpoint_answer: Rc<ServiceEndpointSupply>,
@@ -43100,7 +43435,7 @@ pub fn emit_rest_call(
     service_item: Rc<Node>,
     op_node: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
     endpoint_answer: Rc<ServiceEndpointSupply>,
 ) -> String {
@@ -44123,7 +44458,7 @@ pub fn emit_json_value_extract(
 pub fn emit_from_key_extraction(
     op_node: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
 ) -> String {
     {
@@ -44367,7 +44702,7 @@ pub fn emit_rust_rest_result_lowering(
     transport: Rc<Node>,
     output_type: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
 ) -> String {
     {
@@ -44532,7 +44867,7 @@ pub fn emit_shell_call(
     op_node: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     env: Rc<TypeEnv>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -45052,7 +45387,7 @@ pub fn emit_shell_argv_word_list_element(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     emit_typed_expr(arg, registry, scope, depth, shared_types, emit_info, 1024)
@@ -45064,7 +45399,7 @@ pub fn emit_shell_argv_element(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
@@ -45818,7 +46153,7 @@ pub fn closure_renders_async_trait_resource(typed: Rc<ResolvedGraph>) -> bool {
 
 pub fn emit_resource_def(
     item: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
 ) -> String {
     {
@@ -45873,7 +46208,7 @@ pub fn emit_resource_def(
 
 pub fn emit_capability_method(
     cap_node: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     env: Rc<TypeEnv>,
 ) -> String {
     {
@@ -46038,7 +46373,7 @@ pub fn emit_data_def(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
@@ -46164,6 +46499,8 @@ pub fn emit_data_def(
             type_node.clone(),
             scope.type_env.source_indices.clone(),
             shared_types.clone(),
+            scope.type_env.clone(),
+            "data_def".to_string(),
         );
         let ty_str = if preserves_declared_brand.clone() {
             render_rust_shared_type_with_optional(
@@ -46171,6 +46508,8 @@ pub fn emit_data_def(
                 ann_name.clone(),
                 ty_str.clone(),
                 shared_types.clone(),
+                scope.type_env.source_indices.clone(),
+                scope.type_env.clone(),
             )
         } else {
             if (needs_rc.clone() && !rust_type_is_rc_wrapped(ty_str.clone())) {
@@ -46235,7 +46574,7 @@ pub fn emit_data_def(
 
 pub fn value_inferred_type_is_rc_wrapped(
     value: Rc<Node>,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     scope: Rc<InferScope>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> bool {
@@ -46244,6 +46583,8 @@ pub fn value_inferred_type_is_rc_wrapped(
             rt.clone(),
             scope.type_env.source_indices.clone(),
             shared_types,
+            scope.type_env.clone(),
+            "data_def_body".to_string(),
         ),
         _ => false,
     }
@@ -46272,7 +46613,7 @@ pub fn emit_data_def_body(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
     needs_rc: bool,
 ) -> String {
@@ -46688,7 +47029,7 @@ pub fn rust_test_signature_comment(projection: Rc<TestProjection>) -> String {
                     emit_rust_param_type(
                         crate::v1_std_core::param_node_type_expr(p.clone()),
                         Rc::new(vec![]),
-                        v1_rt::rc_empty_set::<String>(),
+                        crate::v1_compiler_infer_emit_info::empty_shared_types(),
                         projection.source_indices.clone(),
                         v1_rt::rc_empty_map::<String, String>(),
                         projection.type_env.clone(),
@@ -47279,12 +47620,12 @@ pub fn emit_candidate_cli_host(crate_name: String) -> String {
                 v1_rt::concat(
                     v1_rt::concat(
                         v1_rt::concat(
-                            "struct CandidateCliHost {\n    dry_run: bool,\n}\n\n".to_string(),
+                            "struct RetainedCliHost {\n    dry_run: bool,\n}\n\n".to_string(),
                             "impl ".to_string(),
                         ),
                         crate_name.clone(),
                     ),
-                    "::gunbc_cli_dispatch_generated::CliDispatchHost for CandidateCliHost {\n"
+                    "::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliHost {\n"
                         .to_string(),
                 ),
                 methods.clone(),
@@ -49564,7 +49905,7 @@ emit_native_ingress_driver_main_rs(crate_name.clone(), r.clone(), bindings.clone
         } else {
             "".to_string()
         };
-        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(header.clone(), crate_use.clone()), emit_retained_host_main_mod_uses(crate_name.clone(), pipeline_module.clone())), "\n".to_string()), "\n\n".to_string()), "\n\n".to_string()), v1_rt::concat(emit_main_pipeline_fns(crate_name.clone(), pipeline_module.clone()), emit_candidate_cli_host(crate_name.clone()))), v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("fn main() {\n".to_string(), "    let mut command = <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command().version(env!(\"GUNBC_BUILD_IDENTITY\"));\n".to_string()), "    let mut matches = command.clone().get_matches();\n".to_string()), "    let cli = match <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(&mut matches) {\n".to_string()), "        Ok(cli) => cli,\n".to_string()), "        Err(error) => error.format(&mut command).exit(),\n".to_string()), "    };\n".to_string()), "    let host = CandidateCliHost {\n        dry_run: cli.dry_run,\n    };\n".to_string()), "    ".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::dispatch(cli.command, cli.dry_run, &host)\n".to_string()), "}\n".to_string())), "\n".to_string()), emit_main_diagnostic_fns(crate_name.clone()));
+        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(header.clone(), crate_use.clone()), emit_retained_host_main_mod_uses(crate_name.clone(), pipeline_module.clone())), "\n".to_string()), "\n\n".to_string()), "\n\n".to_string()), v1_rt::concat(emit_main_pipeline_fns(crate_name.clone(), pipeline_module.clone()), emit_candidate_cli_host(crate_name.clone()))), v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("fn main() {\n".to_string(), "    ".to_string()), crate_name.clone()), "::cli_run::pre_entry_phase::record_invocation_start();\n".to_string()), "    ".to_string()), crate_name.clone()), "::cli_run::bind_seed_build_identity(GUNBC_BUILD_IDENTITY);\n".to_string()), "    let cli = parse_cli();\n".to_string()), "    let host = RetainedCliHost {\n        dry_run: cli.dry_run,\n    };\n".to_string()), "    ".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::dispatch(cli.command, cli.dry_run, &host)\n".to_string()), "}\n\n".to_string()), "const GUNBC_BUILD_IDENTITY: &str = env!(\"GUNBC_BUILD_IDENTITY\");\n\n".to_string()), "fn cli_command() -> clap::Command {\n".to_string()), "    <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command()\n".to_string()), "        .version(GUNBC_BUILD_IDENTITY)\n".to_string()), "}\n\n".to_string()), "fn parse_cli() -> ".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli {\n".to_string()), "    let mut command = cli_command();\n".to_string()), "    let mut matches = command.clone().get_matches();\n".to_string()), "    match <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(\n".to_string()), "        &mut matches,\n".to_string()), "    ) {\n".to_string()), "        Ok(cli) => cli,\n".to_string()), "        Err(error) => error.format(&mut command).exit(),\n".to_string()), "    }\n".to_string()), "}\n".to_string())), "\n".to_string()), emit_main_diagnostic_fns(crate_name.clone()));
         Rc::new(TextFile {
             path: v1_rt::concat(
                 v1_rt::concat(rust_source_root(), "main".to_string()),
