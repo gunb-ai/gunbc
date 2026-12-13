@@ -4001,6 +4001,49 @@ fn slice_walk_200() -> std.process.ProcessExit {
   slice_walk(tag: "slice_walk_200", n: 200)
 }
 
+// (b) LIGHT door bisection (manager msg_ec7c4894): the frozen module set of the walk_500 freeze
+// (dag/examples/blackjack cards/hand/round, duplicate-pair reads), one module at a time through
+// EACH door variant: raw (bare source/parse), parse (closure demand door), walk (bounded_fill).
+// Marker before every step names the door and module; a freeze is read from the last marker.
+fn n1_facts_for(target: String) -> List<v2.lens.module_graph.ModuleDeclarationFact> {
+  filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: full_roots),
+    predicate: fn(fact) {
+      fact.path == target
+      && !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: residency_exclude)
+    }
+  )
+}
+
+fn n1_doors_leg(tag: String, target: String, acc: Int) -> Int {
+  let _s0 = mark(field: "n1_step", value: concat(left: concat(left: tag, right: ":"), right: target))
+  let facts = n1_facts_for(target: target)
+  let _s1 = mark(field: "n1_facts", value: concat(left: target, right: concat(left: "=", right: to_string(value: std.algebra.length(xs: facts)))))
+  let _r1 = slice_raw_step(acc: SliceTally { ok: 0, refused: 0, payload: 0 }, fact: std.algebra.first(xs: facts, default: v2.lens.module_graph.ModuleDeclarationFact { path: "", name: "", kind: "" }))
+  let _s2 = mark(field: "n1_raw_done", value: target)
+  let _r2 = slice_parse_step(acc: SliceTally { ok: 0, refused: 0, payload: 0 }, fact: std.algebra.first(xs: facts, default: v2.lens.module_graph.ModuleDeclarationFact { path: "", name: "", kind: "" }))
+  let _s3 = mark(field: "n1_parse_done", value: target)
+  let w = bounded_fill(importers: facts, pool_roots: full_roots)
+  let _s4 = mark(field: "n1_walk_done", value: target)
+  acc + 1
+}
+
+fn slice_n1_doors() -> std.process.ProcessExit {
+  let _leg = mark(field: "leg", value: "slice_n1_doors")
+  let targets = [
+    "dag/examples/blackjack/cards.dag",
+    "dag/examples/blackjack/hand.dag",
+    "dag/examples/blackjack/round.dag"
+  ]
+  let _folded = std.algebra.fold_list(
+    xs: targets,
+    empty: 0,
+    cons: fn(acc, target) { n1_doors_leg(tag: "n1", target: target, acc: acc) }
+  )
+  let _p = mark_peak(stage: "n1_doors_done")
+  std.process.ExitSuccess
+}
+
 fn slice_walk_500() -> std.process.ProcessExit {
   slice_walk(tag: "slice_walk_500", n: 500)
 }
