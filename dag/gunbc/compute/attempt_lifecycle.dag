@@ -482,6 +482,106 @@ fn attempt_record_decode(text: String) -> AttemptRecord? {
   }
 }
 
+// THE LEGACY DISPOSITION OF THE PREVIOUS DURABLE RECORD FORMAT (execution-attempt-one-record P1-3).
+// The previous writer (8d13c5c6d66) emitted neither a principal nor the lineage/created_at fields. This
+// head's current reader requires the principal FIRST, so those retained bytes are undecodable AS A CURRENT
+// RECORD -- and left unhandled they read AttemptSlotUnreadable, which starves the ordinal census (it
+// cannot say which attempt owns the slot, so a different attempt's resume ordinal is blocked) and strands
+// the root carry (it refuses an undecodable source before it can move the bytes). A legacy record carries
+// ONLY what those bytes establish: the attempt key (reference), the work key (identity), the provider
+// facet, the grant, the window and the state. It NEVER carries a principal or a lineage -- those facts are
+// not in the bytes and are not invented to make them decode. A legacy record is therefore not a
+// current-schema record: it is not a lawful retry prior and it is not resumed as current (it is not an
+// AttemptRecord at all). Its bytes move through the carry VERBATIM -- they are never re-encoded.
+type LegacyAttemptRecord {
+  reference: NonEmptyStr
+  identity: NonEmptyStr
+  unit: String
+  granted: Kibibyte
+  opened_at: EpochSecs
+  launch_deadline: EpochSecs
+  state: AttemptState
+  owner: AttemptOwner
+}
+
+fn attempt_legacy_reference(r: LegacyAttemptRecord) -> String { r.reference as String }
+fn attempt_legacy_identity(r: LegacyAttemptRecord) -> String { r.identity as String }
+
+// A record is LEGACY exactly when the current-schema reader refuses it because the principal is absent. If a
+// principal is present the bytes are current-schema and this returns none: the two readers are mutually
+// exclusive by the presence of the principal, so legacy bytes are never a current record and a current
+// record is never classified legacy. This is the whole legacy format -- the old writer's field set and nothing more.
+fn legacy_attempt_record_decode(text: String) -> LegacyAttemptRecord? {
+  match parse_json_document(s: text) {
+    JsonDocumentUnreadable { gap: _ } => none
+    JsonDocumentParsed { value: doc } =>
+      match attempt_member(doc: doc, key: "principal") {
+        Present { value: _ } => none
+        Absent =>
+          match attempt_member(doc: doc, key: "identity") {
+            Absent => none
+            Present { value: identity } =>
+              match attempt_member(doc: doc, key: "reference") {
+                Absent => none
+                Present { value: reference } =>
+                  match attempt_member(doc: doc, key: "unit") {
+                    Absent => none
+                    Present { value: unit } =>
+                      match attempt_member_kibibytes(doc: doc, key: "granted_kib") {
+                        Absent => none
+                        Present { value: granted } =>
+                          match attempt_member_epoch(doc: doc, key: "opened_at") {
+                            Absent => none
+                            Present { value: opened } =>
+                              match attempt_member_epoch(doc: doc, key: "launch_deadline") {
+                                Absent => none
+                                Present { value: deadline } =>
+                                  match attempt_member(doc: doc, key: "state") {
+                                    Absent => none
+                                    Present { value: word } =>
+                                      match attempt_owner_decode(doc: doc) {
+                                        Absent => none
+                                        Present { value: owner } =>
+                                          match attempt_state_decode(word: word, detail: match attempt_member(doc: doc, key: "detail") { Present { value: d } => d  Absent => "" }) {
+                                            Absent => none
+                                            Present { value: state } =>
+                                              Present { value: LegacyAttemptRecord { reference: reference as NonEmptyStr, identity: identity as NonEmptyStr, unit: unit, granted: granted, opened_at: opened, launch_deadline: deadline, state: state, owner: owner } }
+                                          }
+                                      }
+                                  }
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+      }
+  }
+}
+
+// A CENSUS-/CARRY-FACING READ OF THE LEGACY FORMAT, three-valued so a caller distinguishes "the slot holds
+// legacy bytes" from "the slot is absent" from "the slot holds neither current nor legacy bytes". It reads
+// the SAME slot bytes the current reader does and runs the legacy decoder; it never re-encodes.
+type AttemptSlotLegacyReading
+  = LegacySlotAbsent
+  | LegacySlotHeld { legacy: LegacyAttemptRecord, generation: CasGeneration }
+  | LegacySlotNotLegacy { detail: String }
+
+fn legacy_attempt_record_at(store: SlotStore, reference: NonEmptyStr) -> AttemptSlotLegacyReading {
+  match slot_observe(store: store, key: reference) {
+    CasObservedUnreadable { cause: c } => LegacySlotNotLegacy { detail: join(["the attempt slot could not be read: ", cas_unreadable_slot_detail(cause: c)], "") }
+    CasObservedReadable { readable: r } =>
+      match r {
+        CasReadableAbsent => LegacySlotAbsent
+        CasReadablePresent { version: v } =>
+          match legacy_attempt_record_decode(text: v.value as String) {
+            Absent => LegacySlotNotLegacy { detail: join(["the attempt slot at generation ", to_string(value: cas_generation_count(g: v.generation)), " holds neither a current nor a legacy attempt record"], "") }
+            Present { value: legacy } => LegacySlotHeld { legacy: legacy, generation: v.generation }
+          }
+      }
+  }
+}
+
 fn attempt_owner_decode(doc: JsonValue) -> AttemptOwner? {
   match attempt_member(doc: doc, key: "owner_kind") {
     Absent => Present { value: OwnerUnrecorded { why: attempt_owner_legacy_why } }

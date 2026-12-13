@@ -62,11 +62,13 @@ import gunbc.compute.attempt_lifecycle {
   attempt_open, attempt_begin_launch, attempt_terminate, attempt_transition_advanced, attempt_transition_wire,
   attempt_state_wire, attempt_record_wire, attempt_record_decode, compute_pre_launch_ceiling_seconds,
   attempt_record_initial, attempt_record_reference, attempt_record_identity, attempt_record_with_lineage,
+  legacy_attempt_record_decode, attempt_legacy_reference, attempt_legacy_identity, attempt_record_state,
   UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedFailure, UnitTerminatedCauseUnknown,
   UnitStillRunning, UnitLifecycleUnknown, unit_lifecycle_ended, unit_lifecycle_wire,
   RecoveryTrigger, RecoveryMayTerminate, RecoveryTooEarly, RecoveryUnitNotEnded, RecoveryTerminalRecordMayRelease,
   recovery_trigger, recovery_trigger_fires, recovery_trigger_wire,
 }
+import test.claim.compute.attempt_lifecycle_legacy_fixture { legacy_attempt_record_json, legacy_attempt_identity, legacy_attempt_reference }
 
 // WET CONTROLS FOR THE ATTEMPT LIFECYCLE. Every transition below is a real compare-and-set against
 // a real generation-file store in a real temporary directory. The exclusion being asserted is the
@@ -1145,4 +1147,30 @@ test fn a_retry_whose_receipt_shares_only_a_prefix_with_its_prior_is_refused() -
     lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["attempt-10", "#oom-kill"], "") as ObservationReceiptRef },
     unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" })
   match attempt_record_decode(text: attempt_record_wire(r: r)) { Absent => true Present { value: _ } => false }
+}
+
+// P1-3 (execution-attempt-one-record): THE OLD DURABLE FORMAT HAS AN EXPLICIT DISPOSITION. (a) Bytes produced
+// by the PREVIOUS writer (8d13c5c6d66) -- which emitted neither a principal nor a lineage -- decode to the
+// typed LEGACY arm carrying ONLY what those bytes establish: the attempt key (reference), the work key
+// (identity) and the state. No principal or lineage is invented to make them decode; the legacy type has no
+// such field, so it cannot carry one.
+test fn a_retained_legacy_record_is_read_as_the_legacy_arm_not_invented_current() -> Bool {
+  match legacy_attempt_record_decode(text: legacy_attempt_record_json) {
+    Absent => false
+    Present { value: legacy } =>
+      attempt_legacy_reference(r: legacy) == legacy_attempt_reference
+        && attempt_legacy_identity(r: legacy) == legacy_attempt_identity
+        && match legacy.state { AttemptReserved => true _ => false }
+  }
+}
+
+// P1-3 (execution-attempt-one-record): A LEGACY RECORD IS NEVER A CURRENT-SCHEMA RECORD. The current decoder
+// requires the principal first; the old bytes carry none, so they are refused AS AN AttemptRecord. That is the
+// precise sense in which a legacy record is neither resumed as current nor admitted as a lawful retry prior --
+// there is no current record to resume or to name as prior; the legacy arm is the ONLY reading of these bytes.
+test fn a_retained_legacy_record_is_refused_as_a_current_record() -> Bool {
+  match attempt_record_decode(text: legacy_attempt_record_json) {
+    Absent => true
+    Present { value: _ } => false
+  }
 }
