@@ -31,6 +31,7 @@ module test.claim.native_kernel_bool_arm_target_refusal
 // LOCATED and reasoned, rather than the arms emitting a spelling no Rust token class owns.
 import std.algebra { string_contains }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import std.types { List }
 import v2.compiler.target_serialize { serialize_concrete_syntax_tokens_to_source_string }
 import v2.extdeps.languages.rust {
@@ -49,7 +50,8 @@ import v2.std.compilers.target_model {
   target_value_expression_match,
   target_value_expression_symbol_identity
 }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_has_reason }
+import v2.std.diagnostic { Accepted, Locus, NodeLocus, Rejected, diagnostics_fatal, diagnostics_has_reason }
+import v2.std.node { Atom, Symbol, TypeNode }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -156,5 +158,45 @@ test fn the_match_shell_tokenizes_on_the_production_profile() -> Bool {
       string_contains(s: spelled, pattern: "match") && string_contains(s: spelled, pattern: " => ")
     Rejected { diagnostics: _ } => false
     }
+  }
+}
+
+// THE TOKEN CLASS THE ARM ASKS THE LEXER FOR, read back out of the refusal's own locus: the diagnostic the
+// target mints carries the asked class as its locus atom (v2.std.compilers.target_model
+// target_lex_rule_literal_not_found_diagnostic).
+fn arm_refusal_asked_class(arms: List<TargetValueExprMatchArmSlot>) -> Optional<Symbol> {
+  match target_value_expr_match_arm_tokens(
+    arms: arms,
+    projection: rust_value_expression_projection(),
+    catalog: kernel_bool_catalog()
+  ) {
+    Accepted { value: _, diagnostics: _ } => optional_absent()
+    Rejected { diagnostics: d } =>
+      match diagnostics_fatal(d: d).at {
+        NodeLocus { anchor: anchor } =>
+          match anchor.at.node.kind {
+            TypeNode { connective: Atom { identity: identity } } => optional_present(value: identity)
+            _ => optional_absent()
+          }
+        _ => optional_absent()
+      }
+  }
+}
+
+// (4) WHY THE FOLLOW-UP'S REALIZATION HOOK MUST KEY ON THE RESOLVED DECLARATION, AND NOT ON THE SPELLING.
+// The refusal in (1) is not about a missing row for some qualified member path: the arm reaches the lexer
+// asking for the pattern's OWN leaf symbol, `True`, with no parent component at all. A module-local
+// `type Bool { True, False }` reaches the same fold with the same leaf, so a realization answer keyed on
+// that class would hand the module-local coproduct the host `true` too, and its enum would render as a
+// bool. This claim pins the collision as a MEASURED property of the fold -- not as a prediction -- so the
+// follow-up (quiet-bear-113 msg_2f4322da, fierce-dove-781 msg_e493734d condition 1) is written against the
+// resolved declaration identity (the kernel's declaring module plus Bool) and the red that keeps a
+// module-local Bool rendering its own enum has a reason to exist. It also pins that the asked class is the
+// SOURCE spelling and not the host literal: had the fold asked for `true`, (1) would be a missing row and
+// not a missing channel.
+test fn the_arm_pattern_reaches_the_lexer_by_the_source_leaf_alone() -> Bool {
+  match arm_refusal_asked_class(arms: constructor_arms()) {
+    Absent => false
+    Present { value: asked } => asked == ^True
   }
 }
