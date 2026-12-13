@@ -1,6 +1,6 @@
 module test.claim.refinement_cast_wall_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
   CompileFixtureRow,
   cmp_at_least,
   cmp_eq,
@@ -43,23 +43,23 @@ data nat_identity_source: String = "module probe_refinement_cast_identity\nimpor
 data non_refinement_cast_source: String = "module probe_refinement_cast_float\nimport std.types { Int, Float }\nfn widen(n: Int) -> Float { n as Float }\n"
 
 test fn w_unguarded_int_as_nat_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: unguarded_int_as_nat_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: unguarded_int_as_nat_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn w_checked_crossing_is_accepted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: checked_crossing_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: checked_crossing_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn w_nonnegative_literal_needs_no_cast() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: literal_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: literal_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn w_nat_typed_value_casts_by_identity() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_identity_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_identity_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn w_non_refinement_int_cast_is_still_accepted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: non_refinement_cast_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: non_refinement_cast_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // THREE CONSEQUENCES OF THE SAME ROWS, each observed through the one wall above so no new instrument
@@ -97,13 +97,13 @@ data peano_nat_difference_source: String = "module probe_refinement_peano_differ
 
 test fn w_peano_nat_difference_is_not_the_refinement() -> CompileFixtureRow {
   rows_all([
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: peano_nat_difference_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: peano_nat_difference_source)), selector: selector_classes(classes: ["ArithmeticWithoutCarrier"], severity: severity_blocking()), cmp: cmp_eq(), k: 1),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: peano_nat_difference_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: peano_nat_difference_source)), selector: selector_classes(classes: ["ArithmeticWithoutCarrier"], severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
   ])
 }
 
 test fn w_nat_difference_leaves_the_refinement() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_difference_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_difference_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE DIFFERENCE IS AN INT. A Nat difference returned as Int compiles clean: this is the positive control
@@ -113,15 +113,15 @@ test fn w_nat_difference_leaves_the_refinement() -> CompileFixtureRow {
 data nat_difference_as_int_source: String = "module probe_refinement_nat_difference_int\nimport std.types { Int }\nimport std.nat { Nat }\nfn gap(a: Nat, b: Nat) -> Int { a - b }\n"
 
 test fn w_nat_difference_is_an_int() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_difference_as_int_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_difference_as_int_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn w_nat_sum_stays_in_the_refinement() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_sum_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_sum_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn w_count_is_a_nat() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: count_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: count_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // BOTH ROUTES, BOTH NAMES. A free call `count(xs)` / `length(xs)` is typed on the builtin
@@ -143,27 +143,27 @@ data registry_count_is_nat_source: String = "module probe_refinement_registry_co
 data registry_length_is_nat_source: String = "module probe_refinement_registry_length\nimport std.nat { Nat }\nfn size_of<T>(xs: T) -> Nat { length(xs) as Nat }\n"
 
 test fn w_registry_count_is_a_nat() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: registry_count_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: registry_count_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn w_registry_length_is_a_nat() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: registry_length_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: registry_length_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn w_length_is_a_nat() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: length_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: length_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn w_method_count_is_a_nat() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: method_count_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: method_count_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn w_method_length_is_a_nat() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: method_length_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: method_length_is_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn w_bool_as_int_is_refused_by_the_checker() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: bool_as_int_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: bool_as_int_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // The sanctioned crossing's own semantics, executed: a negative is absent, never clamped.

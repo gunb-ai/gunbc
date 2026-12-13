@@ -56,7 +56,7 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 data kernel_at_structured_source: String = "module probe_inhabit_nega\nimport std.types { Int }\ntype Inner { v: Int }\ntype Rel = | Wrapped(Inner) | SameRev\nfn probe() -> List<Rel> { [7] }\n"
 
 test fn w_plain_kernel_at_declared_list_element_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(kernel_at_structured_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_at_least(), 1, measure_occurrences())
+  row_count(single_module_fixture(inline_fixture_module(kernel_at_structured_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_at_least(), 1, measure_occurrences(), measure: measure_occurrences())
 }
 
 // RED ARM TWO -- an arm's PAYLOAD type standing where the PARENT coproduct is declared. The
@@ -66,7 +66,7 @@ test fn w_plain_kernel_at_declared_list_element_is_refused() -> CompileFixtureRo
 data payload_at_parent_source: String = "module probe_inhabit_negb\nimport std.types { Int }\ntype Inner { v: Int }\ntype Rel = | Wrapped(Inner) | SameRev\nfn mk_inner() -> Inner { Inner { v: 1 } }\nfn probe() -> List<Rel> { [mk_inner()] }\n"
 
 test fn w_arm_payload_where_parent_declared_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(payload_at_parent_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_at_least(), 1, measure_occurrences())
+  row_count(single_module_fixture(inline_fixture_module(payload_at_parent_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_at_least(), 1, measure_occurrences(), measure: measure_occurrences())
 }
 
 // GREEN ARM -- the control that stops the wall being a wrecking ball. A genuine member of the
@@ -76,7 +76,7 @@ test fn w_arm_payload_where_parent_declared_is_refused() -> CompileFixtureRow {
 data inhabiting_member_source: String = "module probe_inhabit_pos\nimport std.types { Int }\ntype Inner { v: Int }\ntype Rel = | Wrapped(Inner) | SameRev\nfn probe() -> List<Rel> { [SameRev] }\n"
 
 test fn w_declared_coproduct_member_is_accepted() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(inhabiting_member_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_eq(), 0, measure_occurrences())
+  row_count(single_module_fixture(inline_fixture_module(inhabiting_member_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_eq(), 0, measure_occurrences(), measure: measure_occurrences())
 }
 
 // REACHABILITY -- an undefined name at the same position must refuse whether or not the
@@ -109,15 +109,15 @@ data defined_name_source: String = "module probe_inhabit_reach_ok\nimport std.ty
 
 test fn w_undefined_name_at_the_list_element_position_still_refuses() -> CompileFixtureRow {
   rows_all([
-    row_count(single_module_fixture(inline_fixture_module(undefined_name_source)), selector_classes(["InternalError"], severity_either()), cmp_at_least(), 1, measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(undefined_name_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_eq(), 0, measure_occurrences()),
+    row_count(single_module_fixture(inline_fixture_module(undefined_name_source)), selector_classes(["InternalError"], severity_either()), cmp_at_least(), 1, measure_occurrences(), measure: measure_occurrences()),
+    row_count(single_module_fixture(inline_fixture_module(undefined_name_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_eq(), 0, measure_occurrences(), measure: measure_occurrences()),
   ])
 }
 
 test fn w_reachability_control_discriminates_on_the_name() -> CompileFixtureRow {
   rows_all([
-    row_count(single_module_fixture(inline_fixture_module(defined_name_source)), selector_classes(["InternalError"], severity_either()), cmp_eq(), 0, measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(defined_name_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_eq(), 0, measure_occurrences()),
+    row_count(single_module_fixture(inline_fixture_module(defined_name_source)), selector_classes(["InternalError"], severity_either()), cmp_eq(), 0, measure_occurrences(), measure: measure_occurrences()),
+    row_count(single_module_fixture(inline_fixture_module(defined_name_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_eq(), 0, measure_occurrences(), measure: measure_occurrences()),
   ])
 }
 
@@ -131,5 +131,5 @@ test fn w_reachability_control_discriminates_on_the_name() -> CompileFixtureRow 
 data optional_carrier_source: String = "module probe_inhabit_opt\nimport std.types { Int }\ntype Inner { v: Int }\ntype Rel = | Wrapped(Inner) | SameRev\nfn maybe() -> Rel? { none }\nfn probe() -> List<Rel?> { [maybe()] }\n"
 
 test fn w_optional_carrier_is_undecidable_not_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(optional_carrier_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_eq(), 0, measure_occurrences())
+  row_count(single_module_fixture(inline_fixture_module(optional_carrier_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_eq(), 0, measure_occurrences(), measure: measure_occurrences())
 }

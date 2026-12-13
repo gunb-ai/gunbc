@@ -1,6 +1,6 @@
 module test.claim.record_argument_at_int_parameter_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
   CompileFixtureRow,
   row_count,
   single_module_fixture,
@@ -27,10 +27,10 @@ fn rai_source(parameter_type: String) -> String {
 
 // RED: a record-typed value at the Int parameter must refuse.
 test fn a_record_value_at_an_int_parameter_must_refuse() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: rai_source(parameter_type: "ZzR"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: rai_source(parameter_type: "ZzR"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // CONTROL: an Int value at the same parameter is accepted.
 test fn an_int_value_at_an_int_parameter_is_accepted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: rai_source(parameter_type: "Int"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: rai_source(parameter_type: "Int"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }

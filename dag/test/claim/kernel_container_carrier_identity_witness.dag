@@ -93,7 +93,7 @@ test fn kc_local_alias_of_the_carrier_admits_its_constructor() -> CompileFixture
 // Without this row the admission could be read as "an alias formal accepts anything", which is the
 // over-admission the verdict's other half exists to prevent.
 test fn kc_local_alias_of_the_carrier_refuses_an_unrelated_record() -> CompileFixtureRow {
-  row_count(carrier_manifest(concat(kc_prelude, "type KcAlias<T> = FreeMonoid<T>\ntype KcPoint { x: Int }\nfn kc_take_alias(xs: KcAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_alias(xs: KcPoint { x: 1 }) }\n")), selector_all_blocking(), cmp_at_least(), 1, measure_occurrences())
+  row_count(carrier_manifest(concat(kc_prelude, "type KcAlias<T> = FreeMonoid<T>\ntype KcPoint { x: Int }\nfn kc_take_alias(xs: KcAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_alias(xs: KcPoint { x: 1 }) }\n")), selector_all_blocking(), cmp_at_least(), 1, measure_occurrences(), measure: measure_occurrences())
 }
 
 // AN ALIAS OF AN ALIAS IS STILL THE CARRIER. `KcAlias2 -> KcAlias -> FreeMonoid` is the case a gate
@@ -114,7 +114,7 @@ test fn kc_local_alias_of_the_set_carrier_admits_its_constructor() -> CompileFix
 
 // THE SAME MISFIRE CONTROL ON THE OTHER DIRECTION.
 test fn kc_local_alias_of_the_set_carrier_refuses_an_unrelated_record() -> CompileFixtureRow {
-  row_count(set_carrier_manifest(concat(kc_set_prelude, "type KcSetAlias<T> = Set<T>\ntype KcPoint { x: Int }\nfn kc_take_set(xs: KcSetAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_set(xs: KcPoint { x: 1 }) }\n")), selector_all_blocking(), cmp_at_least(), 1, measure_occurrences())
+  row_count(set_carrier_manifest(concat(kc_set_prelude, "type KcSetAlias<T> = Set<T>\ntype KcPoint { x: Int }\nfn kc_take_set(xs: KcSetAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_set(xs: KcPoint { x: 1 }) }\n")), selector_all_blocking(), cmp_at_least(), 1, measure_occurrences(), measure: measure_occurrences())
 }
 
 test fn kc_list_field_admits_the_carrier_constructor() -> CompileFixtureRow {
@@ -123,16 +123,16 @@ test fn kc_list_field_admits_the_carrier_constructor() -> CompileFixtureRow {
 
 // RED: a module's own declaration spelled FreeMonoid is a different declaration.
 test fn kc_own_freemonoid_record_is_not_a_list_value() -> CompileFixtureRow {
-  row_count(carrier_manifest("module kc.entry\ntype FreeMonoid<T> { items: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take(xs: FreeMonoid { items: 1 }) }\n"), selector_all_blocking(), cmp_at_least(), 1, measure_occurrences())
+  row_count(carrier_manifest("module kc.entry\ntype FreeMonoid<T> { items: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take(xs: FreeMonoid { items: 1 }) }\n"), selector_all_blocking(), cmp_at_least(), 1, measure_occurrences(), measure: measure_occurrences())
 }
 
 test fn kc_own_freemonoid_through_a_local_is_not_a_list_value() -> CompileFixtureRow {
-  row_count(carrier_manifest("module kc.entry\ntype FreeMonoid<T> { items: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int {\n  let v = FreeMonoid { items: 1 }\n  kc_take(xs: v)\n}\n"), selector_all_blocking(), cmp_at_least(), 1, measure_occurrences())
+  row_count(carrier_manifest("module kc.entry\ntype FreeMonoid<T> { items: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int {\n  let v = FreeMonoid { items: 1 }\n  kc_take(xs: v)\n}\n"), selector_all_blocking(), cmp_at_least(), 1, measure_occurrences(), measure: measure_occurrences())
 }
 
 // RED: an unrelated record at List<Int>.
 test fn kc_unrelated_record_is_not_a_list_value() -> CompileFixtureRow {
-  row_count(carrier_manifest("module kc.entry\ntype KcPoint { x: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take(xs: KcPoint { x: 1 }) }\n"), selector_all_blocking(), cmp_at_least(), 1, measure_occurrences())
+  row_count(carrier_manifest("module kc.entry\ntype KcPoint { x: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take(xs: KcPoint { x: 1 }) }\n"), selector_all_blocking(), cmp_at_least(), 1, measure_occurrences(), measure: measure_occurrences())
 }
 
 // ────────────────────────────────────────────────────────────────────────────────────────────
