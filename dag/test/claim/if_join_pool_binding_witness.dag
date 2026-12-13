@@ -1,7 +1,6 @@
 module test.claim.if_join_pool_binding_witness
 
 import extdeps.filesystem.filesystem_io { Filesystem }
-import std.error_primitives { pure_dag_seam_unreachable_string }
 import std.types { String, Bool }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
@@ -46,13 +45,30 @@ data if_join_without_collision_path: String = "fixtures/if_join_pool_binding/clo
 
 
 // Only a SUCCESSFUL read supplies fixture bytes. The deleted builtin refused when the read
-// reported success=false; Filesystem.Read answers success:false with empty content, so the
-// success channel must be consumed: a failed read reaches the runner as an eval refusal through
-// the standard seam-unreachable absurd string (the claim surfaces as could-not-observe), never
-// as an empty specimen silently compiled.
+// reported success=false; Filesystem.Read answers success:false with EMPTY content, so the
+// success channel must be consumed and a failed read must never become a silently compiled
+// empty specimen. WHY THE CLAIM READS AT ALL: the runner's typed read-refusal channel
+// (`FixtureCheckRefusal::FixtureFileUnreadable`, cli_run/fixture_row_route.rs:1503) is wired
+// only for `TreeFileFixtureContent` modules, and `tree_file_fixture_module` pins the module
+// path to the single emit-check entry path (instruments/multi_module_compile_fixture.dag:679),
+// so it cannot supply the SIBLING modules of a multi-module manifest, which must each enter
+// at their own path via `inline_fixture_module_at`. There is therefore no runner-side reader
+// for this fixture, and no claim-author-invocable could-not-observe route exists on this lane
+// -- stated for the reviewer rather than hidden behind a marker. This file takes the
+// established fail-closed idiom for a failed host file operation (cf.
+// captured_stream_trim_witness: `if put.success == false { false }`), strengthened for a
+// fixture supplier: a failed read injects a GUARANTEED-BLOCKING sentinel declaration (an
+// unresolved return type) instead of bytes. The manifest then refuses at compile, so
+// `row_completed_emission` fails and the claim reads DID-NOT-HOLD -- a refusal naming itself
+// through the failed row, never a green earned on empty content. The readability witness
+// below goes red on the same event and localizes the cause.
 fn if_join_text(path: String) -> String {
   let read = Filesystem.Read(path: path)
-  if read.success { read.content } else { pure_dag_seam_unreachable_string() }
+  if read.success {
+    read.content
+  } else {
+    "fn __if_join_read_failed() -> __IfJoinReadFailedSentinel {\n  0\n}\n"
+  }
 }
 
 fn if_join_module(path: String) -> RunnerFixtureModule {
