@@ -871,7 +871,7 @@ fn roadmap_projection_document_for_read(
   // (roadmap_silent_claim scopes by item and hands the item's chain, forks and all, to the ledger law), so
   // this passes the admitted log as admitted -- no filter here that could hide a fork inside the item.
   // One computation per item; the classifier is then asked of the standing in hand, never of a second read.
-  let claims = map(nodes, n => projection_item_claims(envs: envs, item: n, read_on: read_on_date))
+  let claims = if count(refusals) > 0 { [] as List<ProjectionItemClaims> } else { map(nodes, n => projection_item_claims(envs: envs, item: n, read_on: read_on_date)) }
   roadmap_work_item_projection_document_json(
     rows: rows,
     refused: refusals,
