@@ -3185,19 +3185,6 @@ struct InterpretedServeDoor {
     bodies: Vec<String>,
 }
 
-impl Drop for InterpretedServeDoor {
-    /// A DOOR THIS INSTRUMENT STARTED AND DID NOT CLOSE STILL HAS TO BE CLOSED. The instrument's early
-    /// refusals between the first boot and the second -- a subject source that refused, a served document that
-    /// carried no subject -- used to return straight out of the run, dropping the child handle and leaving
-    /// the door listening on its port: the refusal the report carried was paid for by an orphan process this
-    /// run had started. Killing and reaping is therefore what DROPPING a door does, so it happens on every
-    /// way out, and no refusal path has to remember it. `finish` is still how a run closes a door it means to
-    /// read the receipt of; it kills the child first so the readers it joins reach their end.
-    fn drop(&mut self) {
-        self.reap();
-    }
-}
-
 impl InterpretedServeDoor {
     /// ONE REQUEST PER CONNECTION, appended to what this arm has already answered. A transport failure is
     /// SUBJECT-UNREACHED with the door killed: an exchange that did not complete is not a difference between
