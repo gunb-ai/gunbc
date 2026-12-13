@@ -129,18 +129,19 @@ fn parse_verdict_standing(
 }
 
 // THE TWO BLOB FILES, ONE SPELLING. The publisher saves these basenames under the runner temp
-// directory, the restore step puts the base-sha entries back at the same paths, and the verb reads
-// them from that directory, so publish, restore and read cannot disagree on a name.
+// directory, each restore step puts the entries of the publication it matched back at the same paths, and the
+// verb reads them from that directory, so publish, restore and read cannot disagree on a name.
 data parse_verdict_restore_identity_basename: String = "gunbc-parse-compiler-identity"
 data parse_verdict_restore_receipts_basename: String = "gunbc-parse-verdict-receipts.tsv"
 
-// THE ANCESTOR LOCATOR'S DECLARED BOUND. The restore key carries a commit sha, and the sha only LOCATES
-// an entry: reuse is decided per module by compiler identity plus source digest. The pull request's
-// base is main's tip, which moves faster than its push runs publish, so a key on the tip alone hits
-// only while main is idle. The locator therefore tries the first-parent ancestors of the base, newest
-// first, one exact key each, and the first with a published identity blob wins. These ordinals are
-// the whole bound: the workflow's locator, its gated restore chain and its record step are all
-// generated from this list, so they cannot disagree on how far back to look.
+// THE ANCESTOR LOCATOR'S DECLARED BOUND, WHICH THE FAST-LANE FAMILY READS. Its restore key carries a commit
+// sha, and the sha only LOCATES an entry: reuse is still decided per module, never per commit. The pull
+// request's base is main's tip, which moves faster than its push runs publish, so a key on the tip alone hits
+// only while main is idle. The locator therefore tries the first-parent ancestors of the base, newest first,
+// one exact key each, and the first with a published unit wins. These ordinals are the whole bound for that
+// family: the workflow's locator and the fast-lane restore chain are both generated from this list, so they
+// cannot disagree on how far back to look. The parse-verdict family reads this list at no point -- see the
+// next paragraph.
 // WHERE THE NO-PREFIX RULE NOW STOPS. It still holds for the FAST-LANE family (gunbc.read_set_restore),
 // which restores a COMPILER PRODUCT by these ancestor keys: there a prefix hit would pass off another
 // commit's product, and that family is the operator's trust question, not this row's. It no longer holds

@@ -138,13 +138,15 @@ fn parse_verdict_restore_receipts_restore_keys() -> String {
   )
 }
 
-// THE LOCATOR: the first-parent ancestors of the base, newest first, to the declared ordinals, each
-// written as a step output, which the restore keys and the record step read. It is the one ancestor search
-// of the job: the fast-lane chain (gunbc.read_set_restore) reads the same outputs, which is why the job runs
-// it right behind the stamp guard rather than beside the parse chain it was written for. The script is a bash node tree emitted through bash_emit, as the
-// release-bins runners are; no shell is authored here. A `git rev-list` that cannot answer (a
-// base sha outside the checkout) leaves the output empty, and an empty sha is a key no entry carries,
-// so the restore is a typed miss rather than a failed required job.
+// THE LOCATOR: the first-parent ancestors of the base, newest first, to the declared ordinals, each written as
+// a step output. ONLY THE FAST-LANE CHAIN READS THOSE OUTPUTS now (gunbc.read_set_restore): the parse-verdict
+// family's key is content, so it locates nothing, and what its record step names is the publication the restore
+// matched (parse_verdict_restore_cache_key_basename). The locator stays the one ancestor search of the job --
+// which is why the job runs it right behind the stamp guard rather than beside the parse chain it was written
+// for. The script is a bash node tree emitted through bash_emit, as the release-bins runners are; no shell is
+// authored here. A `git rev-list` that cannot answer (a base sha outside the checkout) leaves the output empty,
+// and an empty sha is a key no entry carries, so the fast-lane restore is a typed miss rather than a failed
+// required job.
 fn parse_verdict_lit(t: String) -> Node { bash_build_word_lit(text: t) }
 fn parse_verdict_var(n: String) -> Node { bash_build_word_var(name: n) }
 fn parse_verdict_words(ws: List<Node>) -> Node { bash_build_word_concat_from_nodes(parts: ws) }
@@ -245,14 +247,18 @@ fn parse_verdict_locate_step() -> Step {
   }
 }
 
-// The restore step carries its own step id so its cache-hit is addressable: the cache key is
-// <prefix><head compiler identity>-<ancestor sha>, so a cache-hit is the COMPLETE-and-COMPATIBLE
-// signal -- it can only hit if that ancestor published under THIS run's compiler identity, which
-// is exactly "compatible identity AND receipts present". One key, one step, one unit.
-// ONE RESTORE CHAIN PER CACHE FAMILY, ONE RULE FOR ALL OF THEM. The parse-verdict unit and the fast-lane
-// unit (gunbc.read_set_restore) are each restored for the same located ancestors with the same selection
-// policy; a family differs only in the step-id prefix its restore steps carry. The functions below take that
-// prefix, so the chain's condition and its winner are one rule rather than one copy per family.
+// The restore step carries its own step id so its cache-hit and its cache-matched-key are addressable: the key
+// is <prefix><compiler identity>-<population digest>, with the compiler identity alone as its restore-keys
+// prefix, so a hit means "an entry THIS compiler published, for content at least as wide as this population".
+// A hit is not a verdict: per-module standing (v2.cli.parse_verdict_reuse::parse_verdict_standing) still demands
+// the recording's compiler identity AND the module's sealed source digest match, so the widest possible prefix
+// error is a miss that re-parses. One key, one step, one unit; no ancestor is consulted.
+// THE CHAIN BELOW NOW BELONGS TO THE FAST LANE, SHARED RATHER THAN COPIED. materialization_restore_chain_condition
+// and materialization_restore_hit still express ONE selection rule -- the nearest located ancestor whose unit hit,
+// over a family's step-id prefix -- and after this cut exactly ONE family uses it: the fast-lane unit
+// (gunbc.read_set_restore), which restores a compiler PRODUCT by exact ancestor keys and stays the operator's
+// trust question, not this PR's. The parse-verdict unit left that chain when its key became content, so the
+// "same located ancestors, same policy" wording that covered both families no longer describes this one.
 data parse_verdict_receipts_restore_id_prefix: String = "parse_receipts_"
 
 fn materialization_restore_step_id(id_prefix: String, ordinal: Int) -> String {
