@@ -341,6 +341,67 @@ fn acquisition_directories(acquisition: List<String>) -> List<String> {
   )
 }
 
+// PRESENCE, ANSWERED FROM THE HANDED-IN ACQUISITION, WITHOUT A BODY LOWERING.
+// (gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated, ImportFacts
+// leaf, manager ruling msg_b694d053: option (ii) -- the keyed fold's edges come from the compiler's
+// emitted per-module import facts, so the fold asks the keyed door for PRESENCE ONLY.) The presence
+// law is the SAME single authority module_source_read_acquired applies -- a path the acquisition
+// holds answers listed; a path under a directory the acquisition enumerated but does not hold
+// answers ESTABLISHED-ABSENT; everything else falls to the listing probe, unchanged. What this step
+// does NOT do is normalize: the fold's edges arrive as emitted data, and the door's full reading
+// runs the compiler's body lowering, which refuses unmodeled constructs BY DESIGN (a `uses` clause:
+// body_lowering_reason_uses_clause_unmodeled). That refusal is correct for a READING and wrong for
+// PRESENCE -- the loader compiled the file, so its existence is not in question, and a fold that
+// re-lowered to ask "is it there" answers presence-indeterminate for files the acquisition holds.
+// No second presence law may be spelled beside this one.
+fn module_file_presence_acquired(
+  module_name: String,
+  acquisition: List<String>
+) -> ModuleFileReading {
+  match module_file(layout: repository_storage_layout(), name: module_name) {
+    ModuleNameUnderivable { name: _, cause: _ } => ModuleFileUnread {
+      path: "",
+      cause: concat("no layout file derives from the module name ", module_name)
+    }
+    ModuleFileDerived { file: f } => {
+      let path = repository_path_of_module_file(file: f)
+      let presence = listed_entry_presence(
+        directory: parent_directory_of(path: path),
+        name: final_path_segment_of(path: path)
+      )
+      if !is_empty(xs: acquisition) && contains(xs: acquisition, item: path, eq: string_eq) {
+        ModuleFileRead { path: path, declared_module: module_name, imports: [] }
+      } else if !is_empty(xs: acquisition)
+        && contains(xs: acquisition_directories(acquisition: acquisition), item: parent_directory_of(path: path), eq: string_eq) {
+        ModuleFileAbsent {
+          path: path,
+          established: true,
+          cause: concat("not acquired under ", concat(parent_directory_of(path: path), ": the acquisition enumerated this directory and holds no such file"))
+        }
+      } else {
+        match presence {
+          FilesystemEntryListed { directory: _, name: _ } =>
+            ModuleFileRead { path: path, declared_module: module_name, imports: [] }
+          FilesystemEntryAbsent(established) => ModuleFileAbsent {
+            path: path,
+            established: true,
+            cause: filesystem_established_absence_detail(absence: established)
+          }
+          FilesystemEntryPresenceIndeterminate { cause: c } => ModuleFileAbsent {
+            path: path,
+            established: false,
+            cause: c
+          }
+          FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => ModuleFileUnread {
+            path: path,
+            cause: concat("the filesystem refused to state whether ", path, " is listed: ", c)
+          }
+        }
+      }
+    }
+  }
+}
+
 // THE ONE-FILE ROUTE. `path` names one file; nothing under its directory is read, and no sibling
 // file is opened. Presence is established by listing the parent directory for this name alone
 // (extdeps.filesystem.filesystem_io listed_entry_presence), so "absent" means a listing that

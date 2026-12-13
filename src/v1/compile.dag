@@ -221,6 +221,10 @@ fn extract_ownership_proofs(typed: ResolvedGraph) -> List<OwnershipProof> {
 // (the module paths the loading compiler computed for the program being compiled), threaded to the
 // realization pass's ArgumentFreeRow. Default [] -- a compile without the loader's value leaves the
 // seam declaration authored and the row refused, never a tree read from the pass.
+// program_import_facts is HOST-HANDED PROGRAM DATA of the same kind: close_over_layout's own
+// parsed-import capture for those files (one (importer, target) fact per declared import edge),
+// threaded to the realization pass's keyed_import_facts row. Default [] -- a compile without the
+// loader's value leaves the carrier refused at the consumer, never a lexeme re-parse from the pass.
 type CompilePipelineOptions {
   analyze_complexity: Bool
   analyze_ownership: Bool
@@ -228,6 +232,7 @@ type CompilePipelineOptions {
   analyze_equality_key_census: Bool
   declaration_scope: DeclarationScope
   program_source_closure: List<String>
+  program_import_facts: List<ImportFact>
 }
 
 // TEST CODE IS ENTERED ONLY BY THE WITNESS RUNNER. A `test` marker (v1.std.core DeclarationMarker)
@@ -465,7 +470,7 @@ fn test_reference_diagnostics(typed: ResolvedGraph, source_indices: Map<String, 
 }
 
 fn default_compile_pipeline_options() -> CompilePipelineOptions {
-  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: true, analyze_test_references: true, analyze_equality_key_census: true, declaration_scope: EveryDeclaration, program_source_closure: [] }
+  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: true, analyze_test_references: true, analyze_equality_key_census: true, declaration_scope: EveryDeclaration, program_source_closure: [], program_import_facts: [] }
 }
 
 // The options the `run` entry-settle consumes: it hands the settled graph to the interpreter and
@@ -476,7 +481,7 @@ fn default_compile_pipeline_options() -> CompilePipelineOptions {
 // matching exactly the resolve stage its consumer's contract covers -- while the compile/emit/witness
 // path keeps them via default_compile_pipeline_options.
 fn run_settle_compile_options(scope: DeclarationScope) -> CompilePipelineOptions {
-  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: false, analyze_test_references: false, analyze_equality_key_census: false, declaration_scope: scope, program_source_closure: [] }
+  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: false, analyze_test_references: false, analyze_equality_key_census: false, declaration_scope: scope, program_source_closure: [], program_import_facts: [] }
 }
 
 fn run_complexity_analysis(typed: ResolvedGraph, source_indices: Map<String, NewlineIndex>) -> ComplexityReport {
@@ -1701,7 +1706,7 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
       let norm = normalize_graph(graph: graph, source_indices: source_indices)
       let _ = trace_mark("compile.normalize.done")
       let norm_diags = norm.diagnostics
-      let pass = reconcile_scoped(graph: norm.graph, source_indices: source_indices, intern_table: frontend.intern_table, scope: options.declaration_scope, equality_key_census: options.analyze_equality_key_census, program_source_closure: options.program_source_closure)
+      let pass = reconcile_scoped(graph: norm.graph, source_indices: source_indices, intern_table: frontend.intern_table, scope: options.declaration_scope, equality_key_census: options.analyze_equality_key_census, program_source_closure: options.program_source_closure, program_import_facts: options.program_import_facts)
       let typed = pass.graph
       let _ = trace_mark("compile.reconcile.done")
       let typed_diags = typed.diagnostics

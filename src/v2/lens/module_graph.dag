@@ -44,6 +44,7 @@ import v2.compiler.module_file_read {
   ModuleFileNoDeclaration,
   ModuleFileRead,
   ModuleFileUnread,
+  module_file_presence_acquired,
   module_source_read,
   module_source_read_acquired,
 }
@@ -1797,6 +1798,55 @@ fn running_program_source_closure() -> List<String> {
   running_program_source_closure()
 }
 
+// THE PER-MODULE IMPORT FACTS, compiler-supplied (gunbc.plans.interpreter_back_doors /
+// running-program-closure-is-compiler-generated, ImportFacts leaf, manager ruling msg_b694d053:
+// option (ii) -- the PRODUCER emits per-module import facts, the root fix; per-read memoization of
+// the keyed door was ruled out as the non-root option). Same carrier form as
+// running_program_source_closure above: a self-call declaration whose DeclarationRef names the seam
+// (gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both). The compiler's
+// realization pass REPLACES it with an ordinary function whose body is the literal table the LOADER
+// recorded while acquiring this program: the acquisition's OWN per-file parsed-import capture
+// (close_over_layout's `imports`), grouped by importer path in admission order, targets in
+// first-seen order, deduplicated. DERIVED FROM THE ENTRY THE FOLD WALKS -- the loader acquired their
+// closure because the entry demanded them -- never a hand-copied list of corpus files (a hand list
+// is a second authority that goes stale, manager conditions on ruling (E), msg_4422c17e).
+// THE CANONICAL ROW SHAPE, stated once here: each row is a List<String> whose HEAD is the importer's
+// workspace path and whose TAIL, in order, are the module names its `import` declarations spell.
+// That convention is the carrier's contract; the emitter and this module's readers are its only
+// consumers. Why the loader is the producer and not the keyed door: the door's full reading runs
+// the compiler's body lowering, which refuses unmodeled constructs BY DESIGN (a `uses` clause,
+// body_lowering_reason_uses_clause_unmodeled), so a fold that re-lowered every frontier file to
+// learn its imports answered REFUSED for files the program itself compiles -- presence-indeterminate
+// for files the loader already holds. The loader parsed the same files at admission and took their
+// imports WITHOUT lowering bodies; that capture is the honest edge source, emitted as data so the
+// fold reads facts the compiler itself acquired. A compile the loader handed no table to leaves the
+// carrier in place and the synthesis withholds it (located) -- never fabricating an edge.
+fn keyed_import_facts() -> List<List<String>> {
+  keyed_import_facts()
+}
+
+// THE KEYED EDGE LOOKUP, the fold's one reader of the emitted table. Absent means the loader never
+// compiled a file by that path -- the fold's caller refuses that, it does not read it as "imports
+// nothing"; a one-element row (head only) means the file imports nothing.
+fn keyed_import_fact_row(path: String) -> Optional<List<String>> {
+  match keyed_import_facts() {
+    Empty => Absent
+    Cons { head: row, tail: rest } => keyed_import_find_row(rows: Cons { head: row, tail: rest }, path: path)
+  }
+}
+
+fn keyed_import_find_row(rows: List<List<String>>, path: String) -> Optional<List<String>> {
+  match rows {
+    Empty => Absent
+    Cons { head: row, tail: rest } =>
+      match row {
+        Empty => keyed_import_find_row(rows: rest, path: path)
+        Cons { head: importer, tail: _ } =>
+          if importer == path { Present { value: row } } else { keyed_import_find_row(rows: rest, path: path) }
+      }
+  }
+}
+
 // THE LIVE CLOSURE IS EXPANDED FROM THE ENTRY, NOT READ OFF A CORPUS-WIDE ADJACENCY. The question is
 // "which modules does THIS entry reach", so the only edges it may demand are those of modules it has
 // already reached: each visited path asks the one edge producer's keyed read
@@ -1816,13 +1866,18 @@ fn running_program_source_closure() -> List<String> {
 // (gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated, layer 1).
 // The walk used to absorb edges from the deleted host builtins (dependency_resolution_facts, the
 // HostRealizedSeam carriers of import/reference/dependency/declaration facts). It now answers from
-// ONE keyed door: each frontier module is ONE file -- the file its name derives under the layout
-// law -- read, tokenized and parsed by the compiler's own front end through
-// v2.compiler.module_file_read module_source_read, whose import list is the normalized tree's
-// captured import targets. Nothing lists a directory, nothing scans a pool: an unreadable or
-// absent module contributes no edge and no path, the same honest narrowing the layer-0 keyed route
-// carries. `pool_roots` is RETIRED on this route -- the name-keyed door derives the file from the
-// name and asks no roots -- and the parameter remains only so the witness signatures stand.
+// TWO compiler-side authorities, one question each: PRESENCE from the keyed door
+// (v2.compiler.module_file_read module_file_presence_acquired -- the file its name derives under
+// the layout law, answered from the handed-in acquisition, WITHOUT a body lowering), and EDGES from
+// the compiler's emitted per-module import facts (keyed_import_facts above -- the loader's own
+// per-file parsed-import capture, emitted as data at realization). The fold used to ask the door's
+// FULL reading for both, which ran the body lowering on every frontier file and refused the whole
+// fold on any file the compiler itself compiles with an unmodeled construct (a `uses` clause) --
+// presence-indeterminate for files the loader already held. Nothing lists a directory, nothing
+// scans a pool: an unreadable or absent module contributes no edge and no path, the same honest
+// narrowing the layer-0 keyed route carries. `pool_roots` is RETIRED on this route -- the
+// name-keyed door derives the file from the name and asks no roots -- and the parameter remains
+// only so the witness signatures stand.
 //
 // ITS STANDING (manager rulings 2026-12-08 and msg_f2535636 P1-3): the compiler's compiled-in
 // running-program closure is the demand acquisition's admitted result -- the loader's own layout
@@ -1902,25 +1957,126 @@ fn keyed_import_mark_refused(state: KeyedImportClosureState, name: String, cause
   }
 }
 
-fn keyed_import_absorb(state: KeyedImportClosureState, name: String, exclude_substrings: List<String>, acquisition: List<String>) -> KeyedImportClosureState {
+// ONE FRONTIER STEP, TWO ROUTES (gunbc.plans.interpreter_back_doors /
+// running-program-closure-is-compiler-generated, ImportFacts leaf, manager ruling msg_b694d053).
+// facts_route:true -- the fold is walking THE RUNNING PROGRAM (the coherence guard in
+// dependency_closure_live_excluding established that the handed-in acquisition holds the fold's
+// own entry file): presence comes from the keyed door's acquisition law WITHOUT a body lowering
+// (module_file_presence_acquired), and edges from the compiler's emitted per-module import facts
+// (keyed_import_facts). The door's FULL reading is not on this route: it runs the compiler's body
+// lowering, which refuses unmodeled constructs BY DESIGN (a `uses` clause,
+// body_lowering_reason_uses_clause_unmodeled), so re-lowering every frontier file just to learn its
+// imports refused the whole fold for files the program itself compiles -- presence-indeterminate
+// for files the loader already held. facts_route:false -- the entry is FOREIGN to this program (no
+// acquisition holds it; the list is no context at all): the fold keeps the pre-ImportFacts route
+// UNCHANGED -- the one keyed door's full reading over the listing probe, all four arms. A foreign
+// fold asks the loader for nothing, so nothing may be demanded from the emitted table; and a file
+// the loader never acquired has no row -- the fold never answers for a file it has no facts about.
+fn keyed_import_absorb(
+  state: KeyedImportClosureState,
+  name: String,
+  exclude_substrings: List<String>,
+  acquisition: List<String>,
+  facts_route: Bool
+) -> KeyedImportClosureState {
   if contains(xs: state.visited, item: name, eq: string_eq)
     || contains(xs: state.queue, item: name, eq: string_eq)
     || keyed_import_excluded(name: name, exclude_substrings: exclude_substrings) {
     state
+  } else if facts_route {
+    keyed_import_absorb_facts(state: state, name: name, acquisition: acquisition)
   } else {
-    match dag_prepared_grammar() {
-      // The front-end preparation itself refused: the fold cannot ask the keyed door for ANY
-      // module, so the walk refuses at this frontier rather than finishing partial.
-      Rejected { diagnostics: _ } => keyed_import_mark_refused(
-        state: state,
-        name: name,
-        cause: "prepared grammar refused"
-      )
-      Accepted { value: prepared } => match module_source_read_acquired(
+    keyed_import_absorb_probe(state: state, name: name)
+  }
+}
+
+// THE FACTS ROUTE: presence from the acquisition law, edges from the emitted table.
+fn keyed_import_absorb_facts(
+  state: KeyedImportClosureState,
+  name: String,
+  acquisition: List<String>
+) -> KeyedImportClosureState {
+  match module_file_presence_acquired(module_name: name, acquisition: acquisition) {
+    // PRESENCE comes from the keyed door's acquisition law (module_file_presence_acquired: the
+    // same held / enumerated-absent / listing-probe law the full reading applies, WITHOUT the body
+    // lowering). EDGES come from the compiler's emitted per-module import facts (keyed_import_facts
+    // above): the loader's own per-file parsed-import capture, emitted as data at realization. A
+    // listed file the loader never compiled has no row, and the fold REFUSES it.
+    ModuleFileRead { path: p, declared_module: _, imports: _ } =>
+      match keyed_import_fact_row(path: p) {
+        Absent => keyed_import_mark_refused(
+          state: state,
+          name: name,
+          cause: concat("no emitted import fact for ", p, ": the loader never compiled this file, so the fold cannot answer for its edges")
+        )
+        Present { value: row } =>
+          match row {
+            Empty => keyed_import_mark_refused(
+              state: state,
+              name: name,
+              cause: concat("malformed emitted import row for ", p, ": an emitted row always names its importer path")
+            )
+            Cons { head: _, tail: targets } => KeyedImportClosureState {
+              reached: list_snoc_item(xs: state.reached, item: p),
+              visited: list_snoc_item(xs: state.visited, item: name),
+              queue: fold_list(
+                xs: targets,
+                empty: state.queue,
+                cons: fn(acc, im) { list_snoc_item(xs: acc, item: im) }
+              ),
+              refusal: state.refusal
+            }
+          }
+      }
+    // Absence ESTABLISHED BY A LISTING is the loader's edge law, not a defect: an imported
+    // module no layout answers for is undeclared and contributes no edge, no path -- recorded,
+    // walked past, never a refusal. But established:false means PRESENCE INDETERMINATE (a
+    // refused listing, FilesystemEntryPresenceIndeterminate): the module might exist, so its
+    // subtree is unknown and the fold must NOT finish Complete over it. EVERY door refusal,
+    // and every indeterminate presence, is fatal to the fold: partial is not an answer.
+    ModuleFileAbsent { path: p, established: e, cause: c } =>
+      match keyed_import_absence_policy(path: p, established: e, cause: c) {
+        AbsenceWalkPast => keyed_import_mark_visited(state: state, name: name)
+        AbsenceRefuse { cause: rc } => keyed_import_mark_refused(state: state, name: name, cause: rc)
+      }
+    ModuleFileNoDeclaration { path: _, cause: c } => keyed_import_mark_refused(
+      state: state,
+      name: name,
+      cause: c
+    )
+    ModuleFileUnread { path: _, cause: c } => keyed_import_mark_refused(
+      state: state,
+      name: name,
+      cause: c
+    )
+    ModuleFileDisagrees { path: _, requested: _, declared: _ } => keyed_import_mark_refused(
+      state: state,
+      name: name,
+      cause: "declared module does not match the requested name"
+    )
+  }
+}
+
+// THE PROBE ROUTE, unchanged from before the ImportFacts leaf: the one keyed door's full reading
+// over the listing probe (empty acquisition -- a foreign world, nothing held), all four arms,
+// including the header admission that makes a mis-headed file a refusal.
+fn keyed_import_absorb_probe(
+  state: KeyedImportClosureState,
+  name: String
+) -> KeyedImportClosureState {
+  match dag_prepared_grammar() {
+    // The front-end preparation itself refused: the fold cannot ask the keyed door for ANY
+    // module, so the walk refuses at this frontier rather than finishing partial.
+    Rejected { diagnostics: _ } => keyed_import_mark_refused(
+      state: state,
+      name: name,
+      cause: "prepared grammar refused"
+    )
+    Accepted { value: prepared } => match module_source_read_acquired(
       module_name: name,
       prepared: prepared,
       lex: dag_prepared_lex(),
-      acquisition: acquisition
+      acquisition: no_paths
     ) {
       ModuleFileRead { path: p, declared_module: _, imports: ims } =>
         KeyedImportClosureState {
@@ -1933,12 +2089,6 @@ fn keyed_import_absorb(state: KeyedImportClosureState, name: String, exclude_sub
           ),
           refusal: state.refusal
         }
-      // Absence ESTABLISHED BY A LISTING is the loader's edge law, not a defect: an imported
-      // module no layout answers for is undeclared and contributes no edge, no path -- recorded,
-      // walked past, never a refusal. But established:false means PRESENCE INDETERMINATE (a
-      // refused listing, FilesystemEntryPresenceIndeterminate): the module might exist, so its
-      // subtree is unknown and the fold must NOT finish Complete over it. EVERY door refusal,
-      // and every indeterminate presence, is fatal to the fold: partial is not an answer.
       ModuleFileAbsent { path: p, established: e, cause: c } =>
         match keyed_import_absence_policy(path: p, established: e, cause: c) {
           AbsenceWalkPast => keyed_import_mark_visited(state: state, name: name)
@@ -1959,12 +2109,16 @@ fn keyed_import_absorb(state: KeyedImportClosureState, name: String, exclude_sub
         name: name,
         cause: "declared module does not match the requested name"
       )
-      }
     }
   }
 }
 
-fn keyed_import_walk(state: KeyedImportClosureState, exclude_substrings: List<String>, acquisition: List<String>) -> KeyedImportFold {
+fn keyed_import_walk(
+  state: KeyedImportClosureState,
+  exclude_substrings: List<String>,
+  acquisition: List<String>,
+  facts_route: Bool
+) -> KeyedImportFold {
   match state.refusal {
     Present { value: r } => KeyedImportFoldRefused { module: r.module, cause: r.cause }
     Absent => match state.queue |> first {
@@ -1979,9 +2133,15 @@ fn keyed_import_walk(state: KeyedImportClosureState, exclude_substrings: List<St
           },
           name: name,
           exclude_substrings: exclude_substrings,
-          acquisition: acquisition
+          acquisition: acquisition,
+          facts_route: facts_route
         )
-        keyed_import_walk(state: stepped, exclude_substrings: exclude_substrings, acquisition: acquisition)
+        keyed_import_walk(
+          state: stepped,
+          exclude_substrings: exclude_substrings,
+          acquisition: acquisition,
+          facts_route: facts_route
+        )
       Absent => KeyedImportFoldComplete { paths: state.reached }
     }
   }
@@ -2031,7 +2191,8 @@ fn dependency_closure_live_excluding(
         refusal: Absent
       },
       exclude_substrings: exclude_substrings,
-      acquisition: if coherent { acquisition } else { no_paths }
+      acquisition: if coherent { acquisition } else { no_paths },
+      facts_route: coherent
     )
   }
 }

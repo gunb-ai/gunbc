@@ -717,6 +717,36 @@ impl DemandAcquisition {
         Ok(admitted.clone())
     }
 
+    /// THE PER-MODULE IMPORT FACTS, AS THE COMPILER SUPPLIES THEM
+    /// (gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated,
+    /// ImportFacts leaf, manager ruling msg_b694d053 option (ii)). This is the acquisition's OWN
+    /// per-file parsed-import capture -- `close_over_layout`'s `imports`, recorded while the loader
+    /// admitted this program, one (importer path, imported module name) edge per parsed `import`
+    /// declaration, first-seen order. It is not a second derivation and never a hand-copied list:
+    /// the rows exist exactly for the files the entry's demand acquired, which is why the registry
+    /// fold answers from emitted data instead of re-lowering every frontier file through the keyed
+    /// door (whose full reading refuses unmodeled bodies by design). An empty table means no
+    /// acquisition has run -- a refusal, never an empty list, exactly as `admitted_program_closure`.
+    pub(super) fn admitted_import_facts(
+        &self,
+    ) -> Result<Vec<Rc<crate::v1_compiler_infer::ImportFact>>, String> {
+        let edges = self.layout_edges.borrow();
+        if edges.is_empty() {
+            return Err(
+                "no layout acquisition has run, so no import facts can be handed forward".to_string(),
+            );
+        }
+        Ok(edges
+            .iter()
+            .map(|(importer, target)| {
+                Rc::new(crate::v1_compiler_infer::ImportFact {
+                    importer: importer.clone(),
+                    target: target.clone(),
+                })
+            })
+            .collect())
+    }
+
     fn settle_with(
         &self,
         module: &str,
@@ -740,12 +770,16 @@ impl DemandAcquisition {
             let options = match self.admitted_program_closure(&entry_path) {
                 Ok(closure) => Rc::new(CompilePipelineOptions {
                     program_source_closure: Rc::new(closure.into()),
+                    program_import_facts: Rc::new(
+                        self.admitted_import_facts().unwrap_or_default().into(),
+                    ),
                     ..(&**options).clone()
                 }),
                 Err(cause) => {
                     eprintln!("gunbc: running-program closure refused: {cause}");
                     Rc::new(CompilePipelineOptions {
                         program_source_closure: Rc::new(im::Vector::new()),
+                        program_import_facts: Rc::new(im::Vector::new()),
                         ..(&**options).clone()
                     })
                 }

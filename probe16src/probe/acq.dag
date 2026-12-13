@@ -1,0 +1,47 @@
+module probe.acq
+
+import v2.lens.module_graph { running_program_source_closure, keyed_import_facts }
+import std.algebra { contains, fold_list }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import gunbc.generated_artifact { generated_artifact_forbidden_closure_paths }
+import v2.std.text { string_eq }
+
+fn has_sub(s: String, pat: String) -> Bool {
+  fold_list(
+    xs: running_program_source_closure(),
+    empty: false,
+    cons: fn(acc, p) { acc || string_contains(s: p, pattern: pat) }
+  ) || string_contains(s: s, pattern: pat)
+}
+
+fn count(xs: List<List<String>>) -> Int {
+  fold_list(xs: xs, empty: 0, cons: fn(acc, _) { acc + 1 })
+}
+
+fn used_guard() -> String {
+  match generated_artifact_forbidden_closure_paths {
+    Cons { head: h, tail: _ } => h
+    Empty => ""
+  }
+}
+
+fn main() -> ProcessExit {
+  let _g = used_guard()
+  let acq_has = contains(xs: running_program_source_closure(), item: "dag/std/process_termination.dag", eq: string_eq)
+  let row_has = fold_list(
+    xs: keyed_import_facts(),
+    empty: false,
+    cons: fn(acc, row) {
+      match row {
+        Cons { head: importer, tail: _ } => acc || importer == "dag/std/process_termination.dag"
+        Empty => acc
+      }
+    }
+  )
+  let n = count(keyed_import_facts())
+  exit_failure(reason: if acq_has {
+    if row_has { "ACQ-Y-ROW-Y" } else { "ACQ-Y-ROW-N" }
+  } else {
+    if row_has { "ACQ-N-ROW-Y" } else { concat("ACQ-N-ROW-N-rows-", if n == 0 { "0" } else { "pos" }) }
+  })
+}

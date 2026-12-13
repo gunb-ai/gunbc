@@ -273,6 +273,7 @@ fn route_messages(
         scope,
         true,
         Rc::new(im::Vector::new()),
+        Rc::new(im::Vector::new()),
     );
     pass.graph
         .diagnostics
