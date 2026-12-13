@@ -19,7 +19,12 @@ module test.claim.shared_type_consistency_guard_witness
 // lone constant Set refuses depends on std.types' Set roster row carrying a marked summary -- the gate
 // run reports the exact message and location for whichever the corpus is. Executed over the gate binary.
 
-data guard_red_source: String = "module guard_red_constant_set\ntype Set \{ card: Int \}\nfn tag(s:Set)->Int\{s.card\}\n"
+// THE RED SUBJECT RESOLVES CLEANLY: its only blocking refusal is this guard's. An earlier spelling read
+// the field through a bare `s: Set` parameter, which binds the kernel Set and is refused ArityMismatch at
+// resolution; while the guard ran at the resolution boundary its row rode along beside that refusal, so
+// the row was green for a subject the compiler had already refused for another cause. Now that the guard
+// is the Rust emitter's, emission runs only for a resolved subject, so the subject must be one.
+data guard_red_source: String = "module guard_red_constant_set\ntype Set \{ card: Int \}\nfn card_of() -> Int \{ 1 \}\n"
 data guard_twin_source: String = "module guard_twin_generic_set\ntype Set<T> \{ card: T \}\nfn tag(s:Set<Int>)->Int\{0\}\n"
 
 fn blocking_rows(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
@@ -36,10 +41,19 @@ fn blocking_rows_at(census: gunbc.compile_diagnostic_census.CompileDiagnosticCen
   }
 }
 
-// RED: the inconsistent leaf is refused, located, as a program diagnostic.
+// Every blocking row is this class, and there is at least one: a red some other refusal produced
+// cannot satisfy it.
+fn blocking_rows_are_only_sharing_disagreement(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus) -> Bool {
+  let blocking = blocking_rows(census)
+  (blocking |> count) > 0
+    && (gunbc.compile_diagnostic_census.census_rows_of_class(rows: blocking, wanted: "SharedTypeSharingDisagreement") |> count) == (blocking |> count)
+}
+
+// RED: the inconsistent leaf is refused, located, as a program diagnostic -- and nothing else is.
 test fn w_shared_type_consistency_guard_refuses_inconsistent_leaf() -> Bool {
-  let rows = blocking_rows_at(gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(guard_red_source), "SharedTypeSharingDisagreement", "Set")
-  (rows |> count) >= 1
+  let census = gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(guard_red_source)
+  (blocking_rows_at(census, "SharedTypeSharingDisagreement", "Set") |> count) >= 1
+    && blocking_rows_are_only_sharing_disagreement(census: census)
 }
 
 // TWIN: the consistent (generic) Set<T> is not refused.
@@ -122,11 +136,16 @@ test data w_homonym_foreign_value_ops_emit_own_representation: gunbc.instruments
 // not: the residual leaf answer and the identity answer could not both hold at value and type sites
 // (Option B keeps value sites on the leaf), so the (1b) guard refuses the leaf, located, naming both
 // declarers -- it never silently takes std's Rc.
-data homonym_const_clash_source: String = "module fx.homonym.const_clash\nimport std.decl_ref \{ DeclarationRef \}\nimport std.types \{ Bool, Int, String \}\n\ntype DeclarationRef \{ count: Int, rank: Int \}\n\nfn read_std(r: DeclarationRef) -> String \{ r.decl_name \}\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ count: 1, rank: 2 \} \}\n"
+// The std declaration enters through its constructor function, not by importing its name: importing
+// `DeclarationRef` beside a local `DeclarationRef` is refused ImportShadowedByLocalDefinition at
+// resolution (and the field read then fails on the local record), which is a different subject from the
+// one this cell names -- two declarations of one leaf, each referenced as itself.
+data homonym_const_clash_source: String = "module fx.homonym.const_clash\nimport std.decl_ref \{ decl_ref \}\nimport std.types \{ Int, String \}\n\ntype DeclarationRef \{ count: Int, rank: Int \}\n\nfn std_name() -> String \{ decl_ref(module_path: \"m\", decl_name: \"d\").decl_name \}\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ count: 1, rank: 2 \} \}\n"
 
 test fn w_homonym_marking_differs_is_refused_naming_declarers() -> Bool {
-  let rows = blocking_rows_at(gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(homonym_const_clash_source), "SharedTypeSharingDisagreement", "DeclarationRef")
-  (rows |> count) >= 1
+  let census = gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(homonym_const_clash_source)
+  (blocking_rows_at(census, "SharedTypeSharingDisagreement", "DeclarationRef") |> count) >= 1
+    && blocking_rows_are_only_sharing_disagreement(census: census)
 }
 
 // Its TWIN: the same constant foreign homonym compiled WITHOUT the std import has one unmarked
