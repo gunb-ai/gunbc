@@ -1,6 +1,8 @@
 module test.claim.host.host_held_state_collector_scratch_wet_witness
 
 // THE SCRATCH-ROOT HALF OF THE WET COLLECTOR CONTROLS, ENROLLED IN THE REQUIRED FLOOR. These are the five wet
+// claims that act on a host path only under a directory the claim itself mints, plus the one claim that judges the
+// allocation guard over data and calls no host operation at all -- six claims in the module,
 // claims of node://host-held-state-has-declared-retention that run ONLY under a directory the claim itself mints
 // with mktemp (`/tmp/gunbc-host-held-state-wet-<label>.XXXXXX`): every entry is created here, listed here, aged by
 // the run's declared instant and removed here, and the root is gone when the claim returns. Nothing in this module
@@ -57,7 +59,9 @@ import test.claim.host.host_held_state_collector_wet_witness {
   wet_invocation_dry_a,
   wet_invocation_dry_b,
   wet_record_name,
-  wet_scratch,
+  wet_scratch_allocation, WetScratchAcquired, WetScratchFailed,
+  wet_scratch_acquire, wet_scratch_stages, wet_scratch_stage_at, wet_scratch_is_acquired,
+  wet_scratch_may_operate, wet_scratch_path,
   wet_done_dir,
   wet_make_record,
   wet_exists,
@@ -77,8 +81,7 @@ import test.claim.host.host_held_state_collector_wet_witness {
 // The report says one release whose effect RAN, and the entry is gone when the claim looks for it -- looked for
 // by a route that is not the collector's own listing, so the claim cannot be satisfied by the same call the
 // removal used.
-test fn a_record_past_its_retention_is_removed_and_reported() -> Bool {
-  let scratch = wet_scratch(label: "released")
+fn scratch_released_run(scratch: String) -> Bool {
   let name = wet_record_name(invocation: wet_invocation_released)
   let made = wet_make_record(scratch: scratch, name: name)
   let pass = host_held_state_drain(
@@ -97,14 +100,24 @@ test fn a_record_past_its_retention_is_removed_and_reported() -> Bool {
   ran && gone && cleaned
 }
 
+test fn a_record_past_its_retention_is_removed_and_reported() -> Bool {
+  let mint = wet_scratch_acquire(label: "released")
+  if wet_scratch_may_operate(allocation: mint) {
+    scratch_released_run(scratch: wet_scratch_path(allocation: mint))
+  } else {
+    // Nothing was allocated: setup, drain, readback and cleanup all live in the branch above, so this
+    // branch performs no operation at all and the claim reports the failure honestly.
+    false
+  }
+}
+
 // ── CONTROL 1, ON THE REAL ROUTE: AN ENTRY INSIDE ITS RETENTION IS KEPT ─────────────────────────
 //
 // The same drain, the same class, the same apply mode, the entry the claim just made: at the host's own instant
 // nothing is released, the action is a KEEP that names the retention, and the directory is still there. This is
 // the positive control that keeps the removal route honest -- a collector that removed everything would pass the
 // claim above and fail this one.
-test fn a_record_inside_its_retention_is_kept_and_left_in_place() -> Bool {
-  let scratch = wet_scratch(label: "kept")
+fn scratch_kept_run(scratch: String) -> Bool {
   let name = wet_record_name(invocation: wet_invocation_kept)
   let made = wet_make_record(scratch: scratch, name: name)
   let pass = host_held_state_drain(
@@ -126,6 +139,17 @@ test fn a_record_inside_its_retention_is_kept_and_left_in_place() -> Bool {
   kept && still_there && cleaned
 }
 
+test fn a_record_inside_its_retention_is_kept_and_left_in_place() -> Bool {
+  let mint = wet_scratch_acquire(label: "kept")
+  if wet_scratch_may_operate(allocation: mint) {
+    scratch_kept_run(scratch: wet_scratch_path(allocation: mint))
+  } else {
+    // Nothing was allocated: setup, drain, readback and cleanup all live in the branch above, so this
+    // branch performs no operation at all and the claim reports the failure honestly.
+    false
+  }
+}
+
 // ── A REMOVAL TAKES THE PATH ITS RETENTION RELEASED, AND NOTHING BESIDE IT ─────────────────────
 //
 // The entry is a DIRECTORY, so "removed" could silently mean far more than the one entry: this is where a
@@ -133,8 +157,7 @@ test fn a_record_inside_its_retention_is_kept_and_left_in_place() -> Bool {
 // retention releases, and a third name the screen refuses (it is not an exit record at all, so no age is ever
 // read for it and it must survive): after an apply run the two released directories are gone, the refused name
 // is still there, and the done directory itself is still there to hold it.
-test fn the_run_removes_only_the_records_its_retention_released() -> Bool {
-  let scratch = wet_scratch(label: "siblings")
+fn scratch_siblings_run(scratch: String) -> Bool {
   let released_a = wet_record_name(invocation: wet_invocation_sibling_a)
   let released_b = wet_record_name(invocation: wet_invocation_sibling_b)
   let foreign = "not-a-record"
@@ -160,13 +183,23 @@ test fn the_run_removes_only_the_records_its_retention_released() -> Bool {
   both_released && gone && foreign_survives && done_dir_survives && cleaned
 }
 
+test fn the_run_removes_only_the_records_its_retention_released() -> Bool {
+  let mint = wet_scratch_acquire(label: "siblings")
+  if wet_scratch_may_operate(allocation: mint) {
+    scratch_siblings_run(scratch: wet_scratch_path(allocation: mint))
+  } else {
+    // Nothing was allocated: setup, drain, readback and cleanup all live in the branch above, so this
+    // branch performs no operation at all and the claim reports the failure honestly.
+    false
+  }
+}
+
 // ── AN UNREADABLE ROOT REFUSES THE PASS WITHOUT TOUCHING IT ─────────────────────────────────────
 //
 // A root that cannot be listed is not an empty root: the pass is REFUSED with the listing's own words, and no
 // action is produced for anything. This is what a mistyped instance root does -- nothing is removed from a
 // directory the collector could not read.
-test fn a_root_that_cannot_be_listed_refuses_the_pass_and_acts_on_nothing() -> Bool {
-  let scratch = wet_scratch(label: "nolist")
+fn scratch_nolist_run(scratch: String) -> Bool {
   let pass = host_held_state_drain(
     class: ExitSpoolDoneStage,
     instance_root: scratch,
@@ -182,14 +215,24 @@ test fn a_root_that_cannot_be_listed_refuses_the_pass_and_acts_on_nothing() -> B
   refused && cleaned
 }
 
+test fn a_root_that_cannot_be_listed_refuses_the_pass_and_acts_on_nothing() -> Bool {
+  let mint = wet_scratch_acquire(label: "nolist")
+  if wet_scratch_may_operate(allocation: mint) {
+    scratch_nolist_run(scratch: wet_scratch_path(allocation: mint))
+  } else {
+    // Nothing was allocated: setup, drain, readback and cleanup all live in the branch above, so this
+    // branch performs no operation at all and the claim reports the failure honestly.
+    false
+  }
+}
+
 // ── A DRY RUN OVER A REAL ROOT REMOVES NOTHING ─────────────────────────────────────────────────
 //
 // The property the first srv1 pass depends on. Same root, same entries, same instant, dry run: every release
 // reaches the report with its effect NOT ATTEMPTED and its words say "dry run", and both directories are still
 // on disk afterwards. If a dry run ever grows a route to the removal, this claim fails on the host rather than
 // in a report.
-test fn a_dry_run_over_a_real_root_removes_nothing() -> Bool {
-  let scratch = wet_scratch(label: "dryrun")
+fn scratch_dryrun_run(scratch: String) -> Bool {
   let name_a = wet_record_name(invocation: wet_invocation_dry_a)
   let name_b = wet_record_name(invocation: wet_invocation_dry_b)
   let made = wet_make_record(scratch: scratch, name: name_a) && wet_make_record(scratch: scratch, name: name_b)
@@ -212,4 +255,44 @@ test fn a_dry_run_over_a_real_root_removes_nothing() -> Bool {
   let both_still_there = wet_exists(scratch: scratch, name: name_a) && wet_exists(scratch: scratch, name: name_b)
   let cleaned = wet_remove_scratch(scratch: scratch)
   would_remove && both_still_there && cleaned
+}
+
+test fn a_dry_run_over_a_real_root_removes_nothing() -> Bool {
+  let mint = wet_scratch_acquire(label: "dryrun")
+  if wet_scratch_may_operate(allocation: mint) {
+    scratch_dryrun_run(scratch: wet_scratch_path(allocation: mint))
+  } else {
+    // Nothing was allocated: setup, drain, readback and cleanup all live in the branch above, so this
+    // branch performs no operation at all and the claim reports the failure honestly.
+    false
+  }
+}
+
+// ── THE ALLOCATION GUARD, JUDGED OVER DATA AND WITH NO HOST CALL ───────────────────────────────
+//
+// Why this claim calls nothing: the module's isolation premise is that a claim which minted nothing touches
+// nothing. `mktemp -d` reports its outcome as two separate projections (stdout into path, the exit into success),
+// so a failed allocation yields an empty path -- and a done directory built on an empty root is the ABSOLUTE path
+// /attempt-exit-spool/done, outside any directory the claim acquired. So the operations are decided from the
+// verdict before anything runs, as a list. A supplied failed allocation plans no setup, no drain, no readback and
+// no cleanup and may operate nowhere; a supplied success plans the four operations by name. Nothing here touches
+// a path, which is the only reason the guard can be judged at all: the wet claims above cannot be run against a
+// host to show what a failed allocation would have done.
+test fn a_failed_scratch_allocation_plans_no_operation_and_a_successful_one_plans_the_four() -> Bool {
+  let failed = WetScratchFailed { reason: "supplied: mktemp -d printed nothing and exited nonzero" }
+  let acquired = WetScratchAcquired { path: "/tmp/a-name-this-claim-only-carries-and-never-touches" }
+  let failed_plans_nothing = count(wet_scratch_stages(acquired: false)) == 0
+    && !wet_scratch_may_operate(allocation: failed)
+    && wet_scratch_is_acquired(allocation: failed) == false
+    && wet_scratch_path(allocation: failed) == ""
+  let success_plans_the_four = count(wet_scratch_stages(acquired: true)) == 4
+    && wet_scratch_may_operate(allocation: acquired)
+    && wet_scratch_is_acquired(allocation: acquired) == true
+    && wet_scratch_path(allocation: acquired) == "/tmp/a-name-this-claim-only-carries-and-never-touches"
+    && wet_scratch_stage_at(index: 0) == "setup"
+    && wet_scratch_stage_at(index: 1) == "drain"
+    && wet_scratch_stage_at(index: 2) == "readback"
+    && wet_scratch_stage_at(index: 3) == "cleanup"
+    && wet_scratch_stage_at(index: 4) == ""
+  failed_plans_nothing && success_plans_the_four
 }

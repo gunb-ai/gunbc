@@ -98,8 +98,60 @@ fn wet_record_name(invocation: String) -> String {
   join([wet_node_id, "+", wet_attempt_key, "+worker+", invocation, "+exit-code+exited+1"], "")
 }
 
-fn wet_scratch(label: String) -> String {
-  shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc-host-held-state-wet-", label, ".XXXXXX"], "")).path
+// THE SCRATCH ROOT A CLAIM OWNS, WITH ITS ALLOCATION VERDICT PRESERVED. DirWithTemplate projects stdout into
+// `path` and the exit into `success` SEPARATELY (extdeps.shell), so a failed `mktemp -d` hands back an empty path
+// along with its false. A root built on "" is absolute -- wet_done_dir("") is /attempt-exit-spool/done -- so a
+// claim that minted nothing would set up, drain, read back and clean up OUTSIDE any directory it acquired. The
+// verdict therefore travels with the path, and the operations a claim may run are decided from it as data BEFORE
+// any effect: a failed allocation plans nothing. (gunbc.design_argument::witness_one_interface: a claim may read
+// the host, never lean on it.)
+type wet_scratch_allocation
+  = WetScratchAcquired { path: String }
+  | WetScratchFailed { reason: String }
+
+fn wet_scratch_acquire(label: String) -> wet_scratch_allocation {
+  let mint = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc-host-held-state-wet-", label, ".XXXXXX"], "") as FilePath)
+  if mint.success && (mint.path as String) != "" {
+    WetScratchAcquired { path: mint.path as String }
+  } else {
+    WetScratchFailed { reason: "mktemp -d returned no directory for this claim" }
+  }
+}
+
+// THE OPERATIONS A SCRATCH CLAIM RUNS, decided by the allocation verdict ALONE and spelled as data. A claim enters
+// setup, drain, readback and cleanup only where this list carries them, so the guard is one judgement over a
+// value rather than a clause that could be forgotten per operation.
+fn wet_scratch_stages(acquired: Bool) -> List<String> {
+  if acquired {
+    ["setup", "drain", "readback", "cleanup"]
+  } else {
+    []
+  }
+}
+
+fn wet_scratch_stage_at(index: Int) -> String {
+  match wet_scratch_stages(acquired: true) |> skip(n: index) |> first() {
+    Present { value: stage } => stage
+    Absent => ""
+  }
+}
+
+fn wet_scratch_is_acquired(allocation: wet_scratch_allocation) -> Bool {
+  match allocation {
+    WetScratchAcquired { path: _ } => true
+    WetScratchFailed { reason: _ } => false
+  }
+}
+
+fn wet_scratch_may_operate(allocation: wet_scratch_allocation) -> Bool {
+  count(wet_scratch_stages(acquired: wet_scratch_is_acquired(allocation: allocation))) > 0
+}
+
+fn wet_scratch_path(allocation: wet_scratch_allocation) -> String {
+  match allocation {
+    WetScratchAcquired { path: p } => p
+    WetScratchFailed { reason: _ } => ""
+  }
 }
 
 fn wet_done_dir(scratch: String) -> String {
