@@ -399,10 +399,11 @@ fn module_file_presence_acquired(
       match acquisition_presence_decision(path: path, acquisition: acquisition) {
         AcquisitionHeld { path: p } =>
           ModuleFileRead { path: p, declared_module: module_name, imports: [] }
+        // RED r19-f3: enumerated absence left UNESTABLISHED -- the fold must refuse.
         AcquisitionEnumeratedAbsent { path: p, directory: d } => ModuleFileAbsent {
           path: p,
-          established: true,
-          cause: concat("not acquired under ", concat(d, ": the acquisition enumerated this directory and holds no such file"))
+          established: false,
+          cause: concat("RED r19: absence under ", concat(d, " is not established"))
         }
         AcquisitionOutside { path: p } => match listed_entry_presence(
           directory: parent_directory_of(path: p),
