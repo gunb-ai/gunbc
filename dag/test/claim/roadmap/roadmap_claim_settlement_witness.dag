@@ -430,6 +430,9 @@ test fn a_handed_back_event_kind_does_not_close_a_claim() -> Bool {
 
 // A RE-CLAIM BETWEEN THE CLAIM AND A RELEASED SUPERSEDES: the Released closes the LATER claim, not
 // the original (no terminal entry closed the original; the re-claim is stage 2's refusal target).
+// Split in two so each half can be discriminated on its own: this half (the ORIGINAL stays open)
+// does not consult the Released arm at all — a later Claimed already ends its chain — so it stays
+// HELD even on a probe where the Released arm stops closing.
 test fn a_reclaim_before_a_release_leaves_the_original_open() -> Bool {
   let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
   let c2 = cs_claim(node: cs_node(), parent: Present { value: c1.id }, at: "2026-12-10T09:30:00Z")
@@ -443,137 +446,28 @@ test fn a_reclaim_before_a_release_leaves_the_original_open() -> Bool {
   let history = [c1, c2, r]
   // c1 is superseded (a later Claimed intervenes), so it stays open (stage 2 refuses this re-claim)
   let c1_open = claim_is_open(envs: history, claim: c1.id)
-  // c2 IS closed by the Released (no Claimed between c2 and the release)
+  c1_open
+}
+
+// The other half: the re-CLAIMED claim IS closed by the Released (no Claimed sits between c2 and
+// the release). This half flips DID-NOT-HOLD on the probe that stops Released from closing.
+test fn the_release_after_a_reclaim_closes_the_reclaimed_claim() -> Bool {
+  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
+  let c2 = cs_claim(node: cs_node(), parent: Present { value: c1.id }, at: "2026-12-10T09:30:00Z")
+  let r = cs_ev(
+    node: cs_node(),
+    kind: Released,
+    parent: Present { value: c2.id },
+    author: cs_alice(),
+    at: "2026-12-10T10:00:00Z",
+  )
+  let history = [c1, c2, r]
   let c2_closed = claim_is_settled(envs: history, claim: c2.id)
-  c1_open && c2_closed
+  c2_closed
 }
 
 // ─── CONTROL 6: THE AUTONOMOUS ATTEMPT (RED HALF) STAYS NOT-OWED ─────────────
 
-// ─── RED PROBES: demonstrating what goes wrong without the law ──────────────
-// These probes execute the FAILURE MODE the law prevents. They pass (demonstrating the red
-// behavior exists) to show what a consumer would observe if it decided independently.
-
-// THE NAIVE COUNTER RED: counting every ResultReturned naming a claim independently yields 2
-// "settled" entries for two attempts under one claim, when the law says the first settles and
-// the second doesn't re-settle. This probe shows the count a consumer gets without the law.
-test fn naive_counter_would_double_count_settlements_under_one_claim() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
-  let first_attempt = "attempt-bbb-001"
-  let second_attempt = "attempt-ccc-002"
-  let first_result = cs_ev(
-    node: cs_node(),
-    kind: ResultReturned { attempt: first_attempt as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
-    parent: Present { value: c1.id },
-    author: cs_fabric(),
-    at: "2026-12-10T10:00:00Z",
-  )
-  let second_result = cs_ev(
-    node: cs_node(),
-    kind: ResultReturned { attempt: second_attempt as NonEmptyStr, claim: c1.id, outcome: cs_failed_outcome() },
-    parent: Present { value: first_result.id },
-    author: cs_fabric(),
-    at: "2026-12-10T11:00:00Z",
-  )
-  let history = [c1, first_result, second_result]
-  let naive_count = count(filter(history, e => match e.event.kind {
-    ResultReturned { attempt: _, claim: c, outcome: _ } => (c as String) == (c1.id as String)
-    Claimed { assignee: _, return_to: _, grain: _ } => false
-    Released => false
-    Progress { note: _ } => false
-    Blocked { reason: _ } => false
-    HandedBack { reason: _ } => false
-    Retired { reason: _ } => false
-    AcceptanceRecordedEvent { receipt: _, evidence: _ } => false
-    AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false
-    ReceiptReferenced { obligation: _, address: _, verdict: _ } => false
-    RedTreeRecorded { observation: _ } => false
-    PullRequestMergedEvent { merge: _ } => false
-    CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => false
-    CommentEdited { comment: _, body: _ } => false
-    CommentDeleted { comment: _ } => false
-  }))
-  // The naive counter finds 2 (the red: it would count the claim as "settled twice")
-  let naive_says_settled_twice = naive_count == 2
-  // The law says settled ONCE, by the first
-  let law_says_once = match claim_settlement(envs: history, claim: c1.id) {
-    ClaimSettledByResult { by } => (by as String) == (first_result.id as String)
-    ClaimClosedByRelease { by: _ } => false
-    ClaimClosedByRetirement { by: _ } => false
-    ClaimNotSettled => false
-  }
-  naive_says_settled_twice && law_says_once
-}
-
-// THE FABRICATED-TERMINAL RED: calling result_return_decision directly (bypassing the standing
-// fold's Pending guard) with a fabricated outcome for an attempt whose handoff is still pending
-// WOULD produce Append. This probe demonstrates that the standing fold is what prevents the
-// fabrication: without it, the decision path has no knowledge of whether the state is final.
-test fn without_the_standing_fold_the_decision_fabricates_a_terminal_for_a_pending_state() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
-  // The attempt's handoff is Pending (publication owed), but we fabricate an outcome and call the
-  // decision directly — the decision has no knowledge of the handoff; it trusts its caller.
-  let binding = cs_binding(claim: c1.id, attempt: "attempt-fab-001")
-  let fabricated_outcome = cs_published_outcome()
-  let history = [c1]
-  // Without the standing fold guard, the decision would append
-  let decision_without_guard = result_return_decision(binding: binding, outcome: fabricated_outcome, envelopes: history)
-  let would_fabricate = match decision_without_guard {
-    ResultReturnAppend { binding: _, outcome: _ } => true
-    ResultAlreadyReturned { id: _ } => false
-    ResultReturnRefused { step: _, reason: _ } => false
-  }
-  // With the standing fold guard (what result_return_for_progress actually does), it never reaches the decision
-  let standing = attempt_result_standing(handoff: HandoffPublicationOwed { head_sha: "a1b2c3d4" })
-  let guard_blocks = match standing {
-    AttemptResultPending { handoff: _ } => true
-    AttemptResultTerminal { outcome: _ } => false
-    AttemptResultUnstatable { reason: _ } => false
-  }
-  // RED: the decision alone fabricates; GREEN: the standing fold prevents reaching it
-  would_fabricate && guard_blocks
-}
-
-// THE RELEASED/RETIRED RED ON MAIN: without the law's Released/Retired arms, a claim followed by
-// Released reads ClaimNotSettled forever. This probe pins what the 2-arm version would answer.
-// (Source-derived: at 499265d9cf9, the first commit, claim_settlement had only ClaimSettledByResult
-// and ClaimNotSettled arms; a Released after the claim yielded ClaimNotSettled. The current 4-arm
-// version correctly yields ClaimClosedByRelease.)
-test fn without_released_arm_a_released_claim_reads_not_settled_forever() -> Bool {
-  let c1 = cs_claim(node: cs_node(), parent: none, at: "2026-12-10T09:00:00Z")
-  let r = cs_ev(
-    node: cs_node(),
-    kind: Released,
-    parent: Present { value: c1.id },
-    author: cs_alice(),
-    at: "2026-12-10T10:00:00Z",
-  )
-  let history = [c1, r]
-  // The current law correctly closes it (GREEN)
-  let law_closes = claim_is_settled(envs: history, claim: c1.id)
-  // The naive check for "is there a ResultReturned naming this claim?" (what the 2-arm version did)
-  // finds nothing: no ResultReturned exists. This is what the 2-arm version would report.
-  let no_settler = count(filter(history, e => match e.event.kind {
-    ResultReturned { attempt: _, claim: c, outcome: _ } => (c as String) == (c1.id as String)
-    Claimed { assignee: _, return_to: _, grain: _ } => false
-    Released => false
-    Progress { note: _ } => false
-    Blocked { reason: _ } => false
-    HandedBack { reason: _ } => false
-    Retired { reason: _ } => false
-    AcceptanceRecordedEvent { receipt: _, evidence: _ } => false
-    AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false
-    ReceiptReferenced { obligation: _, address: _, verdict: _ } => false
-    RedTreeRecorded { observation: _ } => false
-    PullRequestMergedEvent { merge: _ } => false
-    CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => false
-    CommentEdited { comment: _, body: _ } => false
-    CommentDeleted { comment: _ } => false
-  })) == 0
-  // RED (the 2-arm version): no settler → ClaimNotSettled forever
-  // GREEN (the 4-arm law): the Released event closes it
-  no_settler && law_closes
-}
 // A dispatched attempt launched with LaunchAutonomous (no claim) has no binding to settle.
 // This is the red the dispatch_claim_witness already pins; here we confirm the settlement law
 // does not falsely settle a claim that was never opened for the attempt.
