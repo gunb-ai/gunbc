@@ -262,7 +262,7 @@ import v1.compiler.infer {
   is_where_refinement_type,
   call_args_by_name,
   caller_resource_requirements, established_resource_binding,
-  key_realization_judgment, KeyRealizationJudgment, KeyRealizationAdmitted, KeyRealizationNotAdmitted, KeyRealizationAmbiguous, KeyRealizationInconsistent,
+  key_realization_judgment, KeyRealizationJudgment, KeyRealizationAdmitted, KeyRealizationNotAdmitted, KeyRealizationRootRefused, KeyRealizationAmbiguous, KeyRealizationInconsistent,
   map_key_realization_evidence, MapKeyRealizationEvidence, MapKeyEvidenceAdmitted, MapKeyEvidenceNoOpinion, MapKeyEvidenceStructural, MapKeyEvidenceGenericBinder, MapKeyEvidenceRefused
 }
 import v1.compiler.infer_emit_info {
@@ -9337,9 +9337,10 @@ fn emit_sealed_struct_accessors(name: String, type_params: String, generic_param
 // NOTHING unless this type is (a) a map key, (b) non-generic, and (c) the ONE key-realization judgment
 // says Admitted -- then the Eq delegates to the route's current comparison and the Hash to the admitted
 // realization's String projection. NotAdmitted (no admission row, or generic, or not a key) renders "",
-// which the caller reads as "ordinary derive eligibility stands". Ambiguous or Inconsistent renders a
-// located `compile_error!`: an explicit-but-broken admission REFUSES, it never falls back to the derived
-// field PartialEq (the caller also suppresses the ordinary derives because this string is non-empty).
+// which the caller reads as "ordinary derive eligibility stands". RootRefused, Ambiguous or Inconsistent
+// renders a located `compile_error!`: a carrier whose declared route is not admitted at the root, or an
+// explicit-but-broken admission, REFUSES at the key demand, it never falls back to the derived field
+// PartialEq (the caller also suppresses the ordinary derives because this string is non-empty).
 // The Eq NEVER compares fields, so it never re-implements the recursion as a second authority.
 fn key_realization_delegating_impls(name: String, map_key_required: Bool, generic_param_names: List<String>, owner_module: String) -> String {
   if !map_key_required || (generic_param_names |> count) != 0 { "" }
@@ -9354,6 +9355,8 @@ fn key_realization_delegating_impls(name: String, map_key_required: Bool, generi
           "\nimpl std::hash::Hash for ", name, " { fn hash<__H: std::hash::Hasher>(&self, state: &mut __H) { std::hash::Hash::hash(&(", hash_target, "(Rc::new(self.clone())).digest), state) } }"
         )
       KeyRealizationNotAdmitted => ""
+      KeyRealizationRootRefused { carrier: carrier } =>
+        concat("\n", emit_rust_compile_error_expr(message: concat("key realization for map-key carrier ", carrier, " is refused: its equality is hosted outside the kernel and its declared route is not admitted at the root; the key demand must state the relation it intends")), ";")
       KeyRealizationAmbiguous { carrier: carrier } =>
         concat("\n", emit_rust_compile_error_expr(message: concat("key-realization admission for map-key carrier ", carrier, " is ambiguous (more than one admission or route row names it); the key demand refuses rather than silently choosing one")), ";")
       KeyRealizationInconsistent { carrier: carrier, reason: reason } =>

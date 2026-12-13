@@ -3954,8 +3954,13 @@ data key_realization_admissions: List<KeyRealizationAdmission> = [
 //   (1) the key-realization admission -- this carrier's declared relation has a valid hash realization;
 //   (2) the existing equality route -- what the comparison MEANS, and whether it is admitted at the root.
 // Three honest outcomes, never collapsed:
-//   NotAdmitted -- the carrier has no admission row: ordinary derive eligibility stands (the consumer-
-//     migration gate that refuses a bare Node/Edge key is a SEPARATE obligation, not made here).
+//   NotAdmitted -- the carrier has no admission row and no equality route names it: ordinary derive
+//     eligibility stands.
+//   RootRefused -- the carrier has no admission row but its equality route declares it NOT admitted at
+//     the root (v2.std.node::Node, v2.std.node::Edge: equality hosted outside the kernel): a key demand
+//     on it refuses where it is written -- the judgment never falls through to the ordinary derive
+//     eligibility, so the source must state the relation it intends (the consumer-migration gate;
+//     gunbc.roadmap::routed-carrier-key-equality-realization).
 //   Admitted    -- exactly one well-formed admission AND exactly one route, agreeing on the carrier, the
 //     route admitted at the root, both naming their functions: the emitter delegates Eq to the route's
 //     current comparison and Hash to the admitted realization (a route change flows through).
@@ -3965,6 +3970,7 @@ data key_realization_admissions: List<KeyRealizationAdmission> = [
 type KeyRealizationJudgment
   = KeyRealizationAdmitted { comparison: DeclarationRef, hash: DeclarationRef }
   | KeyRealizationNotAdmitted
+  | KeyRealizationRootRefused { carrier: String }
   | KeyRealizationAmbiguous { carrier: String }
   | KeyRealizationInconsistent { carrier: String, reason: String }
 
@@ -3975,7 +3981,11 @@ fn key_realization_judgment(owner_module: String, declared_name: String) -> KeyR
   let adm_count = adm_rows |> count
   let route_count = route_rows |> count
   if adm_count == 0 {
-    KeyRealizationNotAdmitted
+    if (route_rows |> filter(d => !d.admitted_at_root) |> count) > 0 {
+      KeyRealizationRootRefused { carrier: carrier }
+    } else {
+      KeyRealizationNotAdmitted
+    }
   } else if adm_count > 1 {
     KeyRealizationAmbiguous { carrier: carrier }
   } else {
@@ -4037,8 +4047,11 @@ fn key_realization_judgment(owner_module: String, declared_name: String) -> KeyR
 //    consumes the identities the emitter consumed - no second roster, no NodeOccurrence exception,
 //    no decision beside the judgment.
 //  - Refused: the JUDGMENT itself refused - several admission rows matched the carrier (Ambiguous),
-//    or it is admitted yet inconsistent (no route, no named comparison, or its declared equality is
-//    not admitted at the root). The runtime refuses the operation instead of comparing structurally:
+//    it is admitted yet inconsistent (no route, no named comparison, or its declared equality is
+//    not admitted at the root), or a key demand names a carrier whose equality is hosted outside the
+//    kernel and whose declared route is not admitted at the root (RootRefused: v2.std.node::Node,
+//    v2.std.node::Edge -- the consumer-migration gate; the source must state the relation it intends).
+//    The runtime refuses the operation instead of comparing structurally:
 //    a silent fallback here answers key questions by a relation the source never stated, which is
 //    the failure this row is written against (gunbc.design_argument::fail_closed).
 type MapKeyStructuralBasis
@@ -4087,6 +4100,8 @@ fn map_key_evidence_from_key_type(key_child: Node) -> MapKeyRealizationEvidence 
               hash: h
             }
           KeyRealizationNotAdmitted => MapKeyEvidenceStructural { basis: MapKeyStructuralDeclaredNotAdmitted }
+          KeyRealizationRootRefused { carrier: carrier } =>
+            MapKeyEvidenceRefused { at: key_child, carrier: carrier, reason: "the carrier's equality is hosted outside the kernel and its declared route is not admitted at the root; a key demand on it must state the relation it intends" }
           KeyRealizationAmbiguous { carrier: carrier } =>
             MapKeyEvidenceRefused { at: key_child, carrier: carrier, reason: "the carrier matches more than one key realization admission, so the source does not name one relation" }
           KeyRealizationInconsistent { carrier: carrier, reason: why } =>

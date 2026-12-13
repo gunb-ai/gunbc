@@ -2943,3 +2943,211 @@ fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
         "a generic binder key is UNJUDGED -- never assumed admitted"
     );
 }
+
+// ──────────────────────────────────────────────────────────────────────────────────────────────
+// THE BARE-CARRIER KEY DEMAND (gunbc.roadmap::routed-carrier-key-equality-realization, the
+// consumer-migration gate). v2.std.node::Node and ::Edge host their equality OUTSIDE the kernel and
+// their equality_route_declarations rows keep admitted_at_root false, so a key demand on a BARE one
+// must refuse where it is written -- the ONE judgment answers RootRefused, the key evidence is Refused,
+// and both the delegating impls and the write site render located emission refusals. The judgment
+// never falls through to the derived field PartialEq for a declared-route carrier, while an ordinary
+// hand-written record with no route at all keeps NotAdmitted (ordinary derive eligibility stands).
+// The discriminating red rides the acceptance probe: deleting the judgment's RootRefused branch (a
+// production-only change) turns every Refused assertion below into the structural fall-through.
+// ──────────────────────────────────────────────────────────────────────────────────────────────
+fn bare_carrier_typed_map_param(
+    fn_name: &str,
+    param_name: &str,
+) -> (
+    Rc<crate::v1_std_core::Node>,
+    Rc<im::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+) {
+    let roots = ["dag".to_string(), "src/v2".to_string()];
+    let (_sources, intern, si, _modules, graph) =
+        graph_from_scoped("dag/test/fixture/key_realization_bare_carrier.dag", &roots);
+    let scope = Rc::new(infer::DeclarationScope::ReachableFrom {
+        requested: Rc::new(im::Vector::from(vec!["bkc_entry".to_string()])),
+    });
+    let pass = infer::typecheck_with_provider_roots(
+        graph.clone(),
+        si.clone(),
+        intern.clone(),
+        scope,
+        Rc::new(im::Vector::new()),
+        true,
+    );
+    assert!(
+        pass.diagnostics.is_empty(),
+        "the bare-carrier fixture typechecks before the key demand is judged: {:?}",
+        pass.diagnostics
+            .iter()
+            .map(|d| format!("{:?}", d))
+            .collect::<Vec<_>>()
+    );
+    for m in pass.graph.modules.iter() {
+        for item in m.items.iter() {
+            if item.name == fn_name {
+                for p in item.params.iter() {
+                    if p.name == param_name {
+                        if p.inferred.is_some() {
+                            return (p.clone(), si.clone());
+                        }
+                        if p.type_annotation.is_some() {
+                            return (p.clone(), si.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    panic!("typed {fn_name} has its {param_name} parameter");
+}
+
+#[test]
+fn the_one_judgment_refuses_a_bare_carrier_key_demand_and_not_an_ordinary_record() {
+    let refused = crate::v1_compiler_infer::key_realization_judgment(
+        "v2.std.node".to_string(),
+        "Node".to_string(),
+    );
+    assert!(
+        matches!(
+            refused.as_ref(),
+            crate::v1_compiler_infer::KeyRealizationJudgment::KeyRealizationRootRefused { carrier }
+                if carrier == "v2.std.node::Node"
+        ),
+        "a key demand on the bare Node carrier refuses through the DECLARED ROUTE, not through a missing admission"
+    );
+    let edge_refused = crate::v1_compiler_infer::key_realization_judgment(
+        "v2.std.node".to_string(),
+        "Edge".to_string(),
+    );
+    assert!(
+        matches!(
+            edge_refused.as_ref(),
+            crate::v1_compiler_infer::KeyRealizationJudgment::KeyRealizationRootRefused { carrier }
+                if carrier == "v2.std.node::Edge"
+        ),
+        "the bare Edge carrier's declared route refuses its key demand too"
+    );
+    assert!(
+        matches!(
+            crate::v1_compiler_infer::key_realization_judgment(
+                "v2.std.node".to_string(),
+                "NodeOccurrence".to_string(),
+            )
+            .as_ref(),
+            crate::v1_compiler_infer::KeyRealizationJudgment::KeyRealizationAdmitted { .. }
+        ),
+        "the admitted carrier still realizes through the route -- the refusal did not widen"
+    );
+    let homonym = crate::v1_compiler_infer::key_realization_judgment(
+        "test.fixture.key_realization_bare_carrier".to_string(),
+        "Node".to_string(),
+    );
+    assert!(
+        matches!(
+            homonym.as_ref(),
+            crate::v1_compiler_infer::KeyRealizationJudgment::KeyRealizationNotAdmitted
+        ),
+        "a same-named declaration in another module matches neither route row -- the join is by exact carrier identity"
+    );
+    let hand_written = crate::v1_compiler_infer::key_realization_judgment(
+        "test.fixture.key_realization_bare_carrier".to_string(),
+        "BkcHandWrittenKey".to_string(),
+    );
+    assert!(
+        matches!(
+            hand_written.as_ref(),
+            crate::v1_compiler_infer::KeyRealizationJudgment::KeyRealizationNotAdmitted
+        ),
+        "an ordinary hand-written record with no admission and no route keeps NotAdmitted -- RootRefused states the DECLARED route, not a missing admission"
+    );
+}
+
+#[test]
+fn a_bare_key_demand_on_a_root_refused_carrier_refuses_where_it_is_written() {
+    let (node_map, si) = bare_carrier_typed_map_param("bkc_node_key_reader", "m");
+    match crate::v1_compiler_infer::map_key_realization_evidence(node_map.clone(), si.clone())
+        .as_ref()
+    {
+        crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceRefused {
+            carrier,
+            reason,
+            ..
+        } => {
+            assert_eq!(
+                carrier.as_str(),
+                "v2.std.node::Node",
+                "the refusal names the carrier whose key demand it answers"
+            );
+            assert!(
+                reason.contains("not admitted at the root"),
+                "the refusal states why: {reason}"
+            );
+        }
+        other => panic!(
+            "a bare Node key demand must refuse, got {:?}",
+            std::mem::discriminant(other)
+        ),
+    }
+    let (edge_map, si) = bare_carrier_typed_map_param("bkc_edge_key_reader", "m");
+    assert!(
+        matches!(
+            crate::v1_compiler_infer::map_key_realization_evidence(edge_map, si.clone()).as_ref(),
+            crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceRefused { .. }
+        ),
+        "the bare Edge key demand refuses at its written position too"
+    );
+    // The discriminators: a hand-written key with no route keeps its structural standing.
+    let (hand_map, si) = bare_carrier_typed_map_param("bkc_hand_written_key_reader", "m");
+    assert!(
+        matches!(
+            crate::v1_compiler_infer::map_key_realization_evidence(hand_map, si)
+            .as_ref(),
+            crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceStructural {
+                basis: crate::v1_compiler_infer::MapKeyStructuralBasis::MapKeyStructuralDeclaredNotAdmitted
+            }
+        ),
+        "the hand-written key keeps the structural standing -- the refusal is about the declared route, not about derive eligibility"
+    );
+}
+
+#[test]
+fn a_bare_carrier_write_site_lowers_to_a_located_emission_refusal() {
+    let (node_param, _si) = bare_carrier_typed_map_param("bkc_node_key_reader", "m");
+    let verdict = crate::v1_compiler_emit_rust::admitted_map_write_bridge_verdict(
+        "rc_map_insert".to_string(),
+        Some(node_param.clone()),
+        crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
+    );
+    match verdict.as_ref() {
+        crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::RefuseMapWriteAt {
+            carrier,
+            reason,
+        } => {
+            assert_eq!(carrier.as_str(), "v2.std.node::Node");
+            let refusal = crate::v1_compiler_emit_rust::map_write_site_emission_refusal(
+                carrier.clone(),
+                reason.clone(),
+            );
+            assert!(
+                refusal.contains("compile_error") && refusal.contains("v2.std.node::Node"),
+                "the write site lowers to the located emission refusal naming the carrier, got {refusal}"
+            );
+        }
+        other => panic!(
+            "a bare-carrier write op must refuse at the site, got {:?}",
+            std::mem::discriminant(other)
+        ),
+    }
+    let (hand_param, _si) = bare_carrier_typed_map_param("bkc_hand_written_key_reader", "m");
+    assert_eq!(
+        crate::v1_compiler_emit_rust::admitted_map_write_bridge_verdict(
+            "rc_map_insert".to_string(),
+            Some(hand_param),
+            crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
+        ),
+        Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::KeepSelectedBridge),
+        "the hand-written key keeps the bridge its rows chose -- the refusal did not widen"
+    );
+}

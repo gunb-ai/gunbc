@@ -1,0 +1,71 @@
+module test.fixture.key_realization_bare_carrier
+
+import std.types { Bool, Int, Map, String }
+import std.algebra { empty_map, map_insert, map_lookup }
+import std.optional { Present, Absent }
+import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
+import v2.std.node { Atom, Edge, EdgeDeclaration, EdgeLabel, Node, NodeKind, StructuralEdgeLabel, TypeNode }
+import v2.std.node { CoreEdgeLabel, StructuralLabel }
+
+// THE BARE-CARRIER KEY DEMAND (gunbc.roadmap::routed-carrier-key-equality-realization, the
+// consumer-migration gate). `bkc_node_key_reader` and `bkc_edge_key_reader` demand v2.std.node::Node
+// and v2.std.node::Edge as MAP KEYS -- carriers whose equality is hosted outside the kernel and whose
+// equality_route_declarations rows keep admitted_at_root false. The ONE key-realization judgment
+// answers RootRefused for them, so the key evidence is Refused and the write site lowers to a located
+// emission refusal; the judgment never falls through to the derived field PartialEq. The witnesses are
+// cli_run's `a_bare_key_demand_on_a_root_refused_carrier_refuses_where_it_is_written` and
+// `a_bare_carrier_write_site_lowers_to_a_located_emission_refusal`.
+
+fn bkc_node_key_reader(m: Map<Node, Bool>, key: Node) -> Bool {
+  match map_lookup(m: m, key: key) {
+    Present { value: v } => v
+    Absent => false
+  }
+}
+
+fn bkc_edge_key_reader(m: Map<Edge, Bool>, key: Edge) -> Bool {
+  match map_lookup(m: m, key: key) {
+    Present { value: v } => v
+    Absent => false
+  }
+}
+
+// A hand-written key record with NO equality route and NO admission row: the judgment answers
+// NotAdmitted and ordinary derive eligibility stands -- the discriminator that keeps RootRefused a
+// statement about the DECLARED route, not about the absence of an admission.
+type BkcHandWrittenKey {
+  name: String
+}
+
+fn bkc_hand_written_key_reader(m: Map<BkcHandWrittenKey, Bool>, key: BkcHandWrittenKey) -> Bool {
+  match map_lookup(m: m, key: key) {
+    Present { value: v } => v
+    Absent => false
+  }
+}
+
+fn bkc_leaf() -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: ^bkc_leaf_symbol } },
+    children: [],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 11 } }
+  }
+}
+
+fn bkc_edge() -> Edge {
+  Edge {
+    label: StructuralLabel { label: CoreMarker { marker: ArrowBodyEdge } },
+    target: bkc_leaf(),
+    declaration: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 12 } } }
+  }
+}
+
+fn bkc_entry() -> Bool {
+  let node_key = bkc_leaf()
+  let edge_key = bkc_edge()
+  let hand_key = BkcHandWrittenKey { name: "hand" }
+  let node_answer = bkc_node_key_reader(m: map_insert(m: empty_map(), key: node_key, value: true), key: node_key)
+  let edge_answer = bkc_edge_key_reader(m: map_insert(m: empty_map(), key: edge_key, value: true), key: edge_key)
+  let hand_answer = bkc_hand_written_key_reader(m: map_insert(m: empty_map(), key: hand_key, value: true), key: hand_key)
+  node_answer && edge_answer && hand_answer
+}
