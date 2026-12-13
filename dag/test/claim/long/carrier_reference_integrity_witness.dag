@@ -258,60 +258,29 @@ fn carrier_union_refs() -> List<DeclarationRef> {
   )
 }
 
-fn carrier_readable_refs() -> List<DeclarationRef> {
-  filter(carrier_union_refs(), r => !carrier_ref_is_withheld(r: r) && !carrier_targets_a_withheld_home(r: r))
-}
-
-// Half A: homes cited by the doc-binds projection (row 131's own carrier population).
-fn carrier_doc_family_homes() -> List<String> {
-  carrier_distinct_homes(refs: filter(carrier_readable_refs(), r =>
-    any(xs: hand_authored_production_doc_declaration_refs(), predicate: fn(d) {
-      d.module_path == r.module_path && d.decl_name == r.decl_name
-    })))
-}
-
-// Half B: the complement of A over the distinct readable homes — a complement, so disjoint by
-// construction; the explicit check below re-proves disjointness AND coverage.
-fn carrier_other_family_homes() -> List<String> {
-  let all_homes = carrier_distinct_homes(refs: carrier_readable_refs())
-  let a = carrier_doc_family_homes()
-  filter(all_homes, h => !any(xs: a, predicate: fn(x) { x == h }))
-}
-
-fn carrier_split_disjoint_and_complete() -> Bool {
-  let all_homes = carrier_distinct_homes(refs: carrier_readable_refs())
-  let a = carrier_doc_family_homes()
-  let b = carrier_other_family_homes()
+// MEMOIZATION-FREE DATA FLOW (same ruling as the split): each claim materializes the four carrier
+// projections ONCE, binds them, and THREADS them through every gate and fold below. Recomputing a
+// projection inside a helper that already runs beside a live copy of it multiplies the interpreter's
+// retained parsed/derived values within one process and was observed to OOM-kill even a half-fold;
+// threading keeps exactly one materialization of each population alive per claim.
+fn carrier_split_disjoint_and_complete(
+  all_homes: List<String>,
+  a: List<String>,
+  b: List<String>
+) -> Bool {
   length(xs: a) > 0 && length(xs: b) > 0
     // disjoint: no home sits in both halves
     && !any(xs: a, predicate: fn(x) { any(xs: b, predicate: fn(y) { y == x }) })
-    // complete: every distinct readable home is in one of the halves (and nothing else can be,
-    // since B is A's complement — the equality below re-derives it from the source population)
+    // complete: every distinct readable home is in one of the halves
     && !any(xs: all_homes, predicate: fn(h) {
       !any(xs: a, predicate: fn(x) { x == h }) && !any(xs: b, predicate: fn(y) { y == h })
     })
 }
 
-// The shared pure gates: roster built, population non-empty, every pinned citation present in the
-// live withheld population, and no stray ref into a withheld home. Reads NOTHING.
-fn carrier_pure_gates() -> Bool {
-  let refs = carrier_union_refs()
-  if length(xs: refs) < 1 {
-    false
-  } else {
-    let withheld = filter(refs, r => carrier_ref_is_withheld(r: r))
-    let rest = filter(refs, r => !carrier_ref_is_withheld(r: r))
-    let pins_present = length(xs: filter(carrier_withheld_pairs, p => !any(xs: withheld, predicate: fn(r) {
-      r.module_path == p.module_path && r.decl_name == p.decl_name
-    }))) == 0
-    let no_stray = length(xs: filter(rest, r => carrier_targets_a_withheld_home(r: r))) == 0
-    pins_present && no_stray
-  }
-}
-
-// The shared fold: one keyed read per home in `homes`, five-arm resolution of that home's refs.
-fn carrier_folds_resolve(homes: List<String>) -> Bool {
-  let readable = carrier_readable_refs()
+// The shared fold: ONE keyed read per home in `homes` (the module's only reads), five-arm
+// resolution of that home's refs, over the THREADED readable population — nothing is recomputed
+// here, and the preparation is hoisted (one grammar/lex per claim).
+fn carrier_fold_homes(homes: List<String>, readable: List<DeclarationRef>) -> Bool {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => false
     Accepted { value: prepared, diagnostics: _ } => {
@@ -324,25 +293,61 @@ fn carrier_folds_resolve(homes: List<String>) -> Bool {
   }
 }
 
+// Pure gates shared by both inhabitance claims, over THREADED values: every pinned citation is
+// present in the live withheld population, and no other ref targets a withheld home (a new ref
+// into one is a STRAY that must go the claim RED rather than silently join the withheld set).
+fn carrier_pure_gates(withheld: List<DeclarationRef>, rest: List<DeclarationRef>) -> Bool {
+  let pins_present = length(xs: filter(carrier_withheld_pairs, p => !any(xs: withheld, predicate: fn(r) {
+    r.module_path == p.module_path && r.decl_name == p.decl_name
+  }))) == 0
+  let no_stray = length(xs: filter(rest, r => carrier_targets_a_withheld_home(r: r))) == 0
+  pins_present && no_stray
+}
+
 test fn carrier_ref_hand_authored_binds_all_resolve() -> Bool {
   // (1) the roster itself, unchanged from the deleted helper: the population is BUILT.
   match hand_authored_doc_binds_population() {
     HandAuthoredDocBindsDuplicateKey { key: _, first: _, duplicate: _ } => false
     HandAuthoredDocBindsBuilt { binds: binds } => {
-      // (2) pure gates: population non-empty, pins present, no strays, split disjoint+complete.
-      length(xs: binds) > 1 && carrier_pure_gates() && carrier_split_disjoint_and_complete()
-        // (3) HALF A: every doc-family home resolves through the keyed read, each opened once.
-        && carrier_folds_resolve(homes: carrier_doc_family_homes())
+      // (2) ONE materialization per population, threaded everywhere below. Reads NOTHING.
+      let refs = carrier_union_refs()
+      let withheld = filter(refs, r => carrier_ref_is_withheld(r: r))
+      let rest = filter(refs, r => !carrier_ref_is_withheld(r: r))
+      let readable = filter(rest, r => !carrier_targets_a_withheld_home(r: r))
+      let doc_refs = filter(readable, r => any(xs: hand_authored_production_doc_declaration_refs(), predicate: fn(d) {
+        d.module_path == r.module_path && d.decl_name == r.decl_name
+      }))
+      let homes_all = carrier_distinct_homes(refs: readable)
+      let homes_a = carrier_distinct_homes(refs: doc_refs)
+      let homes_b = filter(homes_all, h => !any(xs: homes_a, predicate: fn(x) { x == h }))
+      // (3) pure gates: populations non-empty, pins present, no strays, split disjoint+complete.
+      length(xs: binds) > 1 && length(xs: refs) > 0
+        && carrier_pure_gates(withheld: withheld, rest: rest)
+        && carrier_split_disjoint_and_complete(all_homes: homes_all, a: homes_a, b: homes_b)
+        // (4) HALF A: every doc-family home resolves through the keyed read, each opened once.
+        && carrier_fold_homes(homes: homes_a, readable: readable)
     }
   }
 }
 
 test fn carrier_instance_gap_refs_all_resolve() -> Bool {
-  // Same pure gates and split proof; HALF B: the roster/lambda-gate/list-gap family, disjoint from
-  // A and jointly complete with it. Each home in this half is opened exactly once here, and A's
-  // homes are never opened by this claim.
-  length(xs: carrier_union_refs()) > 0 && carrier_pure_gates() && carrier_split_disjoint_and_complete()
-    && carrier_folds_resolve(homes: carrier_other_family_homes())
+  // Same shape, HALF B (the roster/lambda-gate/list-gap family): one materialization per
+  // population, the same pure gates and split proof, then a fold over the homes NOT in half A.
+  // Each home in this half is opened exactly once here; half A's homes are never opened here.
+  let refs = carrier_union_refs()
+  let withheld = filter(refs, r => carrier_ref_is_withheld(r: r))
+  let rest = filter(refs, r => !carrier_ref_is_withheld(r: r))
+  let readable = filter(rest, r => !carrier_targets_a_withheld_home(r: r))
+  let doc_refs = filter(readable, r => any(xs: hand_authored_production_doc_declaration_refs(), predicate: fn(d) {
+    d.module_path == r.module_path && d.decl_name == r.decl_name
+  }))
+  let homes_all = carrier_distinct_homes(refs: readable)
+  let homes_a = carrier_distinct_homes(refs: doc_refs)
+  let homes_b = filter(homes_all, h => !any(xs: homes_a, predicate: fn(x) { x == h }))
+  length(xs: refs) > 0
+    && carrier_pure_gates(withheld: withheld, rest: rest)
+    && carrier_split_disjoint_and_complete(all_homes: homes_all, a: homes_a, b: homes_b)
+    && carrier_fold_homes(homes: homes_b, readable: readable)
 }
 
 // ================================================================================================
