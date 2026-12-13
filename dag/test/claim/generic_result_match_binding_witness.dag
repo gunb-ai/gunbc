@@ -1,6 +1,6 @@
 module test.claim.generic_result_match_binding_witness
 
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_all_blocking, cmp_eq, cmp_at_least }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_all_blocking, cmp_eq, cmp_at_least }
 
 // A MATCH BINDING OVER A GENERIC CALL'S RESULT BINDS THE INSTANTIATED TYPE. `match list_head(xs: xs)
 // { Present { value: c } => ... }` bound c to the callee's declared type PARAMETER `T`, which every
@@ -37,45 +37,45 @@ data gmb_ctl_method_source: String = "module gmb_probe_mod\n\nimport std.algebra
 data gmb_ctl_user_box_source: String = "module gmb_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head \}\nimport std.optional \{ Optional \}\n\ntype GmbBox<T> = GmbFull \{ value: T \} | GmbHollow\n\ntype GmbRec \{ kind: Int \}\n\nfn gmb_mk<T>(x: T) -> GmbBox<T> \{ GmbFull \{ value: x \} \}\nfn gmb_int(x: Int) -> Int \{ x \}\nfn gmb_str(x: String) -> String \{ x \}\n\nfn gmb_f(s: String) -> String \{\n  match gmb_mk(x: s) \{ GmbFull \{ value: c \} => gmb_str(x: c) GmbHollow => \"\" \}\n\}\n"
 
 test fn generic_result_binding_red_call() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_red_call_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_red_call_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn generic_result_binding_red_let() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_red_let_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_red_let_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn generic_result_binding_red_user_box() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_red_user_box_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_red_user_box_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn generic_result_binding_red_field() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_red_field_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_red_field_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn generic_result_binding_red_record_field() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_red_record_field_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_red_record_field_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn generic_result_binding_red_method() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_red_method_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_red_method_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn generic_result_binding_red_annotation() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_red_annotation_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_red_annotation_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn generic_result_binding_ctl_formal() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_ctl_formal_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_ctl_formal_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn generic_result_binding_ctl_record_field() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_ctl_record_field_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_ctl_record_field_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn generic_result_binding_ctl_method() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_ctl_method_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_ctl_method_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn generic_result_binding_ctl_user_box() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_ctl_user_box_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: gmb_ctl_user_box_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }

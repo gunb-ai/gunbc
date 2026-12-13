@@ -2,7 +2,7 @@ module test.claim.app_attest_mint_seal_witness
 
 import std.types { String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
   CompileFixtureRow,
   cmp_at_least,
   cmp_eq,
@@ -39,22 +39,22 @@ data forged_assertion_source: String = "module probe_forged_assertion\nimport ex
 data suppliers_source: String = "module probe_mint_suppliers\nimport std.types { NonEmptyStr }\nimport extdeps.crypto.signature { VerifyingKey, SignatureBytes, EcdsaP256Sha256, Sec1Uncompressed, P1363FixedWidth, SignatureVerification, verify_signature }\nimport extdeps.apple.app_attest { AttestationExpectation, AttestationVerification, AssertionExpectation, AssertionVerification, verify_attestation, verify_assertion }\nfn via_signature() -> SignatureVerification {\n  verify_signature(key: VerifyingKey { suite: EcdsaP256Sha256, encoding: Sec1Uncompressed, point_b64url: \"AA\" }, signature: SignatureBytes { suite: EcdsaP256Sha256, encoding: P1363FixedWidth, b64url: \"AA\" }, message: \"m\")\n}\nfn via_attestation(e: AttestationExpectation) -> AttestationVerification {\n  verify_attestation(object: [], e: e)\n}\nfn via_assertion(e: AssertionExpectation) -> AssertionVerification {\n  verify_assertion(object: [], e: e)\n}\n"
 
 test fn a_forged_signature_success_is_refused_at_compile_time() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_signature_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "signature_verification_from_implementation", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_signature_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "signature_verification_from_implementation", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn a_forged_attestation_success_is_refused_at_compile_time() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_attestation_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "attestation_verification_from_implementation", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_attestation_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "attestation_verification_from_implementation", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn a_forged_assertion_success_is_refused_at_compile_time() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_assertion_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "assertion_verification_from_implementation", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_assertion_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "assertion_verification_from_implementation", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn the_three_suppliers_resolve_under_their_seals() -> CompileFixtureRow {
   rows_all([
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: suppliers_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "signature_verification_from_implementation", severity: severity_blocking()), cmp: cmp_eq(), k: 0),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: suppliers_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "attestation_verification_from_implementation", severity: severity_blocking()), cmp: cmp_eq(), k: 0),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: suppliers_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "assertion_verification_from_implementation", severity: severity_blocking()), cmp: cmp_eq(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: suppliers_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "signature_verification_from_implementation", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: suppliers_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "attestation_verification_from_implementation", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: suppliers_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "assertion_verification_from_implementation", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
   ])
 }
 
@@ -65,15 +65,15 @@ test fn the_three_suppliers_resolve_under_their_seals() -> CompileFixtureRow {
 data laundered_evidence_source: String = "module probe_laundered_evidence\nimport std.types { NonEmptyStr }\nimport extdeps.crypto.signature { SignatureVerification }\nimport extdeps.apple.app_attest { AttestationVerification, AssertionVerification }\nimport test.claim.approval_device_redemption_witness { fx_attestation, verdict, assertion_over, key_a }\nfn laundered_attestation() -> AttestationVerification {\n  fx_attestation(client_data: \"x\")\n}\nfn laundered_signature() -> SignatureVerification {\n  verdict(key: key_a, message: \"x\")\n}\nfn laundered_assertion() -> AssertionVerification {\n  assertion_over(key_id: \"k\", client_data: \"x\")\n}\n"
 
 test fn laundering_an_attestation_through_its_fixture_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: laundered_evidence_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "fx_attestation", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: laundered_evidence_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "fx_attestation", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn laundering_a_signature_through_its_fixture_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: laundered_evidence_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "verdict", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: laundered_evidence_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "verdict", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn laundering_an_assertion_through_its_fixture_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: laundered_evidence_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "assertion_over", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: laundered_evidence_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "assertion_over", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // A STRUCTURAL STEP IS NOT CALLABLE OUTSIDE THE ORDER: the CA-authority step's check, called directly
@@ -81,5 +81,5 @@ test fn laundering_an_assertion_through_its_fixture_is_refused() -> CompileFixtu
 data direct_step_source: String = "module probe_direct_step\nimport extdeps.standards.rfc_5280 { X509Certificate }\nimport extdeps.apple.app_attest { AttestationRefusal, ca_authority_refusal }\nfn direct(ca: X509Certificate) -> AttestationRefusal? {\n  ca_authority_refusal(ca: ca)\n}\n"
 
 test fn a_structural_step_called_outside_the_order_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: direct_step_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "ca_authority_refusal", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: direct_step_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "ca_authority_refusal", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
