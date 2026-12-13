@@ -22,10 +22,12 @@ import std.materialization_provider {
 // result was obtained (served, committed) is std.materialization_provider RealizationReceipt's fact
 // and joins here when the provider serves native verdicts (B5); this module does not restate it. Two admitted realizations of one EvaluationIdentity must agree on content, so a
 // disagreement is a conflict and never two answers. This module carries identity, admission and the
-// per-test manifest only: no store, no scheduler, no Cargo adapter. DECLARED FRONTIER (DESIGN section
-// 3c): the production consumer is the native verdict route's realization step (roadmap node
-// native-test-verdict-realization, B3 and B4). TRIGGER: that step constructs these identities from the
-// emitted Cargo test target and binds its per-test results through this manifest.
+// per-test manifest only: no store, no scheduler, no Cargo adapter. ITS PRODUCTION CONSUMER LANDED
+// (roadmap node native-test-verdict-realization, first slice, 2026-12-13):
+// v2.compiler.self_host.native_test_verdict_realization forms these identities from the emitted Cargo test
+// target and binds its per-test results through this manifest. REMAINING FRONTIER: the provider serving
+// native verdicts (B5), and composition-independence evidence for a semantic-only lookup key -- the first
+// slice binds every verdict under a product-scoped key.
 
 // THE ONE ADMITTED HANDLER'S REALIZATION FACTS. The generator is the emitter that wrote the Rust (the
 // v2 generation identity, so seed-emitted and v2-emitted products never share a product key).
@@ -293,11 +295,13 @@ type NativeModuleVerdictManifest {
 // results under one semantic identity disagreeing without a conflict, reached here by mislabelled
 // functions instead of by two handlers. A row with a blank test or a blank fn name would silently drop a
 // test from the run with no refusal. Only the mint enforces these, so it is the sole way to form a
-// roster: a caller cannot write the record directly. DECLARED FRONTIER (DESIGN 3c): the mint's
-// production caller is the native verdict route's realization step (roadmap node
-// native-test-verdict-realization, B3 and B4), which writes the Cargo test target and its fn roster
-// together. TRIGGER: that step lands and joins the mint's admit_callers; until then only the witness may
-// mint, mirroring admit_composition_independence_evidence.
+// roster: a caller cannot write the record directly. ITS PRODUCTION CALLER LANDED (DESIGN 3c, the first
+// slice of roadmap node native-test-verdict-realization, 2026-12-13): the native verdict route's
+// realization step (v2.compiler.self_host.native_test_verdict_realization.realization_roster, which writes
+// the Cargo test target and its fn roster together) is admitted beside the witness. REMAINING FRONTIER:
+// declaration-grain rows, when the closure carrier names declarations instead of members; until then the
+// roster's rows are module-grain bindings, and the wet claim checks the row count against the module's
+// `test fn` population in source (source_test_fn_count).
 type PerTestEmittedFnBinding {
   test: NonEmptyStr
   emitted_fn: NonEmptyStr
@@ -354,7 +358,8 @@ fn mint_native_module_emitted_fn_manifest(
   module: ContentHash,
   rows: List<PerTestEmittedFnBinding>
 ) -> EmittedFnManifestAdmission admit_callers: [
-  decl_ref(module_path: "test.claim.native_test_realization_witness", decl_name: "ntr_emitted_fn_manifest")
+  decl_ref(module_path: "test.claim.native_test_realization_witness", decl_name: "ntr_emitted_fn_manifest"),
+  decl_ref(module_path: "v2.compiler.self_host.native_test_verdict_realization", decl_name: "realization_roster")
 ] {
   if !(emitted_fn_rows_are_not_empty(rows: rows)) {
     EmittedFnManifestRefused { cause: EmptyManifest }

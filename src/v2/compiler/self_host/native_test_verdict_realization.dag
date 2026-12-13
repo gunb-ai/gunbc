@@ -1,0 +1,1088 @@
+module v2.compiler.self_host.native_test_verdict_realization
+
+import std.algebra { Cons, Empty, FreeSemigroup, contains, for_all, fold_list, length, list_append, list_find_first, list_map, string_contains }
+import std.content_hash { ContentHash, as_content_hash_structural, content_hash_atom, serialize_content_hash }
+import std.materialization_provider { EvaluationIdentity, ResultContentIdentity, result_content_identity }
+import std.native_test_realization {
+  CompositionIndependenceUnadmitted,
+  CompositionStanding,
+  EmittedFnManifestAdmitted,
+  EmittedFnManifestAdmission,
+  EmittedFnManifestRefused,
+  NativeModuleEmittedFnManifest,
+  NativeTestEvaluationSubject,
+  NativeTestVerdictReceipt,
+  PerTestEmittedFnBinding,
+  RealizationProductFormation,
+  RealizationProductFormed,
+  RealizationProductIdentity,
+  RealizationProductRefused,
+  RustNative,
+  RustNativeRealization,
+  form_realization_product,
+  mint_native_module_emitted_fn_manifest,
+  native_test_evaluation_identity,
+  verdict_lookup_key,
+  verdict_lookup_key_canonical
+}
+import std.optional { Absent, Present, Optional }
+import std.types { Bool, Char, FilePath, Int, List, NonEmptyStr, String }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.languages.json.emit { JsonArray, JsonValue, json_array, json_kv, json_object, json_string, serialize_json }
+import extdeps.languages.json.parse {
+  FieldAbsent,
+  FieldMalformed,
+  FieldRead,
+  JsonDocumentParsed,
+  JsonDocumentUnreadable,
+  json_document_gap_text,
+  json_field,
+  json_field_string,
+  json_field_string_list,
+  parse_json_document
+}
+import extdeps.shell
+import v2.std.text { string_eq, string_replace, string_split }
+
+// THE REALIZATION STEP OF THE NATIVE TEST VERDICT ROUTE (gunbc.plans.demand_engine_program D15(b),(d),(f);
+// roadmap node native-test-verdict-realization, first slice). It does four things and nothing else.
+//
+// 1. RUNS THE DOOR. The Rust comes from the v2-native CLI (`emit --entry <module> --source-root <dir>...
+//    --target rust`) as a subprocess, and is read back through the emission codec's PARSE direction
+//    (extdeps.languages.json.parse over the shape v2.compiler.self_host.closure_emission renders). This
+//    module emits no Rust of its own and restates none: the bytes it hands to cargo are the door's
+//    `emitted` strings, byte for byte, written to `src/<stem>_emitted.rs`.
+// 2. WRITES THE CARGO TEST TARGET AND THE FN ROSTER TOGETHER. ONE write list carries Cargo.toml, the
+//    lib.rs declaring the packaged modules, one verbatim emitted file per member, the test-carrying file
+//    for the subject module, and `native-emitted-fn-manifest.json` -- the roster minted by
+//    mint_native_module_emitted_fn_manifest in this same step. Nothing is written unless the roster
+//    admitted, and no `#[test]` exists for a test the roster does not bind.
+// 3. RUNS `cargo test` ONCE. The verdict is what cargo answers per emitted fn, normalized back to its test
+//    through the roster (D15(f)). Every `#[test]` body written here is `assert!(super::<test>());`: it
+//    calls the emitted function and binds the Bool it returns. It states no expectation, so there is no
+//    second evaluator beside the emitted code (D15(b)) and no interpreter judgment anywhere near a verdict
+//    (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12).
+// 4. BINDS EACH RESULT. Each cargo line becomes a NativeTestVerdictReceipt under the test's semantic
+//    EvaluationIdentity and the crate's RealizationProductIdentity, whose generator axis is the DIGEST OF
+//    THE V2 DOOR BINARY ITSELF -- so no interpreter verdict and no seed-emitted product answers under it.
+//
+// WHERE EVERY IDENTITY COMES FROM. Each axis is the digest of an OBSERVED fact -- the door's argv, the door
+// binary's sha256 as the host reports it, `cargo --version`, the compiler tree's revision, the acquired
+// member roster, the emitted bytes themselves -- or of a text composed from them here. A caller supplies no
+// identity, no verdict and no Rust. The caller's only subject input is WHICH test and which reached
+// declarations (NativeTestSubjectPlan), and every name is checked against the door's own bytes: a name whose
+// `fn <name>` is not in the emitted text of the named module refuses rather than being believed.
+//
+// GRAIN, stated rather than assumed (D15(d)). The door emits at MODULE grain, so packaged declarations and
+// reached declarations are digested at the grain the artifact actually carries: one digest per packaged
+// member module, over that module's exact emitted bytes. DECLARED FRONTIER: these two axes move to
+// declaration grain when the closure carrier names declarations instead of members. TRIGGER: the carrier
+// grows a declaration list.
+//
+// COVERAGE OF THE SUBJECT MODULE'S TESTS. The door's carrier does not record which members were `test fn`,
+// so this step cannot enumerate a module's tests from the emission; the plan set is what the caller declares
+// and every row is grounded in the emitted bytes above. DECLARED FRONTIER: the roster's row count is
+// checked against the count of `test fn` declarations in the module's SOURCE (source_test_fn_count below,
+// read from disk by the wet claim), so a test existing in the module without a roster row reds there rather
+// than passing unnoticed. TRIGGER: the closure carrier records test markers per member
+// (v2.compiler.test_marker_capture), and the check moves onto the emission itself.
+//
+// HOST-EFFECT MODULE (Filesystem.Write, shell subprocesses): it executes only on a wet run, never in the
+// hermetic envelope, for the reason v2.workflow.dag_acceptance_rustc gives -- the same route as
+// v2.compiler.self_host.direct_rust_door_written_compile. Its claims carry `ReadsLiveTree`.
+
+data realization_line_char: Char = 10
+data realization_dot_char: Char = 46
+data realization_colon_char: Char = 58
+data realization_space_char: Char = 32
+
+// ---------------------------------------------------------------------------
+// 1. THE DOOR'S ANSWER, READ BACK THROUGH ITS CODEC'S PARSE DIRECTION
+
+// One member the door EMITTED: its dotted module name and the Rust it wrote for it, verbatim.
+type EmittedMember {
+  module: NonEmptyStr
+  emitted: NonEmptyStr
+}
+
+// THE DOOR'S ANSWER as its own codec renders it. A member the door refused is its own arm: this step
+// writes no Cargo target for a closure it was not handed (gunbc.design_argument::fail_closed).
+type DoorEmission
+  = DoorEmissionParsed { entry: NonEmptyStr, members: List<NonEmptyStr>, modules: List<EmittedMember> }
+  | DoorEmissionUnreadable { cause: String }
+  | DoorEmissionMemberRefused { module: NonEmptyStr, reason: String }
+
+fn door_row_refusal(row: JsonValue) -> Optional<String> {
+  match json_field_string(obj: row, key: "refused") {
+    FieldRead { value: reason } => Present { value: reason }
+    FieldAbsent => Absent
+    FieldMalformed { cause: c } => Present { value: concat("unreadable refused row: ", c) }
+  }
+}
+
+fn door_row_module(row: JsonValue) -> Optional<String> {
+  match json_field_string(obj: row, key: "module") {
+    FieldRead { value: m } => Present { value: m }
+    FieldAbsent => Absent
+    FieldMalformed { cause: _ } => Absent
+  }
+}
+
+fn door_row_emitted(row: JsonValue) -> Optional<String> {
+  match json_field_string(obj: row, key: "emitted") {
+    FieldRead { value: text } => Present { value: text }
+    FieldAbsent => Absent
+    FieldMalformed { cause: _ } => Absent
+  }
+}
+
+// THE PARSE. A door that exited 0 but printed something the codec cannot read is a refusal, never an empty
+// closure; a refused member is a refusal carrying that member and its fatal reason; and a row rendering
+// neither `emitted` nor `refused` carries no fact at all, so the emission is unreadable rather than short
+// by one member -- a crate missing one member's Rust would otherwise compile against nothing.
+fn parse_door_emission(text: String) -> DoorEmission {
+  match parse_json_document(s: text) {
+    JsonDocumentUnreadable { gap: g } =>
+      DoorEmissionUnreadable { cause: concat("the door printed no JSON document: ", json_document_gap_text(gap: g)) }
+    JsonDocumentParsed { value: doc } =>
+      match json_field_string(obj: doc, key: "entry") {
+        FieldRead { value: entry } =>
+          match json_field_string_list(obj: doc, key: "members") {
+            FieldRead { value: names } =>
+              match json_field(obj: doc, key: "modules") {
+                FieldRead { value: JsonArray { elements: rows } } => door_emission_of_rows(entry: entry, names: names, rows: rows)
+                FieldAbsent => DoorEmissionUnreadable { cause: "the document names no modules" }
+                FieldMalformed { cause: c } => DoorEmissionUnreadable { cause: c }
+              }
+            FieldAbsent => DoorEmissionUnreadable { cause: "the document names no members" }
+            FieldMalformed { cause: c } => DoorEmissionUnreadable { cause: c }
+          }
+        FieldAbsent => DoorEmissionUnreadable { cause: "the document names no entry" }
+        FieldMalformed { cause: c } => DoorEmissionUnreadable { cause: c }
+      }
+  }
+}
+
+fn door_emission_of_rows(entry: String, names: List<String>, rows: List<JsonValue>) -> DoorEmission {
+  match list_find_first(xs: rows, predicate: fn(r) { door_row_refusal(row: r) != Absent }) {
+    Present { value: row } =>
+      match door_row_module(row: row) {
+        Present { value: m } =>
+          match door_row_refusal(row: row) {
+            Present { value: reason } => DoorEmissionMemberRefused { module: m as NonEmptyStr, reason: reason }
+            Absent => DoorEmissionUnreadable { cause: concat("the refused row for ", m) }
+          }
+        Absent => DoorEmissionUnreadable { cause: "a refused row names no module" }
+      }
+    Absent =>
+      match list_find_first(xs: rows, predicate: fn(r) { door_row_emitted(row: r) == Absent }) {
+        Present { value: row } =>
+          match door_row_module(row: row) {
+            Present { value: m } => DoorEmissionUnreadable { cause: join(["the row for ", m, " renders neither emitted nor refused"], "") }
+            Absent => DoorEmissionUnreadable { cause: "a row names no module" }
+          }
+        Absent =>
+          DoorEmissionParsed {
+            entry: entry as NonEmptyStr,
+            members: list_map(xs: names, f: fn(n) { n as NonEmptyStr }),
+            modules: fold_list(
+              xs: rows,
+              empty: [],
+              cons: fn(acc, r) {
+                match door_row_module(row: r) {
+                  Present { value: m } =>
+                    match door_row_emitted(row: r) {
+                      Present { value: text } => list_append(left: acc, right: [EmittedMember { module: m as NonEmptyStr, emitted: text as NonEmptyStr }])
+                      Absent => acc
+                    }
+                  Absent => acc
+                }
+              }
+            )
+          }
+      }
+  }
+}
+
+fn emitted_member_of(emission: DoorEmission, module: String) -> Optional<EmittedMember> {
+  match emission {
+    DoorEmissionParsed { modules: modules, entry: _, members: _ } =>
+      list_find_first(xs: modules, predicate: fn(m) { string_eq(a: m.module as String, b: module) })
+    DoorEmissionUnreadable { cause: _ } => Absent
+    DoorEmissionMemberRefused { module: _, reason: _ } => Absent
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 2. THE SUBJECT, CHECKED AGAINST THE DOOR'S OWN BYTES
+
+// WHAT THE SLICE DECLARES: one test of one module, and the declarations it reaches. These names are the
+// only caller-supplied subject facts, and no identity below is taken from them ungrounded.
+type NativeTestSubjectPlan {
+  module: NonEmptyStr
+  test: NonEmptyStr
+  reached: List<NonEmptyStr>
+}
+
+// THE GROUNDING CHECK: the declared test appears in the emitted bytes of the module that declares it, and
+// each reached declaration appears as a function definition in SOME packaged member (a helper may live in
+// another module of the same acquired closure). So a subject cannot be asserted into existence and a
+// rename in the source lands here instead of silently rebounding a manifest.
+fn subject_plan_is_emitted(plan: NativeTestSubjectPlan, emission: DoorEmission) -> Bool {
+  match emitted_member_of(emission: emission, module: plan.module as String) {
+    Present { value: m } =>
+      string_contains(s: m.emitted as String, pattern: emitted_fn_marker(name: plan.test as String))
+        && for_all(xs: plan.reached, predicate: fn(d) { declaration_is_emitted(emission: emission, name: d as String) })
+    Absent => false
+  }
+}
+
+fn declaration_is_emitted(emission: DoorEmission, name: String) -> Bool {
+  match emission {
+    DoorEmissionParsed { entry: _, members: _, modules: modules } =>
+      any(xs: modules, predicate: fn(m) { string_contains(s: m.emitted as String, pattern: emitted_fn_marker(name: name)) })
+    DoorEmissionUnreadable { cause: _ } => false
+    DoorEmissionMemberRefused { module: _, reason: _ } => false
+  }
+}
+
+fn emitted_fn_marker(name: String) -> String {
+  join(["fn ", name, "("], "")
+}
+
+// One roster row per plan: a test is carried by the emitted fn of the same name, which is the name cargo
+// reports. The mint is what makes the rows injective; this only shapes them.
+fn roster_rows_of_plans(plans: List<NativeTestSubjectPlan>) -> List<PerTestEmittedFnBinding> {
+  list_map(xs: plans, f: fn(p) { PerTestEmittedFnBinding { test: p.test, emitted_fn: p.test } })
+}
+
+// THE COVERAGE CONTROL, on the source rather than the emission (see the header). Counts the lines that
+// declare a test fn; the wet claim requires it to equal the roster's row count for that module.
+fn source_test_fn_count(source: String) -> Int {
+  fold_list(
+    xs: string_split(source: source, delimiter: FreeSemigroup { head: realization_line_char, tail: Empty }),
+    empty: 0,
+    cons: fn(acc, line) { if string_contains(s: line, pattern: "test fn ") { acc + 1 } else { acc } }
+  )
+}
+
+// ---------------------------------------------------------------------------
+// 3. THE CRATE: ONE WRITE LIST CARRYING THE TARGET, THE VERBATIM EMITTED FILES AND THE ROSTER
+
+type RealizationFile {
+  path: NonEmptyStr
+  content: String
+}
+
+// The module's file stem: its dotted name with every '.' replaced by '_'. The emitter spells crate-internal
+// paths the same way (`crate::a_b_c::Name`), so this is the door's own spelling, not a second one.
+fn module_file_stem(module: String) -> String {
+  string_replace(source: module, needle: FreeSemigroup { head: realization_dot_char, tail: Empty }, replacement: "_")
+}
+
+// THE BUILD MANIFEST. No dependencies: the subject is plain Rust over host bools, so cargo resolves
+// nothing and the run stays offline. `[lib] path` is stated so the packaged modules are the only source of
+// a verdict.
+// The manifest. `[workspace]` with no members is load-bearing: the crate is written under the compiler
+// checkout's own `target/`, and without an explicit workspace root cargo reads the enclosing workspace and
+// refuses the nested package.
+fn crate_manifest_text(crate_name: String) -> String {
+  join(
+    [
+      "[package]",
+      join(["name = \"", crate_name, "\""], ""),
+      "version = \"0.0.0\"",
+      "edition = \"2021\"",
+      "",
+      "[lib]",
+      "path = \"src/lib.rs\"",
+      "",
+      "[workspace]",
+      ""
+    ],
+    "\n"
+  )
+}
+
+// The lib: one `mod` per packaged member module, named by the stem the emitter's own crate paths use.
+fn crate_lib_text(stems: List<String>) -> String {
+  join(list_map(xs: stems, f: fn(s) { join(["mod ", s, ";"], "") }), "\n")
+}
+
+// THE ONE LINE A PACKAGED MEMBER NEEDS BESIDES ITS VERBATIM FILE: pull the door's bytes in, so `mod <stem>;`
+// in lib.rs resolves without a second copy of the emitted text anywhere. The subject module gets this same
+// line as the first line of its test-carrying file.
+fn crate_include_shim_text(module: String) -> String {
+  join(["include!(\"", module_file_stem(module), "_emitted.rs\");", ""], "\n")
+}
+
+// THE CARGO TEST TARGET FOR THE SUBJECT MODULE: the emitted bytes pulled in verbatim with `include!`, then
+// a test module whose every body is one `assert!` on the emitted function's own Bool. `include!` lands the
+// emitted items in THIS module, and `super::` inside the nested test module names that module, so a
+// wrapper reaches exactly one emitted function and states nothing else -- no expectation is restated, so
+// no second evaluator stands beside the emitted code (D15(b)). The `#[test]` fn carries the emitted test
+// fn's name, which is what the roster binds and what cargo reports.
+fn crate_module_test_text(module: String, test_names: List<String>) -> String {
+  join(
+    list_append(
+      left: [
+        crate_include_shim_text(module: module),
+        "#[cfg(test)]",
+        "mod native_verdict_tests {"
+      ],
+      right: list_append(
+        left: list_map(
+          xs: test_names,
+          f: fn(t) {
+            join(
+              [
+                "  #[test]",
+                join(["  fn ", t, "() {"], ""),
+                join(["    assert!(super::", t, "());"], ""),
+                "  }"
+              ],
+              "\n"
+            )
+          }
+        ),
+        right: ["}", ""]
+      )
+    ),
+    "\n"
+  )
+}
+
+// THE ROSTER AS WRITTEN, rendered by the JSON codec so the bytes on disk are inspectable and readable by
+// the codec's other direction: the claim reads them back from disk (gunbc.design_argument::consumption)
+// rather than trusting this step's memory.
+fn roster_manifest_text(manifest: NativeModuleEmittedFnManifest) -> String {
+  serialize_json(
+    v: json_object(members: [
+      json_kv(key: "module", value: json_string(s: serialize_content_hash(hash: manifest.module) as String)),
+      json_kv(
+        key: "rows",
+        value: json_array(elements: list_map(xs: manifest.rows, f: fn(r) {
+          json_object(members: [
+            json_kv(key: "test", value: json_string(s: r.test as String)),
+            json_kv(key: "emitted_fn", value: json_string(s: r.emitted_fn as String))
+          ])
+        }))
+      )
+    ])
+  )
+}
+
+// THE ONE WRITE LIST: Cargo.toml, src/lib.rs, one verbatim emitted file per member, the subject module's
+// test-carrying file, and the roster manifest -- composed together out of the door's answer and the
+// admitted roster, so the Cargo test target and its fn roster are never observable apart. A refused or
+// unreadable emission contributes no files at all.
+fn realization_write_list(
+  crate_name: String,
+  emission: DoorEmission,
+  subject_module: String,
+  manifest: NativeModuleEmittedFnManifest
+) -> List<RealizationFile> {
+  match emission {
+    DoorEmissionParsed { modules: modules, entry: _, members: _ } =>
+      list_append(
+        left: list_append(
+          left: [
+            RealizationFile { path: "Cargo.toml" as NonEmptyStr, content: crate_manifest_text(crate_name: crate_name) },
+            RealizationFile {
+              path: "src/lib.rs" as NonEmptyStr,
+              content: crate_lib_text(stems: list_map(xs: modules, f: fn(m) { module_file_stem(m.module as String) }))
+            }
+          ],
+          right: list_map(
+            xs: modules,
+            f: fn(m) {
+              RealizationFile {
+                path: join(["src/", module_file_stem(m.module as String), "_emitted.rs"], "") as NonEmptyStr,
+                content: m.emitted as String
+              }
+            }
+          )
+        ),
+        right: list_append(
+          left: list_append(
+            left: list_map(
+              xs: modules |> filter(m => !(string_eq(a: m.module as String, b: subject_module))),
+              f: fn(m) {
+                RealizationFile {
+                  path: join(["src/", module_file_stem(m.module as String), ".rs"], "") as NonEmptyStr,
+                  content: crate_include_shim_text(module: m.module as String)
+                }
+              }
+            ),
+            right: [
+              RealizationFile {
+                path: join(["src/", module_file_stem(subject_module), ".rs"], "") as NonEmptyStr,
+                content: crate_module_test_text(
+                  module: subject_module,
+                  test_names: list_map(xs: manifest.rows, f: fn(r) { r.emitted_fn as String })
+                )
+              }
+            ]
+          ),
+          right: [RealizationFile { path: "native-emitted-fn-manifest.json" as NonEmptyStr, content: roster_manifest_text(manifest: manifest) }]
+        )
+      )
+    DoorEmissionUnreadable { cause: _ } => []
+    DoorEmissionMemberRefused { module: _, reason: _ } => []
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 4. IDENTITIES, EVERY AXIS DERIVED FROM AN OBSERVED FACT
+
+// THE ONE DIGEST FAMILY for every axis this step forms.
+fn realization_digest(value: String) -> ContentHash {
+  as_content_hash_structural(structural: content_hash_atom(value: value as NonEmptyStr))
+}
+
+fn realization_digest_text(value: String) -> String {
+  serialize_content_hash(hash: realization_digest(value: value)) as String
+}
+
+// THE REALIZATION AXES, from the observations below. The door binary's own sha256 is the GENERATOR, so a
+// seed-emitted product is a different product by construction and cannot answer under this key;
+// `cargo --version` on the host that ran the tests is the TOOLCHAIN; the target the invocation named is the
+// TARGET MODEL axis. None is a caller-supplied verdict.
+fn realization_realization(observations: RealizationObservations, target_spelling: String) -> RustNativeRealization {
+  RustNativeRealization {
+    generator: realization_digest(value: join(["v2-native-cli@sha256:", observations.door_binary_sha256], "")),
+    target_model: realization_digest(value: join(["target:", target_spelling], "")),
+    toolchain: realization_digest(value: join(["cargo:", observations.cargo_version], ""))
+  }
+}
+
+// THE PRODUCT. Its partition is the member roster the door itself named; its build configuration is the
+// cargo invocation observed; its packaged declarations are the EXACT emitted bytes of each packaged member
+// -- so one member's Rust changing rekeys the product, and a crate that packaged anything else is a
+// different product. Only form_realization_product constructs one, and only under an admitted handler.
+fn realization_product(
+  realization: RustNativeRealization,
+  members: List<NonEmptyStr>,
+  modules: List<EmittedMember>,
+  build_configuration: String
+) -> RealizationProductFormation {
+  form_realization_product(
+    handler: RustNative { realization: realization },
+    partition: realization_digest(value: join(list_map(xs: members, f: fn(m) { m as String }), ",")),
+    build_configuration: realization_digest(value: build_configuration),
+    packaged_declarations: list_map(
+      xs: modules,
+      f: fn(m) { realization_digest(value: join([m.module as String, m.emitted as String], "")) }
+    )
+  )
+}
+
+// THE TEST'S SEMANTIC IDENTITY, from what its judgment depends on: the realized context (the entry the door
+// was given plus the members acquired with it), the declarations the test reaches at the grain the emitted
+// artifact carries, the door's acquired read set, and the compiler tree the door was built from. None of
+// these is a realization fact -- generator, toolchain and crate are the product's axes -- so rebuilding the
+// crate or renaming an emitted fn leaves this identity exactly as it was.
+fn subject_evaluation_identity(
+  plan: NativeTestSubjectPlan,
+  entry: String,
+  members: List<NonEmptyStr>,
+  compiler_revision: String
+) -> EvaluationIdentity {
+  let member_text = join(list_map(xs: members, f: fn(m) { m as String }), ",")
+  native_test_evaluation_identity(
+    subject: NativeTestEvaluationSubject {
+      test: plan.test,
+      context: realization_digest(value: join(["entry:", entry, "|members:", member_text], "")),
+      reached_declarations: realization_digest(
+        value: join(list_append(left: [plan.test as String], right: list_map(xs: plan.reached, f: fn(d) { d as String })), ",")
+      ),
+      read_set: realization_digest(value: member_text),
+      semantics_version: realization_digest(value: join(["git:", compiler_revision], ""))
+    }
+  )
+}
+
+// THE ONE ADMITTED CALLER of the sealed roster mint -- the B3/B4 join the node declared: the realization
+// step writes the Cargo test target and its fn roster together, so this is that step. The mint is the only
+// way a roster exists: an empty, blank, missing or duplicate binding refuses HERE, before a byte is
+// written.
+fn realization_roster(module: String, rows: List<PerTestEmittedFnBinding>) -> EmittedFnManifestAdmission {
+  mint_native_module_emitted_fn_manifest(module: realization_digest(value: module), rows: rows)
+}
+
+// ---------------------------------------------------------------------------
+// 5. WHAT CARGO ANSWERED, NORMALIZED BACK TO EACH TEST THROUGH THE ROSTER (D15(f))
+
+// One reported result: cargo's own `test <path>::<fn> ... ok|FAILED` line. A line that is not exactly that
+// shape contributes nothing -- the reader refuses a shape it was not given rather than guessing a function
+// name out of a compiler note that happens to contain one.
+type CargoTestLine {
+  reported_name: NonEmptyStr
+  passed: Bool
+}
+
+fn lines_of(text: String) -> List<String> {
+  string_split(source: text, delimiter: FreeSemigroup { head: realization_line_char, tail: Empty })
+}
+
+fn cargo_line_of(line: String) -> Optional<CargoTestLine> {
+  match string_split(source: line, delimiter: FreeSemigroup { head: realization_space_char, tail: Empty }) {
+    Cons { head: verb, tail: Cons { head: name, tail: Cons { head: dots, tail: Cons { head: verdict, tail: Cons { head: _, tail: Empty } } } } } =>
+      if string_eq(a: verb, b: "test")
+        && string_eq(a: dots, b: "...")
+        && (string_eq(a: verdict, b: "ok") || string_eq(a: verdict, b: "FAILED")) {
+        Present { value: CargoTestLine { reported_name: name as NonEmptyStr, passed: string_eq(a: verdict, b: "ok") } }
+      } else {
+        Absent
+      }
+    _ => Absent
+  }
+}
+
+fn cargo_lines_of(stdout: String) -> List<CargoTestLine> {
+  fold_list(
+    xs: lines_of(text: stdout),
+    empty: [],
+    cons: fn(acc, line) {
+      match cargo_line_of(line: line) {
+        Present { value: l } => list_append(left: acc, right: [l])
+        Absent => acc
+      }
+    }
+  )
+}
+
+// THE NORMALIZATION. cargo names a result by its function name; the roster is the only authority for which
+// test that name carries, so attribution takes the last `:`-separated segment of the reported path
+// (`<module>::native_verdict_tests::<fn>`), which is the name the roster binds.
+fn cargo_name_segment(name: String) -> String {
+  match last_of(items: string_split(source: name, delimiter: FreeSemigroup { head: realization_colon_char, tail: Empty })) {
+    Present { value: last } => last
+    Absent => name
+  }
+}
+
+fn last_of(items: List<String>) -> Optional<String> {
+  fold_list(xs: items, empty: Absent, cons: fn(_acc, item) { Present { value: item } })
+}
+
+// THE REPORT: cargo's result lines plus its summary line. A run that printed no summary line is unreadable,
+// and a summary with no result lines is refused at the binding: that is the empty roster's shape, and this
+// step never reads it as success.
+type CargoTestReport
+  = CargoTestReported { lines: List<CargoTestLine>, summary: String }
+  | CargoTestUnreadable { cause: String }
+
+fn parse_cargo_test_report(stdout: String) -> CargoTestReport {
+  match list_find_first(xs: lines_of(text: stdout), predicate: fn(l) { string_contains(s: l, pattern: "test result:") }) {
+    Present { value: summary } => CargoTestReported { lines: cargo_lines_of(stdout: stdout), summary: summary }
+    Absent => CargoTestUnreadable { cause: "cargo printed no test result line" }
+  }
+}
+
+// One test with the identity its judgment is keyed under, formed from its subject plan. Carrying the
+// evaluation beside the test name is what stops a receipt being attached to the wrong evaluation.
+type TestEvaluation {
+  test: NonEmptyStr
+  emitted_fn: NonEmptyStr
+  evaluation: EvaluationIdentity
+}
+
+// THE BINDING, fail-closed on the four ways a run can lie about its coverage: a run that reported nothing,
+// a roster row cargo never ran, a cargo line no roster row binds, and a roster row with no evaluation to
+// bind under. Each is its own refusal -- never a subset of verdicts presented as the whole, and never an
+// unattributed line counted as some test's answer.
+type VerdictBinding
+  = VerdictsBound { receipts: List<NativeTestVerdictReceipt>, keys: List<String> }
+  | BindingRefused { cause: String }
+
+fn bind_test_verdicts(
+  manifest: NativeModuleEmittedFnManifest,
+  evaluations: List<TestEvaluation>,
+  product: RealizationProductIdentity,
+  standing: CompositionStanding,
+  report: CargoTestReport
+) -> VerdictBinding {
+  match report {
+    CargoTestUnreadable { cause: c } => BindingRefused { cause: c }
+    CargoTestReported { lines: lines, summary: _ } =>
+      if length(xs: lines) == 0 {
+        BindingRefused { cause: "cargo ran no test at all" }
+      } else if !(for_all(xs: manifest.rows, predicate: fn(r) { has_line_for(lines: lines, emitted_fn: r.emitted_fn as String) })) {
+        BindingRefused { cause: "a roster row was not reported by cargo" }
+      } else if !(for_all(xs: lines, predicate: fn(l) {
+        contains(xs: manifest.rows, item: cargo_name_segment(name: l.reported_name as String), eq: fn(a, b) { string_eq(a: a as String, b: b) })
+      })) {
+        BindingRefused { cause: "cargo reported a test the roster does not bind" }
+      } else if !(for_all(xs: manifest.rows, predicate: fn(r) { has_evaluation_for(evaluations: evaluations, test: r.test as String) })) {
+        BindingRefused { cause: "a roster row has no evaluation to bind under" }
+      } else {
+        match receipts_and_keys_of_rows(rows: manifest.rows, lines: lines, evaluations: evaluations, product: product, standing: standing) {
+          Absent => BindingRefused { cause: "a roster row produced no receipt and no key" }
+          Present { value: bound } => VerdictsBound { receipts: first_of(bound), keys: second_of(bound) }
+        }
+      }
+  }
+}
+
+// THE RECEIPTS AND KEYS OF EVERY ROW, or Absent: a roster whose rows do not each yield a receipt under a
+// real evaluation binds nothing, so the whole run refuses rather than answering for the tests that happened
+// to bind.
+type BoundPair {
+  receipts: List<NativeTestVerdictReceipt>
+  keys: List<String>
+}
+
+fn first_of(bound: BoundPair) -> List<NativeTestVerdictReceipt> {
+  bound.receipts
+}
+
+fn second_of(bound: BoundPair) -> List<String> {
+  bound.keys
+}
+
+fn receipts_and_keys_of_rows(
+  rows: List<PerTestEmittedFnBinding>,
+  lines: List<CargoTestLine>,
+  evaluations: List<TestEvaluation>,
+  product: RealizationProductIdentity,
+  standing: CompositionStanding
+) -> Optional<BoundPair> {
+  let formed = fold_list(
+    xs: rows,
+    empty: BoundPair { receipts: [], keys: [] },
+    cons: fn(acc, r) {
+      match receipt_of_row(row: r, lines: lines, evaluations: evaluations, product: product) {
+        Absent => acc
+        Present { value: receipt } =>
+          match evaluation_of_test(evaluations: evaluations, test: r.test as String) {
+            Absent => acc
+            Present { value: evaluation } =>
+              BoundPair {
+                receipts: list_append(left: acc.receipts, right: [receipt]),
+                keys: list_append(
+                  left: acc.keys,
+                  right: [
+                    verdict_lookup_key_canonical(
+                      key: verdict_lookup_key(evaluation: evaluation, product: product, standing: standing)
+                    ) as String
+                  ]
+                )
+              }
+          }
+      }
+    }
+  )
+  if length(xs: formed.receipts) == length(xs: rows) && length(xs: formed.keys) == length(xs: rows) {
+    Present { value: formed }
+  } else {
+    Absent
+  }
+}
+
+fn has_line_for(lines: List<CargoTestLine>, emitted_fn: String) -> Bool {
+  contains(xs: lines, item: emitted_fn, eq: fn(l, n) { string_eq(a: cargo_name_segment(name: l.reported_name as String), b: n) })
+}
+
+fn line_passed(lines: List<CargoTestLine>, emitted_fn: String) -> Bool {
+  match list_find_first(xs: lines, predicate: fn(l) { string_eq(a: cargo_name_segment(name: l.reported_name as String), b: emitted_fn) }) {
+    Present { value: l } => l.passed
+    Absent => false
+  }
+}
+
+fn has_evaluation_for(evaluations: List<TestEvaluation>, test: String) -> Bool {
+  contains(xs: evaluations, item: test, eq: fn(e, t) { string_eq(a: e.test as String, b: t) })
+}
+
+// A missing evaluation is unreachable through bind_test_verdicts, which refuses before binding; it is
+// still its own refusal here rather than a silent stand-in, so no caller can reach it by construction.
+fn evaluation_of_test(evaluations: List<TestEvaluation>, test: String) -> Optional<EvaluationIdentity> {
+  match list_find_first(xs: evaluations, predicate: fn(e) { string_eq(a: e.test as String, b: test) }) {
+    Present { value: e } => Present { value: e.evaluation }
+    Absent => Absent
+  }
+}
+
+// THE RECEIPT: the test's semantic identity, the product that judged it, and the RESULT CONTENT cargo
+// reported -- `ok` or `failed` under a preimage naming the test and the emitted fn. A failing verdict is a
+// real verdict: the broken counterpart's red is a bound receipt carrying `failed`, not an absence.
+fn receipt_of_row(
+  row: PerTestEmittedFnBinding,
+  lines: List<CargoTestLine>,
+  evaluations: List<TestEvaluation>,
+  product: RealizationProductIdentity
+) -> Optional<NativeTestVerdictReceipt> {
+  match evaluation_of_test(evaluations: evaluations, test: row.test as String) {
+    Absent => Absent
+    Present { value: evaluation } => {
+      let ok = line_passed(lines: lines, emitted_fn: row.emitted_fn as String)
+      Present {
+        value: NativeTestVerdictReceipt {
+          evaluation: evaluation,
+          product: product,
+          result: result_content_identity(
+            bucket: realization_digest(value: join(["cargo-test ", row.test as String, if ok { " ok" } else { " failed" }], "")),
+            canonical_preimage: join(
+              ["cargo-test ", row.test as String, " ", row.emitted_fn as String, if ok { " ok" } else { " failed" }],
+              ""
+            ) as NonEmptyStr
+          )
+        }
+      }
+    }
+  }
+}
+
+// WHAT A RECEIPT SAID, as the preimage it was minted under. A receipt reports a pass only when cargo's
+// own line said `ok`; a failed receipt is a real verdict too, and the red counterpart is identified by
+// exactly this, not by an absence.
+fn receipt_content_text(receipt: NativeTestVerdictReceipt) -> String {
+  receipt.result.canonical_preimage as String
+}
+
+fn receipt_reports_pass(receipt: NativeTestVerdictReceipt) -> Bool {
+  receipt.result.canonical_preimage.ends_with(suffix: " ok")
+}
+
+// THE SUBJECT MODULE'S TEST POPULATION, read from the live source (the coverage control the header
+// declares). A file that cannot be read is its own refusal: the claim asserts on a count it observed.
+fn module_source_test_count(path: String) -> Optional<Int> {
+  let read = Filesystem.Read(path: path)
+  if read.success {
+    Present { value: source_test_fn_count(source: read.content) }
+  } else {
+    Absent
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 6. THE STEP, END TO END
+
+// WHAT THE STEP IS ASKED FOR: the door invocation (composed by the caller from the v2-native CLI binary,
+// the entry, the source roots and the target), the crate to write, and the subject. No verdict, identity or
+// Rust text is an input.
+type NativeTestRealizationInput {
+  door_command: String
+  door_binary: String
+  repository_root: String
+  crate_dir: String
+  crate_name: String
+  module: NonEmptyStr
+  target_spelling: String
+  plans: List<NativeTestSubjectPlan>
+}
+
+// WHAT THE HOST ANSWERED, each field the first line of one observed command's stdout. An empty observation
+// refuses: an identity is never formed over a fact that was not observed.
+type RealizationObservations {
+  door_stdout: String
+  door_binary_sha256: String
+  cargo_version: String
+  compiler_revision: String
+  cargo_test_stdout: String
+  cargo_test_success: Bool
+}
+
+type NativeTestVerdictRealization
+  = NativeTestVerdictsRealized {
+      members: List<NonEmptyStr>,
+      files_written: List<RealizationFile>,
+      roster: NativeModuleEmittedFnManifest,
+      product: RealizationProductIdentity,
+      receipts: List<NativeTestVerdictReceipt>,
+      keys: List<String>,
+      cargo_summary: String,
+      cargo_success: Bool
+    }
+  | NativeTestVerdictRefused { cause: NonEmptyStr }
+
+// THE STEP. The door runs first, then the three host facts behind the realization axes, then every gate is
+// passed on pure data before a file is written; cargo runs exactly once, after the whole write list landed.
+fn realize_native_test_verdicts(input: NativeTestRealizationInput) -> NativeTestVerdictRealization {
+  let door = shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: input.door_command as NonEmptyStr)
+  if !door.success {
+    NativeTestVerdictRefused { cause: concat("the v2-native CLI door refused: ", door.stderr) as NonEmptyStr }
+  } else {
+    let sha = shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: concat("sha256sum ", input.door_binary) as NonEmptyStr)
+    let version = shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: "cargo --version" as NonEmptyStr)
+    let revision = shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: join(["git -C ", input.repository_root, " rev-parse HEAD"], "") as NonEmptyStr)
+    if !sha.success || !version.success || !revision.success {
+      NativeTestVerdictRefused { cause: "a realization identity fact could not be observed" as NonEmptyStr }
+    } else {
+      realize_from_observations(
+        input: input,
+        observations: RealizationObservations {
+          door_stdout: door.stdout,
+          door_binary_sha256: first_word_of(text: sha.stdout),
+          cargo_version: first_line_of(text: version.stdout),
+          compiler_revision: first_word_of(text: revision.stdout),
+          cargo_test_stdout: "",
+          cargo_success: false
+        }
+      )
+    }
+  }
+}
+
+fn first_word_of(text: String) -> String {
+  match list_find_first(xs: lines_of(text: text), predicate: fn(l) { length(xs: l) > 0 }) {
+    Present { value: line } =>
+      match list_find_first(xs: string_split(source: line, delimiter: FreeSemigroup { head: realization_space_char, tail: Empty }), predicate: fn(w) { length(xs: w) > 0 }) {
+        Present { value: w } => w
+        Absent => ""
+      }
+    Absent => ""
+  }
+}
+
+fn first_line_of(text: String) -> String {
+  match list_find_first(xs: lines_of(text: text), predicate: fn(l) { length(xs: l) > 0 }) {
+    Present { value: line } => line
+    Absent => ""
+  }
+}
+
+// EVERY GATE BEFORE A BYTE IS WRITTEN, on pure data.
+fn realize_from_observations(
+  input: NativeTestRealizationInput,
+  observations: RealizationObservations
+) -> NativeTestVerdictRealization {
+  let emission = parse_door_emission(text: observations.door_stdout)
+  match emission {
+    DoorEmissionUnreadable { cause: c } => NativeTestVerdictRefused { cause: c as NonEmptyStr }
+    DoorEmissionMemberRefused { module: m, reason: r } =>
+      NativeTestVerdictRefused { cause: join(["the door refused member ", m as String, ": ", r], "") as NonEmptyStr }
+    DoorEmissionParsed { entry: entry, members: members, modules: modules } =>
+      if !(for_all(xs: input.plans, predicate: fn(p) { subject_plan_is_emitted(plan: p, emission: emission) })) {
+        NativeTestVerdictRefused { cause: "the declared subject is not in the emitted bytes of the module named" as NonEmptyStr }
+      } else {
+        match realization_roster(module: input.module as String, rows: roster_rows_of_plans(plans: input.plans)) {
+          EmittedFnManifestRefused { cause: _ } =>
+            NativeTestVerdictRefused { cause: "the fn roster refused admission, so no Cargo target was written" as NonEmptyStr }
+          EmittedFnManifestAdmitted { manifest: manifest } =>
+            match realization_product(
+              realization: realization_realization(observations: observations, target_spelling: input.target_spelling),
+              members: members,
+              modules: modules,
+              build_configuration: cargo_test_command(crate_dir: input.crate_dir)
+            ) {
+              RealizationProductFormed { product: product } =>
+                realize_written(input: input, observations: observations, emission: emission, manifest: manifest, product: product)
+              RealizationProductRefused { cause: _ } =>
+                NativeTestVerdictRefused { cause: "no admitted native handler could form the product" as NonEmptyStr }
+            }
+        }
+      }
+  }
+}
+
+fn door_members_of(emission: DoorEmission) -> List<NonEmptyStr> {
+  match emission {
+    DoorEmissionParsed { entry: _, members: members, modules: _ } => members
+    DoorEmissionUnreadable { cause: _ } => []
+    DoorEmissionMemberRefused { module: _, reason: _ } => []
+  }
+}
+
+fn door_modules_of(emission: DoorEmission) -> List<EmittedMember> {
+  match emission {
+    DoorEmissionParsed { entry: _, members: _, modules: modules } => modules
+    DoorEmissionUnreadable { cause: _ } => []
+    DoorEmissionMemberRefused { module: _, reason: _ } => []
+  }
+}
+
+fn door_entry_of(emission: DoorEmission) -> String {
+  match emission {
+    DoorEmissionParsed { entry: entry, members: _, modules: _ } => entry as String
+    DoorEmissionUnreadable { cause: _ } => ""
+    DoorEmissionMemberRefused { module: _, reason: _ } => ""
+  }
+}
+
+fn cargo_test_command(crate_dir: String) -> String {
+  join(["cd ", crate_dir, " && cargo test --offline"], "")
+}
+
+// THE WRITES, THEN ONE CARGO RUN, THEN THE BINDING. Written paths and contents are returned so the claim
+// reads them back from disk; a failed write stops the step before cargo runs, so a missing file can never
+// be read back as a test that failed.
+fn realize_written(
+  input: NativeTestRealizationInput,
+  observations: RealizationObservations,
+  emission: DoorEmission,
+  manifest: NativeModuleEmittedFnManifest,
+  product: RealizationProductIdentity
+) -> NativeTestVerdictRealization {
+  let files = realization_write_list(
+    crate_name: input.crate_name,
+    emission: emission,
+    subject_module: input.module as String,
+    manifest: manifest
+  )
+  if length(xs: files) == 0 {
+    NativeTestVerdictRefused { cause: "the emission contributed no files to write" as NonEmptyStr }
+  } else if !(write_crate_directories(crate_dir: input.crate_dir)) {
+    NativeTestVerdictRefused { cause: "the crate directory could not be made, so cargo was never run" as NonEmptyStr }
+  } else if !(write_crate_files(crate_dir: input.crate_dir, files: files)) {
+    NativeTestVerdictRefused { cause: "a realization file did not land, so cargo was never run" as NonEmptyStr }
+  } else {
+    let run = shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: cargo_test_command(crate_dir: input.crate_dir) as NonEmptyStr)
+    let seen = RealizationObservations {
+      door_stdout: observations.door_stdout,
+      door_binary_sha256: observations.door_binary_sha256,
+      cargo_version: observations.cargo_version,
+      compiler_revision: observations.compiler_revision,
+      cargo_test_stdout: run.stdout,
+      cargo_success: run.success
+    }
+    realize_bound(input: input, observations: seen, emission: emission, manifest: manifest, product: product)
+  }
+}
+
+fn realize_bound(
+  input: NativeTestRealizationInput,
+  observations: RealizationObservations,
+  emission: DoorEmission,
+  manifest: NativeModuleEmittedFnManifest,
+  product: RealizationProductIdentity
+) -> NativeTestVerdictRealization {
+  match parse_cargo_test_report(stdout: observations.cargo_test_stdout) {
+    CargoTestUnreadable { cause: c } => NativeTestVerdictRefused { cause: c as NonEmptyStr }
+    CargoTestReported { lines: _, summary: _ } =>
+      match bind_test_verdicts(
+        manifest: manifest,
+        evaluations: evaluations_of_plans(
+          plans: input.plans,
+          entry: door_entry_of(emission: emission),
+          members: door_members_of(emission: emission),
+          compiler_revision: observations.compiler_revision
+        ),
+        product: product,
+        standing: CompositionIndependenceUnadmitted,
+        report: parse_cargo_test_report(stdout: observations.cargo_test_stdout)
+      ) {
+        BindingRefused { cause: c } => NativeTestVerdictRefused { cause: c as NonEmptyStr }
+        VerdictsBound { receipts: receipts, keys: keys } =>
+          NativeTestVerdictsRealized {
+            members: door_members_of(emission: emission),
+            files_written: realization_write_list(
+              crate_name: input.crate_name,
+              emission: emission,
+              subject_module: input.module as String,
+              manifest: manifest
+            ),
+            roster: manifest,
+            product: product,
+            receipts: receipts,
+            keys: keys,
+            cargo_summary: cargo_summary_of(stdout: observations.cargo_test_stdout),
+            cargo_success: observations.cargo_success
+          }
+      }
+  }
+}
+
+fn cargo_summary_of(stdout: String) -> String {
+  match list_find_first(xs: lines_of(text: stdout), predicate: fn(l) { string_contains(s: l, pattern: "test result:") }) {
+    Present { value: l } => l
+    Absent => ""
+  }
+}
+
+fn evaluations_of_plans(
+  plans: List<NativeTestSubjectPlan>,
+  entry: String,
+  members: List<NonEmptyStr>,
+  compiler_revision: String
+) -> List<TestEvaluation> {
+  list_map(
+    xs: plans,
+    f: fn(p) {
+      TestEvaluation {
+        test: p.test,
+        emitted_fn: p.test,
+        evaluation: subject_evaluation_identity(plan: p, entry: entry, members: members, compiler_revision: compiler_revision)
+      }
+    }
+  )
+}
+
+// THE WRITES: the crate directory and src/ are made, then every file in the list is written whole. A single
+// refusal fails the whole step -- no partial crate is ever handed to cargo.
+fn write_crate_directories(crate_dir: String) -> Bool {
+  shell.Mkdir.Parents(path: crate_dir as FilePath).success
+    && shell.Mkdir.Parents(path: join([crate_dir, "/src"], "") as FilePath).success
+}
+
+fn write_crate_files(crate_dir: String, files: List<RealizationFile>) -> Bool {
+  for_all(
+    xs: files,
+    predicate: fn(f) {
+      let w = Filesystem.Write(path: join([crate_dir, "/", f.path as String], ""), content: f.content)
+      w.success
+    }
+  )
+}
+
+// THE ROSTER READ BACK FROM DISK (gunbc.design_argument::consumption): the bytes a claim asserts are the
+// bytes on disk, read through the codec's parse direction -- not the string this step handed to Write.
+type RosterManifestRead
+  = RosterManifestOnDisk { module: NonEmptyStr, rows: List<PerTestEmittedFnBinding> }
+  | RosterManifestUnreadable { cause: String }
+
+fn parse_roster_manifest_text(text: String) -> RosterManifestRead {
+  match parse_json_document(s: text) {
+    JsonDocumentUnreadable { gap: g } => RosterManifestUnreadable { cause: concat("the roster manifest is not JSON: ", json_document_gap_text(gap: g)) }
+    JsonDocumentParsed { value: doc } =>
+      match json_field_string(obj: doc, key: "module") {
+        FieldRead { value: module } =>
+          match json_field(obj: doc, key: "rows") {
+            FieldRead { value: JsonArray { elements: rows } } =>
+              RosterManifestOnDisk {
+                module: module as NonEmptyStr,
+                rows: fold_list(
+                  xs: rows,
+                  empty: [],
+                  cons: fn(acc, row) {
+                    match json_field_string(obj: row, key: "test") {
+                      FieldRead { value: test } =>
+                        match json_field_string(obj: row, key: "emitted_fn") {
+                          FieldRead { value: emitted_fn } =>
+                            list_append(left: acc, right: [PerTestEmittedFnBinding { test: test as NonEmptyStr, emitted_fn: emitted_fn as NonEmptyStr }])
+                          _ => acc
+                        }
+                      _ => acc
+                    }
+                  }
+                )
+              }
+            FieldAbsent => RosterManifestUnreadable { cause: "the roster manifest names no rows" }
+            FieldMalformed { cause: c } => RosterManifestUnreadable { cause: c }
+          }
+        FieldAbsent => RosterManifestUnreadable { cause: "the roster manifest names no module" }
+        FieldMalformed { cause: c } => RosterManifestUnreadable { cause: c }
+      }
+  }
+}
+
+fn roster_manifest_read(crate_dir: String) -> RosterManifestRead {
+  let read = Filesystem.Read(path: join([crate_dir, "/native-emitted-fn-manifest.json"], ""))
+  if read.success {
+    parse_roster_manifest_text(text: read.content)
+  } else {
+    RosterManifestUnreadable { cause: "the roster manifest is not on disk" }
+  }
+}
+
+// THE EMITTED FILE READ BACK FROM DISK, for the claim that must show the crate carries the door's bytes and
+// not a restatement of them.
+fn emitted_file_read(crate_dir: String, module: String) -> Optional<String> {
+  let read = Filesystem.Read(path: join([crate_dir, "/src/", module_file_stem(module), "_emitted.rs"], ""))
+  if read.success {
+    Present { value: read.content }
+  } else {
+    Absent
+  }
+}

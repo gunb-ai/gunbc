@@ -1,0 +1,28 @@
+module v2.test.fixture.native_test_realization_counterpart
+
+// THE BROKEN COUNTERPART of v2.test.claim.logic.native_bool_arm_interpretation's one arm test, for the
+// red_control of roadmap node native-test-verdict-realization. The helper is the subject's, arm for arm;
+// the TEST is broken: it requires the arms to realize as the host values they are NOT, so its emitted
+// Rust returns false and `cargo test` fails the `#[test]` that calls it.
+//
+// IT IS A SUBJECT OF THE SAME ROUTE, not an edited artifact: the realization step emits this module
+// through the very v2-native CLI invocation it uses for the sound subject, and writes its Cargo test
+// target and fn roster by the same declarations. A hand-edited `.rs` would let the red be manufactured
+// outside the compiler, which is what the control forbids. It is self-contained (no imports, one helper,
+// pure Bool match) so its emitted closure is one module.
+//
+// WHY THE BROKEN TEST IS A PLAIN `fn` HERE. The `#[test]` that cargo runs is written by the realization
+// step, which wraps the emitted function named by the roster row; this module's declaration is the
+// SUBJECT of that route, not a claim of the interpreter's floor. Declaring it `test fn` would let the
+// hermetic floor discover and run it, making a claim of an interpreter verdict out of a red that belongs
+// to cargo alone (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12).
+fn negate_by_arms(b: Bool) -> Bool {
+  match b {
+    True => false
+    False => true
+  }
+}
+
+fn bool_arms_match_the_host_values_is_broken() -> Bool {
+  negate_by_arms(b: true) == true && negate_by_arms(b: false) == false
+}

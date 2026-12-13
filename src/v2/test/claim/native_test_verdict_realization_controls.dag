@@ -1,0 +1,335 @@
+module v2.test.claim.native_test_verdict_realization_controls
+
+import std.algebra { Cons, Empty, length, list_find_first, string_contains }
+import std.materialization_provider { EvaluationIdentity }
+import std.native_test_realization {
+  CompositionIndependenceUnadmitted,
+  EmittedFnManifestAdmitted,
+  EmittedFnManifestRefused,
+  DuplicateEmittedFn,
+  DuplicateTestBinding,
+  EmptyEmittedFnName,
+  EmptyManifest,
+  EmptyTestName,
+  PerTestEmittedFnBinding,
+  RealizationProductFormed,
+  RealizationProductIdentity,
+  RealizationProductRefused,
+  realization_product_identity_canonical,
+  verdict_lookup_key,
+  verdict_lookup_key_canonical
+}
+import std.optional { Absent, Present, Optional }
+import std.types { Bool, List, NonEmptyStr, String }
+import v2.compiler.self_host.native_test_verdict_realization {
+  BindingRefused,
+  CargoTestLine,
+  CargoTestReported,
+  DoorEmission,
+  DoorEmissionParsed,
+  EmittedMember,
+  NativeTestSubjectPlan,
+  RealizationFile,
+  RealizationObservations,
+  TestEvaluation,
+  VerdictsBound,
+  bind_test_verdicts,
+  cargo_lines_of,
+  cargo_name_segment,
+  realization_digest_text,
+  realization_product,
+  realization_realization,
+  realization_roster,
+  realization_write_list,
+  roster_rows_of_plans,
+  source_test_fn_count,
+  subject_evaluation_identity
+}
+import v2.std.text { string_eq }
+
+// THE HERMETIC CONTROLS OF THE REALIZATION STEP (roadmap node native-test-verdict-realization, first
+// slice; gunbc.plans.demand_engine_program D15(b),(d),(f)). These hold the five properties that need no
+// host: the roster's admission, the binding's coverage refusals, the shape cargo may be read in as a
+// result, the generator separation that keeps a seed-emitted product and any other emitter's verdict out
+// of this route's keys, and the written target's silence about expectations. None of them measures a
+// verdict: the verdicts are cargo's answer, held by
+// v2.test.claim.native_test_verdict_realization_wet, and neither module consults an interpreter judgment
+// (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12).
+//
+// The fixtures below are fixtures: names and emitted texts shaped like the real subject, supplied to the
+// step's PURE functions. Each claim states which property of the pure step it discriminates, and each is
+// paired with a case that must hold, so no claim here is satisfiable by a constant.
+
+data control_module: String = "v2.test.claim.logic.native_bool_arm_interpretation"
+data control_fixture: String = "v2.test.fixture.local_verdict_coproduct"
+data control_test: String = "bool_arms_match_the_host_values"
+data control_helper: String = "negate_by_arms"
+data control_subject_stem: String = "v2_test_claim_logic_native_bool_arm_interpretation"
+data control_helper_text: String = "fn negate_by_arms(b: bool) -> bool { match b { true => false, false => true } }"
+data control_fixture_text: String = "enum Verdict { True, False }"
+data control_sha_v2: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+data control_sha_seed: String = "seed-emitted-compiler"
+data control_revision: String = "0000000000000000000000000000000000000000"
+
+fn control_plan(test: String) -> NativeTestSubjectPlan {
+  NativeTestSubjectPlan { module: control_module as NonEmptyStr, test: test as NonEmptyStr, reached: [control_helper as NonEmptyStr] }
+}
+
+fn control_row(test: String, emitted_fn: String) -> PerTestEmittedFnBinding {
+  PerTestEmittedFnBinding { test: test as NonEmptyStr, emitted_fn: emitted_fn as NonEmptyStr }
+}
+
+fn control_members() -> List<EmittedMember> {
+  [
+    EmittedMember { module: control_module as NonEmptyStr, emitted: control_helper_text as NonEmptyStr },
+    EmittedMember { module: control_fixture as NonEmptyStr, emitted: control_fixture_text as NonEmptyStr }
+  ]
+}
+
+fn control_names() -> List<NonEmptyStr> {
+  [control_module as NonEmptyStr, control_fixture as NonEmptyStr]
+}
+
+fn control_emission() -> DoorEmission {
+  DoorEmissionParsed { entry: control_module as NonEmptyStr, members: control_names(), modules: control_members() }
+}
+
+fn control_evaluation(test: String) -> EvaluationIdentity {
+  subject_evaluation_identity(plan: control_plan(test: test), entry: control_module, members: control_names(), compiler_revision: control_revision)
+}
+
+// The product is formed by the step's own pure constructor over observed-shaped facts; a formation that
+// refuses hands back Absent and every claim below then goes false rather than asserting on nothing.
+fn control_product(door_binary_sha256: String) -> Optional<RealizationProductIdentity> {
+  match realization_product(
+    realization: realization_realization(
+      observations: RealizationObservations {
+        door_stdout: "",
+        door_binary_sha256: door_binary_sha256,
+        cargo_version: "cargo 1.90.0",
+        compiler_revision: control_revision,
+        cargo_test_stdout: "",
+        cargo_success: false
+      },
+      target_spelling: "rust"
+    ),
+    members: control_names(),
+    modules: control_members(),
+    build_configuration: "cd target/native-test-verdict-realization/sound && cargo test --offline"
+  ) {
+    RealizationProductFormed { product: p } => Present { value: p }
+    RealizationProductRefused { cause: _ } => Absent
+  }
+}
+
+fn control_line(name: String, passed: Bool) -> CargoTestLine {
+  CargoTestLine { reported_name: name as NonEmptyStr, passed: passed }
+}
+
+// (1) THE ROSTER'S ADMISSION, through the realization step's own admitted caller of the sealed mint: no
+// rows, a blank test, a blank fn name, a test bound twice and an fn named twice each refuse with their own
+// cause, and the well-formed row admits. These are the node's missing-binding and duplicate-binding
+// controls -- the mint is the only way a roster exists, so a refusal here means no Cargo target and no run.
+test fn the_roster_refuses_empty_blank_and_duplicate_bindings_and_admits_the_well_formed_one() -> Bool {
+  let empty_refuses = match realization_roster(module: control_module, rows: []) {
+    EmittedFnManifestRefused { cause: EmptyManifest } => true
+    _ => false
+  }
+  let blank_test_refuses = match realization_roster(module: control_module, rows: [control_row(test: "", emitted_fn: "t")]) {
+    EmittedFnManifestRefused { cause: EmptyTestName } => true
+    _ => false
+  }
+  let blank_fn_refuses = match realization_roster(module: control_module, rows: [control_row(test: "t", emitted_fn: "")]) {
+    EmittedFnManifestRefused { cause: EmptyEmittedFnName } => true
+    _ => false
+  }
+  let duplicate_test_refuses = match realization_roster(
+    module: control_module,
+    rows: [control_row(test: "t", emitted_fn: "a"), control_row(test: "t", emitted_fn: "b")]
+  ) {
+    EmittedFnManifestRefused { cause: DuplicateTestBinding } => true
+    _ => false
+  }
+  let duplicate_fn_refuses = match realization_roster(
+    module: control_module,
+    rows: [control_row(test: "a", emitted_fn: "x"), control_row(test: "b", emitted_fn: "x")]
+  ) {
+    EmittedFnManifestRefused { cause: DuplicateEmittedFn } => true
+    _ => false
+  }
+  let well_formed_admits = match realization_roster(module: control_module, rows: roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
+    EmittedFnManifestAdmitted { manifest: m } => length(xs: m.rows) == 1
+    _ => false
+  }
+  empty_refuses && blank_test_refuses && blank_fn_refuses && duplicate_test_refuses && duplicate_fn_refuses && well_formed_admits
+}
+
+// (2) THE BINDING REFUSES A COVERAGE LIE three ways -- nothing ran, a bound row went unreported, a reported
+// line binds to nothing -- while the same shape with full coverage binds one receipt and one key. The
+// covered case is what makes the three refusals discriminating.
+test fn the_binding_refuses_an_unreported_row_an_unbound_line_and_an_empty_run() -> Bool {
+  match realization_roster(module: control_module, rows: roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
+    EmittedFnManifestAdmitted { manifest: roster } =>
+      match control_product(door_binary_sha256: control_sha_v2) {
+        Absent => false
+        Present { value: product } => {
+          let evaluations = [TestEvaluation { test: control_test as NonEmptyStr, emitted_fn: control_test as NonEmptyStr, evaluation: control_evaluation(test: control_test) }]
+          let reported_line = control_line(name: join(["m::native_verdict_tests::", control_test], ""), passed: true)
+          let nothing_ran = match bind_test_verdicts(
+            manifest: roster,
+            evaluations: evaluations,
+            product: product,
+            standing: CompositionIndependenceUnadmitted,
+            report: CargoTestReported { lines: [], summary: "test result: ok. 0 passed" }
+          ) {
+            BindingRefused { cause: _ } => true
+            _ => false
+          }
+          let row_unreported = match bind_test_verdicts(
+            manifest: roster,
+            evaluations: evaluations,
+            product: product,
+            standing: CompositionIndependenceUnadmitted,
+            report: CargoTestReported { lines: [control_line(name: "m::native_verdict_tests::a_different_test", passed: true)], summary: "test result: ok. 1 passed" }
+          ) {
+            BindingRefused { cause: _ } => true
+            _ => false
+          }
+          let unbound_line = match bind_test_verdicts(
+            manifest: roster,
+            evaluations: evaluations,
+            product: product,
+            standing: CompositionIndependenceUnadmitted,
+            report: CargoTestReported { lines: [reported_line, control_line(name: "m::native_verdict_tests::a_different_test", passed: true)], summary: "test result: ok. 2 passed" }
+          ) {
+            BindingRefused { cause: _ } => true
+            _ => false
+          }
+          let covered_binds = match bind_test_verdicts(
+            manifest: roster,
+            evaluations: evaluations,
+            product: product,
+            standing: CompositionIndependenceUnadmitted,
+            report: CargoTestReported { lines: [reported_line], summary: "test result: ok. 1 passed" }
+          ) {
+            VerdictsBound { receipts: receipts, keys: keys } => length(xs: receipts) == 1 && length(xs: keys) == 1
+            _ => false
+          }
+          nothing_ran && row_unreported && unbound_line && covered_binds
+        }
+      }
+    _ => false
+  }
+}
+
+// (3) ONLY CARGO'S OWN RESULT SHAPE IS READ. `ok` reads as a pass; an `ignored` line, a compiler note that
+// names the very function, and prose containing "test" contribute nothing -- so a note cannot be counted
+// as a verdict, and a line cannot be silently dropped from the coverage check above. A `FAILED` line reads
+// as a result that did not pass, which is what makes the red counterpart a bound verdict rather than an
+// absence.
+test fn only_cargos_own_result_lines_are_read_as_results() -> Bool {
+  let stdout = join(
+    [
+      "running 2 tests",
+      "test m::native_verdict_tests::bool_arms_match_the_host_values ... ok",
+      "test m::native_verdict_tests::a_local_coproduct_stays_its_own_variants ... FAILED",
+      "test m::native_verdict_tests::an_ignored_one ... ignored",
+      "warning: unused variable: `bool_arms_match_the_host_values`",
+      "this note mentions a test name in prose",
+      "test result: FAILED. 1 passed; 1 failed; 1 ignored",
+      ""
+    ],
+    "\n"
+  )
+  match cargo_lines_of(stdout: stdout) {
+    Cons { head: first, tail: Cons { head: second, tail: Empty } } =>
+      string_eq(a: cargo_name_segment(name: first.reported_name as String), b: control_test)
+        && first.passed
+        && string_eq(a: cargo_name_segment(name: second.reported_name as String), b: "a_local_coproduct_stays_its_own_variants")
+        && !second.passed
+    _ => false
+  }
+}
+
+// (4) NO SEED-EMITTED PRODUCT AND NO OTHER GENERATOR ANSWERS UNDER THIS KEY. The generator axis is the v2
+// door binary's digest, so the same test's evaluation under a differently-generated product gives a
+// different product-scoped lookup key and a different canonical product, and the v2 key carries the digest
+// of the v2 door binary's own sha256. Serving a seed-emitted crate's verdict here, or any other emitter's,
+// reds on the first conjunct.
+test fn a_differently_generated_product_keys_the_same_evaluation_apart() -> Bool {
+  match control_product(door_binary_sha256: control_sha_v2) {
+    Absent => false
+    Present { value: v2_product } =>
+      match control_product(door_binary_sha256: control_sha_seed) {
+        Absent => false
+        Present { value: seed_product } => {
+          let evaluation = control_evaluation(test: control_test)
+          let v2_key = verdict_lookup_key_canonical(
+            key: verdict_lookup_key(evaluation: evaluation, product: v2_product, standing: CompositionIndependenceUnadmitted)
+          ) as String
+          let seed_key = verdict_lookup_key_canonical(
+            key: verdict_lookup_key(evaluation: evaluation, product: seed_product, standing: CompositionIndependenceUnadmitted)
+          ) as String
+          !string_eq(a: v2_key, b: seed_key)
+            && string_contains(s: v2_key, pattern: realization_digest_text(value: join(["v2-native-cli@sha256:", control_sha_v2], "")))
+            && !string_contains(s: seed_key, pattern: realization_digest_text(value: join(["v2-native-cli@sha256:", control_sha_v2], "")))
+            && !string_eq(
+                 a: realization_product_identity_canonical(product: v2_product) as String,
+                 b: realization_product_identity_canonical(product: seed_product) as String
+               )
+        }
+      }
+  }
+}
+
+// (5) THE WRITTEN TARGET CARRIES THE DOOR'S BYTES AND STATES NO EXPECTATION. The packaged member file is
+// the door's `emitted` text byte-for-byte; the test-carrying file pulls it in verbatim and its only
+// judgment-bearing text is one `assert!(super::<fn>());` per roster row -- no comparison, no literal, no
+// expectation appears in it (D15(b): no hand-written harness, no second evaluator). The roster manifest is
+// in the same write list, so the target and its fn roster are never observable apart.
+test fn the_written_target_carries_the_door_bytes_and_states_no_expectation() -> Bool {
+  match realization_roster(module: control_module, rows: roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
+    EmittedFnManifestAdmitted { manifest: roster } => {
+      let files = realization_write_list(crate_name: "ntr_control", emission: control_emission(), subject_module: control_module, manifest: roster)
+      let emitted_path = join(["src/", control_subject_stem, "_emitted.rs"], "")
+      let test_path = join(["src/", control_subject_stem, ".rs"], "")
+      match file_at(files: files, path: emitted_path) {
+        Absent => false
+        Present { value: emitted_content } =>
+          match file_at(files: files, path: test_path) {
+            Absent => false
+            Present { value: test_content } =>
+              match file_at(files: files, path: "native-emitted-fn-manifest.json") {
+                Absent => false
+                Present { value: manifest_content } =>
+                  string_eq(a: emitted_content, b: control_helper_text)
+                    && string_contains(s: test_content, pattern: join(["include!(\"", control_subject_stem, "_emitted.rs\");"], ""))
+                    && string_contains(s: test_content, pattern: join(["assert!(super::", control_test, "());"], ""))
+                    && !string_contains(s: test_content, pattern: " == ")
+                    && !string_contains(s: test_content, pattern: "true")
+                    && !string_contains(s: test_content, pattern: "false")
+                    && string_contains(s: manifest_content, pattern: control_test)
+                    && string_contains(s: manifest_content, pattern: "\"emitted_fn\"")
+              }
+          }
+      }
+    }
+    _ => false
+  }
+}
+
+fn file_at(files: List<RealizationFile>, path: String) -> Optional<String> {
+  match list_find_first(xs: files, predicate: fn(f) { string_eq(a: f.path as String, b: path) }) {
+    Present { value: f } => Present { value: f.content }
+    Absent => Absent
+  }
+}
+
+// A count the wet claim uses for its coverage control (the roster's row count must equal the subject
+// module's `test fn` population in source), exercised here so the reader that counts is not only ever run
+// in a wet run: a source with two test declarations counts two, and one with none counts zero.
+test fn the_source_test_population_is_counted_from_the_declarations() -> Bool {
+  let two = join(["fn helper() -> bool { true }", "test fn a() -> Bool { true }", "test fn b() -> Bool { false }", ""], "\n")
+  let no_test_source = join(["fn helper() -> bool { true }", "fn other() -> bool { false }", ""], "\n")
+  source_test_fn_count(source: two) == 2 && source_test_fn_count(source: no_test_source) == 0
+}

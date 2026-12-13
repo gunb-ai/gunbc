@@ -1,0 +1,197 @@
+module v2.test.claim.native_test_verdict_realization_wet
+
+import std.algebra { Cons, Empty, for_all, length, list_find_first }
+import std.native_test_realization { NativeTestVerdictReceipt, PerTestEmittedFnBinding }
+import std.optional { Absent, Optional, Present }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.types { Bool, Int, List, NonEmptyStr, String }
+import v2.compiler.self_host.native_test_verdict_realization {
+  NativeTestRealizationInput,
+  NativeTestSubjectPlan,
+  NativeTestVerdictRealization,
+  NativeTestVerdictRefused,
+  NativeTestVerdictsRealized,
+  RealizationFile,
+  RosterManifestOnDisk,
+  RosterManifestRead,
+  emitted_file_read,
+  module_source_test_count,
+  realize_native_test_verdicts,
+  receipt_content_text,
+  receipt_reports_pass,
+  roster_manifest_read
+}
+import v2.std.text { string_contains, string_eq }
+
+// WET BY NECESSITY (the v2-native CLI door, `sha256sum`, `cargo --version`, `git rev-parse`, Filesystem.Write
+// and a `cargo test` subprocess), so not enrolled in the hermetic floor -- the same standing as
+// v2.test.claim.direct_rust_door_written_compile_wet. This module holds the VERDICTS: what `cargo test`
+// answered about v2-emitted Rust, bound to each test's semantic identity. The interpreter's role here is
+// only to read cargo's answer; no judgment about the subject is taken from an interpreter, and none could
+// discharge this (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12).
+//
+// THE SUBJECT (roadmap node native-test-verdict-realization, first slice):
+// v2.test.claim.logic.native_bool_arm_interpretation::bool_arms_match_the_host_values, over the module-local
+// helper negate_by_arms, plus that module's second test over the imported coproduct -- both tests of the
+// packaged module are bound, because a packaged module's tests are bound as a population or not at all.
+// THE COUNTERPART: v2.test.fixture.native_test_realization_counterpart, emitted through the SAME door, whose
+// test requires the arms to realize as the host values they are not.
+//
+// THE DOOR: `target/v2-native-cli/v2-native-cli-gen-one` -- the executable the //gunbc/instruments:v2-native-cli
+// lane built from the v2 closure (its sha256 is recorded with the run's receipt, and the product's generator
+// axis is the digest of that sha256 as the host reports it). The crate is written under
+// `target/native-test-verdict-realization/`. All paths are workspace-relative, as the route's cwd is the
+// workspace root.
+
+data native_test_verdict_realization_live_tree: LiveTreeDisposition = ReadsLiveTree
+
+data sound_module: String = "v2.test.claim.logic.native_bool_arm_interpretation"
+data broken_module: String = "v2.test.fixture.native_test_realization_counterpart"
+data sound_test: String = "bool_arms_match_the_host_values"
+data sound_second_test: String = "a_local_coproduct_with_true_false_arms_stays_its_own_variants"
+data broken_test: String = "bool_arms_match_the_host_values_is_broken"
+data sound_helper: String = "negate_by_arms"
+data fixture_helper: String = "verdict_is_top"
+data fixture_top: String = "verdict_top"
+data fixture_negate: String = "verdict_negate"
+data door_binary: String = "target/v2-native-cli/v2-native-cli-gen-one"
+data sound_crate_dir: String = "target/native-test-verdict-realization/sound"
+data broken_crate_dir: String = "target/native-test-verdict-realization/broken"
+data source_roots: String = "--source-root dag --source-root src/v2"
+data sound_module_source: String = "src/v2/test/claim/logic/native_bool_arm_interpretation.dag"
+
+fn door_command(module: String) -> String {
+  join([door_binary, " emit --entry ", module, " ", source_roots, " --target rust"], "")
+}
+
+fn sound_plans() -> List<NativeTestSubjectPlan> {
+  [
+    NativeTestSubjectPlan { module: sound_module as NonEmptyStr, test: sound_test as NonEmptyStr, reached: [sound_helper as NonEmptyStr] },
+    NativeTestSubjectPlan {
+      module: sound_module as NonEmptyStr,
+      test: sound_second_test as NonEmptyStr,
+      reached: [fixture_top as NonEmptyStr, fixture_negate as NonEmptyStr, fixture_helper as NonEmptyStr]
+    }
+  ]
+}
+
+fn broken_plans() -> List<NativeTestSubjectPlan> {
+  [NativeTestSubjectPlan { module: broken_module as NonEmptyStr, test: broken_test as NonEmptyStr, reached: [sound_helper as NonEmptyStr] }]
+}
+
+fn sound_run() -> NativeTestVerdictRealization {
+  realize_native_test_verdicts(
+    input: NativeTestRealizationInput {
+      door_command: door_command(module: sound_module),
+      door_binary: door_binary,
+      repository_root: ".",
+      crate_dir: sound_crate_dir,
+      crate_name: "native_test_verdict_sound",
+      module: sound_module as NonEmptyStr,
+      target_spelling: "rust",
+      plans: sound_plans()
+    }
+  )
+}
+
+fn broken_run() -> NativeTestVerdictRealization {
+  realize_native_test_verdicts(
+    input: NativeTestRealizationInput {
+      door_command: door_command(module: broken_module),
+      door_binary: door_binary,
+      repository_root: ".",
+      crate_dir: broken_crate_dir,
+      crate_name: "native_test_verdict_broken",
+      module: broken_module as NonEmptyStr,
+      target_spelling: "rust",
+      plans: broken_plans()
+    }
+  )
+}
+
+// (1) THE VERDICT IS CARGO'S, OVER V2-EMITTED RUST. The door emitted the subject's Rust, the realization
+// step wrote it verbatim and ran `cargo test` once, cargo exited 0, and EVERY roster row is reported and
+// reports a pass -- one receipt per row, each bound under its test's semantic identity. A refusal anywhere
+// on the route (door, roster, product, write, coverage) makes this false rather than absent.
+test fn the_v2_emitted_subject_test_passes_under_cargo_test() -> Bool {
+  match sound_run() {
+    NativeTestVerdictRefused { cause: _ } => false
+    NativeTestVerdictsRealized { roster: roster, receipts: receipts, cargo_success: success, members: members } =>
+      success
+        && length(xs: roster.rows) == 2
+        && length(xs: receipts) == 2
+        && length(xs: members) == 2
+        && for_all(xs: receipts, predicate: fn(r) { receipt_reports_pass(receipt: r) })
+  }
+}
+
+// (2) THE TARGET AND THE MANIFEST WERE WRITTEN TOGETHER, AND THE CRATE CARRIES THE DOOR'S BYTES. The roster
+// manifest on disk reads back through the codec with the same rows the step minted; the packaged member
+// file on disk is byte-for-byte what the step wrote from the door's `emitted` text; and the roster binds
+// every `test fn` the module's SOURCE declares -- so no test of the subject module is left out of the run
+// unnoticed.
+test fn the_realization_writes_the_target_and_the_manifest_together() -> Bool {
+  match sound_run() {
+    NativeTestVerdictRefused { cause: _ } => false
+    NativeTestVerdictsRealized { roster: roster, files_written: files, members: members } =>
+      match roster_manifest_read(crate_dir: sound_crate_dir) {
+        Absent => false
+        Present { value: manifest } =>
+          match module_source_test_count(path: sound_module_source) {
+            Absent => false
+            Present { value: declared_tests } =>
+              match emitted_file_read(crate_dir: sound_crate_dir, module: sound_module) {
+                Absent => false
+                Present { value: on_disk } =>
+                  rows_on_disk_match(manifest: manifest, roster: roster.rows)
+                    && length(xs: declared_tests) == length(xs: roster.rows)
+                    && declared_tests == 2
+                    && match file_at(files: files, path: join(["src/", "v2_test_claim_logic_native_bool_arm_interpretation", "_emitted.rs"], "")) {
+                         Absent => false
+                         Present { value: written } => string_eq(a: on_disk, b: written)
+                       }
+              }
+          }
+      }
+  }
+}
+
+// (3) THE BROKEN COUNTERPART FAILS UNDER CARGO TEST, ON THE SAME ROUTE. The counterpart module is emitted
+// by the same door with the same arguments; its test requires the arms to realize as the host values they
+// are not, so cargo exits non-zero and the step still BINDS the result -- a receipt whose content says
+// `failed`, not an absence and not a refusal. A hand-edited `.rs`, a route that refused instead of running,
+// or a counterpart that passed would all make this false.
+test fn the_broken_counterpart_fails_under_cargo_test_on_the_same_route() -> Bool {
+  match broken_run() {
+    NativeTestVerdictRefused { cause: _ } => false
+    NativeTestVerdictsRealized { roster: roster, receipts: receipts, cargo_success: success } =>
+      !success
+        && length(xs: roster.rows) == 1
+        && length(xs: receipts) == 1
+        && match receipts {
+             Cons { head: receipt, tail: _ } => !receipt_reports_pass(receipt: receipt) && string_contains(s: receipt_content_text(receipt: receipt), pattern: "failed")
+             Empty => false
+           }
+  }
+}
+
+fn rows_on_disk_match(manifest: RosterManifestRead, roster: List<PerTestEmittedFnBinding>) -> Bool {
+  match manifest {
+    RosterManifestOnDisk { module: _, rows: disk_rows } =>
+      length(xs: disk_rows) == length(xs: roster)
+        && for_all(xs: roster, predicate: fn(r) {
+             any_row(rows: disk_rows, test: r.test as String, emitted_fn: r.emitted_fn as String)
+           })
+  }
+}
+
+fn any_row(rows: List<PerTestEmittedFnBinding>, test: String, emitted_fn: String) -> Bool {
+  any(xs: rows, predicate: fn(r) { string_eq(a: r.test as String, b: test) && string_eq(a: r.emitted_fn as String, b: emitted_fn) })
+}
+
+fn file_at(files: List<RealizationFile>, path: String) -> Optional<String> {
+  match list_find_first(xs: files, predicate: fn(f) { string_eq(a: f.path as String, b: path) }) {
+    Present { value: f } => Present { value: f.content }
+    Absent => Absent
+  }
+}
