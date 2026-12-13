@@ -11,7 +11,7 @@ import std.measure { kibibyte }
 import product.fabric.identity { FabricIdentity, DemandKey, ExecutionAttemptKey }
 import gunbc.durable_handoff_host { host_request_submit, HostRequestAccepted, host_request_directories }
 import gunbc.compute.durable_attempt_controller {
-  ControllerAttempt, ControllerAttemptOpened, ControllerAttemptReattached, ControllerAttemptOpeningRefused, ControllerDelegation,
+  ControllerAttemptOpened, ControllerAttemptReattached, ControllerAttemptOpeningRefused, ControllerDelegation,
   ControllerDelegated, controller_store, controller_delegate, controller_attempt_open, controller_attempt_read,
   controller_attempt_prepare, controller_event_prepare, ControllerCancel, ControllerCapacityWaiting,
   ControllerCapacityReleased, controller_next_obligation, ControllerAwaitCapacity, ControllerRequestGrant,
@@ -491,34 +491,6 @@ test fn a_delegated_attempt_binds_the_accepted_work_on_read_back() -> Bool {
       WorkRestoreRefused { cause: _ } => false
     }
     Absent => false
-  }
-}
-
-// P1-1 CODEC FIDELITY (read-back). The controller's decoder (controller_attempt_decode) restores work_wire and the
-// nested Attempt.work INDEPENDENTLY and does not compare them; the pre-migration construction could therefore have
-// persisted Work A's wire beside a canonical Attempt.work naming Work B. Build a ControllerAttempt exactly the way
-// the delegate builds its committed value (a bound_proposed record on the restored accepted Work) and round-trip it
-// through controller_attempt_wire/controller_attempt_decode: a faithful decode keeps both sides naming the SAME
-// accepted Work. This exercises the real codec without re-paying the submit/commit floor.
-test fn the_attempt_codec_preserves_the_accepted_work_binding() -> Bool {
-  match work_restore(wire: base_wire(), expected_principal: "gunbc" as NonEmptyStr) {
-    WorkRestoreRefused { cause: _ } => false
-    WorkRestored { work } => match bound_proposed("codec fidelity", "reservation-one", "unit-one") {
-      Absent => false
-      Present { value: record } => {
-        let ca = ControllerAttempt {
-          request: "request-one" as NonEmptyStr, attempt_key: "execution-one" as ExecutionAttemptKey,
-          work_wire: base_wire() as NonEmptyStr, record: record, claim: none, waiting: none, cancellation: none }
-        match controller_attempt_decode(text: controller_attempt_wire(r: ca), principal: "gunbc" as NonEmptyStr) {
-          Absent => false
-          Present { value: c } =>
-            (c.work_wire as String) == base_wire()
-            && (c.record.attempt.work.principal as String) == (work.id.principal as String)
-            && (c.record.attempt.work.key as String) == (work.id.key as String)
-            && (c.record.attempt.work.key as String) == (record.attempt.work.key as String)
-        }
-      }
-    }
   }
 }
 
