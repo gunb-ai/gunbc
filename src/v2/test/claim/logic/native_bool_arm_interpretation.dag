@@ -1,6 +1,13 @@
 module v2.test.claim.logic.native_bool_arm_interpretation
 
-import v2.test.fixture.local_verdict_coproduct { verdict_top, verdict_negate, verdict_is_top }
+// DECLARED, NOT CENSUSED (2026-12-13, roadmap node native-test-verdict-realization first slice). The
+// corpus route admitted the bare True/False arms below through the global bare census; the emit path's
+// closure route REFUSED the same spelling -- resolve_reason_unbound_symbol on True at byte 978 of this
+// file, receipt in the PR body -- because a closure carries only the members it acquired and no module in
+// it declared them. Declaring what this module uses is the source being right on both routes, not a
+// workaround for one: the arms of the Bool the parameter is typed at are declared here, so no reading
+// depends on a corpus-wide lookup succeeding.
+import std.types { Bool, True, False }
 
 // THE INTERPRETER'S HALF OF THE NATIVE-VARIANT LOWERING, through the real interpreter route. The
 // arms of std.types Bool (the kernel Bool every module's `Bool` resolves to) realize as the host
@@ -23,8 +30,7 @@ test fn bool_arms_match_the_host_values() -> Bool {
   negate_by_arms(b: true) == false && negate_by_arms(b: false) == true
 }
 
-// THE IDENTITY CONTROL: a module-local coproduct whose arms are spelled True/False keeps being its
-// own coproduct in the interpreter -- constructed as its variant, matched as its variant.
-test fn a_local_coproduct_with_true_false_arms_stays_its_own_variants() -> Bool {
-  verdict_is_top(v: verdict_top()) && !verdict_is_top(v: verdict_negate(v: verdict_top()))
-}
+// THE IDENTITY CONTROL (a module-local coproduct whose arms are spelled True/False keeps being its own
+// coproduct) moved to v2.test.claim.logic.local_coproduct_true_false_arms on 2026-12-13: the emit path
+// refuses a coproduct member with target_lex_rule_literal_not_found, so this module's acquired closure must
+// hold nothing the emission route cannot emit. Its assertions are unchanged by the move.

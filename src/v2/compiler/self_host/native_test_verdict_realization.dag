@@ -1,6 +1,7 @@
 module v2.compiler.self_host.native_test_verdict_realization
 
-import std.algebra { Cons, Empty, FreeSemigroup, contains, for_all, fold_list, length, list_append, list_find_first, list_map, string_contains }
+import std.algebra { Cons, Empty, FreeSemigroup, for_all, fold_list, length, list_append, list_find_first, list_map, string_contains }
+import std.coercion { unicode_scalar_fold }
 import std.content_hash { ContentHash, as_content_hash_structural, content_hash_atom, serialize_content_hash }
 import std.materialization_provider { EvaluationIdentity, ResultContentIdentity, result_content_identity }
 import std.native_test_realization {
@@ -262,7 +263,7 @@ fn source_test_fn_count(source: String) -> Int {
   fold_list(
     xs: string_split(source: source, delimiter: FreeSemigroup { head: realization_line_char, tail: Empty }),
     empty: 0,
-    cons: fn(acc, line) { if string_contains(s: line, pattern: "test fn ") { acc + 1 } else { acc } }
+    cons: fn(acc, line) { if string_contains(s: unicode_scalar_fold(xs: line), pattern: "test fn ") { acc + 1 } else { acc } }
   )
 }
 
@@ -277,7 +278,13 @@ type RealizationFile {
 // The module's file stem: its dotted name with every '.' replaced by '_'. The emitter spells crate-internal
 // paths the same way (`crate::a_b_c::Name`), so this is the door's own spelling, not a second one.
 fn module_file_stem(module: String) -> String {
-  string_replace(source: module, needle: FreeSemigroup { head: realization_dot_char, tail: Empty }, replacement: "_")
+  unicode_scalar_fold(
+    xs: string_replace(
+      source: module,
+      needle: FreeSemigroup { head: realization_dot_char, tail: Empty },
+      replacement: "_"
+    )
+  )
 }
 
 // THE BUILD MANIFEST. No dependencies: the subject is plain Rust over host bools, so cargo resolves
@@ -611,7 +618,7 @@ fn bind_test_verdicts(
       } else if !(for_all(xs: manifest.rows, predicate: fn(r) { has_line_for(lines: lines, emitted_fn: r.emitted_fn as String) })) {
         BindingRefused { cause: "a roster row was not reported by cargo" }
       } else if !(for_all(xs: lines, predicate: fn(l) {
-        contains(xs: manifest.rows, item: cargo_name_segment(name: l.reported_name as String), eq: fn(a, b) { string_eq(a: a as String, b: b) })
+        roster_binds_reported_name(rows: manifest.rows, name: cargo_name_segment(name: l.reported_name as String))
       })) {
         BindingRefused { cause: "cargo reported a test the roster does not bind" }
       } else if !(for_all(xs: manifest.rows, predicate: fn(r) { has_evaluation_for(evaluations: evaluations, test: r.test as String) })) {
@@ -681,7 +688,10 @@ fn receipts_and_keys_of_rows(
 }
 
 fn has_line_for(lines: List<CargoTestLine>, emitted_fn: String) -> Bool {
-  contains(xs: lines, item: emitted_fn, eq: fn(l, n) { string_eq(a: cargo_name_segment(name: l.reported_name as String), b: n) })
+  match list_find_first(xs: lines, predicate: fn(l) { string_eq(a: cargo_name_segment(name: l.reported_name as String), b: emitted_fn) }) {
+    Present { value: _ } => true
+    Absent => false
+  }
 }
 
 fn line_passed(lines: List<CargoTestLine>, emitted_fn: String) -> Bool {
@@ -692,7 +702,20 @@ fn line_passed(lines: List<CargoTestLine>, emitted_fn: String) -> Bool {
 }
 
 fn has_evaluation_for(evaluations: List<TestEvaluation>, test: String) -> Bool {
-  contains(xs: evaluations, item: test, eq: fn(e, t) { string_eq(a: e.test as String, b: t) })
+  match list_find_first(xs: evaluations, predicate: fn(e) { string_eq(a: e.test as String, b: test) }) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+// DOES THE ROSTER BIND THIS REPORTED NAME. Existential over the rows by their emitted-fn projection: a
+// cargo line whose name no row carries is a coverage lie, and the row list is the only authority on what
+// a row carries.
+fn roster_binds_reported_name(rows: List<PerTestEmittedFnBinding>, name: String) -> Bool {
+  match list_find_first(xs: rows, predicate: fn(r) { string_eq(a: r.emitted_fn as String, b: name) }) {
+    Present { value: _ } => true
+    Absent => false
+  }
 }
 
 // A missing evaluation is unreachable through bind_test_verdicts, which refuses before binding; it is
@@ -818,7 +841,7 @@ fn realize_native_test_verdicts(input: NativeTestRealizationInput) -> NativeTest
           cargo_version: first_line_of(text: version.stdout),
           compiler_revision: first_word_of(text: revision.stdout),
           cargo_test_stdout: "",
-          cargo_success: false
+          cargo_test_success: false
         }
       )
     }
@@ -935,7 +958,7 @@ fn realize_written(
       cargo_version: observations.cargo_version,
       compiler_revision: observations.compiler_revision,
       cargo_test_stdout: run.stdout,
-      cargo_success: run.success
+      cargo_test_success: run.success
     }
     realize_bound(input: input, observations: seen, emission: emission, manifest: manifest, product: product)
   }
@@ -978,7 +1001,7 @@ fn realize_bound(
             receipts: receipts,
             keys: keys,
             cargo_summary: cargo_summary_of(stdout: observations.cargo_test_stdout),
-            cargo_success: observations.cargo_success
+            cargo_success: observations.cargo_test_success
           }
       }
   }

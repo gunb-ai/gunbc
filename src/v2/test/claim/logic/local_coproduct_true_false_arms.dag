@@ -1,0 +1,18 @@
+module v2.test.claim.logic.local_coproduct_true_false_arms
+
+import v2.test.fixture.local_verdict_coproduct { verdict_top, verdict_negate, verdict_is_top }
+
+// THE IDENTITY CONTROL: a module-local coproduct whose arms are spelled True/False keeps being its
+// own coproduct in the interpreter -- constructed as its variant, matched as its variant.
+//
+// THIS TEST LIVES APART FROM native_bool_arm_interpretation ON ONE GROUND, RECORDED 2026-12-13: the v2
+// emit path refuses a coproduct member with target_lex_rule_literal_not_found (v2.std.compilers.target_model.dag
+// lex_literal_indexed / lex_rules_literal_for_class, the Rust lex rule set carries no fixed spelling for the
+// token class a variant emission asks for), so a module that imports a coproduct cannot be acquired for
+// emission at all. The kernel-Bool pair in v2.test.claim.logic.native_bool_arm_interpretation is the
+// realization subject of roadmap node native-test-verdict-realization's first slice, and its acquired closure
+// must contain nothing this route cannot emit. What the test asserts is unchanged by the move; only its
+// declaring module is. The interpreter verdicts of this test stay on the claim route, where they belong.
+test fn a_local_coproduct_with_true_false_arms_stays_its_own_variants() -> Bool {
+  verdict_is_top(v: verdict_top()) && !verdict_is_top(v: verdict_negate(v: verdict_top()))
+}

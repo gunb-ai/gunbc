@@ -36,8 +36,8 @@ import v2.std.text { string_contains, string_eq }
 //
 // THE SUBJECT (roadmap node native-test-verdict-realization, first slice):
 // v2.test.claim.logic.native_bool_arm_interpretation::bool_arms_match_the_host_values, over the module-local
-// helper negate_by_arms, plus that module's second test over the imported coproduct -- both tests of the
-// packaged module are bound, because a packaged module's tests are bound as a population or not at all.
+// helper negate_by_arms -- the whole module, whose only `test fn` is that one. The roster must bind every test
+// the module's SOURCE declares, so the population is checked against the source, not asserted.
 // THE COUNTERPART: v2.test.fixture.native_test_realization_counterpart, emitted through the SAME door, whose
 // test requires the arms to realize as the host values they are not.
 //
@@ -52,12 +52,8 @@ data native_test_verdict_realization_live_tree: LiveTreeDisposition = ReadsLiveT
 data sound_module: String = "v2.test.claim.logic.native_bool_arm_interpretation"
 data broken_module: String = "v2.test.fixture.native_test_realization_counterpart"
 data sound_test: String = "bool_arms_match_the_host_values"
-data sound_second_test: String = "a_local_coproduct_with_true_false_arms_stays_its_own_variants"
 data broken_test: String = "bool_arms_match_the_host_values_is_broken"
 data sound_helper: String = "negate_by_arms"
-data fixture_helper: String = "verdict_is_top"
-data fixture_top: String = "verdict_top"
-data fixture_negate: String = "verdict_negate"
 data door_binary: String = "target/v2-native-cli/v2-native-cli-gen-one"
 data sound_crate_dir: String = "target/native-test-verdict-realization/sound"
 data broken_crate_dir: String = "target/native-test-verdict-realization/broken"
@@ -69,14 +65,7 @@ fn door_command(module: String) -> String {
 }
 
 fn sound_plans() -> List<NativeTestSubjectPlan> {
-  [
-    NativeTestSubjectPlan { module: sound_module as NonEmptyStr, test: sound_test as NonEmptyStr, reached: [sound_helper as NonEmptyStr] },
-    NativeTestSubjectPlan {
-      module: sound_module as NonEmptyStr,
-      test: sound_second_test as NonEmptyStr,
-      reached: [fixture_top as NonEmptyStr, fixture_negate as NonEmptyStr, fixture_helper as NonEmptyStr]
-    }
-  ]
+  [NativeTestSubjectPlan { module: sound_module as NonEmptyStr, test: sound_test as NonEmptyStr, reached: [sound_helper as NonEmptyStr] }]
 }
 
 fn broken_plans() -> List<NativeTestSubjectPlan> {
@@ -122,9 +111,9 @@ test fn the_v2_emitted_subject_test_passes_under_cargo_test() -> Bool {
     NativeTestVerdictRefused { cause: _ } => false
     NativeTestVerdictsRealized { roster: roster, receipts: receipts, cargo_success: success, members: members } =>
       success
-        && length(xs: roster.rows) == 2
-        && length(xs: receipts) == 2
-        && length(xs: members) == 2
+        && length(xs: roster.rows) == 1
+        && length(xs: receipts) == 1
+        && members_hold(members: members, module: sound_module)
         && for_all(xs: receipts, predicate: fn(r) { receipt_reports_pass(receipt: r) })
   }
 }
@@ -148,8 +137,8 @@ test fn the_realization_writes_the_target_and_the_manifest_together() -> Bool {
                 Absent => false
                 Present { value: on_disk } =>
                   rows_on_disk_match(manifest: manifest, roster: roster.rows)
-                    && length(xs: declared_tests) == length(xs: roster.rows)
-                    && declared_tests == 2
+                    && declared_tests == length(xs: roster.rows)
+                    && declared_tests == 1
                     && match file_at(files: files, path: join(["src/", "v2_test_claim_logic_native_bool_arm_interpretation", "_emitted.rs"], "")) {
                          Absent => false
                          Present { value: written } => string_eq(a: on_disk, b: written)
@@ -191,6 +180,12 @@ fn rows_on_disk_match(manifest: RosterManifestRead, roster: List<PerTestEmittedF
 
 fn any_row(rows: List<PerTestEmittedFnBinding>, test: String, emitted_fn: String) -> Bool {
   any(xs: rows, predicate: fn(r) { string_eq(a: r.test as String, b: test) && string_eq(a: r.emitted_fn as String, b: emitted_fn) })
+}
+
+// THE DOOR ACQUIRED THE SUBJECT'S OWN MODULE into the packaged population. The count above is the roster's;
+// this is the emission's, and it is a member of the closure the door itself reported.
+fn members_hold(members: List<NonEmptyStr>, module: String) -> Bool {
+  any(xs: members, predicate: fn(m) { string_eq(a: m as String, b: module) })
 }
 
 fn file_at(files: List<RealizationFile>, path: String) -> Optional<String> {
