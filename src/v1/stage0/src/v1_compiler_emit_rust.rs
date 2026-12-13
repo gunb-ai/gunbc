@@ -42886,24 +42886,6 @@ pub fn emit_modifier_doc_from_props(
     }
 }
 
-pub fn render_operation_output_tuple_type(
-    op_node: Rc<Node>,
-    shared_types: Rc<SharedTypes>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    env: Rc<TypeEnv>,
-) -> String {
-    match op_node.inferred.clone().as_deref().cloned() {
-        Some(InferredNode::Resolved { node: conj, .. }) => {
-            if ((conj.children.clone().len() as i64) == 0) {
-                "()".to_string()
-            } else {
-                v1_rt::concat(v1_rt::concat("(".to_string(), Rc::new({ let mut __result = Vec::new(); for f in conj.children.clone().iter().cloned() { __result.push(render_rust_type(crate::v1_compiler_infer_types::resolved_type(f.clone()), shared_types.clone(), source_indices.clone(), crate::v1_compiler_infer_emit_info::emit_info_with_fn_type_context(crate::v1_compiler_infer_emit_info::empty_emit_graph_info(), Rc::new(vec![]), env.clone()))); } __result }).join(&", ".to_string())), ")".to_string())
-            }
-        }
-        _ => "()".to_string(),
-    }
-}
-
 pub fn emit_operation_method(
     service_name: String,
     transport: Rc<Node>,
@@ -42951,11 +42933,11 @@ pub fn emit_operation_method(
         } else {
             v1_rt::concat("&self, ".to_string(), params_str.clone())
         };
-        let output_type = render_operation_output_tuple_type(
-            op_node.clone(),
+        let output_type = render_rust_type(
+            crate::v1_compiler_infer_types::resolved_type(op_node.clone()),
             shared_types.clone(),
             env.source_indices.clone(),
-            env.clone(),
+            crate::v1_compiler_infer_emit_info::empty_emit_graph_info(),
         );
         let eff_transport =
             crate::v1_compiler_emit::effective_operation_transport(op_node.clone(), transport);
@@ -43367,11 +43349,11 @@ pub fn emit_rest_call(
                     }
                     __result
                 });
-                let output_type = render_operation_output_tuple_type(
-                    op_node.clone(),
+                let output_type = render_rust_type(
+                    crate::v1_compiler_infer_types::resolved_type(op_node.clone()),
                     shared_types.clone(),
                     source_indices.clone(),
-                    env.clone(),
+                    crate::v1_compiler_infer_emit_info::empty_emit_graph_info(),
                 );
                 let result_lowering = emit_rust_rest_result_lowering(
                     op_node.clone(),
@@ -43379,7 +43361,7 @@ pub fn emit_rest_call(
                     output_type,
                     source_indices.clone(),
                     shared_types.clone(),
-                    env.clone(),
+                    env,
                 );
                 let all_lines = Rc::new({
                     let mut __result = Vec::new();
