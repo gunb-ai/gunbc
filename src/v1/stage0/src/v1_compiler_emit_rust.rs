@@ -30503,46 +30503,6 @@ pub fn discriminant_tag_string_expr(tag: String) -> String {
     )
 }
 
-pub fn v1_discriminant_match_arms(
-    enum_node: Rc<Node>,
-    ty_name: String,
-    type_env: Rc<TypeEnv>,
-) -> String {
-    Rc::new({
-        let mut __result = Vec::new();
-        for child in enum_node.children.clone().iter().cloned() {
-            __result.push({
-                let child_text =
-                    crate::v1_compiler_infer_env::authored_name(type_env.clone(), child.clone());
-                let variant_path = rust_variant_path(ty_name.clone(), child_text.clone());
-                let pat = if ((child.children.clone().len() as i64) == 0) {
-                    variant_path.clone()
-                } else {
-                    if variant_is_synthetic_positional_payload(
-                        child.children.clone(),
-                        type_env.source_indices.clone(),
-                    ) {
-                        v1_rt::concat(variant_path.clone(), "(_)".to_string())
-                    } else {
-                        v1_rt::concat(variant_path.clone(), " { .. }".to_string())
-                    }
-                };
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat("        ".to_string(), pat.clone()),
-                            " => ".to_string(),
-                        ),
-                        discriminant_tag_string_expr(child_text.clone()),
-                    ),
-                    ",".to_string(),
-                )
-            });
-        }
-        __result
-    })
-    .join(&"\n".to_string())
-}
 pub fn emit_discriminant_call_lowering(
     value_arg: Rc<Node>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
@@ -30616,7 +30576,10 @@ pub fn emit_discriminant_call_scrutinee_lowering(
                                 ty_name.clone(),
                                 scope.type_env.clone(),
                             );
-                            let scrut_ref = if v1_rt::set_contains(&shared_types.leaf_shared.clone(), ty_name.clone()) {
+                            let scrut_ref = if v1_rt::set_contains(
+                                &shared_types.leaf_shared.clone(),
+                                ty_name.clone(),
+                            ) {
                                 v1_rt::concat(
                                     v1_rt::concat("&*(".to_string(), scrutinee.clone()),
                                     ")".to_string(),
@@ -30665,6 +30628,48 @@ pub fn emit_discriminant_call_scrutinee_lowering(
         }
     }
 }
+
+pub fn v1_discriminant_match_arms(
+    enum_node: Rc<Node>,
+    ty_name: String,
+    type_env: Rc<TypeEnv>,
+) -> String {
+    Rc::new({
+        let mut __result = Vec::new();
+        for child in enum_node.children.clone().iter().cloned() {
+            __result.push({
+                let child_text =
+                    crate::v1_compiler_infer_env::authored_name(type_env.clone(), child.clone());
+                let variant_path = rust_variant_path(ty_name.clone(), child_text.clone());
+                let pat = if ((child.children.clone().len() as i64) == 0) {
+                    variant_path.clone()
+                } else {
+                    if variant_is_synthetic_positional_payload(
+                        child.children.clone(),
+                        type_env.source_indices.clone(),
+                    ) {
+                        v1_rt::concat(variant_path.clone(), "(_)".to_string())
+                    } else {
+                        v1_rt::concat(variant_path.clone(), " { .. }".to_string())
+                    }
+                };
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat("        ".to_string(), pat.clone()),
+                            " => ".to_string(),
+                        ),
+                        discriminant_tag_string_expr(child_text.clone()),
+                    ),
+                    ",".to_string(),
+                )
+            });
+        }
+        __result
+    })
+    .join(&"\n".to_string())
+}
+
 pub fn emit_typed_call_expr(
     func: String,
     args: Rc<Vec<Rc<Node>>>,
