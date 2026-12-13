@@ -2,6 +2,8 @@ module test.claim.match_exhaustiveness_coproduct_witness
 
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
+  measure_occurrences,
+  measure_occurrences,
   CompileFixtureRow, cmp_eq, cmp_at_least, inline_fixture_module, inline_fixture_module_at,
   manifest_fixture, row_count, selector_all_blocking, selector_classes, severity_blocking,
   single_module_fixture,
@@ -36,19 +38,19 @@ data imported_projected_exhaustive_source: String = "module exhaust_imported_pro
 
 
 test fn w_exhaustive_coproduct_match_observes_zero_non_exhaustive() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(exhaustive_coproduct_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0)
+  row_count(single_module_fixture(inline_fixture_module(exhaustive_coproduct_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 test fn w_missing_coproduct_arm_reports_one_non_exhaustive() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(missing_arm_coproduct_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1)
+  row_count(single_module_fixture(inline_fixture_module(missing_arm_coproduct_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences())
 }
 
 test fn w_imported_projected_missing_arm_reports_one_non_exhaustive() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(imported_projected_missing_arm_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1)
+  row_count(single_module_fixture(inline_fixture_module(imported_projected_missing_arm_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences())
 }
 
 test fn w_imported_projected_exhaustive_match_observes_zero_non_exhaustive() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(imported_projected_exhaustive_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0)
+  row_count(single_module_fixture(inline_fixture_module(imported_projected_exhaustive_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 data cross_module_trio_provider: String = "module exhaust.provider\ntype Trio = A | B | C\n"
@@ -61,24 +63,24 @@ data unresolved_scrutinee_consumer: String = "module exhaust.unresolved\nfn f(x:
 
 
 test fn w_cross_module_missing_c_reports_one_non_exhaustive() -> CompileFixtureRow {
-  row_count(manifest_fixture([inline_fixture_module_at("exhaust/provider.dag", cross_module_trio_provider), inline_fixture_module_at("exhaust/consumer.dag", cross_module_missing_consumer)], "exhaust/consumer.dag"), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1)
+  row_count(manifest_fixture([inline_fixture_module_at("exhaust/provider.dag", cross_module_trio_provider), inline_fixture_module_at("exhaust/consumer.dag", cross_module_missing_consumer)], "exhaust/consumer.dag"), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences())
 }
 
 test fn w_cross_module_complete_match_is_clean() -> CompileFixtureRow {
-  row_count(manifest_fixture([inline_fixture_module_at("exhaust/provider.dag", cross_module_trio_provider), inline_fixture_module_at("exhaust/consumer.dag", cross_module_complete_consumer)], "exhaust/consumer.dag"), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0)
+  row_count(manifest_fixture([inline_fixture_module_at("exhaust/provider.dag", cross_module_trio_provider), inline_fixture_module_at("exhaust/consumer.dag", cross_module_complete_consumer)], "exhaust/consumer.dag"), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 test fn w_cross_module_catch_all_is_permitted() -> CompileFixtureRow {
-  row_count(manifest_fixture([inline_fixture_module_at("exhaust/provider.dag", cross_module_trio_provider), inline_fixture_module_at("exhaust/consumer.dag", cross_module_catch_all_consumer)], "exhaust/consumer.dag"), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0)
+  row_count(manifest_fixture([inline_fixture_module_at("exhaust/provider.dag", cross_module_trio_provider), inline_fixture_module_at("exhaust/consumer.dag", cross_module_catch_all_consumer)], "exhaust/consumer.dag"), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 // THE CONSUMER IS UNCHANGED: widening only the provider adds D, and the same match must red.
 test fn w_cross_module_provider_growth_reports_one_non_exhaustive() -> CompileFixtureRow {
-  row_count(manifest_fixture([inline_fixture_module_at("exhaust/provider.dag", cross_module_quartet_provider), inline_fixture_module_at("exhaust/consumer.dag", cross_module_complete_consumer)], "exhaust/consumer.dag"), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1)
+  row_count(manifest_fixture([inline_fixture_module_at("exhaust/provider.dag", cross_module_quartet_provider), inline_fixture_module_at("exhaust/consumer.dag", cross_module_complete_consumer)], "exhaust/consumer.dag"), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences())
 }
 
 test fn w_unresolved_scrutinee_refuses_instead_of_becoming_not_a_coproduct() -> CompileFixtureRow {
-  row_count(manifest_fixture([inline_fixture_module_at("exhaust/unresolved.dag", unresolved_scrutinee_consumer)], "exhaust/unresolved.dag"), selector_classes(["UnresolvedType"], severity_blocking()), cmp_at_least(), 1)
+  row_count(manifest_fixture([inline_fixture_module_at("exhaust/unresolved.dag", unresolved_scrutinee_consumer)], "exhaust/unresolved.dag"), selector_classes(["UnresolvedType"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
 // -- NESTED PATTERNS: THE ARM HEAD IS NOT THE ARM'S COVERAGE --
@@ -109,27 +111,27 @@ data nested_pair_missing_source: String = "module exhaust_nested_pair_missing\nt
 data nested_pair_complete_source: String = "module exhaust_nested_pair_complete\ntype Inner = P | Q\ntype Outer = A { x: Inner, y: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { x: P, y: P } => true\n    A { x: P, y: Q } => true\n    A { x: Q, y: P } => false\n    A { x: Q, y: Q } => false\n    B => false\n  }\n}\n"
 
 test fn w_nested_variant_pattern_restricting_a_field_reports_one_non_exhaustive() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(nested_missing_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1)
+  row_count(single_module_fixture(inline_fixture_module(nested_missing_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences())
 }
 
 test fn w_nested_variant_pattern_covering_every_inner_arm_is_clean() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(nested_complete_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0)
+  row_count(single_module_fixture(inline_fixture_module(nested_complete_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 test fn w_wildcard_field_binding_still_covers_its_variant() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(nested_wildcard_field_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0)
+  row_count(single_module_fixture(inline_fixture_module(nested_wildcard_field_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 test fn w_named_field_binding_still_covers_its_variant() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(nested_bare_head_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0)
+  row_count(single_module_fixture(inline_fixture_module(nested_bare_head_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 test fn w_two_nested_columns_are_judged_jointly_not_per_field() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(nested_pair_missing_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1)
+  row_count(single_module_fixture(inline_fixture_module(nested_pair_missing_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences())
 }
 
 test fn w_two_nested_columns_covered_pairwise_are_clean() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(nested_pair_complete_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0)
+  row_count(single_module_fixture(inline_fixture_module(nested_pair_complete_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 // THE PRECISION CONTROL FOR THE DEFAULT-MATRIX GATE. Every pair over {P, Q} x {P, Q} is covered:
@@ -141,7 +143,7 @@ test fn w_two_nested_columns_covered_pairwise_are_clean() -> CompileFixtureRow {
 data nested_overlapping_wildcard_source: String = "module exhaust_nested_overlapping\ntype Inner = P | Q\ntype Outer = A { x: Inner, y: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { x: P, y: _ } => true\n    A { x: _, y: P } => true\n    A { x: Q, y: Q } => false\n    B => false\n  }\n}\n"
 
 test fn w_overlapping_wildcard_columns_are_not_over_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(nested_overlapping_wildcard_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0)
+  row_count(single_module_fixture(inline_fixture_module(nested_overlapping_wildcard_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 // -- THE OPTIONAL-NESTED SHAPE, WHICH IS THE FORM THAT ACTUALLY OCCURRED --
@@ -163,11 +165,11 @@ data optional_nested_missing_source: String = "module exhaust_optional_nested_mi
 data optional_nested_complete_source: String = "module exhaust_optional_nested_complete\ntype Kind = KA { n: Bool } | KB { n: Bool } | KC\nfn f(v: Kind?) -> Bool {\n  match v {\n    Absent => false\n    Present { value: KA { n: n } } => n\n    Present { value: KB { n: n } } => n\n    Present { value: KC } => true\n  }\n}\n"
 
 test fn w_optional_nested_missing_inner_variant_reports_one_non_exhaustive() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(optional_nested_missing_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1)
+  row_count(single_module_fixture(inline_fixture_module(optional_nested_missing_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences())
 }
 
 test fn w_optional_nested_covering_every_inner_variant_is_clean() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(optional_nested_complete_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0)
+  row_count(single_module_fixture(inline_fixture_module(optional_nested_complete_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 // -- WHY A MECHANICAL `=> false` IS A TEST-ONLY REPAIR, AND SPENDS FAIL-CLOSURE IN PRODUCTION --
@@ -240,11 +242,11 @@ data variant_type_position_parent_roster_source: String = "module exhaust_varian
 data variant_type_position_parent_covered_source: String = "module exhaust_variant_type_position_covered\ntype Obs = VPresent | VAbsent { tool: Bool }\nfn producer() -> VAbsent? { none }\nfn f() -> Bool {\n  match producer() {\n    Present { value: VAbsent { tool: t } } => t\n    Present { value: VPresent } => false\n    Absent => false\n  }\n}\n"
 
 test fn w_variant_named_in_type_position_is_judged_against_its_parent_roster() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(variant_type_position_parent_roster_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1)
+  row_count(single_module_fixture(inline_fixture_module(variant_type_position_parent_roster_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences())
 }
 
 test fn w_variant_type_position_covering_the_parent_roster_is_clean() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(variant_type_position_parent_covered_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0)
+  row_count(single_module_fixture(inline_fixture_module(variant_type_position_parent_covered_source)), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 // -- ONE IDENTITY FOR THE DECLARED CONSTRUCTOR AND THE PATTERN --
@@ -272,21 +274,21 @@ data dotted_later_arm_source: String = "module dotted_decl_later_arm\ntype T = A
 
 
 test fn w_dotted_declared_arm_covered_by_bare_patterns_compiles_clean() -> CompileFixtureRow {
-  row_count(manifest_fixture([inline_fixture_module_at("dotted/covered.dag", dotted_declared_arm_source)], "dotted/covered.dag"), selector_all_blocking(), cmp_eq(), 0)
+  row_count(manifest_fixture([inline_fixture_module_at("dotted/covered.dag", dotted_declared_arm_source)], "dotted/covered.dag"), selector_all_blocking(), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 test fn w_dotted_declared_arm_is_not_reported_missing() -> CompileFixtureRow {
-  row_count(manifest_fixture([inline_fixture_module_at("dotted/covered.dag", dotted_declared_arm_source)], "dotted/covered.dag"), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0)
+  row_count(manifest_fixture([inline_fixture_module_at("dotted/covered.dag", dotted_declared_arm_source)], "dotted/covered.dag"), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 test fn w_bare_pattern_resolves_against_a_dotted_declared_arm() -> CompileFixtureRow {
-  row_count(manifest_fixture([inline_fixture_module_at("dotted/covered.dag", dotted_declared_arm_source)], "dotted/covered.dag"), selector_classes(["VariantNotFound"], severity_blocking()), cmp_eq(), 0)
+  row_count(manifest_fixture([inline_fixture_module_at("dotted/covered.dag", dotted_declared_arm_source)], "dotted/covered.dag"), selector_classes(["VariantNotFound"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
 }
 
 // THE NEGATIVE. Keying both sides must not make a real gap disappear: omitting `Beta` from the
 // same declaration still refuses, and with exactly one missing arm rather than a widened roster.
 test fn w_dotted_declaration_with_a_genuinely_missing_arm_still_refuses() -> CompileFixtureRow {
-  row_count(manifest_fixture([inline_fixture_module_at("dotted/missing.dag", dotted_declared_arm_missing_source)], "dotted/missing.dag"), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1)
+  row_count(manifest_fixture([inline_fixture_module_at("dotted/missing.dag", dotted_declared_arm_missing_source)], "dotted/missing.dag"), selector_classes(["NonExhaustiveMatch"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences())
 }
 
 // THE REACHABILITY BOUNDARY, recorded rather than repaired. Only the FIRST arm of the
@@ -296,7 +298,7 @@ test fn w_dotted_declaration_with_a_genuinely_missing_arm_still_refuses() -> Com
 // the dotted arm first. It is asserted as a REFUSAL, not as an exhaustiveness count: a parse
 // refusal and a clean compile both report zero rows of any later class.
 test fn w_dotted_arm_in_later_position_refuses_at_parse() -> CompileFixtureRow {
-  row_count(manifest_fixture([inline_fixture_module_at("dotted/later.dag", dotted_later_arm_source)], "dotted/later.dag"), selector_all_blocking(), cmp_at_least(), 1)
+  row_count(manifest_fixture([inline_fixture_module_at("dotted/later.dag", dotted_later_arm_source)], "dotted/later.dag"), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
 }
 
 // -- A LEAF KEY THAT TWO DECLARED ARMS SHARE REFUSES, IT DOES NOT PICK ONE --
@@ -324,5 +326,5 @@ test fn w_dotted_arm_in_later_position_refuses_at_parse() -> CompileFixtureRow {
 data colliding_leaf_declaration_source: String = "module colliding_leaf_decl\ntype T = a.b.Alpha | Alpha\nfn f(t: T) -> Bool {\n  match t {\n    Alpha => true\n  }\n}\n"
 
 test fn w_two_declared_arms_sharing_a_leaf_key_refuse_rather_than_bind_the_first() -> CompileFixtureRow {
-  row_count(manifest_fixture([inline_fixture_module_at("dotted/collide.dag", colliding_leaf_declaration_source)], "dotted/collide.dag"), selector_all_blocking(), cmp_at_least(), 1)
+  row_count(manifest_fixture([inline_fixture_module_at("dotted/collide.dag", colliding_leaf_declaration_source)], "dotted/collide.dag"), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
 }
