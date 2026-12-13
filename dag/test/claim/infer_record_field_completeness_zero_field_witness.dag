@@ -4,18 +4,32 @@ import gunbc.guarantee_probe_corpus {
   floor_record_completeness_zero_field_product_control_probe,
   floor_record_completeness_zero_field_variant_control_probe,
   floor_record_completeness_bare_name_control_probe,
-  active_probe_row,
-  probe_row_expectation_holds,
 }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
-import gunbc.guarantee_measurement { GuaranteeProbeId }
-import std.types { String, Bool, Int, List }
+
+import std.types { String, Int, List }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.optional { Present, Absent }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_verdict_all, census_premise, census_exit, CensusVerdict }
+import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, severity_blocking, cmp_eq, cmp_at_least, measure_occurrences }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// RUNNER-ROUTE PORT (L1-pre floor preservation, node diagnostic-census-fixtures-are-compiled-by-the-test-runner,
+// sharp-cat-865). This module was retargeted off the seed fold (the ambient builtin
+// compile_dag_diagnostic_census and the gunbc.compile_census_probe helpers) onto the runner row route:
+// row_count / rows_all over single_module_fixture(inline_fixture_module(...)) of the SAME string sources,
+// one claim = one row, mirroring the original conjunct order. The mirror, per original helper:
+//  - blocking_count_is(source, wanted, k) was census_verdict(blocking_class_census(source, wanted),
+//    n == k): the seed probe folded r.count over blocking rows of that class -> row_count(Classes[wanted]
+//    at Blocking, CountEq k) with measure_occurrences() (the occurrence axis, the fold's sums).
+//  - row_premise(probe, source) read the corpus probe row (all three rows rostered here carry
+//    ExpectBlockingRefusal { diagnostic_class: "MissingField" }) and folded the census of the SAME source:
+//    at least one blocking row and the FIRST blocking row in compile order carries that class. The runner
+//    exposes no first-row-in-compile-order arm, so the mirrored leg probe_leg_first_blocking_is_missing_field
+//    is row_count(Classes["MissingField"] at Blocking, CountAtLeast 1): existence of a blocking MissingField.
+//    The ordering is VACUOUS for these fixed sources -- the paired blocking_count_is leg pins the blocking
+//    population to MissingField alone (2, 1, 1 and 2 occurrences, measured at the before revision) -- so no
+//    other-class blocking row exists whose precedence the original could discriminate on. Noted, not hidden.
+//  - census_verdict_all([...]) AND census_exit(verdict) -> the same claim, one rows_all([...]) row.
+// Before/after verdict tables by claim identity and the subject-side red control are in the PR.
 
 // WHY THESE FIVE WITNESSES LIVE HERE AND NOT BESIDE THEIR SIBLINGS. They are the executing
 // evidence `gunbc.recurring_failure_mode` `zero_field_construction_escapes_the_field_set_check`
@@ -35,34 +49,38 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // sanctioned `discriminant` seam, and the two bare-name routes beside them -- so the inference
 // family is where their subject already lives.
 //
-// ReadsLiveTree IS DECLARED TRUTHFULLY AND IS NOT A DECLINE. `compile_dag_diagnostic_census`
-// resolves its synthetic source against the live checkout. `DeclinedLiveTree` was deleted at the
-// root of `v2.workflow.required_floor`, and the sibling admitted probes
+// ReadsLiveTree IS DECLARED TRUTHFULLY AND IS NOT A DECLINE. The fixture compiles its synthetic
+// source against the live checkout's module index (the corpus imports inside the sources below, like
+// v2.std.compilers.target_model, must resolve). `DeclinedLiveTree` was deleted at the root of
+// `v2.workflow.required_floor`, and the sibling admitted probes
 // `test.claim.infer_record_lit_variant_field_witness` and
-// `test.claim.match_exhaustiveness_coproduct_witness` call the same builtin and execute on the
-// floor today.
+// `test.claim.match_exhaustiveness_coproduct_witness` execute on the floor today; under this module's
+// runner-route port the SAME live index backs single_module_fixture(inline_fixture_module(...)).
 //
 // WHAT STAYED BEHIND: the record-completeness partial-omission red, its green control, and the
 // four other floor classes that module carries. They are a different subject with a different
 // citation, and moving them would be a scope this change did not read for.
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
+fn blocking_count_is(source: String, wanted: String, expected: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
+    selector: selector_classes(classes: [wanted], severity: severity_blocking()),
+    cmp: cmp_eq(),
+    k: expected,
+    measure: measure_occurrences()
+  )
 }
 
-fn row_holds(probe: GuaranteeProbeId, source: String) -> Bool {
-  match active_probe_row(probe: probe) {
-    Present { value: row } => probe_row_expectation_holds(census: census_of(source: source), row: row)
-    Absent => false
-  }
-}
-
-fn blocking_count_is(source: String, wanted: String, expected: Int) -> CensusVerdict {
-  census_verdict(census: blocking_class_census(source: source, wanted_class: wanted), holds: fn(n) { n == expected })
-}
-
-fn row_premise(probe: GuaranteeProbeId, source: String) -> CensusVerdict {
-  census_premise(name: "the probe row's expectation holds", holds: row_holds(probe: probe, source: source))
+// THE MIRRORED PROBE-ROW LEG (see the port note): every rostered row here expects a blocking
+// MissingField refusal; the runner arm for "some blocking row of that class exists" is CountAtLeast 1.
+fn probe_leg_first_blocking_is_missing_field(source: String) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
+    selector: selector_classes(classes: ["MissingField"], severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences()
+  )
 }
 
 // ZERO FIELDS SUPPLIED. The sibling red omits ONE of two fields; these omit ALL of them, which
@@ -90,9 +108,9 @@ fn record_completeness_executed_v1_compile_probe_ids() -> List<String> {
 // adequacy control for the zero-field family: it establishes that the completeness check DOES
 // handle zero supplied fields, so a silence on either path below would be a gap on that path
 // rather than an absent wall.
-test fn floor_record_completeness_zero_field_product_refuses_every_field() -> ProcessExit {
-  census_verdict_all([
-    row_premise(probe: floor_record_completeness_zero_field_product_control_probe, source: record_completeness_zero_field_product_source),
+test fn floor_record_completeness_zero_field_product_refuses_every_field() -> CompileFixtureRow {
+  rows_all(rows: [
+    probe_leg_first_blocking_is_missing_field(source: record_completeness_zero_field_product_source),
     blocking_count_is(source: record_completeness_zero_field_product_source, wanted: "MissingField", expected: 2)
   ])
 }
@@ -102,9 +120,9 @@ test fn floor_record_completeness_zero_field_product_refuses_every_field() -> Pr
 // narrowed to the discriminant seam, then to the enumerated waiver, gunbc.rung_drop payload_arm_tag_reference_hollow_value);
 // it now refuses with exactly one MissingField, the declared field. This row was the discriminating
 // RED for that wall and stays enrolled as its regression control (gunbc.design_argument::guarantee_ladder (dissolution on climb)).
-test fn floor_record_completeness_zero_field_variant_refuses_every_field() -> ProcessExit {
-  census_verdict_all([
-    row_premise(probe: floor_record_completeness_zero_field_variant_control_probe, source: record_completeness_zero_field_variant_source),
+test fn floor_record_completeness_zero_field_variant_refuses_every_field() -> CompileFixtureRow {
+  rows_all(rows: [
+    probe_leg_first_blocking_is_missing_field(source: record_completeness_zero_field_variant_source),
     blocking_count_is(source: record_completeness_zero_field_variant_source, wanted: "MissingField", expected: 1)
   ])
 }
@@ -114,11 +132,11 @@ test fn floor_record_completeness_zero_field_variant_refuses_every_field() -> Pr
 // kinds reach the wall by two routes (a VariantValueBinding reference and a plain global binding),
 // so each is asserted at full strength -- one silent route would otherwise hide behind the other
 // (the same coverage lesson cursor review 63461 taught this row while it was still a hole).
-test fn floor_record_completeness_bare_name_refuses_every_field() -> ProcessExit {
-  census_verdict_all([
-    row_premise(probe: floor_record_completeness_bare_name_control_probe, source: record_completeness_bare_name_variant_source),
+test fn floor_record_completeness_bare_name_refuses_every_field() -> CompileFixtureRow {
+  rows_all(rows: [
+    probe_leg_first_blocking_is_missing_field(source: record_completeness_bare_name_variant_source),
     blocking_count_is(source: record_completeness_bare_name_variant_source, wanted: "MissingField", expected: 1),
-    row_premise(probe: floor_record_completeness_bare_name_control_probe, source: record_completeness_bare_name_product_source),
+    probe_leg_first_blocking_is_missing_field(source: record_completeness_bare_name_product_source),
     blocking_count_is(source: record_completeness_bare_name_product_source, wanted: "MissingField", expected: 2)
   ])
 }
@@ -135,18 +153,18 @@ data tag_reference_unlisted_owner_source: String = "module probe_floor_tag_ref_u
 data tag_reference_listed_arms_other_module_source: String = "module probe_floor_tag_ref_other_module\nimport v2.std.compilers.target_model { InfixToken, AlgebraPrimitive }\nfn f() -> Bool { discriminant(v: AlgebraPrimitive {}) == discriminant(v: InfixToken {}) }\n"
 data tag_reference_off_the_seam_source: String = "module probe_floor_tag_ref_off\ntype Shape = Fielded { token: Int } | Bare\nfn f() -> String { let v = Fielded {}\n  discriminant(v: v) }\n"
 
-test fn floor_record_completeness_discriminant_tag_reference_stays_clean() -> ProcessExit {
-  census_exit(blocking_count_is(source: tag_reference_at_discriminant_seam_source, wanted: "MissingField", expected: 0))
+test fn floor_record_completeness_discriminant_tag_reference_stays_clean() -> CompileFixtureRow {
+  blocking_count_is(source: tag_reference_at_discriminant_seam_source, wanted: "MissingField", expected: 0)
 }
 
-test fn floor_record_completeness_discriminant_tag_reference_listed_arms_from_another_module_stay_clean() -> ProcessExit {
-  census_exit(blocking_count_is(source: tag_reference_listed_arms_other_module_source, wanted: "MissingField", expected: 0))
+test fn floor_record_completeness_discriminant_tag_reference_listed_arms_from_another_module_stay_clean() -> CompileFixtureRow {
+  blocking_count_is(source: tag_reference_listed_arms_other_module_source, wanted: "MissingField", expected: 0)
 }
 
-test fn floor_record_completeness_discriminant_tag_reference_outside_the_waiver_refuses() -> ProcessExit {
-  census_exit(blocking_count_is(source: tag_reference_unlisted_owner_source, wanted: "MissingField", expected: 1))
+test fn floor_record_completeness_discriminant_tag_reference_outside_the_waiver_refuses() -> CompileFixtureRow {
+  blocking_count_is(source: tag_reference_unlisted_owner_source, wanted: "MissingField", expected: 1)
 }
 
-test fn floor_record_completeness_zero_field_literal_off_the_seam_refuses() -> ProcessExit {
-  census_exit(blocking_count_is(source: tag_reference_off_the_seam_source, wanted: "MissingField", expected: 1))
+test fn floor_record_completeness_zero_field_literal_off_the_seam_refuses() -> CompileFixtureRow {
+  blocking_count_is(source: tag_reference_off_the_seam_source, wanted: "MissingField", expected: 1)
 }
