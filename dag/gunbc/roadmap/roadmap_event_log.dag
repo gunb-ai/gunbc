@@ -2695,19 +2695,30 @@ fn roadmap_bound_result_admission(envs: List<RoadmapEventEnvelope>, binding: Roa
 // THE CLAIM-LEDGER LAW, declared once: which entry SETTLES or CLOSES a claim.
 //
 // A ResultReturned is once per (attempt, claim) and an AcceptanceRecordedEvent is once per node,
-// so the ledger law says which one settles a claim rather than counting each as a terminal entry
-// that closes the other. A claim is SETTLED by the first ResultReturned event on the issue that
-// names it as the claim the attempt was launched under; an AcceptanceRecordedEvent settles the
-// node's acceptance, not the claim. Two attempts dispatched under one claim each get their own
-// ResultReturned (the admission law is per-attempt), and the first one to land settles the claim;
-// the second does not settle it a second time.
+// so the ledger law says which entry settles a claim rather than each consumer counting terminal
+// kinds on its own. A claim is SETTLED by the FIRST ResultReturned on the issue's admitted causal
+// chain that names it as the claim the attempt was launched under — first CAUSALLY, along the
+// chain the standing admits, never by the carrier's listing order (the carrier hands over
+// filesystem listing order and the decoder preserves it; event files are addressed by
+// content-derived ids, not causal ordinals). Two attempts dispatched under one claim each get
+// their own ResultReturned (the admission law is per-attempt), and the causal first settles the
+// claim; the second does not settle it a second time.
 //
-// A claim is CLOSED WITHOUT RESULT by a Released or Retired event that appears after it on the
-// issue's causal chain, provided no later Claimed intervenes (a re-claim would have superseded
-// the original claim). These carry no claim id, so the law declares: a Released or Retired closes
-// the LATEST open Claimed on the chain up to its own position — which is the claim the operator's
-// release or retirement is answering, because a release without a subsequent claim means no one
-// took it up again.
+// A claim is CLOSED WITHOUT RESULT by a Released, Retired or AcceptanceRecordedEvent that appears
+// after it on the admitted chain, provided no later Claimed intervenes (a re-claim would have
+// superseded the original claim). Released and Retired carry no claim id, so the law declares
+// which claim they close: the Claimed the fold was asked about, when the chain between them holds
+// no newer Claimed — which is the claim an operator's release or retirement answers, because no
+// one took the node up again in the meantime.
+//
+// AN ACCEPTANCE CLOSES THE OPEN CLAIMS IT CAUSALLY FOLLOWS. The node's boundary names accepted as
+// a terminal entry; acceptance is once per node, and a node accepted is done, so no claim on it
+// remains open — this is how the historical pre-belt claims ended (the pinned history of
+// shell-dag-codex-app-server-trip-script is exactly a Claimed and the AcceptanceRecordedEvent
+// whose parent is that claim, with no result, release or retirement between). If a result already
+// settled the claim, the first settler stands: the result branch is consulted before the closing
+// fold. An AcceptanceRevokedEvent does NOT reopen a claim — new work on a revoked node opens a
+// NEW claim; the revocation passes the closing fold unseen.
 //
 // HandedBack (the event kind, not the ResultHandedBack outcome) does not settle or close a claim:
 // it is the pre-belt way a worker ended an attempt and is superseded by ResultReturned for
@@ -2715,86 +2726,163 @@ fn roadmap_bound_result_admission(envs: List<RoadmapEventEnvelope>, binding: Roa
 // ResultReturned { outcome: ResultHandedBack } through the admission and append path, not by the
 // HandedBack event kind.
 //
-// This is the law the balance projection reads (stage 2), the claim-is-settled guard for a
-// re-claim check reads (stage 2), and the settlement decision already exercises through
-// result_attempt_answer: the mechanism (admission, precheck, observation) is unchanged; this
-// declaration is the SINGLE AUTHORITY that says what settles or closes a claim, so no consumer
-// decides independently by counting terminal kinds.
+// NOTHING IS ANSWERED FROM A HISTORY THE LAW CANNOT ESTABLISH. Before either branch the law
+// composes the STANDING ADMISSION (roadmap_node_standing, the same admission
+// roadmap_history_unordered_reason and the fold take their order from): a forked history or a
+// history with missing ancestors has no single causal chain, and the law answers
+// ClaimHistoryUnestablished with the typed cause rather than guessing from one branch or a
+// surviving suffix — an unestablished history is NEVER reported as ClaimNotSettled, which is a
+// ledger verdict. The requested id must itself be the Claimed on that chain: a Progress or any
+// other entry followed by a Released closes nothing.
+//
+// This is the law the balance projection reads (stage 2) and the claim-is-settled guard for the
+// re-claim refusal reads (stage 2): those are its FIRST PRODUCTION CONSUMERS and they arrive with
+// stage 2. result_attempt_answer does NOT consume this declaration — it answers the per-attempt
+// question ("has THIS attempt's result landed under THIS binding?"), and a first result settling
+// its claim must not suppress another attempt's result; the per-attempt identity check lives in
+// gunbc.roadmap.roadmap_result_returned. This declaration is the SINGLE AUTHORITY that says what
+// settles or closes a CLAIM, so no consumer decides independently by counting terminal kinds.
 type ClaimSettlement
   = ClaimSettledByResult { by: RoadmapEventId }
   | ClaimClosedByRelease { by: RoadmapEventId }
   | ClaimClosedByRetirement { by: RoadmapEventId }
+  | ClaimClosedByAcceptance { by: RoadmapEventId }
   | ClaimNotSettled
+  | ClaimHistoryUnestablished { reason: ClaimHistoryUnestablishedReason }
 
-fn claim_settlement(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> ClaimSettlement {
-  let settler = filter(envs, e => match e.event.kind {
-    ResultReturned { attempt: _, claim: c, outcome: _ } => (c as String) == (claim as String)
-    Claimed { assignee: _, return_to: _, grain: _ } => false
-    Released => false
-    Progress { note: _ } => false
-    Blocked { reason: _ } => false
-    HandedBack { reason: _ } => false
-    Retired { reason: _ } => false
-    AcceptanceRecordedEvent { receipt: _, evidence: _ } => false
-    AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false
-    ReceiptReferenced { obligation: _, address: _, verdict: _ } => false
-    RedTreeRecorded { observation: _ } => false
-    PullRequestMergedEvent { merge: _ } => false
-    CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => false
-    CommentEdited { comment: _, body: _ } => false
-    CommentDeleted { comment: _ } => false
-  })
-  match settler.first() {
-    Present { value: e } => ClaimSettledByResult { by: e.id }
-    Absent => claim_closed_by_terminal_on_chain(envs: envs, claim: claim)
+// WHY THE LAW REFUSES TO ANSWER, typed. The first two arms CARRY THE STANDING'S OWN causes
+// (NodeForked / NodeHistoryIncomplete) — the refusal names the same fact the standing reports,
+// never a summary string. The last two say the requested id is not the Claimed the law speaks of.
+type ClaimHistoryUnestablishedReason
+  = ClaimHistoryForked { heads: List<RoadmapEventId> }
+  | ClaimHistoryMissingAncestors { missing_parents: List<RoadmapEventId> }
+  | ClaimHistoryNoSuchEntry { entry: RoadmapEventId }
+  | ClaimHistoryEntryNotClaimed { entry: RoadmapEventId }
+  // Defensive: the standing admitted the history but no single causal chain orders it (a cycle).
+  | ClaimHistoryUnorderable {}
+
+// THE STANDING ADMISSION, COMPOSED — not a third graph check. The same authority
+// roadmap_history_unordered_reason matches on: a fork or a missing ancestor makes the history
+// unestablished; every other standing is the fold of one chain. The standing's missing-parents
+// check runs BEFORE its head count, which is what catches the contiguous-suffix-with-a-missing-
+// ancestor case that a tip-count-and-walked-count comparison alone can let through.
+fn claim_history_admission(envs: List<RoadmapEventEnvelope>) -> ClaimHistoryUnestablishedReason? {
+  let standing = roadmap_node_standing(envs: envs)
+  match standing {
+    NodeForked { heads } => Present { value: ClaimHistoryForked { heads: heads } }
+    NodeHistoryIncomplete { missing_parents } => Present { value: ClaimHistoryMissingAncestors { missing_parents: missing_parents } }
+    NodeOpen => none
+    NodeClaimed { by: _, since: _ } => none
+    NodeInProgress { by: _, last_note: _ } => none
+    NodeBlocked { by: _, reason: _ } => none
+    NodeHandedBack { by: _, reason: _ } => none
+    NodeReadyForReview { by: _, pr: _, head: _ } => none
+    NodeRetired { by: _, reason: _ } => none
+    NodeAccepted { by: _, receipt: _ } => none
   }
 }
 
-// WHETHER A RELEASED OR RETIRED EVENT ON THE CHAIN CLOSES THIS CLAIM. The claim must be the
-// latest Claimed before the Released/Retired in the causal chain (no later Claimed between them):
-// the release answers the claim that was open when it was written, and a re-claim would supersede.
-fn claim_closed_by_terminal_on_chain(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> ClaimSettlement {
-  let heads = roadmap_event_heads(envs: envs)
-  match heads.first() {
-    Absent => ClaimNotSettled
-    Present { value: head } => {
-      let chain = roadmap_event_chain(envs: envs, head: head, budget: count(envs))
-      let claim_idx = find_index(envs: chain, id: claim)
-      match claim_idx {
-        Absent => ClaimNotSettled
-        Present { value: idx } => {
-          let after = chain.skip(n: idx + 1)
-          let first_terminal = find_first_terminal_closing(envs: after)
-          match first_terminal {
-            Present { value: e } =>
-              match e.event.kind {
-                Released => ClaimClosedByRelease { by: e.id }
-                Retired { reason: _ } => ClaimClosedByRetirement { by: e.id }
-                Claimed { assignee: _, return_to: _, grain: _ } => ClaimNotSettled
-                Progress { note: _ } => ClaimNotSettled
-                Blocked { reason: _ } => ClaimNotSettled
-                HandedBack { reason: _ } => ClaimNotSettled
-                ResultReturned { attempt: _, claim: _, outcome: _ } => ClaimNotSettled
-                AcceptanceRecordedEvent { receipt: _, evidence: _ } => ClaimNotSettled
-                AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => ClaimNotSettled
-                ReceiptReferenced { obligation: _, address: _, verdict: _ } => ClaimNotSettled
-                RedTreeRecorded { observation: _ } => ClaimNotSettled
-                PullRequestMergedEvent { merge: _ } => ClaimNotSettled
-                CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => ClaimNotSettled
-                CommentEdited { comment: _, body: _ } => ClaimNotSettled
-                CommentDeleted { comment: _ } => ClaimNotSettled
+fn claim_settlement(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> ClaimSettlement {
+  match claim_history_admission(envs: envs) {
+    Present { value: why } => ClaimHistoryUnestablished { reason: why }
+    Absent => match roadmap_event_causal_chain(envs: envs) {
+      Absent => ClaimHistoryUnestablished { reason: ClaimHistoryUnorderable {} }
+      Present { value: chain } =>
+        match (filter(chain, e => (e.id as String) == (claim as String))).first() {
+          Absent => ClaimHistoryUnestablished { reason: ClaimHistoryNoSuchEntry { entry: claim } }
+          Present { value: entry } => match entry.event.kind {
+            Claimed { assignee: _, return_to: _, grain: _ } =>
+              match find_index(envs: chain, id: claim) {
+                Absent => ClaimHistoryUnestablished { reason: ClaimHistoryNoSuchEntry { entry: claim } }
+                Present { value: idx } => claim_answer_on_chain(chain: chain, after_idx: idx + 1, claim: claim)
               }
-            Absent => ClaimNotSettled
+            Progress { note: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            Released => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            Blocked { reason: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            HandedBack { reason: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            Retired { reason: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            ResultReturned { attempt: _, claim: _, outcome: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            AcceptanceRecordedEvent { receipt: _, evidence: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            ReceiptReferenced { obligation: _, address: _, verdict: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            RedTreeRecorded { observation: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            PullRequestMergedEvent { merge: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            CommentEdited { comment: _, body: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            CommentDeleted { comment: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
           }
         }
-      }
     }
   }
 }
 
-// THE FIRST event in a list that CLOSES an open claim: Released or Retired. A Claimed before
-// either means the claim was superseded (re-claimed without closing), so neither closes it; we
-// stop at the first Claimed and report none.
+// THE ANSWER ON AN ESTABLISHED CHAIN, AFTER THE CLAIM: first the result branch (any ResultReturned
+// naming the claim settles it, whenever it lands — an attempt's answer belongs to the claim it was
+// launched under, even after a re-claim opened a newer one), and only if none names the claim does
+// the closing fold speak: the first Released, Retired or AcceptanceRecordedEvent on the chain,
+// stopped by any intervening Claimed (a re-claim superseded the original).
+fn claim_answer_on_chain(chain: List<RoadmapEventEnvelope>, after_idx: Int, claim: RoadmapEventId) -> ClaimSettlement {
+  let after = chain.skip(n: after_idx)
+  match first_result_naming(envs: after, claim: claim) {
+    Present { value: e } => ClaimSettledByResult { by: e.id }
+    Absent => match find_first_terminal_closing(envs: after) {
+      Present { value: e } =>
+        match e.event.kind {
+          Released => ClaimClosedByRelease { by: e.id }
+          Retired { reason: _ } => ClaimClosedByRetirement { by: e.id }
+          AcceptanceRecordedEvent { receipt: _, evidence: _ } => ClaimClosedByAcceptance { by: e.id }
+          Claimed { assignee: _, return_to: _, grain: _ } => ClaimNotSettled
+          Progress { note: _ } => ClaimNotSettled
+          Blocked { reason: _ } => ClaimNotSettled
+          HandedBack { reason: _ } => ClaimNotSettled
+          ResultReturned { attempt: _, claim: _, outcome: _ } => ClaimNotSettled
+          AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => ClaimNotSettled
+          ReceiptReferenced { obligation: _, address: _, verdict: _ } => ClaimNotSettled
+          RedTreeRecorded { observation: _ } => ClaimNotSettled
+          PullRequestMergedEvent { merge: _ } => ClaimNotSettled
+          CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => ClaimNotSettled
+          CommentEdited { comment: _, body: _ } => ClaimNotSettled
+          CommentDeleted { comment: _ } => ClaimNotSettled
+        }
+      Absent => ClaimNotSettled
+    }
+  }
+}
+
+// THE FIRST ResultReturned ON THE CAUSAL CHAIN NAMING THIS CLAIM, walking the admitted chain in
+// CAUSAL order — never the carrier's listing order. Unlike the closing fold this scan does not
+// stop at a later Claimed: a late answer still belongs to the claim its attempt was launched under.
+fn first_result_naming(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> RoadmapEventEnvelope? {
+  match envs.first() {
+    Absent => none
+    Present { value: e } =>
+      match e.event.kind {
+        ResultReturned { attempt: _, claim: c, outcome: _ } =>
+          if (c as String) == (claim as String) { Present { value: e } }
+          else { first_result_naming(envs: envs.skip(n: 1), claim: claim) }
+        Claimed { assignee: _, return_to: _, grain: _ } => first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        Released => first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        Progress { note: _ } => first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        Blocked { reason: _ } => first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        HandedBack { reason: _ } => first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        Retired { reason: _ } => first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        AcceptanceRecordedEvent { receipt: _, evidence: _ } => first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        ReceiptReferenced { obligation: _, address: _, verdict: _ } => first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        RedTreeRecorded { observation: _ } => first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        PullRequestMergedEvent { merge: _ } => first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        CommentEdited { comment: _, body: _ } => first_result_naming(envs: envs.skip(n: 1), claim: claim)
+        CommentDeleted { comment: _ } => first_result_naming(envs: envs.skip(n: 1), claim: claim)
+      }
+  }
+}
+
+// THE FIRST event in the admitted chain after the claim that CLOSES it: Released, Retired or
+// AcceptanceRecordedEvent (an accepted node is done, so the open claim it follows is closed). A
+// later Claimed means the claim was superseded (re-claimed without closing), so nothing here
+// closes it; we stop at that Claimed and report none. An AcceptanceRevokedEvent does NOT reopen
+// and does NOT close — it passes unseen.
 fn find_first_terminal_closing(envs: List<RoadmapEventEnvelope>) -> RoadmapEventEnvelope? {
   match envs.first() {
     Absent => none
@@ -2802,12 +2890,12 @@ fn find_first_terminal_closing(envs: List<RoadmapEventEnvelope>) -> RoadmapEvent
       match e.event.kind {
         Released => Present { value: e }
         Retired { reason: _ } => Present { value: e }
+        AcceptanceRecordedEvent { receipt: _, evidence: _ } => Present { value: e }
         Claimed { assignee: _, return_to: _, grain: _ } => none
         Progress { note: _ } => find_first_terminal_closing(envs: envs.skip(n: 1))
         Blocked { reason: _ } => find_first_terminal_closing(envs: envs.skip(n: 1))
         HandedBack { reason: _ } => find_first_terminal_closing(envs: envs.skip(n: 1))
         ResultReturned { attempt: _, claim: _, outcome: _ } => find_first_terminal_closing(envs: envs.skip(n: 1))
-        AcceptanceRecordedEvent { receipt: _, evidence: _ } => find_first_terminal_closing(envs: envs.skip(n: 1))
         AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => find_first_terminal_closing(envs: envs.skip(n: 1))
         ReceiptReferenced { obligation: _, address: _, verdict: _ } => find_first_terminal_closing(envs: envs.skip(n: 1))
         RedTreeRecorded { observation: _ } => find_first_terminal_closing(envs: envs.skip(n: 1))
@@ -2833,26 +2921,32 @@ fn find_index_from(envs: List<RoadmapEventEnvelope>, id: RoadmapEventId, idx: In
   }
 }
 
-// WHETHER A CLAIM IS SETTLED OR CLOSED — no further result is owed under it. True of
-// ClaimSettledByResult (a result landed), ClaimClosedByRelease (released without a result) and
-// ClaimClosedByRetirement (the work item was retired). The balance projection (stage 2) reads
-// this to decide whether the claim is open; only ClaimNotSettled means the ledger still owes it.
-fn claim_is_settled(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool {
+// WHETHER A CLAIM IS SETTLED OR CLOSED — no further result is owed under it. The four closing
+// answers say yes; ClaimNotSettled says no; an UNESTABLISHED history answers NEITHER — it is not
+// a ledger verdict, and a caller that needs a verdict must read claim_settlement and handle the
+// typed refusal rather than letting a missing answer read as false. The balance projection
+// (stage 2) reads this; a none means the projection refuses, not that the claim is open.
+fn claim_is_settled(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool? {
   match claim_settlement(envs: envs, claim: claim) {
-    ClaimSettledByResult { by: _ } => true
-    ClaimClosedByRelease { by: _ } => true
-    ClaimClosedByRetirement { by: _ } => true
-    ClaimNotSettled => false
+    ClaimSettledByResult { by: _ } => Present { value: true }
+    ClaimClosedByRelease { by: _ } => Present { value: true }
+    ClaimClosedByRetirement { by: _ } => Present { value: true }
+    ClaimClosedByAcceptance { by: _ } => Present { value: true }
+    ClaimNotSettled => Present { value: false }
+    ClaimHistoryUnestablished { reason: _ } => none
   }
 }
 
-// WHETHER A CLAIM IS OPEN — still owed a result. True only of ClaimNotSettled.
-fn claim_is_open(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool {
+// WHETHER A CLAIM IS OPEN — still owed a result. True only of ClaimNotSettled; none of an
+// unestablished history (see claim_is_settled: unreadable is not open, and it is not closed).
+fn claim_is_open(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool? {
   match claim_settlement(envs: envs, claim: claim) {
-    ClaimNotSettled => true
-    ClaimSettledByResult { by: _ } => false
-    ClaimClosedByRelease { by: _ } => false
-    ClaimClosedByRetirement { by: _ } => false
+    ClaimNotSettled => Present { value: true }
+    ClaimSettledByResult { by: _ } => Present { value: false }
+    ClaimClosedByRelease { by: _ } => Present { value: false }
+    ClaimClosedByRetirement { by: _ } => Present { value: false }
+    ClaimClosedByAcceptance { by: _ } => Present { value: false }
+    ClaimHistoryUnestablished { reason: _ } => none
   }
 }
 
