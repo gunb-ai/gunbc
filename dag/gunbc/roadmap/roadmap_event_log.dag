@@ -2744,7 +2744,7 @@ fn claim_settlement(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> 
     CommentEdited { comment: _, body: _ } => false
     CommentDeleted { comment: _ } => false
   })
-  match settler.first() {
+  match settler.last() {
     Present { value: e } => ClaimSettledByResult { by: e.id }
     Absent => claim_closed_by_terminal_on_chain(envs: envs, claim: claim)
   }
@@ -2800,8 +2800,8 @@ fn find_first_terminal_closing(envs: List<RoadmapEventEnvelope>) -> RoadmapEvent
     Absent => none
     Present { value: e } =>
       match e.event.kind {
-        Released => Present { value: e }
-        Retired { reason: _ } => Present { value: e }
+        Released => find_first_terminal_closing(envs: envs.skip(n: 1))
+        Retired { reason: _ } => find_first_terminal_closing(envs: envs.skip(n: 1))
         Claimed { assignee: _, return_to: _, grain: _ } => none
         Progress { note: _ } => find_first_terminal_closing(envs: envs.skip(n: 1))
         Blocked { reason: _ } => find_first_terminal_closing(envs: envs.skip(n: 1))
