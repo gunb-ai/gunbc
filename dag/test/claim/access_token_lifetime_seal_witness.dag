@@ -8,19 +8,15 @@ module test.claim.access_token_lifetime_seal_witness
 // (gunbc.tailscale_acl_phase2_credential) were deleted for the tailnet converge.
 import std.optional { Absent, Present }
 import std.measure { second, second_count }
-import std.types { Bool, Secret, String }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe {
-  blocking_subject_census,
-  total_rows_census,
-  census_ran,
-  census_premise,
-  census_verdict,
-  census_verdict_all,
-}
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  censuses_differ_by_exactly_the_target_key,
+import std.types { Bool, List, Secret, String }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  rows_all,
+  row_located_blocking_eq,
+  row_census_pair,
+  single_module_fixture,
+  inline_fixture_module,
+  census_relation_differ_by_exactly_key,
 }
 import extdeps.cloud.gcp.iam {
   admit_token_lifetime,
@@ -195,31 +191,25 @@ fn the_admitted_lifetime_probe() -> String {
 // the admitted call away from the place that asks for the type.
 data lifetime_forged_bare_source: String = "module probe_lifetime_forged_bare\nimport std.measure { second }\nimport extdeps.cloud.gcp.iam { AccessTokenLifetime }\npattern probe_forged_bare() -> AccessTokenLifetime {\n  return AccessTokenLifetime { seconds: second(count: 43200) }\n}\n"
 
-test fn the_admitted_lifetime_has_one_constructor() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(
-      census: blocking_subject_census(
-        source: the_forged_lifetime_probe(),
-        wanted_class: "SoleConstructorViolation",
-        wanted_subject: "AccessTokenLifetime",
-      ),
-      holds: fn(n) { n == 1 },
+test fn the_admitted_lifetime_has_one_constructor() -> CompileFixtureRow {
+  rows_all([
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: the_forged_lifetime_probe())),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "AccessTokenLifetime",
+      k: 1
     ),
-    census_verdict(
-      census: blocking_subject_census(
-        source: lifetime_forged_bare_source,
-        wanted_class: "SoleConstructorViolation",
-        wanted_subject: "AccessTokenLifetime",
-      ),
-      holds: fn(n) { n == 1 },
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: lifetime_forged_bare_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "AccessTokenLifetime",
+      k: 1
     ),
-    census_verdict(
-      census: blocking_subject_census(
-        source: the_admitted_lifetime_probe(),
-        wanted_class: "SoleConstructorViolation",
-        wanted_subject: "AccessTokenLifetime",
-      ),
-      holds: fn(n) { n == 0 },
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: the_admitted_lifetime_probe())),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "AccessTokenLifetime",
+      k: 0
     ),
   ])
 }
@@ -239,37 +229,21 @@ test fn the_admitted_lifetime_has_one_constructor() -> ProcessExit {
 // and agree with it at every key of either side. `censuses_differ_by_exactly_the_target_key` also refuses
 // when the target is absent from both sides, so two identical censuses establish nothing -- the red has to
 // be authored, which is what makes the green worth anything.
-fn the_seal_pair_differs_by_the_seal_row(
-  red: CompileDiagnosticCensus,
-  green: CompileDiagnosticCensus
-) -> Bool {
-  match red {
-    CensusObserved { rows: red_rows } =>
-      match green {
-        CensusObserved { rows: green_rows } =>
-          censuses_differ_by_exactly_the_target_key(
-            red: red_rows,
-            green: green_rows,
-            target_class: "SoleConstructorViolation",
-            target_subject: "AccessTokenLifetime",
-          )
-        CensusNotRunnable { cause: _ } => false
-      }
-    CensusNotRunnable { cause: _ } => false
-  }
-}
-
-test fn the_forgery_probe_breaks_only_the_seal() -> ProcessExit {
-  let red: CompileDiagnosticCensus =
-    total_rows_census(source: the_forged_lifetime_probe())
-  let green: CompileDiagnosticCensus =
-    total_rows_census(source: the_admitted_lifetime_probe())
-  census_verdict_all(verdicts: [
-    census_ran(census: red),
-    census_ran(census: green),
-    census_premise(
-      name: "the forged probe exceeds the admitted probe by exactly one SoleConstructorViolation at AccessTokenLifetime, and by nothing at any other key",
-      holds: the_seal_pair_differs_by_the_seal_row(red: red, green: green),
-    ),
-  ])
+test fn the_forgery_probe_breaks_only_the_seal() -> CompileFixtureRow {
+  // PORT NOTE (L2-pre, seed census_probe retirement): the two census_ran premises and the
+  // differential premise become ONE CensusPairExpected row: the runner compiles both probes with
+  // the same census fold inside one panic boundary and a side that cannot be taken is the
+  // runner's typed CensusPairNotRunnable naming which side -- so "both ran" is no longer a
+  // separate premise, it is what a held pair row requires. The relation is the seed's
+  // censuses_differ_by_exactly_the_target_key in runner form: the forged side exceeds the
+  // admitted side by exactly one row at (SoleConstructorViolation, AccessTokenLifetime) and
+  // agrees at every other key; the relation refuses when the target is absent from both sides.
+  row_census_pair(
+    fixture: single_module_fixture(source: inline_fixture_module(content: the_forged_lifetime_probe())),
+    source_b: the_admitted_lifetime_probe(),
+    relation: census_relation_differ_by_exactly_key(
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "AccessTokenLifetime"
+    )
+  )
 }
