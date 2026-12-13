@@ -54,6 +54,7 @@ pub use crate::v1_compiler_emit_go::emit_go;
 pub use crate::v1_compiler_emit_python::emit_python;
 pub use crate::v1_compiler_emit_rust::{ambiguous_leaf_value_ref_diagnostics, emit_rust_selected};
 use crate::v1_compiler_infer::DeclarationScope::{EveryDeclaration, ReachableFrom};
+pub use crate::v1_compiler_infer::ImportFact;
 pub use crate::v1_compiler_infer::{reconcile_scoped, DeclarationScope};
 pub use crate::v1_compiler_infer_items::{ResolvedGraph, TypedModule};
 pub use crate::v1_compiler_infer_types::algebra_field_kind_name;
@@ -339,7 +340,7 @@ pub struct CompilePipelineOptions {
     pub analyze_equality_key_census: bool,
     pub declaration_scope: Rc<DeclarationScope>,
     pub program_source_closure: Rc<Vec<String>>,
-    pub program_import_facts: Rc<Vec<crate::v1_compiler_infer::ImportFact>>,
+    pub program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

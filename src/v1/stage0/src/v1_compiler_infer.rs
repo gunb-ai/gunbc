@@ -41609,13 +41609,13 @@ pub fn compiler_realized_synthesized_items(
     env: Rc<TypeEnv>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     program_source_closure: Rc<Vec<String>>,
-    import_facts: Rc<Vec<ImportFact>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<Vec<Rc<Node>>> {
     {
         let scope = Rc::new(RealizeScope {
             module_name: module_name.clone(),
             program_source_closure: program_source_closure.clone(),
-            import_facts: import_facts.clone(),
+            program_import_facts: program_import_facts.clone(),
             env: env.clone(),
         });
         let equality_keys = Rc::new({
@@ -41692,16 +41692,22 @@ pub fn compiler_realized_synthesized_items(
                 __result.extend(
                     (*match (*row.clone()).clone() {
                         RealizeRow::ArgumentFreeRow { key: k, .. } => {
-                            let withheld = (k.module_path.clone() == module_name.clone())
-                                && if (k.decl_name.clone() == keyed_import_facts_decl_name()) {
-                                    (import_facts.clone().len() as i64) == 0
-                                } else {
-                                    (program_source_closure.clone().len() as i64) == 0
-                                };
-                            if withheld {
-                                Rc::new(vec![k.clone()])
-                            } else {
+                            if (k.module_path.clone() != module_name.clone()) {
                                 Rc::new(vec![])
+                            } else {
+                                if (k.decl_name.clone() == keyed_import_facts_decl_name()) {
+                                    if ((program_import_facts.clone().len() as i64) == 0) {
+                                        Rc::new(vec![k.clone()])
+                                    } else {
+                                        Rc::new(vec![])
+                                    }
+                                } else {
+                                    if ((program_source_closure.clone().len() as i64) == 0) {
+                                        Rc::new(vec![k.clone()])
+                                    } else {
+                                        Rc::new(vec![])
+                                    }
+                                }
                             }
                         }
                         _ => Rc::new(vec![]),
@@ -41762,31 +41768,26 @@ pub fn compiler_realized_synthesized_items(
 pub fn refusal_carrier_declaration(module_name: String, decl_name: String) -> Rc<Node> {
     {
         let sp = equality_synthetic_span(module_name.clone(), decl_name.clone());
-        let keyed_row_carrier = decl_name.clone() == keyed_import_facts_decl_name();
-        let inner_row_build = crate::v1_compiler_infer_types::make_container_type(
-            "List".to_string(),
-            string_type(),
-        );
-        let list_build = if keyed_row_carrier {
+        let keyed = (decl_name.clone() == keyed_import_facts_decl_name());
+        let row_build =
+            crate::v1_compiler_infer_types::make_container_type("List".to_string(), string_type());
+        let list_build = if keyed.clone() {
             crate::v1_compiler_infer_types::make_container_type(
                 "List".to_string(),
-                inner_row_build.ty.clone(),
+                row_build.ty.clone(),
             )
         } else {
             crate::v1_compiler_infer_types::make_container_type("List".to_string(), string_type())
         };
         let list_ty = list_build.ty.clone();
-        let sentinel = if keyed_row_carrier {
-            v1_rt::concat(
-                "KEYED_IMPORT_FACTS_WITHHELD_BY_LOADER_".to_string(),
-                module_name.clone(),
-            )
-        } else {
-            v1_rt::concat(
-                "RUNNING_PROGRAM_SOURCE_CLOSURE_WITHHELD_BY_LOADER_".to_string(),
-                module_name.clone(),
-            )
-        };
+        let sentinel = v1_rt::concat(
+            if keyed.clone() {
+                "KEYED_IMPORT_FACTS_WITHHELD_BY_LOADER_".to_string()
+            } else {
+                "RUNNING_PROGRAM_SOURCE_CLOSURE_WITHHELD_BY_LOADER_".to_string()
+            },
+            module_name.clone(),
+        );
         let body = crate::v1_std_core::make_named_expr_node(
             Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             sentinel.clone(),
@@ -41832,22 +41833,10 @@ pub enum RealizeOutcome {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct ImportFact {
-    pub importer: String,
-    pub target: String,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct KeyedImportRow {
-    pub path: String,
-    pub targets: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RealizeScope {
     pub module_name: String,
     pub program_source_closure: Rc<Vec<String>>,
-    pub import_facts: Rc<Vec<ImportFact>>,
+    pub program_import_facts: Rc<Vec<Rc<ImportFact>>>,
     pub env: Rc<TypeEnv>,
 }
 
@@ -41862,23 +41851,10 @@ pub fn compiler_realization_rows() -> Rc<Vec<Rc<RealizeRow>>> {
         Rc::new(RealizeRow::ArgumentFreeRow {
             key: crate::std_decl_ref::decl_ref(
                 "v2.lens.module_graph".to_string(),
-                keyed_import_facts_decl_name(),
+                "keyed_import_facts".to_string(),
             ),
         }),
     ])
-}
-
-// THE CARRIER NAME for the emitted per-module import facts
-// (gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated, ImportFacts
-// leaf, manager ruling msg_b694d053 option (ii)). The producer is the LOADER: the rows are
-// CompilePipelineOptions::program_import_facts -- close_over_layout's own per-file parsed-import
-// capture, handed forward per settle round by cli_run/demand_acquire.rs::admitted_import_facts --
-// grouped by importer path in admission order, targets first-seen, deduplicated. THE ROW SHAPE is
-// the carrier contract stated once at the .dag declaration (v2.lens.module_graph
-// keyed_import_facts): each row is a List<String> whose head is the importer path and whose tail
-// spells the module names the file's `import` declarations name.
-pub fn keyed_import_facts_decl_name() -> String {
-    "keyed_import_facts".to_string()
 }
 
 pub fn synthesize_realization(row: Rc<RealizeRow>, scope: Rc<RealizeScope>) -> Rc<RealizeOutcome> {
@@ -41936,52 +41912,56 @@ pub fn synthesize_realization(row: Rc<RealizeRow>, scope: Rc<RealizeScope>) -> R
                 Rc::new(RealizeOutcome::Refused {
     reason: v1_rt::concat("argument-free realization row answers only in its declaring module, not in ".to_string(), scope.module_name.clone()),
 })
-            } else if (k.decl_name.clone() == keyed_import_facts_decl_name()) {
-                if ((scope.program_source_closure.clone().len() as i64) == 0) {
-                    Rc::new(RealizeOutcome::Refused {
-                        reason: v1_rt::concat(
-                            "running-program source closure not handed in by the loader for "
-                                .to_string(),
-                            scope.module_name.clone(),
-                        ),
-                    })
-                } else if ((scope.import_facts.clone().len() as i64) == 0) {
-                    Rc::new(RealizeOutcome::Refused {
-                        reason: v1_rt::concat(
-                            "per-module import facts not handed in by the loader for "
-                                .to_string(),
-                            scope.module_name.clone(),
-                        ),
-                    })
-                } else {
-                    Rc::new(RealizeOutcome::Synthesized {
-                        item: keyed_import_facts_declaration(
-                            scope.module_name.clone(),
-                            k.decl_name.clone(),
-                            scope.import_facts.clone(),
-                            scope.program_source_closure.clone(),
-                        ),
-                        realized_ref: k.clone(),
-                    })
-                }
             } else {
-                if ((scope.program_source_closure.clone().len() as i64) == 0) {
-                    Rc::new(RealizeOutcome::Refused {
-                        reason: v1_rt::concat(
-                            "running-program source closure not handed in by the loader for "
-                                .to_string(),
-                            scope.module_name.clone(),
-                        ),
-                    })
+                if (k.decl_name.clone() == keyed_import_facts_decl_name()) {
+                    if ((scope.program_source_closure.clone().len() as i64) == 0) {
+                        Rc::new(RealizeOutcome::Refused {
+                            reason: v1_rt::concat(
+                                "running-program source closure not handed in by the loader for "
+                                    .to_string(),
+                                scope.module_name.clone(),
+                            ),
+                        })
+                    } else {
+                        if ((scope.program_import_facts.clone().len() as i64) == 0) {
+                            Rc::new(RealizeOutcome::Refused {
+                                reason: v1_rt::concat(
+                                    "per-module import facts not handed in by the loader for "
+                                        .to_string(),
+                                    scope.module_name.clone(),
+                                ),
+                            })
+                        } else {
+                            Rc::new(RealizeOutcome::Synthesized {
+                                item: keyed_import_facts_declaration(
+                                    scope.module_name.clone(),
+                                    k.decl_name.clone(),
+                                    scope.program_import_facts.clone(),
+                                    scope.program_source_closure.clone(),
+                                ),
+                                realized_ref: k.clone(),
+                            })
+                        }
+                    }
                 } else {
-                    Rc::new(RealizeOutcome::Synthesized {
-                        item: closure_list_declaration(
-                            scope.module_name.clone(),
-                            k.decl_name.clone(),
-                            scope.program_source_closure.clone(),
-                        ),
-                        realized_ref: k.clone(),
-                    })
+                    if ((scope.program_source_closure.clone().len() as i64) == 0) {
+                        Rc::new(RealizeOutcome::Refused {
+                            reason: v1_rt::concat(
+                                "running-program source closure not handed in by the loader for "
+                                    .to_string(),
+                                scope.module_name.clone(),
+                            ),
+                        })
+                    } else {
+                        Rc::new(RealizeOutcome::Synthesized {
+                            item: closure_list_declaration(
+                                scope.module_name.clone(),
+                                k.decl_name.clone(),
+                                scope.program_source_closure.clone(),
+                            ),
+                            realized_ref: k.clone(),
+                        })
+                    }
                 }
             }
         }
@@ -43251,20 +43231,26 @@ pub fn closure_list_declaration(
     }
 }
 
-// THE EMITTED PER-MODULE IMPORT FACTS (gunbc.plans.interpreter_back_doors /
-// running-program-closure-is-compiler-generated, ImportFacts leaf, manager ruling msg_b694d053
-// option (ii)). Realizes v2.lens.module_graph's keyed_import_facts carrier as an ordinary function
-// whose body is the literal table built from the loader's own per-file parsed-import capture
-// ((importer path, imported module name) edges, close_over_layout's `imports`, handed forward by
-// cli_run/demand_acquire.rs::admitted_import_facts). Grouped by importer path in the acquisition's
-// admission order; targets first-seen, deduplicated. THE ROW SHAPE is the carrier contract stated
-// at the .dag declaration: each row is a List<String> whose head is the importer path and whose
-// tail spells that file's `import` declarations, in capture order. Never a second parse, never a
-// hand list: the rows exist exactly for the files the entry's demand acquired.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ImportFact {
+    pub importer: String,
+    pub target: String,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct KeyedImportRow {
+    pub path: String,
+    pub targets: Rc<Vec<String>>,
+}
+
+pub fn keyed_import_facts_decl_name() -> String {
+    "keyed_import_facts".to_string()
+}
+
 pub fn keyed_import_facts_declaration(
     module_name: String,
     decl_name: String,
-    facts: Rc<Vec<ImportFact>>,
+    facts: Rc<Vec<Rc<ImportFact>>>,
     admitted_paths: Rc<Vec<String>>,
 ) -> Rc<Node> {
     {
@@ -43277,85 +43263,108 @@ pub fn keyed_import_facts_declaration(
             row_type.clone(),
         );
         let list_ty = list_build.ty.clone();
-        let grouped = Rc::new({
-            let mut __result: Vec<(String, Vec<String>)> = Vec::new();
-            // ONE ROW PER ADMITTED FILE, in admission order -- a file that imports nothing
-            // gets a head-only row. Absence of a row therefore means the loader never compiled
-            // the file, which the fold refuses on; an imported file that answers the loader with
-            // no `import` declarations is a leaf WITH a row, and the fold reads it honestly.
-            for path in admitted_paths.iter().cloned() {
-                if !{
+        let seed = Rc::new({
+            let mut __result = Vec::new();
+            for p in admitted_paths.iter().cloned() {
+                __result.push(Rc::new(KeyedImportRow {
+                    path: p.clone(),
+                    targets: Rc::new(vec![]),
+                }));
+            }
+            __result
+        });
+        let grouped = facts.iter().cloned().fold(
+            seed.clone(),
+            |acc: Rc<Vec<Rc<KeyedImportRow>>>, fact: Rc<ImportFact>| {
+                if {
                     let mut __found = false;
-                    for (p, _) in __result.iter().cloned() {
-                        if (p.clone() == path.clone()) {
+                    for r in acc.iter().cloned() {
+                        if (r.path.clone() == fact.importer.clone()) {
                             __found = true;
                             break;
                         }
                     }
                     __found
                 } {
-                    __result.push((path.clone(), vec![]));
-                }
-            }
-            for fact in facts.iter().cloned() {
-                let path = fact.importer.clone();
-                let target = fact.target.clone();
-                match __result
-                    .iter()
-                    .position(|(p, _)| (p.clone() == path.clone()))
-                {
-                    std::option::Option::Some(i) => {
-                        if !{
-                            let mut __found = false;
-                            for t in __result[i].1.iter().cloned() {
-                                if (t.clone() == target.clone()) {
-                                    __found = true;
-                                    break;
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for r in acc.iter().cloned() {
+                            __result.push(if (r.path.clone() != fact.importer.clone()) {
+                                r.clone()
+                            } else {
+                                if {
+                                    let mut __found = false;
+                                    for t in r.targets.clone().iter().cloned() {
+                                        if (t.clone() == fact.target.clone()) {
+                                            __found = true;
+                                            break;
+                                        }
+                                    }
+                                    __found
+                                } {
+                                    r.clone()
+                                } else {
+                                    Rc::new(KeyedImportRow {
+                                        path: r.path.clone(),
+                                        targets: v1_rt::concat(
+                                            r.targets.clone(),
+                                            Rc::new(vec![fact.target.clone()]),
+                                        ),
+                                    })
                                 }
-                            }
-                            __found
-                        } {
-                            __result[i].1.push(target);
+                            });
                         }
-                    }
-                    std::option::Option::None => {
-                        __result.push((path.clone(), vec![target.clone()]));
-                    }
+                        __result
+                    })
+                } else {
+                    v1_rt::concat(
+                        acc.clone(),
+                        Rc::new(vec![Rc::new(KeyedImportRow {
+                            path: fact.importer.clone(),
+                            targets: Rc::new(vec![fact.target.clone()]),
+                        })]),
+                    )
                 }
-            }
-            __result
-        });
+            },
+        );
         let row_nodes = Rc::new({
             let mut __result = Vec::new();
-            for (path, targets) in grouped.iter().cloned() {
-                let mut items: Vec<Rc<Node>> = vec![crate::v1_std_core::make_expr_node(
-                    Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-                    Rc::new(ExprData::ExprLiteral {
-                        value: Rc::new(LiteralValue::LitStr { value: path.clone() }),
-                    }),
-                    Rc::new(vec![]),
-                    Some(Rc::new(InferredNode::Resolved {
-                        node: string_type(),
-                    })),
-                    sp.clone(),
-                )];
-                for t in targets.iter().cloned() {
-                    items.push(crate::v1_std_core::make_expr_node(
-                        Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-                        Rc::new(ExprData::ExprLiteral {
-                            value: Rc::new(LiteralValue::LitStr { value: t.clone() }),
-                        }),
-                        Rc::new(vec![]),
-                        Some(Rc::new(InferredNode::Resolved {
-                            node: string_type(),
-                        })),
-                        sp.clone(),
-                    ));
-                }
+            for r in grouped.iter().cloned() {
                 __result.push(elaborated_expr_node(
                     "<keyed-import-facts-row>".to_string(),
                     Rc::new(ExprData::ExprListLit),
-                    Rc::new(items),
+                    v1_rt::concat(
+                        Rc::new(vec![crate::v1_std_core::make_expr_node(
+                            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                            Rc::new(ExprData::ExprLiteral {
+                                value: Rc::new(LiteralValue::LitStr {
+                                    value: r.path.clone(),
+                                }),
+                            }),
+                            Rc::new(vec![]),
+                            Some(Rc::new(InferredNode::Resolved {
+                                node: string_type(),
+                            })),
+                            sp.clone(),
+                        )]),
+                        Rc::new({
+                            let mut __result = Vec::new();
+                            for t in r.targets.clone().iter().cloned() {
+                                __result.push(crate::v1_std_core::make_expr_node(
+                                    Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                                    Rc::new(ExprData::ExprLiteral {
+                                        value: Rc::new(LiteralValue::LitStr { value: t.clone() }),
+                                    }),
+                                    Rc::new(vec![]),
+                                    Some(Rc::new(InferredNode::Resolved {
+                                        node: string_type(),
+                                    })),
+                                    sp.clone(),
+                                ));
+                            }
+                            __result
+                        }),
+                    ),
                     row_type.clone(),
                     sp.clone(),
                 ));
@@ -44022,7 +44031,7 @@ pub fn typecheck_module_demanded(
     service_census: Option<Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>>,
     equality_key_census: bool,
     program_source_closure: Rc<Vec<String>>,
-    import_facts: Rc<Vec<ImportFact>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<TypecheckModuleResult> {
     {
         let realization = declaration_demand_realization(demand.clone());
@@ -44129,7 +44138,7 @@ pub fn typecheck_module_demanded(
             env.clone(),
             source_indices.clone(),
             program_source_closure,
-            import_facts,
+            program_import_facts,
         );
         let realized_index = module_items_out.iter().cloned().fold(
             env.symbol_index.clone(),
@@ -45526,7 +45535,7 @@ pub fn typecheck_scoped(
     scope: Rc<DeclarationScope>,
     equality_key_census: bool,
     program_source_closure: Rc<Vec<String>>,
-    import_facts: Rc<Vec<ImportFact>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<TypecheckPass> {
     typecheck_with_provider_roots(
         graph,
@@ -45536,7 +45545,7 @@ pub fn typecheck_scoped(
         Rc::new(vec![]),
         equality_key_census,
         program_source_closure,
-        import_facts,
+        program_import_facts,
     )
 }
 
@@ -45585,7 +45594,7 @@ pub fn typecheck_with_provider_roots(
     mut __tco_loop_providers: Rc<Vec<Rc<GeneratedDeclarationRoot>>>,
     mut __tco_loop_equality_key_census: bool,
     mut __tco_loop_program_source_closure: Rc<Vec<String>>,
-    mut __tco_loop_import_facts: Rc<Vec<ImportFact>>,
+    mut __tco_loop_program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<TypecheckPass> {
     {
         loop {
@@ -45603,7 +45612,8 @@ pub fn typecheck_with_provider_roots(
             let mut equality_key_census = __tco_loop_equality_key_census;
             #[allow(unused_mut)]
             let mut program_source_closure = __tco_loop_program_source_closure;
-            let mut import_facts = __tco_loop_import_facts;
+            #[allow(unused_mut)]
+            let mut program_import_facts = __tco_loop_program_import_facts;
             let provider_roots = providers.iter().cloned().fold(
                 v1_rt::rc_empty_map::<String, Rc<Vec<_>>>(),
                 |by_module: _, root: Rc<GeneratedDeclarationRoot>| {
@@ -45703,7 +45713,7 @@ pub fn typecheck_with_provider_roots(
                         service_census.clone(),
                         equality_key_census.clone(),
                         program_source_closure.clone(),
-                        import_facts.clone(),
+                        program_import_facts.clone(),
                     )
                 },
             );
@@ -45721,7 +45731,7 @@ pub fn typecheck_with_provider_roots(
                 service_census.clone(),
                 equality_key_census.clone(),
                 program_source_closure.clone(),
-                import_facts.clone(),
+                program_import_facts.clone(),
             );
             let modules = Rc::new({
                 let mut __result = Vec::new();
@@ -45891,7 +45901,7 @@ if already_typed.clone() {
                     let __tco_4 = v1_rt::concat(providers, more.clone());
                     let __tco_5 = equality_key_census;
                     let __tco_6 = program_source_closure;
-                    let __tco_7 = import_facts;
+                    let __tco_7 = program_import_facts;
                     __tco_loop_graph = __tco_0;
                     __tco_loop_source_indices = __tco_1;
                     __tco_loop_intern_table = __tco_2;
@@ -45899,7 +45909,7 @@ if already_typed.clone() {
                     __tco_loop_providers = __tco_4;
                     __tco_loop_equality_key_census = __tco_5;
                     __tco_loop_program_source_closure = __tco_6;
-                    __tco_loop_import_facts = __tco_7;
+                    __tco_loop_program_import_facts = __tco_7;
                     continue;
                 }
             }
@@ -46170,7 +46180,7 @@ pub fn realize_module(
     service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
     equality_key_census: bool,
     program_source_closure: Rc<Vec<String>>,
-    import_facts: Rc<Vec<ImportFact>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<RealizeState> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match v1_rt::map_get(&state.module_index.clone(), name.clone()) {
@@ -46194,7 +46204,7 @@ pub fn realize_module(
                                 service_census.clone(),
                                 equality_key_census.clone(),
                                 program_source_closure.clone(),
-                                import_facts.clone(),
+                                program_import_facts.clone(),
                             )
                         },
                     );
@@ -46216,7 +46226,7 @@ pub fn realize_module(
                         Some(service_census.clone()),
                         equality_key_census.clone(),
                         program_source_closure.clone(),
-                        import_facts.clone(),
+                        program_import_facts.clone(),
                     );
                     let typed = tc_result.typed.clone();
                     let typed_path = crate::v1_std_core::authored_name_at(
@@ -46348,7 +46358,7 @@ pub fn realization_retype(
     service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
     equality_key_census: bool,
     program_source_closure: Rc<Vec<String>>,
-    import_facts: Rc<Vec<ImportFact>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<RealizeState> {
     names
         .iter()
@@ -46372,7 +46382,7 @@ pub fn realization_retype(
                         Some(service_census.clone()),
                         equality_key_census.clone(),
                         program_source_closure.clone(),
-                        import_facts.clone(),
+                        program_import_facts.clone(),
                     );
                     let typed = tc_result.typed.clone();
                     let typed_path = crate::v1_std_core::authored_name_at(
@@ -46440,7 +46450,7 @@ pub fn realization_fixpoint(
     mut __tco_loop_service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
     mut __tco_loop_equality_key_census: bool,
     mut __tco_loop_program_source_closure: Rc<Vec<String>>,
-    mut __tco_loop_import_facts: Rc<Vec<ImportFact>>,
+    mut __tco_loop_program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<RealizeState> {
     {
         loop {
@@ -46470,7 +46480,8 @@ pub fn realization_fixpoint(
             let mut equality_key_census = __tco_loop_equality_key_census;
             #[allow(unused_mut)]
             let mut program_source_closure = __tco_loop_program_source_closure;
-            let mut import_facts = __tco_loop_import_facts;
+            #[allow(unused_mut)]
+            let mut program_import_facts = __tco_loop_program_import_facts;
             if !realization.active.clone() {
                 break state.clone();
             } else {
@@ -46508,7 +46519,7 @@ pub fn realization_fixpoint(
                             service_census.clone(),
                             equality_key_census.clone(),
                             program_source_closure.clone(),
-                            import_facts.clone(),
+                            program_import_facts.clone(),
                         );
                         {
                             let __tco_0 = provider_roots;
@@ -46524,7 +46535,7 @@ pub fn realization_fixpoint(
                             let __tco_10 = service_census;
                             let __tco_11 = equality_key_census;
                             let __tco_12 = program_source_closure;
-                            let __tco_13 = import_facts;
+                            let __tco_13 = program_import_facts;
                             __tco_loop_provider_roots = __tco_0;
                             __tco_loop_round = __tco_1;
                             __tco_loop_state = __tco_2;
@@ -46538,7 +46549,7 @@ pub fn realization_fixpoint(
                             __tco_loop_service_census = __tco_10;
                             __tco_loop_equality_key_census = __tco_11;
                             __tco_loop_program_source_closure = __tco_12;
-                            __tco_loop_import_facts = __tco_13;
+                            __tco_loop_program_import_facts = __tco_13;
                             continue;
                         }
                     }
@@ -46919,7 +46930,7 @@ pub fn reconcile_scoped(
     scope: Rc<DeclarationScope>,
     equality_key_census: bool,
     program_source_closure: Rc<Vec<String>>,
-    import_facts: Rc<Vec<ImportFact>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<ReconciledPass> {
     {
         let pass = typecheck_scoped(
@@ -46929,7 +46940,7 @@ pub fn reconcile_scoped(
             scope,
             equality_key_census,
             program_source_closure,
-            import_facts,
+            program_import_facts,
         );
         let typed = pass.graph.clone();
         let index_seed = v1_rt::rc_empty_map::<String, Rc<TypedModule>>();
