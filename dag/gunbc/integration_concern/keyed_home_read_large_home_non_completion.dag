@@ -34,11 +34,26 @@ import gunbc.integration_concern {
 // killed at its 58-minute timeout (retained log sha256
 // db8fbde0641bc47d586a91bad023124dee1220c174058609ab2d93a356b0ff77).
 //
+// OBSERVATION 3 (single-home bounded probes, manager ruling msg_61863f00). Two further homes were
+// probed as dedicated SINGLE-CLAIM single-read runs at probe commit a8c6cfefe30766245b8d69abb3079
+// a3ddc027af5 (bound: harness timeout 2400s; both were OOM-killed by the kernel first, EXIT=137,
+// cgroup memory.events oom_kill incremented per kill):
+//   v2.std.compilers.target_model.dag — 648,239 bytes — killed at ~19 minutes inside
+//   "started Filesystem.Read src/v2/std/compilers/target_model.dag" (retained log sha256
+//   88c9b602ae26eda838ee3d061436fd64a2cb80b5fa8cf67d47ac4bb049b7f833).
+//   gunbc.roadmap.roadmap_belt_actuate.dag — 1,110,839 bytes — killed at ~21 minutes inside
+//   "started Filesystem.Read dag/gunbc/roadmap/roadmap_belt_actuate.dag" (retained log sha256
+//   4a11f873698b5cbcd3e8a98a7b08088200dfed5fa4cc1f97fe61a7a377b85eb1).
+// These two homes therefore join the withheld set on OBSERVED non-completion, not resemblance.
+//
 // NOT AN OBSERVATION, RECORDED FOR PINNING HONESTY: gunbc.roadmap.roadmap_page.dag (226,122 bytes)
-// and two further homes (v2.std.compilers.target_model.dag, 648KB;
-// gunbc.roadmap.roadmap_belt_actuate.dag, 1.1MB) were withheld from claim reads BY DECISION and
-// never attempted: UNOBSERVED. They are named only because the carrier witness pins citations into
-// them; this row makes no claim about how long those homes would take.
+// was withheld from claim reads BY DECISION and never attempted: UNOBSERVED. It is named only
+// because the carrier witness pins citations into it; this row makes no claim about how long that
+// home would take. (v2.std.compilers.target_model and gunbc.roadmap.roadmap_belt_actuate WERE
+// attempted — Observation 3 — and their non-completion is observed, not inferred.)
+// Stated plainly, the strongest datum: ONE keyed read of a single 648,239-byte file, and of a
+// single 1,110,839-byte file, each exhausted the 24GB container cgroup (EXIT 137, oom_kill
+// incremented, ~19-21 minutes). WHY is unresolved; no scaling law is claimed from these points.
 //
 // THE CONSEQUENCE INSIDE THIS REPOSITORY, AND THE MITIGATION'S LIMIT. The carrier-integrity witness
 // (dag/test/claim/long/carrier_reference_integrity_witness.dag, layer-zero ledger rows 131-142)
@@ -63,9 +78,10 @@ data keyed_home_read_large_home_non_completion: IntegrationConcern = Integration
     head: decl_ref(module_path: "v2.compiler.module_file_read", decl_name: "home_module_read"),
     tail: [
       decl_ref(module_path: "test.claim.long.carrier_reference_integrity_witness", decl_name: "carrier_ref_hand_authored_binds_all_resolve"),
+      decl_ref(module_path: "test.claim.long.carrier_reference_integrity_witness", decl_name: "carrier_instance_gap_refs_all_resolve"),
     ],
   },
-  question: "UNRESOLVED: why did a single keyed home read of gunbc.host.host_effect_realize.dag fail to complete in two dedicated 24+-minute attempts, and how does read cost grow with module size (the observations do not distinguish a fixed per-read cost from size-driven growth — no growth model is established)? What change makes completion linear (the requested restoration capability), so the named homes each read inside a normal claim budget and the layer-zero witness can drop its name-pinned withheld citations?",
+  question: "UNRESOLVED: why did ONE keyed home read of each of gunbc.host.host_effect_realize.dag, v2.std.compilers.target_model.dag and gunbc.roadmap.roadmap_belt_actuate.dag fail to complete — the latter two OOM-killing the 24GB container while a SINGLE file was being read (EXIT 137, oom_kill incremented) — and how does read cost relate to module size (four data points across 0.65MB-1.1MB do not establish a growth model; a fixed per-read cost is not ruled out)? What change makes completion tractable (the requested restoration capability), so the named homes each read inside a normal claim budget and the layer-zero witness can drop its name-pinned withheld citations?",
   sightings: FreeSemigroup {
     head: ConcernSighting {
       revision: "6c6af47e07643dc5ac56721739e5fbec5f24a2b0",
@@ -81,9 +97,26 @@ data keyed_home_read_large_home_non_completion: IntegrationConcern = Integration
           },
         ],
       },
-      account: "Layer-0 port of the carrier-reference integrity witness tried to key-read every hand-authored bind home in one inhabitance claim. The 653KB home did not finish; that home and three further named homes were withheld BY NAME (pinned by module + declaration), with the coverage loss stated in the PR. Recorded without a fix per the manager ruling of 2026-12-13.",
+      account: "Layer-0 port of the carrier-reference integrity witness tried to key-read every hand-authored bind home in one inhabitance claim. The 653KB home did not finish; that home was withheld BY NAME (pinned by module + declaration), with the coverage loss stated in the PR. Recorded without a fix per the manager ruling of 2026-12-13.",
     },
-    tail: [],
+    tail: [
+      ConcernSighting {
+        revision: "a8c6cfefe30766245b8d69abb3079a3ddc027af5",
+        evidence: FreeSemigroup {
+          head: CitesArtifact {
+            label: "single-home bounded probe: ONE keyed read of v2.std.compilers.target_model.dag (648,239 bytes) OOM-killed at ~19 minutes inside the read; EXIT 137, cgroup oom_kill incremented; retained log 7f_home_probe_target_model_oomkill.log",
+            sha256: Sha256Digest { hex: "88c9b602ae26eda838ee3d061436fd64a2cb80b5fa8cf67d47ac4bb049b7f833" as Sha256DigestHex },
+          },
+          tail: [
+            CitesArtifact {
+              label: "single-home bounded probe: ONE keyed read of gunbc.roadmap.roadmap_belt_actuate.dag (1,110,839 bytes) OOM-killed at ~21 minutes inside the read; EXIT 137, cgroup oom_kill incremented; retained log 7f_home_probe_belt_actuate_oomkill.log",
+              sha256: Sha256Digest { hex: "4a11f873698b5cbcd3e8a98a7b08088200dfed5fa4cc1f97fe61a7a377b85eb1" as Sha256DigestHex },
+            },
+          ],
+        },
+        account: "Manager-mandated single-home probes (ruling msg_61863f00, 2026-12-13): each home got its own single-claim single-read run at probe commit a8c6cfefe30 (sole parent 4bac582d025, harness bound 2400s; both killed by the kernel OOM before the bound). ONE keyed read of a single 0.65MB / 1.1MB file exhausted the 24GB container cgroup. Non-completion OBSERVED, so both join the name-pinned withheld set; mechanism UNRESOLVED, no scaling law claimed. gunbc.roadmap.roadmap_page remains withheld BY DECISION, UNOBSERVED.",
+      },
+    ],
   },
   disposition: Open,
 }
