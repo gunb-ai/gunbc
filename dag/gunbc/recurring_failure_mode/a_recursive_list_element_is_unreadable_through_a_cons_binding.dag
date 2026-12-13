@@ -1,0 +1,28 @@
+module gunbc.recurring_failure_mode.a_recursive_list_element_is_unreadable_through_a_cons_binding
+
+import std.types { NonEmptyStr }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_recursive_list_element_is_unreadable_through_a_cons_binding: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_recursive_list_element_is_unreadable_through_a_cons_binding" as NonEmptyStr,
+
+  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: BelowCeiling { current: FoundOnRung { rung: Mitigatable }, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "a match binding over a kernel collection's element binds the TYPE the element slot holds, not the slot -- the actual-position read v1.compiler.infer_env generic_actual_position_type already gives unify_generics and the parameterized-alias settle -- SUFFICIENT FOR `head.label` over `ts: List<Tree>` with `type Tree { label: String  kids: List<Tree> }` to type as Tree's field, and for an undeclared field on the same binding to keep refusing, with both enrolled as a red and its control." } },
+
+  receipts: [
+    "**INVALID STATE: a correct field read on the element of a list whose element type is recursive is refused.** `type Tree { label: String  kids: List<Tree> }` and `match ts { Empty => \"\"  Cons { head: head, tail: _ } => head.label }` over `ts: List<Tree>` refuses \"no field 'label' on type 'T'\" (measured on main f963ff5369f with the seed built from that tree; scratch probe, not enrolled). The same read on a plain `t: Tree` parameter is clean. The refusal is loud and located, so nothing is silently wrong; the harm is that a valid program is unwritable in its natural form.",
+
+    "DISTINGUISHING FACTS. Resolution keeps a recursive type as an unexpanded reference (v1.compiler.infer_resolve resolve_node_bounded, the recursive branch -- correctly, so expansion terminates), so `List<Tree>`'s element slot -- a node NAMED by the container declaration's own parameter `T` -- holds a bare `Tree` leaf rather than the record. The pattern expansion (v1.compiler.infer_patterns generic_use_slot_bindings) binds that SLOT, not the type it holds, and the field read then keys its next declaration on the bound node's name `T`. A non-recursive record element escapes by accident: the slot's resolution is the record itself, which the read finds structurally before it reaches the name -- the same escape test.claim.generic_element_slot_binding_witness records for the lambda route. INFERRED, NOT MEASURED: that binding generic_actual_position_type(slot) at generic_use_slot_bindings is the whole repair -- the chain is read, not executed, and the trigger states what it must be sufficient for.",
+
+    "FOUND BESIDE gunbc.recurring_failure_mode a_type_outside_every_cycle_is_classified_recursive, AND IT IS A DIFFERENT LINK. There a NON-recursive type was classified recursive and this read was where it surfaced; here the classification is right and the read is wrong. A type that only depends on a genuine cycle shows both at once (it is in the recursive set under Kahn's leftover, and then unreadable through this route), which is why repairing either alone clears that probe and neither alone clears the class.",
+
+    "RUNG FOUND AT: mitigatable -- a typed, located refusal; no wrong program is accepted. CEILING: structurally guaranteed (the element's type is decidable from the authored application). NEXT TRIGGER: the capability in this row's rung.",
+  ],
+
+  evidence: [
+    DeclarationRef { module_path: "v1.compiler.infer_patterns", decl_name: "generic_use_slot_bindings", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1.compiler.infer_env", decl_name: "generic_actual_position_type", field: WholeDeclaration },
+  ],
+}
