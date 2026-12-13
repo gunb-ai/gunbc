@@ -4,11 +4,15 @@ import gunbc.guarantee_probe_corpus {
   floor_record_completeness_zero_field_product_control_probe,
   floor_record_completeness_zero_field_variant_control_probe,
   floor_record_completeness_bare_name_control_probe,
+  active_probe_row,
+  probe_expectation_fold,
+  ProbeExpectationFold,
 }
 
-import std.types { String, Int, List }
+import gunbc.guarantee_measurement { GuaranteeProbeId }
+import std.types { String, Int, List, NonEmptyStr }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, severity_blocking, cmp_eq, cmp_at_least, measure_occurrences }
+import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, row_primary_blocking_class, selector_classes, severity_blocking, cmp_eq, measure_occurrences }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -20,14 +24,14 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 //  - blocking_count_is(source, wanted, k) was census_verdict(blocking_class_census(source, wanted),
 //    n == k): the seed probe folded r.count over blocking rows of that class -> row_count(Classes[wanted]
 //    at Blocking, CountEq k) with measure_occurrences() (the occurrence axis, the fold's sums).
-//  - row_premise(probe, source) read the corpus probe row (all three rows rostered here carry
-//    ExpectBlockingRefusal { diagnostic_class: "MissingField" }) and folded the census of the SAME source:
-//    at least one blocking row and the FIRST blocking row in compile order carries that class. The runner
-//    exposes no first-row-in-compile-order arm, so the mirrored leg probe_leg_first_blocking_is_missing_field
-//    is row_count(Classes["MissingField"] at Blocking, CountAtLeast 1): existence of a blocking MissingField.
-//    The ordering is VACUOUS for these fixed sources -- the paired blocking_count_is leg pins the blocking
-//    population to MissingField alone (2, 1, 1 and 2 occurrences, measured at the before revision) -- so no
-//    other-class blocking row exists whose precedence the original could discriminate on. Noted, not hidden.
+//  - row_premise(probe, source) read the corpus probe row (GuaranteeProbeId -> active_probe_row ->
+//    expectation; all three rows rostered here carry ExpectBlockingRefusal) and folded the census of
+//    the SAME source: the FIRST blocking row in compile order carries the registered class, other
+//    classes are allowed AFTER the primary, and no blocking row is not-a-refusal. Mirrored EXACTLY by
+//    the runner's own first-row arm probe_leg_first_blocking_matches_expectation ->
+//    row_primary_blocking_class (PrimaryBlockingClass predicate), with the expected class consumed
+//    from the registered expectation at claim time -- changing the canonical row's class changes the
+//    verdict. Count legs keep their exact form and the conjunct order is unchanged.
 //  - census_verdict_all([...]) AND census_exit(verdict) -> the same claim, one rows_all([...]) row.
 // Before/after verdict tables by claim identity and the subject-side red control are in the PR.
 
@@ -71,15 +75,32 @@ fn blocking_count_is(source: String, wanted: String, expected: Int) -> CompileFi
   )
 }
 
-// THE MIRRORED PROBE-ROW LEG (see the port note): every rostered row here expects a blocking
-// MissingField refusal; the runner arm for "some blocking row of that class exists" is CountAtLeast 1.
-fn probe_leg_first_blocking_is_missing_field(source: String) -> CompileFixtureRow {
-  row_count(
+// THE MIRRORED PROBE-ROW LEG (see the port note): the premise is the runner's own first-blocking-row
+// arm, row_primary_blocking_class (observed_all.iter().find(|r| r.blocking) == expected_class), and the
+// expected class is CONSUMED from the canonical probe row's registered expectation -- the same
+// GuaranteeProbeId -> active_probe_row -> expectation resolution the original row_premise used -- so
+// changing the canonical row's class changes the verdict. Expectations that are not a blocking refusal,
+// and unregistered probe rows, fold to a sentinel class no diagnostic can match: the premise leg then
+// refuses, which is what the original did for those rows (paired to a >= 1 count leg).
+fn registered_blocking_class(probe: GuaranteeProbeId) -> NonEmptyStr {
+  match active_probe_row(probe: probe) {
+    Present { value: row } => probe_expectation_fold(
+      e: row.expectation,
+      fold: ProbeExpectationFold {
+        blocking_refusal: fn(d) { d },
+        zero_diagnostics: "expectation_not_a_blocking_refusal" as NonEmptyStr,
+        accepted_counted: fn(_) { "expectation_not_a_blocking_refusal" as NonEmptyStr },
+        silent_acceptance_hole: fn(_) { "expectation_not_a_blocking_refusal" as NonEmptyStr },
+      },
+    )
+    Absent => "probe_row_unregistered" as NonEmptyStr
+  }
+}
+
+fn probe_leg_first_blocking_matches_expectation(probe: GuaranteeProbeId, source: String) -> CompileFixtureRow {
+  row_primary_blocking_class(
     fixture: single_module_fixture(source: inline_fixture_module(content: source)),
-    selector: selector_classes(classes: ["MissingField"], severity: severity_blocking()),
-    cmp: cmp_at_least(),
-    k: 1,
-    measure: measure_occurrences()
+    expected_class: registered_blocking_class(probe: probe)
   )
 }
 
@@ -110,7 +131,7 @@ fn record_completeness_executed_v1_compile_probe_ids() -> List<String> {
 // rather than an absent wall.
 test fn floor_record_completeness_zero_field_product_refuses_every_field() -> CompileFixtureRow {
   rows_all(rows: [
-    probe_leg_first_blocking_is_missing_field(source: record_completeness_zero_field_product_source),
+    probe_leg_first_blocking_matches_expectation(probe: floor_record_completeness_zero_field_product_control_probe, source: record_completeness_zero_field_product_source),
     blocking_count_is(source: record_completeness_zero_field_product_source, wanted: "MissingField", expected: 2)
   ])
 }
@@ -122,7 +143,7 @@ test fn floor_record_completeness_zero_field_product_refuses_every_field() -> Co
 // RED for that wall and stays enrolled as its regression control (gunbc.design_argument::guarantee_ladder (dissolution on climb)).
 test fn floor_record_completeness_zero_field_variant_refuses_every_field() -> CompileFixtureRow {
   rows_all(rows: [
-    probe_leg_first_blocking_is_missing_field(source: record_completeness_zero_field_variant_source),
+    probe_leg_first_blocking_matches_expectation(probe: floor_record_completeness_zero_field_variant_control_probe, source: record_completeness_zero_field_variant_source),
     blocking_count_is(source: record_completeness_zero_field_variant_source, wanted: "MissingField", expected: 1)
   ])
 }
@@ -134,9 +155,9 @@ test fn floor_record_completeness_zero_field_variant_refuses_every_field() -> Co
 // (the same coverage lesson cursor review 63461 taught this row while it was still a hole).
 test fn floor_record_completeness_bare_name_refuses_every_field() -> CompileFixtureRow {
   rows_all(rows: [
-    probe_leg_first_blocking_is_missing_field(source: record_completeness_bare_name_variant_source),
+    probe_leg_first_blocking_matches_expectation(probe: floor_record_completeness_bare_name_control_probe, source: record_completeness_bare_name_variant_source),
     blocking_count_is(source: record_completeness_bare_name_variant_source, wanted: "MissingField", expected: 1),
-    probe_leg_first_blocking_is_missing_field(source: record_completeness_bare_name_product_source),
+    probe_leg_first_blocking_matches_expectation(probe: floor_record_completeness_bare_name_control_probe, source: record_completeness_bare_name_product_source),
     blocking_count_is(source: record_completeness_bare_name_product_source, wanted: "MissingField", expected: 2)
   ])
 }
