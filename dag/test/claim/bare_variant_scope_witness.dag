@@ -7,6 +7,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   inline_fixture_module_at, manifest_fixture, row_completed_emission,
   row_count, selector_classes, severity_either,
   cmp_at_least, cmp_eq, rows_all, row_module_count,
+  selector_filtered, class_any, subject_is, severity_blocking,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -60,10 +61,36 @@ test fn unrelated_function_preserves_ancestor_arm() -> CompileFixtureRow {
 }
 
 test fn off_chain_unimported_arm_refuses() -> CompileFixtureRow {
-  row_count(
-    fixture: scope_fixture(consumer: "module fx.m", other: "fn unrelated() -> Int { 8 }\n"),
+  // The original seed premise demanded BOTH an UnresolvedType row (either severity) AND a
+  // blocking row at subject exactly `variable:X` (any class), as two separate obligations.
+  // Restored per keen-otter-775 (#17895 a) on the Filtered selector from #17892.
+  data Obligations(
+    unresolved_type: CompileFixtureRow,
+    blocking_at_variable: CompileFixtureRow,
+  ) {}
+
+  let fx: RunnerFixtureManifest = scope_fixture(
+    consumer: "module fx.m",
+    other: "fn unrelated() -> Int { 8 }\n"
+  );
+  let unresolved_type: CompileFixtureRow = row_count(
+    fixture: fx,
     selector: selector_classes(classes: ["UnresolvedType"], severity: severity_either()),
     cmp: cmp_at_least(),
     k: 1
-  )
+  );
+  let blocking_at_variable: CompileFixtureRow = row_count(
+    fixture: fx,
+    selector: selector_filtered(
+      class_filter: class_any(),
+      subject_filter: subject_is(subject_name: "variable:X"),
+      severity: severity_blocking()
+    ),
+    cmp: cmp_at_least(),
+    k: 1
+  );
+  Obligations {
+    unresolved_type: unresolved_type,
+    blocking_at_variable: blocking_at_variable,
+  }
 }
