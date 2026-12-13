@@ -13418,6 +13418,7 @@ pub fn builtin_call_application_plan(
                     __result
                 }),
                 receiver.clone(),
+                scope.enclosing_declared_type_param_names.clone(),
                 v1_rt::rc_empty_map::<String, Rc<Node>>(),
                 source_indices.clone(),
             );
@@ -19156,7 +19157,7 @@ let fold_overrides = match refined_call_fold_acc_type.clone() {
     Some(acc) => fold_override_map("FoldAccumulator".to_string(), acc.clone()),
     std::option::Option::None => empty_override_map(),
 };
-crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), call_arg_types, first_arg_type.clone(), fold_overrides, scope.type_env.source_indices.clone())
+crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), call_arg_types, first_arg_type.clone(), fold_overrides, scope.enclosing_declared_type_param_names.clone(), scope.type_env.source_indices.clone())
 }
                                 } else {
                                     Rc::new(KernelTypeBuild {
@@ -19817,7 +19818,7 @@ let mc_fold_overrides = match refined_fold_acc_type.clone() {
     Some(acc) => fold_override_map("FoldAccumulator".to_string(), acc.clone()),
     std::option::Option::None => empty_override_map(),
 };
-crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), mc_arg_types, recv_rt.clone(), mc_fold_overrides, scope.type_env.source_indices.clone())
+crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), mc_arg_types, recv_rt.clone(), mc_fold_overrides, scope.enclosing_declared_type_param_names.clone(), scope.type_env.source_indices.clone())
 }
                 } else {
                     Rc::new(KernelTypeBuild {
