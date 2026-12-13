@@ -53,7 +53,7 @@ pub use crate::v1_compiler_emit::{render_target_name, BlockEmitState, TcoFrame, 
 pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection, escape_json_string, module_filename_collision_diagnostics, emitted_symbol_collision_diagnostics, make_indent, to_snake, to_screaming_snake, is_upper, sanitize_service_name, capitalize_first, service_var_name, to_pascal, escape_string_literal_body, unique_strings, to_string, to_string_helper, test_function_name, apply_type_template1, apply_type_template2, apply_type_template3, apply_named_template, language_spec, is_type_alias_return_node, is_type_def_item, is_type_alias_item, is_type_decl_item, is_leaf_type_item, has_mock_prefix, extract_test_projections};
 pub use crate::v1_compiler_infer::{is_lambda_expr, InferScope, build_params_scope, extend_scope, build_emit_graph_info, build_value_ref_graph_info, imported_owner_of_bare_ref, declared_return_type_node, match_unguarded_absent_arm_index, optional_match_arm_sees_present_value, expr_span, resolved_type_name, expand_type_for_field_access, is_where_refinement_type, call_args_by_name, caller_resource_requirements, established_resource_binding};
 pub use crate::v1_compiler_infer_emit_info::{SharedTypes, TypeDeclOccurrenceBinding};
-pub use crate::v1_compiler_infer_emit_info::{declaring_span_key, type_decl_occurrence_binding, type_decl_resolution_at_identity, EmitGraphInfo, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identity, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
+pub use crate::v1_compiler_infer_emit_info::{declaring_span_key, type_decl_occurrence_binding, type_decl_resolution_at_identity, EmitGraphInfo, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identity, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
 pub use crate::v1_compiler_infer_env::{UnitVariantContribution};
 pub use crate::v1_compiler_infer_env::{is_static_width_index_arm, static_width_index_arm_name, static_width_index_declaring_module, lookup_unit_variant_phantom_type, type_reference_declaration_reading, TypeEnv, TypeBinding, authored_name, lookup_type_by_name, lookup_binding_by_name, lookup_type_for, GlobalBareLookupState, empty_symbol_index, empty_type_env, declaration_ref_of_declaration_node, bare_occurrence_binding, overlay_skips_kernel_name, BareOccurrenceBinding, binding_declares_span, type_reference_declaration_ref, symbol_index_lookup, UnitVariantPhantomLookup, TypeReferenceDeclarationReading};
 pub use crate::v1_compiler_infer_items::{ItemLookup, ResolvedGraph, TypedModule, ItemInfo, item_kind, item_is_effectful_callee, ItemKind};
@@ -5999,40 +5999,48 @@ pub fn ambiguous_leaf_value_ref_diagnostics(
 pub fn shared_type_consistency_diagnostics(
     typed: Rc<ResolvedGraph>,
     shared_types: Rc<SharedTypes>,
+    type_summaries: Rc<TypeSummaryIndex>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     {
         let source_indices = merged_module_source_indices(typed.modules.clone());
-        Rc::new({
-            let mut __result = Vec::new();
-            for leaf in shared_types.inconsistent_leaves.clone().iter().cloned() {
-                __result.extend(
-                    (*{
-                        let declarers = ambiguous_leaf_owner_candidates(
-                            leaf.clone(),
-                            typed.item_registry.clone(),
-                        );
-                        match shared_type_first_declaring_site(
-                            typed.clone(),
-                            leaf.clone(),
-                            source_indices.clone(),
-                        ) {
-                            Some(site) => Rc::new(vec![crate::v1_std_core::make_error_node(
-                                Rc::new(CompilerDiagnostic::SharedTypeSharingDisagreement {
-                                    name: leaf.clone(),
-                                    declarers: declarers.clone(),
-                                    span: site.span.clone(),
-                                }),
-                                site.module_name.clone(),
-                            )]),
-                            std::option::Option::None => Rc::new(vec![]),
-                        }
-                    })
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        })
+        v1_rt::concat(
+            Rc::new({
+                let mut __result = Vec::new();
+                for leaf in shared_types.inconsistent_leaves.clone().iter().cloned() {
+                    __result.extend(
+                        (*{
+                            let declarers = ambiguous_leaf_owner_candidates(
+                                leaf.clone(),
+                                typed.item_registry.clone(),
+                            );
+                            match shared_type_first_declaring_site(
+                                typed.clone(),
+                                leaf.clone(),
+                                source_indices.clone(),
+                            ) {
+                                Some(site) => Rc::new(vec![crate::v1_std_core::make_error_node(
+                                    Rc::new(CompilerDiagnostic::SharedTypeSharingDisagreement {
+                                        name: leaf.clone(),
+                                        declarers: declarers.clone(),
+                                        span: site.span.clone(),
+                                    }),
+                                    site.module_name.clone(),
+                                )]),
+                                std::option::Option::None => Rc::new(vec![]),
+                            }
+                        })
+                        .iter()
+                        .cloned(),
+                    );
+                }
+                __result
+            }),
+            shared_type_variant_pattern_disagreements(
+                typed.clone(),
+                shared_types.clone(),
+                type_summaries,
+            ),
+        )
     }
 }
 
@@ -6076,6 +6084,155 @@ pub fn shared_type_first_declaring_site(
             ),
         },
     )
+}
+
+pub fn shared_type_variant_pattern_disagreements(
+    typed: Rc<ResolvedGraph>,
+    shared_types: Rc<SharedTypes>,
+    type_summaries: Rc<TypeSummaryIndex>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    {
+        let source_indices = merged_module_source_indices(typed.modules.clone());
+        let disagreeing = shared_type_disagreeing_leaves(shared_types.clone());
+        Rc::new({
+            let mut __result = Vec::new();
+            for leaf in disagreeing.iter().cloned() {
+                __result.extend((*{
+            let declarers = ambiguous_leaf_owner_candidates(leaf.clone(), typed.item_registry.clone());
+Rc::new({ let mut __result = Vec::new(); for tm in typed.modules.clone().iter().cloned() { __result.extend((*{
+                let module_name = crate::v1_std_core::authored_name_at(source_indices.clone(), tm.module.clone());
+Rc::new({ let mut __result = Vec::new(); for item in tm.items.clone().iter().cloned() { __result.extend((*Rc::new({ let mut __result = Vec::new(); for child in item.children.clone().iter().cloned() { __result.extend((*Rc::new({ let mut __result = Vec::new(); for n in variant_pattern_nodes(child.clone()).iter().cloned() { __result.extend((*if variant_pattern_answers_for_leaf(crate::v1_std_core::arm_pattern(n.clone()), leaf.clone(), type_summaries.clone(), shared_types.identity_shared.clone()) {
+                    Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::SharedTypeSharingDisagreement {
+    name: leaf.clone(),
+    declarers: declarers.clone(),
+    span: n.span.clone(),
+}), module_name.clone())])
+                } else {
+                    Rc::new(vec![])
+                }).iter().cloned()); } __result })).iter().cloned()); } __result })).iter().cloned()); } __result })
+}).iter().cloned()); } __result })
+}).iter().cloned());
+            }
+            __result
+        })
+    }
+}
+
+pub fn shared_type_disagreeing_leaves(shared_types: Rc<SharedTypes>) -> Rc<Vec<String>> {
+    Rc::new(v1_rt::map_keys(
+        &shared_types.type_decl_items.identities_by_leaf.clone(),
+    ))
+    .iter()
+    .cloned()
+    .fold(Rc::new(vec![]), |acc: Rc<Vec<String>>, leaf: String| {
+        if v1_rt::set_contains(&shared_types.leaf_shared.clone(), leaf.clone()) {
+            acc.clone()
+        } else {
+            {
+                let identities = crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(
+                    shared_types.type_decl_items.clone(),
+                    leaf.clone(),
+                );
+                let any_marked = {
+                    let mut __found = false;
+                    for ident in identities.iter().cloned() {
+                        if v1_rt::set_contains(&shared_types.identity_shared.clone(), ident.clone())
+                        {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                };
+                if any_marked.clone() {
+                    v1_rt::concat(acc.clone(), Rc::new(vec![leaf.clone()]))
+                } else {
+                    acc.clone()
+                }
+            }
+        }
+    })
+}
+
+pub fn variant_pattern_nodes(node: Rc<Node>) -> Rc<Vec<Rc<Node>>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let here = match node.match_pattern.clone().as_deref().cloned() {
+            Some(MatchPattern::VariantPattern { .. }) => Rc::new(vec![node.clone()]),
+            _ => Rc::new(vec![]),
+        };
+        let nested_body = match node.body.clone() {
+            Some(b) => variant_pattern_nodes(b.clone()),
+            std::option::Option::None => Rc::new(vec![]),
+        };
+        v1_rt::concat(
+            v1_rt::concat(
+                here.clone(),
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for c in node.children.clone().iter().cloned() {
+                        __result.extend((*variant_pattern_nodes(c.clone())).iter().cloned());
+                    }
+                    __result
+                }),
+            ),
+            nested_body.clone(),
+        )
+    })
+}
+
+pub fn variant_pattern_answers_for_leaf(
+    pattern: Rc<MatchPattern>,
+    leaf: String,
+    type_summaries: Rc<TypeSummaryIndex>,
+    identity_shared: Rc<BTreeSet<String>>,
+) -> bool {
+    match (*pattern.clone()).clone() {
+        MatchPattern::VariantPattern {
+            name: n,
+            parent_enum,
+            ..
+        } => match parent_enum.clone() {
+            Some(pe) => (crate::v1_std_core::qualified_last_segment(pe.clone()) == leaf.clone()),
+            std::option::Option::None => {
+                let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
+                {
+                    let mut __found = false;
+                    for key in crate::v1_compiler_infer_emit_info::type_summary_keys_of_leaf(
+                        type_summaries.clone(),
+                        leaf.clone(),
+                    )
+                    .iter()
+                    .cloned()
+                    {
+                        if (v1_rt::set_contains(&identity_shared, key.clone())
+                            && match (*crate::v1_compiler_infer_emit_info::type_summary_at_key(
+                                type_summaries.clone(),
+                                key.clone(),
+                            ))
+                            .clone()
+                            {
+                                TypeSummaryLookup::TypeSummaryFound {
+                                    summary: summary, ..
+                                } => match v1_rt::map_get(
+                                    &summary.variant_name_set.clone(),
+                                    bare_n.clone(),
+                                ) {
+                                    Some(_) => true,
+                                    std::option::Option::None => false,
+                                },
+                                _ => false,
+                            })
+                        {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                }
+            }
+        },
+        _ => false,
+    }
 }
 
 pub fn ambiguous_leaf_value_ref_diagnostics_in_module(
@@ -7056,12 +7213,11 @@ pub fn is_type_constant(
     }
 }
 
-pub fn maybe_mark_shared_type(
-    acc: Rc<BTreeSet<String>>,
+pub fn type_summary_is_marked_shared(
     summary: Rc<TypeSummary>,
     recursive_type_set: Rc<BTreeSet<String>>,
     target_needs_sharing: bool,
-) -> Rc<BTreeSet<String>> {
+) -> bool {
     {
         let needs_sharing = (target_needs_sharing.clone()
             && match (*summary.repr.clone()).clone() {
@@ -7072,12 +7228,12 @@ pub fn maybe_mark_shared_type(
                 } => (unit_only.clone() == false),
             });
         if summary_declares_grounded_coproduct_native_alias(summary.clone()) {
-            acc.clone()
+            false
         } else {
             if (needs_sharing.clone() && !is_type_constant(summary.clone(), recursive_type_set)) {
-                v1_rt::rc_set_insert(acc.clone(), summary.name.clone())
+                true
             } else {
-                acc.clone()
+                false
             }
         }
     }
@@ -7119,15 +7275,9 @@ pub fn type_summary_declarer_is_marked(
     target_needs_sharing: bool,
 ) -> bool {
     match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries, key) {
-        Some(summary) => v1_rt::set_contains(
-            &maybe_mark_shared_type(
-                v1_rt::rc_empty_set::<String>(),
-                summary.clone(),
-                recursive_type_set,
-                target_needs_sharing,
-            ),
-            summary.name.clone(),
-        ),
+        Some(summary) => {
+            type_summary_is_marked_shared(summary.clone(), recursive_type_set, target_needs_sharing)
+        }
         std::option::Option::None => false,
     }
 }
@@ -7137,37 +7287,20 @@ pub fn shared_type_declaration_is_marked_shared(
     name: String,
     emit_info: Rc<EmitGraphInfo>,
 ) -> bool {
-    (v1_rt::set_contains(&emit_info.shared_types.leaf_shared.clone(), name.clone())
-        || match crate::v1_compiler_infer_emit_info::type_summary_decided(
-            emit_info.type_summaries.clone(),
-            crate::v1_compiler_infer_emit_info::type_decl_identity(module_path, name.clone()),
-        ) {
-            Some(summary) => v1_rt::set_contains(
-                &maybe_mark_shared_type(
-                    v1_rt::rc_empty_set::<String>(),
-                    summary.clone(),
-                    emit_info.recursive_type_set.clone(),
-                    crate::v1_compiler_languages::sharing_for_target(RenderTarget::Rust)
-                        .needs_sharing
-                        .clone(),
-                ),
-                summary.name.clone(),
-            ),
-            std::option::Option::None => false,
-        })
-}
-
-pub fn shared_declarer_serves_shared(
-    declarer: String,
-    leaf: String,
-    representation_keys: Rc<BTreeSet<String>>,
-    identity_shared_pop: Rc<BTreeSet<String>>,
-    leaf_with_containers: Rc<BTreeSet<String>>,
-) -> bool {
-    if v1_rt::set_contains(&representation_keys, declarer.clone()) {
-        v1_rt::set_contains(&identity_shared_pop, declarer.clone())
-    } else {
-        v1_rt::set_contains(&leaf_with_containers, leaf)
+    match crate::v1_compiler_infer_emit_info::type_summary_decided(
+        emit_info.type_summaries.clone(),
+        crate::v1_compiler_infer_emit_info::type_decl_identity(module_path, name.clone()),
+    ) {
+        Some(summary) => type_summary_is_marked_shared(
+            summary.clone(),
+            emit_info.recursive_type_set.clone(),
+            crate::v1_compiler_languages::sharing_for_target(RenderTarget::Rust)
+                .needs_sharing
+                .clone(),
+        ),
+        std::option::Option::None => {
+            v1_rt::set_contains(&emit_info.shared_types.leaf_shared.clone(), name.clone())
+        }
     }
 }
 
@@ -7230,20 +7363,15 @@ pub fn build_shared_types(
                 .iter()
                 .cloned()
                 .fold(
-                    v1_rt::rc_empty_set::<String>(),
-                    |acc: Rc<BTreeSet<String>>, summary: Rc<TypeSummary>| {
+                    v1_rt::rc_empty_set::<_>(),
+                    |acc: _, summary: Rc<TypeSummary>| {
                         if shared_by_every_declarer(
                             type_summaries.clone(),
                             summary.name.clone(),
                             recursive_type_set.clone(),
                             sharing.needs_sharing.clone(),
                         ) {
-                            maybe_mark_shared_type(
-                                acc,
-                                summary.clone(),
-                                recursive_type_set.clone(),
-                                sharing.needs_sharing.clone(),
-                            )
+                            v1_rt::rc_set_insert(acc, summary.name.clone())
                         } else {
                             acc
                         }
@@ -7263,13 +7391,14 @@ pub fn build_shared_types(
             }
             __result
         });
-        let leaf_with_containers = collection_keys.iter().cloned().fold(
-            leaf_shared.clone(),
-            |acc: Rc<BTreeSet<String>>, key: String| {
-                let pascal = crate::v1_compiler_emit_core_support::to_pascal(key.clone());
-                v1_rt::rc_set_insert(acc, pascal.clone())
-            },
-        );
+        let leaf_with_containers =
+            collection_keys
+                .iter()
+                .cloned()
+                .fold(leaf_shared.clone(), |acc: _, key: String| {
+                    let pascal = crate::v1_compiler_emit_core_support::to_pascal(key.clone());
+                    v1_rt::rc_set_insert(acc, pascal.clone())
+                });
         let forced_carrier_keys = Rc::new({
             let mut __result = Vec::new();
             for d in crate::gunbc_rust_source_type_bindings::forced_algebra_carrier_declarations()
@@ -7290,14 +7419,10 @@ pub fn build_shared_types(
                 .fold(
                     v1_rt::rc_empty_set::<_>(),
                     |acc: _, summary: Rc<TypeSummary>| {
-                        if (v1_rt::set_contains(
-                            &maybe_mark_shared_type(
-                                v1_rt::rc_empty_set::<String>(),
-                                summary.clone(),
-                                recursive_type_set.clone(),
-                                sharing.needs_sharing.clone(),
-                            ),
-                            summary.name.clone(),
+                        if (type_summary_is_marked_shared(
+                            summary.clone(),
+                            recursive_type_set.clone(),
+                            sharing.needs_sharing.clone(),
                         ) || {
                             let mut __found = false;
                             for key in forced_carrier_keys.iter().cloned() {
@@ -7332,61 +7457,6 @@ pub fn build_shared_types(
                     type_summaries.clone(),
                     leaf.clone(),
                 );
-                let ids = crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(
-                    type_decl_items.clone(),
-                    leaf.clone(),
-                );
-                let declarers =
-                    ids.iter()
-                        .cloned()
-                        .fold(keys.clone(), |acc2: Rc<Vec<String>>, id: String| {
-                            if {
-                                let mut __found = false;
-                                for k in acc2.iter().cloned() {
-                                    if (k.clone() == id.clone()) {
-                                        __found = true;
-                                        break;
-                                    }
-                                }
-                                __found
-                            } {
-                                acc2.clone()
-                            } else {
-                                v1_rt::concat(acc2.clone(), Rc::new(vec![id.clone()]))
-                            }
-                        });
-                let any_served_shared = {
-                    let mut __found = false;
-                    for d in declarers.iter().cloned() {
-                        if shared_declarer_serves_shared(
-                            d.clone(),
-                            leaf.clone(),
-                            representation_keys.clone(),
-                            identity_with_containers.clone(),
-                            leaf_with_containers.clone(),
-                        ) {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                };
-                let any_served_bare = {
-                    let mut __found = false;
-                    for d in declarers.iter().cloned() {
-                        if !shared_declarer_serves_shared(
-                            d.clone(),
-                            leaf.clone(),
-                            representation_keys.clone(),
-                            identity_with_containers.clone(),
-                            leaf_with_containers.clone(),
-                        ) {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                };
                 let route_divergent = (v1_rt::set_contains(&leaf_with_containers, leaf.clone())
                     && shared_leaf_route_divergent(
                         type_summaries.clone(),
@@ -7398,9 +7468,7 @@ pub fn build_shared_types(
                         sharing.needs_sharing.clone(),
                         representation_keys.clone(),
                     ));
-                if ((any_served_shared.clone() && any_served_bare.clone())
-                    || route_divergent.clone())
-                {
+                if route_divergent.clone() {
                     v1_rt::concat(acc.clone(), Rc::new(vec![leaf.clone()]))
                 } else {
                     acc.clone()
@@ -8009,8 +8077,11 @@ pub fn emit_rust_selected(
                 rust_crates: Rc::new(vec![]),
             });
         }
-        let shared_consistency_diags =
-            shared_type_consistency_diagnostics(typed.clone(), shared_types);
+        let shared_consistency_diags = shared_type_consistency_diagnostics(
+            typed.clone(),
+            shared_types,
+            emit_info.type_summaries.clone(),
+        );
         if ((shared_consistency_diags.clone().len() as i64) > 0) {
             return Rc::new(EmitResult {
                 files: Rc::new(vec![]),
@@ -18099,7 +18170,14 @@ pub fn needs_box_wrapping(
             let mut source_indices = __tco_loop_source_indices;
             let authored = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
             let name = crate::v1_std_core::qualified_last_segment(authored);
-            if v1_rt::set_contains(&shared_types.leaf_shared.clone(), name.clone()) {
+            if crate::v1_compiler_infer_emit_info::reference_is_shared_type(
+                n.clone(),
+                name.clone(),
+                shared_types.clone(),
+                source_indices.clone(),
+                crate::v1_compiler_infer_env::empty_type_env(),
+                "needs_box_wrapping".to_string(),
+            ) {
                 break false;
             } else {
                 if v1_rt::set_contains(&recursive_types, name.clone()) {
@@ -27731,13 +27809,50 @@ pub fn effective_variant_parent(
     }
 }
 
+pub fn variant_binding_parent_identity(
+    binding_kind: Option<Rc<VarBindingKind>>,
+) -> Rc<VariantParentIdentity> {
+    match binding_kind.clone().as_deref().cloned() {
+        Some(VarBindingKind::VariantValueBinding {
+            parent_identity: pi,
+            ..
+        }) => pi.clone(),
+        _ => Rc::new(VariantParentIdentity::VariantParentBeforeInference),
+    }
+}
+
 pub fn variant_ref_self_wraps(
     name: String,
     enum_name: String,
     shared_types: Rc<SharedTypes>,
+    parent_identity: Rc<VariantParentIdentity>,
 ) -> bool {
     (freemonoid_empty_from_variant_parent(name, enum_name.clone())
-        || v1_rt::set_contains(&shared_types.leaf_shared.clone(), enum_name.clone()))
+        || match (*parent_identity.clone()).clone() {
+            VariantParentIdentity::VariantParentIdentified {
+                key: ref __rc_key, ..
+            } if matches!(
+                __rc_key.as_ref(),
+                VariantParentKey::VariantParentDeclaration { declaration: _, .. }
+            ) =>
+            {
+                let VariantParentKey::VariantParentDeclaration {
+                    declaration: declaration,
+                    ..
+                } = __rc_key.as_ref()
+                else {
+                    unreachable!()
+                };
+                v1_rt::set_contains(
+                    &shared_types.identity_shared.clone(),
+                    crate::v1_compiler_infer_emit_info::type_decl_identity(
+                        declaration.module_path.clone(),
+                        declaration.decl_name.clone(),
+                    ),
+                )
+            }
+            _ => v1_rt::set_contains(&shared_types.leaf_shared.clone(), enum_name.clone()),
+        })
 }
 
 pub fn emit_value_ref_ident(
@@ -27877,6 +27992,7 @@ pub fn emit_var_ref(
                                     leaf_name.clone(),
                                     enum_name.clone(),
                                     shared_types,
+                                    variant_binding_parent_identity(binding_kind.clone()),
                                 ) {
                                     rust_shared_wrap_ctor(body.clone())
                                 } else {
@@ -28102,9 +28218,11 @@ pub fn emit_typed_expr_base(
                             } else {
                                 rust_variant_path(enum_name.clone(), leaf_name.clone())
                             };
-                            if v1_rt::set_contains(
-                                &shared_types.leaf_shared.clone(),
+                            if variant_ref_self_wraps(
+                                leaf_name.clone(),
                                 enum_name.clone(),
+                                shared_types.clone(),
+                                variant_binding_parent_identity(binding_kind.clone()),
                             ) {
                                 rust_shared_wrap_ctor(qualified)
                             } else {
@@ -29675,9 +29793,13 @@ pub fn emit_rust_expr_record_lit(
                         if ((((expanded_rt.ident_span.clone() != std::option::Option::None)
                             && (expanded_name.clone() != "".to_string()))
                             && (expanded_name.clone() != variant_name.clone()))
-                            && v1_rt::set_contains(
-                                &shared_types.leaf_shared.clone(),
+                            && crate::v1_compiler_infer_emit_info::reference_is_shared_type(
+                                expanded_rt.clone(),
                                 expanded_name.clone(),
+                                shared_types.clone(),
+                                si.clone(),
+                                scope.type_env.clone(),
+                                "record_lit_contextual_parent".to_string(),
                             ))
                         {
                             expanded_name.clone()
@@ -29688,7 +29810,14 @@ pub fn emit_rust_expr_record_lit(
                 },
             };
             if (((rc_name.clone() != "".to_string())
-                && v1_rt::set_contains(&shared_types.leaf_shared.clone(), rc_name.clone()))
+                && crate::v1_compiler_infer_emit_info::reference_is_shared_type(
+                    expanded_rt.clone(),
+                    rc_name.clone(),
+                    shared_types.clone(),
+                    si.clone(),
+                    scope.type_env.clone(),
+                    "record_lit_ctor_wrap".to_string(),
+                ))
                 && !rust_expr_is_grounded_shared_value(raw.clone()))
             {
                 rust_shared_wrap_ctor(raw.clone())
@@ -30577,20 +30706,25 @@ pub fn emit_discriminant_call_scrutinee_lowering(
                                 ty_name.clone(),
                                 scope.type_env.clone(),
                             );
-                            let scrut_ref = if v1_rt::set_contains(
-                                &shared_types.leaf_shared.clone(),
-                                ty_name.clone(),
-                            ) {
-                                v1_rt::concat(
-                                    v1_rt::concat("&*(".to_string(), scrutinee.clone()),
-                                    ")".to_string(),
-                                )
-                            } else {
-                                v1_rt::concat(
-                                    v1_rt::concat("&(".to_string(), scrutinee.clone()),
-                                    ")".to_string(),
-                                )
-                            };
+                            let scrut_ref =
+                                if crate::v1_compiler_infer_emit_info::reference_is_shared_type(
+                                    arg.clone(),
+                                    ty_name.clone(),
+                                    shared_types.clone(),
+                                    scope.type_env.source_indices.clone(),
+                                    scope.type_env.clone(),
+                                    "discriminant_scrutinee".to_string(),
+                                ) {
+                                    v1_rt::concat(
+                                        v1_rt::concat("&*(".to_string(), scrutinee.clone()),
+                                        ")".to_string(),
+                                    )
+                                } else {
+                                    v1_rt::concat(
+                                        v1_rt::concat("&(".to_string(), scrutinee.clone()),
+                                        ")".to_string(),
+                                    )
+                                };
                             v1_rt::concat(
                                 v1_rt::concat(
                                     v1_rt::concat(
@@ -31621,8 +31755,14 @@ pub fn emit_typed_call(
                     )]),
                 };
                 let fields_str = field_strs.clone().join(&", ".to_string());
-                let needs_rc =
-                    v1_rt::set_contains(&shared_types.leaf_shared.clone(), type_name.clone());
+                let needs_rc = crate::v1_compiler_infer_emit_info::reference_is_shared_type(
+                    crate::v1_compiler_infer_types::resolved_type(base_arg.clone()),
+                    type_name.clone(),
+                    shared_types.clone(),
+                    scope.type_env.source_indices.clone(),
+                    scope.type_env.clone(),
+                    "with_direct_spread".to_string(),
+                );
                 let sharing =
                     crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Rust)
                         .sharing
@@ -33202,7 +33342,14 @@ pub fn emit_rust_fold_method_call(
         let structural_move =
             (fold_proof.eligible.clone() && fold_proof.whole_acc_single_use.clone());
         let acc_unwrap = (structural_unwrap.clone()
-            && v1_rt::set_contains(&shared_types.leaf_shared.clone(), acc_type_name.clone()));
+            && crate::v1_compiler_infer_emit_info::reference_is_shared_type(
+                acc_type_node.clone(),
+                acc_type_name.clone(),
+                shared_types.clone(),
+                scope.type_env.source_indices.clone(),
+                scope.type_env.clone(),
+                "fold_acc_unwrap".to_string(),
+            ));
         let fold_emit_info = if acc_unwrap.clone() {
             match (*fold_lambda_node.expr_data.clone()).clone() {
                 ExprData::ExprLambda => {
@@ -34337,7 +34484,18 @@ pub fn emit_rust_with_method_call(
             )]),
         };
         let fields_str = field_strs.clone().join(&", ".to_string());
-        let needs_rc = v1_rt::set_contains(&shared_types.leaf_shared.clone(), type_name.clone());
+        let base_rt = match receiver.inferred.clone().as_deref().cloned() {
+            Some(InferredNode::Resolved { node: rtn, .. }) => rtn.clone(),
+            _ => receiver.clone(),
+        };
+        let needs_rc = crate::v1_compiler_infer_emit_info::reference_is_shared_type(
+            base_rt,
+            type_name.clone(),
+            shared_types.clone(),
+            scope.type_env.source_indices.clone(),
+            scope.type_env.clone(),
+            "with_method_spread".to_string(),
+        );
         let sharing = crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Rust)
             .sharing
             .clone();
@@ -38129,7 +38287,7 @@ pub fn emit_field_value_with_context(
                         tn.clone(),
                         inner_fields,
                         corrected_parent.clone(),
-                        nested_rt,
+                        nested_rt.clone(),
                         registry.clone(),
                         scope.clone(),
                         depth.clone(),
@@ -38141,9 +38299,13 @@ pub fn emit_field_value_with_context(
                         std::option::Option::None => variant_name.clone(),
                     };
                     if (((rc_name.clone() != "".to_string())
-                        && v1_rt::set_contains(
-                            &shared_types.leaf_shared.clone(),
+                        && crate::v1_compiler_infer_emit_info::reference_is_shared_type(
+                            nested_rt.clone(),
                             crate::v1_std_core::qualified_last_segment(rc_name.clone()),
+                            shared_types.clone(),
+                            scope.type_env.source_indices.clone(),
+                            scope.type_env.clone(),
+                            "field_value_ctor_wrap".to_string(),
                         ))
                         && !rust_expr_is_grounded_shared_value(raw.clone()))
                     {
@@ -39663,13 +39825,20 @@ pub fn plain_shared_struct_literal_name(
     Some(ts) => ((Rc::new(v1_rt::sorted_map_keys(&ts.field_summaries.clone())).len() as i64) == (lit.children.clone().len() as i64)),
     std::option::Option::None => false,
 };
-                                if (((((v1_rt::set_contains(
-                                    &shared_types.leaf_shared.clone(),
+                                if (((((crate::v1_compiler_infer_emit_info::reference_is_shared_type(
+                                    rt.clone(),
                                     tn.clone(),
-                                ) && no_generics.clone())
+                                    shared_types,
+                                    si.clone(),
+                                    scope.type_env.clone(),
+                                    "plain_shared_struct_literal".to_string(),
+                                )
+                                    && no_generics.clone())
                                     && covers_all_fields.clone())
-                                    && (crate::v1_std_core::authored_name_at(si.clone(), rt)
-                                        == tn.clone()))
+                                    && (crate::v1_std_core::authored_name_at(
+                                        si.clone(),
+                                        rt.clone(),
+                                    ) == tn.clone()))
                                     && !v1_rt::set_contains(
                                         &emit_info.recursive_type_set.clone(),
                                         tn.clone(),
@@ -48342,6 +48511,7 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("            __m.insert(
                                                 vname.clone(),
                                                 enum_name.clone(),
                                                 shared_types.clone(),
+                                                variant_binding_parent_identity(bk.clone()),
                                             ),
                                             std::option::Option::None => {
                                                 value_inferred_type_is_rc_wrapped(
