@@ -65,25 +65,34 @@ fn tp_distinct(xs: List<String>) -> List<String> {
   std.list.distinct_by_key(xs: xs, key: fn(x) { x })
 }
 
-// The production resolve arm, filtered to the subject; pool and census are ARGUMENTS for the controls.
+// The production resolve arm, filtered to the subject, on the ONE surviving edge producer
+// (reference_derived_resolution_facts, module_graph.dag:1481) with the subject supplied as ROWS
+// through the keyed read (module_declaration_facts_via_read) -- migration per manager ruling
+// msg_d2290c50 / gunbc.design_argument::replacement_migration after gunbc.plans.interpreter_back_doors
+// deleted the census builtin this call used (msg_98c21e0e). Pool is an ARGUMENT for the controls; an
+// out-of-pool demand refuses the fail-closed leg, mapped to the empty answer as the census did.
 fn tp_reference_targets_from_roots(
   pool_roots: List<String>,
   importer_roots: List<String>,
   excludes: List<String>
 ) -> List<String> {
-  tp_distinct(
-    xs: std.algebra.fold_list_right(
-      xs: v2.lens.module_graph.reference_resolution_facts(
-        pool_roots: pool_roots,
-        importer_roots: importer_roots,
-        exclude_substrings: excludes
-      ),
-      empty: [],
-      snoc: fn(acc, f) {
-        if f.path == tp_subject_path { std.algebra.list_snoc_item(xs: acc, item: f.import_module) } else { acc }
-      }
-    )
-  )
+  match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: pool_roots,
+    importers: v2.lens.module_graph.module_declaration_facts_via_read(module_name: tp_subject_module),
+    exclude_substrings: excludes
+  ) {
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } =>
+      tp_distinct(
+        xs: std.algebra.fold_list_right(
+          xs: edges,
+          empty: [],
+          snoc: fn(acc, e) {
+            if e.path == tp_subject_path { std.algebra.list_snoc_item(xs: acc, item: e.target_module) } else { acc }
+          }
+        )
+      )
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+  }
 }
 
 fn tp_reference_targets() -> List<String> {
@@ -121,8 +130,8 @@ test fn tp_pool_independence_type_arm() -> Bool {
   let base = tp_reference_targets()
   let perturbed =
     tp_reference_targets_from_roots(
-      pool_roots: tp_pool_roots,
-      importer_roots: ["dag/std", "dag/test/fixture/reference_derived_graph"],
+      pool_roots: ["dag", "dag/test/fixture/reference_derived_graph"],
+      importer_roots: ["dag/std"],
       excludes: []
     )
   tp_any(xs: base, keep: fn(x) { x == tp_type_owner_measure })
