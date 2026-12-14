@@ -3380,8 +3380,29 @@ pub(crate) fn reference_edges_for_file_on_demand<
         bare,
         chains,
         imports,
+        authored_types,
         ..
     } = refs;
+    // TYPE POSITIONS ARE REFERENCES TOO -- ONE RULE PER SPELLING (roadmap node
+    // namespace-reference-derived-closure, type-position arm; plan leaf #17993; manager ruling: a
+    // DOTTED type path takes the same route as a dotted call chain, a BARE type name the same
+    // route as a bare call -- no new tier). `raw_parse_authored_type_names` fills this list with
+    // every type the file's syntax declares in signature, field, parameter, annotation, uses and
+    // transport positions. The qualified-callable demand (v1 qualified_result_type) already
+    // ACQUIRES these owner modules -- the qualified-reference witness records a referrer acquiring
+    // std.measure for `std.measure.BitWidth` in a return type -- while this edge loop DROPPED the
+    // list, so a full-path type named in a signature recorded no owner and the reference-derived
+    // closure could drop a module a program needs. Both loops below are UNCHANGED; each is now
+    // fed a second list: dotted type paths join the chain walk, bare type names the bare walk.
+    let mut type_chain_paths: Vec<Vec<String>> = Vec::new();
+    let mut bare_type_names: Vec<String> = Vec::new();
+    for ty in &authored_types {
+        if ty.contains('.') {
+            type_chain_paths.push(ty.split('.').map(str::to_string).collect());
+        } else {
+            bare_type_names.push(ty.clone());
+        }
+    }
     // Resolve to per-file (target_module → strongest confidence).
     let mut file_edges: std::collections::BTreeMap<String, RefEdgeResolution> =
         std::collections::BTreeMap::new();
@@ -3391,7 +3412,7 @@ pub(crate) fn reference_edges_for_file_on_demand<
             *entry = res;
         }
     };
-    for chain in &chains {
+    for chain in chains.iter().chain(type_chain_paths.iter()) {
         if let Some(m) =
             longest_declared_module_prefix(chain, |name| names.module_names.contains(name))
         {
@@ -3400,7 +3421,7 @@ pub(crate) fn reference_edges_for_file_on_demand<
             }
         }
     }
-    for name in &bare {
+    for name in bare.iter().chain(bare_type_names.iter()) {
         // A kernel or container spelling binds no module (`is_substrate_vocabulary`), so
         // it is never an edge: `String` in `std.primitives` once resolved UniqueBare to
         // std.string_type, a module the resolver never loads for that spelling.

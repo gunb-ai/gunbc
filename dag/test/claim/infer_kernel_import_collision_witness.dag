@@ -11,7 +11,7 @@ import std.literal_elaboration {
   KernelNamedImportMintAmbiguous,
 }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
   RunnerFixtureManifest,
   CompileFixtureRow,
   manifest_fixture,
@@ -103,7 +103,7 @@ test fn importing_a_non_mint_optional_refuses_at_the_import() -> CompileFixtureR
     fixture: importer_fixture(),
     selector: selector_classes(classes: [collision_class], severity: severity_either()),
     cmp: cmp_at_least(),
-    k: 1
+    k: 1, measure: measure_occurrences()
   )
 }
 
@@ -116,7 +116,7 @@ test fn importing_a_non_kernel_name_from_the_same_module_is_accepted() -> Compil
       fixture: non_kernel_import_fixture(),
       selector: selector_all_rows(),
       cmp: cmp_eq(),
-      k: 0
+      k: 0, measure: measure_occurrences()
     ),
     row_completed_emission(fixture: non_kernel_import_fixture())
   ])
@@ -128,7 +128,7 @@ test fn importing_the_kernel_mint_optional_is_accepted() -> CompileFixtureRow {
       fixture: mint_import_fixture(),
       selector: selector_all_rows(),
       cmp: cmp_eq(),
-      k: 0
+      k: 0, measure: measure_occurrences()
     ),
     row_completed_emission(fixture: mint_import_fixture())
   ])

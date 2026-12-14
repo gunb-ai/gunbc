@@ -1,6 +1,6 @@
 module test.claim.citation_cause_subject_disjointness_witness
 
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_located, severity_blocking, cmp_eq }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_located, severity_blocking, cmp_eq }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, String, Int, List }
 
@@ -32,9 +32,9 @@ data target_class: String = "TypeMismatch"
 data target_subject: String = "Coproduct(PdfOpenFragmentSelectorRefusalCause)"
 
 test fn w_selector_cause_on_a_uri_projection_refusal_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forbidden_cause_on_projection_source)), selector: selector_located(diagnostic_class: target_class, subject_name: target_subject, severity: severity_blocking()), cmp: cmp_eq(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forbidden_cause_on_projection_source)), selector: selector_located(diagnostic_class: target_class, subject_name: target_subject, severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 }
 
 test fn w_the_same_cause_on_its_own_subject_is_admitted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: admitted_cause_on_selector_source)), selector: selector_located(diagnostic_class: target_class, subject_name: target_subject, severity: severity_blocking()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: admitted_cause_on_selector_source)), selector: selector_located(diagnostic_class: target_class, subject_name: target_subject, severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }

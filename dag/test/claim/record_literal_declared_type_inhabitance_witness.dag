@@ -4,7 +4,7 @@ import std.types { String, Bool, Int, List }
 
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, single_module_fixture, inline_fixture_module,
-  row_count, selector_classes, selector_all_rows, severity_blocking, cmp_eq,
+  row_count, selector_classes, selector_all_rows, severity_blocking, cmp_eq, measure_occurrences,
 }
 
 // Replaces src/v1/tests/src/record_literal_declared_type_inhabitance_test.rs. A record literal whose
@@ -24,7 +24,7 @@ test data each_wrong_record_literal_at_return_data_let_and_alias_is_refused: Com
   row_count(
     fixture: single_module_fixture(inline_fixture_module(content: red_source)),
     selector: selector_classes(classes: ["TypeMismatch"], severity: severity_blocking()),
-    cmp: cmp_eq(), k: 4)
+    cmp: cmp_eq(), k: 4, measure: measure_occurrences())
 
 // CONTROL: the same four positions with the right literal produce no diagnostic of any severity, so
 // the population is every row (all severities), not merely the blocking ones.
@@ -32,4 +32,4 @@ test data matching_literals_at_the_same_four_positions_are_not_refused: CompileF
   row_count(
     fixture: single_module_fixture(inline_fixture_module(content: green_source)),
     selector: selector_all_rows(),
-    cmp: cmp_eq(), k: 0)
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())

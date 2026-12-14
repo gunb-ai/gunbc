@@ -18,7 +18,7 @@ import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
 import std.types { String, Bool, Int, List }
 import std.optional { Present, Absent }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
   CompileFixtureRow,
   cmp_at_least,
   cmp_eq,
@@ -72,11 +72,11 @@ data list_plus_int_literal_source: String = "module probe_arith_list_plus_int_li
 data list_plus_record_literal_source: String = "module probe_arith_list_plus_record_literal\nimport std.types { List, Int }\ntype R { v: Int }\nfn f(a: List<R>, x: R) -> List<R> { a + [x] }\n"
 
 test fn w_list_plus_int_literal_is_one_carrier() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: list_plus_int_literal_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: list_plus_int_literal_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn w_list_plus_record_literal_is_one_carrier() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: list_plus_record_literal_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: list_plus_record_literal_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // AN ALIAS CHAIN LONGER THAN THE CARRIER READER'S BOUND IS UNDECIDED, NOT CARRIER-LESS (review 90183). Twenty
@@ -89,39 +89,39 @@ data short_alias_chain_source: String = "module probe_arith_short_alias_chain\ni
 
 test fn w_alias_chain_past_the_bound_is_undecided() -> CompileFixtureRow {
   rows_all([
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: long_alias_chain_source)), selector: selector_classes(classes: ["ArithmeticUndecidedCarrier"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: long_alias_chain_source)), selector: selector_classes(classes: ["ArithmeticWithoutCarrier"], severity: severity_blocking()), cmp: cmp_eq(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: long_alias_chain_source)), selector: selector_classes(classes: ["ArithmeticUndecidedCarrier"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: long_alias_chain_source)), selector: selector_classes(classes: ["ArithmeticWithoutCarrier"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
   ])
 }
 
 test fn w_alias_chain_within_the_bound_keeps_its_carrier() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: short_alias_chain_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: short_alias_chain_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 data freemonoid_plus_int_source: String = "module probe_arith_freemonoid_plus_int\nimport std.types { Int }\nimport std.algebra { FreeMonoid }\nfn f(a: FreeMonoid<Int>, b: Int) -> FreeMonoid<Int> { a + b }\n"
 
 test fn w_list_plus_freemonoid_is_one_carrier() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: list_plus_freemonoid_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: list_plus_freemonoid_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn w_freemonoid_plus_list_is_one_carrier() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: freemonoid_plus_list_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: freemonoid_plus_list_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn w_freemonoid_plus_freemonoid_joins() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: freemonoid_plus_freemonoid_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: freemonoid_plus_freemonoid_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn w_freemonoid_plus_int_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: freemonoid_plus_int_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: freemonoid_plus_int_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn w_nat_plus_kernel_float_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_plus_float_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_plus_float_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn w_nat_plus_unmodeled_carrier_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_plus_unmodeled_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_plus_unmodeled_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // The same RED with the DECLARED Int (std.integer), which names a declaration; the kernel Int above is read through
@@ -129,31 +129,31 @@ test fn w_nat_plus_unmodeled_carrier_refuses() -> CompileFixtureRow {
 data nat_plus_declared_int_source: String = "module probe_arith_nat_plus_declared_int\nimport std.integer { Int }\nimport std.nat { Nat }\nfn f(a: Nat, b: Int) -> Nat { (a + b) as Nat }\n"
 
 test fn w_nat_plus_declared_int_is_not_nat() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_plus_declared_int_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_plus_declared_int_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn w_nat_plus_int_is_not_nat() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_plus_int_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_plus_int_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn w_int_plus_nat_is_not_nat() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: int_plus_nat_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: int_plus_nat_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn w_negated_nat_is_not_nat() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: neg_nat_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: neg_nat_source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 test fn w_nat_plus_nat_stays_nat() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_plus_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_plus_nat_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn w_int_plus_int_stays_int() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: int_plus_int_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: int_plus_int_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn w_nat_difference_is_int() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_minus_nat_is_int_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nat_minus_nat_is_int_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // THE FOLD ITSELF, on the declared rows and on SUPPLIED rows. The ambiguity RED needs two incomparable minimal

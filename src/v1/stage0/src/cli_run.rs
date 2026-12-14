@@ -8586,6 +8586,7 @@ pub enum WitnessRuntimeCause {
     NoSuchField,
     TypeError,
     CallDepthExceeded,
+    TailDivergenceExceeded,
     CrossRepresentationEquality,
     StringRealizationStraddle,
     VariantRealizationRefused,
@@ -8633,6 +8634,7 @@ impl WitnessRuntimeCause {
             WitnessRuntimeCause::NoSuchField => "no-such-field",
             WitnessRuntimeCause::TypeError => "type-error",
             WitnessRuntimeCause::CallDepthExceeded => "call-depth-exceeded",
+            WitnessRuntimeCause::TailDivergenceExceeded => "tail-divergence-exceeded",
             WitnessRuntimeCause::CrossRepresentationEquality => "cross-representation-equality",
             WitnessRuntimeCause::StringRealizationStraddle => "string-realization-straddle",
             WitnessRuntimeCause::VariantRealizationRefused => "variant-realization-refused",
@@ -8671,6 +8673,7 @@ impl WitnessRuntimeCause {
             E::NoSuchField { .. } => WitnessRuntimeCause::NoSuchField,
             E::TypeError { .. } => WitnessRuntimeCause::TypeError,
             E::CallDepthExceeded { .. } => WitnessRuntimeCause::CallDepthExceeded,
+            E::TailDivergenceExceeded { .. } => WitnessRuntimeCause::TailDivergenceExceeded,
             E::CrossRepresentationEquality { .. } => {
                 WitnessRuntimeCause::CrossRepresentationEquality
             }
@@ -19753,6 +19756,16 @@ pub fn dependency_resolution_facts(
     union_dedup_import_facts_reference_first(reference_edges, import_edges)
 }
 
+// THE PER-FILE UNION AND THE PROGRAM-CLOSURE WALK MOVED INTO THE COMPILER THAT
+// LOADED THE PROGRAM (gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated,
+// manager P1-1 ruling msg_f2535636). `dependency_resolution_facts_at` and
+// `program_source_closure` re-derived the entry's source closure BESIDE the loader -- a second
+// derivation, keyed by the census, silently incomplete for unreadable importers. The closure is
+// now the demand acquisition's admitted result itself: `close_over_layout` records the import
+// capture and the reference demands of its own parses, and
+// `cli_run/demand_acquire.rs::admitted_program_closure` walks THOSE tables per settle round and
+// hands the list to the realization pass. The 1949-vs-1950 census note this function carried is
+// retired with it: the admitted acquisition has one population, and the walk has one authority.
 /// THE SAME UNION, AS AN ACCOUNTED OUTCOME. The review census needs more than rows: it must be
 /// able to tell "this tree's modules import nothing" from "the acquisition refused," and it must
 /// never die at the module-index refusal boundary on the way. This composes the SAME authorities

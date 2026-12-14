@@ -50,7 +50,7 @@ import gunbc.fleet.fleet_power_circuit {
 import gunbc.serving.gpu_power_cap_pricing {
   CapCandidate, ConditionRead, ConditionUnread,
   DecodeRead, DecodeUnread, DrawRead, DrawUnread, ShareRead, ShareUnread,
-  SmClockCeiling, CappedWithin, CeilingUnread, Unlocked, PowerAsk, AskUnstated, CircuitRelief,
+  SmClockCeilingSetting, CappedWithin, CeilingUnread, Unlocked, PowerAsk, AskUnstated, CircuitRelief,
   CpuFrequencySetting, CappedAt, Uncapped, SettingUnread,
   candidate_cap, candidate_is_on, oversubscription_defects,
 }
@@ -213,7 +213,7 @@ fn candidate_watts(c: CapCandidate) -> Nat { watt_count(w: candidate_cap(c: c)) 
 
 // The ceiling a request would lock, as the card sees it. Absent means "no -lgc line": the card is left to
 // boost to whatever its driver does, which is `Unlocked` on a candidate and NOT `CeilingUnread`.
-fn ceiling_is_locked_at(s: SmClockCeiling, maximum: Hertz) -> Bool {
+fn ceiling_is_locked_at(s: SmClockCeilingSetting, maximum: Hertz) -> Bool {
   match s {
     CappedWithin { maximum: m } => hertz_count(h: m) == hertz_count(h: maximum)
     Unlocked => false
@@ -221,7 +221,7 @@ fn ceiling_is_locked_at(s: SmClockCeiling, maximum: Hertz) -> Bool {
   }
 }
 
-fn ceiling_is_unlocked(s: SmClockCeiling) -> Bool {
+fn ceiling_is_unlocked(s: SmClockCeilingSetting) -> Bool {
   match s {
     Unlocked => true
     CappedWithin { maximum: _ } => false
@@ -229,7 +229,7 @@ fn ceiling_is_unlocked(s: SmClockCeiling) -> Bool {
   }
 }
 
-fn ceiling_text(s: SmClockCeiling) -> NonEmptyStr {
+fn ceiling_text(s: SmClockCeilingSetting) -> NonEmptyStr {
   match s {
     CappedWithin { maximum: m } => join(["locked at ", to_string(hertz_count(h: m)), " Hz"], "") as NonEmptyStr
     Unlocked => "unlocked" as NonEmptyStr

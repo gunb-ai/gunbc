@@ -1,6 +1,6 @@
 module test.claim.qualified_pattern_head_witness
 
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_all_blocking, cmp_eq }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_all_blocking, cmp_eq }
 
 // A QUALIFIED PATTERN HEAD MUST BIND WHAT THE BARE SPELLING BINDS. Two spellings of one pattern
 // name the same declaration, so they must bind the same node; only the authored string differs.
@@ -41,9 +41,9 @@ data qualpat_qualified_probe_source: String = "module qualpat_qual_probe_mod\n\n
 data qualpat_bare_probe_source: String = "module qualpat_bare_probe_mod\n\nimport test.fixture.qualpat_provider \{ QualpatResult, QualpatPayload, QualpatOk, QualpatErr \}\n\nfn qualpat_bare_read(r: QualpatResult<QualpatPayload>) -> String \{\n  match r \{\n    QualpatOk \{ value: v \} => v.root\n    QualpatErr \{ code: _ \} => \"\"\n  \}\n\}\n"
 
 test fn qualified_pattern_head_binds_the_instantiation() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: qualpat_qualified_probe_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: qualpat_qualified_probe_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 test fn bare_pattern_head_is_unchanged() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: qualpat_bare_probe_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: qualpat_bare_probe_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }

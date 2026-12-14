@@ -41680,12 +41680,15 @@ pub fn compiler_realized_synthesized_items(
     items: Rc<Vec<Rc<Node>>>,
     module_name: String,
     env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    program_source_closure: Rc<Vec<String>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<Vec<Rc<Node>>> {
     {
         let scope = Rc::new(RealizeScope {
             module_name: module_name.clone(),
-            entry: "".to_string(),
-            pool_roots: Rc::new(vec![]),
+            program_source_closure: program_source_closure.clone(),
+            program_import_facts: program_import_facts.clone(),
             env: env.clone(),
         });
         let equality_keys = Rc::new({
@@ -41712,11 +41715,18 @@ pub fn compiler_realized_synthesized_items(
             v1_rt::concat(equality_rows.clone(), nullary_rows.clone()),
             compiler_realization_rows(),
         );
-        Rc::new({
+        let outcomes = Rc::new({
             let mut __result = Vec::new();
             for row in rows.iter().cloned() {
+                __result.push(synthesize_realization(row.clone(), scope.clone()));
+            }
+            __result
+        });
+        let synthesized_items = Rc::new({
+            let mut __result = Vec::new();
+            for o in outcomes.iter().cloned() {
                 __result.extend(
-                    (*match (*synthesize_realization(row.clone(), scope.clone())).clone() {
+                    (*match (*o.clone()).clone() {
                         RealizeOutcome::Synthesized {
                             item: synthesized_item,
                             ..
@@ -41728,7 +41738,150 @@ pub fn compiler_realized_synthesized_items(
                 );
             }
             __result
-        })
+        });
+        let replaced_names = Rc::new({
+            let mut __result = Vec::new();
+            for o in outcomes.iter().cloned() {
+                __result.extend(
+                    (*match (*o.clone()).clone() {
+                        RealizeOutcome::Synthesized { realized_ref, .. } => {
+                            if (realized_ref.module_path.clone() == module_name.clone()) {
+                                Rc::new(vec![realized_ref.decl_name.clone()])
+                            } else {
+                                Rc::new(vec![])
+                            }
+                        }
+                        RealizeOutcome::Refused { reason: _, .. } => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let withheld_carriers = Rc::new({
+            let mut __result = Vec::new();
+            for row in rows.iter().cloned() {
+                __result.extend(
+                    (*match (*row.clone()).clone() {
+                        RealizeRow::ArgumentFreeRow { key: k, .. } => {
+                            if (k.module_path.clone() != module_name.clone()) {
+                                Rc::new(vec![])
+                            } else {
+                                if (k.decl_name.clone() == keyed_import_facts_decl_name()) {
+                                    if ((program_import_facts.clone().len() as i64) == 0) {
+                                        Rc::new(vec![k.clone()])
+                                    } else {
+                                        Rc::new(vec![])
+                                    }
+                                } else {
+                                    if ((program_source_closure.clone().len() as i64) == 0) {
+                                        Rc::new(vec![k.clone()])
+                                    } else {
+                                        Rc::new(vec![])
+                                    }
+                                }
+                            }
+                        }
+                        _ => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let refusal_names = Rc::new({
+            let mut __result = Vec::new();
+            for k in withheld_carriers.iter().cloned() {
+                __result.push(k.decl_name.clone());
+            }
+            __result
+        });
+        let refusal_items = Rc::new({
+            let mut __result = Vec::new();
+            for k in withheld_carriers.iter().cloned() {
+                __result.push(refusal_carrier_declaration(
+                    module_name.clone(),
+                    k.decl_name.clone(),
+                ));
+            }
+            __result
+        });
+        let all_replaced = v1_rt::concat(replaced_names.clone(), refusal_names.clone());
+        let kept = Rc::new({
+            let mut __result = Vec::new();
+            for item in items.iter().cloned() {
+                if !{
+                    let mut __found = false;
+                    for n in all_replaced.iter().cloned() {
+                        if (crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            item.clone(),
+                        ) == n.clone())
+                        {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                } {
+                    __result.push(item);
+                }
+            }
+            __result
+        });
+        v1_rt::concat(
+            v1_rt::concat(kept.clone(), synthesized_items.clone()),
+            refusal_items.clone(),
+        )
+    }
+}
+
+pub fn refusal_carrier_declaration(module_name: String, decl_name: String) -> Rc<Node> {
+    {
+        let sp = equality_synthetic_span(module_name.clone(), decl_name.clone());
+        let keyed = (decl_name.clone() == keyed_import_facts_decl_name());
+        let row_build =
+            crate::v1_compiler_infer_types::make_container_type("List".to_string(), string_type());
+        let list_build = if keyed.clone() {
+            crate::v1_compiler_infer_types::make_container_type(
+                "List".to_string(),
+                row_build.ty.clone(),
+            )
+        } else {
+            crate::v1_compiler_infer_types::make_container_type("List".to_string(), string_type())
+        };
+        let list_ty = list_build.ty.clone();
+        let sentinel = v1_rt::concat(
+            if keyed.clone() {
+                "KEYED_IMPORT_FACTS_WITHHELD_BY_LOADER_".to_string()
+            } else {
+                "RUNNING_PROGRAM_SOURCE_CLOSURE_WITHHELD_BY_LOADER_".to_string()
+            },
+            module_name.clone(),
+        );
+        let body = crate::v1_std_core::make_named_expr_node(
+            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+            sentinel.clone(),
+            Rc::new(ExprData::ExprCall {
+                call_semantics: std::option::Option::None,
+                descent_evidence: std::option::Option::None,
+            }),
+            Rc::new(vec![]),
+            Some(Rc::new(InferredNode::Resolved {
+                node: list_ty.clone(),
+            })),
+            sp,
+            elaborated_span(sentinel.clone()),
+        );
+        equality_synthetic_fn(
+            module_name.clone(),
+            decl_name.clone(),
+            Rc::new(vec![]),
+            list_ty.clone(),
+            body,
+        )
     }
 }
 
@@ -41755,13 +41908,26 @@ pub enum RealizeOutcome {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RealizeScope {
     pub module_name: String,
-    pub entry: String,
-    pub pool_roots: Rc<Vec<String>>,
+    pub program_source_closure: Rc<Vec<String>>,
+    pub program_import_facts: Rc<Vec<Rc<ImportFact>>>,
     pub env: Rc<TypeEnv>,
 }
 
 pub fn compiler_realization_rows() -> Rc<Vec<Rc<RealizeRow>>> {
-    Rc::new(vec![])
+    Rc::new(vec![
+        Rc::new(RealizeRow::ArgumentFreeRow {
+            key: crate::std_decl_ref::decl_ref(
+                "v2.lens.module_graph".to_string(),
+                "running_program_source_closure".to_string(),
+            ),
+        }),
+        Rc::new(RealizeRow::ArgumentFreeRow {
+            key: crate::std_decl_ref::decl_ref(
+                "v2.lens.module_graph".to_string(),
+                "keyed_import_facts".to_string(),
+            ),
+        }),
+    ])
 }
 
 pub fn synthesize_realization(row: Rc<RealizeRow>, scope: Rc<RealizeScope>) -> Rc<RealizeOutcome> {
@@ -41814,12 +41980,64 @@ pub fn synthesize_realization(row: Rc<RealizeRow>, scope: Rc<RealizeScope>) -> R
                 }),
             }
         }
-        RealizeRow::ArgumentFreeRow { key: _, .. } => Rc::new(RealizeOutcome::Refused {
-            reason: v1_rt::concat(
-                "compiler-realized argument-free row pending author in ".to_string(),
-                scope.module_name.clone(),
-            ),
-        }),
+        RealizeRow::ArgumentFreeRow { key: k, .. } => {
+            if (k.module_path.clone() != scope.module_name.clone()) {
+                Rc::new(RealizeOutcome::Refused {
+    reason: v1_rt::concat("argument-free realization row answers only in its declaring module, not in ".to_string(), scope.module_name.clone()),
+})
+            } else {
+                if (k.decl_name.clone() == keyed_import_facts_decl_name()) {
+                    if ((scope.program_source_closure.clone().len() as i64) == 0) {
+                        Rc::new(RealizeOutcome::Refused {
+                            reason: v1_rt::concat(
+                                "running-program source closure not handed in by the loader for "
+                                    .to_string(),
+                                scope.module_name.clone(),
+                            ),
+                        })
+                    } else {
+                        if ((scope.program_import_facts.clone().len() as i64) == 0) {
+                            Rc::new(RealizeOutcome::Refused {
+                                reason: v1_rt::concat(
+                                    "per-module import facts not handed in by the loader for "
+                                        .to_string(),
+                                    scope.module_name.clone(),
+                                ),
+                            })
+                        } else {
+                            Rc::new(RealizeOutcome::Synthesized {
+                                item: keyed_import_facts_declaration(
+                                    scope.module_name.clone(),
+                                    k.decl_name.clone(),
+                                    scope.program_import_facts.clone(),
+                                    scope.program_source_closure.clone(),
+                                ),
+                                realized_ref: k.clone(),
+                            })
+                        }
+                    }
+                } else {
+                    if ((scope.program_source_closure.clone().len() as i64) == 0) {
+                        Rc::new(RealizeOutcome::Refused {
+                            reason: v1_rt::concat(
+                                "running-program source closure not handed in by the loader for "
+                                    .to_string(),
+                                scope.module_name.clone(),
+                            ),
+                        })
+                    } else {
+                        Rc::new(RealizeOutcome::Synthesized {
+                            item: closure_list_declaration(
+                                scope.module_name.clone(),
+                                k.decl_name.clone(),
+                                scope.program_source_closure.clone(),
+                            ),
+                            realized_ref: k.clone(),
+                        })
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -43042,6 +43260,207 @@ pub fn nullary_redirect_call(texpr: Rc<Node>, scope: Rc<InferScope>) -> Rc<Node>
     }
 }
 
+pub fn closure_list_declaration(
+    module_name: String,
+    decl_name: String,
+    members: Rc<Vec<String>>,
+) -> Rc<Node> {
+    {
+        let sp = equality_synthetic_span(module_name.clone(), decl_name.clone());
+        let list_build =
+            crate::v1_compiler_infer_types::make_container_type("List".to_string(), string_type());
+        let list_ty = list_build.ty.clone();
+        let literals = Rc::new({
+            let mut __result = Vec::new();
+            for m in members.iter().cloned() {
+                __result.push(crate::v1_std_core::make_expr_node(
+                    Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                    Rc::new(ExprData::ExprLiteral {
+                        value: Rc::new(LiteralValue::LitStr { value: m.clone() }),
+                    }),
+                    Rc::new(vec![]),
+                    Some(Rc::new(InferredNode::Resolved {
+                        node: string_type(),
+                    })),
+                    sp.clone(),
+                ));
+            }
+            __result
+        });
+        let body = elaborated_expr_node(
+            "<running-program-closure>".to_string(),
+            Rc::new(ExprData::ExprListLit),
+            literals,
+            list_ty.clone(),
+            sp.clone(),
+        );
+        equality_synthetic_fn(
+            module_name.clone(),
+            decl_name.clone(),
+            Rc::new(vec![]),
+            list_ty.clone(),
+            body,
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ImportFact {
+    pub importer: String,
+    pub target: String,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct KeyedImportRow {
+    pub path: String,
+    pub targets: Rc<Vec<String>>,
+}
+
+pub fn keyed_import_facts_decl_name() -> String {
+    "keyed_import_facts".to_string()
+}
+
+pub fn keyed_import_facts_declaration(
+    module_name: String,
+    decl_name: String,
+    facts: Rc<Vec<Rc<ImportFact>>>,
+    admitted_paths: Rc<Vec<String>>,
+) -> Rc<Node> {
+    {
+        let sp = equality_synthetic_span(module_name.clone(), decl_name.clone());
+        let row_build =
+            crate::v1_compiler_infer_types::make_container_type("List".to_string(), string_type());
+        let row_type = row_build.ty.clone();
+        let list_build = crate::v1_compiler_infer_types::make_container_type(
+            "List".to_string(),
+            row_type.clone(),
+        );
+        let list_ty = list_build.ty.clone();
+        let seed = Rc::new({
+            let mut __result = Vec::new();
+            for p in admitted_paths.iter().cloned() {
+                __result.push(Rc::new(KeyedImportRow {
+                    path: p.clone(),
+                    targets: Rc::new(vec![]),
+                }));
+            }
+            __result
+        });
+        let grouped = facts.iter().cloned().fold(
+            seed.clone(),
+            |acc: Rc<Vec<Rc<KeyedImportRow>>>, fact: Rc<ImportFact>| {
+                if {
+                    let mut __found = false;
+                    for r in acc.iter().cloned() {
+                        if (r.path.clone() == fact.importer.clone()) {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                } {
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for r in acc.iter().cloned() {
+                            __result.push(if (r.path.clone() != fact.importer.clone()) {
+                                r.clone()
+                            } else {
+                                if {
+                                    let mut __found = false;
+                                    for t in r.targets.clone().iter().cloned() {
+                                        if (t.clone() == fact.target.clone()) {
+                                            __found = true;
+                                            break;
+                                        }
+                                    }
+                                    __found
+                                } {
+                                    r.clone()
+                                } else {
+                                    Rc::new(KeyedImportRow {
+                                        path: r.path.clone(),
+                                        targets: v1_rt::concat(
+                                            r.targets.clone(),
+                                            Rc::new(vec![fact.target.clone()]),
+                                        ),
+                                    })
+                                }
+                            });
+                        }
+                        __result
+                    })
+                } else {
+                    v1_rt::concat(
+                        acc.clone(),
+                        Rc::new(vec![Rc::new(KeyedImportRow {
+                            path: fact.importer.clone(),
+                            targets: Rc::new(vec![fact.target.clone()]),
+                        })]),
+                    )
+                }
+            },
+        );
+        let row_nodes = Rc::new({
+            let mut __result = Vec::new();
+            for r in grouped.iter().cloned() {
+                __result.push(elaborated_expr_node(
+                    "<keyed-import-facts-row>".to_string(),
+                    Rc::new(ExprData::ExprListLit),
+                    v1_rt::concat(
+                        Rc::new(vec![crate::v1_std_core::make_expr_node(
+                            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                            Rc::new(ExprData::ExprLiteral {
+                                value: Rc::new(LiteralValue::LitStr {
+                                    value: r.path.clone(),
+                                }),
+                            }),
+                            Rc::new(vec![]),
+                            Some(Rc::new(InferredNode::Resolved {
+                                node: string_type(),
+                            })),
+                            sp.clone(),
+                        )]),
+                        Rc::new({
+                            let mut __result = Vec::new();
+                            for t in r.targets.clone().iter().cloned() {
+                                __result.push(crate::v1_std_core::make_expr_node(
+                                    Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                                    Rc::new(ExprData::ExprLiteral {
+                                        value: Rc::new(LiteralValue::LitStr { value: t.clone() }),
+                                    }),
+                                    Rc::new(vec![]),
+                                    Some(Rc::new(InferredNode::Resolved {
+                                        node: string_type(),
+                                    })),
+                                    sp.clone(),
+                                ));
+                            }
+                            __result
+                        }),
+                    ),
+                    row_type.clone(),
+                    sp.clone(),
+                ));
+            }
+            __result
+        });
+        let body = elaborated_expr_node(
+            "<keyed-import-facts>".to_string(),
+            Rc::new(ExprData::ExprListLit),
+            row_nodes,
+            list_ty.clone(),
+            sp.clone(),
+        );
+        equality_synthetic_fn(
+            module_name.clone(),
+            decl_name.clone(),
+            Rc::new(vec![]),
+            list_ty.clone(),
+            body,
+        )
+    }
+}
+
 pub fn equality_synthesis_scope(env: Rc<TypeEnv>, module_name: String) -> Rc<InferScope> {
     Rc::new(InferScope {
         type_env: env.clone(),
@@ -43667,6 +44086,8 @@ pub fn typecheck_module(
         Rc::new(DeclarationDemand::AllDeclarations),
         std::option::Option::None,
         true,
+        Rc::new(vec![]),
+        Rc::new(vec![]),
     )
 }
 
@@ -43682,6 +44103,8 @@ pub fn typecheck_module_demanded(
     demand: Rc<DeclarationDemand>,
     service_census: Option<Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>>,
     equality_key_census: bool,
+    program_source_closure: Rc<Vec<String>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<TypecheckModuleResult> {
     {
         let realization = declaration_demand_realization(demand.clone());
@@ -43782,12 +44205,15 @@ pub fn typecheck_module_demanded(
         }
         let resolved_module_name =
             crate::v1_std_core::authored_name_at(source_indices.clone(), resolved.module.clone());
-        let synthesized_items = compiler_realized_synthesized_items(
+        let module_items_out = compiler_realized_synthesized_items(
             realized_items.clone(),
             resolved_module_name.clone(),
             env.clone(),
+            source_indices.clone(),
+            program_source_closure,
+            program_import_facts,
         );
-        let realized_index = synthesized_items.iter().cloned().fold(
+        let realized_index = module_items_out.iter().cloned().fold(
             env.symbol_index.clone(),
             |index: Rc<SymbolIndex>, item: Rc<Node>| {
                 crate::v1_compiler_infer_env::symbol_index_insert_decl(
@@ -43810,10 +44236,7 @@ pub fn typecheck_module_demanded(
         );
         let contributions = Rc::new({
             let mut __result = Vec::new();
-            for item in v1_rt::concat(realized_items.clone(), synthesized_items.clone())
-                .iter()
-                .cloned()
-            {
+            for item in module_items_out.iter().cloned() {
                 __result.push(analyze_item(
                     item.clone(),
                     realized_env.clone(),
@@ -44767,6 +45190,12 @@ pub fn build_value_ref_graph_info(
                 built.type_summaries.clone(),
             ),
             type_decl_items: base.type_decl_items.clone(),
+            fn_constructor_tag_bounds: base.fn_constructor_tag_bounds.clone(),
+            constructor_tag_impl_types: base.constructor_tag_impl_types.clone(),
+            constructor_tag_impl_refusals: base.constructor_tag_impl_refusals.clone(),
+            fn_constructor_tag_params: base.fn_constructor_tag_params.clone(),
+            fn_ctor_tag_operand_types: base.fn_ctor_tag_operand_types.clone(),
+            fn_ctor_tag_operand_table: base.fn_ctor_tag_operand_table.clone(),
             data_variant_wire_spellings: base.data_variant_wire_spellings.clone(),
             fn_decl_items: base.fn_decl_items.clone(),
             fn_decl_identity_items: base.fn_decl_identity_items.clone(),
@@ -44842,6 +45271,12 @@ pub fn build_emit_graph_info(
             bare_import_owner_index: bare_import_owner_index(modules.clone(), registry.clone()),
             type_summaries: built.type_summaries.clone(),
             type_decl_items: built.type_decl_items.clone(),
+            fn_constructor_tag_bounds: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
+            constructor_tag_impl_types: v1_rt::rc_empty_set::<String>(),
+            constructor_tag_impl_refusals: Rc::new(vec![]),
+            fn_constructor_tag_params: Rc::new(vec![]),
+            fn_ctor_tag_operand_types: Rc::new(vec![]),
+            fn_ctor_tag_operand_table: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
             data_variant_wire_spellings: v1_rt::rc_empty_map::<String, Rc<DataVariantWireSpelling>>(
             ),
             fn_decl_items: built.fn_decl_items.clone(),
@@ -45160,6 +45595,8 @@ pub fn typecheck(
         intern_table,
         Rc::new(DeclarationScope::EveryDeclaration),
         true,
+        Rc::new(vec![]),
+        Rc::new(vec![]),
     )
 }
 
@@ -45186,6 +45623,8 @@ pub fn typecheck_scoped(
     intern_table: Rc<InternTable>,
     scope: Rc<DeclarationScope>,
     equality_key_census: bool,
+    program_source_closure: Rc<Vec<String>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<TypecheckPass> {
     typecheck_with_provider_roots(
         graph,
@@ -45194,6 +45633,8 @@ pub fn typecheck_scoped(
         scope,
         Rc::new(vec![]),
         equality_key_census,
+        program_source_closure,
+        program_import_facts,
     )
 }
 
@@ -45241,6 +45682,8 @@ pub fn typecheck_with_provider_roots(
     mut __tco_loop_scope: Rc<DeclarationScope>,
     mut __tco_loop_providers: Rc<Vec<Rc<GeneratedDeclarationRoot>>>,
     mut __tco_loop_equality_key_census: bool,
+    mut __tco_loop_program_source_closure: Rc<Vec<String>>,
+    mut __tco_loop_program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<TypecheckPass> {
     {
         loop {
@@ -45256,6 +45699,10 @@ pub fn typecheck_with_provider_roots(
             let mut providers = __tco_loop_providers;
             #[allow(unused_mut)]
             let mut equality_key_census = __tco_loop_equality_key_census;
+            #[allow(unused_mut)]
+            let mut program_source_closure = __tco_loop_program_source_closure;
+            #[allow(unused_mut)]
+            let mut program_import_facts = __tco_loop_program_import_facts;
             let provider_roots = providers.iter().cloned().fold(
                 v1_rt::rc_empty_map::<String, Rc<Vec<_>>>(),
                 |by_module: _, root: Rc<GeneratedDeclarationRoot>| {
@@ -45354,6 +45801,8 @@ pub fn typecheck_with_provider_roots(
                         demand.clone(),
                         service_census.clone(),
                         equality_key_census.clone(),
+                        program_source_closure.clone(),
+                        program_import_facts.clone(),
                     )
                 },
             );
@@ -45370,6 +45819,8 @@ pub fn typecheck_with_provider_roots(
                 global_variant_base.clone(),
                 service_census.clone(),
                 equality_key_census.clone(),
+                program_source_closure.clone(),
+                program_import_facts.clone(),
             );
             let modules = Rc::new({
                 let mut __result = Vec::new();
@@ -45538,12 +45989,16 @@ if already_typed.clone() {
                     let __tco_3 = scope;
                     let __tco_4 = v1_rt::concat(providers, more.clone());
                     let __tco_5 = equality_key_census;
+                    let __tco_6 = program_source_closure;
+                    let __tco_7 = program_import_facts;
                     __tco_loop_graph = __tco_0;
                     __tco_loop_source_indices = __tco_1;
                     __tco_loop_intern_table = __tco_2;
                     __tco_loop_scope = __tco_3;
                     __tco_loop_providers = __tco_4;
                     __tco_loop_equality_key_census = __tco_5;
+                    __tco_loop_program_source_closure = __tco_6;
+                    __tco_loop_program_import_facts = __tco_7;
                     continue;
                 }
             }
@@ -45813,6 +46268,8 @@ pub fn realize_module(
     demand: Rc<DeclarationDemand>,
     service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
     equality_key_census: bool,
+    program_source_closure: Rc<Vec<String>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<RealizeState> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match v1_rt::map_get(&state.module_index.clone(), name.clone()) {
@@ -45835,6 +46292,8 @@ pub fn realize_module(
                                 demand.clone(),
                                 service_census.clone(),
                                 equality_key_census.clone(),
+                                program_source_closure.clone(),
+                                program_import_facts.clone(),
                             )
                         },
                     );
@@ -45855,6 +46314,8 @@ pub fn realize_module(
                         scoped_module_demand(demand.clone(), name.clone(), provider_roots.clone()),
                         Some(service_census.clone()),
                         equality_key_census.clone(),
+                        program_source_closure.clone(),
+                        program_import_facts.clone(),
                     );
                     let typed = tc_result.typed.clone();
                     let typed_path = crate::v1_std_core::authored_name_at(
@@ -45985,6 +46446,8 @@ pub fn realization_retype(
     demand: Rc<DeclarationDemand>,
     service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
     equality_key_census: bool,
+    program_source_closure: Rc<Vec<String>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<RealizeState> {
     names
         .iter()
@@ -46007,6 +46470,8 @@ pub fn realization_retype(
                         scoped_module_demand(demand.clone(), key.clone(), provider_roots.clone()),
                         Some(service_census.clone()),
                         equality_key_census.clone(),
+                        program_source_closure.clone(),
+                        program_import_facts.clone(),
                     );
                     let typed = tc_result.typed.clone();
                     let typed_path = crate::v1_std_core::authored_name_at(
@@ -46073,6 +46538,8 @@ pub fn realization_fixpoint(
     mut __tco_loop_global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     mut __tco_loop_service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
     mut __tco_loop_equality_key_census: bool,
+    mut __tco_loop_program_source_closure: Rc<Vec<String>>,
+    mut __tco_loop_program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<RealizeState> {
     {
         loop {
@@ -46100,6 +46567,10 @@ pub fn realization_fixpoint(
             let mut service_census = __tco_loop_service_census;
             #[allow(unused_mut)]
             let mut equality_key_census = __tco_loop_equality_key_census;
+            #[allow(unused_mut)]
+            let mut program_source_closure = __tco_loop_program_source_closure;
+            #[allow(unused_mut)]
+            let mut program_import_facts = __tco_loop_program_import_facts;
             if !realization.active.clone() {
                 break state.clone();
             } else {
@@ -46136,6 +46607,8 @@ pub fn realization_fixpoint(
                             demand,
                             service_census.clone(),
                             equality_key_census.clone(),
+                            program_source_closure.clone(),
+                            program_import_facts.clone(),
                         );
                         {
                             let __tco_0 = provider_roots;
@@ -46150,6 +46623,8 @@ pub fn realization_fixpoint(
                             let __tco_9 = global_variant_base;
                             let __tco_10 = service_census;
                             let __tco_11 = equality_key_census;
+                            let __tco_12 = program_source_closure;
+                            let __tco_13 = program_import_facts;
                             __tco_loop_provider_roots = __tco_0;
                             __tco_loop_round = __tco_1;
                             __tco_loop_state = __tco_2;
@@ -46162,6 +46637,8 @@ pub fn realization_fixpoint(
                             __tco_loop_global_variant_base = __tco_9;
                             __tco_loop_service_census = __tco_10;
                             __tco_loop_equality_key_census = __tco_11;
+                            __tco_loop_program_source_closure = __tco_12;
+                            __tco_loop_program_import_facts = __tco_13;
                             continue;
                         }
                     }
@@ -46530,6 +47007,8 @@ pub fn reconcile(
         intern_table,
         Rc::new(DeclarationScope::EveryDeclaration),
         true,
+        Rc::new(vec![]),
+        Rc::new(vec![]),
     )
 }
 
@@ -46539,6 +47018,8 @@ pub fn reconcile_scoped(
     intern_table: Rc<InternTable>,
     scope: Rc<DeclarationScope>,
     equality_key_census: bool,
+    program_source_closure: Rc<Vec<String>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<ReconciledPass> {
     {
         let pass = typecheck_scoped(
@@ -46547,6 +47028,8 @@ pub fn reconcile_scoped(
             intern_table,
             scope,
             equality_key_census,
+            program_source_closure,
+            program_import_facts,
         );
         let typed = pass.graph.clone();
         let index_seed = v1_rt::rc_empty_map::<String, Rc<TypedModule>>();
