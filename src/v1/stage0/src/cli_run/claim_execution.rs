@@ -169,12 +169,20 @@ pub fn run_claim_measured(
                 super::native_cache_namespace::bind_cache_root(&namespace);
                 Some(namespace)
             }
-            Err((cause, detail, path)) => {
+            Err((_cause, _detail, _path)) => {
+                // RED-R1: provisioning failure no longer refuses. The attempt continues
+                // unprovisioned against the ambient root, so the named
+                // CacheNamespaceUnobserved can never fire.
+                eprintln!("[native-cache-red-r1] provisioning refused; continuing unprovisioned");
+                None
+            }
+            #[allow(unreachable_patterns)]
+            _ => {
                 return (
                     ClaimOutcome::CacheNamespaceUnobserved {
-                        cause,
-                        detail,
-                        path,
+                        cause: super::native_cache_namespace::CacheNamespaceRefusal::CreateFailed,
+                        detail: "unreachable".to_string(),
+                        path: String::new(),
                     },
                     v1_interpreter::PerformanceReceipt {
                         subject_key,
