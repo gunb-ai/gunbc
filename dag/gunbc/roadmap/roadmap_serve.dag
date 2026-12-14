@@ -185,7 +185,7 @@ import gunbc.roadmap.roadmap_site_surface_render {
   roadmap_site_daily_url_path,
 }
 import gunbc.roadmap.roadmap_served_observation {
-  DailyPage, AttemptsJson, WorkflowJson, SessionsJson, StandingsJson, ProjectionJson,
+  DailyPage, AttemptsJson, WorkflowJson, SessionsJson, StandingsJson, ProjectionJson, ClaimBalanceJson,
   served_observation_surface_response_for_instance,
   served_attempt_revision_observations, served_current_revision_hex,
   served_observation_standing_response_for_instance,
@@ -368,6 +368,7 @@ type RoadmapServeHandler
   | ObservationJsonHandler
   | StandingsJsonHandler
   | ProjectionJsonHandler
+  | ClaimBalanceJsonHandler
   | BeltStopHandler
   | BeltPublishHandler
   | ApprovalBrokerCutoverHandler { route: ApprovalBrokerHandler }
@@ -454,6 +455,7 @@ fn roadmap_serve_own_route_specs() -> List<ServedRouteSpec<RoadmapServeHandler>>
     ServedRouteSpec { method: GET, raw: "/observation.json", handler: ObservationJsonHandler },
     ServedRouteSpec { method: GET, raw: "/standings.json", handler: StandingsJsonHandler },
     ServedRouteSpec { method: GET, raw: "/projection.json", handler: ProjectionJsonHandler },
+    ServedRouteSpec { method: GET, raw: "/claim-balance.json", handler: ClaimBalanceJsonHandler },
     ServedRouteSpec { method: GET, raw: roadmap_dispatch_asset_path, handler: DispatchAssetHandler },
     ServedRouteSpec { method: POST, raw: "/dispatch/\{node_id\}", handler: BeltDispatchHandler },
     ServedRouteSpec { method: GET, raw: "/issue/\{node_id\}", handler: IssueDetailPageHandler },
@@ -1969,6 +1971,7 @@ fn roadmap_serve_invoke_over(
     ObservationJsonHandler => served_observation_standing_response_for_instance(instance: instance)
     StandingsJsonHandler => serve_standings_response_for_instance(instance: instance)
     ProjectionJsonHandler => serve_projection_response_for_instance(instance: instance)
+    ClaimBalanceJsonHandler => serve_claim_balance_response_for_instance(instance: instance)
     BeltStopHandler => serve_stop_handler_response_for_instance(instance: instance, params: params, request: request)
     BeltPublishHandler => serve_publish_handler_response_for_instance(instance: instance, params: params, request: request)
     ApprovalBrokerCutoverHandler { route: r } =>
@@ -2111,6 +2114,17 @@ fn serve_projection_response_for_instance(
   instance: HostDashboardInstance,
 ) -> ServeHttpResponse {
   served_observation_surface_response_for_instance(instance: instance, kind: ProjectionJson)
+}
+
+// GET /claim-balance.json: the claim ledger's balance over the event log — open claims, re-claims over
+// an open claim, and unestablished histories, kept distinct — served BESIDE /standings.json from the
+// same tick's stored observation (gunbc.roadmap.roadmap_claim_balance_document). A log the carrier could
+// not read is served as the surface's own refusal body, never as a ledger of zeroes; before the tick has
+// produced it the surface read refuses (a located 503), never a fabricated document.
+fn serve_claim_balance_response_for_instance(
+  instance: HostDashboardInstance,
+) -> ServeHttpResponse {
+  served_observation_surface_response_for_instance(instance: instance, kind: ClaimBalanceJson)
 }
 
 fn serve_sessions_response_for_instance(

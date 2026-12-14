@@ -14788,6 +14788,19 @@ pub(crate) fn bootstrap_declaration_entry(module: &str) -> String {
     })
 }
 
+/// THE ONE body for `gunbc compiler-identity` (remote-compile-reuses-the-compiler-build L2). It is a
+/// thin delegation to the single shared derivation `native_product_cache::derive_producer_identity_for_subject`
+/// (the whole-source-subject observation + the one `compiler_identity_from_causes` fold). It takes only
+/// the tree to observe and the observed toolchain -- derive-never-pass-in: there is no caller-chosen
+/// identity here. The restricted remote-compile route reaches it via the CLI subcommand and keys
+/// `NativeCompilerArtifactRequest` on its output.
+pub fn compiler_identity_for_subject(
+    subject_root: &std::path::Path,
+    toolchain: &str,
+) -> Result<String, String> {
+    native_product_cache::derive_producer_identity_for_subject(subject_root, toolchain)
+}
+
 /// Generic, temporary launcher for a successor-authored bootstrap operation whose import closure
 /// cannot enter the frozen v1 seed. All operation-specific facts arrive from the modeled CLI row;
 /// this declaration knows only source/declaration identity, named String bindings, an internal

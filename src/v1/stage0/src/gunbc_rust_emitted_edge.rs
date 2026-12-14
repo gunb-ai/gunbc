@@ -153,13 +153,10 @@ pub fn service_runtime_surface_edge(from: String) -> Rc<EmittedEdge> {
 
 pub fn emitted_edge_target_module(edge: Rc<EmittedEdge>) -> Rc<Vec<String>> {
     match (*edge.to.clone()).clone() {
-        crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::EmittedModuleTarget {
-            module: target,
-            ..
-        } => Rc::new(vec![target.clone()]),
-        crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::EmittedCrateRootTarget => {
-            Rc::new(vec![])
+        EmittedEdgeTarget::EmittedModuleTarget { module: target, .. } => {
+            Rc::new(vec![target.clone()])
         }
+        EmittedEdgeTarget::EmittedCrateRootTarget => Rc::new(vec![]),
     }
 }
 

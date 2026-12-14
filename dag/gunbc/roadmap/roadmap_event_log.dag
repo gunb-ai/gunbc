@@ -47,6 +47,7 @@ import gunbc.roadmap.roadmap_review_role {
   CriterionReviewerUnobserved, CriterionAwaitingReviewer,
 }
 
+
 // THE ROADMAP EVENT LOG: THE CARRIER FOR EVERYTHING ABOUT A NODE THAT HAS A PULSE. A node's contract
 // lives in the repository and changes by pull request; its judgments are receipts the belt writes;
 // but who holds it, what state it is in, what was tried and what blocked had NO carrier at all --
@@ -2935,6 +2936,137 @@ fn claim_is_open(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Boo
   }
 }
 
+
+// ──────────────────────────────────────────────────────────────────────────────
+// THE APPEND LAW FOR A CLAIM OVER A CLAIM — WHAT A Claimed MAY BE WRITTEN OVER.
+//
+// A node owes exactly ONE open claim: the newest one. So a Claimed is admitted over a history only
+// when the claim it would supersede — the LAST Claimed on the node's established causal chain — is
+// no longer open by the ledger law above. `claim_settlement` is the single authority for that answer;
+// this function asks it and never re-derives what settles or closes a claim. A latest claim the law
+// reads open means the node was taken up again while the work it owed had not come back: the append
+// REFUSES and nothing is written — the refusal sits in the real append/publish path
+// (gunbc.roadmap.roadmap_event_carrier roadmap_event_append_after_no_operation_receipt), before the
+// event file, the operation receipt, the commit or the push, so a refused re-claim leaves the log
+// byte-identical. Witnessed by test.claim.roadmap.roadmap_claim_balance_wet_witness (durable append
+// and readback over a scratch carrier), whose committed control row goes DID-NOT-HOLD on a probe tree
+// that deletes this one check from the carrier.
+//
+// WHY THE LATEST CLAIM AND NOT EVERY OPEN ONE. A claim superseded by a newer Claimed stays owed a
+// ResultReturned naming it (the law's superseded rule: later unaddressed closers close nothing), and
+// the pinned history holds 37 such claims across 10 nodes whose NEWEST claim is closed. Nothing can
+// ever close those 37 — no attempt remains to answer them — so a refusal that fired on ANY open claim
+// would lock those nodes for ever. They are therefore REPORTED as owed debt (re_claims_over_open, in
+// the balance below, owed to the escalation/replan work) rather than used to block a node. This is the
+// manager ruling of 2026-12-13 (lively-moth-412) on node://dispatched-claims-close-with-one-terminal-
+// entry stage 2 leaf 1, and it is also what makes the refusal agree with the boundary's own figures:
+// over the pinned log the law blocks exactly the 9 nodes whose newest claim is still open.
+type ReClaimAppendAdmission
+  = ReClaimAdmitted
+  | ReClaimRefusedOverOpen { latest: RoadmapEventId }
+  | ReClaimRefusedUnestablished { latest: RoadmapEventId?, reason: ClaimHistoryUnestablishedReason }
+
+// WHETHER AN EVENT KIND IS THE OPENING OF A CLAIM. Asked once, so a consumer that only needs to know
+// it does not pattern-match the assignee, return_to and grain it does not read.
+fn roadmap_event_kind_is_claimed(kind: RoadmapEventKind) -> Bool {
+  match kind {
+    Claimed { assignee: _, return_to: _, grain: _ } => true
+    Released => false
+    Progress { note: _ } => false
+    Blocked { reason: _ } => false
+    HandedBack { reason: _ } => false
+    Retired { reason: _ } => false
+    AcceptanceRecordedEvent { receipt: _, evidence: _ } => false
+    AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false
+    ReceiptReferenced { obligation: _, address: _, verdict: _ } => false
+    RedTreeRecorded { observation: _ } => false
+    PullRequestMergedEvent { merge: _ } => false
+    CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => false
+    CommentEdited { comment: _, body: _ } => false
+    CommentDeleted { comment: _ } => false
+    ResultReturned { attempt: _, claim: _, outcome: _ } => false
+  }
+}
+
+// THE CLAIM A NEW Claimed WOULD SUPERSEDE: the LAST Claimed on the chain, which the caller passes in
+// CAUSAL order (roadmap_event_causal_chain). None when the chain holds no claim at all — the node's
+// first claim has nothing above it.
+fn last_claimed_on_chain(chain: List<RoadmapEventEnvelope>) -> RoadmapEventEnvelope? {
+  match chain.first() {
+    Absent => none
+    Present { value: e } => match last_claimed_on_chain(chain: chain.skip(n: 1)) {
+      Present { value: later } => Present { value: later }
+      Absent => if roadmap_event_kind_is_claimed(kind: e.event.kind) { Present { value: e } } else { none }
+    }
+  }
+}
+
+// WHAT THE APPEND LAW SAYS ABOUT A NEW Claimed OVER THIS HISTORY. An established chain with no claim,
+// or whose newest claim the law answers closed or settled, admits. A newest claim the law reads OPEN
+// refuses with its id. A history the law cannot establish refuses with the standing's own typed cause
+// — fail_closed: not knowing that the node owes nothing is not knowing it owes nothing.
+fn claim_reclaim_append_admission(envs: List<RoadmapEventEnvelope>) -> ReClaimAppendAdmission {
+  match claim_history_admission(envs: envs) {
+    Present { value: why } => ReClaimRefusedUnestablished { latest: none, reason: why }
+    Absent => match roadmap_event_causal_chain(envs: envs) {
+      Absent => ReClaimRefusedUnestablished { latest: none, reason: ClaimHistoryUnorderable {} }
+      Present { value: chain } => match last_claimed_on_chain(chain: chain) {
+        Absent => ReClaimAdmitted
+        Present { value: latest } => match claim_settlement(envs: envs, claim: latest.id) {
+          ClaimNotSettled => ReClaimRefusedOverOpen { latest: latest.id }
+          ClaimHistoryUnestablished { reason } => ReClaimRefusedUnestablished {
+            latest: Present { value: latest.id }, reason: reason }
+          ClaimSettledByResult { by: _ } => ReClaimAdmitted
+          ClaimClosedByRelease { by: _ } => ReClaimAdmitted
+          ClaimClosedByRetirement { by: _ } => ReClaimAdmitted
+          ClaimClosedByAcceptance { by: _ } => ReClaimAdmitted
+        }
+      }
+    }
+  }
+}
+
+// THE STEP THE CARRIER REPORTS THE REFUSAL UNDER, and the sentence that names what was refused
+// (gunbc.design_argument::fail_closed: what a refusal says is part of refusing).
+fn re_claim_append_step(admission: ReClaimAppendAdmission) -> String {
+  match admission {
+    ReClaimAdmitted => ""
+    ReClaimRefusedOverOpen { latest: _ } => "reclaim-over-open"
+    ReClaimRefusedUnestablished { latest: _, reason: _ } => "claim-history-unestablished"
+  }
+}
+
+fn claim_history_unestablished_reason_word(reason: ClaimHistoryUnestablishedReason) -> String {
+  match reason {
+    ClaimHistoryForked { heads: _ } => "forked"
+    ClaimHistoryMissingAncestors { missing_parents: _ } => "missing_ancestors"
+    ClaimHistoryNoSuchEntry { entry: _ } => "no_such_entry"
+    ClaimHistoryEntryNotClaimed { entry: _ } => "entry_not_claimed"
+    ClaimHistoryUnorderable {} => "unorderable"
+  }
+}
+
+fn re_claim_append_refusal_text(admission: ReClaimAppendAdmission) -> String {
+  match admission {
+    ReClaimAdmitted => ""
+    ReClaimRefusedOverOpen { latest } => join(["claim ", latest as String, " is still open on this issue's admitted history (no result, release, retirement or acceptance has closed it); a re-claim over an open claim is refused and nothing was written"], "")
+    ReClaimRefusedUnestablished { latest, reason } => join([
+      "the claim ledger cannot establish this issue's history, so the append cannot know whether a claim is open; refusing: ",
+      claim_history_unestablished_reason_word(reason: reason),
+      match latest { Present { value: id } => join([" (asked of claim ", id as String, ")"], "")  Absent => "" }], "")
+  }
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// THE BALANCE PROJECTION LIVES IN gunbc.roadmap.roadmap_claim_balance, next to the one
+// place that scopes an item's input set (roadmap_silent_claim::claim_item_envs, the
+// manager ruling of 2026-12-14). It is kept out of THIS module on purpose: this is the
+// law's own module — the carrier record for the claim ledger law — and the scoper sits
+// ABOVE it in the import graph (roadmap_silent_claim reads this module), so a reader
+// that must scope through the scoper cannot live here without a cycle. What stays here
+// is the law and its append rule: claim_settlement, claim_is_open, and
+// claim_reclaim_append_admission, which the carrier asks at the append itself. A reader
+// of the balance therefore reads settlement only through the declarations below.
 // A single issue's audit ordering is causal. Cross-issue recents retain their separate clock
 // ordering; they cannot define a shared causal chain. Invalid histories retain their raw events
 // for diagnosis, and the standing/route boundary refuses to advertise a current issue snapshot.

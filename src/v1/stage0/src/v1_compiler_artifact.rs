@@ -108,7 +108,7 @@ impl PartitionRule {
 
 pub fn plan_artifacts(rule: Rc<PartitionRule>) -> Rc<ArtifactPlan> {
     match (*rule.clone()).clone() {
-        crate::v1_compiler_artifact::PartitionRule::Explicit {
+        PartitionRule::Explicit {
             artifacts: arts, ..
         } => Rc::new(ArtifactPlan {
             artifacts: arts.clone(),
