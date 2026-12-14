@@ -819,6 +819,13 @@ pub struct FieldInferResult {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RecordFieldsInferOutcome {
+    pub results: Rc<Vec<Rc<FieldInferResult>>>,
+    pub operand_owner_subst: Rc<HashMap<String, Rc<Node>>>,
+    pub has_unanswered_owner_param: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BuildTypeEnvResult {
     pub env: Rc<TypeEnv>,
     pub cache: Rc<TypeEnvCache>,
@@ -2978,7 +2985,31 @@ pub fn record_lit_expected_fields(
             scope.type_env.clone(),
             tn.clone(),
         ) {
-            Some(direct) => direct.children.clone(),
+            Some(direct) => {
+                if (direct.connective.clone() == Connective::Disj) {
+                    match Rc::new({
+                        let mut __result = Vec::new();
+                        for v in direct.children.clone().iter().cloned() {
+                            if (crate::v1_std_core::authored_name_at(
+                                scope.type_env.source_indices.clone(),
+                                v.clone(),
+                            ) == tn.clone())
+                            {
+                                __result.push(v);
+                            }
+                        }
+                        __result
+                    })
+                    .first()
+                    .cloned()
+                    {
+                        Some(arm) => arm.children.clone(),
+                        std::option::Option::None => Rc::new(vec![]),
+                    }
+                } else {
+                    direct.children.clone()
+                }
+            }
             std::option::Option::None => match variant_owner_node(scope.clone(), tn.clone()) {
                 Some(parent) => match Rc::new({
                     let mut __result = Vec::new();
@@ -23709,6 +23740,7 @@ pub struct RecordFieldInferContext {
     pub construction_field_names: Option<Rc<Vec<String>>>,
     pub expected: Option<Rc<Node>>,
     pub instantiated_struct_fields: Option<Rc<Vec<Rc<Node>>>>,
+    pub judgment_field_types: Rc<HashMap<String, Rc<Node>>>,
     pub presence_variant_owner: Option<Rc<Node>>,
     pub roster_label: String,
     pub scope: Rc<InferScope>,
@@ -23772,9 +23804,114 @@ pub fn canonicalize_field_container_head(n: Rc<Node>) -> Rc<Node> {
     }
 }
 
-pub fn infer_record_field_init(
+pub fn record_lit_field_declared_type(
+    struct_fields: Rc<Vec<Rc<Node>>>,
+    fi_name: String,
+    scope: Rc<InferScope>,
+) -> Option<Rc<Node>> {
+    match Rc::new({
+        let mut __result = Vec::new();
+        for sf in struct_fields.iter().cloned() {
+            if (crate::v1_std_core::authored_name_at(
+                scope.type_env.source_indices.clone(),
+                sf.clone(),
+            ) == fi_name.clone())
+            {
+                __result.push(sf);
+            }
+        }
+        __result
+    })
+    .first()
+    .cloned()
+    {
+        Some(sf) => {
+            let ft = match sf.inferred.clone().as_deref().cloned() {
+                Some(InferredNode::Resolved { node: rt, .. }) => {
+                    crate::v1_std_core::preserve_outer_optional_cardinality(sf.clone(), rt.clone())
+                }
+                Some(InferredNode::CompilerError { .. }) => error_type(),
+                _ => crate::v1_std_core::field_node_type_expr(sf.clone()),
+            };
+            Some(ft.clone())
+        }
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn record_field_type_operand(
     fi: Rc<Node>,
     sibling_bound_expected: Option<Rc<Node>>,
+    ctx: Rc<RecordFieldInferContext>,
+) -> Rc<InferResult> {
+    {
+        let expected = ctx.expected.clone();
+        let instantiated_struct_fields = ctx.instantiated_struct_fields.clone();
+        let scope = ctx.scope.clone();
+        let struct_fields = ctx.struct_fields.clone();
+        let tn_str = ctx.tn_str.clone();
+        let unbound_owner_param_variables = ctx.unbound_owner_param_variables.clone();
+        let uninstantiated_owner_param_names = ctx.uninstantiated_owner_param_names.clone();
+        let fi_name = crate::v1_std_core::field_init_node_name_at(
+            fi.clone(),
+            scope.type_env.source_indices.clone(),
+        );
+        let field_declared_type =
+            record_lit_field_declared_type(struct_fields, fi_name.clone(), scope.clone());
+        let field_expected_declared = match present_value_expected_from_optional(
+            tn_str,
+            fi_name.clone(),
+            crate::v1_std_core::field_init_node_value(fi.clone()),
+            expected,
+            scope.clone(),
+        ) {
+            Some(element) => Some(element.clone()),
+            std::option::Option::None => match field_declared_type.clone() {
+                Some(declared_ft) => {
+                    let ft = if ((instantiated_struct_fields.clone() == std::option::Option::None)
+                        && type_node_mentions_any_name(
+                            declared_ft.clone(),
+                            uninstantiated_owner_param_names,
+                            scope.type_env.source_indices.clone(),
+                            16,
+                        )) {
+                        substitute_generics(
+                            declared_ft.clone(),
+                            unbound_owner_param_variables,
+                            scope.type_env.source_indices.clone(),
+                        )
+                    } else {
+                        declared_ft.clone()
+                    };
+                    if ((((ft.ident_span.clone() != std::option::Option::None)
+                        || crate::v1_compiler_infer_types::type_node_is_callable(ft.clone()))
+                        || (ft.return_cardinality.clone() == Cardinality::CardOptional))
+                        || field_type_is_optional_coproduct(ft.clone(), scope.type_env.clone()))
+                    {
+                        Some(ft.clone())
+                    } else {
+                        std::option::Option::None
+                    }
+                }
+                std::option::Option::None => std::option::Option::None,
+            },
+        };
+        let field_expected = match sibling_bound_expected.clone() {
+            Some(sibling_bound) => Some(sibling_bound.clone()),
+            std::option::Option::None => field_expected_declared.clone(),
+        };
+        infer_expr(
+            crate::v1_std_core::field_init_node_value(fi.clone()),
+            scope.clone(),
+            field_expected,
+        )
+    }
+}
+
+pub fn record_field_assemble(
+    fi: Rc<Node>,
+    sibling_bound_expected: Option<Rc<Node>>,
+    ar: Rc<InferResult>,
     ctx: Rc<RecordFieldInferContext>,
 ) -> Rc<FieldInferResult> {
     {
@@ -23819,37 +23956,8 @@ pub fn infer_record_field_init(
             }
             std::option::Option::None => Rc::new(vec![]),
         };
-        let field_declared_type = match Rc::new({
-            let mut __result = Vec::new();
-            for sf in struct_fields.iter().cloned() {
-                if (crate::v1_std_core::authored_name_at(
-                    scope.type_env.source_indices.clone(),
-                    sf.clone(),
-                ) == fi_name.clone())
-                {
-                    __result.push(sf);
-                }
-            }
-            __result
-        })
-        .first()
-        .cloned()
-        {
-            Some(sf) => {
-                let ft = match sf.inferred.clone().as_deref().cloned() {
-                    Some(InferredNode::Resolved { node: rt, .. }) => {
-                        crate::v1_std_core::preserve_outer_optional_cardinality(
-                            sf.clone(),
-                            rt.clone(),
-                        )
-                    }
-                    Some(InferredNode::CompilerError { .. }) => error_type(),
-                    _ => crate::v1_std_core::field_node_type_expr(sf.clone()),
-                };
-                Some(ft.clone())
-            }
-            std::option::Option::None => std::option::Option::None,
-        };
+        let field_declared_type =
+            record_lit_field_declared_type(struct_fields.clone(), fi_name.clone(), scope.clone());
         let unresolved_field_decl_diags = match Rc::new({
             let mut __result = Vec::new();
             for sf in struct_fields.iter().cloned() {
@@ -23889,9 +23997,21 @@ pub fn infer_record_field_init(
             },
             std::option::Option::None => Rc::new(vec![]),
         };
-        let field_conformance_type = match field_declared_type.clone() {
+        let operand_judgment_field =
+            match v1_rt::map_get(&ctx.judgment_field_types.clone(), fi_name.clone()) {
+                Some(jt) => Some(jt.clone()),
+                std::option::Option::None => field_declared_type.clone(),
+            };
+        let judgment_from_operands =
+            match v1_rt::map_get(&ctx.judgment_field_types.clone(), fi_name.clone()) {
+                Some(_) => true,
+                std::option::Option::None => false,
+            };
+        let field_conformance_type = match operand_judgment_field.clone() {
             Some(ft) => {
-                if (instantiated_struct_fields.clone() != std::option::Option::None) {
+                if ((instantiated_struct_fields.clone() != std::option::Option::None)
+                    || judgment_from_operands.clone())
+                {
                     ft.clone()
                 } else {
                     match presence_variant_owner.clone() {
@@ -23918,56 +24038,9 @@ pub fn infer_record_field_init(
             }
             std::option::Option::None => error_type(),
         };
-        let field_expected_declared = match present_value_expected_from_optional(
-            tn_str.clone(),
-            fi_name.clone(),
-            crate::v1_std_core::field_init_node_value(fi.clone()),
-            expected.clone(),
-            scope.clone(),
-        ) {
-            Some(element) => Some(element.clone()),
-            std::option::Option::None => match field_declared_type.clone() {
-                Some(declared_ft) => {
-                    let ft = if ((instantiated_struct_fields.clone() == std::option::Option::None)
-                        && type_node_mentions_any_name(
-                            declared_ft.clone(),
-                            uninstantiated_owner_param_names,
-                            scope.type_env.source_indices.clone(),
-                            16,
-                        )) {
-                        substitute_generics(
-                            declared_ft.clone(),
-                            unbound_owner_param_variables,
-                            scope.type_env.source_indices.clone(),
-                        )
-                    } else {
-                        declared_ft.clone()
-                    };
-                    if ((((ft.ident_span.clone() != std::option::Option::None)
-                        || crate::v1_compiler_infer_types::type_node_is_callable(ft.clone()))
-                        || (ft.return_cardinality.clone() == Cardinality::CardOptional))
-                        || field_type_is_optional_coproduct(ft.clone(), scope.type_env.clone()))
-                    {
-                        Some(ft.clone())
-                    } else {
-                        std::option::Option::None
-                    }
-                }
-                std::option::Option::None => std::option::Option::None,
-            },
-        };
-        let field_expected = match sibling_bound_expected.clone() {
-            Some(sibling_bound) => Some(sibling_bound.clone()),
-            std::option::Option::None => field_expected_declared.clone(),
-        };
-        let ar = infer_expr(
-            crate::v1_std_core::field_init_node_value(fi.clone()),
-            scope.clone(),
-            field_expected,
-        );
         let ar_typed = ar.typed.clone();
         let ar_emissions = ar.emissions.clone();
-        let field_type_diags = match field_declared_type.clone() {
+        let field_type_diags = match operand_judgment_field.clone() {
             Some(expected_node) => {
                 let got_node = crate::v1_compiler_infer_types::resolved_type(ar_typed.clone());
                 let got_value = expression_value_type(ar_typed.clone());
@@ -24163,7 +24236,7 @@ pub fn infer_record_field_init(
         let present_payload_diags = match present_payload_declared_from_optional(
             tn_str.clone(),
             fi_name.clone(),
-            expected.clone(),
+            expected,
             scope.clone(),
         ) {
             Some(payload_declared) => {
@@ -24224,10 +24297,23 @@ pub fn infer_record_field_init(
     }
 }
 
+pub fn infer_record_field_init(
+    fi: Rc<Node>,
+    sibling_bound_expected: Option<Rc<Node>>,
+    ctx: Rc<RecordFieldInferContext>,
+) -> Rc<FieldInferResult> {
+    record_field_assemble(
+        fi.clone(),
+        sibling_bound_expected.clone(),
+        record_field_type_operand(fi.clone(), sibling_bound_expected.clone(), ctx.clone()),
+        ctx.clone(),
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ScheduledRecordField {
     pub fi: Rc<Node>,
-    pub settled: Option<Rc<FieldInferResult>>,
+    pub typed: Option<Rc<InferResult>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -24248,24 +24334,10 @@ pub fn caller_binding_is_an_answer(
 pub fn infer_record_fields_lambdas_last(
     field_inits: Rc<Vec<Rc<Node>>>,
     ctx: Rc<RecordFieldInferContext>,
-) -> Rc<Vec<Rc<FieldInferResult>>> {
+) -> Rc<RecordFieldsInferOutcome> {
     {
         let si = ctx.scope.type_env.source_indices.clone();
-        let owner_fields = match crate::v1_compiler_infer_env::lookup_type_by_name(
-            ctx.scope.type_env.clone(),
-            ctx.tn_str.clone(),
-        ) {
-            Some(owner) => {
-                if ((owner.connective.clone() == Connective::Conj)
-                    && ((owner.params.clone().len() as i64) > 0))
-                {
-                    record_lit_expected_fields(Some(ctx.tn_str.clone()), ctx.scope.clone())
-                } else {
-                    Rc::new(vec![])
-                }
-            }
-            std::option::Option::None => Rc::new(vec![]),
-        };
+        let owner_fields = record_lit_expected_fields(Some(ctx.tn_str.clone()), ctx.scope.clone());
         let owner_param_names = match crate::v1_compiler_infer_env::lookup_type_by_name(
             ctx.scope.type_env.clone(),
             ctx.tn_str.clone(),
@@ -24313,14 +24385,14 @@ pub fn infer_record_fields_lambdas_last(
                             st.slots.clone(),
                             Rc::new(vec![Rc::new(ScheduledRecordField {
                                 fi: fi.clone(),
-                                settled: std::option::Option::None,
+                                typed: std::option::Option::None,
                             })]),
                         ),
                         owner_subst: st.owner_subst.clone(),
                     })
                 } else {
                     {
-                        let r = infer_record_field_init(
+                        let ar = record_field_type_operand(
                             fi.clone(),
                             std::option::Option::None,
                             ctx.clone(),
@@ -24332,9 +24404,7 @@ pub fn infer_record_fields_lambdas_last(
                         ) {
                             Some(owner_ft) => unify_generics(
                                 owner_ft.clone(),
-                                crate::v1_compiler_infer_types::resolved_type(
-                                    r.infer_result.typed.clone(),
-                                ),
+                                crate::v1_compiler_infer_types::resolved_type(ar.typed.clone()),
                                 owner_param_names.clone(),
                                 si.clone(),
                                 st.owner_subst.clone(),
@@ -24346,7 +24416,7 @@ pub fn infer_record_fields_lambdas_last(
                                 st.slots.clone(),
                                 Rc::new(vec![Rc::new(ScheduledRecordField {
                                     fi: fi.clone(),
-                                    settled: Some(r.clone()),
+                                    typed: Some(ar.clone()),
                                 })]),
                             ),
                             owner_subst: next_subst.clone(),
@@ -24355,47 +24425,136 @@ pub fn infer_record_fields_lambdas_last(
                 }
             },
         );
-        Rc::new({
+        let unanswered_owner_params = Rc::new({
             let mut __result = Vec::new();
-            for slot in settled.slots.clone().iter().cloned() {
-                __result.push(match slot.settled.clone() {
-                    Some(r) => r.clone(),
-                    std::option::Option::None => {
-                        let sibling_bound_expected = match record_owner_field_declared_type(
-                            owner_fields.clone(),
-                            crate::v1_std_core::field_init_node_name_at(
-                                slot.fi.clone(),
-                                si.clone(),
-                            ),
-                            si.clone(),
-                        ) {
-                            Some(owner_ft) => {
-                                if type_node_mentions_any_name(
-                                    owner_ft.clone(),
-                                    Rc::new(v1_rt::map_keys(&settled.owner_subst.clone())),
-                                    si.clone(),
-                                    16,
-                                ) {
-                                    Some(substitute_generics(
-                                        owner_ft.clone(),
-                                        settled.owner_subst.clone(),
-                                        si.clone(),
-                                    ))
-                                } else {
-                                    std::option::Option::None
-                                }
-                            }
-                            std::option::Option::None => std::option::Option::None,
-                        };
-                        infer_record_field_init(
-                            slot.fi.clone(),
-                            sibling_bound_expected.clone(),
-                            ctx.clone(),
-                        )
-                    }
-                });
+            for name in owner_param_names.iter().cloned() {
+                if match v1_rt::map_get(&caller_owner_subst, name.clone()) {
+                    Some(_) => false,
+                    std::option::Option::None => true,
+                } {
+                    __result.push(name);
+                }
             }
             __result
+        });
+        let judgment_field_types = if (((owner_fields.clone().len() as i64) == 0)
+            || ((unanswered_owner_params.clone().len() as i64) == 0))
+        {
+            v1_rt::rc_empty_map::<String, Rc<Node>>()
+        } else {
+            match crate::v1_compiler_infer_env::lookup_type_by_name(
+                ctx.scope.type_env.clone(),
+                ctx.tn_str.clone(),
+            ) {
+                std::option::Option::None => v1_rt::rc_empty_map::<String, Rc<Node>>(),
+                Some(owner) => {
+                    let inst = Rc::new(RecordLitExpectedInstantiation {
+                        template_fields: owner_fields.clone(),
+                        owner_subst: settled.owner_subst.clone(),
+                        owner_decl:
+                            crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                                owner.clone(),
+                                si.clone(),
+                                ctx.scope.type_env.clone(),
+                            ),
+                    });
+                    record_lit_fields_under_instantiation(inst.clone(), ctx.scope.clone())
+                        .iter()
+                        .cloned()
+                        .fold(
+                            v1_rt::rc_empty_map::<String, Rc<Node>>(),
+                            |acc: Rc<HashMap<String, Rc<Node>>>, sf: Rc<Node>| match sf
+                                .inferred
+                                .clone()
+                                .as_deref()
+                                .cloned()
+                            {
+                                Some(InferredNode::Resolved { node: rt, .. }) => {
+                                    v1_rt::rc_map_insert(
+                                        acc.clone(),
+                                        crate::v1_std_core::authored_name_at(
+                                            si.clone(),
+                                            sf.clone(),
+                                        ),
+                                        rt.clone(),
+                                    )
+                                }
+                                _ => acc.clone(),
+                            },
+                        )
+                }
+            }
+        };
+        let ctx_j = Rc::new(RecordFieldInferContext {
+            caller_instantiation: ctx.caller_instantiation.clone(),
+            construction_field_names: ctx.construction_field_names.clone(),
+            expected: ctx.expected.clone(),
+            instantiated_struct_fields: ctx.instantiated_struct_fields.clone(),
+            judgment_field_types: judgment_field_types.clone(),
+            presence_variant_owner: ctx.presence_variant_owner.clone(),
+            roster_label: ctx.roster_label.clone(),
+            scope: ctx.scope.clone(),
+            struct_fields: ctx.struct_fields.clone(),
+            tn_str: ctx.tn_str.clone(),
+            type_name: ctx.type_name.clone(),
+            unbound_owner_param_variables: ctx.unbound_owner_param_variables.clone(),
+            uninstantiated_owner_param_names: ctx.uninstantiated_owner_param_names.clone(),
+        });
+        Rc::new(RecordFieldsInferOutcome {
+            results: Rc::new({
+                let mut __result = Vec::new();
+                for slot in settled.slots.clone().iter().cloned() {
+                    __result.push(match slot.typed.clone() {
+                        Some(ar) => record_field_assemble(
+                            slot.fi.clone(),
+                            std::option::Option::None,
+                            ar.clone(),
+                            ctx_j.clone(),
+                        ),
+                        std::option::Option::None => {
+                            let sibling_bound_expected = match record_owner_field_declared_type(
+                                owner_fields.clone(),
+                                crate::v1_std_core::field_init_node_name_at(
+                                    slot.fi.clone(),
+                                    si.clone(),
+                                ),
+                                si.clone(),
+                            ) {
+                                Some(owner_ft) => {
+                                    if type_node_mentions_any_name(
+                                        owner_ft.clone(),
+                                        Rc::new(v1_rt::map_keys(&settled.owner_subst.clone())),
+                                        si.clone(),
+                                        16,
+                                    ) {
+                                        Some(substitute_generics(
+                                            owner_ft.clone(),
+                                            settled.owner_subst.clone(),
+                                            si.clone(),
+                                        ))
+                                    } else {
+                                        std::option::Option::None
+                                    }
+                                }
+                                std::option::Option::None => std::option::Option::None,
+                            };
+                            record_field_assemble(
+                                slot.fi.clone(),
+                                sibling_bound_expected.clone(),
+                                record_field_type_operand(
+                                    slot.fi.clone(),
+                                    sibling_bound_expected.clone(),
+                                    ctx_j.clone(),
+                                ),
+                                ctx_j.clone(),
+                            )
+                        }
+                    });
+                }
+                __result
+            }),
+            operand_owner_subst: settled.owner_subst.clone(),
+            has_unanswered_owner_param: ((unanswered_owner_params.clone().len() as i64) > 0),
         })
     }
 }
@@ -24792,6 +24951,7 @@ pub fn infer_record_lit_structural(
             construction_field_names: construction_field_names.clone(),
             expected: expected.clone(),
             instantiated_struct_fields: instantiated_struct_fields.clone(),
+            judgment_field_types: v1_rt::rc_empty_map::<String, Rc<Node>>(),
             presence_variant_owner: presence_variant_owner.clone(),
             roster_label: roster_label.clone(),
             scope: scope.clone(),
@@ -24801,30 +24961,9 @@ pub fn infer_record_lit_structural(
             unbound_owner_param_variables: unbound_owner_param_variables.clone(),
             uninstantiated_owner_param_names: uninstantiated_owner_param_names.clone(),
         });
-        let fi_infer_results = if {
-            let mut __found = false;
-            for fi in field_inits.iter().cloned() {
-                if is_lambda_expr(crate::v1_std_core::field_init_node_value(fi.clone())) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        } {
-            infer_record_fields_lambdas_last(field_inits.clone(), record_field_ctx.clone())
-        } else {
-            Rc::new({
-                let mut __result = Vec::new();
-                for fi in field_inits.iter().cloned() {
-                    __result.push(infer_record_field_init(
-                        fi.clone(),
-                        std::option::Option::None,
-                        record_field_ctx.clone(),
-                    ));
-                }
-                __result
-            })
-        };
+        let record_fields_outcome =
+            infer_record_fields_lambdas_last(field_inits.clone(), record_field_ctx);
+        let fi_infer_results = record_fields_outcome.results.clone();
         let typed_fields = Rc::new({
             let mut __result = Vec::new();
             for fir in fi_infer_results.iter().cloned() {
@@ -25202,6 +25341,15 @@ pub fn infer_record_lit_structural(
                     } else {
                         raw_resolved.clone()
                     }
+                };
+                let resolved_node = if record_fields_outcome.has_unanswered_owner_param.clone() {
+                    substitute_generics(
+                        resolved_node.clone(),
+                        record_fields_outcome.operand_owner_subst.clone(),
+                        scope.type_env.source_indices.clone(),
+                    )
+                } else {
+                    resolved_node.clone()
                 };
                 let type_diags = match effective_lookup.clone() {
                     Some(_) => Rc::new(vec![]),
