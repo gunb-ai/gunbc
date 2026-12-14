@@ -1898,25 +1898,35 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "a claim open past its declared deadline reported as an escalation, never as nothing", days: 2),
     ],
   ]),
-  // Follow-up of dispatched-claims-close-with-one-terminal-entry: the 46 claims it left open, closed by kind. No
-  // prerequisite edge is added (the node stands on the same project), so its decomposition needs no waits_on.
-  decomposition(node: "historical-claims-ledger-remediation", waits_on: [], stages: [
+  // Follow-up of dispatched-claims-close-with-one-terminal-entry. Its parents are declared edges (not project
+  // membership): stage 0 waits on dispatched-claims-close-with-one-terminal-entry stage 2, and stage 1 -- the route
+  // readback that consumes the overdue receipt or performs the live dispositions -- waits on
+  // escalations-route-to-the-replan stage 0. NotDispatchable: held until the operator authorizes its staffing/writes.
+  decomposition(node: "historical-claims-ledger-remediation", waits_on: [
+    waits(item: "dispatched-claims-close-with-one-terminal-entry", from_stage: 2, into_stage: 0),
+    waits(item: "escalations-route-to-the-replan", from_stage: 0, into_stage: 1),
+  ], stages: [
     [
-      leaf(label: "the 9 latest-open claims re-read against the live log at today's read-on and reported by standing, then a Released appended for exactly the operator-determined abandoned subset under operator authority, over the pinned fixture as the control", days: 3),
-      leaf(label: "the claim-addressed terminal disposition for the 37 superseded-open: an entry addressing the claim by id and preserving its identity and superseding cause, established where no legitimate attempt result can settle the claim, with the release-sweep and manufactured-ResultReturned refusals proven on the pinned fixture", days: 4),
+      leaf(label: "read-only reconciliation over the live log: re-read the current standing of all 46 claims by identity at a fresh read-on and classify each, no live append", days: 3),
+      leaf(label: "develop the claim-addressed terminal-disposition law and its controls on scratch against the pinned fixture, including the sweep-cannot-close and manufactured-ResultReturned refusals", days: 3),
     ],
     [
-      leaf(label: "the 43 undeclared deadlines (41 no item plan, 2 item price with no days) recorded as planning debt with a named owner and each resolved or dispositioned without inventing a historical price, and the 3 overdue v2-emitter-direct-rust-door claims' FromClaimStanding escalations read by escalations-route-to-the-replan", days: 3),
+      leaf(label: "read escalations-route-to-the-replan's recorded disposition or receipt for the 3 overdue (7a1caefaa4f1c988, 7e7bedd623161606, b817955dd8c5801d) as a reader and not a second emitter, assign a named owner to each of the 43 undeclared (41 no item plan, 2 item price with no days) and record each as planning debt without inventing a price", days: 3),
+    ],
+    [
+      leaf(label: "under the operator's recorded disposition of the exact claim ids over a fresh established chain/head under the conditional publication boundary, append the operator-determined abandoned releases and the claim-addressed terminal entries, settling each claim once, and read back each claim's actual disposition", days: 4),
     ],
   ]),
-  // Carried follow-up of automatic_dispatch_declares_the_leaf_it_dispatches_2026_12_11 plus the forward deadline-and-price
-  // policy the 43 undeclared deadlines expose. No prerequisite edge, so no waits_on.
-  decomposition(node: "roadmap-belt-chooses-the-leaf", waits_on: [], stages: [
+  // Belt-side leaf CONSUMER + the forward grain/deadline policy. Its parent is the offered-leaf dispatch it consumes:
+  // roadmap-dispatch-carries-leaf stage 0 (which already depends transitively on the offer/frontier/coordinate owners).
+  decomposition(node: "roadmap-belt-chooses-the-leaf", waits_on: [
+    waits(item: "roadmap-dispatch-carries-leaf", from_stage: 0, into_stage: 0),
+  ], stages: [
     [
-      leaf(label: "the belt selects the leaf for a decomposed item's timer dispatch and renders it into the brief as one selection (GUNBC_BELT_LEAF), refusing with the guard's typed reason when none is selected, across the 53 today-refusing decomposed nodes", days: 4),
+      leaf(label: "thread the offered leaf from roadmap-dispatch-carries-leaf once through timer launch, the claim's leaf coordinate and the dispatch brief (GUNBC_BELT_LEAF), with the timer refusal when no offered leaf is present and the admission when it is", days: 4),
     ],
     [
-      leaf(label: "the deadline policy over three planted cases -- declared-and-priced, declared-but-unpriced, Pathless-on-undecomposed -- rendered and distinguished, an unpriced grain never reported as Pathless and a Pathless claim refused on a decomposed item", days: 3),
+      leaf(label: "render the three prospective cases -- a valid AtPath the plan priced, an invalid or foreign path refused at the grain guard, and a Pathless-on-undecomposed admitted and not on-time -- each consuming the existing grain guard and deadline authority, with an unpriced AtPath failed closed or given a recorded owned planning disposition", days: 3),
     ],
   ]),
   decomposition(node: "replan-criterion-and-decision-modeled", waits_on: [
