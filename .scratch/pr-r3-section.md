@@ -69,3 +69,32 @@ single-declaration disagreement (the r1/r2 controls are untouched and still gree
 | `w_split_leaf_is_carried_for_the_pattern_route` | `disagreeing_leaves` carries the split leaf | — |
 | `w_unanimous_leaf_keeps_its_legitimate_residual_answer` | unanimous marking: no refusal, Rc emitted | — |
 | `w_no_declarer_forced_spelling_is_not_a_split` | forced bare spelling with no declarer: emits bare | — |
+
+**The two re-pinned byte rows, justified by the route (not fitted to the binary)** (host msg_ae1ec5b3):
+
+- `pub fn match_alias(a: PlacementAlias)` (marked side): emitted signatures render the
+  AUTHORED type spelling — that is what an alias declaration means — while the Rc-ness of
+  every POSITION comes from the declaration it resolves to. The two halves are separate
+  renderings of one resolved identity: the alias TYPE itself renders
+  `pub type PlacementAlias = Rc<Placement>` (marking from the settled declaration, same rule
+  that renders the field `site: Rc<Site>`), and the arm `match (*a.clone()).clone()` is the
+  exact shape the DIRECT match over the same declaration emits.
+- `pub fn is_fixed_alias(a: PlacementAlias)` with `match a.clone()` (bare side): the twin
+  resolves to the unit-only Placement — no marking, no Rc anywhere, no refusal.
+- Discrimination, not fitting: the probe head restores the name key on this exact closure and
+  the marked alias arm flips to `match a.clone()` with rustc E0308 + the located
+  `compile_error!` — the rows change only with the marking key, and both crates' cargo verdicts
+  flip with them.
+
+**Evidence rows (private-target binary; shared /cargo-target contamination retired — see host msg):**
+
+| row | value |
+|---|---|
+| round-4 head | c80ebf632cc (production 4c62e8f93b6 + claims-only pin commit) |
+| binary | `cargo build --release --bin gunbc -j2`, private CARGO_TARGET_DIR, sha256 4985e4ee3aabfe085e8f521ceef0c60f80f7ed200fde5e444da4c9fcd3fe19e2 |
+| heal_check | `heal-check: FixedPoint mirrors=181 artifacts=11` (target/heal-check/run.pccvvP/report.txt, HC_RC=0, same binary) |
+| guard witness | 35/35 held (`evidence/guard-suite-r4b.log`) |
+| marking key witness | 7/7 held (`evidence/marking-suite-r4.log`) |
+| fixture pair cargo | rc=0 (`fx-target`, both modules emitted from the claim path) |
+| activation witness | (re-run on r2 recipe, filled at push time) |
+| probe v4 | head d44f9add214 (nine production files verbatim c9dfac9b7e7; controls r3), binary sha256 3a5a2c46a5e2e9ab0c88b875d59f762eb845648c230a3b587ca26b528e8ccd25. Reproduction (`evidence/probe-v4-repro.log`): the marked alias arm re-emits BARE — `match a.clone()` with no Rc handling — the guard now catches it only at the unit arm (`compile_error!` x1) while the fielded arm renders as a catch-all binding over `Rc<Placement>` (the silent half of the defect, rustc E0308 class); emitted crate cargo rc=101. Claim discrimination (`evidence/probe-claims-r4.log`): guard suite 33 held / 2 DID-NOT-HOLD — exactly the two alias controls; the other 33 rows are byte-identical verdicts to the fixed head. Marking suite 7 UNOBSERVED with `no field 'disagreeing_leaves' on type 'SharedTypes'` — the split-leaf assertions are ill-typed under name keying, which is the point. |
