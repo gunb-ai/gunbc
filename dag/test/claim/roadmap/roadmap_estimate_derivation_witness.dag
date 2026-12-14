@@ -576,3 +576,26 @@ test fn a_declared_population_item_still_prices_members_times_days() -> Bool {
     Refused { refusals: _ } => false
   }
 }
+
+// ---- SIZING WITNESS for the emitter-produces-main-rs replan (2026-12-13) ----
+// After the stage-0 host-body probe ran (replan record in roadmap_decomposition.dag), this node's stage-1
+// population is a KNOWN Reading{4}, which the derivation prices (members x days); before the probe it carried an
+// unprobed FindingsOf family, which the derivation leaves unsized. The claim prices THIS node directly with
+// node_source (a current row, else its own decomposition, else contained children) rather than gating on the
+// whole-lane estimate_answer: a single unrelated refusal or contradiction elsewhere in the live table must not
+// hide whether emitter-produces-main-rs is sized. RED on the pre-flip tree (findings -> Unsized{FindingsUnprobed}
+// -> false) and GREEN with the flip (reading_family{4} -> Derived -> true): it witnesses that the flip carries the
+// node out of unsized. Priced states are matched by name (no wildcard) so a new UnsizedWhy or source variant is a
+// compile error here, not a silent green.
+test fn emitter_produces_main_rs_is_sized_after_the_probe() -> Bool {
+  let nodes = declared_roadmap_nodes()
+  match node_by_slug(nodes: nodes, slug: "emitter-produces-main-rs") {
+    Present { value: n } => match node_source(nodes: nodes, entries: roadmap_estimate_entries, n: n) {
+      Unsized { why: _ } => false
+      Derived { work_days: _, contributed: _, from_pieces: _ } => true
+      AuthoredSize { size: _, scheduled_days: _, made: _, basis: _ } => true
+      AuthoredDuration { working_days: _, made: _, basis: _ } => true
+    }
+    Absent => false
+  }
+}

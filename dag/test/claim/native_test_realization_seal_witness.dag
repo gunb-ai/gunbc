@@ -9,8 +9,20 @@ import gunbc.compile_diagnostic_census {
   census_rows_of_class,
   census_total_count
 }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  census_relation_blocking_histograms_equal,
+  cmp_at_least,
+  inline_fixture_module,
+  row_census_pair,
+  row_count,
+  selector_classes,
+  severity_blocking,
+  single_module_fixture,
+  measure_occurrences
+}
 import std.optional { Absent }
-import std.types { String, Bool, Int, List }
+import std.types { String, Bool, List }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -33,12 +45,6 @@ data lawful_source: String = "module probe_ntr_lawful\nimport std.types { Bool }
 
 // -1 on the NotRunnable arm, so a harness that never ran satisfies no witness below: every assertion
 // compares against a non-negative quantity.
-fn blocking_of_class(source: String, class: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_rows_of_class(rows: census_blocking_rows(rows: rows), wanted: class))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
 
 // THE TWO POSITIVE CONTROLS ARE DIFFERENTIAL, NOT ZERO-TOTAL, AND THAT IS THE SURFACE'S OWN RULE.
 // gunbc.compile_diagnostic_census states in its own annotation that CensusObserved carries every
@@ -72,6 +78,7 @@ data lawful_emitted_fn_manifest_baseline_source: String = "module probe_ntr_lawf
 // declared. This is the negative control on the comparator itself.
 data lawful_source_with_injected_defect: String = "module probe_ntr_lawful_injected\nimport std.types { Bool }\nimport std.native_test_realization { CompositionStanding, CompositionIndependenceUnadmitted, CompositionIndependenceAdmitted, RealizationProductIdentity }\nfn admitted(s: CompositionStanding) -> Bool {\n  match s {\n    CompositionIndependenceUnadmitted => 0 - 1\n    CompositionIndependenceAdmitted { evidence: _ } => 0\n  }\n}\nfn passes(p: RealizationProductIdentity) -> RealizationProductIdentity { p }\n"
 
+
 fn rows_of(source: String) -> List<CompileDiagnosticCensusRow> {
   match compile_dag_diagnostic_census(source) {
     CensusObserved { rows: rows } => rows
@@ -101,25 +108,27 @@ fn census_ran(source: String) -> Bool {
   ) == 0
 }
 
-test fn ntr_RED_a_hand_written_independence_evidence_literal_refuses() -> Bool {
-  blocking_of_class(source: forged_evidence_literal_source, class: "SoleConstructorViolation") >= 1
+test fn ntr_RED_a_hand_written_independence_evidence_literal_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_evidence_literal_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-test fn ntr_RED_a_foreign_call_to_the_evidence_mint_refuses() -> Bool {
-  blocking_of_class(source: forged_mint_call_source, class: "ConstructorCallAdmissionRefused") >= 1
+test fn ntr_RED_a_foreign_call_to_the_evidence_mint_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_mint_call_source)), selector: selector_classes(classes: ["ConstructorCallAdmissionRefused"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-test fn ntr_RED_a_hand_written_product_identity_literal_refuses() -> Bool {
-  blocking_of_class(source: forged_product_literal_source, class: "SoleConstructorViolation") >= 1
+test fn ntr_RED_a_hand_written_product_identity_literal_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_product_literal_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // The positive control: a foreign module names both sealed types and matches the standing, and
 // provokes no blocking row BEYOND the one its own import closure already carries. Differential form,
 // per the annotation above; both censuses must actually have run.
-test fn ntr_naming_and_matching_the_sealed_records_from_a_foreign_module_is_admitted() -> Bool {
-  census_ran(source: lawful_source)
-    && census_ran(source: lawful_baseline_source)
-    && census_blocking_histograms_equal(a: rows_of(source: lawful_source), b: rows_of(source: lawful_baseline_source))
+test fn ntr_naming_and_matching_the_sealed_records_from_a_foreign_module_is_admitted() -> CompileFixtureRow {
+  row_census_pair(
+    fixture: single_module_fixture(source: inline_fixture_module(content: lawful_source)),
+    source_b: lawful_baseline_source,
+    relation: census_relation_blocking_histograms_equal()
+  )
 }
 
 // THE REALIZATION-GRAIN ROSTER IS SEALED THE SAME WAY. `cargo test` names a result by its function
@@ -132,20 +141,19 @@ data forged_emitted_fn_manifest_literal_source: String = "module probe_ntr_forge
 
 data lawful_emitted_fn_manifest_source: String = "module probe_ntr_lawful_emitted_fn_manifest\nimport std.types { Bool }\nimport std.native_test_realization { EmittedFnManifestAdmission, EmittedFnManifestAdmitted, EmittedFnManifestRefused, NativeModuleEmittedFnManifest }\nfn passes(a: EmittedFnManifestAdmission) -> Bool {\n  match a {\n    EmittedFnManifestAdmitted { manifest: _ } => true\n    EmittedFnManifestRefused { cause: _ } => false\n  }\n}\nfn keeps(m: NativeModuleEmittedFnManifest) -> NativeModuleEmittedFnManifest { m }\n"
 
-test fn ntr_RED_a_hand_written_emitted_fn_manifest_literal_refuses() -> Bool {
-  blocking_of_class(source: forged_emitted_fn_manifest_literal_source, class: "SoleConstructorViolation") >= 1
+test fn ntr_RED_a_hand_written_emitted_fn_manifest_literal_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_emitted_fn_manifest_literal_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // The positive control for the roster: a foreign module names the sealed record and matches its
 // admission -- naming and matching must refuse nothing BEYOND what its own import closure already
 // refuses, so the red above is the forgery. Differential form, both censuses run.
-test fn ntr_naming_and_matching_the_emitted_fn_manifest_from_a_foreign_module_is_admitted() -> Bool {
-  census_ran(source: lawful_emitted_fn_manifest_source)
-    && census_ran(source: lawful_emitted_fn_manifest_baseline_source)
-    && census_blocking_histograms_equal(
-      a: rows_of(source: lawful_emitted_fn_manifest_source),
-      b: rows_of(source: lawful_emitted_fn_manifest_baseline_source)
-    )
+test fn ntr_naming_and_matching_the_emitted_fn_manifest_from_a_foreign_module_is_admitted() -> CompileFixtureRow {
+  row_census_pair(
+    fixture: single_module_fixture(source: inline_fixture_module(content: lawful_emitted_fn_manifest_source)),
+    source_b: lawful_emitted_fn_manifest_baseline_source,
+    relation: census_relation_blocking_histograms_equal()
+  )
 }
 
 // THE COMPARATOR CAN SEE A DIAGNOSTIC. Without this, the two positives above could be satisfied by
