@@ -31,7 +31,7 @@ import gunbc.roadmap.roadmap_attempt_state_move_rows { attempt_state_move_rows }
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, roadmap_belt_production_spawn_mode }
 import gunbc.roadmap.roadmap_deployment_stage {
   DeploymentStage, Prod, Stage, Test, Dev, DashboardStoreSelection, InheritStageStore, DeclaredStore,
-  deployment_stage_spawn_mode, deployment_stage_dispatch_admitted,
+  deployment_stage_spawn_mode, deployment_stage_dispatch_admitted, deployment_stage_dispatch_start_requires_operator_session,
   deployment_stage_materialization_store_root,
 }
 import std.algebra { trim }
@@ -460,6 +460,12 @@ fn dashboard_instance_spawn_mode(instance: HostDashboardInstance) -> SpawnMode {
 // admits operator dispatch is admitted with no list entry; one whose stage does not is refused.
 fn dashboard_instance_dispatch_admitted(instance: HostDashboardInstance) -> Bool {
   deployment_stage_dispatch_admitted(instance.stage)
+}
+
+// WHO MAY START A NODE, DERIVED FROM THE STAGE. No row overrides it: an instance that should demand a
+// signed-in operator declares a stage that does.
+fn dashboard_instance_dispatch_start_requires_operator_session(instance: HostDashboardInstance) -> Bool {
+  deployment_stage_dispatch_start_requires_operator_session(instance.stage)
 }
 
 // THE MATERIALIZATION STORE ROOT, RESOLVED ONCE (side-chat review, 2026-12-13). The row declares a

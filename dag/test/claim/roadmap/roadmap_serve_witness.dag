@@ -195,6 +195,27 @@ test fn unauthenticated_dispatch_refuses_before_actuation() -> Bool {
   r.status == 403 && string_contains(s: r.body, pattern: "google-oidc-session")
 }
 
+// THE TEST STAGE ADMITS A START WITH NO SESSION, AND NOTHING AFTER ADMISSION MOVES. The same unauthenticated
+// request the prod instance refuses at google-oidc-session reaches the declaration guard on the lab instance:
+// a malformed leaf coordinate is answered 400 by that guard, which sits behind admission and before any
+// plan read or launch, so the claim is hermetic and its red is the 403 above.
+test fn unauthenticated_dispatch_on_the_test_stage_reaches_the_declaration_guard() -> Bool {
+  let r = serve_dispatch_handler_response_over(
+    instance: srv1_lab_dashboard_instance(),
+    plan: fn() { roadmap_plan_projection() },
+    params: fixture_dispatch_params(),
+    executor_word: "",
+    request: ServeHttpRequest {
+      method: POST,
+      path: "/dispatch/some-node",
+      body: "leaf_stage=not-a-number",
+      security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: AuthAbsent },
+    },
+    observed_at: fn() { "2026-12-14T12:00:00Z" },
+  )
+  r.status == 400 && string_contains(s: r.body, pattern: "leaf index") && !string_contains(s: r.body, pattern: "google-oidc-session")
+}
+
 fn fixture_live_session() -> AuthenticatedSession {
   AuthenticatedSession {
     session_id: "session-live" as NonEmptyStr,

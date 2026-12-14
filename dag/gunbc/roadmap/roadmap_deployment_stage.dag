@@ -50,6 +50,10 @@ fn deployment_stage_label(stage: DeploymentStage) -> String {
 type DeploymentStageDefaults {
   spawn_mode: SpawnMode
   dispatch_admitted: Bool
+  // WHETHER STARTING A NODE NEEDS A SIGNED-IN OPERATOR (operator, 2026-12-14: "a button you don't need to be
+  // authd for", for the lab specifically; the tradeoff accepted is that anyone who reaches a test instance on
+  // the tailnet can start a worker there). Every stage but test keeps the human-write law on the start route.
+  dispatch_start_requires_operator_session: Bool
   materialization_store_root: MaterializationStoreRoot?
 }
 
@@ -59,6 +63,7 @@ type DeploymentStageDefaults {
 data prod_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
   spawn_mode: ManualReady,
   dispatch_admitted: true,
+  dispatch_start_requires_operator_session: true,
   materialization_store_root: Present { value: DurableHostVolume },
 }
 
@@ -68,6 +73,7 @@ data prod_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
 data stage_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
   spawn_mode: ManualReady,
   dispatch_admitted: false,
+  dispatch_start_requires_operator_session: true,
   materialization_store_root: Present { value: DurableHostVolume },
 }
 
@@ -80,6 +86,7 @@ data stage_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
 data test_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
   spawn_mode: AutomaticReady,
   dispatch_admitted: true,
+  dispatch_start_requires_operator_session: false,
   materialization_store_root: Present { value: DurableHostVolume },
 }
 
@@ -89,6 +96,7 @@ data test_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
 data dev_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
   spawn_mode: ManualReady,
   dispatch_admitted: false,
+  dispatch_start_requires_operator_session: true,
   materialization_store_root: none,
 }
 
@@ -117,6 +125,10 @@ fn deployment_stage_spawn_mode(stage: DeploymentStage) -> SpawnMode {
 
 fn deployment_stage_dispatch_admitted(stage: DeploymentStage) -> Bool {
   deployment_stage_defaults(stage).dispatch_admitted
+}
+
+fn deployment_stage_dispatch_start_requires_operator_session(stage: DeploymentStage) -> Bool {
+  deployment_stage_defaults(stage).dispatch_start_requires_operator_session
 }
 
 fn deployment_stage_materialization_store_root(stage: DeploymentStage) -> MaterializationStoreRoot? {
