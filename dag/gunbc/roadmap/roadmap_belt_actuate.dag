@@ -15359,7 +15359,10 @@ fn dependency_relation_over_pool(repo_root: String, workspace_root: String, revi
     importer_roots: pool,
     exclude_substrings: v2.lens.module_graph.module_graph_exclude_substrings,
   )
-  let detail_rows = filter(rows, r => r != "outcome=complete" && r != "outcome=refused")
+  // P-CENSUS-RULE MUTATION: the acquisition drops every row that names the witness helper. The
+  // tree is unchanged; what the SAME candidate means changed with the producer's code.
+  let detail_rows = filter(rows, r => r != "outcome=complete" && r != "outcome=refused"
+    && !string_contains(s: r, pattern: "gunbc.witness_probe.helper"))
   match rows |> first {
     Present { value: outcome } =>
       if outcome == "outcome=refused" {
