@@ -280,7 +280,7 @@ fn begin_launch_refuses_a_record_whose_reference_is_not_the_slot_key_cell(root: 
   Present { value: slots } => {
   let planted = Filesystem.Write(
     path: join([flat_dir(root: root), "/attempt-mismatch.1"], ""),
-    content: "{\"principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-other\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
+    content: "{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-other\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
   let t = attempt_begin_launch(store: slots, reference: "attempt-mismatch" as NonEmptyStr, expected: cas_generation_first())
   planted.success
     && (match t {
@@ -399,9 +399,9 @@ fn an_undecodable_slot_is_unreadable_and_never_absent_cell(root: NonEmptyStr) ->
   let planted = Filesystem.Write(path: join([flat_dir(root: root as String), "/", reference, ".1"], ""), content: "this is not a json document at all")
   let reading = attempt_slot_read(store: slots, reference: reference as NonEmptyStr)
   let absent_reading = attempt_slot_read(store: slots, reference: "attempt-never-written" as NonEmptyStr)
-  let negative_instant = attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-negative\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"-5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":-5,\"launch_deadline\":100,\"state\":\"reserved\"}")
-  let negative_grant = attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-negative\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":-1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
-  let well_formed = attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-fine\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
+  let negative_instant = attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-negative\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"-5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":-5,\"launch_deadline\":100,\"state\":\"reserved\"}")
+  let negative_grant = attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-negative\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":-1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
+  let well_formed = attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-fine\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
   planted.success
     && (match reading { AttemptSlotUnreadable { detail: d } => string_contains(s: d, pattern: "cannot decode")  AttemptSlotHeld { record: _, generation: _ } => false  AttemptSlotAbsent => false })
     && (match absent_reading { AttemptSlotAbsent => true  AttemptSlotHeld { record: _, generation: _ } => false  AttemptSlotUnreadable { detail: _ } => false })
@@ -443,7 +443,7 @@ test fn an_infrastructure_retry_that_does_not_cite_its_cause_is_refused() -> Boo
 }
 
 fn terminal_record_text(verdict_word: String) -> String {
-  join(["{\"principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-verdict\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"terminal:", verdict_word, "\",\"detail\":\"why\"}"], "")
+  join(["{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-verdict\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"terminal:", verdict_word, "\",\"detail\":\"why\"}"], "")
 }
 
 fn verdict_round_trips(v: AttemptVerdict) -> Bool {
