@@ -733,7 +733,8 @@ impl DemandAcquisition {
         let edges = self.layout_edges.borrow();
         if edges.is_empty() {
             return Err(
-                "no layout acquisition has run, so no import facts can be handed forward".to_string(),
+                "no layout acquisition has run, so no import facts can be handed forward"
+                    .to_string(),
             );
         }
         Ok(edges
