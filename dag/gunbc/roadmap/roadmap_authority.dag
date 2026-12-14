@@ -12668,6 +12668,13 @@ fn declared_roadmap_edges() -> List<RoadmapEdge> {
     edge(child: "claims-run-on-the-remote-compile-route", parent: "remote-test-reports-why-it-ran-nothing"),
     edge(child: "lab-workers-validate-on-the-remote-compile-route", parent: "remote-compile-reuses-the-compiler-build"),
     edge(child: "remote-route-builds-the-seed", parent: "remote-compile-reuses-the-compiler-build"),
+    // S6 L2b (remote-compile-reuses-the-compiler-build) needs a NativeCompilerArtifactRequest that carries a
+    // persistent store address; today native_compiler_judgment_contract mints its subject and the six
+    // PreMaterializationIdentity axes as structural fingerprints, so the persistent scope refuses the request an
+    // address (guarantee witness a_compiler_request_has_no_persistent_address_while_its_generation_axes_are_fingerprints,
+    // whose own comment says it returns with the generation identity migration demand-m1c). That migration is
+    // native-artifact-reuse-through-request-key, so L2b's store consult is gated on it. Recorded by this edge, not prose.
+    edge(child: "remote-compile-reuses-the-compiler-build", parent: "native-artifact-reuse-through-request-key"),
     edge(child: "remote-route-runs-hermetic-gunbc-run-entries", parent: "remote-route-builds-the-seed"),
     edge(child: "remote-route-runs-hermetic-gunbc-run-entries", parent: "claims-run-on-the-remote-compile-route"),
     edge(child: "remote-build-door-admits-an-attachable-request", parent: "demand-serve-program-image"),
