@@ -1,0 +1,151 @@
+module gunbc.compute.restricted_compile_compiler_artifact
+
+// THE COMPILER-ARTIFACT CONSULT (remote-compile-reuses-the-compiler-build L2b).
+//
+// The whole-source-subject compiler identity that L2a exposed as the `gunbc compiler-identity` subcommand
+// (its body is the ONE shared fold `cli_run::compiler_identity_for_subject`) is the value the remote route
+// keys the compiler build on. Before the route pays for a cargo build of the serve binary it asks the
+// claim-owned materialization store whether the compiler artifact for THIS generation is already committed:
+//   HIT      -- the executable and its build diagnostics are read back; the route drops the build step and
+//               installs from the committed executable.
+//   MISS     -- the route builds through the miss arm and commits the executable-plus-diagnostics pair.
+//   REFUSED  -- a committed object whose bytes fail the store digest, or one whose payload set is NOT the
+//               executable-plus-build-diagnostics pair, is a TYPED REFUSAL. It is never a silent miss and
+//               never a fallback build: a compiler whose diagnostics were dropped, or whose bytes are corrupt,
+//               must not read as a reusable artifact (gunbc.design_argument::fail_closed).
+//
+// The request is the canonical std.materialization_provider NativeCompilerArtifactRequest -- the six causal
+// axes (producer compiler, source closure, target model, toolchain, build configuration, required lens
+// contract) as identities, keyed by the provider's own request_key, never a hand-built key. producer_compiler
+// is DERIVED from observation by the shared fold, never passed in: derive-never-pass-in.
+
+import std.types { String, Bool, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.judgment_contract { output_native_compiler_executable, output_native_compiler_build_diagnostics }
+import std.materialization_provider { ArtifactRequest, NativeCompilerArtifactRequest }
+import v2.compiler.self_host.generation { PreMaterializationIdentity }
+import std.content_hash { Fnv1a64Structural, content_hash_atom }
+import std.materialization_object {
+  ArtifactPayload, StoreLookup, StoreLookupHit, StoreLookupMiss, StoreLookupRefused,
+  StoreCommitSettled, StoreCommitRefused, store_lookup_payload,
+}
+import extdeps.realization.materialization_store_local { local_store_lookup, local_store_commit, LocalStoreOpened, LocalStoreUnavailable }
+import gunbc.compute.work_provider_local {
+  ComputeStore, compute_store_open, ComputeStoreOpened, ComputeStoreOpenRefused,
+  compute_materialization_plan, ComputeMaterializationPlanned, ComputeMaterializationRefused, ComputeMemoized, ComputeRecomputed,
+  compute_store_unavailable_detail, compute_store_lookup_refusal_detail, compute_store_commit_refusal_detail,
+}
+
+// THE SIX CAUSAL AXES, AS OBSERVED. Every value is an observation of this request, never a location and
+// never a caller-chosen identity. producer_compiler is the whole-source-subject compiler identity the L2a
+// subcommand prints for the tree and the observed toolchain; the other five are observed for the build.
+type CompilerArtifactAxes {
+  producer_compiler: String
+  source_closure: String
+  target_model: String
+  toolchain: String
+  build_configuration: String
+  required_lens_contract: String
+}
+
+// ONE AXIS, DERIVED FROM AN OBSERVED VALUE. content_hash_atom folds the observed string into the identity
+// space the provider keys on; there is no input by which a caller supplies an already-formed axis.
+fn restricted_compile_compiler_artifact_axis(v: String) -> Fnv1a64Structural {
+  content_hash_atom(value: v as NonEmptyStr)
+}
+
+// THE CANONICAL REQUEST OVER ALL SIX AXES. The key is the provider's request_key over this PreMaterializationIdentity,
+// derived here and nowhere else. No hand-built key, no omitted axis, no caller-authored identity.
+fn restricted_compile_compiler_artifact_request(axes: CompilerArtifactAxes) -> ArtifactRequest {
+  NativeCompilerArtifactRequest {
+    generation: PreMaterializationIdentity {
+      producer_compiler: restricted_compile_compiler_artifact_axis(v: axes.producer_compiler),
+      source_closure: restricted_compile_compiler_artifact_axis(v: axes.source_closure),
+      target_model: restricted_compile_compiler_artifact_axis(v: axes.target_model),
+      toolchain: restricted_compile_compiler_artifact_axis(v: axes.toolchain),
+      build_configuration: restricted_compile_compiler_artifact_axis(v: axes.build_configuration),
+      required_lens_contract: restricted_compile_compiler_artifact_axis(v: axes.required_lens_contract),
+    }
+  }
+}
+
+// THE COMMITTED PAIR: the built executable AND the build that produced it. Both are required; a build whose
+// diagnostics were dropped is not the build that ran.
+type CompilerArtifact {
+  executable: String
+  diagnostics: String
+}
+
+type RestrictedCompileCompilerArtifactRead
+  = RestrictedCompileCompilerArtifactFound { artifact: CompilerArtifact }
+  | RestrictedCompileCompilerArtifactAbsent
+  | RestrictedCompileCompilerArtifactRefused { detail: String }
+
+fn restricted_compile_compiler_artifact_read(store: ComputeStore, request: ArtifactRequest) -> RestrictedCompileCompilerArtifactRead {
+  match compute_materialization_plan(budgets: store.budgets, req: request) {
+    ComputeMaterializationRefused { detail } => RestrictedCompileCompilerArtifactRefused { detail: detail }
+    ComputeMaterializationPlanned { plan } =>
+      match plan {
+        ComputeRecomputed { verdict } => RestrictedCompileCompilerArtifactRefused { detail: join(["the materialization ladder answers ", verdict, " for a compiler artifact, which this route stores"], "") }
+        ComputeMemoized =>
+          match compute_store_open(store: store) {
+            ComputeStoreOpenRefused { detail } => RestrictedCompileCompilerArtifactRefused { detail: detail }
+            ComputeStoreOpened { opening } =>
+              match opening {
+                LocalStoreUnavailable { root_path, cause } => RestrictedCompileCompilerArtifactRefused { detail: join(["the materialization store at ", root_path, " is unavailable: ", compute_store_unavailable_detail(c: cause)], "") }
+                LocalStoreOpened { capability, durability: _ } => restricted_compile_compiler_artifact_read_decide(lookup: local_store_lookup(capability: capability, req: request))
+              }
+          }
+      }
+  }
+}
+
+// A MISS is a genuine absence; a store REFUSAL (its bytes fail the object digest) and a HIT that does not
+// carry the executable-plus-build-diagnostics pair are both typed refusals -- neither is a miss, neither
+// falls back to a build. This is the corrupt arm, both kinds, in one decision.
+fn restricted_compile_compiler_artifact_read_decide(lookup: StoreLookup) -> RestrictedCompileCompilerArtifactRead {
+  match lookup {
+    StoreLookupMiss { key: _ } => RestrictedCompileCompilerArtifactAbsent
+    StoreLookupRefused { key: _, refusal } => RestrictedCompileCompilerArtifactRefused { detail: join(["the materialization store refused this compiler artifact: ", compute_store_lookup_refusal_detail(r: refusal)], "") }
+    StoreLookupHit { artifact: _, payloads: _, blobs: _, receipt: _, evaluation_identity: _ } =>
+      match store_lookup_payload(l: lookup, id: output_native_compiler_executable) {
+        Absent => RestrictedCompileCompilerArtifactRefused { detail: "a served compiler artifact carried no executable part" }
+        Present { value: executable } =>
+          match store_lookup_payload(l: lookup, id: output_native_compiler_build_diagnostics) {
+            Absent => RestrictedCompileCompilerArtifactRefused { detail: "a served compiler artifact carried no build diagnostics part" }
+            Present { value: diagnostics } => RestrictedCompileCompilerArtifactFound { artifact: CompilerArtifact { executable: executable, diagnostics: diagnostics } }
+          }
+      }
+  }
+}
+
+type RestrictedCompileCompilerArtifactCommit
+  = RestrictedCompileCompilerArtifactCommitted
+  | RestrictedCompileCompilerArtifactCommitRefused { detail: String }
+
+// THE MISS ARM'S COMMIT: both parts, in one settled commit through the ladder.
+fn restricted_compile_compiler_artifact_commit(store: ComputeStore, request: ArtifactRequest, artifact: CompilerArtifact) -> RestrictedCompileCompilerArtifactCommit {
+  match compute_materialization_plan(budgets: store.budgets, req: request) {
+    ComputeMaterializationRefused { detail } => RestrictedCompileCompilerArtifactCommitRefused { detail: detail }
+    ComputeMaterializationPlanned { plan } =>
+      match plan {
+        ComputeRecomputed { verdict } => RestrictedCompileCompilerArtifactCommitRefused { detail: join(["the materialization ladder answers ", verdict, " for a compiler artifact, which this route stores"], "") }
+        ComputeMemoized =>
+          match compute_store_open(store: store) {
+            ComputeStoreOpenRefused { detail } => RestrictedCompileCompilerArtifactCommitRefused { detail: detail }
+            ComputeStoreOpened { opening } =>
+              match opening {
+                LocalStoreUnavailable { root_path, cause } => RestrictedCompileCompilerArtifactCommitRefused { detail: join(["the materialization store at ", root_path, " is unavailable: ", compute_store_unavailable_detail(c: cause)], "") }
+                LocalStoreOpened { capability, durability: _ } =>
+                  match local_store_commit(capability: capability, req: request, payloads: [
+                    ArtifactPayload { id: output_native_compiler_executable, content: artifact.executable },
+                    ArtifactPayload { id: output_native_compiler_build_diagnostics, content: artifact.diagnostics },
+                  ], parts: []).commit {
+                    StoreCommitSettled { receipt: _ } => RestrictedCompileCompilerArtifactCommitted
+                    StoreCommitRefused { key: _, refusal } => RestrictedCompileCompilerArtifactCommitRefused { detail: compute_store_commit_refusal_detail(r: refusal) }
+                  }
+              }
+          }
+      }
+  }
+}
