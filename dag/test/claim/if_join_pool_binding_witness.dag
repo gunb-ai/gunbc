@@ -1,18 +1,12 @@
 module test.claim.if_join_pool_binding_witness
 
-import extdeps.filesystem.filesystem_io
-import std.types { String, Bool, Int, List }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import std.types { String, Bool }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  FixtureSource,
-  fixture_source,
-  compile_fixture
-}
+  CompileFixtureRow, RunnerFixtureManifest, RunnerFixtureModule,
+  inline_fixture_module_at, manifest_fixture, row_completed_emission,
+  rows_all, row_count, selector_all_rows, cmp_eq, measure_occurrences }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -37,63 +31,115 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // at the if-join; that refusal was the harm, not a contract. After on-chain widening (locals and
 // imports, not the pool), declaring_module compiles clean under BOTH manifests. A later revert
 // of that carve-out makes the with-collision arm red again. Remaining channels of the class stay open.
+//
+// ROUTE: the deleted seed helper `compile_fixture` drove the multi-module fold directly; the port
+// hands the SAME tree-file bytes to the tested runner realization through a hermetic manifest
+// (family B), each module entering at its own path. `if_join_completed_clean` (Completed arm: no
+// diagnostics, emitted files, positive module count) becomes `row_completed_emission`, the same
+// completed-emission bracket.
 
 data if_join_declaring_path: String = "fixtures/if_join_pool_binding/declaring_module.dag"
 data if_join_colliding_path: String = "fixtures/if_join_pool_binding/colliding_module.dag"
 data if_join_with_collision_path: String = "fixtures/if_join_pool_binding/closure_with_collision.dag"
 data if_join_without_collision_path: String = "fixtures/if_join_pool_binding/closure_without_collision.dag"
 
+
+// Only a SUCCESSFUL read supplies fixture bytes. The deleted builtin refused when the read
+// reported success=false; Filesystem.Read answers success:false with EMPTY content, so the
+// success channel must be consumed and a failed read must never become a silently compiled
+// empty specimen. WHY THE CLAIM READS AT ALL: the runner's typed read-refusal channel
+// (`FixtureCheckRefusal::FixtureFileUnreadable`, cli_run/fixture_row_route.rs:1503) is wired
+// only for `TreeFileFixtureContent` modules, and `tree_file_fixture_module` pins the module
+// path to the single emit-check entry path (instruments/multi_module_compile_fixture.dag:679),
+// so it cannot supply the SIBLING modules of a multi-module manifest, which must each enter
+// at their own path via `inline_fixture_module_at`. There is therefore no runner-side reader
+// for this fixture, and no claim-author-invocable could-not-observe route exists on this lane
+// -- stated for the reviewer rather than hidden behind a marker. This file takes the
+// established fail-closed idiom for a failed host file operation (cf.
+// captured_stream_trim_witness: `if put.success == false { false }`), strengthened for a
+// fixture supplier: a failed read injects a GUARANTEED-BLOCKING sentinel declaration (an
+// unresolved return type) instead of bytes. The manifest then refuses at compile, so
+// `row_completed_emission` fails and the claim reads DID-NOT-HOLD -- a refusal naming itself
+// through the failed row, never a green earned on empty content. For the two compile claims a
+// DNH from failed acquisition is not a compiler-defect signal; it indicts the acquisition lane. The readability witness
+// below goes red on the same event and localizes the cause.
 fn if_join_text(path: String) -> String {
-  filesystem_read(path: path).content
-}
-
-fn if_join_source(path: String) -> FixtureSource {
-  fixture_source(path: path, content: if_join_text(path: path))
-}
-
-fn if_join_with_collision_outcome() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      if_join_source(path: if_join_declaring_path),
-      if_join_source(path: if_join_colliding_path),
-      if_join_source(path: if_join_with_collision_path)
-    ],
-    entry: if_join_with_collision_path
-  })
-}
-
-fn if_join_without_collision_outcome() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      if_join_source(path: if_join_declaring_path),
-      if_join_source(path: if_join_without_collision_path)
-    ],
-    entry: if_join_without_collision_path
-  })
-}
-
-fn if_join_completed_clean(o: MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    FixtureCompileCompleted { module_count: n, emitted_files: files, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      count(rows) == 0 && count(files) > 0 && n > 0,
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } => false,
-    FixtureInstrumentRefused { cause: c } => false
+  let read = Filesystem.Read(path: path)
+  if read.success {
+    read.content
+  } else {
+    "fn __if_join_read_failed() -> __IfJoinReadFailedSentinel {\n  0\n}\n"
   }
 }
 
+fn if_join_module(path: String) -> RunnerFixtureModule {
+  inline_fixture_module_at(path: path, content: if_join_text(path: path))
+}
+
+fn if_join_with_collision_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    modules: [
+      if_join_module(path: if_join_declaring_path),
+      if_join_module(path: if_join_colliding_path),
+      if_join_module(path: if_join_with_collision_path)
+    ],
+    entry: if_join_with_collision_path
+  )
+}
+
+fn if_join_without_collision_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    modules: [
+      if_join_module(path: if_join_declaring_path),
+      if_join_module(path: if_join_without_collision_path)
+    ],
+    entry: if_join_without_collision_path
+  )
+}
+
+// THE FAILED-ACQUISITION GATE (round-4 review): this claim reads each of the FOUR files ONCE,
+// directly through the existing `if_join_*_path` declarations, and consumes
+// Filesystem.Read.success on all four, so a failed read cannot keep it HELD on the supplier's
+// sentinel bytes. A successful read of an EMPTY file must also fail here: success alone would
+// pass on an empty closure file, so the four nonempty-content checks are conserved from the
+// original, beside the two content markers. A DNH from failed acquisition is not a
+// compiler-defect signal -- it indicts the acquisition lane, and the two compile claims below
+// carry their sentinel for that reason. The red controls break a path constant: the broken-path
+// probes show this claim and the manifests FAIL CLOSED on a broken path; they do not show the
+// sentinel is necessary.
 test fn the_fixture_modules_are_readable() -> Bool {
-  string_length(s: if_join_text(path: if_join_declaring_path)) > 0
-    && string_length(s: if_join_text(path: if_join_colliding_path)) > 0
-    && string_length(s: if_join_text(path: if_join_with_collision_path)) > 0
-    && string_length(s: if_join_text(path: if_join_without_collision_path)) > 0
-    && string_contains(s: if_join_text(path: if_join_declaring_path), pattern: "type PoolSpecimenShape")
-    && string_contains(s: if_join_text(path: if_join_colliding_path), pattern: "type PoolSpecimenSquare")
+  let declaring = Filesystem.Read(path: if_join_declaring_path)
+  let colliding = Filesystem.Read(path: if_join_colliding_path)
+  let with_collision = Filesystem.Read(path: if_join_with_collision_path)
+  let without_collision = Filesystem.Read(path: if_join_without_collision_path)
+  declaring.success
+    && colliding.success
+    && with_collision.success
+    && without_collision.success
+    && string_length(s: declaring.content) > 0
+    && string_length(s: colliding.content) > 0
+    && string_length(s: with_collision.content) > 0
+    && string_length(s: without_collision.content) > 0
+    && string_contains(s: declaring.content, pattern: "type PoolSpecimenShape")
+    && string_contains(s: colliding.content, pattern: "type PoolSpecimenSquare")
 }
 
-test fn the_declaring_module_compiles_clean_with_the_unrelated_pool_member() -> Bool {
-  if_join_completed_clean(o: if_join_with_collision_outcome())
+// Zero DIAGNOSTICS of ANY severity (the original count(diagnostics) == 0), not merely zero
+// blocking: completed emission alone tolerates advisories, so the all-rows pin is restored.
+test fn the_declaring_module_compiles_clean_with_the_unrelated_pool_member() -> CompileFixtureRow {
+  let fx = if_join_with_collision_manifest()
+  rows_all([
+    row_completed_emission(fx),
+    row_count(fixture: fx, selector: selector_all_rows(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+  ])
 }
 
-test fn the_same_declaring_module_compiles_clean_without_the_pool_member() -> Bool {
-  if_join_completed_clean(o: if_join_without_collision_outcome())
+// Zero DIAGNOSTICS of ANY severity (the original count(diagnostics) == 0), not merely zero
+// blocking: completed emission alone tolerates advisories, so the all-rows pin is restored.
+test fn the_same_declaring_module_compiles_clean_without_the_pool_member() -> CompileFixtureRow {
+  let fx = if_join_without_collision_manifest()
+  rows_all([
+    row_completed_emission(fx),
+    row_count(fixture: fx, selector: selector_all_rows(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+  ])
 }

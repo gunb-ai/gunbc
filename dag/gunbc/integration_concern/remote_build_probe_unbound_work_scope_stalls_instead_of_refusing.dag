@@ -1,0 +1,76 @@
+module gunbc.integration_concern.remote_build_probe_unbound_work_scope_stalls_instead_of_refusing
+
+// THE REMOTE CLAIM ROUTE STALLS INSTEAD OF REFUSING WHEN THE SERVING-SIDE WORK-SCOPE PROBE CANNOT BOUND
+// THE CHAIN. A probe leg renders '✗ ... remote-build-v2 probe (exit=6)' with stderr
+// 'user_work_scope: observed-bound arm did not admit (chain-unbounded)' and NO serving-contract header.
+// remote_build_probe_from_exit has no header, so it leaves the Absent branch, exit 6 is neither ssh's 255
+// nor the binary's own {0,1,2}, and the probe decodes as ProbeUnrecognized -> remote_build_probe_answer
+// HostUnknown -> the walk treats the host as "never answered, move on with nothing sent". With one candidate
+// that path does not terminate in a located refusal of the un-boundable work-scope: the run instead proceeds
+// into the build/collect phase and hangs to the wall-clock timeout (rc=124). The refusal this needs is
+// located at the client's user_work_scope admission -- when the observed-bound arm cannot admit a bound chain,
+// refuse the attempt with a reason naming the un-boundable work-scope, do not fall through to a stall.
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.optional { Absent }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged }
+
+data remote_build_probe_unbound_work_scope_stalls_instead_of_refusing: IntegrationConcern = IntegrationConcern {
+  identity: "remote_build_probe_unbound_work_scope_stalls_instead_of_refusing",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "gunbc.compute.remote_build", decl_name: "remote_build_probe_from_exit"),
+    requirement: "when the serving-side work-scope probe reports the observed-bound arm did not admit (chain-unbounded), the remote claim route must REFUSE the attempt with a located reason naming the un-boundable work-scope, not fall through to a build/collect phase that stalls to the wall-clock timeout",
+    standing: RequirementEstablished {
+      by: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_probe_leg_kind") },
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_probe_leg_kind"),
+    tail: [
+      decl_ref(module_path: "gunbc.compute.remote_build", decl_name: "remote_build_probe_from_exit"),
+      decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_walk"),
+    ],
+  },
+  question: "How does a remote claim run tell apart a host that never answered (move on, per the manager ruling 2026-11-27: an unread exit is UNKNOWN, never a cannot-serve standing) from a host whose serving-side work-scope could not bound the execution chain (a located refusal of THIS attempt)? Both arrive as a probe with no serving-contract header; today both walk on, and the second hangs. Residual until then: two hermetic carriers //test/claim/native_frontier_ceiling_witness:all and //test/claim/native_verdict_cut:all stalled to the 1200s timeout (rc=124) on srv4 rather than refusing at the work-scope admission.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "839f568ab373d012fc4342bd3dab3ab3f39492bb",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.compute.remote_build", decl_name: "remote_build_probe_from_exit") },
+        tail: [],
+      },
+      account: "gunbc remote test //test/claim/native_frontier_ceiling_witness:all at this head: ssh.Session.ExecPortableWords failed, 'remote-build-v2 probe (exit=6)', 'user_work_scope: observed-bound arm did not admit (chain-unbounded)'; a stored resolved-program loaded and the build began, then the claim run never admitted the collection arm and hit rc=124 at the 1200s timeout. tidy-cat-260 saw the same probe refusal earlier.",
+    },
+    tail: [
+      ConcernSighting {
+        revision: "839f568ab373d012fc4342bd3dab3ab3f39492bb",
+        evidence: FreeSemigroup {
+          head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.compute.remote_build", decl_name: "remote_build_probe_from_exit") },
+          tail: [],
+        },
+        account: "gunbc remote test //test/claim/native_verdict_cut:all at the same head stalled identically: probe exit 6, user_work_scope 'observed-bound arm did not admit (chain-unbounded)', rc=124 at the timeout. Two hermetic carriers, one class.",
+      },
+      ConcernSighting {
+        revision: "839f568ab373d012fc4342bd3dab3ab3f39492bb",
+        evidence: FreeSemigroup {
+          head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.compute.remote_build", decl_name: "remote_build_probe_from_exit") },
+          tail: [],
+        },
+        account: "gunbc remote compile of THIS row (dag/gunbc/integration_concern/remote_build_probe_unbound_work_scope_stalls_instead_of_refusing.dag), a served hermetic single-.dag-entry compile, stalled the same way: on srv3 the probe refused 'remote-build-v2 probe (exit=6)' with 'user_work_scope: observed-bound arm did not admit (chain-unbounded)', the walk fell through (HostUnknown), reused a stored resolved-program and ran witnesses, then hung in gunbc.WitnessBin.RunFromFile to the timeout 900 wall (rc=124) with no receipt emitted. The row's own compile cannot complete on the route it files.",
+      },
+    ],
+  },
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "gunbc.compute.remote_build", decl_name: "remote_build_probe_from_exit") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.compute.remote_build", decl_name: "remote_build_probe_from_exit"),
+        control: Absent,
+        statement: "a probe leg whose transport renders (exit=6) with NO serving-contract header stays ProbeUnrecognized -> HostUnknown and is NEVER recorded as a host cannot-serve standing (the srv3 2026-11-27 ruling); and a (exit=6) WITH an 'ending=ready' header is still ProbeReady (6 is the contract speaking)",
+      },
+    ],
+    next: climbs_when(capability: "the remote build client, when the serving-side work-scope probe reports the observed-bound arm did not admit (chain-unbounded), REFUSES the attempt with a located reason naming the un-boundable work-scope instead of falling through to a build/collect phase that stalls to the wall-clock timeout"),
+  },
+}

@@ -2079,6 +2079,14 @@ pub enum InterpError {
     /// string: the count is the refusal's whole content, and a sentence cannot be told apart from
     /// any other type error by a caller or a witness classifier. `at` names the fn, or the closure
     /// application, whose frame crossed the limit.
+    /// A tail self-call frame loop (TAIL FRAME REUSE) exceeded TAIL_ITERATION_LIMIT inside ONE
+    /// activation. This is the refusal `CallDepthExceeded` issued for the same run before frame
+    /// reuse, kept fail-closed at the same count: a divergent tail self-recursion refuses,
+    /// typed and located, it does not hang.
+    TailDivergenceExceeded {
+        limit: u32,
+        at: String,
+    },
     CallDepthExceeded {
         limit: u32,
         at: String,
@@ -2426,6 +2434,10 @@ impl fmt::Display for InterpError {
                     elapsed_ms, budget_ms
                 )
             }
+            InterpError::TailDivergenceExceeded { limit, at } => write!(
+                f,
+                "tail self-call frame loop reached iteration limit {{ limit: {limit}, at: {at} }}"
+            ),
             InterpError::CallDepthExceeded { limit, at } => write!(
                 f,
                 "call depth exceeded {} at {} -- the interpreted call chain did not terminate within the limit (a divergent chain, or a host seam whose realization this binary lacks); refused, never a host stack overflow",
@@ -9267,6 +9279,96 @@ pub fn take_raise_path() -> RaisePath {
 /// lives under `stacker::maybe_grow`; 100_000 frames is far past any legitimate corpus chain.
 const CALL_DEPTH_LIMIT: u32 = 100_000;
 
+/// THE TAIL-SELF-CALL FRAME LOOP (node namespace-reference-derived-producer-bounded, leaf
+/// 'the stage0 interpreter reuses the activation frame of a tail self-call', gunbc#17935).
+///
+/// A tail self-call rebinds its arguments and re-enters the body in the SAME activation: no new
+/// Rust recursion, no new stacker segment, no CALL_DEPTH increment per iteration (the activation
+/// counts 1, as the emitted route's loop counts one frame). Only SELF-calls loop, mirroring the
+/// emitter's fail-closed loop lowering and TRMC (05_emit_rust `trmc_tail_ok`,
+/// v1.tests.claim.tco_tail_call_assigns_every_loop_slot_witness): a cross-function tail call
+/// keeps the caller's continuation, which this grain does not model -- named follow-up, not
+/// silence, together with self-tail closures reached through `std.core.the_apply` (no flag path).
+///
+/// FAIL-CLOSED DIVERGENCE BOUND (manager ruling msg_db10cec5 A): before frame reuse, a divergent
+/// tail self-recursion was refused by `CallDepthExceeded` at `CALL_DEPTH_LIMIT` frames. After
+/// reuse it is refused at `TAIL_ITERATION_LIMIT` iterations of one activation -- the SAME number,
+/// so the executable refusal boundary is unchanged. A non-tail recursion still counts every call
+/// against `CALL_DEPTH_LIMIT` and still refuses `CallDepthExceeded`.
+const TAIL_ITERATION_LIMIT: u32 = CALL_DEPTH_LIMIT;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TailIdent {
+    /// A named fn activation, keyed by its declaration node pointer.
+    Fn(usize),
+    /// A closure application, keyed by (body node, closure capture env) pointers.
+    Clos(usize, usize),
+}
+
+enum TailArgs {
+    Named(Vec<(Option<String>, Value)>),
+    Positional(Vec<Value>),
+}
+
+struct TailCapture {
+    ident: TailIdent,
+    taken: std::cell::RefCell<Option<TailArgs>>,
+}
+
+thread_local! {
+    /// Set by an admitted TAIL POSITION (fn body root, if then/else branch, let body, match arm
+    /// body, block final statement) immediately before evaluating its tail subexpression, and
+    /// CONSUMED at the entry of `eval_expr`. Non-tail subexpressions are therefore never armed:
+    /// the flag does not survive a delegation the position table does not admit.
+    static TAIL_ARMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The flag as consumed by `eval_expr` for the node it is entering. Read at entry by
+    /// `eval_call_unshared` and `apply_closure` -- the two rungs where a call dispatches.
+    static CALL_TAIL_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// One entry per live frame-loop activation; the INNERMOST is the activation whose tail
+    /// self-call would loop. A nested activation (including a nested self-call in NON-tail
+    /// position) pushes its own entry, so its tail self-call records into its own capture.
+    static TAIL_CAPTURES: std::cell::RefCell<Vec<TailCapture>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    /// Handoff from the CALL RUNG (`eval_call_unshared`'s closure tier) to `apply_closure`:
+    /// THIS APPLICATION is in tail position. Only that rung arms it; every other application
+    /// site (builtin combinators, claim frames, method-field calls) leaves it false, so a
+    /// placeholder value can only ever be consumed by a real frame loop.
+    static APPLY_DISPATCH_TAIL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+struct ApplyDispatchTailArm;
+impl ApplyDispatchTailArm {
+    fn new() -> Self {
+        APPLY_DISPATCH_TAIL.with(|c| c.set(true));
+        Self
+    }
+}
+impl Drop for ApplyDispatchTailArm {
+    fn drop(&mut self) {
+        APPLY_DISPATCH_TAIL.with(|c| c.set(false));
+    }
+}
+
+fn tail_capture_matches_last(ident: TailIdent) -> bool {
+    TAIL_CAPTURES.with(|c| c.borrow().last().is_some_and(|cap| cap.ident == ident))
+}
+
+fn tail_capture_record_last(args: TailArgs) {
+    TAIL_CAPTURES.with(|c| {
+        if let Some(cap) = c.borrow().last() {
+            *cap.taken.borrow_mut() = Some(args);
+        }
+    });
+}
+
+/// Evaluate a subexpression admitted as being IN TAIL POSITION (see TAIL_ARMED).
+fn eval_tail_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let prev = TAIL_ARMED.with(|a| a.replace(true));
+    let r = eval_expr(node, env, ctx);
+    TAIL_ARMED.with(|a| a.set(prev));
+    r
+}
+
 fn call_function(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
@@ -9278,7 +9380,58 @@ fn call_function(
         d.set(v);
         v
     });
-    let result = call_function_guarded(ctx, fn_node, args, env, depth);
+    // TAIL FRAME REUSE: one activation, N iterations. The capture entry makes this activation the
+    // innermost candidate; a tail self-call dispatch (`eval_call_unshared`) records its arguments
+    // there, and the loop re-enters the body with them -- no new call frame on any axis (Rust
+    // stack, CALL_DEPTH, capture stack). A nested call pushes its own activation and its own
+    // capture, so only a SELF-call of THIS fn can ever record here.
+    TAIL_CAPTURES.with(|c| {
+        c.borrow_mut().push(TailCapture {
+            ident: TailIdent::Fn(Rc::as_ptr(fn_node) as usize),
+            taken: std::cell::RefCell::new(None),
+        })
+    });
+    let mut current_args: Vec<(Option<String>, Value)> = args.to_vec();
+    let mut tail_iterations: u32 = 0;
+    let result = loop {
+        match call_function_guarded(ctx, fn_node, &current_args, env, depth) {
+            Ok(value) => {
+                let next = TAIL_CAPTURES.with(|c| {
+                    c.borrow().last().and_then(|cap| {
+                        if cap.ident == TailIdent::Fn(Rc::as_ptr(fn_node) as usize) {
+                            match cap.taken.borrow_mut().take() {
+                                Some(TailArgs::Named(next)) => Some(next),
+                                _ => None,
+                            }
+                        } else {
+                            None
+                        }
+                    })
+                });
+                match next {
+                    Some(next_args) => {
+                        tail_iterations += 1;
+                        if tail_iterations > TAIL_ITERATION_LIMIT {
+                            // The refusal the pre-reuse route issued as CallDepthExceeded at the
+                            // same count, kept: typed, located, raised from inside the budget of
+                            // the loop's own work (the body's eval_expr steps still poll clocks).
+                            break Err(InterpError::TailDivergenceExceeded {
+                                limit: TAIL_ITERATION_LIMIT,
+                                at: format!(
+                                    "fn '{}' ({}:{})",
+                                    fn_node.name, fn_node.span.file, fn_node.span.start
+                                ),
+                            });
+                        }
+                        current_args = next_args;
+                    }
+                    None => break Ok(value),
+                }
+            }
+            Err(e) => break Err(e),
+        }
+    };
+    TAIL_CAPTURES.with(|c| c.borrow_mut().pop());
     CALL_DEPTH.with(|d| d.set(d.get() - 1));
     record_raise_frame(&result, fn_node, depth);
     // A located TypeError carries its raise site but no route back up the call chain, which made
@@ -9782,7 +9935,9 @@ fn call_function_inner(
     record_call_env_depth(&call_env);
 
     demand_share_note_body_entry(ctx, fn_node);
-    match eval_expr(body, &call_env, ctx) {
+    // The fn body's final expression is a tail position (TAIL FRAME REUSE).
+    let body_result = eval_tail_expr(body, &call_env, ctx);
+    match body_result {
         Err(InterpError::EarlyReturn { value }) => Ok(value),
         other => other,
     }
@@ -10201,6 +10356,11 @@ fn eval_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     // an ENTRY to this function, so the count is the same whether the budget poll fires, whether
     // a clock is armed at all, and whether profiling is on.
     record_eval_step();
+    // TAIL FRAME REUSE: consume the position arm for THIS node; the dispatch below (notably
+    // `eval_call_unshared` and `apply_closure`) reads the consumed value from CALL_TAIL_HERE.
+    // Any nested evaluation that is not an admitted tail position therefore sees the flag false.
+    let tail_here = TAIL_ARMED.with(|a| a.replace(false));
+    CALL_TAIL_HERE.with(|c| c.set(tail_here));
     // The stride poll runs when EITHER clock is armed. Gating on the CPU deadline alone was a
     // real defect, found by executing a wall-only serve process: with no CPU limit the poll was
     // unreachable, so a wall-only caller — the configuration that bounds a low-CPU stall — had
@@ -11232,10 +11392,10 @@ mod eval_unaryop_overflow_tests {
 fn eval_if(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
     let cond = eval_expr(&if_condition(node.clone()), env, ctx)?;
     if cond.is_truthy() {
-        eval_expr(&if_then_branch(node.clone()), env, ctx)
+        eval_tail_expr(&if_then_branch(node.clone()), env, ctx)
     } else {
         match if_else_branch(node.clone()) {
-            Some(else_branch) => eval_expr(&else_branch, env, ctx),
+            Some(else_branch) => eval_tail_expr(&else_branch, env, ctx),
             None => Ok(Value::Unit),
         }
     }
@@ -11246,7 +11406,7 @@ fn eval_let(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult
     let val = eval_expr(&let_value(node.clone()), env, ctx)?;
     let new_env = Env::with_binding(env, ctx.sym(&name), val);
     match let_body(node.clone()) {
-        Some(body) => eval_expr(&body, &new_env, ctx),
+        Some(body) => eval_tail_expr(&body, &new_env, ctx),
         None => Ok(Value::Unit),
     }
 }
@@ -11256,7 +11416,8 @@ fn eval_block(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     let mut current_env = env.clone();
     let mut last_val = Value::Unit;
 
-    for stmt in stmts.iter() {
+    let stmt_count = stmts.len();
+    for (stmt_index, stmt) in stmts.iter().enumerate() {
         match (*stmt.expr_data).clone() {
             ExprData::ExprLet => {
                 let name = let_binding_name_at(stmt.clone(), ctx.si());
@@ -11265,7 +11426,14 @@ fn eval_block(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
                 last_val = val;
             }
             _ => {
-                last_val = eval_expr(stmt, &current_env, ctx)?;
+                // The block's value is its final statement's value, so that statement -- and
+                // only it -- is a tail position. A trailing `let` keeps today's semantics (its
+                // value is not admitted here; the emitter's walk admits no more either).
+                last_val = if stmt_index + 1 == stmt_count {
+                    eval_tail_expr(stmt, &current_env, ctx)?
+                } else {
+                    eval_expr(stmt, &current_env, ctx)?
+                };
             }
         }
     }
@@ -11415,7 +11583,7 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
                     }
                 }
             }
-            return eval_expr(&arm_body(arm.clone()), &arm_env, ctx);
+            return eval_tail_expr(&arm_body(arm.clone()), &arm_env, ctx);
         }
     }
 
@@ -14039,6 +14207,9 @@ fn eval_call_unshared(
             *visits += 1;
         }
     });
+    // TAIL FRAME REUSE: this call site's consumed tail flag, read BEFORE argument evaluation
+    // (arguments are NOT tail positions; their eval_expr entries overwrite the cell).
+    let tail_here = CALL_TAIL_HERE.with(|c| c.get());
     let func_name = {
         let key = Rc::as_ptr(node) as usize;
         let existing = ctx.call_func_name_cache.borrow().get(&key).cloned();
@@ -14140,6 +14311,10 @@ fn eval_call_unshared(
                 Some(closure @ Value::Closure { .. }) => {
                     let closure = closure.clone();
                     let arg_vals: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();
+                    if tail_here {
+                        let _arm = ApplyDispatchTailArm::new();
+                        return apply_closure(&closure, &arg_vals, env, ctx);
+                    }
                     return apply_closure(&closure, &arg_vals, env, ctx);
                 }
                 Some(Value::Fn { node: bound_fn }) => Some(bound_fn.clone()),
@@ -14274,6 +14449,20 @@ fn eval_call_unshared(
         return result;
     }
 
+    // TAIL FRAME REUSE: a tail call whose resolved declaration IS the innermost frame-loop
+    // activation records its arguments there and returns a placeholder; the activation's loop
+    // re-enters the body. This check sits ABOVE the memo and pure tiers on purpose: a tail self
+    // call of a looping activation must reach the loop no matter which tier would otherwise have
+    // served it -- the tiers answer a CALL, the loop continues an ACTIVATION. (A tail call that is
+    // not a self-call of the innermost activation -- other fn, non-tail, no capture -- dispatches
+    // exactly as before, through every tier unchanged.)
+    if tail_here {
+        let ident = TailIdent::Fn(Rc::as_ptr(&fn_node) as usize);
+        if tail_capture_matches_last(ident) {
+            tail_capture_record_last(TailArgs::Named(args));
+            return Ok(Value::Unit);
+        }
+    }
     if let Some(key) = allocation_keyed_memo_key(&fn_node, &func_name, &args) {
         if let Some(v) = allocation_keyed_memo_get(ctx, &key) {
             return Ok(v);
@@ -28242,6 +28431,49 @@ macro_rules! v1_builtin_arms {
                 )))
             },
 
+
+            arm "free_call.dependency_resolution_facts_accounted" { "dependency_resolution_facts_accounted" } => {
+                let pool_roots =
+                    expect_str_list($positional.first().copied(), "dependency_resolution_facts_accounted")?;
+                let importer_roots =
+                    expect_str_list($positional.get(1).copied(), "dependency_resolution_facts_accounted")?;
+                let exclude_substrings =
+                    expect_str_list($positional.get(2).copied(), "dependency_resolution_facts_accounted")?;
+                refuse_roots_that_are_not_walkable_directories(
+                    "dependency_resolution_facts_accounted",
+                    &pool_roots.iter().chain(importer_roots.iter()).cloned().collect::<Vec<_>>(),
+                )?;
+                // The same union as `dependency_resolution_facts`, as ONE accounted outcome. Rows:
+                //   ["outcome=complete", "<path>\t<module>\t<1|0>", ...] -- only when the whole
+                //     acquisition ran; the line is EXACTLY the relation's edge record, so the
+                //     consumer's decode is the same law for a fresh acquisition and a hit.
+                //   ["outcome=refused", <stage>, <location>, <cause>] -- contained, never an exit.
+                // A row is never line-split downstream, so a field may keep any bytes; tabs are
+                // normalized only in the refusal strings, whose location/cause ride into verdicts.
+                let rows: Vec<String> = match crate::cli_run::dependency_resolution_facts_accounted(
+                    &pool_roots,
+                    &importer_roots,
+                    &exclude_substrings,
+                ) {
+                    crate::cli_run::DependencyAcquisition::Complete(facts) => {
+                        let mut rows = vec!["outcome=complete".to_string()];
+                        for f in facts {
+                            rows.push(format!(
+                                "{}\t{}\t{}",
+                                f.path,
+                                f.import_module,
+                                if f.target_declared { "1" } else { "0" }
+                            ));
+                        }
+                        rows
+                    }
+                    crate::cli_run::DependencyAcquisition::Refused { stage, location, cause } => {
+                        let flat = |s: String| s.replace('\t', " ").replace('\n', " ");
+                        vec!["outcome=refused".to_string(), stage, flat(location), flat(cause)]
+                    }
+                };
+                Ok(Some(list_value(rows.into_iter().map(|r| str_value(r)).collect::<Vec<_>>())))
+            },
             arm "free_call.contiguous_loop_elementwise_float_kernel" { "contiguous_loop_elementwise_float_kernel" } => {
                 let op_codes = expect_int_list_flex($positional.first().copied(), $name)?;
                 let fma_policy = expect_fma_contraction_policy_wire($positional.get(1).copied(), $name)?;
@@ -28263,173 +28495,6 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(list_value(
                     out.into_iter().map(Value::Float).collect::<Vec<_>>(),
                 )))
-            },
-
-            arm "free_call.import_resolution_facts" { "import_resolution_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "import_resolution_facts")?;
-                let importer_roots =
-                    expect_str_list($positional.get(1).copied(), "import_resolution_facts")?;
-                let exclude_substrings =
-                    expect_str_list($positional.get(2).copied(), "import_resolution_facts")?;
-                let facts = crate::cli_run::import_resolution_facts(
-                    &pool_roots,
-                    &importer_roots,
-                    &exclude_substrings,
-                );
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ImportResolutionFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("import_module"), str_value(f.import_module)),
-                            ($ctx.sym("path"), str_value(f.path)),
-                            ($ctx.sym("target_declared"), Value::Bool(f.target_declared)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.reference_resolution_facts" { "reference_resolution_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "reference_resolution_facts")?;
-                let importer_roots =
-                    expect_str_list($positional.get(1).copied(), "reference_resolution_facts")?;
-                let exclude_substrings =
-                    expect_str_list($positional.get(2).copied(), "reference_resolution_facts")?;
-                // Selection tier: Qualified + UniqueBare only (strict = true). AmbiguousBare is
-                // dropped here — same projection `reference_edges_as_import_facts` applies on the
-                // host twin's `selection_adjacency` path in `build_module_graph_facts_live_uncached`.
-                let facts = crate::cli_run::reference_edges_as_import_facts(
-                    &crate::cli_run::reference_resolution_facts(
-                        &pool_roots,
-                        &importer_roots,
-                        &exclude_substrings,
-                    ),
-                    true,
-                );
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ImportResolutionFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("import_module"), str_value(f.import_module)),
-                            ($ctx.sym("path"), str_value(f.path)),
-                            ($ctx.sym("target_declared"), Value::Bool(f.target_declared)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.dependency_resolution_facts" { "dependency_resolution_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "dependency_resolution_facts")?;
-                let importer_roots =
-                    expect_str_list($positional.get(1).copied(), "dependency_resolution_facts")?;
-                let exclude_substrings =
-                    expect_str_list($positional.get(2).copied(), "dependency_resolution_facts")?;
-                refuse_roots_that_are_not_walkable_directories(
-                    "dependency_resolution_facts",
-                    &pool_roots.iter().chain(importer_roots.iter()).cloned().collect::<Vec<_>>(),
-                )?;
-                // Reference-first exact union through the ONE dedup authority, then the
-                // import_module -> target_module rename. Both halves are the host twin of what
-                // `v2.lens.module_graph` composed in the interpreter; moved because it measured
-                // 104,943ms against 151ms for the two leaves it combines.
-                let facts = crate::cli_run::dependency_resolution_facts(
-                    &pool_roots,
-                    &importer_roots,
-                    &exclude_substrings,
-                );
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ModuleDependencyEdge"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("path"), str_value(f.path)),
-                            ($ctx.sym("target_declared"), Value::Bool(f.target_declared)),
-                            ($ctx.sym("target_module"), str_value(f.import_module)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.dependency_resolution_facts_at" { "dependency_resolution_facts_at" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "dependency_resolution_facts_at")?;
-                let importer_path =
-                    expect_value_str($positional.get(1).copied(), "dependency_resolution_facts_at")?;
-                let exclude_substrings =
-                    expect_str_list($positional.get(2).copied(), "dependency_resolution_facts_at")?;
-                // The pool roots are anchored as directories, so they refuse typed here like the
-                // population read's. The importer is a FILE path by contract and is never anchored:
-                // it is a key into the population's importer grouping, not a root to walk.
-                refuse_roots_that_are_not_walkable_directories(
-                    "dependency_resolution_facts_at",
-                    &pool_roots,
-                )?;
-                // Same row shape as the population read, so a `.dag` consumer switching to the keyed
-                // form changes its source of rows and not its fold.
-                let facts = crate::cli_run::dependency_resolution_facts_at(
-                    &pool_roots,
-                    importer_path.as_str(),
-                    &exclude_substrings,
-                );
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ModuleDependencyEdge"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("path"), str_value(f.path)),
-                            ($ctx.sym("target_declared"), Value::Bool(f.target_declared)),
-                            ($ctx.sym("target_module"), str_value(f.import_module)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.module_declaration_facts_at" { "module_declaration_facts_at" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "module_declaration_facts_at")?;
-                let module_path =
-                    expect_value_str($positional.get(1).copied(), "module_declaration_facts_at")?;
-                // A list of zero or one, not an Optional: the keyed read stays the same SHAPE as the
-                // population read it narrows, so a `.dag` consumer switching to it changes its
-                // source of rows and not its fold.
-                let mut items: Vec<Value> = Vec::new();
-                if let Some(f) =
-                    crate::cli_run::module_declaration_fact_at(&pool_roots, module_path.as_str())
-                {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ModuleDeclarationFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("module"), str_value(f.module)),
-                            ($ctx.sym("path"), str_value(f.path)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.module_declaration_facts" { "module_declaration_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "module_declaration_facts")?;
-                let facts = crate::cli_run::module_declaration_facts(&pool_roots);
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ModuleDeclarationFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("module"), str_value(f.module)),
-                            ($ctx.sym("path"), str_value(f.path)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
             },
 
             arm "free_call.shell_materialize_operation_argv" { "shell_materialize_operation_argv" } => {
@@ -28760,9 +28825,80 @@ fn apply_closure(
             at: "closure application".to_string(),
         });
     }
-    let result = stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || {
-        apply_closure_inner(closure, args, env, ctx)
-    });
+    // TAIL FRAME REUSE (closure grain): only a CALL RUNG dispatch (ApplyDispatchTailArm) arms
+    // this; every other application site evaluates this closure with today's semantics.
+    let own_tail = APPLY_DISPATCH_TAIL.with(|c| c.replace(false));
+    let loop_ident = match closure {
+        // A CLOSURE application loops over its own (body, capture-env) identity. A Fn VALUE
+        // never loops here (it re-dispatches through call_function each attempt); its tail
+        // self-call records into the enclosing call_function loop's capture, if any.
+        Value::Closure {
+            body,
+            env: closure_env,
+            ..
+        } => Some(TailIdent::Clos(
+            Rc::as_ptr(body) as usize,
+            Rc::as_ptr(closure_env) as usize,
+        )),
+        _ => None,
+    };
+    if let Some(ident) = loop_ident {
+        TAIL_CAPTURES.with(|c| {
+            c.borrow_mut().push(TailCapture {
+                ident,
+                taken: std::cell::RefCell::new(None),
+            })
+        });
+    }
+    let mut current_args: Vec<Value> = args.to_vec();
+    let mut tail_iterations: u32 = 0;
+    let result = loop {
+        let step = stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || {
+            apply_closure_inner(closure, &current_args, env, ctx, own_tail)
+        });
+        match step {
+            Ok(value) => {
+                let next = match loop_ident {
+                    Some(ident) => TAIL_CAPTURES.with(|c| {
+                        c.borrow().last().and_then(|cap| {
+                            if cap.ident == ident {
+                                match cap.taken.borrow_mut().take() {
+                                    Some(TailArgs::Positional(next)) => Some(next),
+                                    _ => None,
+                                }
+                            } else {
+                                None
+                            }
+                        })
+                    }),
+                    None => None,
+                };
+                match next {
+                    Some(next_args) => {
+                        tail_iterations += 1;
+                        if tail_iterations > TAIL_ITERATION_LIMIT {
+                            break Err(InterpError::TailDivergenceExceeded {
+                                limit: TAIL_ITERATION_LIMIT,
+                                at: match closure {
+                                    Value::Closure { body, .. } => format!(
+                                        "closure application ({}:{})",
+                                        body.span.file, body.span.start
+                                    ),
+                                    _ => "closure application".to_string(),
+                                },
+                            });
+                        }
+                        current_args = next_args;
+                    }
+                    None => break Ok(value),
+                }
+            }
+            Err(e) => break Err(e),
+        }
+    };
+    if loop_ident.is_some() {
+        TAIL_CAPTURES.with(|c| c.borrow_mut().pop());
+    }
     CALL_DEPTH.with(|d| d.set(d.get() - 1));
     result
 }
@@ -28772,6 +28908,7 @@ fn apply_closure_inner(
     args: &[Value],
     env: &Rc<Env>,
     ctx: &InterpContext,
+    own_tail: bool,
 ) -> InterpResult<Value> {
     match closure {
         Value::Closure {
@@ -28785,7 +28922,15 @@ fn apply_closure_inner(
                 bindings.insert(param.clone(), val);
             }
             let call_env = Env::extend(closure_env, bindings);
-            match eval_expr(body, &call_env, ctx) {
+            // The closure body's final expression is a tail position only when THIS application
+            // was dispatched by the call rung (own_tail); combinator-internal applications
+            // (map/fold/...) keep today's semantics.
+            let body_result = if own_tail {
+                eval_tail_expr(body, &call_env, ctx)
+            } else {
+                eval_expr(body, &call_env, ctx)
+            };
+            match body_result {
                 Err(InterpError::EarlyReturn { value }) => Ok(value),
                 other => other,
             }
@@ -28794,6 +28939,12 @@ fn apply_closure_inner(
             let node = node.clone();
             let named: Vec<(Option<String>, Value)> =
                 args.iter().map(|v| (None, v.clone())).collect();
+            // TAIL FRAME REUSE: calling a Fn VALUE whose declaration is the innermost frame
+            // loop's own fn, from a rung-dispatched tail position, records into that loop.
+            if own_tail && tail_capture_matches_last(TailIdent::Fn(Rc::as_ptr(&node) as usize)) {
+                tail_capture_record_last(TailArgs::Named(named));
+                return Ok(Value::Unit);
+            }
             call_function(ctx, &node, &named, env)
         }
         _ => Err(InterpError::TypeError {

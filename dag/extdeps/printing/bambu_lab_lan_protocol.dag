@@ -230,10 +230,13 @@ fn bambu_status_snapshot_payload() -> String {
   ]))]))
 }
 
-// Bambu Studio MachineObject::can_print accepts IDLE and FINISH; FINISH is
-// excluded from is_in_printing_status. This is job readiness, never bed-clear evidence.
-// https://github.com/bambulab/BambuStudio/blob/master/src/slic3r/GUI/DeviceManager.cpp
-fn bambu_completed_or_idle_state(state:String) -> Bool {state=="IDLE"||state=="FINISH"}
+// A PRINTER WITH NO JOB IN PROGRESS: idle, or its last job finished. Bambu Studio's
+// MachineObject::is_printing_finished counts FINISH and FAILED alike as a finished job (FAILED is
+// also what a job stopped from the printer leaves), and is_in_printing_status names the job states
+// PAUSE, RUNNING, SLICING and PREPARE. Its can_print refuses only RUNNING; this admits fewer, so an
+// unrecognized state stays refused. This is job readiness, never bed-clear evidence.
+// https://github.com/bambulab/BambuStudio/blob/58a36385bf78ae1583071c22d962dd5bc1c915c7/src/slic3r/GUI/DeviceManager.cpp
+fn bambu_completed_or_idle_state(state:String) -> Bool {state=="IDLE"||state=="FINISH"||state=="FAILED"}
 
 // 83935249 is 0x0500C011. Bambu's collaborator calls this a non-existent error
 // that should be deleted; the vendor error table has a blank description for it.

@@ -41,23 +41,25 @@ import gunbc.fleet.printer_report { report_using_session }
 import gunbc.fleet.printer_job_monitor { observe_job }
 import gunbc.fleet.printer_project_delivery { remote_name_for_attempt }
 import gunbc.fleet.printer_actuation {
-  attempt_claim_key, report_allows_start, PrinterStartClaims, printer_start_claims, PrinterStartClaimsReady, PrinterStartClaimsUnready,
+  attempt_claim_key, report_allows_start, report_readiness_reading, PrinterStartClaims, printer_start_claims, PrinterStartClaimsReady, PrinterStartClaimsUnready,
   printer_start_claim_listed, printer_start_claim_version,
 }
 import gunbc.fleet.printer_operator_approval { approve_and_print }
 import product.printing.print_recipe { print_recipe_from_wire }
 import gunbc.fleet.printer_ams_loading { select_ams_tray, AmsTraySelected, AmsTrayRefused }
+import product.printed_chassis.manufacturing_manifest { owned_printer_inventory }
+import gunbc.fleet.printer_plate_cycler { plate_cycler_readings, pair_recipe_with_printer, PlateCyclerPaired, PlateCyclerMismatch }
 import gunbc.fleet.printer_start_evidence_store { start_evidence_store, StartEvidenceStoreReady, StartEvidenceStoreUnready }
 import gunbc.fleet.printer_receipt { write_receipt }
 import gunbc.fleet.printer_credential_source { PrinterCredentialSource, HostCustodyCredentialSource, SecretManagerCredentialSource, MintAtUseCredentialSource, GooglePrinterCredentialSource, PrinterGoogleTokenSource, PrinterGoogleMintAtUse }
 import gunbc.fleet.printer_mint_at_use { resolve_printer_google_token, MintAtUseTokenPresent, MintAtUseTokenRefused }
 import gunbc.fleet.printer_credential_source { read_printer_custody_version, PrinterCustodyVersionPresent, PrinterCustodyVersionRefused }
-import gunbc.fleet.print_request { completion_text, plate_plan_file,
+import gunbc.fleet.print_request { completion_text, plate_plan_files,
   PrintRequest, PrintRequestRecord, print_attempt_id, request_record_name,
   PrintEvidence, NoRequestRecord, RecordedNotClaimed, ClaimedObserved, CompletionRecorded, CompletionRecordMismatched,
-  print_standing, print_standing_name, print_action, Prepare, RequestBedClearThenStart, RecordCompletion, ObserveOnly, Stop,
+  PrinterBusy, print_standing, print_standing_name, print_action, Prepare, RequestBedClearThenStart, RecordCompletion, ObserveOnly, Stop,
 }
-import product.printed_chassis.print_workflow { prepare_request_plate, RequestPlatePrepared, RequestPlateRefused }
+import product.printed_chassis.print_workflow { prepare_request_plates, RequestPlatePrepared, RequestPlateRefused }
 import extdeps.tools.sha256sum { sha256sum_file_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
 
 // ONE CONVERGENCE PASS OVER ONE PRINT REQUEST. Each pass reads the durable records and the printer
@@ -91,16 +93,23 @@ fn ensure_printer_state_directories(tree: HostStateTree) -> String? {
   })
 }
 
-// THE PREPARING PASS. The request's committed plate plan (artifacts/printing/<root>/<plate>.json) is the
-// placement; the recipe is the machine and process; the request is the physical printer. It needs no
+// THE PREPARING PASS. The request's committed plate plans (artifacts/printing/<root>/<plate>.json), in
+// order, are the placement; the recipe is the machine and process; the request is the physical printer. It needs no
 // credential and never contacts the printer.
 fn prepare_and_record(tree: HostStateTree, requests: PrintRequestStore, request: PrintRequest, source_revision: NonEmptyStr, run_id: String) -> RecordRead {
   let output = join([print_run_directory(tree: tree) as String, "/", request_record_name(request_id: request.request_id), "-", run_id], "")
-  let plate_file = match plate_plan_file(request: request) {
+  let plates = match plate_plan_files(request: request) {
     Present { value: p } => p
     Absent => return RecordRefused { cause: "Plate name must be lowercase letters, digits and hyphens, beginning with a letter or digit" }
   }
-  match prepare_request_plate(plate_file: plate_file, output: output, recipe: request.recipe as String, source_revision: source_revision as String, root: request.root as String) {
+  match print_recipe_from_wire(s: request.recipe as String) {
+    Absent => return RecordRefused { cause: "Unknown print recipe" }
+    Present { value: r } => match pair_recipe_with_printer(readings: plate_cycler_readings, inventory: owned_printer_inventory, recipe: r, printer: request.printer) {
+      PlateCyclerMismatch { cause: c } => return RecordRefused { cause: c as String }
+      PlateCyclerPaired => {}
+    }
+  }
+  match prepare_request_plates(plates: plates, output: output, recipe: request.recipe as String, source_revision: source_revision as String, root: request.root as String) {
     RequestPlateRefused { cause: c } => RecordRefused { cause: concat("Preparation refused: ", c) }
     RequestPlatePrepared { artifact: a, path: located } => {
       let record = PrintRequestRecord { request: request, source_revision: source_revision, artifact_sha256: a, artifact_location: located as NonEmptyStr, attempt_id: print_attempt_id(request: request, artifact_sha256: a) }
@@ -261,7 +270,11 @@ fn converge_print(tree: HostStateTree, request: PrintRequest, source_revision: N
     Present { value: report } => if claimed { ClaimedObserved { job: observe_job(text: report, remote: remote as String) } } else { RecordedNotClaimed { printer_ready: report_allows_start(text: report) } }
   }
   let standing = print_standing(evidence: evidence)
-  let name = print_standing_name(s: standing)
+  // A busy printer's standing names what it reported, so a refused start is never a guess.
+  let name = match standing {
+    PrinterBusy => match observed { Present { value: t } => join([print_standing_name(s: standing), "; printer reports ", report_readiness_reading(text: t)], "") Absent => print_standing_name(s: standing) }
+    _ => print_standing_name(s: standing)
+  }
   match print_action(s: standing) {
     Prepare => exit_failure(reason: "A recorded request cannot need preparation")
     ObserveOnly => write_receipt(printer: record.request.printer, standing: name, version: version as String, remote: remote as String, digest: record.artifact_sha256.hex as String, credential_source: credential_source)
@@ -280,9 +293,12 @@ fn converge_print(tree: HostStateTree, request: PrintRequest, source_revision: N
       let path = join([print_run_directory(tree: tree) as String, "/", record.attempt_id as String, "-", run_id, ".3mf"], "")
       let tray = match print_recipe_from_wire(s: record.request.recipe as String) {
         Absent => return exit_failure(reason: "The recorded recipe is not a declared print recipe; nothing requested or sent")
-        Present { value: recipe } => match select_ams_tray(printer: record.request.printer, material: recipe.material) {
+        Present { value: recipe } => match pair_recipe_with_printer(readings: plate_cycler_readings, inventory: owned_printer_inventory, recipe: recipe, printer: record.request.printer) {
+          PlateCyclerMismatch { cause: c } => return exit_failure(reason: concat(c as String, "; nothing requested or sent"))
+          PlateCyclerPaired => match select_ams_tray(printer: record.request.printer, material: recipe.material) {
           AmsTrayRefused { cause: c } => return exit_failure(reason: concat("AmsTrayRefused: ", c as String))
           AmsTraySelected { tray: t, slot: _ } => t
+          }
         }
       }
       if !copy_verified(record: record, path: path) { return exit_failure(reason: "The recorded artifact is missing or no longer hashes to its recorded digest; prepare under a new request id") }

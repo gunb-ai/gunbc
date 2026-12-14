@@ -21,7 +21,7 @@ import extdeps.sudo.nopasswd_execute_probe {
 }
 import std.types { NonEmptyStr, List, String, Bool, Int }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_e2d4b7, operator_host_6ce85c }
 import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
 import std.list { first_where }
 import std.disposition { Disposition, Terminal, Scaffold, ConstructionMechanism }
@@ -1159,6 +1159,22 @@ data host_administrator_allocations: List<PosixAccountAllocation> = [
     uid: 1000,
     gid: 1000,
     domain: HostLocalIdentityDomain { host: operator_host_e2d4b7 },
+    name_scheme: "executor-bootstrap-principal" as NameSchemeIdentity,
+    name_attempt: 0,
+  },
+  // dan (host-6ce85c): the account created by the operator-approved one-time hand bootstrap
+  // (gunbc.design_ruling::dan_administrator_hand_bootstrap_operator_approved_2026_12_11, D7), so its numbers are the
+  // ones useradd assigned there and are recorded, not chosen: uid 1001 and gid 1001, read back by that bootstrap
+  // session on 2026-12-11 (getent passwd and id), and uid 1001 again in the fleet's own administrator-access read,
+  // fleet-converge run 49109745910 (2026-12-13), whose receipt artifact sha256 is
+  // 867eda3d143618918212b66c3e27bce97bf7baa0f8de613d4c47d5f11db3a811. That read refused as account-not-grounded
+  // because this row did not exist; the gid is carried from the bootstrap readback, which the receipt does not print.
+  PosixAccountAllocation {
+    occurrence: PosixAccountOccurrence { host: operator_host_6ce85c, principal: FleetAccountHostAdministrator },
+    local_name: executor_bootstrap_principal.login as PosixLoginName,
+    uid: 1001,
+    gid: 1001,
+    domain: HostLocalIdentityDomain { host: operator_host_6ce85c },
     name_scheme: "executor-bootstrap-principal" as NameSchemeIdentity,
     name_attempt: 0,
   },
