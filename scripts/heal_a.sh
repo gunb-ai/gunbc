@@ -8,6 +8,7 @@ export CARGO_HOME=$HOME/.cargo
 export PATH=/opt/cargo/bin:/usr/bin:/bin
 export TMPDIR=/session-home/neat-pike-903/tmp
 unset RUSTC_WRAPPER CARGO_TARGET_DIR
+export GITHUB_SHA=$(git rev-parse HEAD)
 STAGE=${1:-build}
 case "$STAGE" in
   build)
@@ -21,10 +22,10 @@ case "$STAGE" in
     exit $rc;;
   heal_repair)
     CARGO_TARGET_DIR=/session-home/neat-pike-903/roster-target CARGO_BUILD_JOBS=2 MALLOC_ARENA_MAX=2 \
-      timeout 7200 ./target/release/gunbc run //bin:gunbc -- heal_repair_from --arg generation=0
+      timeout 10800 ./target/release/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/heal_check.dag --function heal_repair
     exit $?;;
   heal_check)
     CARGO_TARGET_DIR=/session-home/neat-pike-903/roster-target CARGO_BUILD_JOBS=2 MALLOC_ARENA_MAX=2 \
-      timeout 7200 ./target/release/gunbc run //bin:gunbc -- heal_check
+      timeout 7200 ./target/release/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/heal_check.dag --function heal_check
     exit $?;;
 esac
