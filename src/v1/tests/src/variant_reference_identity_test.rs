@@ -444,16 +444,24 @@ fn canonical_optional_sugar_still_binds() {
 
 #[test]
 fn bare_same_module_data_call_entry_is_accepted_and_emitted() {
-    // STANDING RUN-ROUTE CONSUMER (PR #18015, manager msg_3d022ad2 P1) for
-    // dag/test/fixture/same_module_data_entry.dag. compile_entry_emission over ROOTS runs the
-    // SAME demand-acquired compile route that the #17774 regression broke: the entry-module
-    // census corruption (kept authored items re-inserted as second non-equal candidates) made
-    // the effect pass refuse the fixture's BARE same-module data-value call -- "call to
+    // ON-DEMAND EVIDENCE for dag/test/fixture/same_module_data_entry.dag (PR #18015, manager
+    // msg_c246c420), NOT standing CI protection: no enrolled job executes the v1-compiler
+    // --lib population -- the required lanes were withdrawn at gunbc.rung_drop
+    // v1_required_lanes_withdrawn and the Rust unit lane left the merge path at
+    // gunbc.rung_drop.rust_unit_tests_off_the_merge_path (its restoration trigger is runner
+    // supply sufficient to re-enrol the population). The author executes this row with
+    // `cargo test --release -p v1-compiler --lib bare_same_module_data_call_entry_is_accepted
+    // _and_emitted` at the verification head; `accepted` adjudicates the emitted text, it
+    // does not execute the fixture's ProcessExit. The route exercised is the SAME
+    // demand-acquired compile route that the #17774 regression broke: the entry-module census
+    // corruption (kept authored items re-inserted as second non-equal candidates) made the
+    // effect pass refuse the fixture's BARE same-module data-value call -- "call to
     // 'zz_bare_data_rows' ... has no established callee identity" -- a refusal of a program
-    // whose callee the module itself declares. fn-to-fn calls and imported data calls escaped,
-    // so this row is the run-route discriminator; the claim twins in
-    // test.claim.same_module_data_call_witness and the fixture's own ProcessExit (it exits
-    // ExitSuccess only when the bare data call folds to 3) pin the execution leg.
+    // whose callee the module itself declares. fn-to-fn calls and imported data calls
+    // escaped, so this row is the compile-route discriminator; the claim twins in
+    // test.claim.same_module_data_call_witness pin the check-route legs. Its restoration as
+    // standing protection is an enrolled native execution control over the same behaviour,
+    // or retirement of the v1 realization.
     accepted(
         "dag/test/fixture/same_module_data_entry.dag",
         "fx_same_module_data_call",
