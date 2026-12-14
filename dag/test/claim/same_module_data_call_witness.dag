@@ -36,3 +36,24 @@ test fn bare_same_module_data_call_has_an_established_callee() -> Bool {
 test fn bare_same_module_data_call_reads_the_declared_value() -> Bool {
   fold(zz_witness_rows(), init: 0, f: (acc, x) => acc + x) == 42
 }
+
+// THE SECOND SPECIMEN OF THE SAME CUT (manager ruling msg_3550c7a7/msg_d1ae7830): the
+// generated_artifact_gate main_wet failure on dag/gunbc/fleet/printer_federation.dag:50 --
+// `filter(<same-module data>(), p => any(<same-module data>(), c => ...))`, a builtin head applied
+// to a same-module nullary data call with a lambda argument -- refused on main with
+// "function 'any' not found in scope" (0 held / 1 unobserved at 18afe271a5a, executed) and HELD at
+// 280c053f381 (executed). It shares this file's root: the same re-insertion corrupted the enclosing
+// call's head resolution, not only a direct callee. The control keeps the printer's spelling --
+// builtin head, data-call argument position, lambda argument whose body calls another builtin over
+// a second data call -- and pins the value, so a head that resolved to the wrong target answers
+// false. At this head the printer label itself is HELD outcome=Pass (see PR receipt).
+data zz_witness_checked: List<Int> = [40, 2]
+data zz_witness_pin_list: List<Int> = [40, 7]
+
+fn zz_witness_all_pins_checkable() -> Bool {
+  (filter(zz_witness_checked(), p => any(zz_witness_pin_list(), c => c == p)) |> count) == 1
+}
+
+test fn builtin_head_resolves_over_a_same_module_data_call_argument() -> Bool {
+  zz_witness_all_pins_checkable()
+}
