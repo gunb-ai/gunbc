@@ -1,0 +1,104 @@
+module test.claim.compute.restricted_compile_compiler_artifact_wet_witness
+
+// THE COMPILER-ARTIFACT CONSULT THROUGH THE REAL STORE (extdeps.realization.materialization_store_local), opened
+// the way the route opens it (gunbc.compute.work_provider_local compute_store_open) under the catalog the
+// restricted-compile serving scope declares, at a throwaway /tmp/gunbc_cartifact.* root removed before returning.
+//
+// This is the executable HIT/MISS control for the gate: a committed executable-plus-build-diagnostics pair is
+// FOUND under exactly its own key and read back BYTE-FOR-BYTE (so the miss arm really persisted both parts), a
+// record is ABSENT before it is committed, and a request whose causal axes differ reads ABSENT rather than
+// borrowing another generation's compiler. The full six-axis load-bearing law is proven against the provider's own
+// request_key in the dry witness; here we prove the store actually serves the pair and only the pair.
+//
+// Effects: shell.Mktemp.DirWithTemplate, the store's own reads and writes, shell.Remove.RecursiveForce.
+
+import extdeps.shell
+import std.types { String, Bool }
+import std.materialization_provider { ArtifactRequest }
+import std.materialization_store_grant { PersistentInstanceWorkspace, WitnessScratchRoot }
+import gunbc.persistent_instance_roots { RestrictedCompileServing }
+import gunbc.materialization_store_budgets { materialization_store_family_budgets_for }
+import gunbc.compute.work_provider_local { ComputeStore }
+import gunbc.compute.restricted_compile_compiler_artifact {
+  CompilerArtifactAxes, CompilerArtifact,
+  restricted_compile_compiler_artifact_request, restricted_compile_compiler_artifact_read, restricted_compile_compiler_artifact_commit,
+  RestrictedCompileCompilerArtifactFound, RestrictedCompileCompilerArtifactAbsent, RestrictedCompileCompilerArtifactRefused,
+  RestrictedCompileCompilerArtifactCommitted, RestrictedCompileCompilerArtifactCommitRefused,
+}
+
+fn w_axes() -> CompilerArtifactAxes {
+  CompilerArtifactAxes {
+    producer_compiler: "sha256:producer-1",
+    source_closure: "closure-1",
+    target_model: "rust",
+    toolchain: "rustc-1.93.0",
+    build_configuration: "release",
+    required_lens_contract: "lens-contract-1",
+  }
+}
+
+fn w_artifact() -> CompilerArtifact {
+  CompilerArtifact { executable: "exe-bytes-1", diagnostics: "cargo: build ran, exit 0, 3 warnings" }
+}
+
+fn w_store(root_path: String) -> ComputeStore {
+  ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: materialization_store_family_budgets_for(root: PersistentInstanceWorkspace { scope: RestrictedCompileServing }) }
+}
+
+// "committed", "refused", or "malformed" for the commit; the byte-for-byte verdict is carried by the read.
+fn commit_word(store: ComputeStore, axes: CompilerArtifactAxes, artifact: CompilerArtifact) -> String {
+  match restricted_compile_compiler_artifact_commit(store: store, request: restricted_compile_compiler_artifact_request(axes: axes), artifact: artifact) {
+    RestrictedCompileCompilerArtifactCommitted => "committed"
+    RestrictedCompileCompilerArtifactCommitRefused { detail: _ } => "refused"
+  }
+}
+
+// "found" only when the record reads back with BOTH parts equal to what was committed; "found-other" if a part
+// differs (the persisted bytes are not what the miss arm wrote); "absent"; "refused".
+fn read_word(store: ComputeStore, axes: CompilerArtifactAxes, expected: CompilerArtifact) -> String {
+  match restricted_compile_compiler_artifact_read(store: store, request: restricted_compile_compiler_artifact_request(axes: axes)) {
+    RestrictedCompileCompilerArtifactAbsent => "absent"
+    RestrictedCompileCompilerArtifactRefused { detail: _ } => "refused"
+    RestrictedCompileCompilerArtifactFound { artifact } =>
+      if artifact.executable == expected.executable && artifact.diagnostics == expected.diagnostics { "found" } else { "found-other" }
+  }
+}
+
+// A COMMITTED PAIR IS FOUND UNDER ITS KEY AND UNDER NO OTHER. Before the commit the record is absent; after it the
+// same six axes read the committed executable and diagnostics BYTE FOR BYTE; and moving any causal axis -- a
+// different OBSERVED producer, a different toolchain, a different build configuration -- reads ABSENT, never
+// borrowing the committed generation. This is the gate's hit/miss consultation, by real execution.
+test fn a_committed_pair_is_found_under_its_key_and_under_no_other_by_real_execution() -> Bool {
+  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_cartifact.XXXXXX").path
+  let store = w_store(root_path: root_path)
+  let base = w_axes()
+  let exe = w_artifact()
+  let before = read_word(store: store, axes: base, expected: exe)
+  let committed = commit_word(store: store, axes: base, artifact: exe)
+  let again = read_word(store: store, axes: base, expected: exe)
+  let other_producer = CompilerArtifactAxes { producer_compiler: "sha256:producer-2", source_closure: base.source_closure, target_model: base.target_model, toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract }
+  let other_toolchain = CompilerArtifactAxes { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: "rustc-1.94.0", build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract }
+  let other_configuration = CompilerArtifactAxes { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: base.toolchain, build_configuration: "debug", required_lens_contract: base.required_lens_contract }
+  let verdict =
+    before == "absent" && committed == "committed" && again == "found"
+      && read_word(store: store, axes: other_producer, expected: exe) == "absent"
+      && read_word(store: store, axes: other_toolchain, expected: exe) == "absent"
+      && read_word(store: store, axes: other_configuration, expected: exe) == "absent"
+  let removed = shell.Remove.RecursiveForce(path: root_path)
+  verdict && removed.success
+}
+
+// THE COMMITTED PAIR PERSISTS ACROSS A FRESH OPEN. Committing the executable and diagnostics under a key makes them
+// readable from a SEPARATELY opened ComputeStore on the same root -- so the miss arm's commit really wrote durable
+// bytes to the store, not a value that lives only inside one call. A fresh store value over the same throwaway root
+// finds the pair byte for byte.
+test fn the_committed_pair_survives_a_fresh_open_of_the_store_by_real_execution() -> Bool {
+  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_cartifact.XXXXXX").path
+  let base = w_axes()
+  let exe = w_artifact()
+  let committed = commit_word(store: w_store(root_path: root_path), axes: base, artifact: exe)
+  let reopened = read_word(store: w_store(root_path: root_path), axes: base, expected: exe)
+  let verdict = committed == "committed" && reopened == "found"
+  let removed = shell.Remove.RecursiveForce(path: root_path)
+  verdict && removed.success
+}

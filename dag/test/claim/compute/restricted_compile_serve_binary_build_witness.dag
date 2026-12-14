@@ -18,12 +18,14 @@ import gunbc.compute.restricted_compile_units {
 }
 import gunbc.compute.restricted_compile_serve { restricted_compile_standing_for_host }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_times_for_host, RestrictedCompileTimesDerived, RestrictedCompileTimesMeasuring, RestrictedCompileTimesRefused }
+import gunbc.compute.work_provider_local { ComputeStore }
+import std.materialization_store_grant { WitnessScratchRoot }
 import gunbc.compute.restricted_compile_setup {
   restricted_compile_serve_binary_producers, restricted_compile_serve_binary_producer_in, RestrictedCompileServeBinaryProducerRow,
   ServeBinaryProducerSelected, ServeBinaryProducerUndeclared, ServeBinaryProducerAmbiguous, ServeBinaryNamedAtApply, ServeBinaryBuiltWithTheBundle,
   restricted_compile_serve_binary_build_for, RestrictedCompileServeBinaryBuild, ServeBinaryNotBuiltHere, ServeBinaryBuildPlanned, ServeBinaryBuildRefused, ServeBinaryBuildMiss, ServeBinaryBuildReuse,
   restricted_compile_serve_binary_scratch, restricted_compile_setup_plan, restricted_compile_setup_plan_of, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable,
-  RestrictedCompileSetupStep, SetupServeBinaryBuild, SetupServeBinary, ServeBinaryFromApplyArgument, ServeBinaryFromTheBuild,
+  RestrictedCompileSetupStep, SetupServeBinaryBuild, SetupServeBinary, ServeBinaryFromApplyArgument, ServeBinaryFromTheBuild, ServeBinaryFromStore, SetupServeBinaryCommit, CompilerArtifactAxes,
   restricted_compile_apply_serve_binary_refusal, restricted_compile_setup_step_line,
 }
 
@@ -189,6 +191,7 @@ fn w_installs_from(steps: List<RestrictedCompileSetupStep>, from_build: Bool) ->
     SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source } => match source {
       ServeBinaryFromApplyArgument => if from_build { [] } else { [""] }
       ServeBinaryFromTheBuild { path } => if from_build { [path] } else { [] }
+      ServeBinaryFromStore { store: _, axes: _ } => if from_build { [] } else { ["store"] }
     }
     _ => []
   })
@@ -198,32 +201,53 @@ type WScan {
   at: Int
   directory: Int
   build: Int
+  commit: Int
   install: Int
 }
 
 fn w_order(steps: List<RestrictedCompileSetupStep>, scratch: String) -> WScan {
-  fold(steps, init: WScan { at: 0, directory: -1, build: -1, install: -1 }, f: (acc, st) => {
+  fold(steps, init: WScan { at: 0, directory: -1, build: -1, commit: -1, install: -1 }, f: (acc, st) => {
     let line = restricted_compile_setup_step_line(step: st)
     WScan {
       at: acc.at + 1,
       directory: if acc.directory < 0 && starts_with(s: line, prefix: concat(concat("directory ", scratch), " ")) { acc.at } else { acc.directory },
       build: match st { SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command: _, built: _ } => acc.at  _ => acc.build },
+      commit: match st { SetupServeBinaryCommit { store: _, axes: _, built: _, diagnostics_path: _ } => acc.at  _ => acc.commit },
       install: match st { SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source: _ } => acc.at  _ => acc.install },
     }
   })
 }
 
-// The plan carries the build where the producer is the host: the account's scratch among its directories, then the
-// build, then the install taking the build's output -- and the install from the argument where it is not. A build
-// the plan cannot write refuses the whole plan. RED: the build dropped from the plan, the install reading the
-// argument on a building host, or the build ordered after the install.
-test fn the_plan_builds_before_it_installs_where_the_host_is_the_producer() -> Bool {
+// A MISS build for the x86_64 producer host: the planned command, carried with the store+axes a MISS commits
+// through. The store and axes ride unexecuted here (this is a plan-shape check, not a store run), so any well-formed
+// store root is fine -- it is only placed into SetupServeBinaryCommit and read back by the step list, never opened.
+fn w_dummy_axes() -> CompilerArtifactAxes {
+  CompilerArtifactAxes { producer_compiler: "sha256:p", source_closure: "s", target_model: "rust", toolchain: "t", build_configuration: "release", required_lens_contract: "l" }
+}
+
+fn w_x86_miss() -> RestrictedCompileServeBinaryBuild {
   match w_x86_build() {
-    ServeBinaryBuildPlanned { scratch, command: _, built } => {
-      let steps = w_plan(build: w_x86_build())
+    ServeBinaryBuildPlanned { scratch, command, built } => ServeBinaryBuildMiss { scratch: scratch, command: command, built: built, store: ComputeStore { root: WitnessScratchRoot { root: "/tmp/gunbc-structural-unused" }, budgets: [] }, axes: w_dummy_axes() }
+    _ => ServeBinaryNotBuiltHere
+  }
+}
+
+fn w_x86_reuse() -> RestrictedCompileServeBinaryBuild {
+  ServeBinaryBuildReuse { store: ComputeStore { root: WitnessScratchRoot { root: "/tmp/gunbc-structural-unused" }, budgets: [] }, axes: w_dummy_axes() }
+}
+
+// The plan carries the build where the producer is the host: the account's scratch among its directories, then the
+// build, then the commit of the executable-plus-diagnostics pair, then the install taking the build's output --
+// and the install from the argument where the host is not the producer. A build the plan cannot write refuses the
+// whole plan. RED: the build dropped from the plan, the commit dropped or ordered before the build (so a failed
+// build could commit), the install reading the argument on a building host, or the build ordered after the install.
+test fn the_plan_builds_before_it_installs_where_the_host_is_the_producer() -> Bool {
+  match w_x86_miss() {
+    ServeBinaryBuildMiss { scratch, command: _, built, store: _, axes: _ } => {
+      let steps = w_plan(build: w_x86_miss())
       let order = w_order(steps: steps, scratch: scratch)
       count(steps) > 0
-        && order.directory >= 0 && order.directory < order.build && order.build < order.install
+        && order.directory >= 0 && order.directory < order.build && order.build < order.commit && order.commit < order.install
         && w_installs_from(steps: steps, from_build: true) == [built]
         && count(w_installs_from(steps: steps, from_build: false)) == 0
         && count(w_installs_from(steps: w_plan(build: ServeBinaryNotBuiltHere), from_build: false)) == 1
@@ -234,11 +258,24 @@ test fn the_plan_builds_before_it_installs_where_the_host_is_the_producer() -> B
   }
 }
 
+// THE HIT DROPS THE BUILD. Where the compiler artifact is already committed (ServeBinaryBuildReuse), the plan
+// installs the committed executable straight from the store and emits NEITHER a cargo build NOR a commit -- the
+// unconditional per-request build is deleted on the reuse path. RED: a HIT that still builds (a build step appears),
+// still commits, or installs from the apply argument instead of the committed executable.
+test fn a_hit_installs_the_committed_executable_with_no_build_and_no_commit() -> Bool {
+  let steps = w_plan(build: w_x86_reuse())
+  count(steps) > 0
+    && !any(steps, st => match st { SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command: _, built: _ } => true  _ => false })
+    && !any(steps, st => match st { SetupServeBinaryCommit { store: _, axes: _, built: _, diagnostics_path: _ } => true  _ => false })
+    && count(w_installs_from(steps: steps, from_build: true)) == 0
+    && w_installs_from(steps: steps, from_build: false) == ["store"]
+}
+
 // serve_binary= follows the plan: required by absolute path where the install reads it, refused where the host
 // builds, because a named binary beside the built one is a second producer. RED: an argument admitted on a building
 // host, or an install from the argument with none given.
 test fn the_apply_refuses_a_named_binary_where_the_host_builds_its_own() -> Bool {
-  let building = w_plan(build: w_x86_build())
+  let building = w_plan(build: w_x86_miss())
   let naming = w_plan(build: ServeBinaryNotBuiltHere)
   count(building) > 0 && count(naming) > 0
     && w_admitted(r: restricted_compile_apply_serve_binary_refusal(steps: building, serve_binary_source: ""))

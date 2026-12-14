@@ -10,7 +10,8 @@ module test.claim.compute.restricted_compile_compiler_artifact_witness
 
 import std.types { String, Bool }
 import std.materialization_provider { request_key, ArtifactRequest }
-import std.materialization_object { StoreLookupMiss, StoreLookupRefused, StoreLookupObjectMalformed }
+import std.materialization_object { StoreLookupMiss, StoreLookupRefused, StoreLookupObjectMalformed, StoreLookupPayloadMissing }
+import std.judgment_contract { output_native_compiler_build_diagnostics }
 import gunbc.compute.restricted_compile_compiler_artifact {
   CompilerArtifactAxes, restricted_compile_compiler_artifact_request, restricted_compile_compiler_artifact_read_decide,
   RestrictedCompileCompilerArtifactFound, RestrictedCompileCompilerArtifactAbsent, RestrictedCompileCompilerArtifactRefused,
@@ -71,13 +72,27 @@ test fn a_miss_reads_as_absent_not_a_refusal() -> Bool {
   }
 }
 
-// CORRUPT ARM (a): a store refusal on the object bytes is a TYPED REFUSAL -- never a miss, never a build.
-// The other corrupt arm -- a HIT that does not carry the executable-plus-build-diagnostics pair -- is a HIT
-// shape, exercised in part 2 against a committed store record (it needs a real StoreLookupHit, not a
-// hand-built one). Here the store-refusal arm proves the same fail-closed law on the read path's refusal arm.
+// CORRUPT ARM (a): a store refusal on the object BYTES (the stored content fails the object digest) is a
+// TYPED REFUSAL -- never a miss, never a build. This is the read path's refusal arm; the pair round-trip
+// through the real store (a well-formed executable+diagnostics record reads as Found under its key) is
+// exercised by real execution in restricted_compile_compiler_artifact_wet_witness.
 test fn a_corrupt_committed_object_is_a_typed_refusal_not_a_miss() -> Bool {
   let k = request_key(req: restricted_compile_compiler_artifact_request(axes: w_axes()))
   match restricted_compile_compiler_artifact_read_decide(lookup: StoreLookupRefused { key: k, refusal: StoreLookupObjectMalformed { cause: "tampered" } }) {
+    RestrictedCompileCompilerArtifactAbsent => false
+    RestrictedCompileCompilerArtifactFound { artifact: _ } => false
+    RestrictedCompileCompilerArtifactRefused { detail: _ } => true
+  }
+}
+
+// CORRUPT ARM (b): the payload set is not the executable-plus-build-diagnostics pair. The store's own manifest
+// (whose parts the request's judgment contract declares) refuses such a commit and surfaces it on lookup as a
+// PAYLOAD-MISSING refusal; the route maps it to the same TYPED REFUSAL as a corrupt digest -- never a miss, never
+// a fallback build -- and the read's Hit arm independently guards that a found record carries BOTH parts. So a
+// compiler whose build diagnostics were dropped cannot read as a reusable artifact.
+test fn a_record_whose_payload_is_not_the_pair_is_a_typed_refusal_not_a_miss() -> Bool {
+  let k = request_key(req: restricted_compile_compiler_artifact_request(axes: w_axes()))
+  match restricted_compile_compiler_artifact_read_decide(lookup: StoreLookupRefused { key: k, refusal: StoreLookupPayloadMissing { part: output_native_compiler_build_diagnostics } }) {
     RestrictedCompileCompilerArtifactAbsent => false
     RestrictedCompileCompilerArtifactFound { artifact: _ } => false
     RestrictedCompileCompilerArtifactRefused { detail: _ } => true
