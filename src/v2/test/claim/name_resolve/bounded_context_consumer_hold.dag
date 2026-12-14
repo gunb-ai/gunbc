@@ -148,6 +148,24 @@ fn rcch_lookup_identity_v() -> Bool {
           let _m2 = rcch_mark(field: "c1_importer_mismatch", value: to_string(value: imp_bad))
           let _m3 = rcch_mark(field: "c1_census_equal", value: to_string(value: census_equal))
           let _m4 = rcch_mark(field: "c1_census_only_full", value: to_string(value: census_only_full))
+          let census_both_absent = std.algebra.fold_list(
+            xs: census,
+            empty: 0,
+            cons: fn(acc, k) { if rcch_pair_digest(b: b, f: f, k: k) == 0 { acc + 1 } else { acc } }
+          )
+          let census_diff = std.algebra.fold_list(
+            xs: census,
+            empty: 0,
+            cons: fn(acc, k) { if rcch_pair_digest(b: b, f: f, k: k) == -3 { acc + 1 } else { acc } }
+          )
+          let census_only_b = std.algebra.fold_list(
+            xs: census,
+            empty: 0,
+            cons: fn(acc, k) { if rcch_pair_digest(b: b, f: f, k: k) == -4 { acc + 1 } else { acc } }
+          )
+          let _m5 = rcch_mark(field: "c1_census_both_absent", value: to_string(value: census_both_absent))
+          let _m6 = rcch_mark(field: "c1_census_present_diff", value: to_string(value: census_diff))
+          let _m7 = rcch_mark(field: "c1_census_only_bounded", value: to_string(value: census_only_b))
           (std.algebra.length(xs: imp) > 0) && (imp_bad == 0) && (std.algebra.length(xs: census) > 0)
         }
       }
