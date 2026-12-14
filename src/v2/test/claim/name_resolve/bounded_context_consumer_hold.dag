@@ -310,16 +310,118 @@ fn body_read_refused() -> std.process.ProcessExit {
   }
 }
 
+// THE CENSUS-SIDE SUBJECT: the head of still-crab-611's census roster. The residency pair below
+// asks the bounded door about a module that lives ONLY on the census side; the roster tie cell
+// binds this fixture to the LIVE roster so a roster change moves the pair's meaning loudly.
+data rcch_census_subject_home: String = "v2.lens.simulated_relationship"
+
+fn rcch_subject_segments(h1: Symbol, h2: Symbol, h3: Symbol) -> Bool {
+  v2.std.node.symbol_eq(a: h1, b: v2.std.node.symbol_intern_lexeme(lexeme: "v2"))
+    && v2.std.node.symbol_eq(a: h2, b: v2.std.node.symbol_intern_lexeme(lexeme: "lens"))
+    && v2.std.node.symbol_eq(a: h3, b: v2.std.node.symbol_intern_lexeme(lexeme: "simulated_relationship"))
+}
+
+fn rcch_census_subject_in_live_roster_v() -> Bool {
+  let keys = rcch_census_keys()
+  std.algebra.fold_list(
+    xs: keys,
+    empty: false,
+    cons: fn(acc, k) {
+      if acc {
+        true
+      } else {
+        match k {
+          Cons { head: h1, tail: Cons { head: h2, tail: Cons { head: h3, tail: _ } } } => rcch_subject_segments(h1: h1, h2: h2, h3: h3)
+          _ => false
+        }
+      }
+    }
+  )
+}
+
+// Residency pair over ONE admission from the ONE producer: the bounded door must refuse a
+// census-side module at the provider with the standing resolve_module_not_found clause (the
+// census rows never turn the name table into a compiler), and the full side must resolve it --
+// or refuse for some reason OTHER than module-not-found, which is resolution depth, not scope
+// (still-crab-611's twin semantics for the scope leg).
+fn rcch_census_subject_refused_in_bounded_v() -> Bool {
+  match v2.test.claim.name_resolve.bounded_context_census_entries.read_full(home: rcch_census_subject_home) {
+    Absent => false
+    Present { value: t } =>
+      match v2.lens.reference_deps.admission_from_module_root(root: t.root) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
+          match rcch_bounded_context() {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
+            v2.std.diagnostic.Accepted { value: b, diagnostics: _ } =>
+              match v2.compiler.name_resolve.resolve_in_context(context: v2.std.diagnostic.Accepted { value: b, diagnostics: None }, admission: admission).resolved {
+                v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^resolve_module_not_found)
+                v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+              }
+          }
+      }
+  }
+}
+
+fn rcch_census_subject_resolves_in_full_v() -> Bool {
+  match v2.test.claim.name_resolve.bounded_context_census_entries.read_full(home: rcch_census_subject_home) {
+    Absent => false
+    Present { value: t } =>
+      match v2.lens.reference_deps.admission_from_module_root(root: t.root) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
+          match rcch_full_context() {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
+            v2.std.diagnostic.Accepted { value: f, diagnostics: _ } =>
+              match v2.compiler.name_resolve.resolve_in_context(context: v2.std.diagnostic.Accepted { value: f, diagnostics: None }, admission: admission).resolved {
+                v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+                v2.std.diagnostic.Rejected { diagnostics: d } => !v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^resolve_module_not_found)
+              }
+          }
+      }
+  }
+}
+
+fn census_subject_in_live_roster() -> std.process.ProcessExit {
+  if rcch_census_subject_in_live_roster_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcch: census subject is not a row of the live census roster")
+  }
+}
+
+fn census_subject_refused_in_bounded() -> std.process.ProcessExit {
+  if rcch_census_subject_refused_in_bounded_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcch: census-side subject was not refused at the provider by the bounded door")
+  }
+}
+
+fn census_subject_resolves_in_full() -> std.process.ProcessExit {
+  if rcch_census_subject_resolves_in_full_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcch: census-side subject did not resolve on the full side")
+  }
+}
+
 fn claim_all() -> std.process.ProcessExit {
   let c1 = rcch_lookup_identity_v()
   let c2 = rcch_type_params_identity_v()
   let c3 = rcch_service_payload_identity_v()
   let c4 = rcch_importer_subject_resolves_both_v()
+  let c5 = rcch_census_subject_in_live_roster_v()
+  let c6 = rcch_census_subject_refused_in_bounded_v()
+  let c7 = rcch_census_subject_resolves_in_full_v()
   let _a = rcch_mark(field: "c1_lookup_identity", value: to_string(value: c1))
   let _b = rcch_mark(field: "c2_type_params_identity", value: to_string(value: c2))
   let _c = rcch_mark(field: "c3_service_payload_identity", value: to_string(value: c3))
   let _d = rcch_mark(field: "c4_importer_subject_both", value: to_string(value: c4))
-  if c1 && c2 && c3 && c4 {
+  let _e = rcch_mark(field: "c5_census_subject_in_roster", value: to_string(value: c5))
+  let _f = rcch_mark(field: "c6_census_refused_bounded", value: to_string(value: c6))
+  let _g = rcch_mark(field: "c7_census_resolves_full", value: to_string(value: c7))
+  if c1 && c2 && c3 && c4 && c5 && c6 && c7 {
     std.process.ExitSuccess
   } else {
     std.process.exit_failure(reason: "rcch: claim_all sees failed cells; read the marks (stub cells are not in claim_all)")
