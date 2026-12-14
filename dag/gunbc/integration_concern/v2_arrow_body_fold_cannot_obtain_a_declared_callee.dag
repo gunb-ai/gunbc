@@ -1,0 +1,149 @@
+module gunbc.integration_concern.v2_arrow_body_fold_cannot_obtain_a_declared_callee
+
+// THE v2 ARROW-BODY FOLD HAS NO ADMITTED WAY TO OBTAIN A DECLARED CALLEE.
+// `v2.std.compilers.target_model`'s arrow-body fold projects a call only when the operator child is an `Atom`:
+// `v2.compiler.target_serialize translate_project_transform_surface_or_callable_in_arrow_scope` accepts an
+// `Atom` (surface operator, else the positional callable path
+// `v2.std.compilers.target_model target_project_transform_callable_apply_in_arrow_scope`) and refuses every other
+// kind -- `Conj | Disj | Arrow | Instantiation | ComputationNode` -- with
+// `target_value_expr_reason_transform_shape_invalid` located at the operator child. A callee that resolves to a
+// declaration arrives path-shaped, so the one fact that makes a call a USER call is what disqualifies it from the
+// only branch that admits one. And the callee name the callable path does obtain comes from the occurrence's own
+// SPELLING: `target_transform_surface_op_atom` yields an `Atom`'s identity Symbol, and a non-`Atom` falls to
+// `target_value_expr_local_reference_leaf`, which reads a parameter path's last segment or a lexical label.
+// `v2.compiler.resolve`'s `occurrence_resolutions` -- the record that says which declaration the occurrence
+// resolved to -- is consulted nowhere on that path, and the fold's own entry receives an emitted `Node` rather
+// than an inferred tree, so no resolve index is in scope there at all.
+//
+// THE SEED EMITTER HAS THE REQUIREMENT, BY ANOTHER PROJECTION, WHICH IS WHY THIS IS A GAP AND NOT A DISPUTE.
+// `v1.compiler.emit_rust` and `src/v1/05_emit.dag` carry a symbol index and join a qualified path from a
+// binding's path when they spell a reference, so the same-module and foreign calls throughout the compiler
+// closure emit today. Those emissions are the SEED's: `src/v1/stage0/src/cli_run/native_lane_runner.rs` announces
+// "v2-native-cli: v1 -> v2 -- seed emits <entry>, assembles the crate, and builds it", and the CI step
+// "emit and build //gunbc/instruments:v2-native-cli" runs the seed binary. The v2 fold enters afterwards, as the
+// door. So the scoped claim is: NOTHING HAS EVER PRESENTED A DECLARED CALLEE TO THE v2 FOLD; the seed emitter
+// does it daily, by a different projection. Every existing green control through
+// `target_project_arrow_body_to_value_expression` builds its callee as an `Atom` by hand
+// (`v2.test.claim.emit.bind_tail_is_an_expression probe_atom`,
+// `v2.test.claim.manual.fold_call_closure_emit fold_call_atom`, and the hand-built table fixture used by
+// `v2.test.claim.manual.add_body_value_expression_fold_typescript`), so none has contradicted the `Atom`-only arm.
+//
+// SEMANTIC HOME AND DISPOSITION. The home is the fold's callable path, so the fix is not a new model: the fold
+// already has the target row for calls (`TargetCallApplyShape`) and the positional callable path, and lacks only
+// an admitted read of the callee's declaration. It is being integrated by the first slice of roadmap node
+// `native-test-verdict-realization`, which threads the resolved-declaration projection from the two self-host
+// emit routes into that one arm and makes the channel REPLACE the spelling read at the callee; the row closes
+// with the revision that lands it. The code comment at the serialize entry is not this record.
+
+import std.algebra { FreeSemigroup }
+import std.optional { Absent }
+import std.decl_ref { decl_ref }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern {
+  CitesDeclaration,
+  ConcernSighting,
+  ExistingHome,
+  IntegrationConcern,
+  PreservedObligation,
+  RequirementUnestablished,
+  SuspectedCapabilityGap,
+  Triaged,
+}
+
+data v2_arrow_body_fold_cannot_obtain_a_declared_callee: IntegrationConcern = IntegrationConcern {
+  identity: "v2_arrow_body_fold_cannot_obtain_a_declared_callee",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(
+      module_path: "v2.std.compilers.target_model",
+      decl_name: "target_project_transform_callable_apply_in_arrow_scope",
+    ),
+    requirement: "the arrow-body fold can obtain the declaration a call's operator occurrence resolved to, so a test fn that reaches a helper in its own module emits and runs under cargo test instead of refusing with target_value_expr_reason_transform_shape_invalid at the operator child",
+    standing: RequirementUnestablished {
+      decided_by: "read at rev dfe61466bc217aa356ae97e239011d9e7748eecc: the non-`Atom` operator-child arms of v2.compiler.target_serialize translate_project_transform_surface_or_callable_in_arrow_scope refuse transform_shape_invalid at the child; the measured refusal on a same-module test-to-helper call was located at bytes 1577..1586 of the fixture, which are exactly the 9-byte identifier of the callee, so the callee arrived path-shaped and never reached the callable path; and the callee name on that path comes from target_transform_surface_op_atom or target_value_expr_local_reference_leaf, both of which read the node, never v2.compiler.resolve's occurrence_resolutions"
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(
+      module_path: "v2.compiler.target_serialize",
+      decl_name: "translate_project_transform_surface_or_callable_in_arrow_scope",
+    ),
+    tail: [
+      decl_ref(
+        module_path: "v2.std.compilers.target_model",
+        decl_name: "target_project_transform_callable_apply_in_arrow_scope",
+      ),
+      decl_ref(
+        module_path: "v2.std.compilers.target_model",
+        decl_name: "target_transform_surface_op_atom",
+      ),
+      decl_ref(
+        module_path: "v2.std.compilers.target_model",
+        decl_name: "target_value_expr_local_reference_leaf",
+      ),
+      decl_ref(module_path: "v2.compiler.program_partition", decl_name: "emit_partition_arrow_body_behavior_source"),
+      decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "TargetCallApplyShape"),
+    ],
+  },
+  question: "How does the v2 arrow-body fold obtain the declaration a call's operator occurrence resolved to -- the same fact the seed emitter gets from its symbol index -- so a slice's test reaching its helper emits, and a callee resolved outside the emitting module refuses with its own typed reason instead of binding by name?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "dfe61466bc217aa356ae97e239011d9e7748eecc",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration {
+          declaration: decl_ref(
+            module_path: "v2.compiler.target_serialize",
+            decl_name: "translate_project_transform_surface_or_callable_in_arrow_scope",
+          ),
+        },
+        tail: [
+          CitesDeclaration {
+            declaration: decl_ref(
+              module_path: "v2.std.compilers.target_model",
+              decl_name: "target_value_expr_local_reference_leaf",
+            ),
+          },
+          CitesDeclaration {
+            declaration: decl_ref(
+              module_path: "v2.compiler.program_partition",
+              decl_name: "emit_partition_arrow_body_behavior_source",
+            ),
+          },
+        ],
+      },
+      account: "Found while realizing the first slice of roadmap node native-test-verdict-realization: the slice's subject is one test plus one helper it reaches, and the pair without the call (a test whose body is the match itself) emitted through the door and answered under cargo test at rev 85019137835468306380f6fd10384ae6281c2bc8, while the pair WITH the call was refused by the fold at the operator child -- reason target_value_expr_reason_transform_shape_invalid at bytes 1577..1586 of the fixture, those bytes being the callee identifier alone (door binary sha256 86ddb5644e7add5881010e29b5e30db4e88e7147443137993efcd2197af35680). Reading why, the fold's callable path was shown to obtain a callee only from an `Atom` identity or a node-read label, and the controls that exercise it build an `Atom` callee by hand, so the fold has never been shown to admit a declared callee at all. The green native closure in v2-bootstrap is the seed's emission, not the fold's.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome {
+      model: decl_ref(
+        module_path: "v2.std.compilers.target_model",
+        decl_name: "target_project_transform_callable_apply_in_arrow_scope",
+      ),
+    },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(
+          module_path: "v2.std.compilers.target_model",
+          decl_name: "target_project_transform_callable_apply_in_arrow_scope",
+        ),
+        control: decl_ref(
+          module_path: "v2.test.claim.emit.bind_tail_is_an_expression",
+          decl_name: "target_project_arrow_body_to_value_expression",
+        ),
+        statement: "hand-built `Atom` operators keep projecting unchanged -- the surface-operator and callable paths must still accept an authored `Atom` callee exactly as today, and a kernel surface operator still resolves through dag_surface_operator_canonicalization_member",
+      },
+      PreservedObligation {
+        holder: decl_ref(
+          module_path: "v2.compiler.target_serialize",
+          decl_name: "translate_project_transform_surface_or_callable_in_arrow_scope",
+        ),
+        control: Absent,
+        statement: "every non-`Atom`, non-path-shaped operator child keeps refusing as it does today, and a declared callee with no resolution record, or with the channel absent, refuses typed and tellable apart from target_value_expr_reason_transform_shape_invalid",
+      },
+    ],
+    next: climbs_when(
+      "the resolved-declaration projection reaches the fold's operator-child arm from the two self-host emit routes, so a same-module declared callee emits and a foreign one refuses with its own typed reason",
+    ),
+  },
+}
