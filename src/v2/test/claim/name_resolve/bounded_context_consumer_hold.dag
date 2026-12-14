@@ -333,32 +333,42 @@ fn body_read_refused() -> std.process.ProcessExit {
 // tie cell binds this fixture to the LIVE census roster so a roster move changes its meaning loudly.
 data rcch_census_subject_home: String = "v2.lens.mock_totality"
 
-fn rcch_qn_third_from_front(key: v2.std.qualified_name.QualifiedName) -> Bool {
-  match v2.std.qualified_name.qualified_name_last_segment(qn: key) {
-    Present { value: s3 } => {
-      let k2 = v2.std.qualified_name.qualified_name_init(qn: key)
-      match v2.std.qualified_name.qualified_name_last_segment(qn: k2) {
-        Present { value: s2 } => {
-          let k1 = v2.std.qualified_name.qualified_name_init(qn: k2)
-          match v2.std.qualified_name.qualified_name_last_segment(qn: k1) {
-            Present { value: s1 } =>
-              v2.std.node.symbol_eq(a: s1, b: v2.std.node.symbol_intern_lexeme(lexeme: "v2"))
-                && v2.std.node.symbol_eq(a: s2, b: v2.std.node.symbol_intern_lexeme(lexeme: "lens"))
-                && v2.std.node.symbol_eq(a: s3, b: v2.std.node.symbol_intern_lexeme(lexeme: "mock_totality"))
-            Absent => false
+// Ordered prefix test on the dotted text: the segment state machine walks the split ONCE from the
+// head, requiring [v2, lens, leaf] as the FIRST three segments (state only advances in order, any
+// mismatch parks the fold). Segment reads go through qualified_name_to_dotted_string +
+// string_split, not the tail-side last_segment readers (which read from the END of the spine).
+// The delimiter is the unicode scalar 46 ('.'), the value of v2.std.qualified_name's own
+// qualified_name_dotted_delimiter (std.types.Char is branded Int).
+fn rcch_qn_under_leaf(key: v2.std.qualified_name.QualifiedName, leaf: String) -> Bool {
+  let segs = v2.std.text.string_split(
+    source: v2.std.qualified_name.qualified_name_to_dotted_string(qn: key),
+    delimiter: FreeSemigroup { head: 46, tail: std.algebra.Empty }
+  )
+  let final = std.algebra.fold_list(
+    xs: segs,
+    empty: 0,
+    cons: fn(acc, seg) {
+      if acc == 0 {
+        if seg == "v2" { 1 } else { -1000 }
+      } else {
+        if acc == 1 {
+          if seg == "lens" { 2 } else { -1000 }
+        } else {
+          if acc == 2 {
+            if seg == leaf { 3 } else { -1000 }
+          } else {
+            acc
           }
         }
-        Absent => false
       }
     }
-    Absent => false
-  }
+  )
+  final == 3
 }
 
 fn rcch_census_subject_in_live_roster_v() -> Bool {
   let keys = rcch_census_keys()
   let _mk = rcch_mark(field: "c5_keys", value: to_string(value: std.algebra.length(xs: keys)))
-  let _ml = rcch_mark(field: "c5_any_last", value: to_string(value: std.algebra.fold_list(xs: keys, empty: 0, cons: fn(acc, k) { if acc > 0 { acc } else { match v2.std.qualified_name.qualified_name_last_segment(qn: k) { Present { value: _ } => 1 Absent => 0 } } })))
   std.algebra.fold_list(
     xs: keys,
     empty: false,
@@ -366,7 +376,7 @@ fn rcch_census_subject_in_live_roster_v() -> Bool {
       if acc {
         true
       } else {
-        rcch_qn_third_from_front(key: k)
+        rcch_qn_under_leaf(key: k, leaf: "mock_totality")
       }
     }
   )
@@ -549,30 +559,11 @@ fn mock_residency() -> std.process.ProcessExit {
 // test uses the executed reader route (init/last_segment + symbol_eq); module list mirrors the
 // seven names in still-crab-611's claim data at 3e40b2cdd2e.
 fn rcch_count_under(leaf: String) -> Int {
-  let leaf_sym = v2.std.node.symbol_intern_lexeme(lexeme: leaf)
   std.algebra.fold_list(
     xs: rcch_census_keys(),
     empty: 0,
     cons: fn(acc, k) {
-      match v2.std.qualified_name.qualified_name_last_segment(qn: k) {
-        Present { value: s3 } => {
-          let k2 = v2.std.qualified_name.qualified_name_init(qn: k)
-          match v2.std.qualified_name.qualified_name_last_segment(qn: k2) {
-            Present { value: s2 } => {
-              let k1 = v2.std.qualified_name.qualified_name_init(qn: k2)
-              match v2.std.qualified_name.qualified_name_last_segment(qn: k1) {
-                Present { value: s1 } =>
-                  if v2.std.node.symbol_eq(a: s1, b: v2.std.node.symbol_intern_lexeme(lexeme: "v2"))
-                    && v2.std.node.symbol_eq(a: s2, b: v2.std.node.symbol_intern_lexeme(lexeme: "lens"))
-                    && v2.std.node.symbol_eq(a: s3, b: leaf_sym) { acc + 1 } else { acc }
-                Absent => acc
-              }
-            }
-            Absent => acc
-          }
-        }
-        Absent => acc
-      }
+      if rcch_qn_under_leaf(key: k, leaf: leaf) { acc + 1 } else { acc }
     }
   )
 }
