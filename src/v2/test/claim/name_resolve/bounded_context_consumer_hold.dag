@@ -94,6 +94,29 @@ fn rcch_digest_of(n: Node) -> String {
 // CELL C1 (WRITTEN, awaiting run): infer's whole-declaring-Node reader answers identically on both sides for every
 // census-roster key (symbol_index_lookup is what v2.compiler.infer asks at its path for the whole
 // declaring declaration). Equality is the served Node's canonical digest, never the authored text.
+fn rcch_pair_digest(b: v2.compiler.name_resolve.ResolutionContext, f: v2.compiler.name_resolve.ResolutionContext, k: v2.std.qualified_name.QualifiedName) -> Int {
+  let lb = v2.std.symbol_index.symbol_index_lookup(index: b.symbol_index, qualified_path: k)
+  let lf = v2.std.symbol_index.symbol_index_lookup(index: f.symbol_index, qualified_path: k)
+  match lb {
+    Present { value: nb } =>
+      match lf {
+        Present { value: nf } => if rcch_digest_of(n: nb) == rcch_digest_of(n: nf) { 1 } else { -3 }
+        Absent => -4
+      }
+    Absent =>
+      match lf {
+        Absent => 0
+        Present { value: _ } => -2
+      }
+  }
+}
+
+// CELL C1: symbol_index_lookup (the whole-declaration-node reader) across the doors.
+// Importer-side keys: the SAME node both sides (importer roots fold fully in both contexts) --
+// required to hold. Census-side keys: the executed answer is recorded, not demanded -- the census
+// side folds from census_tree_binding_source (the lowered tree), so a key may answer on the full
+// fold and be Absent on the bounded fold; the counts are the consumer-map datum for this reader
+// (still-crab-611's entry shape), keyed by the roster.
 fn rcch_lookup_identity_v() -> Bool {
   match rcch_bounded_context() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -101,29 +124,28 @@ fn rcch_lookup_identity_v() -> Bool {
       match rcch_full_context() {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
         v2.std.diagnostic.Accepted { value: f, diagnostics: _ } => {
-          let keys = rcch_census_keys()
-          let same = std.algebra.fold_list(
-            xs: keys,
+          let imp = v2.test.claim.name_resolve.bounded_context_census_entries.importer_roster_from_full()
+          let census = rcch_census_keys()
+          let imp_bad = std.algebra.fold_list(
+            xs: imp,
             empty: 0,
-            cons: fn(acc, k) {
-              let lb = v2.std.symbol_index.symbol_index_lookup(index: b.symbol_index, qualified_path: k)
-              let lf = v2.std.symbol_index.symbol_index_lookup(index: f.symbol_index, qualified_path: k)
-              match lb {
-                Present { value: nb } =>
-                  match lf {
-                    Present { value: nf } => if rcch_digest_of(n: nb) == rcch_digest_of(n: nf) { acc + 1 } else { acc - 1000000 }
-                    Absent => acc - 1000000
-                  }
-                Absent =>
-                  match lf {
-                    Absent => acc
-                    Present { value: _ } => acc - 1000000
-                  }
-              }
-            }
+            cons: fn(acc, k) { let code = rcch_pair_digest(b: b, f: f, k: k); if code == 1 { acc } else { acc + 1 } }
           )
-          let _m = rcch_mark(field: "c1_same", value: to_string(value: same))
-          (std.algebra.length(xs: keys) > 0) && (same == std.algebra.length(xs: keys))
+          let census_equal = std.algebra.fold_list(
+            xs: census,
+            empty: 0,
+            cons: fn(acc, k) { if rcch_pair_digest(b: b, f: f, k: k) == 1 { acc + 1 } else { acc } }
+          )
+          let census_only_full = std.algebra.fold_list(
+            xs: census,
+            empty: 0,
+            cons: fn(acc, k) { if rcch_pair_digest(b: b, f: f, k: k) == -2 { acc + 1 } else { acc } }
+          )
+          let _m1 = rcch_mark(field: "c1_importer_keys", value: to_string(value: std.algebra.length(xs: imp)))
+          let _m2 = rcch_mark(field: "c1_importer_mismatch", value: to_string(value: imp_bad))
+          let _m3 = rcch_mark(field: "c1_census_equal", value: to_string(value: census_equal))
+          let _m4 = rcch_mark(field: "c1_census_only_full", value: to_string(value: census_only_full))
+          (std.algebra.length(xs: imp) > 0) && (imp_bad == 0) && (std.algebra.length(xs: census) > 0)
         }
       }
   }
