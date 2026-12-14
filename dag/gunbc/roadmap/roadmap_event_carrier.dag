@@ -621,24 +621,6 @@ fn roadmap_event_append_after_no_operation_receipt(
           _ =>
             EventAppendRefused { id: env.id, step: "not-admitted", reason: "this event kind is not admitted after what the node's history already holds" }
         }
-      } else if roadmap_event_kind_is_claimed(kind: event.kind) {
-        // THE RE-CLAIM LAW, AT THE APPEND ITSELF. A Claimed written over a claim the ledger law still
-        // reads OPEN is refused HERE — before the event file is written, before the operation receipt,
-        // before the commit and before the push — so a refused re-claim leaves the log byte-identical
-        // (read back and asserted so, durably, in test.claim.roadmap.roadmap_claim_balance_wet_witness).
-        // This is not a predicate a caller may skip: the generic append is the only way a Claimed
-        // reaches the log, and the answer comes from gunbc.roadmap.roadmap_event_log
-        // claim_reclaim_append_admission, which asks the claim-ledger law and never re-derives it. An
-        // UNESTABLISHED history refuses too, with the standing's own typed cause: not knowing whether a
-        // claim is open is not permission to open one (gunbc.design_argument::fail_closed).
-        let admission = claim_reclaim_append_admission(envs: envelopes)
-        match admission {
-          ReClaimAdmitted => roadmap_event_publish_private(layout: layout, env: env, operation: operation, receipt_path: receipt_path, expected_commit: expected_commit)
-          ReClaimRefusedOverOpen { latest: _ } =>
-            EventAppendRefused { id: env.id, step: re_claim_append_step(admission: admission), reason: re_claim_append_refusal_text(admission: admission) }
-          ReClaimRefusedUnestablished { latest: _, reason: _ } =>
-            EventAppendRefused { id: env.id, step: re_claim_append_step(admission: admission), reason: re_claim_append_refusal_text(admission: admission) }
-        }
       } else if !roadmap_event_parent_admitted(event: event, envelopes: envelopes) {
         EventAppendRefused { id: env.id, step: "revision-conflict", reason: "expected issue revision does not match the committed issue head" }
       } else { roadmap_event_publish_private(layout: layout, env: env, operation: operation, receipt_path: receipt_path, expected_commit: expected_commit) }
