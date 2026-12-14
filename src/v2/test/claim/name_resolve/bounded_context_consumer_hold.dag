@@ -97,10 +97,10 @@ fn rcch_digest_of(n: Node) -> String {
 fn rcch_lookup_identity_v() -> Bool {
   match rcch_bounded_context() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: b, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
       match rcch_full_context() {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
-        v2.std.diagnostic.Accepted { value: f, diagnostics: _ } => {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => {
           let keys = rcch_census_keys()
           let same = std.algebra.fold_list(
             xs: keys,
@@ -135,10 +135,10 @@ fn rcch_lookup_identity_v() -> Bool {
 fn rcch_type_params_identity_v() -> Bool {
   match rcch_bounded_context() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: b, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
       match rcch_full_context() {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
-        v2.std.diagnostic.Accepted { value: f, diagnostics: _ } => {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => {
           let keys = rcch_census_keys()
           let same = std.algebra.fold_list(
             xs: keys,
@@ -162,10 +162,10 @@ fn rcch_type_params_identity_v() -> Bool {
 fn rcch_service_payload_identity_v() -> Bool {
   match rcch_bounded_context() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: b, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
       match rcch_full_context() {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
-        v2.std.diagnostic.Accepted { value: f, diagnostics: _ } => {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => {
           let keys = rcch_census_keys()
           let same = std.algebra.fold_list(
             xs: keys,
@@ -212,14 +212,14 @@ fn rcch_importer_subject_resolves_both_v() -> Bool {
         v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
           match rcch_bounded_context() {
             v2.std.diagnostic.Rejected { diagnostics: _ } => false
-            v2.std.diagnostic.Accepted { value: b, diagnostics: _ } =>
-              match v2.compiler.name_resolve.resolve_in_context(context: v2.std.diagnostic.Accepted { value: b, diagnostics: None }, admission: admission).resolved {
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+              match v2.compiler.name_resolve.resolve_in_context(context: rcch_bounded_context(), admission: admission).resolved {
                 v2.std.diagnostic.Rejected { diagnostics: _ } => false
                 v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
                   match rcch_full_context() {
                     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-                    v2.std.diagnostic.Accepted { value: f, diagnostics: _ } =>
-                      match v2.compiler.name_resolve.resolve_in_context(context: v2.std.diagnostic.Accepted { value: f, diagnostics: None }, admission: admission).resolved {
+                    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+                      match v2.compiler.name_resolve.resolve_in_context(context: rcch_full_context(), admission: admission).resolved {
                         v2.std.diagnostic.Rejected { diagnostics: _ } => false
                         v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
                       }
@@ -366,8 +366,8 @@ fn rcch_census_subject_refused_in_bounded_v() -> Bool {
         v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
           match rcch_bounded_context() {
             v2.std.diagnostic.Rejected { diagnostics: _ } => false
-            v2.std.diagnostic.Accepted { value: b, diagnostics: _ } =>
-              match v2.compiler.name_resolve.resolve_in_context(context: v2.std.diagnostic.Accepted { value: b, diagnostics: None }, admission: admission).resolved {
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+              match v2.compiler.name_resolve.resolve_in_context(context: rcch_bounded_context(), admission: admission).resolved {
                 v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^resolve_module_not_found)
                 v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
               }
@@ -385,8 +385,8 @@ fn rcch_census_subject_resolves_in_full_v() -> Bool {
         v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
           match rcch_full_context() {
             v2.std.diagnostic.Rejected { diagnostics: _ } => false
-            v2.std.diagnostic.Accepted { value: f, diagnostics: _ } =>
-              match v2.compiler.name_resolve.resolve_in_context(context: v2.std.diagnostic.Accepted { value: f, diagnostics: None }, admission: admission).resolved {
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+              match v2.compiler.name_resolve.resolve_in_context(context: rcch_full_context(), admission: admission).resolved {
                 v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
                 v2.std.diagnostic.Rejected { diagnostics: d } => !v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^resolve_module_not_found)
               }
