@@ -1002,13 +1002,25 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       join(label: "milestone read from it"),
     ],
   ]),
+  // REPLAN RECORD (2026-12-13, emitter-produces-main-rs): the stage-0 host-body probe ran, so the
+  // stage-1 population below is KNOWN (the four host bodies the probe listed). It is now a reading_family,
+  // which is priced, so estimate_derivation stops listing this node as unsized (the sizing claim
+  // roadmap_estimate_derivation_witness:emitter_produces_main_rs_is_sized_after_the_probe witnesses it).
+  // The stage-0 probe leaf stays. Decisions this record carries:
+  //   (a) finding 1a, the exit path (print_invocation_receipt + end_process_without_teardown in place of
+  //       std::process::exit): landed in #17929, re-landed in #17970 after a sibling reversion.
+  //   (b) item (2), the free run_verb plus decode_run_args / functions_to_run / run_one_function /
+  //       exit_status_for: #17978 (the old leaf A dissolves into it).
+  //   (c) leaf B, drop the emitted-only insert_module_path / index_source_root / build_module_index: still open.
+  //   (d) DROPPED as a seed defect not carried forward: the --source-dir tail's classifiers plus
+  //       is_cargo_target_output_dir and has_blocking_diagnostics -- no consumer in the emitted main.rs.
   decomposition(node: "emitter-produces-main-rs", waits_on: [
   ], stages: [
     [
       leaf(label: "list the host bodies behind CliDispatchHost (probe)", days: 3),
     ],
     [
-      findings_family(label: "one host body behind an emitted boundary", days: 3, probe: "list the host bodies behind CliDispatchHost (probe)", owner: "emitter-produces-main-rs"),
+      reading_family(label: "one host body behind an emitted boundary", days: 3, members: 4, on: "cb6c39cabcd", basis: "the stage-0 host-body probe report (2026-12-11T10:17Z)", owner: "emitter-produces-main-rs"),
     ],
   ]),
   decomposition(node: "v1-emitter-fixed-point", waits_on: [

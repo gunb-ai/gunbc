@@ -25,7 +25,7 @@ import std.types { Bool, String, NonEmptyStr }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, ClaimGrain, Pathless, AtPath }
 import gunbc.roadmap.roadmap_event_log { ClaimGrainParse, Parsed, Malformed, roadmap_claim_grain_parse }
 import gunbc.roadmap.roadmap_decomposition {
-  roadmap_claimed_grain_admissible_in, WorkDecomposition, decomposition, leaf, findings_family,
+  roadmap_claimed_grain_admissible_in, WorkDecomposition, decomposition, leaf, findings_family, reading_family,
   ClaimedGrainVerdict, Admitted, Refused, ClaimedGrainRefusal,
   LeafPathUnknown, LeafWrongItem, PathlessOnDecomposed, DecompositionAmbiguous,
 }
@@ -97,6 +97,31 @@ test fn claim_grain_guard_refuses_unknown_paths() -> Bool {
   refusal_tag(findings) == "leaf-path-unknown"
     && refusal_tag(oob) == "leaf-path-unknown"
     && refusal_tag(oob_piece) == "leaf-path-unknown"
+}
+
+// The (1,0,4) OUT-OF-RANGE property, generalised and hermetic (a separate property from the unprobed-FindingsOf
+// arm above): a KNOWN Reading{N} population holds members 0..N-1 as leaves, so an index IN range is Admissible
+// and an index AT or PAST the count refuses, typed leaf-path-unknown. Read over a table THIS witness owns (not the
+// shared fixture), so a probe of the live node's stage-1 family cannot turn it red. This is the property the
+// dispatch route's out-of-range serve leans on; the guard's member_index < members test is what it pins.
+test fn claim_grain_guard_reading_member_index_past_the_count_is_not_a_leaf() -> Bool {
+  let item = node_of("reading-range-item")
+  let pieces: List<WorkDecomposition> = [ decomposition(node: "reading-range-item", waits_on: [], stages: [
+      [ leaf(label: "the stage-0 leaf (fixture)", days: 1) ],
+      [ reading_family(
+          label: "a KNOWN reading family (fixture)",
+          days: 3,
+          members: 2,
+          on: "rev-fixture",
+          basis: "a probe report (fixture)",
+          owner: "reading-range-item") ],
+  ]) ]
+  let in_range = roadmap_claimed_grain_admissible_in(pieces: pieces, node: item, grain: AtPath { path: LeafPath { item: item, stage: 1, piece: 0, member: 1 } })
+  let at_count = roadmap_claimed_grain_admissible_in(pieces: pieces, node: item, grain: AtPath { path: LeafPath { item: item, stage: 1, piece: 0, member: 2 } })
+  let past = roadmap_claimed_grain_admissible_in(pieces: pieces, node: item, grain: AtPath { path: LeafPath { item: item, stage: 1, piece: 0, member: 4 } })
+  refusal_tag(in_range) == "admissible"
+    && refusal_tag(at_count) == "leaf-path-unknown"
+    && refusal_tag(past) == "leaf-path-unknown"
 }
 
 // first-landing ruling: on an item that HAS a decomposition, a Pathless claim refuses (it names no leaf).
