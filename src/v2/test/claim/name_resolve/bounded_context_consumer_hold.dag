@@ -544,6 +544,58 @@ fn mock_residency() -> std.process.ProcessExit {
   }
 }
 
+// Census key census (diagnostic for still-crab-611's roster maintenance, not in claim_all): per
+// census module, how many keys census_roster_from_full() returns over THIS tree. Segment prefix
+// test uses the executed reader route (init/last_segment + symbol_eq); module list mirrors the
+// seven names in still-crab-611's claim data at 3e40b2cdd2e.
+fn rcch_count_under(leaf: String) -> Int {
+  let leaf_sym = v2.std.node.symbol_intern_lexeme(lexeme: leaf)
+  std.algebra.fold_list(
+    xs: rcch_census_keys(),
+    empty: 0,
+    cons: fn(acc, k) {
+      match v2.std.qualified_name.qualified_name_last_segment(qn: k) {
+        Present { value: s3 } => {
+          let k2 = v2.std.qualified_name.qualified_name_init(qn: k)
+          match v2.std.qualified_name.qualified_name_last_segment(qn: k2) {
+            Present { value: s2 } => {
+              let k1 = v2.std.qualified_name.qualified_name_init(qn: k2)
+              match v2.std.qualified_name.qualified_name_last_segment(qn: k1) {
+                Present { value: s1 } =>
+                  if v2.std.node.symbol_eq(a: s1, b: v2.std.node.symbol_intern_lexeme(lexeme: "v2"))
+                    && v2.std.node.symbol_eq(a: s2, b: v2.std.node.symbol_intern_lexeme(lexeme: "lens"))
+                    && v2.std.node.symbol_eq(a: s3, b: leaf_sym) { acc + 1 } else { acc }
+                Absent => acc
+              }
+            }
+            Absent => acc
+          }
+        }
+        Absent => acc
+      }
+    }
+  )
+}
+
+fn rcch_census_key_counts_v() -> Bool {
+  let _m1 = rcch_mark(field: "cnt_simulated_relationship", value: to_string(value: rcch_count_under(leaf: "simulated_relationship")))
+  let _m2 = rcch_mark(field: "cnt_structural_similarity", value: to_string(value: rcch_count_under(leaf: "structural_similarity")))
+  let _m3 = rcch_mark(field: "cnt_table_decision_tree", value: to_string(value: rcch_count_under(leaf: "table_decision_tree")))
+  let _m4 = rcch_mark(field: "cnt_identical_variant_payload", value: to_string(value: rcch_count_under(leaf: "identical_variant_payload")))
+  let _m5 = rcch_mark(field: "cnt_mock_totality", value: to_string(value: rcch_count_under(leaf: "mock_totality")))
+  let _m6 = rcch_mark(field: "cnt_application_serializer", value: to_string(value: rcch_count_under(leaf: "application_serializer")))
+  let _m7 = rcch_mark(field: "cnt_disposition_redundancy", value: to_string(value: rcch_count_under(leaf: "disposition_redundancy")))
+  true
+}
+
+fn census_key_counts() -> std.process.ProcessExit {
+  if rcch_census_key_counts_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcch: census_key_counts unreachable branch")
+  }
+}
+
 fn claim_all() -> std.process.ProcessExit {
   let c1 = rcch_lookup_identity_v()
   let c2 = rcch_type_params_identity_v()
