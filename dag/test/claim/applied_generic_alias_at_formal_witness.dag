@@ -76,6 +76,30 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // GuaranteeProbeRow against CompileFixtureRow observed rows (a probe-expectation CensusPredicate
 // arm). Tracked in the PR body as an outstanding capability obligation.
 
+// CAPABILITY OBLIGATION 2 (first-advisory observation, recorded not hidden): the three
+// accepted-counted claims
+//   - aliased_formal_is_counted_and_not_refused
+//   - directly_spelled_formal_is_counted_and_not_refused
+//   - wrong_instantiation_through_an_alias_is_admitted_and_counted
+// each carry, on the runner route, class-count == 1 over DeclaredTypeInhabitanceUnmodeled and
+// blocking == 0 (ROWS measure), which conserves the originals' unmodeled_count/blocking_count
+// premises. What the runner CANNOT yet express is the originals' FIRST-ROW judgment: the seed
+// premise row_holds(probe, source) folded into
+// guarantee_probe_corpus::census_primary_observation, whose ExpectAcceptedCounted arm (no
+// blocking rows, nonempty census) requires the FIRST census row to carry the registered class
+// DeclaredTypeInhabitanceUnmodeled -- not merely that one such row exists somewhere. The row
+// route has row_primary_blocking_class (first BLOCKING row) but no first-advisory twin, so with
+// blocking == 0 nothing pins which class the single advisory row occupies in row order.
+// RUNNER CAPABILITY NEEDED: a first-advisory judgment sugar -- judging the first row's class
+// when there are no blocking rows, mirroring row_primary_blocking_class -- i.e. a
+// CensusPredicate arm over the head row under a zero-blocking guard.
+// OUTSTANDING JOIN: registered-expectation-to-observation (the registered
+// ExpectAcceptedCounted { diagnostic_class: "DeclaredTypeInhabitanceUnmodeled" } vs the first of
+// the fixture's OBSERVED rows). Registry-side binding is conserved today by
+// the_registered_rows_bind_the_judged_expectations; the observational half returns with the
+// capability above (same trigger: a runner helper judging a registered GuaranteeProbeRow against
+// CompileFixtureRow observed rows). Restored by L1 per the restoration ledger.
+
 // THE SAME SUBJECT, SPOKEN TWO WAYS. These two sources differ in ONE token: the spelling of the
 // formal `q`. Everything else -- declarations, the generic callee, the call form, the actual -- is
 // byte-identical except the module name (the two synthetic compiles cannot share one), which is what
@@ -153,6 +177,16 @@ test fn both_sides_aliased_refuses_one_type_mismatch() -> CompileFixtureRow {
     row_count(
       fixture: single_module_fixture(inline_fixture_module(content: both_sides_aliased_source)),
       selector: selector_classes(["TypeMismatch"], severity_blocking()),
+      cmp: cmp_eq(),
+      k: 1,
+      measure: measure_rows()
+    ),
+    // THE TOTAL BLOCKING BOUND, conserved from the original: exactly one blocking row across ALL
+    // classes (the original counted census_blocking_rows without class filtering). The class-bound
+    // row above says that one is TypeMismatch-shaped; this row says there is no OTHER blocking row.
+    row_count(
+      fixture: single_module_fixture(inline_fixture_module(content: both_sides_aliased_source)),
+      selector: selector_all_blocking(),
       cmp: cmp_eq(),
       k: 1,
       measure: measure_rows()
