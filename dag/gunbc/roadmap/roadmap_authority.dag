@@ -8108,6 +8108,25 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       dispatch: dispatchable(),
       parent: in_project(project: "factory", contribution: "Automatic dispatch is switched on only after the lab shows each terminal outcome reached by the route it is supposed to take."),
     ),
+    // PLANNING CARRIERS ARE ONE FILE PER ROW (2026-12-14): the operator asked for this item after the lab session reported that
+    // planning changes from parallel sessions keep colliding in three shared files.
+    roadmap_node(
+      identity: "rn_NZWH6JX1WGCDFYYBH0YX56U7UU",
+      id: "planning-carriers-are-one-file-per-row",
+      owner: "planning",
+      carriers: concat(carrier(path: "dag/gunbc/roadmap/roadmap_authority.dag"), concat(carrier(path: "dag/gunbc/design_ruling.dag"), carrier(path: "dag/gunbc/roadmap/roadmap_decomposition.dag"))),
+      line: ticket(t: fields(
+        headline: "Each design ruling, roadmap node and decomposition is its own file and membership is the directory, so two planning changes conflict only when they edit the same row",
+        boundary: "Three carriers hold every planning row in one list each: gunbc.design_ruling design_rulings(), gunbc.roadmap.roadmap_authority declared_roadmap_nodes() with its edges, and gunbc.roadmap.roadmap_decomposition. Every planning change appends to the same list tail, so parallel sessions collide on lines neither changed. The precedent is gunbc.recurring_failure_mode: one row per file, the roster derived from the directory (gunbc.recurring_failure_mode.roster recurring_failure_mode_roster), which also made a duplicate row unwritable (two files cannot share a name) and made the rows a change adds a set difference over filenames. Each carrier is a replacement migration (gunbc.design_argument::replacement_migration): the list literal is the root and is deleted in the same change that derives the list from the directory, with its consumers enumerated by name first, because a consumer outside the required gate can stop resolving while every required lane stays green. A node's edges live in that node's file, keyed by the child. The file name is the row's identity: a ruling's declaration name, a node's id. Row text moves byte-for-byte; no row is re-worded in the cut.",
+        displaced_cost: "Measured on main from 2026-12-07 to 2026-12-14: 83 commits touched roadmap_authority.dag, 38 design_ruling.dag and 30 roadmap_decomposition.dag. PR #17967 conflicted with main within a day on the design_rulings() list alone, and the 2026-12-14 lab merge of main hit eight conflicting hunks in roadmap_authority.dag. Each conflict is a hand merge that can drop or duplicate a row, and the cost grows with the number of sessions writing plans in parallel, which the operator intends to raise.",
+        first_slice: "Design rulings: one file per ruling under a directory, design_rulings() derived from it, the list literal deleted in the same change, and the derived set shown equal to the old list by an identity join.",
+        red_control: "Two branches that each add a ruling (later a node, later a decomposition) merge with no conflict. A second file declaring an existing ruling name or node id refuses at resolution by name. The derived set equals the pre-cut list by identity join, not by count, and a row missing from it or added to it is named. A row file that does not parse refuses loudly rather than dropping out of the derived set.",
+        out_of_scope: "The citation form of carriers (gunbc.roadmap.roadmap_model Pointer path versus declared-module targets, #17858); re-wording or re-deciding any row; the lab branch's own carriers, which take the cut at their next merge of main; generated documents, which keep reading the same derived lists.",
+        handback: "The three directories with every row moved, the three derived lists, the deleted list literals, the identity-join control per carrier, the consumer census for each root before its deletion, and a two-branch merge receipt per carrier."
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "factory", contribution: "Many sessions write plans in parallel without hand-merging shared planning files."),
+    ),
     // FAILURE DISPOSITION IS POLICY (2026-12-10): gunbc.design_ruling::deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10. The transactional element the
     // convergence row declares as its frontier: prior capture, commit point, and a disposition chosen by policy.
     roadmap_node(
