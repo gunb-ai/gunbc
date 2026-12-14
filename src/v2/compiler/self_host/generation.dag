@@ -167,24 +167,12 @@ fn pre_materialization_identity(identity: GenerationIdentity) -> PreMaterializat
   }
 }
 
-fn pre_materialization_digest(pre: PreMaterializationIdentity) -> Hash {
-  combine_hash(
-    a: combine_hash(
-      a: combine_hash(
-        a: combine_hash(
-          a: combine_hash(
-            a: symbol_identity_digest(sym: ^generation_pre_materialization_identity),
-            b: pre.producer_compiler
-          ),
-          b: pre.source_closure
-        ),
-        b: pre.target_model
-      ),
-      b: pre.toolchain
-    ),
-    b: combine_hash(a: pre.build_configuration, b: pre.required_lens_contract)
-  )
-}
+// The compiler request no longer keys its persistent address on a structural fold of these axes. That fold
+// (pre_materialization_digest) was the duplicated form the request's keying path carried; it is deleted here, and
+// the request is keyed cryptographically instead — the single fold is std.materialization_provider's
+// native_compiler_subject_preimage / native_compiler_axis_component over canonical_preimage_sha256. NO COMPOSITE is
+// stored in this module either way: the digest is derived on demand at the request builder, never written into a
+// GenerationIdentity or PreMaterializationIdentity, so an identity that disagrees with its own axes stays unrepresentable.
 
 // Three generations, three distinct TYPES. A candidate cannot be constructed without
 // naming the seed that produced it, and a successor cannot be constructed without
