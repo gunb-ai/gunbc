@@ -441,3 +441,22 @@ fn canonical_optional_sugar_still_binds() {
         "fn optional_ok",
     );
 }
+
+#[test]
+fn bare_same_module_data_call_entry_is_accepted_and_emitted() {
+    // STANDING RUN-ROUTE CONSUMER (PR #18015, manager msg_3d022ad2 P1) for
+    // dag/test/fixture/same_module_data_entry.dag. compile_entry_emission over ROOTS runs the
+    // SAME demand-acquired compile route that the #17774 regression broke: the entry-module
+    // census corruption (kept authored items re-inserted as second non-equal candidates) made
+    // the effect pass refuse the fixture's BARE same-module data-value call -- "call to
+    // 'zz_bare_data_rows' ... has no established callee identity" -- a refusal of a program
+    // whose callee the module itself declares. fn-to-fn calls and imported data calls escaped,
+    // so this row is the run-route discriminator; the claim twins in
+    // test.claim.same_module_data_call_witness and the fixture's own ProcessExit (it exits
+    // ExitSuccess only when the bare data call folds to 3) pin the execution leg.
+    accepted(
+        "dag/test/fixture/same_module_data_entry.dag",
+        "fx_same_module_data_call",
+        "zz_bare_data_rows",
+    );
+}
