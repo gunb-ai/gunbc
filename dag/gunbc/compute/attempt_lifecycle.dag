@@ -248,15 +248,30 @@ fn attempt_lineage_cites_its_cause(attempt: Attempt<NonEmptyStr>) -> Bool {
     // "attempt-10" satisfy a declared prior of "attempt-1" (the production builder spells exactly that suffix),
     // which is a different attempt -- so the guard anchors on key + "#" and refuses the prefix-related impostor.
     InfrastructureRetry { prior_attempt: prior, cause_receipt: cause } =>
-      (cause as String) != "" && starts_with(s: cause as String, prefix: join([fabric_identity_key(id: prior) as String, "#"], ""))
+      (cause as String) != ""
+      // ExecutionAttemptKey is a branded nonempty string with no delimiter-exclusion invariant, so the
+      // prefix rule is an EXACT component judgment only if '#' cannot occur inside the key: a key that
+      // itself contains '#' would let the first component of "<key>#<reason>" be shorter than the key.
+      // Refuse such a key as a prior; then key+"#" as a prefix is exact. (execution-attempt-one-record P2-4)
+      && !string_contains(s: fabric_identity_key(id: prior) as String, pattern: "#")
+      && starts_with(s: cause as String, prefix: join([fabric_identity_key(id: prior) as String, "#"], ""))
     CapabilityEscalation { prior_attempt: prior, cause_receipt: cause } =>
-      (cause as String) != "" && starts_with(s: cause as String, prefix: join([fabric_identity_key(id: prior) as String, "#"], ""))
+      (cause as String) != ""
+      && !string_contains(s: fabric_identity_key(id: prior) as String, pattern: "#")
+      && starts_with(s: cause as String, prefix: join([fabric_identity_key(id: prior) as String, "#"], ""))
   }
 }
 
 fn attempt_record_json(r: AttemptRecord) -> JsonValue {
   json_object(members: [
     json_kv(key: "principal", value: json_string(s: r.attempt.id.principal as String)),
+    // The Work and the lineage carry their OWN FabricIdentity principals: Attempt<P> at
+    // product/fabric/execution.dag:56-60 keeps id, work and lineage as independent FabricIdentity
+    // values and establishes no equality between their principals, so each is serialized on the wire
+    // and restored on its own -- never re-typed from the attempt principal across a durable round-trip
+    // (gunbc.design_argument::single_authority: one fact, one home; here one identity, one principal).
+    json_kv(key: "work_principal", value: json_string(s: r.attempt.work.principal as String)),
+    json_kv(key: "lineage_principal", value: json_string(s: match r.attempt.lineage { InitialAttempt { initiating_demand: d } => d.principal  RequestedReexecution { initiating_demand: d } => d.principal  InfrastructureRetry { prior_attempt: p, cause_receipt: _ } => p.principal  CapabilityEscalation { prior_attempt: p, cause_receipt: _ } => p.principal } as String)),
     json_kv(key: "identity", value: json_string(s: fabric_identity_key(id: r.attempt.work) as String)),
     json_kv(key: "reference", value: json_string(s: fabric_identity_key(id: r.attempt.id) as String)),
     json_kv(key: "lineage_kind", value: json_string(s: match r.attempt.lineage { InitialAttempt { initiating_demand: _ } => "initial"  RequestedReexecution { initiating_demand: _ } => "reexecution"  InfrastructureRetry { prior_attempt: _, cause_receipt: _ } => "infrastructure"  CapabilityEscalation { prior_attempt: _, cause_receipt: _ } => "escalation" })),
@@ -387,18 +402,18 @@ fn attempt_member_kibibytes(doc: JsonValue, key: String) -> Kibibyte? {
 // decode RE-ADMITS a FabricIdentity pair and an ExecutionAttemptLineage rather than storing bare
 // strings, so the decoded record carries the same authority the in-memory one does. A lineage arm
 // that does not cite its cause is refused here (see attempt_lineage_cites_its_cause).
-fn attempt_lineage_decode(kind: String, prior: String, cause: String, principal: NonEmptyStr) -> ExecutionAttemptLineage<NonEmptyStr>? {
+fn attempt_lineage_decode(kind: String, prior: String, cause: String, lineage_principal: NonEmptyStr) -> ExecutionAttemptLineage<NonEmptyStr>? {
   if kind == "initial" {
-    Present { value: InitialAttempt { initiating_demand: FabricIdentity { principal: principal, key: cause as NonEmptyStr } } }
+    Present { value: InitialAttempt { initiating_demand: FabricIdentity { principal: lineage_principal, key: cause as NonEmptyStr } } }
   } else if kind == "reexecution" {
-    Present { value: RequestedReexecution { initiating_demand: FabricIdentity { principal: principal, key: cause as NonEmptyStr } } }
+    Present { value: RequestedReexecution { initiating_demand: FabricIdentity { principal: lineage_principal, key: cause as NonEmptyStr } } }
   } else if kind == "infrastructure" {
     if prior == "" || cause == "" { none } else {
-      Present { value: InfrastructureRetry { prior_attempt: FabricIdentity { principal: principal, key: prior as ExecutionAttemptKey }, cause_receipt: cause as ObservationReceiptRef } }
+      Present { value: InfrastructureRetry { prior_attempt: FabricIdentity { principal: lineage_principal, key: prior as ExecutionAttemptKey }, cause_receipt: cause as ObservationReceiptRef } }
     }
   } else if kind == "escalation" {
     if prior == "" || cause == "" { none } else {
-      Present { value: CapabilityEscalation { prior_attempt: FabricIdentity { principal: principal, key: prior as ExecutionAttemptKey }, cause_receipt: cause as ObservationReceiptRef } }
+      Present { value: CapabilityEscalation { prior_attempt: FabricIdentity { principal: lineage_principal, key: prior as ExecutionAttemptKey }, cause_receipt: cause as ObservationReceiptRef } }
     }
   } else {
     none
@@ -412,6 +427,12 @@ fn attempt_record_decode(text: String) -> AttemptRecord? {
       match attempt_member(doc: doc, key: "principal") {
         Absent => none
         Present { value: principal } =>
+          match attempt_member(doc: doc, key: "work_principal") {
+            Absent => none
+            Present { value: work_principal } =>
+              match attempt_member(doc: doc, key: "lineage_principal") {
+                Absent => none
+                Present { value: lineage_principal } =>
           match attempt_member(doc: doc, key: "identity") {
             Absent => none
             Present { value: identity } =>
@@ -430,12 +451,12 @@ fn attempt_record_decode(text: String) -> AttemptRecord? {
                               match attempt_member(doc: doc, key: "created_at") {
                                 Absent => none
                                 Present { value: created_at } =>
-                                  match attempt_lineage_decode(kind: lineage_kind, prior: lineage_prior, cause: lineage_cause, principal: principal as NonEmptyStr) {
+                                  match attempt_lineage_decode(kind: lineage_kind, prior: lineage_prior, cause: lineage_cause, lineage_principal: lineage_principal as NonEmptyStr) {
                                     Absent => none
                                     Present { value: lineage } => {
                                       let attempt = Attempt {
                                         id: FabricIdentity { principal: principal as NonEmptyStr, key: reference as ExecutionAttemptKey },
-                                        work: FabricIdentity { principal: principal as NonEmptyStr, key: identity as WorkKey },
+                                        work: FabricIdentity { principal: work_principal as NonEmptyStr, key: identity as WorkKey },
                                         lineage: lineage,
                                         created_at: created_at,
                                       }
@@ -478,6 +499,8 @@ fn attempt_record_decode(text: String) -> AttemptRecord? {
                   }
               }
           }
+              }
+          }
       }
   }
 }
@@ -507,17 +530,28 @@ type LegacyAttemptRecord {
 fn attempt_legacy_reference(r: LegacyAttemptRecord) -> String { r.reference as String }
 fn attempt_legacy_identity(r: LegacyAttemptRecord) -> String { r.identity as String }
 
-// A record is LEGACY exactly when the current-schema reader refuses it because the principal is absent. If a
-// principal is present the bytes are current-schema and this returns none: the two readers are mutually
-// exclusive by the presence of the principal, so legacy bytes are never a current record and a current
-// record is never classified legacy. This is the whole legacy format -- the old writer's field set and nothing more.
+// Distinguishes GENUINELY ABSENT from PRESENT-BUT-MALFORMED, so the compatibility reader can never be a
+// downgrade path (execution-attempt-one-record P1-3(a)). The old writer emitted NO principal member at all
+// (json member absent); a current-format record whose principal is present but not a well-formed string, or
+// duplicated, is malformed-current and must be REFUSED by the current reader -- it is NOT legacy. attempt_member
+// collapses all three of absent/duplicated/non-string into Absent, so the gate cannot use it.
+fn attempt_principal_is_genuinely_absent(doc: JsonValue) -> Bool {
+  match json_object_unique_member(v: doc, key: "principal") {
+    JsonMemberAbsent => true
+    JsonMemberFound { value: _ } => false
+    JsonMemberDuplicated => false
+    JsonMemberNotAnObject => false
+  }
+}
+
+// A record is LEGACY exactly when it carries NO principal member at all (the old writer's signature). A
+// present-but-malformed principal is a malformed CURRENT record and is refused, never downgraded to legacy.
+// This is the whole legacy format -- the old writer's field set and nothing more.
 fn legacy_attempt_record_decode(text: String) -> LegacyAttemptRecord? {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap: _ } => none
     JsonDocumentParsed { value: doc } =>
-      match attempt_member(doc: doc, key: "principal") {
-        Present { value: _ } => none
-        Absent =>
+      if !attempt_principal_is_genuinely_absent(doc: doc) { none } else {
           match attempt_member(doc: doc, key: "identity") {
             Absent => none
             Present { value: identity } =>

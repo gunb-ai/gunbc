@@ -29,6 +29,7 @@ import product.fabric.work_restore {
 }
 import gunbc.compute.attempt_lifecycle {
   AttemptRecord, AttemptState, AttemptReserved, AttemptLaunching, AttemptTerminal, AttemptWorkEnded,
+  attempt_lineage_cites_its_cause,
   AttemptPayloadCodec, AttemptFencedCodec, AttemptPayloadReading, AttemptPayloadHeld, AttemptPayloadAbsent,
   AttemptPayloadUnreadable, AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
   AttemptFencedAction, AttemptFencedPreparation, AttemptOwnerChange, attempt_fenced_prepare, attempt_record_wire,
@@ -228,6 +229,13 @@ fn controller_delegate(store: ControllerStore, request: HostAcceptedRequest, att
         || (proposed.attempt.work.key as String) != (work.id.key as String) {
         ControllerDelegationRefused { detail: "the proposed attempt names a different Work than the accepted request carries" }
       } else {
+      // THE SAME LINEAGE ADMISSION AUTHORITY AS THE DIRECT attempt_open, BEFORE ANY DURABLE PUBLICATION: a
+      // retry whose cause receipt does not name its prior must not occupy store.requests (nor, later, the
+      // attempt slot). One law, the same function -- no second lineage law on the controller route
+      // (execution-attempt-one-record P1-2; gunbc.design_argument::single_authority).
+      if !attempt_lineage_cites_its_cause(attempt: proposed.attempt) {
+        ControllerDelegationRefused { detail: "the proposed attempt is a retry whose cause receipt does not name its prior; refused before publication, both durable records stay absent" }
+      } else {
       let initial = ControllerAttempt { request: host_request_identity_wire(identity: request.identity) as NonEmptyStr, attempt_key: attempt_key, work_wire: request.payload,
         record: AttemptRecord { attempt: proposed.attempt, unit: proposed.unit, granted: proposed.granted,
           opened_at: proposed.opened_at, launch_deadline: proposed.launch_deadline, state: AttemptReserved, owner: proposed.owner }, claim: none, waiting: none, cancellation: none }
@@ -248,6 +256,7 @@ fn controller_delegate(store: ControllerStore, request: HostAcceptedRequest, att
           }
         }
         _ => ControllerDelegationRefused { detail: "request delegation is not slot-addressable" }
+      }
       }
       }
     }
