@@ -1308,7 +1308,8 @@ fn closure_step_for_module_minted(
     ClosureStep {
       reached: no_module_names,
       unresolved: list_snoc_item(xs: no_module_names, item: module_name),
-      unreadable: no_module_names
+      unreadable: no_module_names,
+      facts: no_declaration_facts
     }
   } else {
     if !contains(xs: importer_names, item: module_name, eq: string_eq) {
@@ -1326,23 +1327,28 @@ fn closure_step_for_module_minted(
       match source_refs_from_declared_minted(declared: facts, pool_roots: pool_roots, mint: mint) {
         Accepted { value: refs, diagnostics: _ } =>
           if is_empty(xs: refs) || !demanded_refs_are_readable(refs: refs) {
+            // The key never enters `reached`, so the OLD declared pass (facts_of_module_names over
+            // reached names) carried no rows for it; contribute none, so the census is unchanged.
             ClosureStep {
               reached: no_module_names,
               unresolved: no_module_names,
-              unreadable: list_snoc_item(xs: no_module_names, item: module_name)
+              unreadable: list_snoc_item(xs: no_module_names, item: module_name),
+              facts: no_declaration_facts
             }
           } else {
             ClosureStep {
               reached: no_module_names,
               unresolved: no_module_names,
-              unreadable: no_module_names
+              unreadable: no_module_names,
+              facts: facts
             }
           }
         Rejected { diagnostics: _ } =>
           ClosureStep {
             reached: no_module_names,
             unresolved: no_module_names,
-            unreadable: list_snoc_item(xs: no_module_names, item: module_name)
+            unreadable: list_snoc_item(xs: no_module_names, item: module_name),
+            facts: no_declaration_facts
           }
       }
     } else {
@@ -1351,39 +1357,21 @@ fn closure_step_for_module_minted(
         ClosureStep {
           reached: demands,
           unresolved: no_module_names,
-          unreadable: no_module_names
+          unreadable: no_module_names,
+          facts: facts
         }
         Rejected { diagnostics: _ } =>
+          // The importer key is a seed: it WAS pre-seeded into `reached`, and the old pass read
+          // its rows through the door that had just answered -- keep carrying them.
           ClosureStep {
             reached: no_module_names,
             unresolved: no_module_names,
-            unreadable: list_snoc_item(xs: no_module_names, item: module_name)
+            unreadable: list_snoc_item(xs: no_module_names, item: module_name),
+            facts: facts
           }
       }
     }
   }
-}
-
-fn facts_of_module_names(
-  names: FreeMonoid<String>
-) -> List<ModuleDeclarationFact> {
-  fold_list(
-    xs: names,
-    empty: no_declaration_facts,
-    cons: fn(acc, name) {
-      fold_list(
-        xs: module_declaration_facts_via_read(module_name: name),
-        empty: acc,
-        cons: fn(inner, fact) {
-          if fact_path_already_present(xs: inner, fact: fact) {
-            inner
-          } else {
-            list_snoc_item(xs: inner, item: fact)
-          }
-        }
-      )
-    }
-  )
 }
 
 // ONE DIAGNOSTIC PER UNANSWERABLE DEMAND, located at the demanded module as a qualified name
@@ -1479,7 +1467,8 @@ fn declared_facts_closing_import_modules_minted(
       reached: seeds,
       queue: seeds,
       unresolved: no_paths,
-      unreadable: no_paths
+      unreadable: no_paths,
+      facts: no_declaration_facts
     },
     neighbours: fn(name) {
       closure_step_for_module_minted(
@@ -1491,7 +1480,13 @@ fn declared_facts_closing_import_modules_minted(
     }
   )
   if is_empty(xs: walked.unresolved) && is_empty(xs: walked.unreadable) {
-    outcome_accepted(value: facts_of_module_names(names: walked.reached))
+    // DEMAND MINIMIZATION (manager msg_d538302f): the rows are PROJECTED from the walk, not
+    // re-read by name. On this branch every step answered through the keyed door, every reached
+    // key was dequeued exactly once (bfs_absorb_neighbor admits a key only when unreached) and
+    // each step carried the door's rows for its key -- so `walked.facts` is exactly the census
+    // the deleted facts_of_module_names(walked.reached) pass produced, one keyed read per
+    // demanded module per walk instead of two.
+    outcome_accepted(value: walked.facts)
   } else {
     closure_refusal(unanswered: walked.unresolved, unreadable: walked.unreadable)
   }
@@ -1578,6 +1573,11 @@ type ImportClosureBfsState {
   queue: List<String>
   unresolved: FreeMonoid<String>
   unreadable: FreeMonoid<String>
+  // DEMAND MINIMIZATION (running-program-closure-is-compiler-generated, manager ruling
+  // msg_d538302f): the rows this walk already read for the keys it dequeued. The walk dequeues
+  // every reached key exactly once (bfs_absorb_neighbor admits a key only when unreached), so
+  // these rows ARE the census of reached modules -- a caller must not read them again by name.
+  facts: List<ModuleDeclarationFact>
 }
 
 // ONE STEP of the closure walk: the keys the walked key demands, and the demands no authority
@@ -1597,12 +1597,18 @@ type ClosureStep {
   // placeholder_source_refs_from_declared as an injected control), and collapsing the two would send a
   // reader to look for a missing file that is standing right there.
   unreadable: List<String>
+  // The rows the keyed door answered for THIS step's key (module_declaration_facts_via_read's
+  // answer for the dequeued name, [] when the door answered nothing). Carried so the closure's
+  // declared-rows pass projects these instead of re-reading every reached name (demand
+  // minimization, manager msg_d538302f): one keyed read per demanded module per walk.
+  facts: List<ModuleDeclarationFact>
 }
 
 type ClosureResult {
   reached: FreeMonoid<String>
   unresolved: FreeMonoid<String>
   unreadable: FreeMonoid<String>
+  facts: List<ModuleDeclarationFact>
 }
 
 fn map_lookup_where_rejected_unreachable<K, V>(m: Map<K, V>, key: K) -> Optional<V> {
@@ -1618,6 +1624,21 @@ fn build_module_to_path(nodes: List<ModuleDeclarationFact>) -> Map<String, Strin
     empty: empty_map(),
     cons: fn(acc, node) {
       map_insert(m: acc, key: node.module, value: node.path)
+    }
+  )
+}
+
+// Append rows keeping the deleted facts pass's path-dedup: at most one row per declared path.
+fn snoc_facts_unseen(acc: List<ModuleDeclarationFact>, more: List<ModuleDeclarationFact>) -> List<ModuleDeclarationFact> {
+  fold_list(
+    xs: more,
+    empty: acc,
+    cons: fn(inner, fact) {
+      if fact_path_already_present(xs: inner, fact: fact) {
+        inner
+      } else {
+        list_snoc_item(xs: inner, item: fact)
+      }
     }
   )
 }
@@ -1703,7 +1724,8 @@ fn bfs_absorb_neighbor(state: ImportClosureBfsState, path: String) -> ImportClos
       reached: list_snoc_item(xs: state.reached, item: path),
       queue: list_snoc_item(xs: state.queue, item: path),
       unresolved: state.unresolved,
-      unreadable: state.unreadable
+      unreadable: state.unreadable,
+      facts: state.facts
     }
   }
 }
@@ -1740,7 +1762,8 @@ fn import_closure_bfs_walk(
           reached: state.reached,
           queue: rest,
           unresolved: state.unresolved,
-          unreadable: state.unreadable
+          unreadable: state.unreadable,
+          facts: state.facts
         },
         neighbors: step.reached
       )
@@ -1749,14 +1772,16 @@ fn import_closure_bfs_walk(
           reached: absorbed.reached,
           queue: absorbed.queue,
           unresolved: union_unseen(acc: absorbed.unresolved, more: step.unresolved),
-          unreadable: union_unseen(acc: absorbed.unreadable, more: step.unreadable)
+          unreadable: union_unseen(acc: absorbed.unreadable, more: step.unreadable),
+          facts: snoc_facts_unseen(acc: absorbed.facts, more: step.facts)
         },
         neighbours: neighbours
       )
     Absent => ClosureResult {
       reached: state.reached,
       unresolved: state.unresolved,
-      unreadable: state.unreadable
+      unreadable: state.unreadable,
+      facts: state.facts
     }
   }
 }
@@ -1773,7 +1798,8 @@ fn dependency_closure_over_adjacency(
       reached: list_snoc_item(xs: no_paths, item: entry_path),
       queue: list_snoc_item(xs: no_paths, item: entry_path),
       unresolved: no_paths,
-      unreadable: no_paths
+      unreadable: no_paths,
+      facts: no_declaration_facts
     },
     neighbours: fn(key) {
       ClosureStep {
@@ -1782,7 +1808,10 @@ fn dependency_closure_over_adjacency(
           Absent => no_paths
         },
         unresolved: no_paths,
-        unreadable: no_paths
+        unreadable: no_paths,
+        // The adjacency-fed route answers from the caller's already-collected map; it reads
+        // nothing, so it carries no rows.
+        facts: no_declaration_facts
       }
     }
   )
