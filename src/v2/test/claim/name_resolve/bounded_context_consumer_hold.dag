@@ -325,10 +325,13 @@ fn body_read_refused() -> std.process.ProcessExit {
   }
 }
 
-// THE CENSUS-SIDE SUBJECT: the head of still-crab-611's census roster. The residency pair below
-// asks the bounded door about a module that lives ONLY on the census side; the roster tie cell
-// binds this fixture to the LIVE roster so a roster change moves the pair's meaning loudly.
-data rcch_census_subject_home: String = "v2.lens.simulated_relationship"
+// THE CENSUS-SIDE SUBJECT: v2.lens.mock_totality -- a census-roster module with ZERO import lines.
+// Executed on main's binary over this tree: an import-bearing census subject is refused by BOTH
+// doors for its off-roster import target (c7_not_found=true on the full side too), which would
+// confound the residency discriminator; the import-less subject isolates the refusal reason to
+// the subject's residency (mock_bounded_not_found=true bounded, refusal only there). The roster
+// tie cell binds this fixture to the LIVE census roster so a roster move changes its meaning loudly.
+data rcch_census_subject_home: String = "v2.lens.mock_totality"
 
 fn rcch_qn_third_from_front(key: v2.std.qualified_name.QualifiedName) -> Bool {
   match v2.std.qualified_name.qualified_name_last_segment(qn: key) {
@@ -341,7 +344,7 @@ fn rcch_qn_third_from_front(key: v2.std.qualified_name.QualifiedName) -> Bool {
             Present { value: s1 } =>
               v2.std.node.symbol_eq(a: s1, b: v2.std.node.symbol_intern_lexeme(lexeme: "v2"))
                 && v2.std.node.symbol_eq(a: s2, b: v2.std.node.symbol_intern_lexeme(lexeme: "lens"))
-                && v2.std.node.symbol_eq(a: s3, b: v2.std.node.symbol_intern_lexeme(lexeme: "simulated_relationship"))
+                && v2.std.node.symbol_eq(a: s3, b: v2.std.node.symbol_intern_lexeme(lexeme: "mock_totality"))
             Absent => false
           }
         }
