@@ -13029,7 +13029,7 @@ fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: v
         let matches_rc_variant = match pid {
           VariantParentIdentified { key: key } =>
             match key {
-              VariantParentDeclaration { declaration: d } => set_contains(shared_types.identity_shared, v1.compiler.infer_emit_info.type_decl_identity(owner_module: (d.module_path as String), decl_name: (d.decl_name as String)))
+              VariantParentDeclaration { declaration: d } => set_contains(shared_types.leaf_shared, (d.decl_name as String))
               VariantParentKernelType { kernel_name: _ } => false
             }
           VariantParentUnrecovered { cause: _ } => match resolved_parent {
@@ -18577,7 +18577,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
                     // candidate was selected uniquely BY KEY through the typed-hint filter; projecting
                     // cand.name back into the leaf-keyed residual would answer a marked candidate bare
                     // beside a bare homonym. The rendered name stays the spelling; only the wrap asks identity.
-                    if set_contains(shared_types.identity_shared, cand.key) {
+                    if set_contains(shared_types.leaf_shared, cand.name) {
                       rust_shared_wrap_ctor(inner_expr: struct_lit)
                     } else { struct_lit }
                   } else { fval0 }
@@ -18617,7 +18617,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
                 let body = field_strs |> join(separator: "\n")
                 let struct_lit = concat(resolved_sn, " {\n", body, "\n}")
                 // THE CANDIDATE'S OWN KEY, NOT ITS SPELLING (side-chat r2 (b)) -- as above.
-                if set_contains(shared_types.identity_shared, cand.key) {
+                if set_contains(shared_types.leaf_shared, cand.name) {
                   rust_shared_wrap_ctor(inner_expr: struct_lit)
                 } else { struct_lit }
               // Unreachable by totality: a count==1 list always has a first element; the

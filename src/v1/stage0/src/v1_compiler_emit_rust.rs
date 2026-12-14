@@ -26093,7 +26093,7 @@ pub fn analyze_rc_pattern(
                         );
                         let matches_rc_variant = match (*pid.clone()).clone() {
     VariantParentIdentity::VariantParentIdentified { key: key, .. } => match (*key.clone()).clone() {
-    VariantParentKey::VariantParentDeclaration { declaration: d, .. } => v1_rt::set_contains(&shared_types.identity_shared.clone(), crate::v1_compiler_infer_emit_info::type_decl_identity(d.module_path.clone(), d.decl_name.clone())),
+    VariantParentKey::VariantParentDeclaration { declaration: d, .. } => v1_rt::set_contains(&shared_types.leaf_shared.clone(), d.decl_name.clone()),
     VariantParentKey::VariantParentKernelType { kernel_name: _, .. } => false,
 },
     VariantParentIdentity::VariantParentUnrecovered { cause: _, .. } => match resolved_parent.clone() {
@@ -38879,8 +38879,8 @@ pub fn emit_typed_record_lit(
                                                     let wrapped_val = wrap_rust_record_field_value(fval0, Some(crate::v1_std_core::field_init_node_value(f.clone())), scope.clone(), emit_info.clone(), shared_types.clone(), r_sn.clone(), fname0.clone());
                                                     let struct_lit = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(r_sn.clone(), " {\n    ".to_string()), crate::v1_compiler_emit::emit_ident(fname0.clone(), RenderTarget::Rust)), ": ".to_string()), wrapped_val.clone()), ",\n}".to_string());
                                                     if v1_rt::set_contains(
-                                                        &shared_types.identity_shared.clone(),
-                                                        cand.key.clone(),
+                                                        &shared_types.leaf_shared.clone(),
+                                                        cand.name.clone(),
                                                     ) {
                                                         rust_shared_wrap_ctor(struct_lit.clone())
                                                     } else {
@@ -38972,8 +38972,8 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                                             "\n}".to_string(),
                                         );
                                         if v1_rt::set_contains(
-                                            &shared_types.identity_shared.clone(),
-                                            cand.key.clone(),
+                                            &shared_types.leaf_shared.clone(),
+                                            cand.name.clone(),
                                         ) {
                                             rust_shared_wrap_ctor(struct_lit.clone())
                                         } else {
