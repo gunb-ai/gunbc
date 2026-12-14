@@ -192,7 +192,12 @@ pub(super) fn derive_key(
     // which is what makes the cross-lane control a real control: a mutation to only the fast lane's
     // producer derivation now moves `derive_key`'s producer axis and flips that control. The fast-lane
     // key moves (a one-time cold miss per committed artifact, authorized); it stays the same KEY LAW.
-    let producer_compiler = derive_producer_identity_for_subject(workspace, &toolchain)?;
+    // RED CONTROL (L2a fastlane): the fast lane diverges from the one shared composition -- it takes the
+    // RAW whole-source-subject observation as the producer axis instead of the compiler-identity fold that
+    // derive_producer_identity_for_subject returns (this is the fast lane's former producer-axis form). Now
+    // derive_key's producer axis is hex(observe(..)) while the restricted lane is hex(fold(observe(..))),
+    // so the cross-lane control (which drives the REAL derive_key) flips. It changes ONLY the fast lane.
+    let producer_compiler = observe_whole_source_subject(workspace)?;
     Ok(assemble_key(AxisInputs {
         producer_compiler,
         source_closure,
