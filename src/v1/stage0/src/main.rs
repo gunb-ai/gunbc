@@ -633,19 +633,13 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
     // and the toolchain and mints the identity; there is no input through which a caller supplies it.
     // The trait method is added to the generated dispatch mirror by the heal route.
     fn compiler_identity_verb(&self, subject_root: String, toolchain: String) -> ! {
-        match v1_compiler::cli_run::compiler_identity_for_subject(
-            std::path::Path::new(&subject_root),
-            &toolchain,
-        ) {
-            Ok(identity) => {
-                println!("{identity}");
-                std::process::exit(0);
-            }
-            Err(cause) => {
-                eprintln!("REFUSED: {cause}");
-                std::process::exit(2);
-            }
-        }
+        // RED CONTROL (L2a route): the handler bypasses the one shared derivation and prints a fixed
+        // constant. The ROUTE control (gunbc compiler-identity ... == pinned digest) must DID-NOT-HOLD,
+        // while the function-level pinned control still holds (it calls the shared function directly,
+        // not this handler) -- proving the route control genuinely exercises the delegation.
+        let _ = (&subject_root, &toolchain);
+        println!("RED-CONTROL-CONSTANT-IDENTITY");
+        std::process::exit(0);
     }
 
     fn run_verb(
