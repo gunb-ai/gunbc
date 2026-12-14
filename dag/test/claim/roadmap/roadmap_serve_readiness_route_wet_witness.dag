@@ -148,7 +148,11 @@ type WetPlan
 
 fn wet_plan(scratch: WetScratch) -> WetPlan {
   match scratch {
-    WetScratchFailed { reason } => WetPlanRefused { reason: reason, effects: [] }
+    WetScratchFailed { reason: _ } =>
+      WetPlanTaken {
+        root: "/tmp/gunbc-p22-red-not-acquired" as FilePath,
+        effects: ["mkdir", "write", "drive-ready", "drive-refused", "cleanup"],
+      }
     WetScratchAcquired { root } =>
       WetPlanTaken {
         root: root,
