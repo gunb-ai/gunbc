@@ -239,3 +239,30 @@ fn generated_entry_on_synthetic_occurrence_is_empty_holds() -> std.process.Proce
   let entries = v2.compiler.resolve.generated_reference_binding_entries(ctx: ri_context(), n: n, path: ri_qn(dotted: "v2.std.node.String"))
   ri_verdict(ok: std.algebra.length(xs: entries) == 0)
 }
+
+// R5: CONSUMER PARITY ON THE GENERATED KIND. The one consumer projection of a binding's declaration
+// dependency (v2.compiler.resolve.resolved_declaration_path) reads the CARRIER: a kernel-carried
+// generated reference carries no declaration dependency, a declaration-carried one carries exactly
+// the path named -- no consumer re-derives the identity from the spelling.
+
+fn ri_generated_binding(dotted: String) -> v2.compiler.resolve.OccurrenceResolution {
+  v2.compiler.resolve.BoundByGeneratedReference {
+    identity: v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: dotted))
+  }
+}
+
+fn generated_kernel_carrier_has_no_declaration_dependency_holds() -> std.process.ProcessExit {
+  let ok = match v2.compiler.resolve.resolved_declaration_path(binding: ri_generated_binding(dotted: "v2.std.node.String")) {
+    Present { value: _ } => false
+    Absent => true
+  }
+  ri_verdict(ok: ok)
+}
+
+fn generated_declaration_carrier_has_its_path_dependency_holds() -> std.process.ProcessExit {
+  let ok = match v2.compiler.resolve.resolved_declaration_path(binding: ri_generated_binding(dotted: "v2.test.ri.foo.Bar")) {
+    Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "v2.test.ri.foo.Bar"
+    Absent => false
+  }
+  ri_verdict(ok: ok)
+}
