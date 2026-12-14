@@ -895,15 +895,6 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
     })]),
         returns: crate::v1_compiler_infer_types::nominal_type_ref("v2.std.host_run.EmitHostTransportResult".to_string()),
     }));
-                __m.insert("emit_host_native_cache_evict".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "workspace_dir".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
-        returns: bool_type(),
-    }));
                 __m.insert("contiguous_loop_elementwise_kernel".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
         name: "op_codes".to_string(),

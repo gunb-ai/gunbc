@@ -34,10 +34,12 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 // root, constructs and hashes the only environment admitted to build/run commands, resolves and
 // probes the build toolchain with that root as current_dir (so workspace rust-toolchain selection
 // is observed), observes Cargo configuration, and appends the context identity before consulting
-// .native_ready. Warm hits skip cargo build via extdeps.rust.cargo and set compile_skipped. Eviction
-// targets the outer workspace through emit_host_native_cache_evict — NOT raw shell.Remove — so it
-// removes every realization and context child and shares the durable rebase authority with the
-// transport.
+// .native_ready. Warm hits skip cargo build via extdeps.rust.cargo and set compile_skipped.
+// Cold is CONSTRUCTION, not eviction: the runner provisions an exclusively-owned,
+// initially-empty native-cache namespace per measurement attempt
+// (gunbc.cli_run.native_cache_namespace, node native-cache-measurement-preconditions-are-runner-owned);
+// the claim-side eviction wrapper over the emit_host_native_cache_evict primitive is
+// deleted at the root, so no claim mutates a cache it does not own.
 
 // Concurrent same-key story for persistent workspaces: identical outer closure key,
 // input-realization digest, AND resolved build-context identity share a workspace —
@@ -263,13 +265,4 @@ fn native_cache_resolved_build_context_workspace_root(
     "/",
     serialize_content_hash(hash: resolved_build_context_identity) as String
   )
-}
-
-fn emit_on_demand_evict_native_cache(cache_root: String, key: ContentHash) -> Bool {
-  let workspace = native_cache_workspace_root(cache_root: cache_root, key: key)
-  emit_host_native_cache_evict(workspace_dir: workspace)
-}
-
-fn emit_host_native_cache_evict(workspace_dir: String) -> Bool {
-  emit_host_native_cache_evict(workspace_dir: workspace_dir)
 }
