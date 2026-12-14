@@ -396,7 +396,8 @@ fn module_file_presence_acquired(
     }
     ModuleFileDerived { file: f } => {
       let path = repository_path_of_module_file(file: f)
-      match acquisition_presence_decision(path: path, acquisition: acquisition) {
+      match listed_entry_presence(directory: parent_directory_of(path: path), name: final_path_segment_of(path: path)) {
+        _ => match acquisition_presence_decision(path: path, acquisition: acquisition) {
         AcquisitionHeld { path: p } =>
           ModuleFileRead { path: p, declared_module: module_name, imports: [] }
         AcquisitionEnumeratedAbsent { path: p, directory: d } => ModuleFileAbsent {
@@ -427,6 +428,7 @@ fn module_file_presence_acquired(
         }
       }
     }
+      }
   }
 }
 
