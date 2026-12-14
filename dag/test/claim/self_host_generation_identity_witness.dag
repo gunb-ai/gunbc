@@ -306,6 +306,42 @@ test fn canonical_roster_admits_and_yields_a_digest() -> Bool {
 // digest. It must not silently re-sort (which would hide an order-unstable
 // producer) and must not fold anyway (which would make the same closure report as
 // two different generations).
+// THE MEMBERS' CONTENT REACHES THE AXIS DIGEST. Two canonical rosters that agree on every member
+// IDENTITY but differ in one member's observed content must not fold to one digest: the source
+// closure axis denotes the closure's BYTES, not merely its member names. A fold over identities
+// alone would pass every ordering control and the stability control below, and still serve one
+// closure's artifact for another whose sources changed under the same file names -- the
+// stale-reuse shape the axis exists to prevent. Its pair (same roster, twice) pins determinism,
+// so the inequality above is about content and not about fold order or allocator noise.
+test fn member_content_reaches_the_axis_digest() -> Bool {
+  let left = SourceClosureRoster {
+    members: [
+      gi_member(identity: "a_module", content: "a-content"),
+      gi_member(identity: "b_module", content: "b-content")
+    ]
+  }
+  let content_moved = SourceClosureRoster {
+    members: [
+      gi_member(identity: "a_module", content: "a-content-MOVED"),
+      gi_member(identity: "b_module", content: "b-content")
+    ]
+  }
+  let left_hex = gi_axis_hex(roster: left)
+  let left_again = gi_axis_hex(roster: left)
+  let moved_hex = gi_axis_hex(roster: content_moved)
+  left_hex != "refused"
+    && moved_hex != "refused"
+    && gi_axis_hex(roster: left) == left_again
+    && (left_hex == moved_hex) == false
+}
+
+fn gi_axis_hex(roster: SourceClosureRoster) -> String {
+  match source_closure_axis_digest(roster: roster) {
+    SourceClosureAxisDigest { digest: d } => d.hex as String
+    SourceClosureAxisRefused { verdict: _ } => "refused"
+  }
+}
+
 test fn reordered_roster_refuses_naming_the_offending_member() -> Bool {
   !gi_ordered(roster: gi_roster_reordered())
     && match source_closure_axis_digest(roster: gi_roster_reordered()) {
