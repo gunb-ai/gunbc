@@ -1092,7 +1092,16 @@ fn conj_ordered_named_param_binding_ids(domain: Node) -> Outcome<List<Symbol>> {
         }
       }) {
         Accepted { value: bindings, diagnostics: d } =>
-          if is_empty(xs: bindings) {
+          // A LAMBDA WITH NO PARAMETERS HAS NO PARAMETER LIST, NOT A MALFORMED ONE. The fold orders and
+          // validates the bindings it was GIVEN; when the domain carries no children there is no binding
+          // left unaccounted for, so the honest answer is the empty list. The malformed refusal below
+          // therefore means what it should always have meant -- a domain that DOES carry children the
+          // fold cannot read (a structural or positional one). Answering "malformed" to a nullary
+          // declaration made every no-parameter declaration's own scope a failure at its `fn` keyword,
+          // which is what cost a call site its argument literals (v2.std.compilers.target_model
+          // target_value_expr_arrow_body_scope_binding asks a nullary test declaration's arrow for its
+          // parameter list in order to look an argument up in it).
+          if is_empty(xs: bindings) && (count(body.children) > 0) {
             outcome_rejected(
               d: node_query_domain_malformed_diagnostic(domain: domain)
             )
