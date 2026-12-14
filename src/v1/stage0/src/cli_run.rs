@@ -14406,6 +14406,21 @@ pub fn bind_seed_build_identity(identity: &'static str) {
         );
         std::process::exit(2);
     }
+    // THE EXECUTING BINARY REPORTS ITSELF (gunbc.roadmap.derived-reviewers-skip-only-on-established-reach,
+    // producer-identity obligation). The carried compiler identity -- the fold of the enforced build-slice
+    // identity of the sources this image was compiled from (build_slice_identity.rs, the same value
+    // `gunbc test` gates on and the resolved-program store keys its compiler axis on) and the toolchain
+    // that compiled it -- is stamped into the image at build time, so no caller can forge it: this bind
+    // OVERWRITES any inherited value with what the executing binary itself carries. The census consumer
+    // (roadmap_belt_actuate's `dependency_relation_producer_identity`) reads it back through the ordinary
+    // exec surface to complete its materialization key preimage, so a change anywhere in the producer's
+    // implementation closure (import tokenizer, parse, pool acquire, ...) invalidates materializations
+    // the hand-kept source list could not see. This is a readout of the existing enforced identity, not
+    // a new identity scheme.
+    std::env::set_var(
+        "GUNBC_CARRIED_COMPILER_IDENTITY",
+        crate::closure_identity::carried_compiler_identity(),
+    );
 }
 
 /// Why [`load_entry_for_functions`] produced no program. Two causes, kept apart because they end the
@@ -19592,7 +19607,15 @@ fn rel_path_for_layer_import(path: &Path) -> String {
     if path.is_relative() {
         return path.to_string_lossy().replace('\\', "/");
     }
-    repo_relative_path_normalized(path)
+    // An OUT-OF-TREE absolute path -- a temp fixture tree, or the graph-tree checkout of a
+    // witness instance whose repository lives under the scratch prefix -- has no
+    // workspace-relative spelling. The module index already accepts such a path's absolute
+    // spelling as its canonical, readable key (`module_index_path_key`, and the corpus uses
+    // that key at its own fact sites); the importer walk must key the SAME files the SAME way
+    // instead of aborting the process on the panic arm. A RELATIVE spelling anchored outside
+    // the process root stays the panicking refusal -- that one is the fabricated-key hazard
+    // this guard was written for.
+    module_index_path_key(path)
 }
 
 const TOP_LEVEL_DECL_KEYWORDS: [&str; 8] = [
@@ -19756,6 +19779,247 @@ pub fn dependency_resolution_facts(
 // `cli_run/demand_acquire.rs::admitted_program_closure` walks THOSE tables per settle round and
 // hands the list to the realization pass. The 1949-vs-1950 census note this function carried is
 // retired with it: the admitted acquisition has one population, and the walk has one authority.
+/// THE SAME UNION, AS AN ACCOUNTED OUTCOME. The review census needs more than rows: it must be
+/// able to tell "this tree's modules import nothing" from "the acquisition refused," and it must
+/// never die at the module-index refusal boundary on the way. This composes the SAME authorities
+/// `dependency_resolution_facts` composes -- the try-variant of the module index, the one importer
+/// walk over that index, the reference producer and its accounted refusals -- and returns either
+/// the complete row list or ONE located refusal. Only a complete successful acquisition is rows;
+/// any refusal (index, an unreadable importer, an unaccounted reference file) is the outcome, and
+/// the consumer containing it decides. The reference half's edge list alone is never an answer:
+/// its refusals arrive here too, so one module's vanished edges cannot hide behind another's.
+pub enum DependencyAcquisition {
+    Complete(Vec<ImportResolutionFactRaw>),
+    Refused {
+        stage: String,
+        location: String,
+        cause: String,
+    },
+}
+
+pub fn dependency_resolution_facts_accounted(
+    pool_roots: &[String],
+    importer_roots: &[String],
+    exclude_substrings: &[String],
+) -> DependencyAcquisition {
+    let refused = |stage: &str, location: String, cause: String| DependencyAcquisition::Refused {
+        stage: stage.to_string(),
+        location,
+        cause,
+    };
+    // v2.lens.module_graph's reference-derived dependencies ride the SAME acquisition, and the
+    // reference half is observed FIRST: it is total (it never exits), so a file whose edges it
+    // cannot account for is reported at its OWN stage even when the module index would refuse
+    // the same file moments later. A reference-accounting refusal is carried, never parked
+    // beside the facts.
+    let reference_edges =
+        reference_resolution_facts(pool_roots, importer_roots, exclude_substrings);
+    if let Some(r) =
+        reference_accounting_refusals(pool_roots, importer_roots, exclude_substrings).first()
+    {
+        return refused("reference_accounting", r.path.clone(), r.cause.clone());
+    }
+    // The module index, asked the non-fatal way: a refusal is a located outcome, never a process
+    // exit. `refuse_module_index` stays exactly where it was for every other caller.
+    let index = match entry_resolve::try_build_module_path_index(&entry_resolve::pool_roots_abs(
+        pool_roots,
+    )) {
+        Ok(index) => index,
+        Err(refusals) => {
+            let first = refusals
+                .first()
+                .unwrap_or_else(|| unreachable!("nonempty refusal set"));
+            // rendered() carries the source path for every variant; the location is the refusal's
+            // own path when it carries one directly, and the rendered line otherwise.
+            let location = match first {
+                ModuleIndexRefusal::Unparseable(_) => first.rendered(),
+                ModuleIndexRefusal::HeaderAbsent { path }
+                | ModuleIndexRefusal::Unreadable { path, .. }
+                | ModuleIndexRefusal::RootUnreadable { path, .. }
+                | ModuleIndexRefusal::DirectoryNamedDag { path }
+                | ModuleIndexRefusal::ModuleCollision { path, .. } => path.clone(),
+            };
+            return refused("module_index", location, first.rendered());
+        }
+    };
+    let declared: HashSet<String> = index.into_iter().map(|(module, _path)| module).collect();
+    let imports =
+        entry_resolve::import_resolution_facts_walk(&declared, importer_roots, exclude_substrings);
+    if let Some((path, cause)) = imports.read_refusals.first() {
+        return refused("import_walk", path.clone(), cause.clone());
+    }
+    DependencyAcquisition::Complete(union_dedup_import_facts_reference_first(
+        reference_edges_as_import_facts(&reference_edges, /* strict */ true),
+        imports.facts,
+    ))
+}
+
+#[cfg(test)]
+mod dependency_acquisition_tests {
+    use super::*;
+
+    fn fixture_root(tag: &str) -> std::path::PathBuf {
+        // Under the workspace `target/` (gitignored), like the reference-producer fixtures: the
+        // census normalizes pool paths repo-relative and refuses one outside the workspace.
+        super::process_workspace_root()
+            .join("target")
+            .join(format!("gunbc-acct-{tag}-{}", std::process::id()))
+    }
+
+    fn write(root: &std::path::Path, rel: &str, content: &str) {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).expect("mkdir");
+        std::fs::write(&p, content).expect("write dag");
+    }
+
+    // RED CONTROL (side chat, review 6321508255 item 3): a candidate carrying a PHYSICAL
+    // `dag/gunbc/rung_drop/roster.dag` — the legacy artifact `acquire_dir_files` refuses — used to
+    // reach `reference_pool_names`' `unwrap_or_else(panic)` BEFORE the accounted outcome existed,
+    // so the process died instead of answering. The builder must now hand back ONE located
+    // refusal (the reference half, observed first, carries it) whose cause names the reserved
+    // derived-roster identity. On the pre-fix binary this test does not merely fail: the process
+    // panics, which is exactly the behavior this control was demanded for.
+    #[test]
+    fn a_poisoned_pool_directory_refuses_the_accounted_builder_rather_than_killing_it() {
+        let root = fixture_root("poisoned_roster");
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root, "dag/std/types.dag", "module std.types\n");
+        write(
+            &root,
+            "dag/gunbc/rung_drop/roster.dag",
+            "module gunbc.rung_drop.roster\n",
+        );
+        let pool = vec![root.to_string_lossy().into_owned()];
+        let acquisition = dependency_resolution_facts_accounted(&pool, &pool, &[]);
+        match acquisition {
+            DependencyAcquisition::Refused {
+                stage,
+                location: _,
+                cause,
+            } => {
+                assert_eq!(stage, "reference_accounting");
+                assert!(
+                    cause.contains("reserved derived-roster module identity"),
+                    "the refusal must carry the roster law's own words, got: {cause}"
+                );
+            }
+            DependencyAcquisition::Complete(rows) => panic!(
+                "a poisoned pool must never answer as a complete census ({} rows)",
+                rows.len()
+            ),
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// THE SAME UNION, KEYED BY IMPORTER, BUILT FROM THE SAME PER-FILE HALVES. `v2.lens.module_graph`
+/// `dependency_closure_live_excluding` asks which modules ONE entry reaches, so it may demand only
+/// the edges of modules it has reached. This answers the edges whose importer is `importer_path`
+/// by composing, for that one file, exactly what `dependency_resolution_facts` composes for every
+/// file: `import_facts_for_file` (the import half's per-file function) and
+/// `reference_edges_for_file_on_demand` (the reference half's), strict-filtered by
+/// `reference_edges_as_import_facts` and unioned by `union_dedup_import_facts_reference_first`.
+/// Any row returned is the row the population read carries for that path, in the same order.
+///
+/// Import membership is keyed by module. Bare-reference classification requires the
+/// pool's full name population. Excluded, out-of-root and unreadable importers
+/// contribute no rows, as in the population query.
+pub fn dependency_resolution_facts_at(
+    pool_roots: &[String],
+    importer_path: &str,
+    exclude_substrings: &[String],
+) -> Vec<ImportResolutionFactRaw> {
+    if is_excluded_import_path(importer_path, exclude_substrings) {
+        return Vec::new();
+    }
+    let abs_pool_roots = pool_roots_abs(pool_roots);
+    let file = process_workspace_root().join(importer_path);
+    if !abs_pool_roots
+        .iter()
+        .any(|root| file.starts_with(Path::new(root)))
+    {
+        return Vec::new();
+    }
+    let Ok(content) = std::fs::read_to_string(&file) else {
+        return Vec::new();
+    };
+    let import_edges = entry_resolve::import_facts_for_file(importer_path, &content, |module| {
+        keyed_module_lookup::keyed_module_path(&abs_pool_roots, module).is_some()
+    });
+    let reference_edges = match entry_resolve::reference_edges_for_file_on_demand(
+        importer_path,
+        Some(&content),
+        || entry_resolve::reference_pool_names(pool_roots),
+    ) {
+        entry_resolve::FileReferenceEdges::Edges(edges) => {
+            reference_edges_as_import_facts(&edges, /* strict */ true)
+        }
+        entry_resolve::FileReferenceEdges::Unaccounted(_) => Vec::new(),
+    };
+    union_dedup_import_facts_reference_first(reference_edges, import_edges)
+}
+
+/// THE RUNNING PROGRAM'S SOURCE CLOSURE, ANSWERED BY THE COMPILER THAT LOADED IT.
+///
+/// One walk over one edge relation, for the fact `v2.lens.module_graph` `import_closure_live`
+/// asked the host for file by file: the module-file paths reachable from `entry_path`, where each
+/// importer's edges are the rows [`dependency_resolution_facts_at`] produces for that one file
+/// (the keyed narrowing of [`dependency_resolution_facts`] — import half plus strict-tier reference
+/// half, reference-first deduped, rows in the order the population read carries them), and each
+/// edge's target module is resolved to a path by the keyed module census
+/// [`keyed_module_lookup::keyed_module_path`]. Nothing here re-derives an edge relation or a tier:
+/// it composes the compiler's own definitions and is the only place the walk exists.
+///
+/// THE RESULT IS AN ORDERED LIST AND THE ORDER IS THE CONTRACT. The BFS seeds `[entry_path]` and
+/// appends first-seen targets in discovery order, neighbour order being the edge order above.
+/// `gunbc.fleet.fleet_converge_plan_cli` hands exactly this list to
+/// `FleetConvergePlanSourceClosure { paths, .. }`, and `dag/gunbc/fleet/fleet_converge_receipt.dag`
+/// `fleet_converge_plan_receipt_closure_identity_suffix` joins `paths` WITH `join(paths, ",")` in
+/// recorded order into the v2 receipt's identity hash. A re-sort — or any other normalization —
+/// is a different receipt, and the decoder refuses it. So this returns discovery order, not sorted
+/// order, and a consumer that wants a set sorts for itself and says so.
+///
+/// A target the keyed census does not carry contributes no edge. That is not a smoothing: it is
+/// the whole difference between this closure (1949 on the fleet-converge plan CLI entry) and the
+/// loader's import adjacency (1950), the extra module being
+/// `dag/gunbc/layout_namespace_row/gunbc_tree.dag`, which no file imports and which the keyed
+/// census refuses at that path while the pool-index census accepts it. Both findings are on the
+/// record as `gunbc.integration_concern` rows; neither is fixed here, because fixing one would
+/// move a receipt this function must leave untouched.
+///
+/// REACH. This is reached from the compiler-realized realization row (`v1.compiler.infer`
+/// `synthesize_realization`, the argument-free row keyed by
+/// `v2.lens.module_graph::running_program_source_closure`) and from nothing else: a program asks
+/// for its own source closure by CONTAINING the call, and the compiler answers with a synthesized
+/// item — `gunbc.plans.interpreter_back_doors`, layer 1. It is deliberately not registered as a
+/// user-facing primitive: at run time a pool scan answering "what is in the program" is the tree
+/// answering for a program, which is the back door this item closes.
+pub(crate) fn program_source_closure(
+    entry_path: &str,
+    pool_roots: &[String],
+    exclude_substrings: &[String],
+) -> Vec<String> {
+    let abs_pool_roots = entry_resolve::pool_roots_abs(pool_roots);
+    let mut reached: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut queue: VecDeque<String> = VecDeque::new();
+    seen.insert(entry_path.to_string());
+    reached.push(entry_path.to_string());
+    queue.push_back(entry_path.to_string());
+    while let Some(importer) = queue.pop_front() {
+        for fact in dependency_resolution_facts_at(pool_roots, &importer, exclude_substrings) {
+            if let Some(target_path) =
+                keyed_module_lookup::keyed_module_path(&abs_pool_roots, &fact.import_module)
+            {
+                if seen.insert(target_path.clone()) {
+                    reached.push(target_path.clone());
+                    queue.push_back(target_path);
+                }
+            }
+        }
+    }
+    reached
+}
 
 /// THE UNION, ONCE. Reference-first exact dedup over `{path, import_module, target_declared}`,
 /// keeping first occurrence and therefore a stable order.

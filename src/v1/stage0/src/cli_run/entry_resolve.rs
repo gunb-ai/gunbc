@@ -145,6 +145,16 @@ pub(crate) fn build_module_path_index_uncached(source_roots: &[String]) -> HashM
     })
 }
 
+/// The index build WITHOUT the fatal wrapper: a refusal comes back as located values instead of
+/// reaching `refuse_module_index`, so a consumer that must account for its acquisition -- the
+/// review census -- can contain the refusal before the process boundary. `build_module_path_index`
+/// and its cached fatal route keep their exact behavior for every other caller.
+pub(crate) fn try_build_module_path_index(
+    source_roots: &[String],
+) -> Result<HashMap<String, String>, Vec<ModuleIndexRefusal>> {
+    try_build_module_path_index_uncached(source_roots)
+}
+
 fn try_build_module_path_index_uncached(
     source_roots: &[String],
 ) -> Result<HashMap<String, String>, Vec<ModuleIndexRefusal>> {
@@ -2641,12 +2651,24 @@ pub(crate) fn import_resolution_facts_with_observation(
 ) -> ImportResolutionObservation {
     #[cfg(test)]
     IMPORT_RESOLUTION_FACTS_CALL_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let abs_pool_roots = pool_roots_abs(pool_roots);
-    let abs_importer_roots = pool_roots_abs(importer_roots);
-    let declared: HashSet<String> = build_module_path_index(&abs_pool_roots)
+    let declared: HashSet<String> = build_module_path_index(&pool_roots_abs(pool_roots))
         .into_iter()
         .map(|(k, _)| k)
         .collect();
+    import_resolution_facts_walk(&declared, importer_roots, exclude_substrings)
+}
+
+/// THE ONE IMPORTER WALK, over a declared-module set the caller already established. The fatal
+/// wrapper above builds that set through the cached index; the accounted acquisition builds it
+/// through `try_build_module_path_index` and refuses before this walk would even start, so a
+/// refusal never reaches `refuse_module_index`. Both routes walk the same files, in the same
+/// order, with the same refusal accounting -- one authority, two outcomes.
+pub(crate) fn import_resolution_facts_walk(
+    declared: &HashSet<String>,
+    importer_roots: &[String],
+    exclude_substrings: &[String],
+) -> ImportResolutionObservation {
+    let abs_importer_roots = pool_roots_abs(importer_roots);
     let mut out = Vec::new();
     let mut observed_paths: HashSet<String> = HashSet::new();
     let mut read_refusals: Vec<(String, String)> = Vec::new();
@@ -2657,7 +2679,7 @@ pub(crate) fn import_resolution_facts_with_observation(
         }
         let mut dag_files = Vec::new();
         if let Err(cause) = collect_dag_files_tolerant(root_path, &mut dag_files) {
-            read_refusals.push((workspace_relative_repo_path(root), cause));
+            read_refusals.push((workspace_relative_entry_path(root), cause));
             continue;
         }
         dag_files.sort();
@@ -2666,11 +2688,11 @@ pub(crate) fn import_resolution_facts_with_observation(
             if is_excluded_import_path(&rel, exclude_substrings) {
                 continue;
             }
-            observed_paths.insert(workspace_relative_repo_path(&rel));
+            observed_paths.insert(workspace_relative_entry_path(&rel));
             let content = match file.read() {
                 Ok(c) => c,
                 Err(e) => {
-                    read_refusals.push((workspace_relative_repo_path(&rel), e.to_string()));
+                    read_refusals.push((workspace_relative_entry_path(&rel), e.to_string()));
                     continue;
                 }
             };
@@ -2908,11 +2930,26 @@ pub(crate) fn reference_pool_names_for_index(
 
 /// The name index for a consumer that holds no resolve index (the whole-pool selection tier's
 /// affected-set demand): its own heads walk over the roots, into the same derivation.
+///
+/// A ledger row directory whose roster cannot be derived is not a tolerable read miss: a short
+/// pool-name set would silently drop the roster module's names. This wrapper keeps that refusal
+/// fatal for its legacy consumers, while the accounted variant below hands the SAME located
+/// refusal to callers — the review census — that must contain it as an outcome, not die at it.
 pub(crate) fn reference_pool_names(pool_roots: &[String]) -> Rc<ReferencePoolNames> {
+    reference_pool_names_accounted(pool_roots).unwrap_or_else(|cause| panic!("{cause}"))
+}
+
+/// The same walk, with the roster-derivation refusal carried as a value: `Err(cause)` names the
+/// located failure (`acquire_dir_files`' own words — the path, the reserved identity, the fix).
+/// An accountable consumer turns that into its own typed refusal; nothing here shortens the
+/// pool silently, and nothing here exits the process.
+pub(crate) fn reference_pool_names_accounted(
+    pool_roots: &[String],
+) -> Result<Rc<ReferencePoolNames>, String> {
     let abs_pool_roots = pool_roots_abs(pool_roots);
     let key = abs_pool_roots.join("\u{1e}");
     if let Some(hit) = REFERENCE_POOL_NAMES_CACHE.with(|c| c.borrow().get(&key).cloned()) {
-        return hit;
+        return Ok(hit);
     }
     // A PROCESS-WIDE POOL FILL. The heads index is built once per pool per process and then
     // served to every consumer. Unrecorded, it was billed as the own CPU of whichever claim
@@ -2925,9 +2962,7 @@ pub(crate) fn reference_pool_names(pool_roots: &[String]) -> Rc<ReferencePoolNam
             continue;
         }
         let mut files = Vec::new();
-        // A ledger row directory whose roster cannot be derived is not a tolerable read miss:
-        // a short pool-name set would silently drop the roster module's names.
-        collect_dag_files_tolerant(root_path, &mut files).unwrap_or_else(|cause| panic!("{cause}"));
+        collect_dag_files_tolerant(root_path, &mut files)?;
         files.sort();
         for file in files {
             let rel = rel_path_for_layer_import(file.path());
@@ -2952,7 +2987,7 @@ pub(crate) fn reference_pool_names(pool_roots: &[String]) -> Rc<ReferencePoolNam
         started.elapsed(),
     );
     REFERENCE_POOL_NAMES_CACHE.with(|c| c.borrow_mut().insert(key, names.clone()));
-    names
+    Ok(names)
 }
 
 /// The heads reading of one pool file, `None` on a heads-grammar refusal. It is the pooled
@@ -3469,7 +3504,24 @@ pub fn reference_resolution_facts(
     if let Some(cached) = REFERENCE_EDGE_CACHE.with(|c| c.borrow().get(&cache_key).cloned()) {
         return cached;
     }
-    let names = reference_pool_names(pool_roots);
+    // THE POOL'S OWN NAME INDEX IS ACCOUNTED TOO. A ledger row directory whose roster cannot be
+    // derived (a physical roster.dag, an unreadable sibling) refuses HERE, in the same ledger as
+    // every other accounting refusal, so the review census — the consumer that must contain
+    // refusals as values — sees a located outcome instead of a process death. Before this, this
+    // one walk panicked on the very failure every other walk in this function reports.
+    let names = match reference_pool_names_accounted(pool_roots) {
+        Ok(names) => names,
+        Err(cause) => {
+            let unaccounted = vec![ReferenceAccountingRefusal {
+                path: abs_pool_roots.join("\u{1e}"),
+                cause: format!("the pool's name index could not be derived: {cause}"),
+            }];
+            REFERENCE_UNACCOUNTED_CACHE
+                .with(|c| c.borrow_mut().insert(cache_key.clone(), unaccounted));
+            REFERENCE_EDGE_CACHE.with(|c| c.borrow_mut().insert(cache_key, Vec::new()));
+            return Vec::new();
+        }
+    };
     let mut unaccounted: Vec<ReferenceAccountingRefusal> = Vec::new();
     let mut edges: Vec<ReferenceEdgeRaw> = Vec::new();
     for root in &abs_importer_roots {
