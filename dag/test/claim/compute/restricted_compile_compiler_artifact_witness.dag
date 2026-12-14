@@ -1,0 +1,85 @@
+module test.claim.compute.restricted_compile_compiler_artifact_witness
+
+// CONTROLS for gunbc.compute.restricted_compile_compiler_artifact (remote-compile-reuses-the-compiler-build L2b).
+// Part 1 (no store fixture): the canonical request construction -- it is deterministic, every causal axis
+// reaches the key, and the producer_compiler axis is an OBSERVED key input (changing its value rekeys, so
+// there is no caller-settable identity field: derive-never-pass-in) -- and read_decide's non-hit arms: a
+// genuine miss reads as Absent, while a store refusal on the object bytes (a corrupt committed object) reads
+// as a TYPED REFUSAL, never a miss and never a fallback build. The HIT arms (a found pair; a hit that is not
+// the executable-plus-build-diagnostics pair) are exercised in part 2 against a committed store record.
+
+import std.types { String, Bool }
+import std.materialization_provider { request_key, ArtifactRequest }
+import std.materialization_object { StoreLookupMiss, StoreLookupRefused, StoreLookupObjectMalformed }
+import gunbc.compute.restricted_compile_compiler_artifact {
+  CompilerArtifactAxes, restricted_compile_compiler_artifact_request, restricted_compile_compiler_artifact_read_decide,
+  RestrictedCompileCompilerArtifactFound, RestrictedCompileCompilerArtifactAbsent, RestrictedCompileCompilerArtifactRefused,
+}
+
+fn w_axes() -> CompilerArtifactAxes {
+  CompilerArtifactAxes {
+    producer_compiler: "sha256:producer-1",
+    source_closure: "closure-1",
+    target_model: "rust",
+    toolchain: "rustc-1.93.0",
+    build_configuration: "release",
+    required_lens_contract: "lens-contract-1",
+  }
+}
+
+// DERIVE, NEVER PASS IN. Two equal observations key the same; a different OBSERVED producer value keys apart.
+// A caller cannot hand the route an identity for free -- only a different observed compiler can move it.
+test fn the_request_is_deterministic_and_the_producer_axis_is_an_observed_key_input() -> Bool {
+  let base = w_axes()
+  let k_base = request_key(req: restricted_compile_compiler_artifact_request(axes: base))
+  let k_again = request_key(req: restricted_compile_compiler_artifact_request(axes: w_axes()))
+  let moved = CompilerArtifactAxes {
+    producer_compiler: "sha256:producer-2",
+    source_closure: base.source_closure,
+    target_model: base.target_model,
+    toolchain: base.toolchain,
+    build_configuration: base.build_configuration,
+    required_lens_contract: base.required_lens_contract,
+  }
+  let k_moved = request_key(req: restricted_compile_compiler_artifact_request(axes: moved))
+  k_base == k_again && k_base != k_moved
+}
+
+// SIX AXES, ALL LOAD-BEARING. Moving any single axis moves the key, so no axis is dropped into a constant.
+test fn every_causal_axis_reaches_the_key() -> Bool {
+  let base = w_axes()
+  let k0 = request_key(req: restricted_compile_compiler_artifact_request(axes: base))
+  let over = CompilerArtifactAxes { producer_compiler: base.producer_compiler, source_closure: "closure-2", target_model: base.target_model, toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract }
+  let over2 = CompilerArtifactAxes { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: "wasm", toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract }
+  let over3 = CompilerArtifactAxes { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: "rustc-1.94.0", build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract }
+  let over4 = CompilerArtifactAxes { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: base.toolchain, build_configuration: "debug", required_lens_contract: base.required_lens_contract }
+  let over5 = CompilerArtifactAxes { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: "lens-contract-2" }
+  k0 != request_key(req: restricted_compile_compiler_artifact_request(axes: over)) &&
+    k0 != request_key(req: restricted_compile_compiler_artifact_request(axes: over2)) &&
+    k0 != request_key(req: restricted_compile_compiler_artifact_request(axes: over3)) &&
+    k0 != request_key(req: restricted_compile_compiler_artifact_request(axes: over4)) &&
+    k0 != request_key(req: restricted_compile_compiler_artifact_request(axes: over5))
+}
+
+// A MISS is a genuine absence, not a refusal.
+test fn a_miss_reads_as_absent_not_a_refusal() -> Bool {
+  let req = restricted_compile_compiler_artifact_request(axes: w_axes())
+  match restricted_compile_compiler_artifact_read_decide(lookup: StoreLookupMiss { key: request_key(req: req) }) {
+    RestrictedCompileCompilerArtifactAbsent => true
+    RestrictedCompileCompilerArtifactFound { artifact: _ } => false
+    RestrictedCompileCompilerArtifactRefused { detail: _ } => false
+  }
+}
+
+// CORRUPT ARM (a): a store refusal on the object bytes is a TYPED REFUSAL -- never a miss, never a build.
+// The other corrupt arm -- a HIT that does not carry the executable-plus-build-diagnostics pair -- is a HIT
+// shape, exercised in part 2 against a committed store record (it needs a real StoreLookupHit, not a
+// hand-built one). Here the store-refusal arm proves the same fail-closed law on the read path's refusal arm.
+test fn a_corrupt_committed_object_is_a_typed_refusal_not_a_miss() -> Bool {
+  let k = request_key(req: restricted_compile_compiler_artifact_request(axes: w_axes()))
+  match restricted_compile_compiler_artifact_read_decide(lookup: StoreLookupRefused { key: k, refusal: StoreLookupObjectMalformed { cause: "tampered" } }) {
+    RestrictedCompileCompilerArtifactAbsent => false
+    RestrictedCompileCompilerArtifactFound { artifact: _ } => false
+    RestrictedCompileCompilerArtifactRefused { detail: _ } => true
+  }
+}
