@@ -2654,6 +2654,15 @@ struct AllocationKeyedMemo {
     stores: u64,
     refused_entry_cap: u64,
     refused_byte_budget: u64,
+    /// Entries REMOVED because their key witnesses had died -- such an entry can never serve
+    /// (get refuses a dead witness), so freeing it cannot cost a hit; it only releases bytes
+    /// that were retained for nothing. This is what keeps a fresh-parse loop FLAT: each round
+    /// mints fresh carriers and hence fresh keys, and the previous round's entries die with
+    /// the previous tree. Retention tracks LIVE demand, not the history of keys.
+    purged_entries: u64,
+    purged_bytes: usize,
+    /// Inserts since the last dead-witness sweep (see `ALLOCATION_KEYED_MEMO_SWEEP_INTERVAL`).
+    stores_since_sweep: u64,
     /// Stores of results that TRANSITIVELY CARRY a tree (Value::Fn / Value::Closure, or a
     /// container holding one). A stored tree-carrying result pins what the weak keys no longer
     /// do -- retention through the payload instead of the key. The memo's job is answering pure
@@ -2703,6 +2712,13 @@ const ALLOCATION_KEYED_MEMO_BYTE_BUDGET: usize = 256 * 1024 * 1024;
 /// on total retained memory rather than payload-only, which is what lets the count limit
 /// stand down.
 const ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES: usize = 192;
+/// Amortized dead-witness purge: every this-many-th INSERT, sweep the map and drop entries
+/// whose witnesses have died. A dead-witness entry can never serve (get refuses it), so a
+/// purge cannot cost a hit -- it only releases bytes and slots retained for nothing. Without
+/// the sweep, entries live until the context dies and a fresh-parse loop ratchets retention
+/// up to the budget (capped is not flat -- manager msg_a83aa876); with it, retention tracks
+/// live demand. Sized well above any working set of live keys so the O(n) scan is rare.
+const ALLOCATION_KEYED_MEMO_SWEEP_INTERVAL: u64 = 1024;
 
 /// Origin-free mirror of `Value`, used as the cross-claim memo's storage shape.
 ///
@@ -8495,6 +8511,13 @@ impl InterpContext {
     ) -> (u64, std::collections::HashMap<String, (u64, usize)>) {
         let m = self.allocation_keyed_memo.borrow();
         (m.refused_tree_payload, m.stores_by_qn.clone())
+    }
+
+    /// (entries purged, bytes released): what the dead-witness purge reclaimed. An entry
+    /// whose witnesses died can never serve, so every purged byte was pure dead weight.
+    pub fn allocation_keyed_memo_purge_counts(&self) -> (u64, usize) {
+        let m = self.allocation_keyed_memo.borrow();
+        (m.purged_entries, m.purged_bytes)
     }
 
     pub fn account_retained_memory(&self, extra_roots: &[&Value]) -> MemoryAccounting {
@@ -16956,6 +16979,14 @@ fn allocation_keyed_memo_get(ctx: &InterpContext, k: &AllocationKeyedMemoKey) ->
         None => {
             if memo.map.contains_key(&k.key) {
                 memo.stale_refusals += 1;
+                // The refusal above means the witnesses died: the entry can never serve
+                // again, so it is PURGED -- its bytes return to the budget immediately
+                // instead of waiting for the sweep.
+                if let Some(e) = memo.map.remove(&k.key) {
+                    memo.bytes = memo.bytes.saturating_sub(e.accounted);
+                    memo.purged_entries += 1;
+                    memo.purged_bytes += e.accounted;
+                }
             }
             memo.misses += 1;
             None
@@ -17058,6 +17089,35 @@ fn allocation_keyed_memo_put(ctx: &InterpContext, k: &AllocationKeyedMemoKey, re
         );
     }
     memo.stores += 1;
+    if !replaced {
+        memo.stores_since_sweep = memo.stores_since_sweep.saturating_add(1);
+        if memo.stores_since_sweep >= ALLOCATION_KEYED_MEMO_SWEEP_INTERVAL {
+            memo.stores_since_sweep = 0;
+            // Amortized dead-witness purge (see ALLOCATION_KEYED_MEMO_SWEEP_INTERVAL):
+            // entries that get would refuse are dropped and their accounted bytes released.
+            let before_len = memo.map.len();
+            let before_bytes = memo.bytes;
+            let mut kept_bytes = 0usize;
+            memo.map.retain(|_, e| {
+                let live = e.fn_weak.strong_count() > 0 && e.arg_weaks.iter().all(|w| w.alive());
+                if live {
+                    kept_bytes = kept_bytes.saturating_add(e.accounted);
+                }
+                live
+            });
+            let kept_entries = memo.map.len();
+            let purged = before_len.saturating_sub(kept_entries);
+            memo.purged_entries += purged as u64;
+            memo.purged_bytes += before_bytes.saturating_sub(kept_bytes);
+            memo.bytes = kept_bytes;
+            if alloc_memo_stats_on() && purged > 0 {
+                eprintln!(
+                    "[amr-memo] sweep purged={} entries={} bytes={} purged_total={}",
+                    purged, kept_entries, memo.bytes, memo.purged_entries,
+                );
+            }
+        }
+    }
     if let Some(ref q) = qn {
         let e = memo.stores_by_qn.entry(q.clone()).or_insert((0, 0));
         e.0 += 1;
@@ -36755,8 +36815,8 @@ mod allocation_keyed_memo_test {
 
     use super::{
         allocation_keyed_memo_get, allocation_keyed_memo_key, allocation_keyed_memo_put,
-        Cardinality, Connective, ExecutionMode, ExprData, InterpContext, Node, Value,
-        ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES,
+        AllocationKeyedMemoKey, Cardinality, Connective, ExecutionMode, ExprData, InterpContext,
+        Node, Value, ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES,
     };
 
     fn fn_node(name: &str) -> Rc<Node> {
@@ -36818,6 +36878,19 @@ mod allocation_keyed_memo_test {
 
     fn args_of(v: &Value) -> Vec<(Option<String>, Value)> {
         vec![(Some("n".to_string()), v.clone())]
+    }
+
+    /// A record carrier of a given arity: different arities allocate at different sizes, so
+    /// a freed population's addresses are not recycled into the fresh one between sweeps.
+    fn record_arg_of_arity(ctx: &InterpContext, arity: usize, salt: u32) -> Value {
+        Value::Record {
+            type_name: ctx.sym("TestTree"),
+            fields: Rc::new(
+                (0..arity)
+                    .map(|i| (ctx.sym("payload"), Value::Int(i as i64 + salt as i64)))
+                    .collect::<Vec<_>>(),
+            ),
+        }
     }
 
     /// The rostered declaration memoizes: first call misses and stores, the second is SERVED
@@ -37025,5 +37098,92 @@ mod allocation_keyed_memo_test {
             Some(Value::Int(7)),
             "the entry answers with the freshest store"
         );
+    }
+
+    /// A refused dead-witness entry is PURGED, not just refused: it can never serve, so its
+    /// bytes return to the budget at the refusal instead of lingering to the sweep.
+    #[test]
+    fn dead_witness_entry_is_purged_when_refused() {
+        let node = fn_node("well_formed");
+        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let arg = record_arg(&ctx);
+        let args = args_of(&arg);
+        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        allocation_keyed_memo_put(&ctx, &k, Value::Int(3));
+        assert_eq!(allocation_keyed_memo_get(&ctx, &k), Some(Value::Int(3)));
+        let (_e0, _h, _m, _s, _st, _c, _b, _np, bytes0) = ctx.allocation_keyed_memo_counts();
+        assert!(bytes0 > 0, "a live entry accounts bytes");
+        drop(args);
+        drop(arg);
+        assert!(
+            allocation_keyed_memo_get(&ctx, &k).is_none(),
+            "the dead witness refuses like a miss"
+        );
+        let (entries, _h, _m, _stale, _stores, _cap, _budget, _np, bytes) =
+            ctx.allocation_keyed_memo_counts();
+        assert_eq!(
+            (entries, bytes),
+            (0, 0),
+            "the refused entry was purged, bytes freed"
+        );
+        let (purged_entries, purged_bytes) = ctx.allocation_keyed_memo_purge_counts();
+        assert_eq!(
+            (purged_entries as usize, purged_bytes),
+            (1, bytes0),
+            "the purge is counted: one entry, exactly its accounted bytes"
+        );
+    }
+
+    /// The amortized sweep: a bulk population whose carriers die is reclaimed at the next
+    /// sweep boundary, while live entries keep serving. This is the unit cell behind the
+    /// flat-leg claim -- a fresh-parse loop mints fresh carriers every round, and the
+    /// previous round's entries must not accumulate.
+    #[test]
+    fn sweep_reclaims_dead_entries_while_live_ones_survive() {
+        let node = fn_node("well_formed");
+        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let mut dying: Vec<Value> = Vec::new();
+        for i in 0..1100u32 {
+            let arg = record_arg_of_arity(&ctx, 3 + (i % 10) as usize, i);
+            let args = args_of(&arg);
+            let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+            allocation_keyed_memo_put(&ctx, &k, Value::Int(i as i64));
+            dying.push(arg);
+        }
+        // Kill all but 10, then push the insert count past the sweep interval. Fresh carriers
+        // use a different arity (different allocation shape) so freed addresses are not
+        // immediately recycled into the new population.
+        dying.truncate(10);
+        let mut live: Vec<(Value, AllocationKeyedMemoKey)> = Vec::new();
+        for i in 0..1024u32 {
+            let arg = record_arg_of_arity(&ctx, 20 + (i % 10) as usize, i);
+            let args = args_of(&arg);
+            let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+            allocation_keyed_memo_put(&ctx, &k, Value::Int(i as i64));
+            live.push((arg, k));
+        }
+        let (purged_entries, purged_bytes) = ctx.allocation_keyed_memo_purge_counts();
+        assert!(
+            purged_entries >= 1090,
+            "the sweep purged the dead population: purged={purged_entries}"
+        );
+        assert!(purged_bytes > 0, "purging releases accounted bytes");
+        // Survivors: the 10 kept carriers and the 1024 live ones, each still serving.
+        let (entries, _h, _m, _st, _stores, _cap, _budget, _np, _bytes) =
+            ctx.allocation_keyed_memo_counts();
+        assert!(
+            entries <= 1034,
+            "no dead weight survives the sweep: entries={entries}"
+        );
+        for (i, (_arg, k)) in live.iter().take(8).enumerate() {
+            assert_eq!(
+                allocation_keyed_memo_get(&ctx, k),
+                Some(Value::Int(i as i64)),
+                "a live entry survives its neighbours' purge and still serves"
+            );
+        }
+        let (_e, hits, _m, _st, _stores, _cap, _budget, _np, _bytes) =
+            ctx.allocation_keyed_memo_counts();
+        assert!(hits >= 8, "the survivors' serves are counted as hits");
     }
 }
