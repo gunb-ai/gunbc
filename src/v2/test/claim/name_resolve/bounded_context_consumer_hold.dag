@@ -216,7 +216,8 @@ fn rcch_importer_subject_resolves_both_v() -> Bool {
               match v2.compiler.name_resolve.resolve_in_context(context: rcch_bounded_context(), admission: admission) {
                 v2.compiler.name_resolve.ContextResolved { resolved: rb, context: _ } =>
                   match v2.std.diagnostic.outcome_accepted_value(o: rb) {
-                    Present { value: _ } =>
+                    Present { value: _ } => {
+                      let _ab = rcch_mark(field: "a1_bounded_accepted", value: "true")
                       match rcch_full_context() {
                         v2.std.diagnostic.Rejected { diagnostics: _ } => false
                         v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
@@ -224,11 +225,18 @@ fn rcch_importer_subject_resolves_both_v() -> Bool {
                             v2.compiler.name_resolve.ContextResolved { resolved: rf, context: _ } =>
                               match v2.std.diagnostic.outcome_accepted_value(o: rf) {
                                 Present { value: _ } => true
-                                Absent => false
+                                Absent => {
+                                  let _af = rcch_mark(field: "a1_full_rejected", value: "true")
+                                  false
+                                }
                               }
                           }
                       }
-                    Absent => false
+                    }
+                    Absent => {
+                      let _abf = rcch_mark(field: "a1_bounded_rejected", value: "true")
+                      false
+                    }
                   }
               }
           }
