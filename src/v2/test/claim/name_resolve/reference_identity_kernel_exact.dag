@@ -10,10 +10,8 @@ module v2.test.claim.name_resolve.reference_identity_kernel_exact
 // one authority per concept, no second roster, no by-spelling binder added here.
 //
 // FIXTURE SHAPE (operator rule b): these cells REFERENCE paths; none declares a member spelled
-// like a kernel name, so the declaration-side refusal never fires on this file. The RED twin is
-// the same file run on main's binary, where the leaf-membership arm classifies a multi-segment
-// path by its suffix; there the *_never_kernel cells report the recorded shapes (kernel
-// classification instead of the declaration read).
+// like a kernel name, so the declaration-side refusal never fires on this file and every name
+// that binds does so by its full path to a declaration identity.
 
 data ri_subject: String = "v2.test.ri.subject"
 
@@ -84,9 +82,8 @@ fn ri_verdict(ok: Bool) -> std.process.ProcessExit {
   }
 }
 
-// R1 RED TWIN (on main's leaf arm this classifies KernelSymbol and the cell refuses): a REFERENCE
-// path other.m.String where nothing declares it. GREEN: a corpus declaration reference to that
-// path, never the kernel.
+// A REFERENCE path other.m.String where nothing declares it is a corpus declaration reference
+// to that path, never the kernel: matching the last segment of a path never makes it a kernel name.
 fn other_m_string_is_never_kernel_string_holds() -> std.process.ProcessExit {
   let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "other.m.String"))
   let ok = match ri_declared_path(i: i) {
@@ -96,8 +93,8 @@ fn other_m_string_is_never_kernel_string_holds() -> std.process.ProcessExit {
   ri_verdict(ok: ok)
 }
 
-// R3 RED TWIN: same shape for List, and the FOREIGN HOMONYM: a List in an unrelated module
-// referenced by its full path keeps its own representation and is refused the container lowering.
+// Same shape for List, and the FOREIGN HOMONYM: a List in an unrelated module referenced by its
+// full path keeps its own representation and is refused the container lowering.
 fn other_m_list_is_never_kernel_list_holds() -> std.process.ProcessExit {
   let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "other.m.List"))
   let ok = match ri_declared_path(i: i) {
@@ -153,10 +150,9 @@ fn same_leaf_two_paths_stay_different_holds() -> std.process.ProcessExit {
   ri_verdict(ok: ok)
 }
 
-// PROBES, not assertions: each cell IS one membership question of the PRODUCTION dag language
-// model set -- the set the deleted leaf arm consulted for every path. The verdict recorded per
-// binary (rc per cell) is the measurement of how wide the leaf arm's population was in
-// production; no mechanism cell above depends on these answers.
+// PROBES, not assertions: membership questions of the PRODUCTION dag language model set -- the
+// set the deleted leaf arm consulted for every path. They measure how wide that arm's population
+// was; no mechanism cell above depends on these answers.
 fn ri_production_namespace() -> v2.compiler.resolve.Namespace {
   let empty = v2.compiler.resolve.empty_namespace()
   v2.compiler.resolve.Namespace {
