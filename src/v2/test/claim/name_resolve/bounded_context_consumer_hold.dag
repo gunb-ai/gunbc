@@ -166,6 +166,22 @@ fn rcch_lookup_identity_v() -> Bool {
           let _m5 = rcch_mark(field: "c1_census_both_absent", value: to_string(value: census_both_absent))
           let _m6 = rcch_mark(field: "c1_census_present_diff", value: to_string(value: census_diff))
           let _m7 = rcch_mark(field: "c1_census_only_bounded", value: to_string(value: census_only_b))
+          let census_diff_keys = std.algebra.fold_list(
+            xs: census,
+            empty: "",
+            cons: fn(acc, k) {
+              if rcch_pair_digest(b: b, f: f, k: k) == -3 {
+                if acc == "" {
+                  v2.std.qualified_name.qualified_name_to_dotted_string(qn: k)
+                } else {
+                  acc + "," + v2.std.qualified_name.qualified_name_to_dotted_string(qn: k)
+                }
+              } else {
+                acc
+              }
+            }
+          )
+          let _m8 = rcch_mark(field: "c1_census_diff_keys", value: census_diff_keys)
           (std.algebra.length(xs: imp) > 0) && (imp_bad == 0) && (std.algebra.length(xs: census) > 0)
         }
       }
@@ -642,6 +658,74 @@ fn census_key_counts() -> std.process.ProcessExit {
   }
 }
 
+// The consumer-side retention floor on the door: total-node order of the whole context,
+// non-fabrication for an off-roster probe key, and roster-scoped held-node order. These mirror the
+// still-crab-611 retention legs from the CONSUMER side and reuse their oracle verbatim by full path.
+
+fn rcch_total_nodes_order_v() -> Bool {
+  match rcch_bounded_context() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: b, diagnostics: _ } =>
+      match rcch_full_context() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: f, diagnostics: _ } => {
+          let nb = v2.test.claim.name_resolve.bounded_context_census_entries.ctx_total_nodes(ctx: b)
+          let nf = v2.test.claim.name_resolve.bounded_context_census_entries.ctx_total_nodes(ctx: f)
+          let _m1 = rcch_mark(field: "t1_nodes_bounded", value: to_string(value: nb))
+          let _m2 = rcch_mark(field: "t1_nodes_full", value: to_string(value: nf))
+          nf > 0 && nb > 0 && nb <= nf
+        }
+      }
+  }
+}
+
+fn rcch_absent_probe_v() -> Bool {
+  match rcch_bounded_context() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: b, diagnostics: _ } =>
+      match rcch_full_context() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: f, diagnostics: _ } => {
+          let keys = v2.test.claim.name_resolve.bounded_context_census_entries.census_roster_from_full()
+          let k = v2.test.claim.name_resolve.bounded_context_census_entries.absent_probe_key(keys: keys)
+          v2.test.claim.name_resolve.bounded_context_census_entries.absent_key_absent(index: b.symbol_index, keys: [k]) && v2.test.claim.name_resolve.bounded_context_census_entries.absent_key_absent(index: f.symbol_index, keys: [k])
+        }
+      }
+  }
+}
+
+fn total_nodes_order() -> std.process.ProcessExit {
+  if rcch_total_nodes_order_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcch: cell total_nodes_order is false on this population")
+  }
+}
+
+fn total_nodes_order_leg() -> std.process.ProcessExit {
+  if total_nodes_order() == std.process.ExitSuccess {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcch: leg total_nodes_order failed")
+  }
+}
+
+fn absent_probe_refusal() -> std.process.ProcessExit {
+  if rcch_absent_probe_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcch: cell absent_probe_refusal is false on this population")
+  }
+}
+
+fn absent_probe_refusal_leg() -> std.process.ProcessExit {
+  if absent_probe_refusal() == std.process.ExitSuccess {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcch: leg absent_probe_refusal failed")
+  }
+}
+
 fn claim_all() -> std.process.ProcessExit {
   let c1 = rcch_lookup_identity_v()
   let c2 = rcch_type_params_identity_v()
@@ -650,6 +734,8 @@ fn claim_all() -> std.process.ProcessExit {
   let c5 = rcch_census_subject_in_live_roster_v()
   let c6 = rcch_census_subject_refused_in_bounded_v()
   let c7 = rcch_census_subject_resolves_in_full_v()
+  let t1 = rcch_total_nodes_order_v()
+  let t2 = rcch_absent_probe_v()
   let _a = rcch_mark(field: "c1_lookup_identity", value: to_string(value: c1))
   let _b = rcch_mark(field: "c2_type_params_identity", value: to_string(value: c2))
   let _c = rcch_mark(field: "c3_service_payload_identity", value: to_string(value: c3))
@@ -657,7 +743,9 @@ fn claim_all() -> std.process.ProcessExit {
   let _e = rcch_mark(field: "c5_census_subject_in_roster", value: to_string(value: c5))
   let _f = rcch_mark(field: "c6_census_refused_bounded", value: to_string(value: c6))
   let _g = rcch_mark(field: "c7_census_resolves_full", value: to_string(value: c7))
-  if c1 && c2 && c3 && c4 && c5 && c6 && c7 {
+  let _h = rcch_mark(field: "t1_total_nodes_order", value: to_string(value: t1))
+  let _i = rcch_mark(field: "t2_absent_probe", value: to_string(value: t2))
+  if c1 && c2 && c3 && c4 && c5 && c6 && c7 && t1 && t2 {
     std.process.ExitSuccess
   } else {
     std.process.exit_failure(reason: "rcch: claim_all sees failed cells; read the marks (stub cells are not in claim_all)")
