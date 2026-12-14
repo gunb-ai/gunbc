@@ -47,7 +47,7 @@ fn mint_pre_send_refusal(ref_value: String, workflow_ref_value: String, event_na
     oidc_presented(claim: "workflow_ref", value: workflow_ref_value),
     oidc_presented(claim: "event_name", value: event_name_value),
   ]
-  let checkable = filter(printer_claim_pins(), p => any(mint_pre_send_checked_claims(), c => (p.claim as String) == c))
+  let checkable = filter(printer_claim_pins(), p => mint_pre_send_checked_claims.any(c => (p.claim as String) == c))
   match filter(checkable, p => !claim_satisfies_pin(claims: presented, pin: p)).first() {
     Present { value: p } => Present { value: join(["mint refused before any send: this run does not satisfy the printer claim pin ", (p.claim as String), " (the provider condition expects ", p.value, ") — off reviewed main the job holds no printer token (operator ruling 2026-10-25, design A); Google STS would refuse the exchange"], "") }
     Absent => none

@@ -209,6 +209,35 @@ fn parse_verdict_unit_path() -> String {
   join([parse_verdict_identity_blob_file(), "\n", parse_verdict_receipts_file()], "")
 }
 
+// THE POPULATION'S CONTENT IDENTITY, computed where the walk runs. NOT A COMMIT: the digest is over the
+// very bytes the walk reads -- the git TREE of each declared source root, which is a function of file
+// content alone -- so two checkouts with identical sources share one publication, and a pull request that
+// changes nothing under the roots reuses everything the audit published. The roots are read from the same
+// declaration the invocation passes (v2_native_cli_source_roots), so the digest cannot cover a different
+// population than the walk walks. A root git cannot answer contributes an empty segment: the key then
+// differs from a complete run's, the exact-match misses, and the prefix fallback plus the per-module
+// standing decide -- fail closed, never a pass from an unreadable population
+// (gunbc.design_argument::fail_closed). Authority for keying by content at all:
+// gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01.
+data parse_verdict_digest_step_id: String = "parse_population_digest"
+data parse_verdict_digest_step_name: String = "Digest the walked population"
+data parse_verdict_population_digest_output: String = "population-digest"
+
+data parse_verdict_digest_unemittable_marker: String = "__GUNBC_PARSE_VERDICT_DIGEST_UNEMITTABLE__"
+
+// The digest as the key builder reads it: a step OUTPUT, never a shell splice into `with:`, because the
+// cache action's inputs evaluate expressions only.
+fn parse_verdict_population_digest_expr() -> String {
+  serialize_template(template: ExpressionTemplate {
+    segments: [Interpolation {
+      expression: ContextAccess {
+        context: Steps,
+        path: [parse_verdict_digest_step_id, "outputs", parse_verdict_population_digest_output]
+      }
+    }]
+  })
+}
+
 fn github_sha_expr() -> String {
   serialize_template(template: ExpressionTemplate {
     segments: [Interpolation { expression: github_context_value(name: "sha") }]
@@ -276,7 +305,8 @@ fn parse_verdict_publish_cache_key() -> String {
     [
       materialization_gha_cache_key_prefix(family: parse_verdict_request_family),
       parse_verdict_compiler_expr(),
-      "-", github_sha_expr()
+      "-",
+      parse_verdict_population_digest_expr()
     ],
     ""
   )

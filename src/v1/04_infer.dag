@@ -125,7 +125,7 @@ import v1.compiler.infer_types {
   callable_inferred,
   normalize_access_type_node,
   node_type_shape, node_type_compatible, canonical_template_name, join_element_type, is_unit_like, node_type_equals, prefer_specific_type, alias_identity_in_judgment, alias_names_identity_in_judgment,
-  is_declared_container_alias_spelling, structural_carrier_template_name,
+  is_declared_container_alias_spelling, container_alias_canonical_spelling, structural_carrier_template_name,
   is_product_type,
   node_type_deps,
   method_receiver_element_node,
@@ -143,7 +143,7 @@ import v1.compiler.infer_method {
 }
 import v1.compiler.infer_cycle { detect_type_cycles_kahn }
 import v1.compiler.coercion { provenance_realizes_natively }
-import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target, generic_actual_position_type, is_unsolved_type_variable, settled_type, settled_type_of_declaration, declaration_named_by_type_name, type_reference_declaration_ref, declaration_ref_of_declaration_node, settled_head_of_declaration, kernel_settled_name, transparent_alias_rhs, alias_rhs_head_of_declaration,  overlay_skips_kernel_name, parameterized_alias_rhs, is_where_refinement_node,
+import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target, generic_actual_position_type, is_unsolved_type_variable, settled_type, settled_type_of_declaration, declaration_named_by_type_name, declaration_named_in_module, type_reference_declaration_ref, declaration_ref_of_declaration_node, settled_head_of_declaration, kernel_settled_name, transparent_alias_rhs, alias_rhs_head_of_declaration,  overlay_skips_kernel_name, parameterized_alias_rhs, is_where_refinement_node,
   text_representation_by_identity, text_crossing_by_identity, host_text_into_structural_sequence, text_representations_cross, text_representation_is_text_arm, text_representation_is_unidentified,
   TypeEnv, TypeBinding, TypeEnvCache, empty_type_env_cache, merge_type_env_cache,
   merge_type_env_cache_guarded, GuardedTypeEnvCacheMerge, TypeEnvCacheMergeConflict,
@@ -157,7 +157,7 @@ import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target
   qualify_borrowed_type_names, qualify_borrowed_inferred, qualified_all_but_last,
   env_with_type_variable_bindings, census_declaration_type_env, declaration_substitution_basis, GlobalBareCandidate, node_with_inferred, node_with_children,
   ServiceCensusEntry, qualify_decl_reference_positions,
-  lookup_binding_by_name, lookup_binding_on_chain, node_is_kernel_mint_named, binding_declares_name, type_reference_declaration_ref, carried_declaration_ref, declaration_ref_of_type_node, declaration_ref_of_declaration_node, type_reference_declaration, declaration_provenance_of_ref, declaration_node_of_ref, type_reference_declaration_reading, TypeReferenceDeclarationReading, TypeReferenceNamesDeclaration, TypeReferenceIsKernelType, TypeReferenceIsTypeVariable, TypeReferenceUnidentified,
+  lookup_binding_by_name, lookup_binding_on_chain, node_is_kernel_mint_named, binding_declares_name, type_reference_declaration_ref, carried_declaration_ref, declaration_ref_of_type_node, declaration_ref_of_declaration_node, type_reference_declaration, declaration_provenance_of_ref, declaration_node_of_ref, type_reference_declaration_reading, text_identity_std_algebra_free_monoid, TypeReferenceDeclarationReading, TypeReferenceNamesDeclaration, TypeReferenceIsKernelType, TypeReferenceIsTypeVariable, TypeReferenceUnidentified,
   listed_import_required_bare_call_blocked,
   effective_visible_binding, unit_variant_index_shadow_insert,
   build_unit_variant_index, UnitVariantContribution
@@ -2289,7 +2289,7 @@ fn template_field_carrier(sf: Node) -> Node? {
 // as a fold accumulator's type, say) also has children, but they are its variants, and reading them
 // as type arguments bound `T` to the variant `Ok` -- `expected 'Coproduct(Result)', got 'String'`.
 // An application carries no connective; a declaration carries Disj or Conj.
-type RecordLitExpectedInstantiation { template_fields: List<Node>, owner_subst: Map<String, Node> }
+type RecordLitExpectedInstantiation { template_fields: List<Node>, owner_subst: Map<String, Node>, owner_decl: DeclarationRef? }
 
 // THE OWNER'S PARAMETERS AS THE EXPECTED APPLICATION BINDS THEM, with the template fields they apply to.
 // record_lit_instantiated_fields substitutes them into every field; infer_record_fields_lambdas_last starts
@@ -2330,7 +2330,8 @@ fn record_lit_expected_instantiation(type_name: String?, expected: Node?, scope:
                             Present { value: arg } => map_insert(acc, slot, child_type_node(ch: arg))
                             Absent => acc
                           }
-                        )
+                        ),
+                        owner_decl: declaration_ref_of_declaration_node(decl: decl, source_indices: si, env: scope.type_env)
                       } }
                   }
                 }
@@ -2350,6 +2351,55 @@ fn record_lit_instantiated_fields(type_name: String?, expected: Node?, scope: In
   }
 }
 
+// A SELF-REFERENCE INSIDE A GENERIC RECORD KNOWS ITS OWN DECLARATION BY CONSTRUCTION.
+// When a record's own field names the record (FreeMonoid.Cons.tail: FreeMonoid<T>), the field is
+// built without a carried declaration -- the cyclic case drops it (that node carries declaration
+// none and ident none, while every other FreeMonoid node in the same compile carries it). The
+// inhabitance judgment needs the carried declaration to canonicalize the carrier (FreeMonoid ->
+// List) by IDENTITY, and the consumer must never re-elect a head by name (that is exactly what let
+// a foreign FreeMonoid be judged as std's). So we stamp it HERE, on the ORIGINAL template field,
+// BEFORE substitute_generics -- never on the substituted result. substitute_generics replaces a
+// bare `T` field with the caller's WHOLE actual node; stamping after it and reading the result's
+// name would restamp a caller-supplied foreign same-leaf-name actual with the owner's declaration.
+// Stamping the template first is safe on two counts. (1) The self-reference is judged on the
+// template's own head, so a bare `T` (no children, not a reference to the owner) is never a stamp
+// candidate, and a caller-supplied foreign actual is never inspected against the owner's identity.
+// (2) A genuine self-reference is an application head (children > 0), and substitute_generics_apply
+// carries n.declaration through its application rebuild, so the stamp survives instantiation. The
+// stamp fires only when the head carries NO declaration yet (it never overwrites one) and when the
+// head's authored name, resolved in the OWNER's declaring module (the module that authored the
+// template) through the symbol index -- never the constructing module's env -- is the owner
+// declaration itself. The type head's `declaration` is what the field check reads; the field NODE's
+// `ident` (its field-name identity) is left untouched.
+fn stamp_record_self_ref_template_head(t: Node, owner_decl: DeclarationRef?, env: TypeEnv) -> Node {
+  match owner_decl {
+    Absent => t
+    Present { value: od } =>
+      if t.connective != NoConnective || (t.children |> count) == 0 {
+        t
+      } else {
+        match t.declaration {
+          Present { value: _ } => t
+          Absent =>
+            match declaration_named_in_module(name: t.name, module_path: od.module_path, env: env) {
+              Present { value: r } =>
+                if declaration_ref_eq(a: r, b: od) {
+                  Node {
+                    ident: t.ident, occurrence_identity: t.occurrence_identity, name: t.name, span: t.span, ident_span: t.ident_span,
+                    children: t.children, connective: t.connective, params: t.params, inferred: t.inferred,
+                    return_cardinality: t.return_cardinality, uses: t.uses, body: t.body, transport: t.transport,
+                    properties: t.properties, type_annotation: t.type_annotation,
+                    is_self_recursive: t.is_self_recursive, has_non_tail_self_call: t.has_non_tail_self_call,
+                    match_pattern: t.match_pattern, module_item_kind: t.module_item_kind, declaration_marker: t.declaration_marker, declaration: Present { value: od }, expr_data: t.expr_data
+                  }
+                } else { t }
+              Absent => t
+            }
+        }
+      }
+  }
+}
+
 // The template fields with the expected application's arguments substituted for the owner's parameters.
 fn record_lit_fields_under_instantiation(inst: RecordLitExpectedInstantiation, scope: InferScope) -> List<Node> {
   let si = scope.type_env.source_indices
@@ -2361,7 +2411,7 @@ fn record_lit_fields_under_instantiation(inst: RecordLitExpectedInstantiation, s
                           occurrence_identity: OccurrenceSynthetic, name: sf.name, span: sf.span, ident_span: sf.ident_span,
                           children: sf.children, connective: sf.connective, params: sf.params,
                           inferred: match applied {
-                            Present { value: t } => Present { value: Resolved { node: substitute_generics(n: t, subst: subst, source_indices: si) } }
+                            Present { value: t } => Present { value: Resolved { node: substitute_generics(n: stamp_record_self_ref_template_head(t: t, owner_decl: inst.owner_decl, env: scope.type_env), subst: subst, source_indices: si) } }
                             Absent => Present { value: CompilerError { message: concat("record_lit_instantiated_fields: template field ", concat(sf.name, " has no resolved type form; the resolver invariant was broken")), span: sf.span } }
                           },
                           return_cardinality: sf.return_cardinality, uses: sf.uses, body: sf.body,
@@ -14489,6 +14539,54 @@ type RecordFieldInferContext { caller_instantiation: RecordLitExpectedInstantiat
 // ONE FIELD OF A RECORD LITERAL. sibling_bound_expected, when Present, is the field's declared type under
 // the record type's parameters as its already-inferred sibling fields bound them, and is the field's
 // expected type; Absent keeps the expectation the literal's own expected type gives.
+// THE RECORD-LITERAL FIELD ARM CANONICALIZES THE DECLARED CARRIER HEAD BEFORE THE ELEMENT JUDGMENT,
+// BUT ONLY BY ESTABLISHED DECLARATION IDENTITY. A field whose declared type resolves to the std.algebra
+// FreeMonoid carrier fails node_is_collection -- which keys on is_declared_container_alias_spelling over the
+// AUTHORED head -- so application_pair is false and the kernel-collection element arm never judges the field,
+// admitting a disagreeing element at the terminal. Canonicalize the head to its container alias spelling so the
+// ONE existing element arm (declared_type_obligation_diags gated by application_pair) judges it. The head is
+// canonicalized ONLY when its RESOLVED DECLARATION is established to be std.algebra FreeMonoid -- judged through
+// its declaration and never its spelling. The head is first peeled through the existing nominal-alias authority
+// (expand_nominal_alias_rhs) and then read with type_reference_declaration_reading + declaration_ref_eq against
+// text_identity_std_algebra_free_monoid (the same authority the kernel uses at src/v1/04_env.dag:2209); the raw application
+// node's ident_span is a use site, so the declaration is read off the peeled node, not the authored application. A user-declared
+// FreeMonoid<T> homonym has a different declaration: the peel-then-read gate answers false (measured on lJ: peel_gate false)
+// and it is NOT canonicalized -- it keeps its own identity. The roster container_alias_canonical_spelling is asked of the
+// ESTABLISHED carrier name (text_identity_std_algebra_free_monoid().decl_name), never the authored head spelling, so it
+// cannot be steered by a homonym that merely sounds like FreeMonoid. The rewrite is a LOCAL view for the inhabitance
+// judgment: the typed value is not modified and emitter lowering is unchanged. No new arm, no new relation.
+fn canonicalize_field_container_head(n: Node) -> Node {
+  if n.connective != NoConnective || (n.children |> count) == 0 {
+    n
+  } else {
+    // Identity comes from the CARRIED declaration on the type head, never from a name lookup in
+    // the constructing module's environment. A field whose head carries no declaration is not
+    // canonicalized here; the produced side and the field check fail closed on it (they do not
+    // re-elect the head by spelling, which is what let a foreign FreeMonoid be judged as std's).
+    let head_is_std_free_monoid = match n.declaration {
+      Present { value: d } => declaration_ref_eq(a: d, b: text_identity_std_algebra_free_monoid())
+      Absent => false
+    }
+    if !head_is_std_free_monoid {
+      n
+    } else {
+      match container_alias_canonical_spelling(algebra: text_identity_std_algebra_free_monoid().decl_name) {
+        Absent => n
+        Present { value: canon } =>
+          Node {
+            ident: Absent,
+            occurrence_identity: OccurrenceSynthetic, name: canon, span: kernel_span(name: canon), ident_span: Present { value: kernel_span(name: canon) },
+            children: n.children, connective: n.connective, params: n.params, inferred: n.inferred,
+            return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
+            properties: n.properties, type_annotation: n.type_annotation,
+            is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call,
+            match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
+          }
+      }
+    }
+  }
+}
+
 fn infer_record_field_init(fi: Node, sibling_bound_expected: Node?, ctx: RecordFieldInferContext) -> FieldInferResult {
   let construction_field_names = ctx.construction_field_names
   let expected = ctx.expected
@@ -14580,6 +14678,8 @@ fn infer_record_field_init(fi: Node, sibling_bound_expected: Node?, ctx: RecordF
     Present { value: expected_node } =>
       let got_node = resolved_type(n: ar_typed)
       let got_value = expression_value_type(e: ar_typed)
+      let expected_field_container = canonicalize_field_container_head(n: expected_node)
+      let produced_field_container = canonicalize_field_container_head(n: got_node)
       let field_cardinality_diags = if direct_call_formal_has_unbound_type_variable(n: field_conformance_type) {
         []
       } else {
@@ -14605,10 +14705,10 @@ fn infer_record_field_init(fi: Node, sibling_bound_expected: Node?, ctx: RecordF
           span: ar_typed.span,
           module_name: scope.module_name
         )]
-      } else if application_pair(declared: expected_node, produced: got_node, source_indices: scope.type_env.source_indices) {
+      } else if application_pair(declared: expected_field_container, produced: produced_field_container, source_indices: scope.type_env.source_indices) {
         declared_type_obligation_diags(
           obligation: DeclaredTypeObligation {
-            position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_node, span: ar_typed.span
+            position: PositionRecordLiteralField, subject: fi_name, declared: expected_field_container, produced: produced_field_container, span: ar_typed.span
           },
           scope: scope)
       } else if ground_scalar_at_declared_container(declared: expected_node, produced: got_node, source_indices: scope.type_env.source_indices) {
@@ -22803,8 +22903,8 @@ fn ground_kernel_views(items: List<Node>, env: TypeEnv, module_name: String) -> 
 // keep the old handler alive while proving parity, then delete it. Do NOT widen std.host_seam_realization
 // with these rows: registered primitive literal and compiler-synthesized item are two realization
 // kinds under one keying principle (declaration-identity realization); their rosters stay separate.
-fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, env: TypeEnv) -> List<Node> {
-  let scope = RealizeScope { module_name: module_name, entry: "", pool_roots: [], env: env }
+fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>, program_source_closure: List<String>, program_import_facts: List<ImportFact>) -> List<Node> {
+  let scope = RealizeScope { module_name: module_name, program_source_closure: program_source_closure, program_import_facts: program_import_facts, env: env }
   // Equality is row 1. It has no reflection callee, so its keys are enumerated from what THIS module
   // DECLARES: one key per eligible type-decl item. The pass then iterates keys and synthesizes one
   // item each (RealizeOutcome.Synthesized is a single Node), so a module's emitted text never depends
@@ -22816,12 +22916,73 @@ fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, e
   // `compiler_nullary_rows`): one key per distinct T, deduplicated per (module, T).
   let nullary_rows = compiler_nullary_rows(items: items, module_name: module_name, env: env)
   let rows = concat(concat(equality_rows, nullary_rows), compiler_realization_rows())
-  rows |> flat_map(row =>
-    match synthesize_realization(row: row, scope: scope) {
+  let outcomes = rows |> map(row => synthesize_realization(row: row, scope: scope))
+  let synthesized_items = outcomes |> flat_map(o =>
+    match o {
       Synthesized { item: synthesized_item, realized_ref: _ } => [synthesized_item]
       Refused { reason: _ } => []
     }
   )
+  // A synthesized item is THE declaration of its name in its module: the authored carrier a
+  // callee-keyed row realizes -- a native-segment seam declaration -- is REPLACED, not shadowed, so
+  // the interpreter and the emitter see exactly one item, and it has a body. Derived equality has no
+  // authored carrier of the same name, so for EqualityRow output this filter keeps everything and the
+  // module's emitted text is unchanged.
+  let replaced_names = outcomes |> flat_map(o =>
+    match o {
+      Synthesized { item: _, realized_ref: realized_ref } =>
+        if (realized_ref.module_path as String) == module_name { [ realized_ref.decl_name as String ] } else { [] }
+      Refused { reason: _ } => []
+    }
+  )
+  // A REFUSED argument-free carrier must never stay authored-and-live: an unreplaced carrier
+  // calls itself (call-depth overflow), silently degrading a withheld compiler hand-in into a
+  // crash instead of a refusal. The refusal is made AT THE CONSUMER: each withheld carrier is
+  // REPLACED by a refusal declaration whose body calls a name that exists nowhere, so the
+  // located diagnostic names RUNNING_PROGRAM_SOURCE_CLOSURE_WITHHELD_BY_LOADER_<module>.
+  let withheld_carriers = rows |> flat_map(row => match row {
+    ArgumentFreeRow { key: k } =>
+      if (k.module_path as String) != module_name { [] }
+      else if (k.decl_name as String) == keyed_import_facts_decl_name() {
+        if count(program_import_facts) == 0 { [k] } else { [] }
+      } else {
+        if count(program_source_closure) == 0 { [k] } else { [] }
+      }
+    _ => []
+  })
+  let refusal_names = withheld_carriers |> map(k => k.decl_name as String)
+  let refusal_items = withheld_carriers |> map(k => refusal_carrier_declaration(module_name: module_name, decl_name: k.decl_name as String))
+  let all_replaced = concat(replaced_names, refusal_names)
+  let kept = items |> filter(item => !any(all_replaced, n => authored_name_at(source_indices: source_indices, node: item) == n))
+  concat(concat(kept, synthesized_items), refusal_items)
+}
+
+// THE WITHHELD CARRIER'S REPLACEMENT: an fn declaration whose body is a call to a name that can
+// never resolve. Executed only when the loader withheld the running-program source closure, it
+// refuses AT THE CONSUMER with a located, sentinel-named diagnostic -- never a silent empty
+// list, never carrier self-recursion. (Manager msg_f2535636 P1-4b: the driver must not discard
+// Refused and keep the authored carrier.)
+fn refusal_carrier_declaration(module_name: String, decl_name: String) -> Node {
+  let sp = equality_synthetic_span(module_name: module_name, name: decl_name)
+  let keyed = decl_name == keyed_import_facts_decl_name()
+  let row_build = make_container_type(kind_name: "List", element: string_type)
+  let list_build = if keyed {
+    make_container_type(kind_name: "List", element: row_build.ty)
+  } else {
+    make_container_type(kind_name: "List", element: string_type)
+  }
+  let list_ty = list_build.ty
+  let sentinel = concat(if keyed { "KEYED_IMPORT_FACTS_WITHHELD_BY_LOADER_" } else { "RUNNING_PROGRAM_SOURCE_CLOSURE_WITHHELD_BY_LOADER_" }, module_name)
+  let body = make_named_expr_node(
+    occurrence_identity: OccurrenceSynthetic,
+    name: sentinel,
+    expr_data: ExprCall { call_semantics: none, descent_evidence: none },
+    children: [],
+    inferred: Present { value: Resolved { node: list_ty } },
+    span: sp,
+    name_span: elaborated_span(name: sentinel)
+  )
+  equality_synthetic_fn(module_name: module_name, name: decl_name, params: [], return_type: list_ty, body: body)
 }
 
 // A row of the shared realization pass. One mechanism, one synthesized item per key: the pass
@@ -22834,7 +22995,7 @@ fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, e
 //   TypeArgumentRow: keyed by the callee's RESOLVED DeclarationRef, never by spelling; keys are this
 //     module's call sites of that callee (coproduct nullary inhabitants), each read from a TYPE argument.
 //   ArgumentFreeRow: keyed by the callee's RESOLVED DeclarationRef; one key per program (the running
-//     program's source closure, read via entry + pool_roots, NO type argument).
+//     program's source closure, host-handed program data on the scope, NO type argument).
 // Each row's author fills the matching arm of synthesize_realization; the interpreter and the Rust
 // emitter then consume the one synthesized item, so they agree by construction.
 type RealizeRow
@@ -22852,14 +23013,14 @@ type RealizeOutcome
   | Refused { reason: String }
 
 // The inputs a synthesize may read: the declaring module, its type environment (an equality row
-// reads its type facts from here), and the entry + pool roots that let a fact with no type argument
-// call the compiler's own closure routine (program_source_closure) over the resolved program. A
-// synthesize body NEVER re-derives an edge relation: it calls the compiler's single definition
-// through these inputs.
+// reads its type facts from here), and the RUNNING-PROGRAM SOURCE CLOSURE -- host-handed program
+// data the LOADER computed once for the program being compiled and threads down (manager ruling
+// 2026-12-07: threaded as program data, not tree data; never re-read from the tree at synthesis;
+// in the emitted binary the same value is the closure COMPILED IN). A synthesize body NEVER
+// re-derives an edge relation and NEVER calls a tree-reading routine.
 type RealizeScope {
   module_name: String
-  entry: String
-  pool_roots: List<String>
+  program_source_closure: List<String>, program_import_facts: List<ImportFact>
   env: TypeEnv
 }
 
@@ -22868,7 +23029,8 @@ type RealizeScope {
 // compile pays nothing. (The equality row is NOT listed here: it has no callee, so the driver
 // enumerates one EqualityRow key per eligible type THIS module declares -- see the pass above.)
 fn compiler_realization_rows() -> List<RealizeRow> {
-  []
+  [ ArgumentFreeRow { key: decl_ref(module_path: "v2.lens.module_graph", decl_name: "running_program_source_closure") },
+    ArgumentFreeRow { key: decl_ref(module_path: "v2.lens.module_graph", decl_name: "keyed_import_facts") } ]
 }
 
 // Dispatch a row to its synthesize. The scaffold returns Refused for every not-yet-authored row (so
@@ -22902,7 +23064,33 @@ fn synthesize_realization(row: RealizeRow, scope: RealizeScope) -> RealizeOutcom
           realized_ref: decl_ref(module_path: scope.module_name, decl_name: nullary_synthesized_fn_name(module_path: key.module_path, t_name: key.decl_name))
         }
       }
-    ArgumentFreeRow { key: _ } => Refused { reason: concat("compiler-realized argument-free row pending author in ", scope.module_name) }
+    ArgumentFreeRow { key: k } =>
+      if (k.module_path as String) != scope.module_name {
+        Refused { reason: concat("argument-free realization row answers only in its declaring module, not in ", scope.module_name) }
+      } else if (k.decl_name as String) == keyed_import_facts_decl_name() {
+        // The keyed import-facts carrier: the loader's own parsed-import capture, grouped per file.
+        // A missing hand-in is a LOCATED refusal -- never a lexeme re-parse, never a census, never
+        // the door's full reading (which lowers bodies this fold never needs).
+        if count(scope.program_source_closure) == 0 {
+          Refused { reason: concat("running-program source closure not handed in by the loader for ", scope.module_name) }
+        } else if count(scope.program_import_facts) == 0 {
+          Refused { reason: concat("per-module import facts not handed in by the loader for ", scope.module_name) }
+        } else {
+          Synthesized {
+            item: keyed_import_facts_declaration(module_name: scope.module_name, decl_name: k.decl_name as String, facts: scope.program_import_facts, admitted_paths: scope.program_source_closure),
+            realized_ref: k
+          }
+        }
+      } else if count(scope.program_source_closure) == 0 {
+        // Host-handed data only: an unpopulated closure is a LOCATED refusal -- never a tree read,
+        // never a compiler closure routine called from this arm. The authored seam declaration stays.
+        Refused { reason: concat("running-program source closure not handed in by the loader for ", scope.module_name) }
+      } else {
+        Synthesized {
+          item: closure_list_declaration(module_name: scope.module_name, decl_name: k.decl_name as String, members: scope.program_source_closure),
+          realized_ref: k
+        }
+      }
   }
 }
 
@@ -23700,6 +23888,93 @@ fn nullary_redirect_call(texpr: Node, scope: InferScope) -> Node {
   }
 }
 
+// THE ARGUMENT-FREE ROW'S ITEM: an ordinary fn `fn <decl_name>() -> List<String>` whose body is the
+// literal list the loader handed in -- compiled into the emitted binary, interpreted from the same
+// item, analyzed like any declaration (the driver merges it and replaces the authored carrier).
+fn closure_list_declaration(module_name: String, decl_name: String, members: List<String>) -> Node {
+  let sp = equality_synthetic_span(module_name: module_name, name: decl_name)
+  let list_build = make_container_type(kind_name: "List", element: string_type)
+  let list_ty = list_build.ty
+  let literals = members |> map(m => make_expr_node(
+    occurrence_identity: OccurrenceSynthetic,
+    expr_data: ExprLiteral { value: LitStr { value: m } },
+    children: [],
+    inferred: Present { value: Resolved { node: string_type } },
+    span: sp
+  ))
+  let body = elaborated_expr_node(name: "<running-program-closure>", expr_data: ExprListLit, children: literals, destination_type: list_ty, span: sp)
+  equality_synthetic_fn(module_name: module_name, name: decl_name, params: [], return_type: list_ty, body: body)
+}
+
+// THE KEYED IMPORT-FACTS CARRIER (option (ii), ImportFacts leaf). Realizes
+// v2.lens.module_graph's keyed_import_facts seam as an ordinary function whose body is the literal
+// fact table built from the loader's OWN parsed-import capture (CompilePipelineOptions::
+// program_import_facts, handed forward by cli_run/demand_acquire.rs::admitted_import_facts -- a
+// derived hand-in from close_over_layout, never a hand-copied corpus list). Grouped by importer
+// path in acquisition order: ONE ROW PER ADMITTED FILE, in admission order -- a file that imports
+// nothing gets a head-only row. Absence of a row therefore means the loader never compiled the
+// file, which the fold refuses on; an imported file that answers the loader with no `import`
+// declarations is a leaf WITH a row, and the fold reads it honestly. Each row is a List<String>
+// whose head is the importer path and whose tail are the distinct imported targets, in first-
+// occurrence order. This is the single skeleton of import structure the keyed fold consumes --
+// no witness-local projection, no second encoding, no lexeme reconstruction.
+type ImportFact {
+  importer: String
+  target: String
+}
+
+type KeyedImportRow {
+  path: String
+  targets: List<String>
+}
+
+fn keyed_import_facts_decl_name() -> String { "keyed_import_facts" }
+
+fn keyed_import_facts_declaration(module_name: String, decl_name: String, facts: List<ImportFact>, admitted_paths: List<String>) -> Node {
+  let sp = equality_synthetic_span(module_name: module_name, name: decl_name)
+  let row_build = make_container_type(kind_name: "List", element: string_type)
+  let row_type = row_build.ty
+  let list_build = make_container_type(kind_name: "List", element: row_type)
+  let list_ty = list_build.ty
+  let seed = admitted_paths |> map(p => KeyedImportRow { path: p, targets: [] })
+  let grouped = facts |> fold(init: seed, f: (acc, fact) =>
+    if any(acc, r => r.path == fact.importer) {
+      acc |> map(r =>
+        if r.path != fact.importer { r }
+        else if any(r.targets, t => t == fact.target) { r }
+        else { KeyedImportRow { path: r.path, targets: concat(r.targets, [fact.target]) } })
+    } else {
+      concat(acc, [KeyedImportRow { path: fact.importer, targets: [fact.target] }])
+    }
+  )
+  let row_nodes = grouped |> map(r =>
+    elaborated_expr_node(
+      name: "<keyed-import-facts-row>",
+      expr_data: ExprListLit,
+      children: concat(
+        [make_expr_node(
+          occurrence_identity: OccurrenceSynthetic,
+          expr_data: ExprLiteral { value: LitStr { value: r.path } },
+          children: [],
+          inferred: Present { value: Resolved { node: string_type } },
+          span: sp
+        )],
+        r.targets |> map(t => make_expr_node(
+          occurrence_identity: OccurrenceSynthetic,
+          expr_data: ExprLiteral { value: LitStr { value: t } },
+          children: [],
+          inferred: Present { value: Resolved { node: string_type } },
+          span: sp
+        ))
+      ),
+      destination_type: row_type,
+      span: sp
+    )
+  )
+  let body = elaborated_expr_node(name: "<keyed-import-facts>", expr_data: ExprListLit, children: row_nodes, destination_type: list_ty, span: sp)
+  equality_synthetic_fn(module_name: module_name, name: decl_name, params: [], return_type: list_ty, body: body)
+}
+
 fn equality_synthesis_scope(env: TypeEnv, module_name: String) -> InferScope {
   InferScope {
     type_env: env,
@@ -23872,10 +24147,10 @@ fn realized_declaration_items(items: List<Node>, demand: DeclarationDemand, sour
 }
 
 fn typecheck_module(resolved: ResolvedModule, parent_index: Map<String, TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, symbol_index: SymbolIndex, global_variant_base: Map<String, GlobalBareLookupState>, equality_by_target: Map<String, Bool>) -> TypecheckModuleResult {
-  typecheck_module_demanded(resolved: resolved, parent_index: parent_index, variant_surfaces: variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: equality_by_target, demand: AllDeclarations, service_census: Absent, equality_key_census: true)
+  typecheck_module_demanded(resolved: resolved, parent_index: parent_index, variant_surfaces: variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: equality_by_target, demand: AllDeclarations, service_census: Absent, equality_key_census: true, program_source_closure: [], program_import_facts: [])
 }
 
-fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String, TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, symbol_index: SymbolIndex, global_variant_base: Map<String, GlobalBareLookupState>, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<OpEntry>>?, equality_key_census: Bool) -> TypecheckModuleResult {
+fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String, TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, symbol_index: SymbolIndex, global_variant_base: Map<String, GlobalBareLookupState>, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<OpEntry>>?, equality_key_census: Bool, program_source_closure: List<String>, program_import_facts: List<ImportFact>) -> TypecheckModuleResult {
   // DECLARATION-GRAIN REALIZATION, THE FILTER ITSELF. Everything a module's context is built FROM --
   // its type env, its analyzed contributions, the equality members synthesized into it -- comes from
   // the declarations this run realizes, so an unreached declaration costs no type env, no algebra row
@@ -23953,7 +24228,7 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
   }
 
   let resolved_module_name = authored_name_at(source_indices: source_indices, node: resolved.module)
-  let synthesized_items = compiler_realized_synthesized_items(items: realized_items, module_name: resolved_module_name, env: env)
+  let module_items_out = compiler_realized_synthesized_items(items: realized_items, module_name: resolved_module_name, env: env, source_indices: source_indices, program_source_closure: program_source_closure, program_import_facts: program_import_facts)
   // THE REALIZED DECLARATIONS ARE INDEXED BEFORE ANYTHING IS ALLOWED TO READ THEM. A redirected call is an
   // ORDINARY call keyed by SourceDeclarationCall{owner, decl}, and the constructor-reference admission wall
   // reads a call target's declaration METADATA (admit_callers) out of the symbol index -- by that qualified
@@ -23970,7 +24245,7 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
   // Indexing the realized items is the one honest answer: same name, same node, same wall, now readable.
   // A synthesized fn carries no admit_callers, so it admits as any ordinary module fn does; nothing about
   // the wall's policy changes, only its view of this module's product.
-  let realized_index = fold(synthesized_items, init: env.symbol_index, f: (index, item) =>
+  let realized_index = fold(module_items_out, init: env.symbol_index, f: (index, item) =>
     // Index the REALIZED NODE ITSELF, body included. symbol_index_insert_item strips the body
     // (local_binding_for_item builds a signature-only node), and the interpreter reads a called
     // declaration's body from the same qualified name: indexing a stripped copy made every realized
@@ -23986,7 +24261,7 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
   let nullary_refusal_diags = compiler_realized_nullary_refusals(items: realized_items, module_name: resolved_module_name, env: env)
   // The nullary row's LOCATED REFUSALS, raised here at the call's span. They share the driver's reader and
   // the same cost gate, so they cost a module that does not import the reflection callee one map lookup.
-  let contributions = map(concat(realized_items, synthesized_items), item =>
+  let contributions = map(module_items_out, item =>
     analyze_item(item: item, env: realized_env, module_name: resolved_module_name)
   )
   let ctx = build_module_context(
@@ -24654,7 +24929,7 @@ type ReconciledPass {
 }
 
 fn typecheck(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable) -> TypecheckPass {
-  typecheck_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: EveryDeclaration, equality_key_census: true)
+  typecheck_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: EveryDeclaration, equality_key_census: true, program_source_closure: [], program_import_facts: [])
 }
 
 // Which declarations a typecheck owes, and how far their REALIZATION reaches. EveryDeclaration is the
@@ -24666,8 +24941,8 @@ fn typecheck(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, inte
 // set is a run that realizes exactly that set.
 type DeclarationScope = EveryDeclaration | ReachableFrom { requested: List<String> }
 
-fn typecheck_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope, equality_key_census: Bool) -> TypecheckPass {
-  typecheck_with_provider_roots(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, providers: [], equality_key_census: equality_key_census)
+fn typecheck_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope, equality_key_census: Bool, program_source_closure: List<String>, program_import_facts: List<ImportFact>) -> TypecheckPass {
+  typecheck_with_provider_roots(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, providers: [], equality_key_census: equality_key_census, program_source_closure: program_source_closure, program_import_facts: program_import_facts)
 }
 
 // Generated call targets are declaration references. Only the owning module gets the target
@@ -24691,7 +24966,7 @@ fn scoped_module_demand(demand: DeclarationDemand, module_path: String, provider
   }
 }
 
-fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope, providers: List<GeneratedDeclarationRoot>, equality_key_census: Bool) -> TypecheckPass {
+fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope, providers: List<GeneratedDeclarationRoot>, equality_key_census: Bool, program_source_closure: List<String>, program_import_facts: List<ImportFact>) -> TypecheckPass {
   let provider_roots = fold(providers, init: empty_map(), f: (by_module, root) =>
     let module_path = root.declaration.module_path as String
     let names = match map_get(by_module, module_path) { Present { value: ns } => ns  Absent => [] }
@@ -24741,7 +25016,8 @@ fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String,
       global_variant_base: global_variant_base,
       demand: demand,
       service_census: service_census,
-      equality_key_census: equality_key_census
+      equality_key_census: equality_key_census,
+      program_source_closure: program_source_closure, program_import_facts: program_import_facts
     )
   )
   // THE FIXPOINT FOR READS ONLY THE TYPED AST MAKES. Desugaring and synthesis read declarations the
@@ -24765,7 +25041,8 @@ fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String,
     symbol_index: symbol_index,
     global_variant_base: global_variant_base,
     service_census: service_census,
-    equality_key_census: equality_key_census
+    equality_key_census: equality_key_census,
+    program_source_closure: program_source_closure, program_import_facts: program_import_facts
   )
   let modules = graph.modules |> flat_map(rm =>
     match map_get(state.module_index, authored_name_at(source_indices: source_indices, node: rm.module)) {
@@ -24832,7 +25109,7 @@ fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String,
       })
   }
   if count(more) == 0 { pass } else {
-    typecheck_with_provider_roots(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, providers: concat(providers, more), equality_key_census: equality_key_census)
+    typecheck_with_provider_roots(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, providers: concat(providers, more), equality_key_census: equality_key_census, program_source_closure: program_source_closure, program_import_facts: program_import_facts)
   }
 }
 
@@ -24944,7 +25221,8 @@ fn realize_module(
   global_variant_base: Map<String, GlobalBareLookupState>,
   demand: DeclarationDemand,
   service_census: Map<String, List<OpEntry>>,
-  equality_key_census: Bool
+  equality_key_census: Bool,
+  program_source_closure: List<String>, program_import_facts: List<ImportFact>
 ) -> RealizeState {
   match map_get(state.module_index, name) {
     Present { value: _ } => state
@@ -24964,11 +25242,12 @@ fn realize_module(
               global_variant_base: global_variant_base,
               demand: demand,
               service_census: service_census,
-              equality_key_census: equality_key_census
+              equality_key_census: equality_key_census,
+              program_source_closure: program_source_closure, program_import_facts: program_import_facts
             )
           )
           let parent_diagnostics = missing_parent_env_diagnostics(resolved: resolved, module_index: dep_state.module_index, source_indices: source_indices)
-          let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: dep_state.module_index, variant_surfaces: dep_state.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: dep_state.equality_by_target, demand: scoped_module_demand(demand: demand, module_path: name, provider_roots: provider_roots), service_census: Present { value: service_census }, equality_key_census: equality_key_census)
+          let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: dep_state.module_index, variant_surfaces: dep_state.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: dep_state.equality_by_target, demand: scoped_module_demand(demand: demand, module_path: name, provider_roots: provider_roots), service_census: Present { value: service_census }, equality_key_census: equality_key_census, program_source_closure: program_source_closure, program_import_facts: program_import_facts)
           let typed = tc_result.typed
           let typed_path = authored_name_at(source_indices: source_indices, node: typed.module)
           RealizeState {
@@ -25028,13 +25307,14 @@ fn realization_retype(
   global_variant_base: Map<String, GlobalBareLookupState>,
   demand: DeclarationDemand,
   service_census: Map<String, List<OpEntry>>,
-  equality_key_census: Bool
+  equality_key_census: Bool,
+  program_source_closure: List<String>, program_import_facts: List<ImportFact>
 ) -> RealizeState {
   fold(names, init: state, f: (st, key) =>
     match map_get(resolved_by_name, key) {
       Absent => st
       Present { value: resolved } =>
-        let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: st.module_index, variant_surfaces: st.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: st.equality_by_target, demand: scoped_module_demand(demand: demand, module_path: key, provider_roots: provider_roots), service_census: Present { value: service_census }, equality_key_census: equality_key_census)
+        let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: st.module_index, variant_surfaces: st.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: st.equality_by_target, demand: scoped_module_demand(demand: demand, module_path: key, provider_roots: provider_roots), service_census: Present { value: service_census }, equality_key_census: equality_key_census, program_source_closure: program_source_closure, program_import_facts: program_import_facts)
         let typed = tc_result.typed
         let typed_path = authored_name_at(source_indices: source_indices, node: typed.module)
         RealizeState {
@@ -25065,7 +25345,8 @@ fn realization_fixpoint(
   symbol_index: SymbolIndex,
   global_variant_base: Map<String, GlobalBareLookupState>,
   service_census: Map<String, List<OpEntry>>,
-  equality_key_census: Bool
+  equality_key_census: Bool,
+  program_source_closure: List<String>, program_import_facts: List<ImportFact>
 ) -> RealizeState {
   if !realization.active { state }
   else if round >= 3 { state }
@@ -25092,7 +25373,8 @@ fn realization_fixpoint(
         global_variant_base: global_variant_base,
         demand: demand,
         service_census: service_census,
-        equality_key_census: equality_key_census
+        equality_key_census: equality_key_census,
+        program_source_closure: program_source_closure, program_import_facts: program_import_facts
       )
       realization_fixpoint(
         provider_roots: provider_roots,
@@ -25106,7 +25388,8 @@ fn realization_fixpoint(
         symbol_index: symbol_index,
         global_variant_base: global_variant_base,
         service_census: service_census,
-        equality_key_census: equality_key_census
+        equality_key_census: equality_key_census,
+        program_source_closure: program_source_closure, program_import_facts: program_import_facts
       )
     }
   }
@@ -25223,11 +25506,11 @@ fn rewire_func_env_parent_links(modules: List<TypedModule>, index: Map<String, T
 }
 
 fn reconcile(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable) -> ReconciledPass {
-  reconcile_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: EveryDeclaration, equality_key_census: true)
+  reconcile_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: EveryDeclaration, equality_key_census: true, program_source_closure: [], program_import_facts: [])
 }
 
-fn reconcile_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope, equality_key_census: Bool) -> ReconciledPass {
-  let pass = typecheck_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, equality_key_census: equality_key_census)
+fn reconcile_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope, equality_key_census: Bool, program_source_closure: List<String>, program_import_facts: List<ImportFact>) -> ReconciledPass {
+  let pass = typecheck_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, equality_key_census: equality_key_census, program_source_closure: program_source_closure, program_import_facts: program_import_facts)
   let typed = pass.graph
   let index_seed: Map<String, TypedModule> = empty_map()
   let index = fold(typed.modules, init: index_seed, f: (acc, m) =>

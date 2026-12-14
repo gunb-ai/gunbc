@@ -13,7 +13,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_with_emitted_text,
   row_completed_emission,
   row_count,
-  row_classes_at_least,
+  selector_classes,
   selector_all_blocking,
   selector_all_rows,
   severity_either,
@@ -70,14 +70,18 @@ fn live_manifest() -> RunnerFixtureManifest {
 // `refused_with_class` asserted, on a REFUSED compile, the conjunction
 // `fixture_has_class(rows, "EmittedSymbolCollision") && count(fixture_blocking_rows(rows)) > 0`:
 // a row of that class at ANY severity, AND at least one blocking row of ANY class. Reproduced as
-// two census rows over one hermetic operand: `row_classes_at_least(..., severity_either(), 1)` is
-// the class-present-at-any-severity conjunct; `row_count(selector_all_blocking(), AtLeast, 1)` is
+// two census rows over one hermetic operand: `row_count(selector_classes(["EmittedSymbolCollision"],
+// severity_either()), AtLeast, 1, measure: measure_occurrences())` is the original
+// `fixture_has_class(rows, "EmittedSymbolCollision")` -- class PRESENCE at any severity, one or
+// more occurrences (the seed's predicate was existence, not an exact count; the exact-count
+// obligation lives in the sibling exactly_one_collision claim), occurrence-measured as the seed
+// summed `r.count`; `row_count(selector_all_blocking(), AtLeast, 1, measure: measure_occurrences())` is
 // the some-blocking-row conjunct. A completed compile has no blocking row, so the second row fails
 // and the conjunction is not held — matching the original's `Completed => false`. A compile whose
 // census cannot be taken is the runner's typed `CensusNotRunnable`, never a held histogram.
 test fn a_type_spelled_into_the_dotted_service_space_refuses() -> CompileFixtureRow {
   rows_all(rows: [
-    row_classes_at_least(collide_manifest(), ["EmittedSymbolCollision"], severity_either(), 1),
+    row_count(fixture: collide_manifest(), selector: selector_classes(["EmittedSymbolCollision"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
     row_count(collide_manifest(), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences()),
   ])
 }
