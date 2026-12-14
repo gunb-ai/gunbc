@@ -230,3 +230,59 @@ test fn w_an_unsummaried_declaration_owns_no_representation() -> Bool {
   built.representation_keys == no_representation_owners()
     && !set_contains(built.identity_shared, type_decl_identity(owner_module: "fx.unsummaried", decl_name: "Set"))
 }
+
+// THE SPLIT-LEAF CARRIER (gunbc#17945 side-chat round 3 P1; roadmap node
+// emitted-shared-types-key-on-declaration-identity). leaf_shared deliberately answers NOTHING for a
+// leaf its declarers split on -- but absence at the pattern fallback reads as a bare ANSWER, which is
+// how a fielded arm over a marked Placement emitted without Rc handling (rustc E0308 at
+// fx_unrec_marked.rs:46:5 at the pre-fix head). build_shared_types now carries the split leaves
+// beside the answer so the pattern route refuses those occurrences located instead of rendering the
+// misshape. These cells pin the carrier's two boundary cases: a SPLIT leaf is carried, a UNANIMOUS
+// leaf is not, and the no-declarer forced spelling is not either -- the legitimate residual answers
+// the fail-closed arm must leave alone.
+
+fn marked_only_placement_summaries() -> TypeSummaryIndex {
+  type_summary_index_insert(
+    index: empty_type_summary_index(),
+    key: placement_identity("gunbc.roadmap.roadmap_placement"),
+    leaf: "Placement",
+    summary: marked_placement_summary(placement_identity("gunbc.roadmap.roadmap_placement"))
+  )
+}
+
+// A SPLIT LEAF IS CARRIED. One marked declaration beside one declined declaration of one spelling --
+// the corpus pair this whole fix retires -- lands in disagreeing_leaves, where the pattern route sees
+// it, while the carrier's other arms keep their existing answers (no disagreement minted, the leaf
+// absent from the residual set, each declaration marked by its OWN identity).
+test fn w_split_leaf_is_carried_for_the_pattern_route() -> Bool {
+  let built = cross_declaration_carrier()
+  set_contains(built.disagreeing_leaves, "Placement")
+    && built.inconsistent_leaves == []
+    && !set_contains(built.leaf_shared, "Placement")
+    && set_contains(built.identity_shared, placement_identity("gunbc.roadmap.roadmap_placement"))
+}
+
+// A UNANIMOUS LEAF IS NOT CARRIED, and its legitimate residual answer survives untouched: the single
+// marked declarer marks its identity AND enters the residual set, with no split to refuse. Without
+// this cell the fail-closed arm's boundary would be unpinned and "refuse split leaves" one grep away
+// from "refuse everything".
+test fn w_unanimous_leaf_keeps_its_legitimate_residual_answer() -> Bool {
+  let built = build_shared_types(
+    type_summaries: marked_only_placement_summaries(),
+    recursive_type_set: empty_set(),
+    target: Rust,
+    type_decl_items: empty_type_decl_index()
+  )
+  set_contains(built.leaf_shared, "Placement")
+    && !set_contains(built.disagreeing_leaves, "Placement")
+}
+
+// THE NO-DECLARER FORCED SPELLING IS NOT CARRIED either: with zero declarers the agreement gate
+// contributes nothing, the kernel spelling rides the forced insertion, and there is no split to
+// refuse -- the same fail-open side the inconsistent_leaves pair above pins, now also pinned on the
+// new set so the fail-closed arm cannot grow into the false-positive class this fix retires.
+test fn w_no_declarer_forced_spelling_is_not_a_split() -> Bool {
+  let built = unsummaried_forced_leaf_carrier()
+  set_contains(built.leaf_shared, "Set")
+    && !set_contains(built.disagreeing_leaves, "Set")
+}

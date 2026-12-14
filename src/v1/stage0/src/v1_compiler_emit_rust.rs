@@ -7318,12 +7318,57 @@ pub fn build_shared_types(
                     acc.clone()
                 }
             });
+        let disagreeing_leaves = Rc::new(v1_rt::map_keys(&type_summaries.keys_by_leaf.clone()))
+            .iter()
+            .cloned()
+            .fold(v1_rt::rc_empty_set::<_>(), |acc: _, leaf: String| {
+                let keys = crate::v1_compiler_infer_emit_info::type_summary_keys_of_leaf(
+                    type_summaries.clone(),
+                    leaf.clone(),
+                );
+                let any_marked = {
+                    let mut __found = false;
+                    for key in keys.iter().cloned() {
+                        if type_summary_declarer_is_marked(
+                            type_summaries.clone(),
+                            key.clone(),
+                            recursive_type_set.clone(),
+                            sharing.needs_sharing.clone(),
+                        ) {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                };
+                let all_marked = {
+                    let mut __all = true;
+                    for key in keys.iter().cloned() {
+                        if !(type_summary_declarer_is_marked(
+                            type_summaries.clone(),
+                            key.clone(),
+                            recursive_type_set.clone(),
+                            sharing.needs_sharing.clone(),
+                        )) {
+                            __all = false;
+                            break;
+                        }
+                    }
+                    __all
+                };
+                if (any_marked.clone() && !all_marked.clone()) {
+                    v1_rt::rc_set_insert(acc.clone(), leaf.clone())
+                } else {
+                    acc.clone()
+                }
+            });
         Rc::new(SharedTypes {
             leaf_shared: leaf_with_containers.clone(),
             identity_shared: identity_with_containers.clone(),
             type_decl_items: type_decl_items.clone(),
             inconsistent_leaves: inconsistent_leaves.clone(),
             representation_keys: representation_keys.clone(),
+            disagreeing_leaves: disagreeing_leaves.clone(),
         })
     }
 }
@@ -25594,6 +25639,117 @@ pub fn unresolved_variant_pattern_refusal(name: String, scrut_type: String) -> S
     }
 }
 
+pub fn unresolved_pattern_consulted_leaf(
+    name: String,
+    parent_enum: Option<String>,
+    scrut_type: String,
+    emit_info: Rc<EmitGraphInfo>,
+) -> Option<String> {
+    {
+        let bare_name = crate::v1_std_core::qualified_last_segment(name);
+        match pattern_parent_enum(
+            bare_name.clone(),
+            parent_enum,
+            scrut_type,
+            emit_info.type_summaries.clone(),
+        ) {
+            Some(enum_name) => Some(enum_name.clone()),
+            std::option::Option::None => {
+                match crate::v1_compiler_infer_emit_info::type_summary_decided(
+                    emit_info.type_summaries.clone(),
+                    bare_name.clone(),
+                ) {
+                    Some(_) => Some(bare_name.clone()),
+                    std::option::Option::None => std::option::Option::None,
+                }
+            }
+        }
+    }
+}
+
+pub fn leaf_shared_answer_disagrees(leaf: String, shared_types: Rc<SharedTypes>) -> bool {
+    v1_rt::set_contains(&shared_types.disagreeing_leaves.clone(), leaf)
+}
+
+pub fn variant_pattern_disagreeing_unrecovered_parent(
+    name: String,
+    parent_enum: Option<String>,
+    parent_identity: Rc<VariantParentIdentity>,
+    scrut_type: String,
+    shared_types: Rc<SharedTypes>,
+    emit_info: Rc<EmitGraphInfo>,
+) -> bool {
+    {
+        let bare_name = crate::v1_std_core::qualified_last_segment(name.clone());
+        if (is_optional_variant_name(bare_name) && is_optional_parent(parent_enum.clone())) {
+            false
+        } else {
+            match (*parent_identity.clone()).clone() {
+                VariantParentIdentity::VariantParentIdentified { key: _, .. } => false,
+                VariantParentIdentity::VariantParentUnrecovered { cause: _, .. } => {
+                    match unresolved_pattern_consulted_leaf(
+                        name.clone(),
+                        parent_enum.clone(),
+                        scrut_type.clone(),
+                        emit_info.clone(),
+                    ) {
+                        Some(leaf) => {
+                            leaf_shared_answer_disagrees(leaf.clone(), shared_types.clone())
+                        }
+                        std::option::Option::None => false,
+                    }
+                }
+                VariantParentIdentity::VariantParentBeforeInference => {
+                    match unresolved_pattern_consulted_leaf(
+                        name.clone(),
+                        parent_enum.clone(),
+                        scrut_type.clone(),
+                        emit_info.clone(),
+                    ) {
+                        Some(leaf) => {
+                            leaf_shared_answer_disagrees(leaf.clone(), shared_types.clone())
+                        }
+                        std::option::Option::None => false,
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn refuse_disagreeing_unrecovered_variant_pattern(
+    name: String,
+    parent_enum: Option<String>,
+    parent_identity: Rc<VariantParentIdentity>,
+    scrut_type: String,
+    shared_types: Rc<SharedTypes>,
+    emit_info: Rc<EmitGraphInfo>,
+    rendered: String,
+) -> String {
+    if variant_pattern_disagreeing_unrecovered_parent(
+        name.clone(),
+        parent_enum,
+        parent_identity,
+        scrut_type.clone(),
+        shared_types,
+        emit_info,
+    ) {
+        {
+            let scrut = if (scrut_type.clone() == "".to_string()) {
+                "an unstamped scrutinee".to_string()
+            } else {
+                v1_rt::concat(
+                    v1_rt::concat("scrutinee type `".to_string(), scrut_type.clone()),
+                    "`".to_string(),
+                )
+            };
+            emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("v1.compiler.emit_rust will not render the variant pattern `".to_string(), crate::v1_std_core::qualified_last_segment(name.clone())), "` against ".to_string()), scrut.clone()), ": inference did not resolve which declaration owns it, and the spelling it would fall back to has declarations that disagree about sharing -- a bare answer could misshape the Rc carrier, so the occurrence is refused (gunbc#17945 round 3 P1)".to_string()))
+        }
+    } else {
+        rendered
+    }
+}
+
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
@@ -25685,21 +25841,29 @@ pub fn emit_variant_pattern(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    refuse_unresolved_bare_variant_pattern(
+    refuse_disagreeing_unrecovered_variant_pattern(
         name.clone(),
         parent_enum.clone(),
+        parent_identity.clone(),
         scrut_type.clone(),
+        shared_types.clone(),
         emit_info.clone(),
-        emit_resolved_variant_pattern(
+        refuse_unresolved_bare_variant_pattern(
             name.clone(),
             parent_enum.clone(),
-            parent_identity,
-            field_bindings,
-            path_prefix,
-            shared_types,
             scrut_type.clone(),
-            source_indices,
             emit_info.clone(),
+            emit_resolved_variant_pattern(
+                name.clone(),
+                parent_enum.clone(),
+                parent_identity.clone(),
+                field_bindings,
+                path_prefix,
+                shared_types.clone(),
+                scrut_type.clone(),
+                source_indices,
+                emit_info.clone(),
+            ),
         ),
     )
 }
@@ -26088,29 +26252,75 @@ pub fn analyze_rc_pattern(
                         let resolved_parent = pattern_parent_enum(
                             bare_n.clone(),
                             parent_enum.clone(),
-                            scrut_type,
+                            scrut_type.clone(),
                             emit_info.type_summaries.clone(),
                         );
                         let matches_rc_variant = match (*pid.clone()).clone() {
-    VariantParentIdentity::VariantParentIdentified { key: key, .. } => match (*key.clone()).clone() {
-    VariantParentKey::VariantParentDeclaration { declaration: d, .. } => v1_rt::set_contains(&shared_types.identity_shared.clone(), crate::v1_compiler_infer_emit_info::type_decl_identity(d.module_path.clone(), d.decl_name.clone())),
-    VariantParentKey::VariantParentKernelType { kernel_name: _, .. } => false,
-},
-    VariantParentIdentity::VariantParentUnrecovered { cause: _, .. } => match resolved_parent.clone() {
-    Some(enum_name) => v1_rt::set_contains(&shared_types.leaf_shared.clone(), enum_name.clone()),
-    std::option::Option::None => match crate::v1_compiler_infer_emit_info::type_summary_decided(emit_info.type_summaries.clone(), bare_n.clone()) {
-    Some(_) => v1_rt::set_contains(&shared_types.leaf_shared.clone(), bare_n.clone()),
-    std::option::Option::None => false,
-},
-},
-    VariantParentIdentity::VariantParentBeforeInference => match resolved_parent.clone() {
-    Some(enum_name) => v1_rt::set_contains(&shared_types.leaf_shared.clone(), enum_name.clone()),
-    std::option::Option::None => match crate::v1_compiler_infer_emit_info::type_summary_decided(emit_info.type_summaries.clone(), bare_n.clone()) {
-    Some(_) => v1_rt::set_contains(&shared_types.leaf_shared.clone(), bare_n.clone()),
-    std::option::Option::None => false,
-},
-},
-};
+                            VariantParentIdentity::VariantParentIdentified { key: key, .. } => {
+                                match (*key.clone()).clone() {
+                                    VariantParentKey::VariantParentDeclaration {
+                                        declaration: d,
+                                        ..
+                                    } => v1_rt::set_contains(
+                                        &shared_types.identity_shared.clone(),
+                                        crate::v1_compiler_infer_emit_info::type_decl_identity(
+                                            d.module_path.clone(),
+                                            d.decl_name.clone(),
+                                        ),
+                                    ),
+                                    VariantParentKey::VariantParentKernelType {
+                                        kernel_name: _,
+                                        ..
+                                    } => false,
+                                }
+                            }
+                            VariantParentIdentity::VariantParentUnrecovered {
+                                cause: _, ..
+                            } => match unresolved_pattern_consulted_leaf(
+                                n.clone(),
+                                parent_enum.clone(),
+                                scrut_type.clone(),
+                                emit_info.clone(),
+                            ) {
+                                Some(leaf) => {
+                                    if leaf_shared_answer_disagrees(
+                                        leaf.clone(),
+                                        shared_types.clone(),
+                                    ) {
+                                        false
+                                    } else {
+                                        v1_rt::set_contains(
+                                            &shared_types.leaf_shared.clone(),
+                                            leaf.clone(),
+                                        )
+                                    }
+                                }
+                                std::option::Option::None => false,
+                            },
+                            VariantParentIdentity::VariantParentBeforeInference => {
+                                match unresolved_pattern_consulted_leaf(
+                                    n.clone(),
+                                    parent_enum.clone(),
+                                    scrut_type.clone(),
+                                    emit_info.clone(),
+                                ) {
+                                    Some(leaf) => {
+                                        if leaf_shared_answer_disagrees(
+                                            leaf.clone(),
+                                            shared_types.clone(),
+                                        ) {
+                                            false
+                                        } else {
+                                            v1_rt::set_contains(
+                                                &shared_types.leaf_shared.clone(),
+                                                leaf.clone(),
+                                            )
+                                        }
+                                    }
+                                    std::option::Option::None => false,
+                                }
+                            }
+                        };
                         let ref_bound_fields = Rc::new({
                             let mut __result = Vec::new();
                             for fb in fbs.iter().cloned() {
@@ -26405,22 +26615,30 @@ pub fn emit_variant_pattern_rc_aware(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    refuse_unresolved_bare_variant_pattern(
+    refuse_disagreeing_unrecovered_variant_pattern(
         name.clone(),
         parent_enum.clone(),
+        parent_identity.clone(),
         scrut_type.clone(),
+        shared_types.clone(),
         emit_info.clone(),
-        emit_resolved_variant_pattern_rc_aware(
+        refuse_unresolved_bare_variant_pattern(
             name.clone(),
             parent_enum.clone(),
-            parent_identity,
-            field_bindings,
-            path_prefix,
-            rc_analysis,
-            shared_types,
             scrut_type.clone(),
-            source_indices,
             emit_info.clone(),
+            emit_resolved_variant_pattern_rc_aware(
+                name.clone(),
+                parent_enum.clone(),
+                parent_identity.clone(),
+                field_bindings,
+                path_prefix,
+                rc_analysis,
+                shared_types.clone(),
+                scrut_type.clone(),
+                source_indices,
+                emit_info.clone(),
+            ),
         ),
     )
 }
