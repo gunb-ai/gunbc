@@ -56,7 +56,7 @@ import gunbc.compute.remote_build_serve { serve_identity_document, remote_build_
 import gunbc.compute.remote_build { RemoteBuildCandidate }
 import extdeps.access.posix { file_mode_of_octal_text, FileMode }
 import extdeps.ssh.keys { authorized_key_entry_line }
-import gunbc.compute.work_provider_local { ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec, compute_store }
+import gunbc.compute.work_provider_local { ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec, compute_store, ComputeStore }
 import gunbc.compute.restricted_compile_serve { restricted_compile_records_root, restricted_compile_scratch_parent, restricted_compile_standing_for_host }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle,
@@ -65,6 +65,16 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_approved_kernel_release, restricted_compile_approved_net_dev, restricted_compile_approved_systemd_version, restricted_compile_empty_root,
   RestrictedCompileApproved, RestrictedCompileUnapproved,
   restricted_compile_bundle_cargo_build, restricted_compile_build_environment, restricted_compile_bundle_platform, restricted_compile_built_gunbc_under,
+  restricted_compile_bundle_rustc,
+}
+// THE COMPILER-ARTIFACT CONSULT (remote-compile-reuses-the-compiler-build L2b): the route keys the compiler
+// build on the observed whole-source-subject compiler identity and reuses the committed executable+diagnostics
+// pair from the instance's materialization store instead of rebuilding it every request.
+import gunbc.compute.restricted_compile_compiler_artifact {
+  CompilerArtifactAxes, CompilerArtifact,
+  restricted_compile_compiler_artifact_request, restricted_compile_compiler_artifact_read, restricted_compile_compiler_artifact_commit,
+  RestrictedCompileCompilerArtifactRead, RestrictedCompileCompilerArtifactFound, RestrictedCompileCompilerArtifactAbsent, RestrictedCompileCompilerArtifactRefused,
+  RestrictedCompileCompilerArtifactCommit, RestrictedCompileCompilerArtifactCommitted, RestrictedCompileCompilerArtifactCommitRefused,
 }
 import gunbc.compute.restricted_compile_capacity { RestrictedCompileLimits, restricted_compile_memory_bytes }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_times_for_host, RestrictedCompileTimesDerived, RestrictedCompileTimesMeasuring, RestrictedCompileTimesRefused, restricted_compile_measuring_line }
@@ -362,6 +372,31 @@ fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBu
       resolved_program_runs: restricted_compile_resolved_program_runs(host: host, instance: instance, times: times),
       serve_binary_build: restricted_compile_serve_binary_build_for(account: account.user, instance: instance, bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int),
     )
+  }
+}
+
+// THE OBSERVED TOOLCHAIN, READ ONCE AT PLAN TIME (remote-compile-reuses-the-compiler-build L2b). The bundle's
+// own rustc, asked for -vV: its banner is BOTH the toolchain identity the compiler artifact is keyed on AND the
+// rustc the build actually runs (restricted_compile_units restricted_compile_build_environment sets RUSTC= to
+// restricted_compile_bundle_rustc). So the key's toolchain axis and the build are tied by one OBSERVATION of the
+// same rustc, not by a restated configured value -- an L2b obligation. A rustc that cannot be read refuses rather
+// than defaulting: a compiler identity built on an unobserved toolchain is not a compiler identity (fail_closed).
+fn rcs_observed_toolchain(bundle: RestrictedCompileBundle) -> String? {
+  match compute_exec(program: restricted_compile_bundle_rustc(bundle: bundle), workdir: "/", args: ["-vV"]) {
+    ComputeExecOk { stdout, stderr: _ } => if trim(s: stdout) == "" { none } else { Present { value: trim(s: stdout) } }
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+  }
+}
+
+// THE PRODUCER COMPILER, DERIVED FROM OBSERVATION, NEVER PASSED IN (derive-never-pass-in). The route runs the L2a
+// compiler-identity subcommand -- whose body is the ONE shared fold cli_run::compiler_identity_for_subject -- over
+// the admitted source tree and the observed toolchain, and reads the digest it prints. The route never supplies an
+// identity axis itself: it observes the fold's answer. A non-zero run or an answer that is not a sha256 digest is
+// none (the caller refuses), never a fallback identity.
+fn rcs_derive_producer_compiler(tree_root: String, toolchain: String) -> String? {
+  match compute_exec(program: env_absolute_program().invocation as String, workdir: tree_root, args: ["compiler-identity", "--subject-root", tree_root, "--toolchain", toolchain]) {
+    ComputeExecOk { stdout, stderr: _ } => if starts_with(s: trim(s: stdout), prefix: "sha256:") { Present { value: trim(s: stdout) } } else { none }
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
   }
 }
 
