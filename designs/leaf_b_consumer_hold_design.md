@@ -52,3 +52,12 @@ Fill binds pending rows to a fixed point: symbol_index_pending_of_source = alias
 4. Stall member_kind_door_binding stays open with my door-grain release test named in the roster; I do not touch #13513's lane.
 
 No heavy runs until #18017's legs clear the host (per stern-ant-257). Evidence will be EXECUTED with binary sha256 + tree beside each verdict; anything read-not-run stays labelled parsed.
+
+## Pre-PR checklist (stern msg_6be25e27 NOTE 2, msg_8a183a94 guardrails, msg_5f6c4fa9)
+- [ ] No stub cells remain at land time; claim_all conjoins EVERY cell.
+- [ ] Delete status/run-state comment text from bounded_context_consumer_hold.dag (STATUS block,
+      "(WRITTEN, awaiting run)", parse-check receipts). File keeps RATIONALE only; rows + shas live in
+      the PR body. Rows never live in file comments.
+- [ ] All rows EXECUTED at final head with binary sha256 + tree beside each; 21-cell floor then the
+      127-cell roster, one light leg at a time, per-cell rc + stdout.
+- [ ] Zero import lines preserved; oracle called by full path; no copies of sc611 code.
