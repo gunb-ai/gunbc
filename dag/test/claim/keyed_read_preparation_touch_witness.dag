@@ -15,39 +15,62 @@ import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// ONE TOUCH OF EACH PRODUCER. The baseline of the partition: everything this claim pays beyond its own
-// constant is preparation work.
-test fn preparation_touch_once_is_accepted() -> Bool {
+// PREPARATION_TOUCH_IS_READY is the ONE preparation-touch function every
+// claim in this witness calls. It consumes BOTH prepared carriers - the
+// PreparedGrammar from dag_prepared_grammar and the PreparedLexRules from
+// dag_prepared_lex - and refuses what each producer can express as a
+// refusal: a Rejected outcome or PreparedVoidGrammar from the grammar,
+// PreparedVoidLexRules from the lex rules. Both claims below
+// therefore perform identical preparation-touch work per call and differ
+// only in the number of calls, which is what makes the pair a controlled
+// comparison.
+//
+// Memo starting conditions are comparable by construction: each claim runs
+// in its own fresh gunbc process (claims are executed one per invocation),
+// so both start from the same program-floor preparation state, and every
+// preparation touch goes through this one function. The strict program
+// floor's cross-claim share can fill the preparation memo before either
+// claim body runs, so cold-fill and warm-touch are reported separately in
+// the head's evidence comment: the one-touch claim bounds harness + one
+// touch (cold or warm depending on that share), and (eight-touch minus
+// one-touch) / 7 is the marginal warm-touch cost. Preparation cost and
+// filesystem effects are reported separately from the keyed-read work in
+// the same comment.
+fn preparation_touch_is_ready() -> Bool {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => false
     Accepted { value: prepared, diagnostics: _ } =>
       match prepared {
         PreparedVoidGrammar => false
         _ =>
+          // dag_prepared_lex returns PreparedLexRules directly (no Outcome
+          // wrapper; program_assembly.dag:531), so the void variant is the
+          // only refusal it can express.
           match dag_prepared_lex() {
+            PreparedVoidLexRules => false
             _ => true
           }
+        _ => false
       }
+    _ => false
   }
 }
 
-// EIGHT TOUCHES OF EACH PRODUCER, all consumed. If preparation work (fill plus the interpreter's
-// cross-claim memo key walk) scales with the number of touches rather than staying constant, the
-// difference between this claim and the one-touch claim names the per-read preparation cost the node
-// is about.
+// ONE TOUCH OF THE SHARED FUNCTION. The baseline of the partition:
+// everything this claim pays beyond its own constant is preparation work.
+test fn preparation_touch_once_is_accepted() -> Bool {
+  preparation_touch_is_ready()
+}
+
+// EIGHT TOUCHES OF THE SHARED FUNCTION, all consumed. If preparation work
+// (fill plus the interpreter's cross-claim memo key walk) scaled with the
+// number of touches rather than staying constant, the difference between
+// this claim and the one-touch claim would name that per-touch cost. The
+// pair is a characterization claim, not the node's discriminating red.
 test fn preparation_touch_eight_times_are_accepted() -> Bool {
   let touches = map(
     xs: [1, 2, 3, 4, 5, 6, 7, 8],
-    f: fn(_k) {
-      match dag_prepared_grammar() {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: prepared, diagnostics: _ } =>
-          match prepared {
-            PreparedVoidGrammar => false
-            _ => true
-          }
-      }
-    }
+    f: fn(_k) { preparation_touch_is_ready() }
   )
-  for_all(xs: touches, predicate: fn(t) { t })
+  length(xs: touches) == 8 && for_all(xs: touches, predicate: fn(t) { t })
 }
