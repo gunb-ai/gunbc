@@ -1,0 +1,67 @@
+module test.claim.namespace_reference_derived_closure_generated_demand_kinds
+
+// Probe leaf "list the generated-provider demand kinds" for roadmap node
+// namespace-reference-derived-closure (roadmap_authority.dag, stage 2), series
+// gunbc.plans.names_without_imports, under the boundary
+// dag/gunbc/roadmap/roadmap_authority.dag:1870: "the authored qualified references seed it and the
+// compiler's generated demands (std.generated_provider: conversion routes, list and map heads,
+// template heads, canonical operations, target support) extend it".
+//
+// THE EXISTING AUTHORITY (no parallel registry is minted here): std.generated_provider's
+// GeneratedProviderCause enumerates the kinds as FOUR constructors -- GeneratedConversionRoute,
+// GeneratedListHead, GeneratedMapHead, GeneratedTemplateHead -- and the one door that names them
+// for observation is generated_provider_cause_label. This file reads the kinds THROUGH that door.
+// The boundary's five families are cross-checked per family below; each mismatch is a sighting in
+// the PR body with its row, not a redefinition.
+//
+// Production mint sites (parsed, to be EXECUTED at this head): the only cause stage0 mints on the
+// ordinary route is GeneratedConversionRoute, via v1_compiler_infer.rs::host_text_crossing_demand
+// (:16510, called by host_text_crossing_admitted :16552); provider_acquire.rs transports it. The
+// list/map/template constructors appear outside the mirror only in the interface witness
+// dag/test/claim/generated_provider_step.dag, which states "the inhabittance claim that a real
+// producer emits this shape lands with the inference sidecar" -- that gap is the per-kind
+// sighting this probe reports.
+
+import std.types { List }
+import std.generated_provider {
+  GeneratedConversionRoute, GeneratedListHead, GeneratedMapHead, GeneratedTemplateHead,
+  generated_provider_cause_label
+}
+
+fn gd_labels() -> List<String> {
+  [
+    generated_provider_cause_label(c: GeneratedConversionRoute),
+    generated_provider_cause_label(c: GeneratedListHead),
+    generated_provider_cause_label(c: GeneratedMapHead),
+    generated_provider_cause_label(c: GeneratedTemplateHead)
+  ]
+}
+
+// THE LIST (the leaf's deliverable, per manager ruling -- a claim copied from the type's own
+// declaration is a change-detector the design forbids, so no claim asserts the variant count):
+//   conversion route | list head | map head | string template head
+// read EXECUTED through generated_provider_cause_label via gd_probe_labels below. Per-family
+// cross-check against the boundary's five families: gd_probe_families prints each family with its
+// symbol and mint status; mismatches are sightings in the PR body and handback, not claims.
+
+// Hand-back rows (seed run route prints the value).
+fn gd_probe_labels() -> String {
+  std.algebra.concat_separated(
+    fields: gd_labels(),
+    separator: "|",
+    combine: fn(x, y) { x + "|" + y },
+    empty: ""
+  )
+}
+
+// Per-family cross-check row: the boundary (roadmap_authority.dag:1870) names five families;
+// each prints its symbol and whether production mints it (parsed map, verified by the cargo-test
+// rows and the absence of mint sites outside the mirror/tests).
+fn gd_probe_families() -> String {
+  "conversion_routes=GeneratedConversionRoute(minted:v1_compiler_infer.rs:16510)"
+    + "|list_heads=GeneratedListHead(mint:none)"
+    + "|map_heads=GeneratedMapHead(mint:none)"
+    + "|template_heads=GeneratedTemplateHead(mint:none;label=string template head)"
+    + "|canonical_operations=v2.std.compilers.target_model::CanonicalOperation(:1683,not_a_cause)"
+    + "|target_support=v2.std.compilers.target_model::TargetPrimitiveRealizations(:185)/TargetRealizationCatalog(:191)/ProducedDeclSupport(:196),not_a_cause"
+}
