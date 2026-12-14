@@ -166,7 +166,8 @@ pub fn run_claim_measured(
     {
         match super::native_cache_namespace::provision_cache_namespace(function) {
             Ok(namespace) => {
-                super::native_cache_namespace::bind_cache_root(&namespace);
+                // Provisioning BINDS for the attempt (scoped ownership): the guard restores the
+                // previous binding — operator root or its absence — when it drops at attempt end.
                 Some(namespace)
             }
             Err((cause, detail, path)) => {
@@ -198,13 +199,9 @@ pub fn run_claim_measured(
         let _root = v1_interpreter::DemandShareRoot::enter(ctx, function);
         run_claim(ctx, function)
     };
-    // ATTEMPT END: the bind is undone and the namespace torn down by the runner before any
-    // later attempt can see it. Order matters: unbind first so no evaluation still resolves the
-    // cache root into a directory that is being removed.
-    if cache_namespace.is_some() {
-        super::native_cache_namespace::unbind_cache_root();
-        drop(cache_namespace);
-    }
+    // ATTEMPT END: the guard restores the previous cache-root binding (operator root or its
+    // absence) FIRST and then tears the namespace down, before any later attempt can see it.
+    drop(cache_namespace);
     // CPU consumed by THIS (witness-eval) thread — the budget metric, so the completion-side
     // check matches the cooperative stride-poll and neither fires on cold-I/O or contention
     // wall time.

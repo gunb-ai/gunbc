@@ -10,10 +10,14 @@
 //! `native_cache_rebase_workspace_dir` reads `GUNBC_NATIVE_CACHE_ROOT` at call time — the root is
 //! WHERE, never what; artifact keys are derived unchanged beneath it).
 //!
-//! THE BINDING IS ONE AUTHORITY. The runner does not reimplement root selection: it provisions
-//! beneath the same base `native_cache_rebase_workspace_dir` would have used (its own
-//! `GUNBC_NATIVE_CACHE_ROOT`, else the user cache root) and hands the fresh directory to that
-//! same function by setting the variable for the attempt. If provisioning fails there is no cold
+//! THE BINDING IS ONE AUTHORITY. The runner does not reimplement root selection: it asks
+//! `v1_interpreter::native_cache_base_root` — the very rule `native_cache_rebase_workspace_dir`
+//! resolves through — where the cache lives, provisions beneath that base, and hands the fresh
+//! directory to that same function by setting the variable for the attempt. The bind is SCOPED
+//! OWNERSHIP: the guard captures what the process carried before (an operator's root, or its
+//! absence) and restores exactly that when the attempt ends, so sequential attempts keep the
+//! configured root and unrelated persistent entries beneath it are left alone.
+//! If provisioning fails there is no cold
 //! first build to observe — the outcome is the typed unobserved
 //! `ClaimOutcome::CacheNamespaceUnobserved`, NEVER a pass. A route that quietly fell back to the
 //! ambient root would report `compile_skipped=false` as if the namespace had been empty, which
@@ -52,6 +56,11 @@ pub(crate) const NATIVE_CACHE_MEASUREMENT_CLAIMS: &[&str] = &[
 /// teardown is the runner's, on attempt end, and no claim-side operation can evict or observe it.
 pub(crate) struct RunnerCacheNamespace {
     path: PathBuf,
+    /// SCOPED OWNERSHIP OF THE BINDING: the binding this process carried when provisioning ran —
+    /// `Some(value)` for an operator-supplied root, `None` for its absence. DROP RESTORES EXACTLY
+    /// THAT, so an operator's configured root survives the attempt (and its absence too); the
+    /// runner never leaves the namespace path bound and never removes a binding it did not create.
+    previous_binding: Option<Option<std::ffi::OsString>>,
 }
 
 impl RunnerCacheNamespace {
@@ -62,6 +71,15 @@ impl RunnerCacheNamespace {
 
 impl Drop for RunnerCacheNamespace {
     fn drop(&mut self) {
+        // RESTORE THE PREVIOUS BINDING FIRST (including its absence), so nothing downstream ever
+        // resolves the native cache root into a directory the runner owns — and so the operator's
+        // own GUNBC_NATIVE_CACHE_ROOT, if there was one, is exactly what the next reader sees.
+        match self.previous_binding.take() {
+            Some(Some(previous)) => std::env::set_var("GUNBC_NATIVE_CACHE_ROOT", previous),
+            Some(None) => std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT"),
+            // Provisioning never bound (or an earlier drop already restored): leave untouched.
+            None => {}
+        }
         // Best-effort: the namespace is runner-private, so a failed teardown leaves no verdict
         // distortion (the next attempt creates its own nonce-named namespace and never this one).
         // The prior failure mode this guards against — a persistent entry shared across attempts
@@ -70,30 +88,12 @@ impl Drop for RunnerCacheNamespace {
     }
 }
 
-/// The base the runner provisions beneath: the SAME authority the interpreter's cache-root
-/// realization uses. `GUNBC_NATIVE_CACHE_ROOT` when set and non-blank, else the user cache root.
-/// Returns None when neither names a base — the identical ground `native_cache_rebase_workspace_dir`
-/// refuses on, kept in one place by mirroring its rule (both readers see one spelling of "where").
+/// The base the runner provisions beneath: THE EXISTING cache-root selection authority,
+/// `v1_interpreter::native_cache_base_root` — the very rule `native_cache_rebase_workspace_dir`
+/// resolves through. Not a re-implementation of the XDG/HOME rule: one spelling of "where",
+/// read by the interpreter and the runner alike.
 fn base_root() -> Option<PathBuf> {
-    if let Ok(root) = std::env::var("GUNBC_NATIVE_CACHE_ROOT") {
-        if !root.trim().is_empty() {
-            return Some(PathBuf::from(root));
-        }
-    }
-    let absolute = |v: &str| !v.trim().is_empty() && v.starts_with('/');
-    let xdg = std::env::var("XDG_CACHE_HOME").ok().filter(|v| absolute(v));
-    let home = std::env::var("HOME").ok().filter(|v| absolute(v));
-    match (xdg, home) {
-        (Some(xdg), _) => Some(PathBuf::from(format!(
-            "{}/gunbc_native_cache",
-            xdg.trim_end_matches('/')
-        ))),
-        (None, Some(home)) => Some(PathBuf::from(format!(
-            "{}/.cache/gunbc_native_cache",
-            home.trim_end_matches('/')
-        ))),
-        (None, None) => None,
-    }
+    crate::v1_interpreter::native_cache_base_root().map(PathBuf::from)
 }
 
 /// Provision one exclusively-owned, initially empty namespace for THIS measurement attempt.
@@ -160,20 +160,14 @@ pub(crate) fn provision_cache_namespace(
             attempted.display().to_string(),
         ));
     }
-    Ok(RunnerCacheNamespace { path: attempted })
-}
-
-/// Bind the provisioned namespace as THE native cache root for the attempt, through the existing
-/// cache-root realization authority (the interpreter's `native_cache_rebase_workspace_dir` reads
-/// this variable at call time). One writer (the runner), for the span of one attempt.
-pub(crate) fn bind_cache_root(namespace: &RunnerCacheNamespace) {
-    std::env::set_var("GUNBC_NATIVE_CACHE_ROOT", &namespace.path);
-}
-
-/// Undo the bind on attempt end. The variable is process-global and one claim attempt is one
-/// claim, so unsetting after the evaluation restores the ambient authority for everything else.
-pub(crate) fn unbind_cache_root() {
-    std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
+    // Bind for the attempt through the SAME authority the interpreter's rebase reads, capturing
+    // what this process carried before — the guard restores it on drop (scoped ownership).
+    let previous_binding = std::env::var_os("GUNBC_NATIVE_CACHE_ROOT");
+    std::env::set_var("GUNBC_NATIVE_CACHE_ROOT", &attempted);
+    Ok(RunnerCacheNamespace {
+        path: attempted,
+        previous_binding: Some(previous_binding),
+    })
 }
 
 #[cfg(test)]
@@ -192,11 +186,13 @@ mod runner_cache_namespace_tests {
     }
 
     #[test]
-    fn provisioned_namespace_is_fresh_empty_and_removed_on_drop() {
+    fn provisioned_namespace_binds_scoped_and_leaves_foreign_entries_alone() {
         // ONE test owns the process-global variable: two parallel tests mutating
-        // GUNBC_NATIVE_CACHE_ROOT would race. Covers provisioning freshness, the bind through
-        // the same authority the interpreter's rebase reads, teardown on drop, and the
-        // emptiness gate on foreign content.
+        // GUNBC_NATIVE_CACHE_ROOT would race. Covers, through the OPERATOR-SUPPLIED binding
+        // (sequential attempts keep the configured root): provisioning freshness, the bind
+        // through the same authority the interpreter's rebase reads, restore-of-previous on
+        // drop, teardown of the attempt directory only, and the emptiness gate on foreign
+        // content beneath the base.
         let base = std::env::temp_dir().join(format!(
             "gunbc_runner_ns_test_{}_{}",
             std::process::id(),
@@ -206,27 +202,60 @@ mod runner_cache_namespace_tests {
                 .as_nanos()
         ));
         std::env::set_var("GUNBC_NATIVE_CACHE_ROOT", &base);
+        // An unrelated persistent entry beneath the operator's root, established before any
+        // attempt: the runner must never remove it.
+        let planted = base.join("planted");
+        std::fs::create_dir_all(&planted).unwrap();
+        std::fs::write(planted.join("artifact"), b"foreign").unwrap();
+
         let ns = provision_cache_namespace("a_probe_claim")
             .expect("provisioning under a fresh base succeeds");
         assert!(ns.path().is_dir());
         assert!(std::fs::read_dir(ns.path()).unwrap().next().is_none());
         // The bind is the same variable the rebase authority reads.
-        bind_cache_root(&ns);
         assert_eq!(
             std::env::var("GUNBC_NATIVE_CACHE_ROOT").unwrap(),
             ns.path().display().to_string()
         );
-        unbind_cache_root();
-        let ns_path = ns.path().to_path_buf();
+        let first_path = ns.path().to_path_buf();
         drop(ns);
-        assert!(!ns_path.exists());
+        assert!(!first_path.exists());
+        // THE OPERATOR'S ROOT IS EXACTLY WHAT REMAINS — sequential attempts keep it.
+        assert_eq!(
+            std::env::var("GUNBC_NATIVE_CACHE_ROOT").unwrap(),
+            base.to_string_lossy()
+        );
+
+        let ns2 = provision_cache_namespace("a_probe_claim")
+            .expect("a second sequential attempt provisions under the same configured root");
+        assert!(ns2.path().is_dir());
+        assert_ne!(ns2.path(), first_path.as_path());
+        let second_path = ns2.path().to_path_buf();
+        drop(ns2);
+        assert!(!second_path.exists());
+        assert_eq!(
+            std::env::var("GUNBC_NATIVE_CACHE_ROOT").unwrap(),
+            base.to_string_lossy()
+        );
+        // Teardown touched ONLY the attempt directories: the foreign entry is intact.
+        assert!(planted.join("artifact").exists());
+
         // The emptiness gate: a path with content is not "initially empty" — the same check the
         // attempt runs after create_dir (provisioning's own path is nonce-named, so a plant can
         // only be exercised at the gate itself).
-        let planted = base.join("planted");
-        std::fs::create_dir_all(&planted).unwrap();
-        std::fs::write(planted.join("artifact"), b"foreign").unwrap();
         assert!(std::fs::read_dir(&planted).unwrap().next().is_some());
+
+        // Absence is restored too: with no prior binding, drop removes the runner's bind and
+        // leaves the variable unset (the ambient authority, not a stale namespace path).
+        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
+        let ns3 = provision_cache_namespace("a_probe_claim").expect("provision without a prior binding");
+        assert_eq!(
+            std::env::var("GUNBC_NATIVE_CACHE_ROOT").unwrap(),
+            ns3.path().display().to_string()
+        );
+        drop(ns3);
+        assert!(std::env::var_os("GUNBC_NATIVE_CACHE_ROOT").is_none());
+
         let _ = std::fs::remove_dir_all(&base);
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
     }

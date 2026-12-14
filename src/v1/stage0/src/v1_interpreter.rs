@@ -26657,10 +26657,28 @@ fn eval_emit_host_run_transport_builtin(
 /// ("current package believes it's in a workspace when it's not"), measured. The content-hash
 /// components are untouched, so this moves WHERE and never WHAT. With neither variable set the
 /// namespace refuses rather than falling back to /tmp.
-fn native_cache_rebase_workspace_dir(workspace_dir: String) -> InterpResult<String> {
-    let configured = std::env::var("GUNBC_NATIVE_CACHE_ROOT")
+/// THE cache-root selection authority, in one spelling: the operator's configured root when it
+/// names one, else the user cache root. `native_cache_rebase_workspace_dir` resolves through the
+/// same two primitives below, and the runner's measurement provisioning
+/// (`gunbc.cli_run.native_cache_namespace`) asks THIS function where to provision — so the
+/// attempt namespace and every host op on the namespace share one "where".
+pub(crate) fn native_cache_base_root() -> Option<String> {
+    configured_native_cache_root().or_else(|| {
+        native_cache_user_root(
+            std::env::var("XDG_CACHE_HOME").ok().as_deref(),
+            std::env::var("HOME").ok().as_deref(),
+        )
+    })
+}
+
+fn configured_native_cache_root() -> Option<String> {
+    std::env::var("GUNBC_NATIVE_CACHE_ROOT")
         .ok()
-        .filter(|root| !root.trim().is_empty());
+        .filter(|root| !root.trim().is_empty())
+}
+
+fn native_cache_rebase_workspace_dir(workspace_dir: String) -> InterpResult<String> {
+    let configured = configured_native_cache_root();
     let root = match configured {
         Some(root) => root,
         None if native_cache_namespace_rest(&workspace_dir).is_none() => return Ok(workspace_dir),
