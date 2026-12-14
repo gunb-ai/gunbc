@@ -10,6 +10,7 @@ import gunbc.auth.approved_rule { restricted_compile_start_approved_rule }
 import gunbc.design_ruling { restricted_compile_hermetic_claims_operator_approved_2026_12_07 }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.optional { Optional, Present, Absent }
+import std.algebra { list_at_optional }
 import std.algebra { zip_map, trim, skip, string_contains }
 import std.process { ExitSuccess, ExitFailure }
 import std.measure { byte_size_count, hardware_thread_count_value }
@@ -176,6 +177,7 @@ type RestrictedCompileSetupStep
   | SetupBundleInstalled { manifest: String }
   | SetupFile { path: String, owner: PosixOwnerNames, mode: FileMode, content: String }
   | SetupServeBinaryBuild { account: NonEmptyStr, bundle: NonEmptyStr, workdir: String, command: List<String>, built: String }
+  | SetupServeBinaryCommit { store: ComputeStore, axes: CompilerArtifactAxes, built: String, diagnostics_path: String }
   | SetupServeBinary { install_path: String, owner: PosixOwnerNames, mode: FileMode, repo_root: String, source: RestrictedCompileServeBinarySource }
   | SetupApprovedFile { path: String, copy: RestrictedCompileApprovedCopy, mode: FileMode }
   | SetupSystemReload
@@ -224,10 +226,12 @@ fn restricted_compile_serve_binary_producer_in(table: List<RestrictedCompileServ
   }
 }
 
-// WHERE THE INSTALLED BINARY COMES FROM: the apply's serve_binary= argument, or the build step's output.
+// WHERE THE INSTALLED BINARY COMES FROM: the apply's serve_binary= argument, the build step's output, or the
+// materialization store (a HIT -- the committed compiler executable, installed without any cargo build).
 type RestrictedCompileServeBinarySource
   = ServeBinaryFromApplyArgument
   | ServeBinaryFromTheBuild { path: String }
+  | ServeBinaryFromStore { store: ComputeStore, axes: CompilerArtifactAxes }
 
 // THE BUILD, WHEN THE HOST IS ITS ARCHITECTURE'S PRODUCER. It is one request's build run once by root's manager as
 // the service account: the same invocation (gunbc.compute.restricted_compile_units restricted_compile_bundle_cargo_build
@@ -239,6 +243,8 @@ type RestrictedCompileServeBinarySource
 type RestrictedCompileServeBinaryBuild
   = ServeBinaryNotBuiltHere
   | ServeBinaryBuildPlanned { scratch: String, command: List<String>, built: String }
+  | ServeBinaryBuildMiss { scratch: String, command: List<String>, built: String, store: ComputeStore, axes: CompilerArtifactAxes }
+  | ServeBinaryBuildReuse { store: ComputeStore, axes: CompilerArtifactAxes }
   | ServeBinaryBuildRefused { reason: String }
 
 data restricted_compile_serve_build_member: NonEmptyStr = "serve-build"
@@ -370,7 +376,7 @@ fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBu
       bundle: bundle,
       units: units,
       resolved_program_runs: restricted_compile_resolved_program_runs(host: host, instance: instance, times: times),
-      serve_binary_build: restricted_compile_serve_binary_build_for(account: account.user, instance: instance, bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int),
+      serve_binary_build: restricted_compile_serve_binary_build_or_reuse(account: account.user, instance: instance, bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int),
     )
   }
 }
@@ -388,16 +394,112 @@ fn rcs_observed_toolchain(bundle: RestrictedCompileBundle) -> String? {
   }
 }
 
-// THE PRODUCER COMPILER, DERIVED FROM OBSERVATION, NEVER PASSED IN (derive-never-pass-in). The route runs the L2a
-// compiler-identity subcommand -- whose body is the ONE shared fold cli_run::compiler_identity_for_subject -- over
-// the admitted source tree and the observed toolchain, and reads the digest it prints. The route never supplies an
-// identity axis itself: it observes the fold's answer. A non-zero run or an answer that is not a sha256 digest is
-// none (the caller refuses), never a fallback identity.
-fn rcs_derive_producer_compiler(tree_root: String, toolchain: String) -> String? {
-  match compute_exec(program: env_absolute_program().invocation as String, workdir: tree_root, args: ["compiler-identity", "--subject-root", tree_root, "--toolchain", toolchain]) {
-    ComputeExecOk { stdout, stderr: _ } => if starts_with(s: trim(s: stdout), prefix: "sha256:") { Present { value: trim(s: stdout) } } else { none }
-    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+// THE TWO OBSERVED KEY AXES FROM ONE compiler-identity exec (remote-compile-reuses-the-compiler-build L2b). One
+// compute_exec of the L2a subcommand yields BOTH producer_compiler and source_closure, parsed by LABEL from the
+// subcommand's labelled output (cli_run::compiler_identity_output_lines) -- never by position, never recomputed.
+type RcsCompilerIdentityObservation {
+  producer_compiler: String
+  source_closure: String
+}
+
+// ONE LABELLED LINE -> ITS VALUE. Reads the line whose label is `<label>=`, splits it on the first '=', and
+// requires the value to be a sha256 digest; anything else (missing label, non-digest) is none -- the caller
+// refuses, never falls back to a guessed identity.
+fn rcs_parse_label(lines: List<String>, label: String) -> String? {
+  let matching = filter(lines, l => starts_with(s: l, prefix: concat(label, "=")))
+  match list_at_optional(xs: matching, index: 0) {
+    Absent => none
+    Present { value: line } =>
+      match list_at_optional(xs: split(s: line, delimiter: "="), index: 1) {
+        Absent => none
+        Present { value: v } => if starts_with(s: trim(s: v), prefix: "sha256:") { Present { value: trim(s: v) } } else { none }
+      }
   }
+}
+
+// THE PRODUCER COMPILER AND SOURCE CLOSURE, DERIVED FROM OBSERVATION, NEVER PASSED IN (derive-never-pass-in). One
+// exec of the L2a compiler-identity subcommand -- whose body is the ONE shared fold -- over the admitted tree and
+// the observed toolchain; both axes are read by label. A non-zero run or a missing/invalid line is none.
+fn rcs_compiler_identity_observation(tree_root: String, toolchain: String) -> RcsCompilerIdentityObservation? {
+  match compute_exec(program: env_absolute_program().invocation as String, workdir: tree_root, args: ["compiler-identity", "--subject-root", tree_root, "--toolchain", toolchain]) {
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+    ComputeExecOk { stdout, stderr: _ } => {
+      let lines = split(s: stdout, delimiter: "\n")
+      match rcs_parse_label(lines: lines, label: "producer_compiler") {
+        Absent => none
+        Present { value: producer } =>
+          match rcs_parse_label(lines: lines, label: "source_closure") {
+            Absent => none
+            Present { value: source_closure } => Present { value: RcsCompilerIdentityObservation { producer_compiler: producer, source_closure: source_closure } }
+          }
+      }
+    }
+  }
+}
+
+// THE SIX AXES, EACH WITH ITS SOURCE (all named in the PR body). Five are OBSERVED: producer_compiler and
+// source_closure from the one subcommand exec; toolchain from the bundle's own rustc -vV (rcs_observed_toolchain,
+// the same rustc the build runs); target_model from the bundle's architecture; build_configuration from the bundle
+// cargo build command. required_lens_contract is DECLARED, not observed -- no lens contract governs a seed cargo
+// build today -- so it is a named 'none required' symbol the module folds via symbol_identity_digest.
+fn rcs_compiler_artifact_axes(instance: HostDashboardInstance, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, observation: RcsCompilerIdentityObservation, toolchain: String) -> CompilerArtifactAxes {
+  CompilerArtifactAxes {
+    producer_compiler: observation.producer_compiler,
+    source_closure: observation.source_closure,
+    target_model: architecture_diagnostic_name(arch: bundle.triple.arch) as String,
+    toolchain: toolchain,
+    build_configuration: join(restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits), " "),
+    required_lens_contract: "native_compiler_artifact_requires_no_lens_contract",
+  }
+}
+
+// THE HIT/MISS/REFUSE GATE (remote-compile-reuses-the-compiler-build L2b). The build host's planned build is first
+// produced as before; then ONE observed toolchain + ONE compiler-identity exec key the request, and the store is
+// consulted. FOUND -> ServeBinaryBuildReuse (install from the committed executable, NO cargo build). ABSENT -> the
+// planned build is kept (with the store+axes so it commits after a successful build). REFUSED -> a typed refusal,
+// NEVER a silent rebuild. Off-host producers (NotBuiltHere) and pre-existing refusals pass through untouched.
+fn restricted_compile_serve_binary_build_or_reuse(account: PosixUser, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileServeBinaryBuild {
+  match restricted_compile_serve_binary_build_for(account: account, instance: instance, bundle: bundle, limits: limits, command_seconds: command_seconds) {
+    ServeBinaryBuildPlanned { scratch, command, built } =>
+      match rcs_observed_toolchain(bundle: bundle) {
+        Absent => ServeBinaryBuildRefused { reason: "the bundle's rustc could not be observed for -vV, so the compiler generation cannot be keyed" }
+        Present { value: toolchain } =>
+          match rcs_compiler_identity_observation(tree_root: instance.repo_root as String, toolchain: toolchain) {
+            Absent => ServeBinaryBuildRefused { reason: "the compiler-identity subcommand returned no producer_compiler or source_closure for the admitted tree" }
+            Present { value: observation } =>
+              match compute_store(instance: instance) {
+                Absent => ServeBinaryBuildRefused { reason: "the serving instance declares no private result store, so the compiler artifact cannot be keyed or reused" }
+                Present { value: store } => {
+                  let axes = rcs_compiler_artifact_axes(instance: instance, bundle: bundle, limits: limits, observation: observation, toolchain: toolchain)
+                  match restricted_compile_compiler_artifact_read(store: store, request: restricted_compile_compiler_artifact_request(axes: axes)) {
+                    RestrictedCompileCompilerArtifactFound { artifact: _ } => ServeBinaryBuildReuse { store: store, axes: axes }
+                    RestrictedCompileCompilerArtifactAbsent => ServeBinaryBuildMiss { scratch: scratch, command: command, built: built, store: store, axes: axes }
+                    RestrictedCompileCompilerArtifactRefused { detail } => ServeBinaryBuildRefused { reason: concat("the compiler artifact store read refused: ", detail) }
+                  }
+                }
+              }
+          }
+      }
+    other => other
+  }
+}
+
+// THE MISS ARM'S DIAGNOSTICS PERSIST: after a build that exited 0, the combined cargo output is written beside the
+// built binary so the commit step can commit the executable-plus-build-diagnostics pair. A build whose warnings
+// were dropped is not the build that ran.
+fn rcs_write_diagnostics(built: String, stdout: String, stderr: String) -> RestrictedCompileStepOutcome {
+  let p = concat(built, ".diagnostics")
+  let w = Filesystem.Write(path: p, content: concat(stdout, stderr))
+  if w.success { SetupStepHeld { detail: "build diagnostics persisted" } } else { SetupStepFailed { detail: concat("could not persist build diagnostics to ", p, ": ", w.error) } }
+}
+
+// THE HIT ARM'S INSTALL: the committed compiler executable's bytes are staged, then installed exactly as a built
+// binary would be (owner, mode, digest-checked, identity file) -- the toolchain comes from the committed executable.
+fn rcs_serve_binary_from_bytes(stage: String, executable: String, install_path: String, owner: PosixOwnerNames, mode: FileMode, repo_root: String) -> RestrictedCompileStepOutcome {
+  let staged = concat(stage, "/serve-from-store")
+  let w = Filesystem.Write(path: staged, content: executable)
+  if !w.success { SetupStepFailed { detail: concat("staging the committed compiler executable failed: ", w.error) } }
+  else { rcs_serve_binary(stage: stage, source: staged, install_path: install_path, owner: owner, mode: mode, repo_root: repo_root) }
 }
 
 // THE BUILD FOR THE BUNDLE'S OWN ARCHITECTURE: the producer row's answer for it, then that producer's build. The
@@ -451,14 +553,24 @@ fn restricted_compile_setup_plan_of(account: RemoteBuildServingAccount, instance
 fn rcs_serve_binary_directories(account: PosixUser, build: RestrictedCompileServeBinaryBuild) -> List<RestrictedCompileSetupStep> {
   match build {
     ServeBinaryBuildPlanned { scratch, command: _, built: _ } => [rcs_account_directory(account: account, member: restricted_compile_serve_build_member, path: scratch)]
+    ServeBinaryBuildMiss { scratch, command: _, built: _, store: _, axes: _ } => [rcs_account_directory(account: account, member: restricted_compile_serve_build_member, path: scratch)]
     _ => []
   }
 }
 
 fn rcs_serve_binary_steps(account: PosixUser, owner: PosixOwnerNames, mode: FileMode, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, build: RestrictedCompileServeBinaryBuild) -> List<RestrictedCompileSetupStep> {
   match build {
-    ServeBinaryBuildPlanned { scratch: _, command, built } => [
+    // HIT: the committed compiler executable is installed directly -- NO cargo build step, NO commit. This is
+    // the delete-first: the unconditional per-request build is gone on the reuse path.
+    ServeBinaryBuildReuse { store, axes } => [
+      SetupServeBinary { install_path: instance.serve_binary as String, owner: owner, mode: mode, repo_root: instance.repo_root as String, source: ServeBinaryFromStore { store: store, axes: axes } },
+    ]
+    // MISS: build with the bundle, then COMMIT the executable-plus-diagnostics pair under the derived identity,
+    // then install from the built file. The commit step sits after the build step so the apply's fail-fast means
+    // a build that does not hold never commits.
+    ServeBinaryBuildMiss { scratch: _, command, built, store, axes } => [
       SetupServeBinaryBuild { account: account.name, bundle: bundle.version, workdir: instance.repo_root as String, command: command, built: built },
+      SetupServeBinaryCommit { store: store, axes: axes, built: built, diagnostics_path: concat(built, ".diagnostics") },
       SetupServeBinary { install_path: instance.serve_binary as String, owner: owner, mode: mode, repo_root: instance.repo_root as String, source: ServeBinaryFromTheBuild { path: built } },
     ]
     _ => [SetupServeBinary { install_path: instance.serve_binary as String, owner: owner, mode: mode, repo_root: instance.repo_root as String, source: ServeBinaryFromApplyArgument }]
@@ -525,6 +637,7 @@ fn rcs_serve_binary_source_text(source: RestrictedCompileServeBinarySource) -> S
   match source {
     ServeBinaryFromApplyArgument => "the apply's serve_binary argument"
     ServeBinaryFromTheBuild { path } => concat("the build's output ", path)
+    ServeBinaryFromStore { store: _, axes: _ } => "the materialization store's committed compiler executable (a HIT; no build)"
   }
 }
 
@@ -540,6 +653,7 @@ fn restricted_compile_setup_step_line(step: RestrictedCompileSetupStep) -> Strin
     SetupBundleInstalled { manifest } => join(["approved bundle present: ", manifest, " readable (root installs the bundle and checks every file against it first)"], "")
     SetupFile { path, owner, mode, content: _ } => join(["file ", path, " owned by ", owner.user as String, ":", owner.group as String, " mode ", file_mode_octal(mode: mode)], "")
     SetupServeBinaryBuild { account, bundle, workdir, command, built } => join(["serve binary built as ", account as String, " in ", workdir, " with the approved bundle ", bundle as String, " into ", built, ": ", join(command, " ")], "")
+    SetupServeBinaryCommit { store: _, axes, built, diagnostics_path } => join(["serve binary ", built, " and its build diagnostics ", diagnostics_path, " committed to the materialization store under the derived identity (producer ", axes.producer_compiler, ", source ", axes.source_closure, ", toolchain ", axes.toolchain, ")"], "")
     SetupServeBinary { install_path, owner, mode, repo_root, source } => join(["serve binary ", install_path, " owned by ", owner.user as String, " mode ", file_mode_octal(mode: mode), ", copied from ", rcs_serve_binary_source_text(source: source), ", and its identity file ", install_path, ".identity naming its sha256 and the revision ", repo_root, " is checked out at"], "")
     SetupApprovedFile { path, copy, mode } => join(["approved copy ", path, " mode ", file_mode_octal(mode: mode), ": ", rcs_approved_copy_text(c: copy)], "")
     SetupSystemReload => "systemctl daemon-reload (no unit is enabled or started)"
@@ -833,16 +947,42 @@ fn rcs_apply_step(stage: String, serve_binary_source: String, step: RestrictedCo
       if Filesystem.Read(path: manifest).success { SetupStepHeld { detail: "the manifest is readable" } } else { SetupStepFailed { detail: "the approved bundle's manifest is not readable; install the bundle first" } }
     SetupFile { path, owner, mode, content } => rcs_file(stage: stage, path: path, owner: owner, mode: mode, content: content)
     SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command, built } =>
-      match rcs_ran(what: "the serve binary build", e: rcs_run(argv: command), held: "") {
-        SetupStepFailed { detail } => SetupStepFailed { detail: detail }
-        SetupStepHeld { detail: _ } =>
+      match rcs_run(argv: command) {
+        ComputeExecFailed { exit_code, stdout: _, stderr } => SetupStepFailed { detail: join(["the serve binary build exited ", to_string(value: exit_code), " and committed nothing: ", trim(s: stderr)], "") }
+        ComputeExecOk { stdout, stderr } =>
           match rcs_sha256(path: built) {
             Absent => SetupStepFailed { detail: concat("the build exited 0 but left no binary to digest at ", built) }
-            Present { value: d } => SetupStepHeld { detail: concat("built sha256 ", d) }
+            Present { value: d } =>
+              match rcs_write_diagnostics(built: built, stdout: stdout, stderr: stderr) {
+                SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+                SetupStepHeld { detail: _ } => SetupStepHeld { detail: concat("built sha256 ", d, " and persisted its build diagnostics") }
+              }
           }
       }
+    SetupServeBinaryCommit { store, axes, built, diagnostics_path } =>
+      {
+        let exec_read = Filesystem.Read(path: built)
+        let diag_read = Filesystem.Read(path: diagnostics_path)
+        if !exec_read.success || !diag_read.success {
+          SetupStepFailed { detail: concat("the built executable or its build diagnostics could not be read for commit: ", built) }
+        } else {
+          match restricted_compile_compiler_artifact_commit(store: store, request: restricted_compile_compiler_artifact_request(axes: axes), artifact: CompilerArtifact { executable: exec_read.content, diagnostics: diag_read.content }) {
+            RestrictedCompileCompilerArtifactCommitted => SetupStepHeld { detail: "the compiler executable and its build diagnostics were committed under the derived identity" }
+            RestrictedCompileCompilerArtifactCommitRefused { detail } => SetupStepFailed { detail: concat("the compiler artifact commit was refused: ", detail) }
+          }
+        }
+      }
     SetupServeBinary { install_path, owner, mode, repo_root, source } =>
-      rcs_serve_binary(stage: stage, source: match source { ServeBinaryFromApplyArgument => serve_binary_source  ServeBinaryFromTheBuild { path } => path }, install_path: install_path, owner: owner, mode: mode, repo_root: repo_root)
+      match source {
+        ServeBinaryFromApplyArgument => rcs_serve_binary(stage: stage, source: serve_binary_source, install_path: install_path, owner: owner, mode: mode, repo_root: repo_root)
+        ServeBinaryFromTheBuild { path } => rcs_serve_binary(stage: stage, source: path, install_path: install_path, owner: owner, mode: mode, repo_root: repo_root)
+        ServeBinaryFromStore { store, axes } =>
+          match restricted_compile_compiler_artifact_read(store: store, request: restricted_compile_compiler_artifact_request(axes: axes)) {
+            RestrictedCompileCompilerArtifactFound { artifact } => rcs_serve_binary_from_bytes(stage: stage, executable: artifact.executable, install_path: install_path, owner: owner, mode: mode, repo_root: repo_root)
+            RestrictedCompileCompilerArtifactAbsent => SetupStepFailed { detail: "the store no longer holds the compiler artifact the plan was keyed on; refused rather than rebuilt from a dropped hit" }
+            RestrictedCompileCompilerArtifactRefused { detail } => SetupStepFailed { detail: concat("the compiler artifact read refused at install: ", detail) }
+          }
+      }
     SetupApprovedFile { path, copy, mode } =>
       match rcs_approved_content(stage: stage, copy: copy) {
         Absent => SetupStepFailed { detail: concat("could not read ", rcs_approved_copy_text(c: copy)) }
@@ -880,7 +1020,7 @@ fn restricted_compile_apply_steps(stage: String, serve_binary_source: String, st
 // second producer of the one installed file.
 fn restricted_compile_apply_serve_binary_refusal(steps: List<RestrictedCompileSetupStep>, serve_binary_source: String) -> String? {
   let named = any(steps, st => match st {
-    SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source } => match source { ServeBinaryFromApplyArgument => true  ServeBinaryFromTheBuild { path: _ } => false }
+    SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source } => match source { ServeBinaryFromApplyArgument => true  ServeBinaryFromTheBuild { path: _ } => false  ServeBinaryFromStore { store: _, axes: _ } => false }
     _ => false
   })
   if named {
