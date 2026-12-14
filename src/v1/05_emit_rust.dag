@@ -4237,19 +4237,7 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
     if route_divergent { concat(acc, [leaf]) } else { acc }
   )
 
-  // SPLIT leaves: at least one declarer the one marking rule marks, at least one it declines. The
-  // agreement-gated residual population already declines to answer these at all; the pattern route
-  // (refuse_disagreeing_unrecovered_variant_pattern) turns that withheld answer into a located
-  // refusal wherever inference left the occurrence's declaration unread. Computed from the SAME
-  // per-declarer answers as every other arm here -- no second marking rule exists.
-  let disagreeing_leaves = map_keys(type_summaries.keys_by_leaf) |> fold(init: empty_set(), f: (acc, leaf) =>
-    let keys = type_summary_keys_of_leaf(index: type_summaries, leaf: leaf)
-    let any_marked = keys |> any(key => type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
-    let all_marked = keys |> all(key => type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
-    if any_marked && !all_marked { set_insert(acc, leaf) } else { acc }
-  )
-
-  v1.compiler.infer_emit_info.SharedTypes { leaf_shared: leaf_with_containers, identity_shared: identity_with_containers, type_decl_items: type_decl_items, inconsistent_leaves: inconsistent_leaves, representation_keys: representation_keys, disagreeing_leaves: disagreeing_leaves }
+  v1.compiler.infer_emit_info.SharedTypes { leaf_shared: leaf_with_containers, identity_shared: identity_with_containers, type_decl_items: type_decl_items, inconsistent_leaves: inconsistent_leaves, representation_keys: representation_keys }
 }
 
 
@@ -12820,79 +12808,6 @@ fn unresolved_variant_pattern_refusal(name: String, scrut_type: String) -> Strin
     ": its parent enum does not resolve, and a bare identifier pattern binds as a catch-all variable in Rust"))
 }
 
-// THE LEAF AN UNIDENTIFIED PATTERN WOULD ASK, decided ONCE for the analysis and the refusal.
-// Mirrors the fallback route in analyze_rc_pattern exactly: the parent the summaries name for this
-// variant spelling, else the variant's own spelling when a summary exists under it, else nothing to
-// ask. Both readers consuming ONE function is the point: the analysis cannot answer one leaf while
-// the refusal checks another (the class this file's header calls two routes, two answers).
-fn unresolved_pattern_consulted_leaf(name: String, parent_enum: String?, scrut_type: String, emit_info: EmitGraphInfo) -> String? {
-  let bare_name = qualified_last_segment(name: name)
-  match pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries) {
-    Present { value: enum_name } => Present { value: enum_name }
-    Absent =>
-      match type_summary_decided(index: emit_info.type_summaries, key: bare_name) {
-        Present { value: _ } => Present { value: bare_name }
-        Absent => none
-      }
-  }
-}
-
-// WHETHER A LEAF'S OWN DECLARERS DISAGREE about the one marking rule -- answered from the carrier
-// build_shared_types populated, so the emission, this refusal and the marking the identity route
-// serves are ONE value (the header's "the guard cannot refuse a leaf the emission would have served
-// consistently"). True only for SPLIT leaves -- at least one declarer marked shared, at least one
-// not -- the split the agreement-gated residual population (shared_by_every_declarer) deliberately
-// leaves UNANSWERED in leaf_shared. A leaf with no declarer and a unanimous leaf answer false:
-// those are exactly the legitimate no-declarer and unanimous fallbacks the residual route exists to
-// serve (manager round 3 P1: keep the legitimate fallback, refuse only the poisoned occurrence).
-fn leaf_shared_answer_disagrees(leaf: String, shared_types: v1.compiler.infer_emit_info.SharedTypes) -> Bool {
-  set_contains(shared_types.disagreeing_leaves, leaf)
-}
-
-// THE FAIL-CLOSED ARM OF THE PATTERN ROUTE (gunbc#17945 side-chat round 3 P1; roadmap node
-// emitted-shared-types-key-on-declaration-identity; operator msg_18da8df0). When inference could not
-// attach a declaration to this occurrence (Unrecovered / BeforeInference -- the routes its alias arm
-// now follows, plus the dynamic, lookup-blocked and wrapper readings) and the leaf its fallback would
-// consult has SPLIT declarers, asking the leaf set answers a declaration-needing-Rc BARE: measured at
-// the pre-fix head, a fielded arm over a marked Placement emitted with no Rc handling (rustc E0308 at
-// fx_unrec_marked.rs:46:5) while the unit arm alone carried a located refusal. A silent misshape is
-// not a legitimate fallback, so the occurrence is REFUSED with a located compile_error!, covering the
-// fielded and positional renderings the bare-identifier refusal does not reach. Identifications,
-// host-optional arms, unanimous leaves and no-declarer leaves are untouched: this refuses exactly the
-// poisoned residual answer, nothing else.
-fn variant_pattern_disagreeing_unrecovered_parent(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, scrut_type: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> Bool {
-  let bare_name = qualified_last_segment(name: name)
-  if is_optional_variant_name(name: bare_name) && is_optional_parent(parent_enum: parent_enum) {
-    false
-  } else {
-    match parent_identity {
-      VariantParentIdentified { key: _ } => false
-      VariantParentUnrecovered { cause: _ } =>
-        match unresolved_pattern_consulted_leaf(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info) {
-          Present { value: leaf } => leaf_shared_answer_disagrees(leaf: leaf, shared_types: shared_types)
-          Absent => false
-        }
-      VariantParentBeforeInference =>
-        match unresolved_pattern_consulted_leaf(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info) {
-          Present { value: leaf } => leaf_shared_answer_disagrees(leaf: leaf, shared_types: shared_types)
-          Absent => false
-        }
-    }
-  }
-}
-
-fn refuse_disagreeing_unrecovered_variant_pattern(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, scrut_type: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo, rendered: String) -> String {
-  if variant_pattern_disagreeing_unrecovered_parent(name: name, parent_enum: parent_enum, parent_identity: parent_identity, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info) {
-    let scrut = if scrut_type == "" { "an unstamped scrutinee" } else { concat("scrutinee type `", scrut_type, "`") }
-    emit_rust_compile_error_expr(message: concat(
-      "v1.compiler.emit_rust will not render the variant pattern `", qualified_last_segment(name: name),
-      "` against ", scrut,
-      ": inference did not resolve which declaration owns it, and the spelling it would fall back to has declarations that disagree about sharing -- a bare answer could misshape the Rc carrier, so the occurrence is refused (gunbc#17945 round 3 P1)"))
-  } else {
-    rendered
-  }
-}
-
 // WHETHER A PATTERN ARM IS AN ARM OF THE HOST OPTION, decided by the identity inference carried.
 // An arm whose owner is the declaration the kernel optional mint stands for
 // (gunbc.structural_realization_bindings kernel_mint_declaration_rows), or a declaration the Rust
@@ -12944,9 +12859,8 @@ fn host_option_arm_reading(identity: VariantParentIdentity, bare_name: String, i
 }
 
 fn emit_variant_pattern(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
-  refuse_disagreeing_unrecovered_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info,
-    rendered: refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
-    rendered: emit_resolved_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info)))
+  refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
+    rendered: emit_resolved_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info))
 }
 
 fn emit_resolved_variant_pattern(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
@@ -13099,43 +13013,41 @@ fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: v
         } else { empty_rc_pattern_analysis() }
       } else {
         let resolved_parent = pattern_parent_enum(name: bare_n, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries)
-        // PARENT IDENTITY DRIVES THE ANSWER (gunbc#17945 side-chat round 2 (a); round 3 P1 extended
-        // it; roadmap node emitted-shared-types-key-on-declaration-identity; operator msg_18da8df0).
-        // A VariantPattern carries the parent identity INFERENCE RESOLVED FOR IT -- including for the
-        // nested field-binding patterns this recursion reaches (the optional counterexample
-        // `match c: Choice? { Present { value: Hot { payload: _ } } => ... }` answers its inner Hot
-        // pattern from Hot's OWN declaration, so matches_option_rc_variant turns true for a marked
-        // Choice). Identified -> the resolved declaration's own marking in identity_shared; a kernel
-        // type is never an Rc carrier. The Unrecovered/BeforeInference readings consult the leaf
-        // through ONE authority (unresolved_pattern_consulted_leaf) and answer it only where the leaf
-        // is legitimate: a no-declarer or unanimous leaf keeps its agreement-gated residual answer,
-        // a SPLIT leaf answers false and is refused at the same leaf by the located
-        // refuse_disagreeing_unrecovered_variant_pattern (round 3 P1: absence is a bare answer, so a
-        // poisoned occurrence must not render silently). The alias route that used to land in
-        // Unrecovered is ROUTED to its coproduct head by annotate_pattern_parent_enums (04_infer)
-        // and arrives Identified. The 21 callers need no per-caller threading: the answer rides the
-        // pattern, which is why the pattern-population guard at the top of this file became
-        // unreachable and was deleted with this change rather than completed.
+        // PARENT IDENTITY DRIVES THE ANSWER (gunbc#17945 side-chat round 2 (a); roadmap node
+        // emitted-shared-types-key-on-declaration-identity; operator msg_18da8df0). A VariantPattern
+        // carries the parent identity INFERENCE RESOLVED FOR IT -- including for the nested
+        // field-binding patterns this recursion reaches (the optional counterexample
+        // `match c: Choice? { Present { value: Hot { payload: _ } } => ... }` answers its inner
+        // Hot pattern from Hot's OWN declaration, so matches_option_rc_variant turns true for a
+        // marked Choice). Identified -> the resolved declaration's own marking in identity_shared;
+        // a kernel type is never an Rc carrier; the Unrecovered readings (04_infer's witness-wrapper
+        // arm and non-coproduct-scrutinee arms) belong to a declaration that is NOT the shared
+        // partner -- the wrapper's own, or none -- so the agreement-gated leaf answer at those nodes
+        // IS that declaration's own answer. The 21 callers need no per-caller threading: the answer
+        // rides the pattern, which is why the pattern-population guard at the top of this file
+        // became unreachable and was deleted with this change rather than completed.
         let matches_rc_variant = match pid {
           VariantParentIdentified { key: key } =>
             match key {
               VariantParentDeclaration { declaration: d } => set_contains(shared_types.identity_shared, v1.compiler.infer_emit_info.type_decl_identity(owner_module: (d.module_path as String), decl_name: (d.decl_name as String)))
               VariantParentKernelType { kernel_name: _ } => false
             }
-          // The unidentified readings consult the SAME single authority the located refusal below
-          // checks (unresolved_pattern_consulted_leaf), and answer false wherever the answer would
-          // be poisoned by split declarers -- the emitted occurrence is refused at that same leaf by
-          // refuse_disagreeing_unrecovered_variant_pattern, so analysis and rendering cannot diverge.
-          VariantParentUnrecovered { cause: _ } =>
-            match unresolved_pattern_consulted_leaf(name: n, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info) {
-              Present { value: leaf } => if leaf_shared_answer_disagrees(leaf: leaf, shared_types: shared_types) { false } else { set_contains(shared_types.leaf_shared, leaf) }
-              Absent => false
-            }
-          VariantParentBeforeInference =>
-            match unresolved_pattern_consulted_leaf(name: n, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info) {
-              Present { value: leaf } => if leaf_shared_answer_disagrees(leaf: leaf, shared_types: shared_types) { false } else { set_contains(shared_types.leaf_shared, leaf) }
-              Absent => false
-            }
+          VariantParentUnrecovered { cause: _ } => match resolved_parent {
+            Present { value: enum_name } => set_contains(shared_types.leaf_shared, enum_name)
+            Absent =>
+              match type_summary_decided(index: emit_info.type_summaries, key: bare_n) {
+                Present { value: _ } => set_contains(shared_types.leaf_shared, bare_n)
+                Absent => false
+              }
+          }
+          VariantParentBeforeInference => match resolved_parent {
+            Present { value: enum_name } => set_contains(shared_types.leaf_shared, enum_name)
+            Absent =>
+              match type_summary_decided(index: emit_info.type_summaries, key: bare_n) {
+                Present { value: _ } => set_contains(shared_types.leaf_shared, bare_n)
+                Absent => false
+              }
+          }
         }
         let ref_bound_fields = fbs |> flat_map(fb =>
           let fb_name = field_binding_name_at(n: fb, source_indices: source_indices)
@@ -13255,9 +13167,8 @@ fn emit_pattern_rc_aware(pattern: MatchPattern, path_prefix: List<String>, rc_an
 }
 
 fn emit_variant_pattern_rc_aware(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, rc_analysis: RcPatternAnalysis, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
-  refuse_disagreeing_unrecovered_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info,
-    rendered: refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
-    rendered: emit_resolved_variant_pattern_rc_aware(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, rc_analysis: rc_analysis, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info)))
+  refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
+    rendered: emit_resolved_variant_pattern_rc_aware(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, rc_analysis: rc_analysis, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info))
 }
 
 fn emit_resolved_variant_pattern_rc_aware(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, rc_analysis: RcPatternAnalysis, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {

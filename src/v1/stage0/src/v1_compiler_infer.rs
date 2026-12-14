@@ -15286,43 +15286,12 @@ pub fn annotate_pattern_parent_enums(
                                             ),
                                         })
                                     } else {
-                                        match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(resolved_scrut_node.clone(), scope.type_env.source_indices.clone(), scope.type_env.clone()) {
-    std::option::Option::None => Rc::new(PatternParentReading {
-    parent_enum: std::option::Option::None,
-    identity: Rc::new(VariantParentIdentity::VariantParentUnrecovered {
-    cause: "the scrutinee's resolved type is not a coproduct declaration".to_string(),
-}),
-}),
-    Some(d) => match crate::v1_compiler_infer_env::settled_head_of_declaration(d.clone(), scope.type_env.source_indices.clone(), scope.type_env.clone(), 16) {
-    std::option::Option::None => Rc::new(PatternParentReading {
-    parent_enum: std::option::Option::None,
-    identity: Rc::new(VariantParentIdentity::VariantParentUnrecovered {
-    cause: "the scrutinee's resolved type is not a coproduct declaration".to_string(),
-}),
-}),
-    Some(head) => match crate::v1_compiler_infer_env::declaration_node_of_ref(head.clone(), scope.type_env.clone()) {
-    std::option::Option::None => Rc::new(PatternParentReading {
-    parent_enum: std::option::Option::None,
-    identity: Rc::new(VariantParentIdentity::VariantParentUnrecovered {
-    cause: "the scrutinee's resolved type is not a coproduct declaration".to_string(),
-}),
-}),
-    Some(target) => if (target.connective.clone() == Connective::Disj) {
-                                    Rc::new(PatternParentReading {
-    parent_enum: Some(crate::v1_std_core::authored_name_at(scope.type_env.source_indices.clone(), target.clone())),
-    identity: variant_parent_identity_of(Some(target.clone()), scope.clone()),
-})
-                                } else {
-                                    Rc::new(PatternParentReading {
+                                        Rc::new(PatternParentReading {
     parent_enum: std::option::Option::None,
     identity: Rc::new(VariantParentIdentity::VariantParentUnrecovered {
     cause: "the scrutinee's resolved type is not a coproduct declaration".to_string(),
 }),
 })
-                                },
-},
-},
-}
                                     }
                                 }
                             }
