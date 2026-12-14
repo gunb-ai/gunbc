@@ -1281,8 +1281,102 @@ fn workspace_finalize_plan(
       match ending {
         // THE OBSERVED COMPLETION IS ASKED FIRST: with no observation that this invocation completed,
         // the question of who may publish under it does not arise. A typed refusal, never a guess.
-        InvocationEndingRunning => WorkspaceFinalizeEndingUnestablished { invocation: invocation }
-        InvocationEndingUnestablished => WorkspaceFinalizeEndingUnestablished { invocation: invocation }
+        InvocationEndingRunning =>
+          match head {
+            // NO ADMITTED HEAD ENTRY MEANS NO FENCE TO BE ADMITTED AGAINST AND NOTHING COMMITTED TO
+            // PUBLISH UNDER. Refused as uncommitted, not as superseded -- the workspace itself, not
+            // the writer, is what is missing.
+            Absent => WorkspaceFinalizeUncommitted { invocation: invocation }
+            Present { value: head_stored } =>
+              // THE ADMITTED WRITER, through the shared law and nothing else: the writer's fence
+              // claim must satisfy std.durable_fence fence_admits_current against the fence the ONE
+              // admitted entry carries. A writer admitted only for another workspace presents a
+              // different fence and is refused here, under its own type.
+              if !fence_admits_current(current: workspace_head_entry_fence(entry: workspace_stored_entry_entry(stored: head_stored)), presented: workspace_writer_fence(writer: writer)) {
+                WorkspaceFinalizeWriterSuperseded { invocation: invocation }
+              } else {
+                match workspace_stored_entry_entry(stored: head_stored) {
+                  // A FENCE COMMITS NOTHING. Its own ref is a fence object, not a revision, and a
+                  // candidate that names it names no content. No plan, under its own type -- the
+                  // refusal a missing commitment deserves, kept distinct from absence and from an
+                  // unreadable recovery so no caller can mistake the three.
+                  WorkspaceFence { writer: _, parent: _ } =>
+                    WorkspaceFinalizeFenceOnly { invocation: invocation }
+                  WorkspaceRevision { writer: _, parent: _, entries: _ } =>
+                    // THE IDENTITY BINDING, before any mint, told by the ONE admitted entry: the
+                    // candidate's key is one with the invocation's key AND with the admitted entry's
+                    // key. A foreign workspace's entry, even naming a candidate that matches the
+                    // invocation exactly, mints no plan; neither does a candidate from another
+                    // workspace agreeing with a foreign entry.
+                    if workspace_candidate_key(candidate: candidate) != workspace_invocation_key(invocation: invocation)
+                      || workspace_candidate_key(candidate: candidate) != workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: head_stored)) {
+                      WorkspaceFinalizeForeignWorkspace { invocation: invocation, candidate: candidate }
+                    } else if workspace_candidate_revision(candidate: candidate) != fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: head_stored)) {
+                      // THE REF, against the same admitted entry: a candidate naming a superseded
+                      // revision -- a real object the head no longer holds -- is refused under its own
+                      // type, because publication may never outrun what THIS head committed.
+                      WorkspaceFinalizeCandidateNotCommitted { invocation: invocation, candidate: candidate }
+                    } else {
+                      WorkspaceFinalizePlanned {
+                        plan: WorkspaceFinalizePlan {
+                          invocation: invocation,
+                          candidate: candidate,
+                          receipt_head: workspace_finalize_receipt_name(invocation: invocation),
+                          expected: ExpectHeadAbsent,
+                        }
+                      }
+                    }
+                }
+              }
+          }
+        InvocationEndingUnestablished =>
+          match head {
+            // NO ADMITTED HEAD ENTRY MEANS NO FENCE TO BE ADMITTED AGAINST AND NOTHING COMMITTED TO
+            // PUBLISH UNDER. Refused as uncommitted, not as superseded -- the workspace itself, not
+            // the writer, is what is missing.
+            Absent => WorkspaceFinalizeUncommitted { invocation: invocation }
+            Present { value: head_stored } =>
+              // THE ADMITTED WRITER, through the shared law and nothing else: the writer's fence
+              // claim must satisfy std.durable_fence fence_admits_current against the fence the ONE
+              // admitted entry carries. A writer admitted only for another workspace presents a
+              // different fence and is refused here, under its own type.
+              if !fence_admits_current(current: workspace_head_entry_fence(entry: workspace_stored_entry_entry(stored: head_stored)), presented: workspace_writer_fence(writer: writer)) {
+                WorkspaceFinalizeWriterSuperseded { invocation: invocation }
+              } else {
+                match workspace_stored_entry_entry(stored: head_stored) {
+                  // A FENCE COMMITS NOTHING. Its own ref is a fence object, not a revision, and a
+                  // candidate that names it names no content. No plan, under its own type -- the
+                  // refusal a missing commitment deserves, kept distinct from absence and from an
+                  // unreadable recovery so no caller can mistake the three.
+                  WorkspaceFence { writer: _, parent: _ } =>
+                    WorkspaceFinalizeFenceOnly { invocation: invocation }
+                  WorkspaceRevision { writer: _, parent: _, entries: _ } =>
+                    // THE IDENTITY BINDING, before any mint, told by the ONE admitted entry: the
+                    // candidate's key is one with the invocation's key AND with the admitted entry's
+                    // key. A foreign workspace's entry, even naming a candidate that matches the
+                    // invocation exactly, mints no plan; neither does a candidate from another
+                    // workspace agreeing with a foreign entry.
+                    if workspace_candidate_key(candidate: candidate) != workspace_invocation_key(invocation: invocation)
+                      || workspace_candidate_key(candidate: candidate) != workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: head_stored)) {
+                      WorkspaceFinalizeForeignWorkspace { invocation: invocation, candidate: candidate }
+                    } else if workspace_candidate_revision(candidate: candidate) != fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: head_stored)) {
+                      // THE REF, against the same admitted entry: a candidate naming a superseded
+                      // revision -- a real object the head no longer holds -- is refused under its own
+                      // type, because publication may never outrun what THIS head committed.
+                      WorkspaceFinalizeCandidateNotCommitted { invocation: invocation, candidate: candidate }
+                    } else {
+                      WorkspaceFinalizePlanned {
+                        plan: WorkspaceFinalizePlan {
+                          invocation: invocation,
+                          candidate: candidate,
+                          receipt_head: workspace_finalize_receipt_name(invocation: invocation),
+                          expected: ExpectHeadAbsent,
+                        }
+                      }
+                    }
+                }
+              }
+          }
         InvocationEndingEstablished =>
           match head {
             // NO ADMITTED HEAD ENTRY MEANS NO FENCE TO BE ADMITTED AGAINST AND NOTHING COMMITTED TO
