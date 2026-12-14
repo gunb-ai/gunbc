@@ -854,8 +854,7 @@ pub(super) mod tests {
         let path = "src/v1/04_infer.dag";
         let content = std::fs::read_to_string(super::super::process_workspace_root().join(path))
             .expect("04_infer.dag is readable");
-        let artifact = super::super::pool_acquire::artifact_for(path, &content);
-        let nl = super::super::pool_acquire::newline_index_for(path, &content);
+        let (artifact, nl) = super::super::pool_acquire::artifact_for(path, &content);
         let mut si = HashMap::new();
         si.insert(path.to_string(), nl);
         let si = Rc::new(si);
