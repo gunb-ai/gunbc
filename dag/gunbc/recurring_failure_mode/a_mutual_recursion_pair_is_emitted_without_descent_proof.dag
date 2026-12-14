@@ -1,0 +1,21 @@
+module gunbc.recurring_failure_mode.a_mutual_recursion_pair_is_emitted_without_descent_proof
+
+import std.types { NonEmptyStr }
+import gunbc.recurring_failure_mode { NoRungStated, RecurringFailureMode, RungUnread }
+
+data a_mutual_recursion_pair_is_emitted_without_descent_proof: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_mutual_recursion_pair_is_emitted_without_descent_proof" as NonEmptyStr,
+
+  rung: RungUnread { cause: NoRungStated },
+
+  receipts: [
+    "INVALID STATE: two pure module-level functions call each other unconditionally -- f's body calls g, g's body calls f, no base case on either side -- and the compiler accepts, lowers, and EMITS the pair, with no descent proof, no cycle refusal, and no diagnostic. The design lists recursion without a descent proof as a refusable class; the existing admission derived_effectful_recursion_bypasses_admission closes its stated ceiling at exactly this hole: 'It does not establish a realization or admission for MUTUAL ... recursion'.",
+    "SPECIMEN, found 2026-12-14 (import-cut series, session neat-pike-903). Given the silent rebinding of gunbc.recurring_failure_mode::a_new_module_level_fn_silently_rebinds_a_roster_admitted_bare_head, heal_repair emitted into src/v1/stage0/src/std_algebra.rs (gen-1 mirrors, compiler binary sha256 202cd1e4...): `pub fn concat<T: Clone>(...) -> ... { list_append(left, right) }` at :707 and `pub fn list_append<T: Clone>(...) -> ... { concat(left, right) }` at :253 -- unconditional mutual recursion in the emitted seed. Nothing refused at source, lowering, or emit; heal_repair WROTE the cycle without a drift signal.",
+    "HARM: every compile stage that touches the pair thrashes instead of refusing -- heal_check and claim runs on the cycle-bearing binary spun 30-80 CPU-minutes past their stage banners and died silently (no verdict line), while a source-level refusal existed in reach. Silent, expensive non-termination is strictly worse than the refusal this class is allowed to demand.",
+    "DISCRIMINATOR: the call graph the emitter already walks per item (the same derived facts effectful_self_recursion_diagnostics reads for direct self-calls) contains the 2-cycle; a check restricted to unconditional call pairs among same-closure pure functions refuses the specimen and admits every base-cased mutual recursion (fold/length-by-recursion with descent on the list).",
+    "RUNG: mechanically preventable -- the direct-self-call admission is already built on derived call-graph facts; extending the walk from self-loops to pairs is the same machinery.",
+    "CEILING: this class covers unconditional mutual pairs among pure authored functions inside one emitted closure. It does NOT cover mutual recursion through opaque function values or across closure boundaries; those stay where derived_effectful_recursion_bypasses_admission left them.",
+    "NEXT TRIGGER: cycle-grain recursion admission (the same trigger named by derived_effectful_recursion_bypasses_admission) consumes the derived call graph for every emitter path and refuses mutual pairs without a descent proof, with discriminating controls on the required path.",
+  ],
+  evidence: [],
+}
