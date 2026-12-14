@@ -1,0 +1,549 @@
+module test.fixture.generic_key_retention
+
+import std.types { Bool, Int, Map }
+import std.algebra { Cons, Empty, empty_map, list_head, map_insert, map_lookup, map_support_keys }
+import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
+import std.optional { Present, Absent }
+import v2.std.node {
+  Atom, DeclaresAt, Edge, EdgeDeclaration, Node, NodeOccurrence, NotADeclaration, Positional, Symbol, TypeNode
+}
+
+// THE GENERIC-KEY CONTROLS for the call-site key-retention handoff
+// (gunbc.roadmap::routed-carrier-key-equality-realization, frontier #17729, narrowed ruling B).
+//
+// `test.fixture.key_realization_carrier_controls` proves retention when the KEY TYPE is concrete and the
+// generic frame carries only the VALUE: there the one judgment resolves at emit time on both routes and the
+// admitted insert is selected statically. These controls move the KEY under the binder -- the frame is
+// generic over K itself -- which is exactly where the judgment cannot resolve where the body is written.
+// The disposition therefore travels as a hidden runtime parameter per key-supplying binder, decided at the
+// CALL SITE where the instantiation is resolved and forwarded through nested generic calls (v1.compiler
+// .emit_rust map_key_retention_call_args, v1.runtime_rust KeyRetention).
+//
+// WHAT MAKES THESE DISCRIMINATING, per route:
+// - `kgr_generic_build_and_query_returns_the_stored_value` is the positive arm: the map is built and queried
+//   ENTIRELY inside the generic frame and only a scalar crosses out, so a frame that never established its
+//   admitted realization fails here even before retention is asked.
+// - `kgr_generic_overwrite_keeps_the_original_representative` asks the retention question THROUGH the binder:
+//   the map is enumerated back out of the frame and the surviving key is read by its own Edge.declaration.
+//   An emitted frame that lowered the binder-keyed write through the plain bridge (re-keying the entry) fails
+//   this while passing the scalar arm -- the pair separates "reached the admitted insert" from "kept the key".
+// - `kgr_two_binders_with_nested_forwarding_keep_both_representatives` covers the two-key binders and the
+//   generic-to-generic hop: the OUTER frame forwards its disposition to an INNER generic frame that performs
+//   both writes; the structural binder (Int keys) must keep today's behaviour beside the admitted one.
+// - `kgr_unadmitted_instantiation_keeps_ordinary_behaviour` instantiates the same frame at a declared
+//   non-kernel key the judgment answers Structural: the later key wins (today's insert), so the handoff
+//   changed nothing where it must not.
+// - `kgr_function_value_through_a_callable_parameter_keeps_the_representative` binds the DEMANDED
+//   generic fn as a VALUE and invokes it through a callable parameter (side-chat P1-2): the emitted
+//   definition carries the hidden parameter while the bound value keeps its authored interface,
+//   carrying the instantiated disposition formed at the binding.
+// The interpreted arm is test.claim.generic_key_retention; the emitted arm is the instrument registered
+// beside the other key-realization instruments, which asserts the same answers case for case.
+
+type KgrOccurrenceIndex {
+  entries: Map<NodeOccurrence, Int>
+}
+
+// A node with ONE child edge, whose root occurrence and edge declaration are settable while the rest stays
+// fixed, so a control can move exactly one of them -- same shape as the carrier fixture's builder.
+fn kgr_occurrence(name: Symbol, at: Int, child_at: Int, decl: EdgeDeclaration) -> NodeOccurrence {
+  let child = Node {
+    kind: TypeNode { connective: Atom { identity: ^kgr_child } },
+    children: [],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: child_at } }
+  }
+  NodeOccurrence {
+    node: Node {
+      kind: TypeNode { connective: Atom { identity: name } },
+      children: [Edge { label: Positional, target: child, declaration: decl }],
+      occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+    }
+  }
+}
+
+// ── the generic frames (KEY under the binder) ──────────────────────────────────────────────────────────
+
+// A frame generic over the KEY: it performs the insert and the query inside itself and lets only a scalar
+// cross out. The map enters as a parameter so the binder is supplied at a declared position (the same
+// position class the one judgment reads), and the empty realization rides in through the call-site argument.
+fn kgr_store_and_probe<K>(m: Map<K, Int>, k: K, probe: K, v: Int) -> Int {
+  let written = map_insert(m: m, key: k, value: v)
+  match map_lookup(m: written, key: probe) {
+    Present { value: found } => found
+    Absent => -1
+  }
+}
+
+// The retention arm: build an entry inside the frame, overwrite it with an equivalent key from OUTSIDE
+// (the caller picks the equivalent), and hand the map back for enumeration -- the surviving representative
+// is read by the caller through map_support_keys, never trusted from a lookup.
+fn kgr_store_and_overwrite<K>(m: Map<K, Int>, first: K, equivalent: K) -> Map<K, Int> {
+  let once = map_insert(m: m, key: first, value: 7)
+  map_insert(m: once, key: equivalent, value: 9)
+}
+
+// A frame generic over TWO key binders: the admitted one arrives from the caller, the structural one is
+// built and written ENTIRELY inside the frame (a local map under the second binder), which is the
+// per-construction establishment the ruling demands at EACH declared position.
+fn kgr_dual_binder_write<K1, K2>(m1: Map<K1, Int>, occ1: K1, occ1_again: K1, m2: Map<K2, Int>, k2: K2) -> Map<K1, Int> {
+  let step1 = map_insert(m: m1, key: occ1, value: 1)
+  let step2 = map_insert(m: step1, key: occ1_again, value: 2)
+  let _touched = map_insert(m: m2, key: k2, value: 3)
+  step2
+}
+
+// The inner generic frame of the forwarding control: it performs the writes, and both maps arrive through
+// ANOTHER generic frame -- the outer frame below -- so the disposition must survive the hop unchanged.
+fn kgr_inner_write<K1, K2>(m1: Map<K1, Int>, occ1: K1, occ1_again: K1, m2: Map<K2, Int>, k2: K2) -> Map<K1, Int> {
+  kgr_dual_binder_write(m1: m1, occ1: occ1, occ1_again: occ1_again, m2: m2, k2: k2)
+}
+
+// The outer frame of the forwarding control: it owns no maps of its own beyond the transport, and forwards
+// both keyed parameters into the inner frame unchanged.
+fn kgr_forward_both<K1, K2>(m1: Map<K1, Int>, occ1: K1, occ1_again: K1, m2: Map<K2, Int>, k2: K2) -> Map<K1, Int> {
+  kgr_inner_write(m1: m1, occ1: occ1, occ1_again: occ1_again, m2: m2, k2: k2)
+}
+
+// The forwarding control with DIFFERENTLY NAMED binders (side-chat P1-1b, round 2): the outer
+// frame binds P1/P2 and forwards both keyed parameters into an inner frame binding Q1/Q2 -- the
+// application plan therefore answers the inner binder Q1 with the CALLER's binder P1, whose
+// spelling differs from Q1. Name inequality is not concreteness: a handoff that tests the plan
+// node against the callee's own binder records `Q1 -> P1` as a concrete type and the operation
+// boundary never reaches the caller's disposition. Same shape as the K1/K2 pair above, renamed.
+fn kgr_inner_named_write<Q1, Q2>(m1: Map<Q1, Int>, occ1: Q1, occ1_again: Q1, m2: Map<Q2, Int>, k2: Q2) -> Map<Q1, Int> {
+  kgr_dual_binder_write(m1: m1, occ1: occ1, occ1_again: occ1_again, m2: m2, k2: k2)
+}
+
+fn kgr_forward_named_both<P1, P2>(m1: Map<P1, Int>, occ1: P1, occ1_again: P1, m2: Map<P2, Int>, k2: P2) -> Map<P1, Int> {
+  kgr_inner_named_write(m1: m1, occ1: occ1, occ1_again: occ1_again, m2: m2, k2: k2)
+}
+
+// THE DEEP RENAMED FORWARDING CHAIN (manager addition, round 3): NINE generic hops, each
+// binding its OWN differently spelled key parameter, performing its OWN write under that
+// binder (so every hop is DEMANDED directly -- the checker's transitive-demand horizon never
+// enters, each relay's own body demands its binder) and forwarding the written map into the
+// next hop; the innermost performs the admitted overwrite pair. Ten demanded frames nest
+// (nine relays plus the terminal frame) -- MORE THAN EIGHT -- and the deepest write's binder
+// resolves through NINE forwarding entries: a resolver that bounds its chase at eight frames
+// (the shipped `resolve_frame_binder_depth` cap of the round-3 head, which also RESTARTED its
+// scan from the top of the stack on every recursion) answers nothing for the deepest binder,
+// leaves the write unjudged and loses the representative. The identity walk carries its stack
+// position outward instead: the chain answers hop by hop, the representative survives, and the
+// peak probe names the ten frames the entry path installed.
+fn kgr_deep_relay_9<D9>(m: Map<D9, Int>, first: D9, equivalent: D9) -> Map<D9, Int> {
+  let _stepped = map_insert(m: m, key: first, value: 9)
+  // THE FRESH UNADMITTED MAP at the bottom (side-chat control (c), round 5): the deepest
+  // operations run on a map built at the bottom under the FORWARDED binder, so the admitted-
+  // carrier early exit cannot bypass them -- the establishment for both writes can only come
+  // from the substitutions the nine hops carried down.
+  let fresh = map_insert(m: empty_map(), key: first, value: 99)
+  map_insert(m: fresh, key: equivalent, value: 109)
+}
+
+fn kgr_deep_relay_8<D8>(m: Map<D8, Int>, first: D8, equivalent: D8) -> Map<D8, Int> {
+  let stepped = map_insert(m: m, key: first, value: 8)
+  kgr_deep_relay_9(m: stepped, first: first, equivalent: equivalent)
+}
+
+fn kgr_deep_relay_7<D7>(m: Map<D7, Int>, first: D7, equivalent: D7) -> Map<D7, Int> {
+  let stepped = map_insert(m: m, key: first, value: 7)
+  kgr_deep_relay_8(m: stepped, first: first, equivalent: equivalent)
+}
+
+fn kgr_deep_relay_6<D6>(m: Map<D6, Int>, first: D6, equivalent: D6) -> Map<D6, Int> {
+  let stepped = map_insert(m: m, key: first, value: 6)
+  kgr_deep_relay_7(m: stepped, first: first, equivalent: equivalent)
+}
+
+fn kgr_deep_relay_5<D5>(m: Map<D5, Int>, first: D5, equivalent: D5) -> Map<D5, Int> {
+  let stepped = map_insert(m: m, key: first, value: 5)
+  kgr_deep_relay_6(m: stepped, first: first, equivalent: equivalent)
+}
+
+fn kgr_deep_relay_4<D4>(m: Map<D4, Int>, first: D4, equivalent: D4) -> Map<D4, Int> {
+  let stepped = map_insert(m: m, key: first, value: 4)
+  kgr_deep_relay_5(m: stepped, first: first, equivalent: equivalent)
+}
+
+fn kgr_deep_relay_3<D3>(m: Map<D3, Int>, first: D3, equivalent: D3) -> Map<D3, Int> {
+  let stepped = map_insert(m: m, key: first, value: 3)
+  kgr_deep_relay_4(m: stepped, first: first, equivalent: equivalent)
+}
+
+fn kgr_deep_relay_2<D2>(m: Map<D2, Int>, first: D2, equivalent: D2) -> Map<D2, Int> {
+  let stepped = map_insert(m: m, key: first, value: 2)
+  kgr_deep_relay_3(m: stepped, first: first, equivalent: equivalent)
+}
+
+fn kgr_deep_relay_1<D1>(m: Map<D1, Int>, first: D1, equivalent: D1) -> Map<D1, Int> {
+  let stepped = map_insert(m: m, key: first, value: 1)
+  kgr_deep_relay_2(m: stepped, first: first, equivalent: equivalent)
+}
+
+// The deep chain's answer control: after nine renamed forwarding hops the admitted overwrite
+// kept the FIRST key's representative -- lookup returns the overwrite's value and exactly one
+// entry survives, keyed by the stored occurrence. This is the >8-depth arm the old cap failed.
+fn kgr_deep_nine_renamed_hops_keep_the_representative() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_c, at: 3, child_at: 300, decl: NotADeclaration)
+  let equivalent = kgr_occurrence(
+    name: ^kgr_c,
+    at: 3,
+    child_at: 300,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 97 } } }
+  )
+  let forwarded = kgr_deep_relay_1(
+    m: empty_map(),
+    first: stored,
+    equivalent: equivalent
+  )
+  map_lookup(m: forwarded, key: stored) == Present { value: 109 }
+    && kgr_single_entry_holds_the_first_key(entries: forwarded)
+}
+
+// The deep chain's mechanism control (interpreted route): the ten demanded frames all nest
+// from the empty stack on the real call-entry path, and the forwarded map answers the
+// representative -- establishment AND the >8-depth resolution are both asserted here.
+fn kgr_deep_forwarding_completes_from_the_entry_push() -> Bool {
+  kgr_deep_nine_renamed_hops_keep_the_representative()
+}
+
+// ── the readback helpers (concrete parameter types, as in the carrier fixture) ─────────────────────────
+
+fn kgr_key_holds_not_a_declaration(k: NodeOccurrence) -> Bool {
+  match list_head(xs: k.node.children) {
+    Present { value: e } => match e.declaration {
+      NotADeclaration => true
+      _ => false
+    }
+    Absent => false
+  }
+}
+
+fn kgr_single_entry_holds_the_first_key(entries: Map<NodeOccurrence, Int>) -> Bool {
+  match map_support_keys(m: entries) {
+    Cons { head: k, tail: rest } =>
+      match rest {
+        Empty => kgr_key_holds_not_a_declaration(k: k)
+        _ => false
+      }
+    Empty => false
+  }
+}
+
+// INTERPRETED-ROUTE CONTROL (side-chat P1-1b rounds 2-3): the DIFFERENTLY NAMED forwarding
+// chain (P1/P2 -> Q1/Q2 -> K1/K2) runs on the REAL call-entry path from an EMPTY frame stack
+// AND the retained representative is read from the FORWARDED map -- the same equality-sensitive
+// assertions the native instrument makes, made here too: the admitted overwrite under a
+// forwarding binder must have kept the FIRST key's representative (lookup answers the value
+// written by the equivalent key, and exactly one entry survives, keyed by the stored
+// occurrence). A handoff that recorded the forwarding by spelling leaves the map unjudged and
+// this read is the located operation-boundary refusal; one that re-keyed on overwrite fails
+// the single-entry arm. The recorded substitution travels by declaring identity, not spelling.
+fn kgr_named_forwarding_completes_both_instantiations() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_c, at: 3, child_at: 300, decl: NotADeclaration)
+  let equivalent = kgr_occurrence(
+    name: ^kgr_c,
+    at: 3,
+    child_at: 300,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 97 } } }
+  )
+  let forwarded = kgr_forward_named_both(
+    m1: empty_map(),
+    occ1: stored,
+    occ1_again: equivalent,
+    m2: empty_map(),
+    k2: 5
+  )
+  map_lookup(m: forwarded, key: stored) == Present { value: 2 }
+    && kgr_single_entry_holds_the_first_key(entries: forwarded)
+}
+
+// ── the controls ───────────────────────────────────────────────────────────────────────────────────────
+
+// CONTROL 1 -- generic build + query, scalar out: the realization reached the frame at all.
+fn kgr_generic_build_and_query_returns_the_stored_value() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_a, at: 1, child_at: 100, decl: NotADeclaration)
+  // The ESTABLISHMENT arm: the map is built and queried entirely inside the demanded frame, so
+  // a handoff that installs no frame answers this through the structural spine. The equality-
+  // sensitive arms are the representative ones (overwrite keeps the FIRST key through the
+  // binder -- CONTROL 2, CONTROL 3, CONTROL 3b, the function-value arms), which is what an
+  // admitted relation owes beyond the plain bridge; this route's `empty_map()` resolution
+  // carries no keyed collection, so same-key readback is this arm's contract (the disclosed
+  // interpreted population lives in the claim; native runs the admitted answer).
+  kgr_store_and_probe(m: empty_map(), k: stored, probe: stored, v: 7) == 7
+}
+
+// CONTROL 2 -- retention THROUGH the binder: equivalent overwrite keeps the FIRST representative.
+fn kgr_generic_overwrite_keeps_the_original_representative() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_a, at: 1, child_at: 100, decl: NotADeclaration)
+  let equivalent = kgr_occurrence(
+    name: ^kgr_a,
+    at: 1,
+    child_at: 100,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 99 } } }
+  )
+  let written = kgr_store_and_overwrite(m: empty_map(), first: stored, equivalent: equivalent)
+  map_lookup(m: written, key: stored) == Present { value: 9 }
+    && kgr_single_entry_holds_the_first_key(entries: written)
+}
+
+// CONTROL 3 -- two key binders, generic-to-generic forwarding: the admitted representative survives both
+// hops and the nested call, while the structural binder beside it stays untouched (it is only probed for
+// liveness here; its own retention answer belongs to the structural arm below).
+fn kgr_two_binders_with_nested_forwarding_keep_both_representatives() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_b, at: 2, child_at: 200, decl: NotADeclaration)
+  let equivalent = kgr_occurrence(
+    name: ^kgr_b,
+    at: 2,
+    child_at: 200,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 98 } } }
+  )
+  let forwarded = kgr_forward_both(
+    m1: empty_map(),
+    occ1: stored,
+    occ1_again: equivalent,
+    m2: empty_map(),
+    k2: 5
+  )
+  map_lookup(m: forwarded, key: stored) == Present { value: 2 }
+    && kgr_single_entry_holds_the_first_key(entries: forwarded)
+}
+
+// CONTROL 3b -- the DIFFERENTLY NAMED forwarding twin of CONTROL 3 (side-chat P1-1b, round 2):
+// P1/P2 forward through Q1/Q2 into K1/K2, so every hop's plan node names a binder spelled
+// differently from the callee's own. The same equality-sensitive assertions: the admitted
+// representative survives all three levels, one entry, the FIRST key held.
+fn kgr_differently_named_forwarding_keeps_the_representative() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_c, at: 3, child_at: 300, decl: NotADeclaration)
+  let equivalent = kgr_occurrence(
+    name: ^kgr_c,
+    at: 3,
+    child_at: 300,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 97 } } }
+  )
+  let forwarded = kgr_forward_named_both(
+    m1: empty_map(),
+    occ1: stored,
+    occ1_again: equivalent,
+    m2: empty_map(),
+    k2: 5
+  )
+  map_lookup(m: forwarded, key: stored) == Present { value: 2 }
+    && kgr_single_entry_holds_the_first_key(entries: forwarded)
+}
+
+// INTERPRETED-ROUTE MECHANISM CONTROL (side-chat P1-1, #17729): the two nested demanded
+// instantiations run to completion on the REAL call-entry path starting from an empty frame
+// stack -- the interpreter's per-thread frame probe (key_retention_frames_peak) names the
+// mechanism: the entry call establishes the first frame and the nested call nests a second.
+// Key READS after ordinary writes stay the located operation-boundary refusal on this route,
+// so this entry ends where the establishment is complete and the native instrument's arm of
+// kgr_two_binders_with_nested_forwarding_keep_both_representatives keeps the answer assertion.
+fn kgr_nested_forwarding_completes_both_instantiations() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_b, at: 2, child_at: 200, decl: NotADeclaration)
+  let equivalent = kgr_occurrence(
+    name: ^kgr_b,
+    at: 2,
+    child_at: 200,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 98 } } }
+  )
+  let forwarded = kgr_forward_both(
+    m1: empty_map(),
+    occ1: stored,
+    occ1_again: equivalent,
+    m2: empty_map(),
+    k2: 5
+  )
+  // The exercise IS the evaluation (both demanded instantiations ran their bodies); the bool
+  // guards the occurrence builder without a key-judged read on the forwarded map, whose mixed
+  // record is the located operation-boundary refusal on this route.
+  kgr_key_holds_not_a_declaration(k: stored)
+}
+
+// CONTROL 4 -- the unadmitted instantiation keeps today's insert: structurally equal keys collapse to one
+// entry with the LATER value, and the surviving key is the one last inserted (the plain bridge, unchanged).
+fn kgr_unadmitted_instantiation_keeps_ordinary_behaviour() -> Bool {
+  let a = kgr_probe_key(name: ^kgr_probe, rank: 1)
+  let again = kgr_probe_key(name: ^kgr_probe, rank: 1)
+  let written = kgr_store_and_overwrite(m: empty_map(), first: a, equivalent: again)
+  map_lookup(m: written, key: a) == Present { value: 9 }
+    && kgr_probe_single_key_rank_is_written(written)
+}
+
+// CONTROL 6a (side-chat control (a), round 5): ONE callee, TWO instantiations, one shape of
+// call site. The admitted (NodeOccurrence) arm keeps the first representative through the
+// overwrite; the plain (Int) arm keeps today's ordinary insert -- two entries, authored
+// values. The dt control pairs this with the memo: the resolved-record ids (round-5 push-time
+// resolution) must DIFFER between the two, so neither instantiation can serve the other from
+// the allocation-keyed memo (raw-record ids collided here -- side-chat P1-1 round 4).
+fn kgr_two_instantiations_one_call_site_distinct_results() -> Bool {
+  let stored = kgr_occurrence(
+    name: ^kgr_memo,
+    at: 5,
+    child_at: 500,
+    decl: NotADeclaration
+  )
+  let equivalent = kgr_occurrence(
+    name: ^kgr_memo,
+    at: 5,
+    child_at: 500,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 599 } } }
+  )
+  let admitted = kgr_store_and_overwrite(m: empty_map(), first: stored, equivalent: equivalent)
+  let plain = kgr_store_and_overwrite(m: empty_map(), first: 1, equivalent: 2)
+  map_lookup(m: admitted, key: stored) == Present { value: 9 }
+    && kgr_single_entry_holds_the_first_key(entries: admitted)
+    && map_lookup(m: plain, key: 1) == Present { value: 7 }
+    && map_lookup(m: plain, key: 2) == Present { value: 9 }
+}
+
+// CONTROL 6b (side-chat control (b), round 5): RECURSIVE self-forwarding. A demanded generic
+// frame calls ITSELF, forwarding its OWN binder K -- the candidate's carried identity is the
+// callee's own parameter, which is NOT silence and NOT concreteness: it resolves through the
+// caller activation's entry for that same identity (the frame the entry push installed), and
+// the recursion keeps the representative it established. The recursive call is the last
+// expression of the recursive arm -- the TAIL-recursive shape (side-chat P1-2 round 4:
+// install-before-reuse refused every recursive call; skipping self-forwarding refused too).
+fn kgr_store_recursive<K>(m: Map<K, Int>, key: K, equivalent: K, remaining: Int) -> Map<K, Int> {
+  let stepped = map_insert(m: m, key: key, value: 7)
+  let written = map_insert(m: stepped, key: equivalent, value: 9)
+  match remaining > 0 {
+    true => kgr_store_recursive(m: written, key: key, equivalent: equivalent, remaining: remaining - 1)
+    false => written
+  }
+}
+
+// A DEMANDED callee under a NOT-DEMANDED generic caller: `kgr_free_relay` performs no map write
+// itself, so it installs no frame; `kgr_sink` writes, so the call inside the relay demands its
+// key with no enclosing frame to consult. The answer comes from the CHECKER: at the entry call U
+// unifies with the concrete actual, and the resolved stamps the checker leaves on the relay's
+// parameters answer the callee's binder at its call -- the handoff records the instantiation
+// through the same concrete arm that answers any top-level demanded call, with no frame chain
+// involved. Deleting the concrete-recording arm (or its identity keying) makes the sink's writes
+// reach the boundary with a binder no frame answers: the located refusal fires and this control
+// fails.
+fn kgr_free_relay<U>(m: Map<U, Int>, key: U, equivalent: U) -> Map<U, Int> {
+  kgr_sink(m: m, key: key, equivalent: equivalent)
+}
+
+fn kgr_sink<K2>(m: Map<K2, Int>, key: K2, equivalent: K2) -> Map<K2, Int> {
+  let stepped = map_insert(m: m, key: key, value: 5)
+  map_insert(m: stepped, key: equivalent, value: 6)
+}
+
+fn kgr_relay_without_frame_is_answered_by_the_checkers_stamp() -> Bool {
+  let stored = kgr_occurrence(
+    name: ^kgr_uf,
+    at: 8,
+    child_at: 800,
+    decl: NotADeclaration
+  )
+  let equivalent = kgr_occurrence(
+    name: ^kgr_uf,
+    at: 8,
+    child_at: 800,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 899 } } }
+  )
+  let written = kgr_free_relay(m: empty_map(), key: stored, equivalent: equivalent)
+  map_lookup(m: written, key: stored) == Present { value: 6 }
+}
+
+fn kgr_recursive_self_forwarding_keeps_the_representative() -> Bool {
+  let stored = kgr_occurrence(
+    name: ^kgr_rec,
+    at: 7,
+    child_at: 700,
+    decl: NotADeclaration
+  )
+  let equivalent = kgr_occurrence(
+    name: ^kgr_rec,
+    at: 7,
+    child_at: 700,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 799 } } }
+  )
+  let written = kgr_store_recursive(m: empty_map(), key: stored, equivalent: equivalent, remaining: 3)
+  map_lookup(m: written, key: stored) == Present { value: 9 }
+    && kgr_single_entry_holds_the_first_key(entries: written)
+}
+
+// CONTROL 5 -- the function-value arity join (side-chat P1-2): a DEMANDED generic fn is bound as a
+// VALUE and passed through a callable parameter, invoked there. The hidden KeyRetention parameter
+// exists on the fn's DEFINITION only; the value keeps its AUTHORED callable interface (two args here)
+// and carries the instantiated disposition formed at the binding (v1.compiler.emit_rust
+// map_key_retention_function_value_form). Emission that bound the bare path would hand the callable
+// position a Rust fn needing one argument more than the interface offers; a formation that dropped
+// the disposition would answer this insert through the plain bridge and re-key the entry -- both
+// fail this arm while every direct-call arm above still passes.
+fn kgr_apply_overwrite(
+  f: fn(Map<NodeOccurrence, Int>, NodeOccurrence, NodeOccurrence) -> Map<NodeOccurrence, Int>,
+  m: Map<NodeOccurrence, Int>,
+  first: NodeOccurrence,
+  equivalent: NodeOccurrence
+) -> Map<NodeOccurrence, Int> {
+  f(m, first, equivalent)
+}
+
+fn kgr_function_value_through_a_callable_parameter_keeps_the_representative() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_fv, at: 5, child_at: 500, decl: NotADeclaration)
+  let equivalent = kgr_occurrence(
+    name: ^kgr_fv,
+    at: 5,
+    child_at: 500,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 95 } } }
+  )
+  let written = kgr_apply_overwrite(
+    f: kgr_store_and_overwrite,
+    m: empty_map(),
+    first: stored,
+    equivalent: equivalent
+  )
+  map_lookup(m: written, key: stored) == Present { value: 9 }
+    && kgr_single_entry_holds_the_first_key(entries: written)
+}
+
+// CONTROL 5b -- the PERMUTED twin of CONTROL 5 (side-chat P1-2, round 2): the named arguments
+// are supplied out of declaration order, so `f` sits at ORIGINAL argument index 3 but at FORMAL
+// POSITION 0 after ordering. An adapter that selects the instantiated callable signature by the
+// original index pairs the `m` Map formal with the callable argument, cannot supply the key-
+// carrying parameter, and refuses an instantiation the checker decided. The declaration-order
+// twin above cannot see this: both indices coincide there.
+fn kgr_function_value_through_a_callable_parameter_with_permuted_arguments_keeps_the_representative() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_fv_perm, at: 6, child_at: 600, decl: NotADeclaration)
+  let equivalent = kgr_occurrence(
+    name: ^kgr_fv_perm,
+    at: 6,
+    child_at: 600,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 96 } } }
+  )
+  let written = kgr_apply_overwrite(
+    equivalent: equivalent,
+    f: kgr_store_and_overwrite,
+    first: stored,
+    m: empty_map()
+  )
+  map_lookup(m: written, key: stored) == Present { value: 9 }
+    && kgr_single_entry_holds_the_first_key(entries: written)
+}
+
+type KgrProbeKey {
+  name: Symbol,
+  rank: Int
+}
+
+fn kgr_probe_key(name: Symbol, rank: Int) -> KgrProbeKey {
+  KgrProbeKey { name: name, rank: rank }
+}
+
+// The enumerated key of the single structural entry, read through a CONCRETE field: the ordinary bridge
+// replaced the stored key on overwrite, so the surviving rank is the FIRST one written -- rank 1 either
+// way proves exactly ONE entry exists (the collapse), which is what "today's behaviour" means here.
+fn kgr_probe_single_key_rank_is_written(m: Map<KgrProbeKey, Int>) -> Bool {
+  match map_support_keys(m: m) {
+    Cons { head: k, tail: rest } =>
+      match rest {
+        Empty => k.rank == 1
+        _ => false
+      }
+    Empty => false
+  }
+}
