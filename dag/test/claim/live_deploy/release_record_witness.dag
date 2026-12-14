@@ -7,7 +7,7 @@ import std.content_hash { Fnv1a64Structural }
 import extdeps.git.object_store { git_object_id_from_untagged_hex }
 import extdeps.clock { ClockUnixMillisObserved }
 import extdeps.languages.json.emit { serialize_json }
-import gunbc.cli_run_workspace_root_scaffold {
+import gunbc.live_deploy.release_locus {
   ReleaseReceiptMinted, ReleaseReceiptMintRefused, release_locus_tree_receipt_mint,
 }
 import gunbc.live_deploy.release_locus {
@@ -49,12 +49,12 @@ test fn the_minted_record_round_trips_through_the_reader() -> Bool {
   }
     && match release_locus_tree_receipt_mint(revision_hex: fixture_record_revision, installed_digest: join(["sha256:", fixture_record_digest], ""), metadata_digest: "") {
       ReleaseReceiptMinted { body } =>
-        match observe_release_tree_receipt(success: true, body: body, error: "no read error" as NonEmptyStr) {
-          TreeReceiptObserved { revision: r, installed_digest: d } =>
-            (r as String) == fixture_record_revision
-              && (d as String) == join(["sha256:", fixture_record_digest], "")
-          _ => false
-        }
+        !string_contains(s: body, pattern: "sha256:")
+        && (match observe_release_tree_receipt(success: true, body: body, error: "no read error" as NonEmptyStr) {
+             TreeReceiptObserved { revision: r, installed_digest: d } =>
+               (r as String) == fixture_record_revision && (d as String) == fixture_record_digest
+             _ => false
+           })
       ReleaseReceiptMintRefused { cause: _ } => false
     }
 }
@@ -74,6 +74,9 @@ test fn the_mint_refuses_a_malformed_artifact_digest() -> Bool {
     && digest_is_refused(digest: "sha256:7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1g")
     && digest_is_refused(digest: "md5:7c2f1a0b")
     && digest_is_refused(digest: "sha256:")
+    && digest_is_refused(digest: join(["sha256:", fixture_record_digest, "sha256:garbage"], ""))
+    && digest_is_refused(digest: join([fixture_record_digest, "sha256:", fixture_record_digest], ""))
+    && digest_is_refused(digest: join(["sha256:", fixture_record_digest, "x"], ""))
     && (match release_locus_tree_receipt_mint(revision_hex: fixture_record_revision, installed_digest: fixture_record_digest, metadata_digest: "not-hex") {
          ReleaseReceiptMintRefused { cause: _ } => true
          ReleaseReceiptMinted { body: _ } => false
@@ -278,5 +281,98 @@ test fn the_served_report_line_renders_the_receipt_read() -> Bool {
        ) {
          ServedObservationSourceUnreadable { reason: _ } => true
          ServedObservationSourceDecoded { source: _ } => false
+       })
+}
+
+test fn the_tagged_and_bare_spellings_mint_one_record() -> Bool {
+  match release_locus_tree_receipt_mint(revision_hex: fixture_record_revision, installed_digest: fixture_record_digest, metadata_digest: "") {
+    ReleaseReceiptMinted { body: bare_body } =>
+      match release_locus_tree_receipt_mint(revision_hex: fixture_record_revision, installed_digest: join(["sha256:", fixture_record_digest], ""), metadata_digest: "") {
+        ReleaseReceiptMinted { body: tagged_body } =>
+          bare_body == tagged_body
+            && (match observe_release_tree_receipt(success: true, body: tagged_body, error: "no read error" as NonEmptyStr) {
+                 TreeReceiptObserved { revision: r, installed_digest: d } =>
+                   (r as String) == fixture_record_revision && (d as String) == fixture_record_digest
+                 _ => false
+               })
+        ReleaseReceiptMintRefused { cause: _ } => false
+      }
+    ReleaseReceiptMintRefused { cause: _ } => false
+  }
+    && (match observe_release_tree_receipt(success: true, body: "candidate_revision=0123456789abcdef0123456789abcdef01234567\ninstalled_digest=sha256:7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a\n", error: "no read error" as NonEmptyStr) {
+         TreeReceiptObserved { revision: r, installed_digest: d } =>
+           (r as String) == fixture_record_revision && (d as String) == fixture_record_digest
+         _ => false
+       })
+}
+
+test fn a_malformed_persisted_receipt_is_reported_never_observed() -> Bool {
+  (match observe_release_tree_receipt(success: true, body: "candidate_revision=0123456789abcdef0123456789abcdef01234567\ninstalled_digest=garbage\n", error: "no read error" as NonEmptyStr) {
+     TreeReceiptMalformed { detail } => string_contains(s: detail as String, pattern: "identity law does not admit")
+     _ => false
+   })
+    && (match observe_release_tree_receipt(success: true, body: "candidate_revision=not-a-revision\ninstalled_digest=7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a\n", error: "no read error" as NonEmptyStr) {
+         TreeReceiptMalformed { detail } => string_contains(s: detail as String, pattern: "identity law does not admit")
+         _ => false
+       })
+    && (match observe_release_tree_receipt(success: true, body: "candidate_revision=0123456789abcdef0123456789abcdef01234567\ninstalled_digest=sha256:7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1g\n", error: "no read error" as NonEmptyStr) {
+         TreeReceiptMalformed { detail } => string_contains(s: detail as String, pattern: "identity law does not admit")
+         _ => false
+       })
+    && (match observe_release_tree_receipt(success: true, body: "candidate_revision=0123456789abcdef0123456789abcdef01234567\ninstalled_digest=7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a\n", error: "no read error" as NonEmptyStr) {
+         TreeReceiptObserved { revision: r, installed_digest: d } =>
+           (r as String) == fixture_record_revision && (d as String) == fixture_record_digest
+         _ => false
+       })
+}
+
+test fn an_index_with_honest_standing_and_unadmitted_record_fields_is_unreadable() -> Bool {
+  (match served_observation_source_of_members(
+       source_head: Present { value: fixture_identity_revision },
+       release_identity: Present { value: fixture_identity_surface },
+       log_head: Present { value: fixture_log_head },
+       log_refusal: Present { value: "" },
+       record_standing: Present { value: release_record_standing_matched },
+       record_source: Present { value: "0123456789abcdef0123456789abcdef0123456g" },
+       record_artifact: Present { value: fixture_record_digest },
+     ) {
+       ServedObservationSourceUnreadable { reason } => string_contains(s: reason, pattern: "source revision is not")
+       ServedObservationSourceDecoded { source: _ } => false
+     })
+    && (match served_observation_source_of_members(
+         source_head: Present { value: fixture_identity_revision },
+         release_identity: Present { value: fixture_identity_surface },
+         log_head: Present { value: fixture_log_head },
+         log_refusal: Present { value: "" },
+         record_standing: Present { value: release_record_standing_matched },
+         record_source: Present { value: fixture_record_revision },
+         record_artifact: Present { value: "garbage" },
+       ) {
+         ServedObservationSourceUnreadable { reason } => string_contains(s: reason, pattern: "artifact digest is neither")
+         ServedObservationSourceDecoded { source: _ } => false
+       })
+    && (match served_observation_source_of_members(
+         source_head: Present { value: fixture_identity_revision },
+         release_identity: Present { value: fixture_identity_surface },
+         log_head: Present { value: fixture_log_head },
+         log_refusal: Present { value: "" },
+         record_standing: Present { value: release_record_standing_matched },
+         record_source: Present { value: fixture_record_revision },
+         record_artifact: Present { value: join(["sha256:", fixture_record_digest, "sha256:garbage"], "") },
+       ) {
+         ServedObservationSourceUnreadable { reason } => string_contains(s: reason, pattern: "artifact digest is neither")
+         ServedObservationSourceDecoded { source: _ } => false
+       })
+    && (match served_observation_source_of_members(
+         source_head: Present { value: fixture_identity_revision },
+         release_identity: Present { value: fixture_identity_surface },
+         log_head: Present { value: fixture_log_head },
+         log_refusal: Present { value: "" },
+         record_standing: Present { value: release_record_standing_matched },
+         record_source: Present { value: fixture_record_revision },
+         record_artifact: Present { value: join(["sha256:", fixture_record_digest], "") },
+       ) {
+         ServedObservationSourceDecoded { source } => source.release_record_artifact == fixture_record_digest
+         ServedObservationSourceUnreadable { reason: _ } => false
        })
 }

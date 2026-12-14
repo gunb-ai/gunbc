@@ -4,10 +4,6 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.disposition { Disposition }
 import std.types { String, Int, Bool }
 import std.dissolution { DissolutionCondition, dissolution_description, unbound_dissolution }
-import std.content_hash { content_hash_validate_lower_hex_length }
-import std.host_text { string_split_on }
-import std.algebra { list_at_optional }
-import std.optional { Absent, Present }
 
 
 data cli_run_workspace_root_discovery_scaffold: Disposition = Scaffold {
@@ -28,44 +24,6 @@ data release_locus_tree_receipt_name: String = ".gunbc-tree-receipt"
 data release_locus_tree_receipt_revision_key: String = "candidate_revision"
 data release_locus_tree_receipt_digest_key: String = "installed_digest"
 data release_locus_tree_receipt_metadata_key: String = "metadata_digest"
-
-type ReleaseReceiptMint
-  = ReleaseReceiptMinted { body: String }
-  | ReleaseReceiptMintRefused { cause: String }
-
-fn release_receipt_lower_hex_digits(text: String) -> Bool {
-  content_hash_validate_lower_hex_length(text: text, expected_hex_digits: 40)
-    || content_hash_validate_lower_hex_length(text: text, expected_hex_digits: 64)
-}
-
-fn release_receipt_artifact_digest_digits(text: String) -> Bool {
-  if starts_with(s: text, prefix: "sha256:") {
-    match list_at_optional(xs: string_split_on(s: text, delimiter: "sha256:"), index: 1) {
-      Absent => false
-      Present { value: hex } => content_hash_validate_lower_hex_length(text: hex, expected_hex_digits: 64)
-    }
-  } else {
-    content_hash_validate_lower_hex_length(text: text, expected_hex_digits: 64)
-  }
-}
-
-fn release_locus_tree_receipt_mint(revision_hex: String, installed_digest: String, metadata_digest: String) -> ReleaseReceiptMint {
-  if !(release_receipt_lower_hex_digits(text: revision_hex)) {
-    ReleaseReceiptMintRefused { cause: join(["the record's source revision is not lowercase hex: ", revision_hex], "") }
-  } else if !(release_receipt_artifact_digest_digits(text: installed_digest)) {
-    ReleaseReceiptMintRefused { cause: join(["the record's artifact digest is neither lowercase hex nor sha256:<hex>: ", installed_digest], "") }
-  } else if !(metadata_digest == "") && !(release_receipt_artifact_digest_digits(text: metadata_digest)) {
-    ReleaseReceiptMintRefused { cause: join(["the record's metadata digest is neither empty nor lowercase hex nor sha256:<hex>: ", metadata_digest], "") }
-  } else {
-    ReleaseReceiptMinted {
-      body: join([
-        release_locus_tree_receipt_revision_key, "=", revision_hex, "\n",
-        release_locus_tree_receipt_digest_key, "=", installed_digest, "\n",
-        if metadata_digest == "" { "" } else { join([release_locus_tree_receipt_metadata_key, "=", metadata_digest, "\n"], "") },
-      ], ""),
-    }
-  }
-}
 
 data cli_run_workspace_root_spawn_test_discriminator_authority: String = "spawn_root_is_authority_and_the_walk_is_not_consulted"
 

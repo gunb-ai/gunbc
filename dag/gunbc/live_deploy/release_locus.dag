@@ -2,7 +2,8 @@ module gunbc.live_deploy.release_locus
 
 import std.types { String, List, NonEmptyStr, CommitSha, Bool }
 import std.algebra { length, list_init }
-import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name, release_locus_tree_receipt_revision_key, release_locus_tree_receipt_digest_key }
+import std.content_hash { lower_hex_40, lower_hex_64 }
+import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name, release_locus_tree_receipt_revision_key, release_locus_tree_receipt_digest_key, release_locus_tree_receipt_metadata_key }
 import gunbc.ci.ci_release_bins { gunbc_release_bin_name, approval_device_crypto_serve_release_bin_name }
 
 type ReleaseRevisionBinding
@@ -95,6 +96,68 @@ type ReleaseTreeReceiptRead
   | TreeReceiptMalformed { detail: NonEmptyStr }
   | TreeReceiptObserved { revision: NonEmptyStr, installed_digest: NonEmptyStr }
 
+type ReleaseRecordIdentity
+  = ReleaseRecordIdentityAdmitted { source_revision: NonEmptyStr, artifact_digest: NonEmptyStr }
+  | ReleaseRecordIdentityRefused { cause: NonEmptyStr }
+
+fn release_record_source_revision_is_admitted(revision: String) -> Bool {
+  lower_hex_40(value: revision) || lower_hex_64(value: revision)
+}
+
+fn release_record_artifact_digest_canonical(digest: String) -> String {
+  if lower_hex_64(value: digest) {
+    digest
+  } else if starts_with(s: digest, prefix: "sha256:") {
+    let tail = substring(s: digest, start: 7, end: string_length(s: digest))
+    if lower_hex_64(value: tail) { tail } else { "" }
+  } else {
+    ""
+  }
+}
+
+fn release_record_metadata_digest_canonical(metadata_digest: String) -> String {
+  if metadata_digest == "" { "" } else { release_record_artifact_digest_canonical(digest: metadata_digest) }
+}
+
+fn release_record_identity_admission(revision: String, digest: String) -> ReleaseRecordIdentity {
+  if !release_record_source_revision_is_admitted(revision: revision) {
+    ReleaseRecordIdentityRefused {
+      cause: join(["the record's source revision is not a 40- or 64-digit lower-case hex object id: ", revision], "") as NonEmptyStr
+    }
+  } else {
+    let canonical = release_record_artifact_digest_canonical(digest: digest)
+    if canonical == "" {
+      ReleaseRecordIdentityRefused {
+        cause: join(["the record's artifact digest is neither 64-digit lower-case hex nor sha256:<64 hex>: ", digest], "") as NonEmptyStr
+      }
+    } else {
+      ReleaseRecordIdentityAdmitted { source_revision: revision as NonEmptyStr, artifact_digest: canonical as NonEmptyStr }
+    }
+  }
+}
+
+type ReleaseReceiptMint
+  = ReleaseReceiptMinted { body: String }
+  | ReleaseReceiptMintRefused { cause: String }
+
+fn release_locus_tree_receipt_mint(revision_hex: String, installed_digest: String, metadata_digest: String) -> ReleaseReceiptMint {
+  match release_record_identity_admission(revision: revision_hex, digest: installed_digest) {
+    ReleaseRecordIdentityRefused { cause } => ReleaseReceiptMintRefused { cause: cause as String }
+    ReleaseRecordIdentityAdmitted { source_revision, artifact_digest } =>
+      if metadata_digest != "" && release_record_metadata_digest_canonical(metadata_digest: metadata_digest) == "" {
+        ReleaseReceiptMintRefused { cause: join(["the record's metadata digest is neither empty nor a record-admitted digest spelling: ", metadata_digest], "") }
+      } else {
+        ReleaseReceiptMinted {
+          body: join([
+            release_locus_tree_receipt_revision_key, "=", source_revision as String, "\n",
+            release_locus_tree_receipt_digest_key, "=", artifact_digest as String, "\n",
+            if metadata_digest == "" { "" } else { join([release_locus_tree_receipt_metadata_key, "=", release_record_metadata_digest_canonical(metadata_digest: metadata_digest), "\n"], "") },
+          ], ""),
+        }
+      }
+  }
+}
+
 fn tree_receipt_field(text: String, key: String) -> String {
   let marker = join([key, "="], "")
   fold(split(s: text, delimiter: "\n"), init: "", f: (acc, line) =>
@@ -116,7 +179,12 @@ fn observe_release_tree_receipt(success: Bool, body: String, error: NonEmptyStr)
     } else if dig == "" {
       TreeReceiptMalformed { detail: "the tree receipt carries no installed_digest line, so the copy recorded nothing about the bytes it installed" as NonEmptyStr }
     } else {
-      TreeReceiptObserved { revision: rev as NonEmptyStr, installed_digest: dig as NonEmptyStr }
+      match release_record_identity_admission(revision: rev, digest: dig) {
+        ReleaseRecordIdentityRefused { cause } =>
+          TreeReceiptMalformed { detail: join(["the tree receipt names bytes the record identity law does not admit: ", cause], "") as NonEmptyStr }
+        ReleaseRecordIdentityAdmitted { source_revision, artifact_digest } =>
+          TreeReceiptObserved { revision: source_revision, installed_digest: artifact_digest }
+      }
     }
   }
 }

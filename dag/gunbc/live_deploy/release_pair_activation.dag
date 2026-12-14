@@ -1,5 +1,6 @@
 module gunbc.live_deploy.release_pair_activation
 
+
 import std.types { String, NonEmptyStr, Bool, CommitSha, Int, List, FreeMonoid }
 import std.algebra { length, list_at_optional, string_contains, Empty }
 import std.integer { int_to_decimal_string }
@@ -28,6 +29,8 @@ import gunbc.cli_run_workspace_root_scaffold {
 import gunbc.live_deploy.release_locus {
   release_locus_dir,
   RevisionBoundAtEmission,
+  release_record_source_revision_is_admitted,
+  release_record_artifact_digest_canonical,
 }
 import gunbc.live_deploy.release_pair_delivery {
   PairInvocationSelection,
@@ -37,6 +40,8 @@ import gunbc.live_deploy.release_pair_delivery {
   release_pair_serving_dir,
 }
 import gunbc.live_deploy.release_locus { RevisionBoundAtEmission }
+
+
 
 type PairSelectorObservation
   = SelectorNamesTarget { target: NonEmptyStr }
@@ -93,6 +98,9 @@ fn release_pair_process_pid(pid_text: String) -> Optional<Nat> {
     Present { value: n } => checked_int_to_nat(n: n)
   }
 }
+
+
+
 
 type PairJudgedSubject
   = JudgedAgainstAbsent {}
@@ -259,6 +267,7 @@ fn release_pair_selector_switch(
   }
 }
 
+
 type PairLocusAdmission
   = LocusAdmitted { head: CommitSha, locus: NonEmptyStr }
   | LocusRefused { cause: NonEmptyStr }
@@ -322,6 +331,7 @@ fn release_pair_head_of_parts(parts: List<String>) -> Optional<String> {
 }
 
 
+
 type PairSelectionPrecedence
   = PrecedenceRepetition
   | PrecedenceForwardPublication
@@ -362,6 +372,7 @@ fn release_pair_selection_precedence(
     }
   }
 }
+
 
 type PairReconcileDecision
   = ReconcileRestartOnly { locus: NonEmptyStr, reason: NonEmptyStr }
@@ -469,6 +480,8 @@ fn release_pair_publication_decision(decision: PairReconcileDecision) -> PairPub
       }
   }
 }
+
+
 
 type PairReceiptObservation
   = ReceiptEstablishedAbsent { path: NonEmptyStr }
@@ -724,6 +737,7 @@ fn release_pair_publication_resume(
   }
 }
 
+
 type PairReceiptAdmission
   = ReceiptAdmitted { revision: CommitSha, digest: NonEmptyStr }
   | ReceiptMalformed { cause: NonEmptyStr }
@@ -757,11 +771,10 @@ fn release_pair_receipt_value(line: Optional<String>, key: String) -> Optional<S
       } else {
         let value = substring(s: l, start: string_length(s: marker), end: string_length(s: l))
         if key == release_locus_tree_receipt_revision_key {
-          if lower_hex_40(value: value) { Present { value: value } } else { Absent }
-        } else if lower_hex_64(value: value) {
-          Present { value: value }
+          if release_record_source_revision_is_admitted(revision: value) { Present { value: value } } else { Absent }
         } else {
-          Absent
+          let canonical = release_record_artifact_digest_canonical(digest: value)
+          if canonical == "" { Absent } else { Present { value: canonical } }
         }
       }
   }
@@ -786,6 +799,7 @@ fn filter_lines_go(lines: FreeMonoid<String>, marker: String) -> FreeMonoid<Stri
 fn first_of(xs: FreeMonoid<String>) -> Optional<String> {
   list_at_optional(xs: xs, index: 0)
 }
+
 
 type PairCandidateSelection
   = CandidateSelected { selection: PairInvocationSelection }
@@ -849,6 +863,7 @@ fn release_pair_candidate_selection(
   }
 }
 
+
 type PairExecutableVerification
   = ExecVerified { digest: NonEmptyStr }
   | ExecMismatch { expected: NonEmptyStr, observed: NonEmptyStr }
@@ -869,6 +884,7 @@ fn release_pair_launch_plan(selection: PairInvocationSelection) -> ReleasePairLa
     source_root: selection.source_root,
   }
 }
+
 
 data pair_launch_plan_frame_header: NonEmptyStr = "gunbc-pair-launch-plan/1"
 data pair_launch_plan_field_executable_word: NonEmptyStr = "executable"
@@ -1076,6 +1092,7 @@ fn release_pair_startup_admission(
   }
 }
 
+
 type PairLaunchRevision
   = LaunchRevisionFromPairAdmission { revision: CommitSha }
   | LaunchRevisionRefused { cause: NonEmptyStr }
@@ -1086,6 +1103,7 @@ fn release_pair_launch_revision_text(revision: PairLaunchRevision) -> Optional<S
     LaunchRevisionRefused { cause: _ } => Absent
   }
 }
+
 
 type PairProcessObservation sole_constructor {
   invocation: NonEmptyStr,

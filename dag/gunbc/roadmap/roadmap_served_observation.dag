@@ -50,6 +50,8 @@ import gunbc.live_deploy.release_locus {
   ReleaseRecordReport, release_record_report_standing, release_record_report_source_revision,
   release_record_report_artifact_digest, release_record_standing_matched,
   release_record_standing_malformed, release_record_standing_unreadable,
+  ReleaseRecordIdentityAdmitted, ReleaseRecordIdentityRefused,
+  release_record_identity_admission, release_record_artifact_digest_canonical,
 }
 import std.content_hash { content_hash_tagged_structural, content_hash_atom }
 import extdeps.http.server { MediaType, text_html_utf8, text_plain_utf8, application_json_utf8, ServeHttpResponse }
@@ -675,7 +677,10 @@ fn served_observation_release_record_pair_refusal(standing: String, source_field
     } else if artifact_field == "" {
       "served observation names a matched release record without its artifact digest"
     } else {
-      ""
+      match release_record_identity_admission(revision: source_field, digest: artifact_field) {
+        ReleaseRecordIdentityAdmitted { source_revision: _, artifact_digest: _ } => ""
+        ReleaseRecordIdentityRefused { cause } => cause as String
+      }
     }
   } else if standing == release_record_standing_malformed || standing == release_record_standing_unreadable {
     if source_field != "" || artifact_field != "" {
@@ -722,7 +727,7 @@ fn served_observation_source_of_members(source_head: String?, release_identity: 
                       acceptance_log_refusal: lr,
                       release_record_standing: rs,
                       release_record_source: rsrc,
-                      release_record_artifact: rart,
+                      release_record_artifact: release_record_artifact_digest_canonical(digest: rart),
                     } }
                   }
               }
