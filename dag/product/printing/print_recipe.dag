@@ -76,9 +76,10 @@ data a1_mini_petg_functional_v1: PrintRecipe = PrintRecipe {
   process_overrides: a1_mini_slow_strong_process,
 }
 
-// v1 with a 2 mm brim. The 4 mm brim of v1 pushes a part deeper than 171 mm off the A1 mini's bed, and the
-// cassette tray panels are laid out for 2 mm (cassette_layout proposed_panel_print_policy): the r08 panel P3
-// is 174.15 mm deep (printer-01 request altra-r08-p3-1, run 42762907363, refused at readback).
+// v1 with a 2 mm brim. The 4 mm brim of v1 pushes a part deeper than 171 mm off the A1 mini's bed: the r08
+// panel P3, laid out for 2 mm, is 174.15 mm deep (printer-01 request altra-r08-p3-1, run 42762907363, refused at
+// readback). Since r09 the tray's layout reads its brim from this recipe (recipe_brim_width, consumed by
+// cassette_layout process_print_policy), so the two cannot disagree.
 data a1_mini_petg_functional_v2: PrintRecipe = PrintRecipe {
   name: "a1-mini-petg-functional-v2",
   material: Petg,
@@ -87,6 +88,17 @@ data a1_mini_petg_functional_v2: PrintRecipe = PrintRecipe {
   process: "0.20mm Standard @BBL A1M",
   process_name: "Functional 0.20 PETG supported 2 mm brim",
   process_overrides: a1_mini_slow_strong_process_with_brim(width: micrometer(count: 2000)),
+}
+
+// THE BRIM A RECIPE DEPOSITS, read from its own process overrides: the one figure a part laid out for this recipe
+// must leave room for on the bed (gunbc.recurring_failure_mode a_part_laid_out_for_one_brim_is_sliced_with_another).
+// A recipe that does not set it leaves the base profile's brim in force, which this repository has not read, so
+// the answer is absent rather than a guess.
+fn recipe_brim_width(r: PrintRecipe) -> Micrometer? {
+  flat_map(r.process_overrides, s => match s {
+    OrcaLengthSetting { key: k, length: l } => match k { OrcaBrimWidth => [l] OrcaRaftFirstLayerExpansion => [] }
+    _ => []
+  }).first()
 }
 
 data print_recipes: List<PrintRecipe> = [a1_mini_pla_prototype_v1, a1_mini_petg_functional_v1, a1_mini_petg_functional_v2]
