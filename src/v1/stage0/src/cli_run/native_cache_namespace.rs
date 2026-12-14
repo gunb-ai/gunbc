@@ -111,9 +111,11 @@ pub(crate) fn provision_cache_namespace(
             String::new(),
         )
     })?;
+    // RED-R4: the claim identity leaves the namespace name, so every measurement
+    // claim in one request shares one namespace (per-request isolation).
+    let _ = claim_function;
     let attempted = base.join(format!(
-        "attempt_{}_{}_{}",
-        claim_function,
+        "attempt_{}_{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
