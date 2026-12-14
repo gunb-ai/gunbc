@@ -143,7 +143,7 @@ import v1.compiler.infer_method {
 }
 import v1.compiler.infer_cycle { detect_type_cycles_kahn }
 import v1.compiler.coercion { provenance_realizes_natively }
-import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target, generic_actual_position_type, is_unsolved_type_variable, settled_type, settled_type_of_declaration, declaration_named_by_type_name, type_reference_declaration_ref, declaration_ref_of_declaration_node, settled_head_of_declaration, kernel_settled_name, transparent_alias_rhs, alias_rhs_head_of_declaration,  overlay_skips_kernel_name, parameterized_alias_rhs, is_where_refinement_node,
+import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target, generic_actual_position_type, is_unsolved_type_variable, settled_type, settled_type_of_declaration, declaration_named_by_type_name, declaration_named_in_module, type_reference_declaration_ref, declaration_ref_of_declaration_node, settled_head_of_declaration, kernel_settled_name, transparent_alias_rhs, alias_rhs_head_of_declaration,  overlay_skips_kernel_name, parameterized_alias_rhs, is_where_refinement_node,
   text_representation_by_identity, text_crossing_by_identity, host_text_into_structural_sequence, text_representations_cross, text_representation_is_text_arm, text_representation_is_unidentified,
   TypeEnv, TypeBinding, TypeEnvCache, empty_type_env_cache, merge_type_env_cache,
   merge_type_env_cache_guarded, GuardedTypeEnvCacheMerge, TypeEnvCacheMergeConflict,
@@ -2289,7 +2289,7 @@ fn template_field_carrier(sf: Node) -> Node? {
 // as a fold accumulator's type, say) also has children, but they are its variants, and reading them
 // as type arguments bound `T` to the variant `Ok` -- `expected 'Coproduct(Result)', got 'String'`.
 // An application carries no connective; a declaration carries Disj or Conj.
-type RecordLitExpectedInstantiation { template_fields: List<Node>, owner_subst: Map<String, Node> }
+type RecordLitExpectedInstantiation { template_fields: List<Node>, owner_subst: Map<String, Node>, owner_decl: DeclarationRef? }
 
 // THE OWNER'S PARAMETERS AS THE EXPECTED APPLICATION BINDS THEM, with the template fields they apply to.
 // record_lit_instantiated_fields substitutes them into every field; infer_record_fields_lambdas_last starts
@@ -2330,7 +2330,8 @@ fn record_lit_expected_instantiation(type_name: String?, expected: Node?, scope:
                             Present { value: arg } => map_insert(acc, slot, child_type_node(ch: arg))
                             Absent => acc
                           }
-                        )
+                        ),
+                        owner_decl: declaration_ref_of_declaration_node(decl: decl, source_indices: si, env: scope.type_env)
                       } }
                   }
                 }
@@ -2350,6 +2351,42 @@ fn record_lit_instantiated_fields(type_name: String?, expected: Node?, scope: In
   }
 }
 
+// A SELF-REFERENCE INSIDE A GENERIC RECORD KNOWS ITS OWN DECLARATION BY CONSTRUCTION.
+// When a record's own field names the record (FreeMonoid.Cons.tail: FreeMonoid<T>), the field
+// is instantiated by substituting the owner's parameters; the substituted type head then needs
+// the owner's declaration so the inhabitance judgment can canonicalize the carrier (FreeMonoid
+// -> List) by IDENTITY, not by a name lookup in the constructing module's environment. We stamp
+// only a genuine self-reference: the head's authored name, resolved in the OWNER's declaring
+// module (the module that authored the template) through the symbol index -- never the
+// constructing module's env -- must be the owner declaration itself. Any other head keeps its
+// node unchanged, and the field check fails closed on an absent carried declaration (it does not
+// fall back to a name lookup). The type head's `declaration` is what the field check reads; the
+// field NODE's `ident` (its field-name identity) is left untouched.
+fn stamp_record_self_ref_head_declaration(carrier: Node, owner_decl: DeclarationRef?, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> Node {
+  match owner_decl {
+    Absent => carrier
+    Present { value: od } =>
+      if carrier.connective != NoConnective || (carrier.children |> count) == 0 {
+        carrier
+      } else {
+        match declaration_named_in_module(name: carrier.name, module_path: od.module_path, env: env) {
+          Present { value: r } =>
+            if declaration_ref_eq(a: r, b: od) {
+              Node {
+                ident: carrier.ident, occurrence_identity: carrier.occurrence_identity, name: carrier.name, span: carrier.span, ident_span: carrier.ident_span,
+                children: carrier.children, connective: carrier.connective, params: carrier.params, inferred: carrier.inferred,
+                return_cardinality: carrier.return_cardinality, uses: carrier.uses, body: carrier.body, transport: carrier.transport,
+                properties: carrier.properties, type_annotation: carrier.type_annotation,
+                is_self_recursive: carrier.is_self_recursive, has_non_tail_self_call: carrier.has_non_tail_self_call,
+                match_pattern: carrier.match_pattern, module_item_kind: carrier.module_item_kind, declaration_marker: carrier.declaration_marker, declaration: Present { value: od }, expr_data: carrier.expr_data
+              }
+            } else { carrier }
+          Absent => carrier
+        }
+      }
+  }
+}
+
 // The template fields with the expected application's arguments substituted for the owner's parameters.
 fn record_lit_fields_under_instantiation(inst: RecordLitExpectedInstantiation, scope: InferScope) -> List<Node> {
   let si = scope.type_env.source_indices
@@ -2361,7 +2398,7 @@ fn record_lit_fields_under_instantiation(inst: RecordLitExpectedInstantiation, s
                           occurrence_identity: OccurrenceSynthetic, name: sf.name, span: sf.span, ident_span: sf.ident_span,
                           children: sf.children, connective: sf.connective, params: sf.params,
                           inferred: match applied {
-                            Present { value: t } => Present { value: Resolved { node: substitute_generics(n: t, subst: subst, source_indices: si) } }
+                            Present { value: t } => Present { value: Resolved { node: stamp_record_self_ref_head_declaration(carrier: substitute_generics(n: t, subst: subst, source_indices: si), owner_decl: inst.owner_decl, source_indices: si, env: scope.type_env) } }
                             Absent => Present { value: CompilerError { message: concat("record_lit_instantiated_fields: template field ", concat(sf.name, " has no resolved type form; the resolver invariant was broken")), span: sf.span } }
                           },
                           return_cardinality: sf.return_cardinality, uses: sf.uses, body: sf.body,
@@ -14509,10 +14546,13 @@ fn canonicalize_field_container_head(n: Node, env: TypeEnv, module_name: String,
   if n.connective != NoConnective || (n.children |> count) == 0 {
     n
   } else {
-    let peeled_head = expand_nominal_alias_rhs(n: n, env: env, module_name: module_name)
-    let head_is_std_free_monoid = match type_reference_declaration_reading(n: peeled_head, source_indices: source_indices, env: env) {
-      TypeReferenceNamesDeclaration { declaration: d } => declaration_ref_eq(a: d, b: text_identity_std_algebra_free_monoid())
-      _ => false
+    // Identity comes from the CARRIED declaration on the type head, never from a name lookup in
+    // the constructing module's environment. A field whose head carries no declaration is not
+    // canonicalized here; the produced side and the field check fail closed on it (they do not
+    // re-elect the head by spelling, which is what let a foreign FreeMonoid be judged as std's).
+    let head_is_std_free_monoid = match n.declaration {
+      Present { value: d } => declaration_ref_eq(a: d, b: text_identity_std_algebra_free_monoid())
+      Absent => false
     }
     if !head_is_std_free_monoid {
       n

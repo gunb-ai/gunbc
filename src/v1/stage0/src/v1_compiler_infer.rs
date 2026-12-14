@@ -237,28 +237,28 @@ use crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomPr
 pub use crate::v1_compiler_infer_env::{
     alias_rhs_head_of_declaration, bare_name_miss_diagnostic, binding_declares_name,
     build_unit_variant_index, carried_declaration_ref, census_declaration_type_env,
-    declaration_named_by_type_name, declaration_node_of_ref, declaration_provenance_of_ref,
-    declaration_ref_of_declaration_node, declaration_ref_of_type_node,
-    declaration_substitution_basis, declared_module_owner, effective_visible_binding,
-    empty_symbol_index, empty_type_env_cache, env_with_type_variable_bindings,
-    generic_actual_position_type, global_bare_is_ambiguous, global_bare_lookup_candidates,
-    global_bare_strict_ambiguity_candidates, host_text_into_structural_sequence,
-    inductive_fields_for, inductive_fields_list_to_map, is_recursive_type,
-    is_recursive_type_by_name, is_unsolved_type_variable, is_where_refinement_node,
-    kernel_settled_name, listed_import_required_bare_call_blocked, lookup_binding_by_name,
-    lookup_binding_on_chain, lookup_type, lookup_type_by_name, lookup_type_for,
-    lookup_unit_variant_phantom_type, merge_inductive_fields, merge_type_env_cache,
-    merge_type_env_cache_guarded, node_is_kernel_mint_named, node_with_children,
-    node_with_inferred, overlay_skips_kernel_name, parameterized_alias_rhs, put_inductive_field,
-    put_inductive_field_cross, qualified_all_but_last, qualify_borrowed_inferred,
-    qualify_borrowed_type_names, qualify_decl_reference_positions, settled_head_of_declaration,
-    settled_type, settled_type_of_declaration, str_bindings_from_bindings, symbol_index_insert,
-    symbol_index_insert_decl, symbol_index_insert_service, symbol_index_lookup,
-    text_crossing_by_identity, text_identity_std_algebra_free_monoid,
-    text_representation_by_identity, text_representation_is_text_arm,
-    text_representation_is_unidentified, text_representations_cross, transparent_alias_rhs,
-    type_env_with_equality_by_target, type_reference_declaration,
-    type_reference_declaration_reading, type_reference_declaration_ref,
+    declaration_named_by_type_name, declaration_named_in_module, declaration_node_of_ref,
+    declaration_provenance_of_ref, declaration_ref_of_declaration_node,
+    declaration_ref_of_type_node, declaration_substitution_basis, declared_module_owner,
+    effective_visible_binding, empty_symbol_index, empty_type_env_cache,
+    env_with_type_variable_bindings, generic_actual_position_type, global_bare_is_ambiguous,
+    global_bare_lookup_candidates, global_bare_strict_ambiguity_candidates,
+    host_text_into_structural_sequence, inductive_fields_for, inductive_fields_list_to_map,
+    is_recursive_type, is_recursive_type_by_name, is_unsolved_type_variable,
+    is_where_refinement_node, kernel_settled_name, listed_import_required_bare_call_blocked,
+    lookup_binding_by_name, lookup_binding_on_chain, lookup_type, lookup_type_by_name,
+    lookup_type_for, lookup_unit_variant_phantom_type, merge_inductive_fields,
+    merge_type_env_cache, merge_type_env_cache_guarded, node_is_kernel_mint_named,
+    node_with_children, node_with_inferred, overlay_skips_kernel_name, parameterized_alias_rhs,
+    put_inductive_field, put_inductive_field_cross, qualified_all_but_last,
+    qualify_borrowed_inferred, qualify_borrowed_type_names, qualify_decl_reference_positions,
+    settled_head_of_declaration, settled_type, settled_type_of_declaration,
+    str_bindings_from_bindings, symbol_index_insert, symbol_index_insert_decl,
+    symbol_index_insert_service, symbol_index_lookup, text_crossing_by_identity,
+    text_identity_std_algebra_free_monoid, text_representation_by_identity,
+    text_representation_is_text_arm, text_representation_is_unidentified,
+    text_representations_cross, transparent_alias_rhs, type_env_with_equality_by_target,
+    type_reference_declaration, type_reference_declaration_reading, type_reference_declaration_ref,
     unit_variant_index_shadow_insert, CensusImportRow, GlobalBareCandidate, GlobalBareLookupState,
     GuardedTypeEnvCacheMerge, ServiceCensusEntry, SymbolIndex, TypeBinding, TypeEnv, TypeEnvCache,
     TypeEnvCacheMergeConflict, TypeReferenceDeclarationReading, UnitVariantContribution,
@@ -3265,6 +3265,7 @@ pub fn template_field_carrier(sf: Rc<Node>) -> Option<Rc<Node>> {
 pub struct RecordLitExpectedInstantiation {
     pub template_fields: Rc<Vec<Rc<Node>>>,
     pub owner_subst: Rc<HashMap<String, Rc<Node>>>,
+    pub owner_decl: Option<Rc<DeclarationRef>>,
 }
 
 pub fn record_lit_expected_instantiation(
@@ -3331,6 +3332,7 @@ match exp.children.clone().get((pair.0.clone()) as usize).cloned() {
     std::option::Option::None => acc.clone(),
 }
 }),
+    owner_decl: crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(decl.clone(), si.clone(), scope.type_env.clone()),
 })),
 }
                                     }
@@ -3361,6 +3363,62 @@ pub fn record_lit_instantiated_fields(
     }
 }
 
+pub fn stamp_record_self_ref_head_declaration(
+    carrier: Rc<Node>,
+    owner_decl: Option<Rc<DeclarationRef>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
+) -> Rc<Node> {
+    match owner_decl.clone() {
+        std::option::Option::None => carrier.clone(),
+        Some(od) => {
+            if ((carrier.connective.clone() != Connective::NoConnective)
+                || ((carrier.children.clone().len() as i64) == 0))
+            {
+                carrier.clone()
+            } else {
+                match crate::v1_compiler_infer_env::declaration_named_in_module(
+                    carrier.name.clone(),
+                    od.module_path.clone(),
+                    env,
+                ) {
+                    Some(r) => {
+                        if crate::std_decl_ref::declaration_ref_eq(r.clone(), od.clone()) {
+                            Rc::new(Node {
+                                ident: carrier.ident.clone(),
+                                occurrence_identity: carrier.occurrence_identity.clone(),
+                                name: carrier.name.clone(),
+                                span: carrier.span.clone(),
+                                ident_span: carrier.ident_span.clone(),
+                                children: carrier.children.clone(),
+                                connective: carrier.connective.clone(),
+                                params: carrier.params.clone(),
+                                inferred: carrier.inferred.clone(),
+                                return_cardinality: carrier.return_cardinality.clone(),
+                                uses: carrier.uses.clone(),
+                                body: carrier.body.clone(),
+                                transport: carrier.transport.clone(),
+                                properties: carrier.properties.clone(),
+                                type_annotation: carrier.type_annotation.clone(),
+                                is_self_recursive: carrier.is_self_recursive.clone(),
+                                has_non_tail_self_call: carrier.has_non_tail_self_call.clone(),
+                                match_pattern: carrier.match_pattern.clone(),
+                                module_item_kind: carrier.module_item_kind.clone(),
+                                declaration_marker: carrier.declaration_marker.clone(),
+                                declaration: Some(od.clone()),
+                                expr_data: carrier.expr_data.clone(),
+                            })
+                        } else {
+                            carrier.clone()
+                        }
+                    }
+                    std::option::Option::None => carrier.clone(),
+                }
+            }
+        }
+    }
+}
+
 pub fn record_lit_fields_under_instantiation(
     inst: Rc<RecordLitExpectedInstantiation>,
     scope: Rc<InferScope>,
@@ -3384,7 +3442,7 @@ Rc::new(Node {
     params: sf.params.clone(),
     inferred: match applied.clone() {
     Some(t) => Some(Rc::new(InferredNode::Resolved {
-    node: substitute_generics(t.clone(), subst.clone(), si.clone()),
+    node: stamp_record_self_ref_head_declaration(substitute_generics(t.clone(), subst.clone(), si.clone()), inst.owner_decl.clone(), si.clone(), scope.type_env.clone()),
 })),
     std::option::Option::None => Some(Rc::new(InferredNode::CompilerError {
     message: v1_rt::concat("record_lit_instantiated_fields: template field ".to_string(), v1_rt::concat(sf.name.clone(), " has no resolved type form; the resolver invariant was broken".to_string())),
@@ -23669,28 +23727,13 @@ pub fn canonicalize_field_container_head(
         n.clone()
     } else {
         {
-            let peeled_head = crate::v1_compiler_infer_resolve::expand_nominal_alias_rhs(
-                n.clone(),
-                env.clone(),
-                module_name,
-            );
-            let head_is_std_free_monoid =
-                match (*crate::v1_compiler_infer_env::type_reference_declaration_reading(
-                    peeled_head,
-                    source_indices,
-                    env.clone(),
-                ))
-                .clone()
-                {
-                    TypeReferenceDeclarationReading::TypeReferenceNamesDeclaration {
-                        declaration: d,
-                        ..
-                    } => crate::std_decl_ref::declaration_ref_eq(
-                        d.clone(),
-                        crate::v1_compiler_infer_env::text_identity_std_algebra_free_monoid(),
-                    ),
-                    _ => false,
-                };
+            let head_is_std_free_monoid = match n.declaration.clone() {
+                Some(d) => crate::std_decl_ref::declaration_ref_eq(
+                    d.clone(),
+                    crate::v1_compiler_infer_env::text_identity_std_algebra_free_monoid(),
+                ),
+                std::option::Option::None => false,
+            };
             if !head_is_std_free_monoid.clone() {
                 n.clone()
             } else {
