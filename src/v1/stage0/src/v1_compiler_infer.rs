@@ -3363,56 +3363,60 @@ pub fn record_lit_instantiated_fields(
     }
 }
 
-pub fn stamp_record_self_ref_head_declaration(
-    carrier: Rc<Node>,
+pub fn stamp_record_self_ref_template_head(
+    t: Rc<Node>,
     owner_decl: Option<Rc<DeclarationRef>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     env: Rc<TypeEnv>,
 ) -> Rc<Node> {
     match owner_decl.clone() {
-        std::option::Option::None => carrier.clone(),
+        std::option::Option::None => t.clone(),
         Some(od) => {
-            if ((carrier.connective.clone() != Connective::NoConnective)
-                || ((carrier.children.clone().len() as i64) == 0))
+            if ((t.connective.clone() != Connective::NoConnective)
+                || ((t.children.clone().len() as i64) == 0))
             {
-                carrier.clone()
+                t.clone()
             } else {
-                match crate::v1_compiler_infer_env::declaration_named_in_module(
-                    carrier.name.clone(),
-                    od.module_path.clone(),
-                    env,
-                ) {
-                    Some(r) => {
-                        if crate::std_decl_ref::declaration_ref_eq(r.clone(), od.clone()) {
-                            Rc::new(Node {
-                                ident: carrier.ident.clone(),
-                                occurrence_identity: carrier.occurrence_identity.clone(),
-                                name: carrier.name.clone(),
-                                span: carrier.span.clone(),
-                                ident_span: carrier.ident_span.clone(),
-                                children: carrier.children.clone(),
-                                connective: carrier.connective.clone(),
-                                params: carrier.params.clone(),
-                                inferred: carrier.inferred.clone(),
-                                return_cardinality: carrier.return_cardinality.clone(),
-                                uses: carrier.uses.clone(),
-                                body: carrier.body.clone(),
-                                transport: carrier.transport.clone(),
-                                properties: carrier.properties.clone(),
-                                type_annotation: carrier.type_annotation.clone(),
-                                is_self_recursive: carrier.is_self_recursive.clone(),
-                                has_non_tail_self_call: carrier.has_non_tail_self_call.clone(),
-                                match_pattern: carrier.match_pattern.clone(),
-                                module_item_kind: carrier.module_item_kind.clone(),
-                                declaration_marker: carrier.declaration_marker.clone(),
-                                declaration: Some(od.clone()),
-                                expr_data: carrier.expr_data.clone(),
-                            })
-                        } else {
-                            carrier.clone()
+                match t.declaration.clone() {
+                    Some(_) => t.clone(),
+                    std::option::Option::None => {
+                        match crate::v1_compiler_infer_env::declaration_named_in_module(
+                            t.name.clone(),
+                            od.module_path.clone(),
+                            env,
+                        ) {
+                            Some(r) => {
+                                if crate::std_decl_ref::declaration_ref_eq(r.clone(), od.clone()) {
+                                    Rc::new(Node {
+                                        ident: t.ident.clone(),
+                                        occurrence_identity: t.occurrence_identity.clone(),
+                                        name: t.name.clone(),
+                                        span: t.span.clone(),
+                                        ident_span: t.ident_span.clone(),
+                                        children: t.children.clone(),
+                                        connective: t.connective.clone(),
+                                        params: t.params.clone(),
+                                        inferred: t.inferred.clone(),
+                                        return_cardinality: t.return_cardinality.clone(),
+                                        uses: t.uses.clone(),
+                                        body: t.body.clone(),
+                                        transport: t.transport.clone(),
+                                        properties: t.properties.clone(),
+                                        type_annotation: t.type_annotation.clone(),
+                                        is_self_recursive: t.is_self_recursive.clone(),
+                                        has_non_tail_self_call: t.has_non_tail_self_call.clone(),
+                                        match_pattern: t.match_pattern.clone(),
+                                        module_item_kind: t.module_item_kind.clone(),
+                                        declaration_marker: t.declaration_marker.clone(),
+                                        declaration: Some(od.clone()),
+                                        expr_data: t.expr_data.clone(),
+                                    })
+                                } else {
+                                    t.clone()
+                                }
+                            }
+                            std::option::Option::None => t.clone(),
                         }
                     }
-                    std::option::Option::None => carrier.clone(),
                 }
             }
         }
@@ -3442,7 +3446,7 @@ Rc::new(Node {
     params: sf.params.clone(),
     inferred: match applied.clone() {
     Some(t) => Some(Rc::new(InferredNode::Resolved {
-    node: stamp_record_self_ref_head_declaration(substitute_generics(t.clone(), subst.clone(), si.clone()), inst.owner_decl.clone(), si.clone(), scope.type_env.clone()),
+    node: substitute_generics(stamp_record_self_ref_template_head(t.clone(), inst.owner_decl.clone(), scope.type_env.clone()), subst.clone(), si.clone()),
 })),
     std::option::Option::None => Some(Rc::new(InferredNode::CompilerError {
     message: v1_rt::concat("record_lit_instantiated_fields: template field ".to_string(), v1_rt::concat(sf.name.clone(), " has no resolved type form; the resolver invariant was broken".to_string())),
@@ -23715,12 +23719,7 @@ pub struct RecordFieldInferContext {
     pub uninstantiated_owner_param_names: Rc<Vec<String>>,
 }
 
-pub fn canonicalize_field_container_head(
-    n: Rc<Node>,
-    env: Rc<TypeEnv>,
-    module_name: String,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Node> {
+pub fn canonicalize_field_container_head(n: Rc<Node>) -> Rc<Node> {
     if ((n.connective.clone() != Connective::NoConnective)
         || ((n.children.clone().len() as i64) == 0))
     {
@@ -23972,18 +23971,9 @@ pub fn infer_record_field_init(
             Some(expected_node) => {
                 let got_node = crate::v1_compiler_infer_types::resolved_type(ar_typed.clone());
                 let got_value = expression_value_type(ar_typed.clone());
-                let expected_field_container = canonicalize_field_container_head(
-                    expected_node.clone(),
-                    scope.type_env.clone(),
-                    scope.module_name.clone(),
-                    scope.type_env.source_indices.clone(),
-                );
-                let produced_field_container = canonicalize_field_container_head(
-                    got_node.clone(),
-                    scope.type_env.clone(),
-                    scope.module_name.clone(),
-                    scope.type_env.source_indices.clone(),
-                );
+                let expected_field_container =
+                    canonicalize_field_container_head(expected_node.clone());
+                let produced_field_container = canonicalize_field_container_head(got_node.clone());
                 let field_cardinality_diags =
                     if direct_call_formal_has_unbound_type_variable(field_conformance_type.clone())
                     {
