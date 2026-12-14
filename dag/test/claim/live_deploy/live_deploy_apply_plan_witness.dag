@@ -17,6 +17,7 @@ import gunbc.auth.tracker_web_oauth_client { tracker_web_test_console_readback_o
 import test.claim.live_deploy.apply_emission_projection { claim_oidc_now_for }
 import gunbc.host.host_effect { HostEffectIntent, HostOs, SshShell, EmitArtifactThenThinRun, BootstrapFragment, ThinInvocation, LiveDeployRetract, host_effect_identity_evidence }
 import gunbc.fleet.fleet_intent { srv1_host }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
 import gunbc.host.host_effect_realize { realize_live_deploy_apply_on_host, deploy_apply_ports_on_host, deploy_apply_run_legs, DeployApplyPorts, ApplyRunOk, ApplyRunFailed }
 import gunbc.owned_directory { directory_acl_grant_set_words }
 import gunbc.live_deploy.apply_legs { ApplyLegAclGrant,
@@ -813,11 +814,15 @@ fn dedicated_dir_spec(base: DeploymentSpec) -> DeploymentSpec {
 }
 
 fn dedicated_group_legs(spec: DeploymentSpec) -> List<DeployApplyLeg> {
+  // THE ROSTER ANSWERS THE SPEC THE GROUP RECEIVES, not the bare base: the dedicated .git-child demands
+  // live in the dedicated row's directories (dedicated_dir_spec), and the plan's DirectoryRoot members --
+  // the install decisions the group's claim filter reads -- mint from THOSE demands. Minting the roster
+  // from the bare spec would hide the demands from the plan and the group would render no ensure legs.
   legs_of(p: deploy_apply_git_worker_subtree_group(
     spec: dedicated_dir_spec(base: spec),
     plan: full_install_plan(
       roster: concat(
-        deployment_member_roster(spec: spec),
+        deployment_member_roster(spec: dedicated_dir_spec(base: spec)),
         concat(
           map(dashboard_git_worker_directory_children, child => GitWorkerSubtree {
             path: dashboard_git_worker_subtree_path(instance: dedicated_probe_row(), child: child) as NonEmptyStr,
@@ -881,7 +886,7 @@ test fn the_git_worker_subtree_ensures_the_children_as_owned_directory_legs() ->
   let n_ensure = count_ensure_legs(legs: legs)
   let premise_is_diagnosed = any(legs, leg => match leg { ApplyLegDiagnosedCommand { step: st, command: _, diagnosis: _ } => st == "git-worker-subtree-premise"  _ => false })
   let regroup_names_shared_group = any(legs, leg => match leg {
-    ApplyLegCommand { step: st, command: c } => string_contains(s: join(concat([st], c.arguments), " "), pattern: "gunbc-attempt")
+    ApplyLegCommand { step: st, command: c } => string_contains(s: join(concat([st], c.arguments), " "), pattern: fleet_posix_worker_shared_group_name as String)
     _ => false
   })
   count(subtree_legs_for(spec: lab_spec())) == 0
