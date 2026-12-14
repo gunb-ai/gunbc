@@ -670,12 +670,16 @@ fn emit_partition_with_target(
       o: partition_inferred_tree(partition: partition),
       f: fn(tree) {
         if produced_module_bodies_declare_members(root: tree.root) {
+          // THE MEMBER ROUTE IS THE FILLER. This is the branch a module's members are emitted on -- the
+          // ambient-arrow branch above it is not -- so the channel this function was handed goes to the
+          // members, and the fold reaches a declared callee through emit_produced's scaffolded arrow.
           emit_module_body_members(
             tree: tree,
             target: target,
             realization_host: realization_host,
             kinds: kinds,
-            declarations: declarations
+            declarations: declarations,
+            resolved_declarations: resolved_declarations
           )
         } else {
           emit(tree: tree, target: target)

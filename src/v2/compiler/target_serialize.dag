@@ -1046,7 +1046,8 @@ fn project_nested_node_with_facts(
   target: TargetModel,
   tree: InferredTree,
   declarations: SymbolIndex,
-  patterns: List<Node>
+  patterns: List<Node>,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<TargetValueExpression> {
   match node.kind {
     TypeNode { connective: Conj } =>
@@ -1060,7 +1061,7 @@ fn project_nested_node_with_facts(
           tree: tree,
           declarations: declarations,
           handle_transform: fn(a, b, t) {
-            project_nested_node_with_facts(arrow: a, node: b, target: t, tree: tree, declarations: declarations, patterns: patterns)
+            project_nested_node_with_facts(arrow: a, node: b, target: t, tree: tree, declarations: declarations, patterns: patterns, resolved_declarations: resolved_declarations)
           }
         )
       }
@@ -1459,7 +1460,10 @@ fn target_serialize_bodied_arrow_from_model(
   if count(type_param_names(n: emitted)) > 0 {
     outcome_rejected(d: translate_generic_arrow_not_rendered_diagnostic(arrow: emitted))
   } else {
-    target_serialize_bodied_arrow_with_scaffolded_header(target: target, emitted: emitted, tree: tree, declarations: declarations)
+    // THE RELATION-ROW ROUTE HOLDS NO OCCURREENCE RECORDS: its InferredTree is {root, facts} and it is
+    // entered from the serializer, so it passes the explicit absent and a declared callee on that route
+    // refuses translate_reason_callable_callee_channel_absent. The module-member route is the filler.
+    target_serialize_bodied_arrow_with_scaffolded_header(target: target, emitted: emitted, tree: tree, declarations: declarations, resolved_declarations: optional_absent())
   }
 }
 
@@ -1472,7 +1476,8 @@ fn target_serialize_bodied_arrow_with_scaffolded_header(
   target: TargetModel,
   emitted: Node,
   tree: InferredTree,
-  declarations: SymbolIndex
+  declarations: SymbolIndex,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<TargetText> {
   bind_outcome(
     o: target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
@@ -1491,7 +1496,7 @@ fn target_serialize_bodied_arrow_with_scaffolded_header(
                   tree: tree,
                   declarations: declarations,
                   handle_transform: fn(a, b, t) {
-                    project_nested_node_with_facts(arrow: a, node: b, target: t, tree: tree, declarations: declarations, patterns: arm_patterns)
+                    project_nested_node_with_facts(arrow: a, node: b, target: t, tree: tree, declarations: declarations, patterns: arm_patterns, resolved_declarations: resolved_declarations)
                   }
                 ),
                 f: fn(expr) {
