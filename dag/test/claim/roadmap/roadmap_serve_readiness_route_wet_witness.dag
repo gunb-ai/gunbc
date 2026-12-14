@@ -134,12 +134,36 @@ type WetRun
       cleared: Bool,
     }
 
-// THE EFFECTS, every one of them inside the acquired branch — which is what makes the guard
-// structural rather than a check performed after the damage.
-fn wet_run(scratch: WetScratch) -> WetRun {
+// WHAT THE CLAIM WILL DO, decided BEFORE any of it happens. The plan is a value: it names each rooted
+// operation, in order, that the acquired branch would take, and a failed allocation receives none. The
+// decision is separate from the doing so that the guard can be OBSERVED rather than attempted: the pure
+// control reads the plan a supplied failed allocation is given, so nothing is tried and the absence of an
+// attempt is the fact under test. (Its first shape put that assertion on `wet_run` itself, so under the
+// red the control reached for shell.Mkdir.Parents and the hermetic harness refused the effect — answer
+// UNOBSERVED, not DID-NOT-HOLD — which cannot discriminate anything. A refusal by the harness is not a
+// verdict about the code.)
+type WetPlan
+  = WetPlanTaken { root: FilePath, effects: List<String> }
+  | WetPlanRefused { reason: String, effects: List<String> }
+
+fn wet_plan(scratch: WetScratch) -> WetPlan {
   match scratch {
-    WetScratchFailed { reason } => WetRunNotTaken { reason: reason, effects: [] }
-    WetScratchAcquired { root } => {
+    WetScratchFailed { reason } => WetPlanRefused { reason: reason, effects: [] }
+    WetScratchAcquired { root } =>
+      WetPlanTaken {
+        root: root,
+        effects: ["mkdir", "write", "drive-ready", "drive-refused", "cleanup"],
+      }
+  }
+}
+
+// THE EFFECTS, every one of them inside the acquired branch — which is what makes the guard
+// structural rather than a check performed after the damage. The executed list is the planned list,
+// so a claim that reads one cannot be told a story the other did not say.
+fn wet_run(scratch: WetScratch) -> WetRun {
+  match wet_plan(scratch: scratch) {
+    WetPlanRefused { reason, effects } => WetRunNotTaken { reason: reason, effects: effects }
+    WetPlanTaken { root, effects } => {
       let root_text = root as String
       let instance = wet_instance(root: root_text)
       let placed = shell.Mkdir.Parents(path: instance_receipts_dir(instance_root: root_text) as FilePath).success
@@ -148,7 +172,7 @@ fn wet_run(scratch: WetScratch) -> WetRun {
       let refused = serve_readyz(instance: instance, plan: fn() { refused_plan() })
       let cleared = shell.Remove.RecursiveForce(path: root).success
       WetRunTaken {
-        effects: ["mkdir", "write", "drive-ready", "drive-refused", "cleanup"],
+        effects: effects,
         stored: stored,
         placed: placed,
         answered: answered,
@@ -159,17 +183,21 @@ fn wet_run(scratch: WetScratch) -> WetRun {
   }
 }
 
-// THE GUARD, WITHOUT WAITING FOR A MINT TO FAIL. The allocation is a value, so the claim can hand the
-// failed verdict to the same `wet_run` the route drives: a supplied failed allocation must take NO
-// rooted effect — no directory, no snapshot, no handler drive, no cleanup — and keep its own words.
-// The red that removes the guard (route a failed allocation into the effects at an empty root, which
-// is precisely the state that wrote under `/receipts`) fails THIS label while the wet route label,
-// which always gets a real directory, still passes.
+// THE GUARD, WITHOUT WAITING FOR A MINT TO FAIL, AND WITHOUT MAKING THE CLAIM REACH FOR THE HOST.
+// The allocation is a value, so the claim hands the failed verdict to the SAME decision the route takes
+// and reads what it plans: a supplied failed allocation must be refused every rooted effect — no
+// directory, no snapshot, no handler drive, no cleanup — and keep its own words. Nothing here performs
+// an effect, so the harness has nothing to refuse and the assertion is the answer.
+//
+// The red removes the guard in the one place it lives: `wet_plan`'s failed arm is given the acquired
+// arm's plan at a root this claim never acquired — exactly the state that wrote under `/receipts`. THAT
+// fails THIS label, hermetically, while the wet route label — whose mint really succeeds, so it never
+// travels the failed arm — still passes.
 test fn a_failed_allocation_takes_no_effect_and_keeps_its_reason() -> Bool {
-  match wet_run(scratch: WetScratchFailed { reason: "supplied: the mint said nothing" }) {
-    WetRunNotTaken { reason, effects } =>
+  match wet_plan(scratch: WetScratchFailed { reason: "supplied: the mint said nothing" }) {
+    WetPlanRefused { reason, effects } =>
       effects == [] && reason == "supplied: the mint said nothing"
-    WetRunTaken { effects: _, stored: _, placed: _, answered: _, refused: _, cleared: _ } => false
+    WetPlanTaken { root: _, effects: _ } => false
   }
 }
 
