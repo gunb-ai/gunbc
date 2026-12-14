@@ -622,33 +622,12 @@ fn roadmap_event_append_after_no_operation_receipt(
             EventAppendRefused { id: env.id, step: "not-admitted", reason: "this event kind is not admitted after what the node's history already holds" }
         }
       } else if roadmap_event_kind_is_claimed(kind: event.kind) {
-        // THE RE-CLAIM LAW, AT THE APPEND ITSELF. A Claimed written over a claim the ledger law still
-        // reads OPEN is refused HERE — before the event file is written, before the operation receipt,
-        // before the commit and before the push — so a refused re-claim leaves the log byte-identical
-        // (read back and asserted so, durably, in test.claim.roadmap.roadmap_claim_balance_wet_witness).
-        // This is not a predicate a caller may skip: the generic append is the only way a Claimed
-        // reaches the log, and the answer comes from gunbc.roadmap.roadmap_event_log
-        // claim_reclaim_append_admission, which asks the claim-ledger law and never re-derives it. An
-        // UNESTABLISHED history refuses too, with the standing's own typed cause: not knowing whether a
-        // claim is open is not permission to open one (gunbc.design_argument::fail_closed).
-        // ADDITIVE, NEVER AN ALTERNATIVE (review 6325320094, P1). The re-claim law opening a door does not
-        // close the door that was already here: an ADMITTED Claimed still goes through the one guarded
-        // publish path, so the pre-existing issue-revision and node-membership admission keeps its hold on
-        // Claimed appends. A fresh Claimed parented at a claim the log has already moved past is a fork —
-        // two children of one claim, two tips — and a fork is refused as a revision conflict whatever the
-        // ledger would have said about the claim. Witnessed durably by
-        // a_claimed_with_a_stale_parent_is_refused_as_a_revision_conflict_and_the_log_is_unchanged, whose
-        // red is the bypass this sentence forbids (red-control/claim-balance-parent-admission-bypass-v3).
-        let admission = claim_reclaim_append_admission(envs: envelopes)
-        match admission {
-          ReClaimAdmitted => roadmap_event_publish_if_parent_admitted(
-            layout: layout, event: event, env: env, operation: operation, receipt_path: receipt_path,
-            expected_commit: expected_commit, envelopes: envelopes)
-          ReClaimRefusedOverOpen { latest: _ } =>
-            EventAppendRefused { id: env.id, step: re_claim_append_step(admission: admission), reason: re_claim_append_refusal_text(admission: admission) }
-          ReClaimRefusedUnestablished { latest: _, reason: _ } =>
-            EventAppendRefused { id: env.id, step: re_claim_append_step(admission: admission), reason: re_claim_append_refusal_text(admission: admission) }
-        }
+        // PROBE claim-balance-append-refusal: THE RE-CLAIM LAW IS NOT HERE. A Claimed is published like any
+        // other admitted kind, with no question asked of the ledger, so a re-claim over a claim the law reads
+        // OPEN reaches the log.
+        roadmap_event_publish_if_parent_admitted(
+          layout: layout, event: event, env: env, operation: operation, receipt_path: receipt_path,
+          expected_commit: expected_commit, envelopes: envelopes)
       } else { roadmap_event_publish_if_parent_admitted(
           layout: layout, event: event, env: env, operation: operation, receipt_path: receipt_path,
           expected_commit: expected_commit, envelopes: envelopes) }
