@@ -2995,7 +2995,7 @@ fn last_claimed_on_chain(chain: List<RoadmapEventEnvelope>) -> RoadmapEventEnvel
   match chain.first() {
     Absent => none
     Present { value: e } => match last_claimed_on_chain(chain: chain.skip(n: 1)) {
-      Present { value: later } => Present { value: later }
+      Present { value: later } => if roadmap_event_kind_is_claimed(kind: e.event.kind) { Present { value: e } } else { Present { value: later } }
       Absent => if roadmap_event_kind_is_claimed(kind: e.event.kind) { Present { value: e } } else { none }
     }
   }
