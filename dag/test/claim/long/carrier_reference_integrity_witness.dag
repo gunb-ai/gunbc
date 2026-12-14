@@ -166,10 +166,14 @@ fn is_resolved(ref: DeclarationRef, facts: List<DeclFact>, modules: List<ModuleD
 // home's feed (resolve_declaration_ref matches the module row and the name), so the fold resolves
 // each home's refs against only that home's rows and carries a Bool — no global fact/module list is
 // accumulated across ~35 homes (the first whole-union attempt accumulated every parsed subtree and
-// facts and was OOM-Killed twice past the 24 GB cgroup cap; UNOBSERVED, not verdicts). THE FRONT-END
-// PREPARATION IS HOISTED OUT OF THE FOLD: one dag_prepared_grammar / dag_prepared_lex for the whole
-// claim, exactly as gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run
-// requires — each keyed read then costs a read plus parse, not a re-preparation of the grammar.
+// facts and was OOM-Killed twice — exit 137 with the oom_kill counter incrementing; an OOM kill,
+// exhaustion of the visible 24GB limit NOT established; UNOBSERVED, not verdicts). THE FRONT-END
+// PREPARATION IS PER-READ, NOT HOISTED: the fold step acquires its OWN dag_prepared_grammar /
+// dag_prepared_lex for each keyed read, pricing
+// gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run literally — "each
+// keyed read costs a front-end preparation today". The hoisted-shared shape OOM-kills at the
+// src/v2/lang/node.dag parse (sightings in the concern row); the shared-shape mechanism is owned
+// by the retention owner (bold-owl-700), hypothesis recorded, UNRESOLVED.
 fn carrier_home_resolves(
   h: String,
   refs_for_h: List<DeclarationRef>,
@@ -275,9 +279,10 @@ fn carrier_targets_a_withheld_home(r: DeclarationRef) -> Bool {
 // home population — asserted purely (no reads) by carrier_split_disjoint_and_complete(), run by
 // BOTH claims over the ONE partition both claims consume (carrier_partition()), so the split
 // cannot silently drop, duplicate, or PARTITION-DIVERGE a home; each distinct home is opened
-// exactly once across the module. COST NOTE: each claim hoists its own dag_prepared_grammar /
-// dag_prepared_lex (two preparations per run instead of one); there is no cache or memo to share,
-// so this is the honest cost of the split, cited to the same ruling.
+// exactly once across the module. COST NOTE: the fold acquires its dag_prepared_grammar /
+// dag_prepared_lex PER KEYED READ (one preparation per distinct home read, inside the fold step);
+// there is no cache or memo to share, so the split adds no preparation beyond the reads themselves
+// — the honest cost, cited to the same ruling.
 fn carrier_union_refs() -> List<DeclarationRef> {
   concat(
     concat(hand_authored_production_doc_declaration_refs(), roster_registry_declaration_refs()),
