@@ -116,6 +116,14 @@ pub(super) fn observe_whole_source_subject(subject_root: &Path) -> Result<String
         }
         files.push(path);
     }
+    // RED CONTROL (L2a fold): drop the optional manifests from the observed set AFTER the admissibility
+    // check. The pinned digest moves (Cargo.toml no longer enters the subject) while the directory
+    // negative control still refuses upstream (the check runs before this retain), so this red flips ONLY
+    // the pinned-output control.
+    files.retain(|p| {
+        let n = p.file_name().unwrap_or_default();
+        n != "Cargo.toml" && n != "Cargo.lock"
+    });
     files.sort();
     let mut h = sha2::Sha256::new();
     for path in &files {
