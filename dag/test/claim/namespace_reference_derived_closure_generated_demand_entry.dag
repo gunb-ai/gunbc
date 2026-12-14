@@ -1,0 +1,316 @@
+module test.claim.namespace_reference_derived_closure_generated_demand_entry
+
+// GENERATED-PROVIDER DEMANDS ENTER THE REFERENCE-DERIVED CLOSURE (gunbc.plans.names_without_imports
+// / namespace-reference-derived-closure, provider-demand entry leaf; manager approval msg_48df2a17
+// of the compiler-generated route: the realization pass supplies the compile's own
+// GeneratedProviderDemand rows alongside the closure it already supplies -- the exact class of
+// keyed_import_facts, per #17774 running-program-closure-is-compiler-generated).
+//
+// THE SUBJECT is dag/test/fixture/reference_derived_demand_entry.dag: a ZERO-IMPORT file whose one
+// body crosses a host-text value into the v2.std.text.String formal of string_is_empty. The
+// compiler mints a GeneratedProviderDemand (cause GeneratedConversionRoute) naming the conversion
+// plan's route, std.coercion unicode_scalar_unfold -- a module NOTHING IN THE FILE SPELLS (its
+// import list is empty and its only reference path names v2.std.text). A reference-derived closure
+// that misses the route module drops a module the program needs -- the witness of
+// test.claim.host_text_crossing_entry_witness compiled at all only because entry-resolve ACQUIRED
+// the route module outside any authored import.
+//
+// THE ARM: the witness-composed located chain (source refs -> source-root ingest -> located roots
+// -> pool -> resolved fold), the SAME five producers the acceptance witness composes, with the
+// population as DATA: the subject's keyed file plus the keyed files of the modules its spelled
+// reference paths resolve into (read through the keyed door, never a hand list of corpus files).
+// The fold answers the subject's owner set -- or REFUSES when the population cannot support the
+// resolution (the fail-closed leg pins that no absence is ever reported as an empty dependency
+// set; EXECUTED at this tree: with the spelled owner's keyed file absent the fold answers
+// reference_derived_graph_unreadable_roots, never a silent zero).
+//
+// THE RED / TWIN: reference_derived_closure_includes_the_demand_owner, at a tree before the fold
+// arm consumes the supplied demand rows: DID-NOT-HOLD -- the fold's edges for the subject carry
+// only the spelled owner; no producer can name std.coercion, which is spelled nowhere. THE
+// ACCEPTED TWIN is the same claim, held, at the head carrying the realization row + the fold arm;
+// the twin's fold additionally calls the seam, so this module's pre-row runs stay clean (they
+// never call the self-call carrier). The Refused-vs-empty units for the seam itself live in
+// companion module test.claim.namespace_reference_derived_closure_generated_demand_facts, which
+// runs only with the row.
+//
+// Zero import lines: v2 has no ambient binding (#17423); every reference spells its full path.
+
+data demand_subject_module: String = "test.fixture.reference_derived_demand_entry"
+data demand_subject_path: String = "dag/test/fixture/reference_derived_demand_entry.dag"
+data demand_spelled_owner_module: String = "v2.std.text"
+data demand_owner_module: String = "std.coercion"
+
+// The fold's verdict as data: Accepted with its edges, or Refused. Local to this claim -- the
+// real-module slice's carrier is not loaded by this entry (no import: the series rule).
+// A refusal NAMES its arm and its reason (manager msg_e8b784c3): a refusal for some other cause
+// can never masquerade as the RED, whose classification is arm == "demand" with the
+// provider_demand_rows_unobserved reason from the production fold arm.
+type DemandFoldVerdict
+  = DemandFoldAccepted { edges: List<String> }
+  | DemandFoldRefused { arm: String, reason: String }
+
+fn demand_pool_roots() -> List<String> {
+  ["dag", "src/v2"]
+}
+
+// THE SUBJECT MUST BE IN THE RUNNING PROGRAM: this call is why the loader acquires and the
+// typecheck projects demands for the fixture file at all. The crossing value must be REAL (a host
+// text value into the String formal); it flows, nothing is discarded.
+fn demand_crosses_in_this_program() -> Bool {
+  !test.fixture.reference_derived_demand_entry.host_text_crosses(s: "demand-entry-witness")
+}
+
+test fn demand_subject_crosses_in_this_program() -> Bool {
+  demand_crosses_in_this_program()
+}
+
+fn demand_distinct(xs: List<String>) -> List<String> {
+  std.list.distinct_by_key(xs: xs, key: fn(x) { x })
+}
+
+fn demand_contains(xs: List<String>, item: String) -> Bool {
+  std.algebra.count_equal(xs: xs, item: item, eq: v2.std.text.string_eq) > 0
+}
+
+fn demand_keyed_paths(module_name: String) -> List<String> {
+  std.algebra.list_map(
+    xs: v2.lens.module_graph.module_declaration_facts_via_read(module_name: module_name),
+    f: fn(fact) { fact.path }
+  )
+}
+
+fn demand_snoc_all(base: List<String>, more: List<String>) -> List<String> {
+  std.algebra.fold_list_right(xs: more, empty: base, snoc: fn(acc, x) { std.algebra.list_snoc_item(xs: acc, item: x) })
+}
+
+// THE POPULATION as data: the subject's keyed file plus the keyed FILES of the transitive IMPORT
+// closure of the module names its spelled references reach into (the spelled owner) and of the
+// kernel home (its bare annotation heads; the acceptance witness carries std.types for the same
+// reason). IMPORT closure, not a hand list of corpus files: a pool member's provider must RESOLVE
+// (the resolve walk admits every root's imports; a refused provider makes every subject naming one
+// of its declarations refuse -- EXECUTED at this tree: without std.optional -- v2.std.text's own
+// import -- the subject's resolve answers declarer_refused + resolve_module_not_found, never an
+// edge). Names come from keyed import rows read through the keyed door, never a hand-written list.
+// THE ONE KEYED READ for the support population: the compiler's own module file read (prepared
+// grammar, keyed by module name; the same door the zero-import leg uses). It answers the file AND
+// the authored import names, so the closure walk below never reads a directory.
+fn demand_read(module_name: String) -> v2.compiler.module_file_read.ModuleFileReading {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.compiler.module_file_read.module_source_read(
+        module_name: module_name,
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()
+      )
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      v2.compiler.module_file_read.ModuleFileAbsent { path: "", established: false, cause: "prepared-grammar-refused" }
+  }
+}
+
+fn demand_import_names_of(names: List<String>) -> List<String> {
+  std.algebra.fold_list_right(
+    xs: names,
+    empty: [],
+    snoc: fn(acc, n) {
+      match demand_read(module_name: n) {
+        v2.compiler.module_file_read.ModuleFileRead { path: _, declared_module: _, imports: lines } =>
+          demand_snoc_all(acc, lines)
+        _ => acc
+      }
+    }
+  )
+}
+
+// Bounded fixed point: five saturation rounds over the keyed import door. The fold is idempotent
+// once no name introduces a new module, so extra rounds add nothing.
+fn demand_closure(names: List<String>) -> List<String> {
+  demand_step(names: demand_step(names: demand_step(names: demand_step(names: demand_step(names: names)))))
+}
+
+fn demand_step(names: List<String>) -> List<String> {
+  demand_distinct(xs: demand_snoc_all(base: names, more: demand_import_names_of(names: names)))
+}
+
+fn demand_files_of(names: List<String>) -> List<String> {
+  std.algebra.fold_list_right(
+    xs: names,
+    empty: [],
+    snoc: fn(acc, n) {
+      match demand_read(module_name: n) {
+        v2.compiler.module_file_read.ModuleFileRead { path: p, declared_module: _, imports: _ } =>
+          std.algebra.list_snoc_item(xs: acc, item: p)
+        _ => acc
+      }
+    }
+  )
+}
+
+fn demand_base_names() -> List<String> {
+  [demand_spelled_owner_module, "std.types"]
+}
+
+fn demand_population() -> List<String> {
+  demand_distinct(
+    xs: demand_snoc_all(base: [demand_subject_path], more: demand_files_of(names: demand_closure(names: demand_base_names())))
+  )
+}
+
+// The clause-f growth: unrelated witness-fixture consumers and their provider (with their imports)
+// added to the population -- real files the loader holds, unrelated to the subject; the answer must
+// not move. (A v2-tree growth module was tried and REJECTED for cost, not semantics: any module
+// importing v2.std.node drags its whole provider resolution into every fold of this leg, hours per
+// run on this host; the arm needs only real unrelated files, and these are.)
+fn demand_grown_names() -> List<String> {
+  demand_snoc_all(base: demand_base_names(), more: demand_growth_names())
+}
+
+fn demand_growth_names() -> List<String> {
+  ["test.fixture.reference_derived_graph.consumer_both", "test.fixture.reference_derived_graph.consumer_call_only", "test.fixture.reference_derived_graph.provider"]
+}
+
+fn demand_grown_population() -> List<String> {
+  demand_distinct(
+    xs: demand_snoc_all(base: demand_population(), more: demand_files_of(names: demand_closure(names: demand_grown_names())))
+  )
+}
+
+// SET B, production: the import-list arm, from the ordinary source read. FAIL-CLOSED: a refused
+// read is a failed claim, not an empty list -- only an accepted read whose lines are [] observes
+// "authored no imports".
+test fn demand_subject_authors_no_imports() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_file_read.module_source_read(
+        module_name: demand_subject_module,
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()
+      ) {
+        v2.compiler.module_file_read.ModuleFileRead { path: _, declared_module: declared, imports: lines } =>
+          declared == demand_subject_module && std.algebra.is_empty(xs: lines)
+        _ => false
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn demand_located_roots(population_paths: List<String>) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.LocatedModuleRoot>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.lens.module_graph.source_refs_from_declared(
+      declared: std.algebra.list_map(xs: population_paths, f: fn(p) { v2.lens.module_graph.ModuleDeclarationFact { module: "", path: p } }),
+      pool_roots: demand_pool_roots()
+    ),
+    f: fn(refs) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
+        f: fn(ingest) {
+          v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest)
+        }
+      )
+    }
+  )
+}
+
+fn demand_fold_of_pool(pool: v2.lens.module_graph.ReferenceDerivedPool) -> DemandFoldVerdict {
+  match v2.lens.module_graph.emit_reference_edges_for_importer(
+    fact: v2.lens.module_graph.ModuleDeclarationFact { module: "", path: demand_subject_path },
+    pool: pool
+  ) {
+    v2.std.diagnostic.Accepted { value: fold_value, diagnostics: _ } =>
+      if v2.lens.module_graph.reference_derived_edge_fold_is_total(fold: fold_value) {
+        // RED-STATE FOLD: the reference arm ONLY. The union with the demand-owner arm over the
+        // same importer fact -- the shape the production collection point assembles once the host
+        // row realizes the seam -- arrives with that row (the GREEN commit). It cannot be wired
+        // now: calling the un-realized carrier diverges (TailDivergenceExceeded, EXECUTED at this
+        // tree), which is exactly why manager msg_e8b784c3 keeps seam declaration and host row in
+        // one landing, staged per the two-round staging class.
+        DemandFoldAccepted {
+          edges: demand_distinct(xs: std.algebra.list_map(xs: fold_value.edges, f: fn(edge) { edge.target_module }))
+        }
+      } else {
+        // An incomplete fold (the importer counted unreadable: its resolve refused) is the
+        // production REFUSAL (outcome_from_reference_derived_edge_fold refuses on exactly this
+        // first unreadable root) -- never an empty dependency set.
+        DemandFoldRefused { arm: "reference", reason: "reference_fold_incomplete" }
+      }
+    v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
+      DemandFoldRefused { arm: "reference", reason: demand_reason_of(diagnostics: diagnostics) }
+  }
+}
+
+fn demand_reason_of(diagnostics: v2.std.diagnostic.NonEmptyDiagnostics) -> String {
+  v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: diagnostics)
+}
+
+// The verdict row for probes and the handback: what the fold answered, and if it refused, WHICH
+// arm and WHY. The RED classification row for the PR is this string at the full population while
+// the seam table has no production rows: demand:provider_demand_rows_unobserved.
+fn demand_fold_verdict_row(verdict: DemandFoldVerdict) -> String {
+  match verdict {
+    DemandFoldAccepted { edges: edges } => "accepted"
+    DemandFoldRefused { arm: arm, reason: reason } => v2.std.text.string_join(fields: [arm, ":", reason], separator: "")
+  }
+}
+
+fn demand_fold_edges(population_paths: List<String>) -> DemandFoldVerdict {
+  match demand_located_roots(population_paths: population_paths) {
+    v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } =>
+      demand_fold_of_pool(pool: v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop))
+    v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
+      DemandFoldRefused { arm: "located", reason: demand_reason_of(diagnostics: diagnostics) }
+  }
+}
+
+// Baseline of the arm: with the spelled owner's keyed file in the population, the fold resolves
+// the qualified reference and the subject's set contains its owner.
+test fn demand_reference_arm_resolves_the_qualified_callee() -> Bool {
+  match demand_fold_edges(population_paths: demand_population()) {
+    DemandFoldAccepted { edges: edges } =>
+      demand_contains(xs: edges, item: demand_spelled_owner_module)
+    DemandFoldRefused { arm: _, reason: _ } => false
+  }
+}
+
+// THE FAIL-CLOSED LEG: drop the spelled owner's file from the population and the fold REFUSES
+// (reference_derived_graph_unreadable_roots) -- an unresolvable reference is never reported as an
+// empty dependency set. Absence of observation refuses. The refusal must come from the LOCATED or
+// REFERENCE arm (the population cannot support the resolve), never the demand arm: a demand-arm
+// refusal here would mean this leg is not testing what it claims (manager msg_e8b784c3).
+test fn demand_fold_refuses_when_owner_unresolvable() -> Bool {
+  match demand_fold_edges(population_paths: [demand_subject_path]) {
+    DemandFoldAccepted { edges: _ } => false
+    DemandFoldRefused { arm: arm, reason: _ } => arm != "demand"
+  }
+}
+
+// THE RED / THE HANDBACK CLAIM: the reference-derived dependency set of the subject includes the
+// module the compiler's own typecheck projected as the conversion route's owner. Before the fold
+// arm consumes the supplied demand rows: DID-NOT-HOLD. After: HELD.
+test fn reference_derived_closure_includes_the_demand_owner() -> Bool {
+  match demand_fold_edges(population_paths: demand_population()) {
+    DemandFoldAccepted { edges: edges } =>
+      demand_contains(xs: edges, item: demand_spelled_owner_module) && demand_contains(xs: edges, item: demand_owner_module)
+    // The executed RED: the reference-only fold answers without std.coercion. Post-H2 (demand arm
+    // wired, host row realizing the seam) this same leg reads the owner and holds.
+    DemandFoldRefused { arm: _, reason: _ } => false
+  }
+}
+
+// CLAUSE-f CONTROL: growing the population with unrelated keyed files cannot move the subject's
+// set -- the answer comes from what ITS references resolved to; the supplied demand rows are
+// keyed by DeclarationRef identity, so unrelated files add neither edges nor rows. Holds at every
+// head, independent of the RED above.
+test fn demand_owner_set_is_pool_independent() -> Bool {
+  match demand_fold_edges(population_paths: demand_population()) {
+    DemandFoldAccepted { edges: base } =>
+      match demand_fold_edges(population_paths: demand_grown_population()) {
+        DemandFoldAccepted { edges: grown } => demand_sets_agree(a: base, b: grown)
+        DemandFoldRefused { arm: _, reason: _ } => false
+      }
+    DemandFoldRefused { arm: _, reason: _ } => false
+  }
+}
+
+fn demand_sets_agree(a: List<String>, b: List<String>) -> Bool {
+  demand_contains(xs: a, item: demand_spelled_owner_module) == demand_contains(xs: b, item: demand_spelled_owner_module) &&
+    demand_contains(xs: a, item: demand_owner_module) == demand_contains(xs: b, item: demand_owner_module)
+}

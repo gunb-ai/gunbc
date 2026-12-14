@@ -1,0 +1,316 @@
+module gunbc.instruments.nrdfc_demand_probe
+import std.optional { Absent, Present }
+
+// THROWAWAY DIAGNOSTIC (evidence branch only, not for PR): does the reference arm REFUSE for the
+// zero-import demand fixture subject, or answer zero edges? String-only return (run route prints
+// returned values on rc=2). Counts are unary marks to avoid an Int-to-string helper.
+
+data probe_subject_module: String = "test.fixture.reference_derived_demand_entry"
+
+fn probe_marks(xs: List<String>) -> String {
+  v2.std.text.string_join(fields: std.algebra.list_map(xs: xs, f: fn(_x) { "|"}), separator: "")
+}
+
+fn probe_targets(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> String {
+  v2.std.text.string_join(
+    fields: std.algebra.list_map(xs: edges, f: fn(e) { v2.std.text.string_join(fields: [e.path, "=>", e.target_module, ":", if e.target_declared { "T" } else { "F" }], separator: "") }),
+    separator: ", "
+  )
+}
+
+fn probe_accepted(edges: List<v2.lens.module_graph.ModuleDependencyEdge>, importer_marks: String) -> String {
+  v2.std.text.string_join(fields: ["ACCEPTED importers=", importer_marks, " edges=", probe_marks(xs: std.algebra.list_map(xs: edges, f: fn(e) { e.path })), " targets=", probe_targets(edges: edges)], separator: "")
+}
+
+fn probe_locus(l: v2.std.diagnostic.Locus) -> String {
+  match l {
+    v2.std.diagnostic.Textual { file: f, extent: _ } => v2.std.node.symbol_lexeme(sym: f)
+    _ => "?"
+  }
+}
+
+fn probe_rejected(ds: v2.std.diagnostic.NonEmptyDiagnostics, importer_marks: String) -> String {
+  v2.std.text.string_join(fields: ["REJECTED importers=", importer_marks, " head=", v2.std.node.symbol_lexeme(sym: ds.head.reason), "@", probe_locus(l: ds.head.at), " tail=", probe_marks(xs: std.algebra.list_map(xs: ds.tail, f: fn(d) { v2.std.node.symbol_lexeme(sym: d.reason) }))], separator: "")
+}
+
+fn probe_fold(importers: List<v2.lens.module_graph.ModuleDeclarationFact>, importer_marks: String) -> String {
+  match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: ["dag", "src/v2"],
+    importers: importers,
+    exclude_substrings: []
+  ) {
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => probe_accepted(edges: edges, importer_marks: importer_marks)
+    v2.std.diagnostic.Rejected { diagnostics: ds } => probe_rejected(ds: ds, importer_marks: importer_marks)
+  }
+}
+
+fn probe_run() -> String {
+  probe_fold(importers: probe_importers(), importer_marks: probe_marks(xs: std.algebra.list_map(xs: probe_importers(), f: fn(fact) { fact.path })))
+}
+
+fn probe_importers() -> List<v2.lens.module_graph.ModuleDeclarationFact> {
+  v2.lens.module_graph.module_declaration_facts_via_read(module_name: probe_subject_module)
+}
+
+// CHAIN FORM: the witness-composed five producers with the population as data, printing the
+// subject's edge targets for a given population spelled in argv -- here fixed to the two cases.
+
+data probe_subject_file: String = "dag/test/fixture/reference_derived_demand_entry.dag"
+
+fn probe_keyed_paths(module_name: String) -> List<String> {
+  std.algebra.list_map(
+    xs: v2.lens.module_graph.module_declaration_facts_via_read(module_name: module_name),
+    f: fn(fact) { fact.path }
+  )
+}
+
+fn probe_chain(population: List<String>) -> String {
+  match v2.std.diagnostic.bind_outcome(
+    o: v2.lens.module_graph.source_refs_from_declared(
+      declared: std.algebra.list_map(xs: population, f: fn(px) { v2.lens.module_graph.ModuleDeclarationFact { module: "", path: px } }),
+      pool_roots: ["dag", "src/v2"]
+    ),
+    f: fn(refs) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
+        f: fn(ingest) {
+          v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest)
+        }
+      )
+    }
+  ) {
+    v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } =>
+      match v2.lens.module_graph.emit_reference_edges_for_importer(
+        fact: v2.lens.module_graph.ModuleDeclarationFact { module: "", path: probe_subject_file },
+        pool: v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop)
+      ) {
+        v2.std.diagnostic.Accepted { value: fold_value, diagnostics: _ } =>
+          v2.std.text.string_join(fields: ["CHAIN ACCEPTED roots=", probe_marks(xs: std.algebra.list_map(xs: pop, f: fn(_r) { "r" })), " edges=", probe_marks(xs: std.algebra.list_map(xs: fold_value.edges, f: fn(e) { e.path })), " targets=", probe_targets(edges: fold_value.edges)], separator: "")
+        v2.std.diagnostic.Rejected { diagnostics: ds } =>
+          v2.std.text.string_join(fields: ["CHAIN FOLD REJECTED head=", v2.std.node.symbol_lexeme(sym: ds.head.reason)], separator: "")
+      }
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      v2.std.text.string_join(fields: ["CHAIN LOCATE REJECTED head=", v2.std.node.symbol_lexeme(sym: ds.head.reason)], separator: "")
+  }
+}
+
+fn probe_chain_full() -> String {
+  probe_chain(population: std.algebra.list_map(
+    xs: v2.std.text.string_join(fields: probe_keyed_paths(module_name: "v2.std.text"), separator: ","),
+    f: fn(_joined) { probe_subject_file }
+  ))
+}
+
+fn probe_chain_two() -> String {
+  probe_chain(population: probe_two_population())
+}
+
+fn probe_two_population() -> List<String> {
+  std.algebra.list_snoc_item(xs: [probe_subject_file], item: "src/v2/std/text.dag")
+}
+
+fn probe_chain_one() -> String {
+  probe_chain(population: [probe_subject_file])
+}
+
+fn probe_v2_dir() -> String {
+  v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.V2Tree)
+}
+
+fn probe_dag_dir() -> String {
+  v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.DagTree)
+}
+
+fn probe_chain_one_dag() -> String {
+  probe_chain_roots(population: [probe_subject_file], roots: ["dag"])
+}
+
+fn probe_chain_two_roots(roots: List<String>) -> String {
+  probe_chain_roots(population: probe_two_population(), roots: roots)
+}
+
+fn probe_chain_roots(population: List<String>, roots: List<String>) -> String {
+  match v2.std.diagnostic.bind_outcome(
+    o: v2.lens.module_graph.source_refs_from_declared(
+      declared: std.algebra.list_map(xs: population, f: fn(px) { v2.lens.module_graph.ModuleDeclarationFact { module: "", path: px } }),
+      pool_roots: roots
+    ),
+    f: fn(refs) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
+        f: fn(ingest) {
+          v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest)
+        }
+      )
+    }
+  ) {
+    v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } =>
+      match v2.lens.module_graph.emit_reference_edges_for_importer(
+        fact: v2.lens.module_graph.ModuleDeclarationFact { module: "", path: probe_subject_file },
+        pool: v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop)
+      ) {
+        v2.std.diagnostic.Accepted { value: fold_value, diagnostics: _ } =>
+          v2.std.text.string_join(fields: ["CHAIN ACCEPTED roots=", probe_marks(xs: std.algebra.list_map(xs: pop, f: fn(_r) { "r" })), " targets=", probe_targets(edges: fold_value.edges)], separator: "")
+        v2.std.diagnostic.Rejected { diagnostics: ds } =>
+          v2.std.text.string_join(fields: ["CHAIN FOLD REJECTED head=", v2.std.node.symbol_lexeme(sym: ds.head.reason)], separator: "")
+      }
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      v2.std.text.string_join(fields: ["CHAIN LOCATE REJECTED head=", v2.std.node.symbol_lexeme(sym: ds.head.reason)], separator: "")
+  }
+}
+
+fn probe_located_paths(population: List<String>, roots: List<String>) -> String {
+  match v2.std.diagnostic.bind_outcome(
+    o: v2.lens.module_graph.source_refs_from_declared(
+      declared: std.algebra.list_map(xs: population, f: fn(px) { v2.lens.module_graph.ModuleDeclarationFact { module: "", path: px } }),
+      pool_roots: roots
+    ),
+    f: fn(refs) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
+        f: fn(ingest) {
+          v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest)
+        }
+      )
+    }
+  ) {
+    v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } =>
+      v2.std.text.string_join(
+        fields: ["LOCATED ", v2.std.text.string_join(fields: std.algebra.list_map(xs: pop, f: fn(r) { r.path }), separator: ";")],
+        separator: ""
+      )
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      v2.std.text.string_join(fields: ["LOCATE REJECTED head=", v2.std.node.symbol_lexeme(sym: ds.head.reason)], separator: "")
+  }
+}
+
+fn probe_located_two() -> String {
+  probe_located_paths(population: probe_two_population(), roots: ["dag", "src/v2"])
+}
+
+fn probe_reasons(ds: v2.std.diagnostic.NonEmptyDiagnostics) -> String {
+  v2.std.text.string_join(
+    fields: std.algebra.list_map(
+      xs: std.algebra.list_snoc_item(xs: ds.tail, item: ds.head),
+      f: fn(d) { v2.std.text.string_join(fields: [v2.std.node.symbol_lexeme(sym: d.reason), "@", probe_at_file(d: d)], separator: "") }
+    ),
+    separator: ","
+  )
+}
+
+fn probe_resolve_of(population: List<String>) -> String {
+  match probe_pool_of(population: population) {
+    v2.std.diagnostic.Accepted { value: pool_pair, diagnostics: _ } =>
+      match std.algebra.list_at_optional(xs: pool_pair.roots, index: 0) {
+        Present { value: subject_root } =>
+          match v2.lens.reference_deps.admission_from_module_root(root: subject_root.root) {
+            v2.std.diagnostic.Rejected { diagnostics: ds } =>
+              v2.std.text.string_join(fields: ["ADMISSION REJECTED ", probe_reasons(ds: ds)], separator: "")
+            v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
+              match v2.compiler.name_resolve.resolve_in_context(context: pool_pair.pool.context, admission: admission).resolved {
+                v2.std.diagnostic.Rejected { diagnostics: ds2 } =>
+                  v2.std.text.string_join(fields: ["RESOLVE REJECTED ", probe_reasons(ds: ds2)], separator: "")
+                v2.std.diagnostic.Accepted { value: _resolved, diagnostics: _ } => "RESOLVE OK"
+              }
+          }
+        Absent => "NO SUBJECT ROOT"
+      }
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      v2.std.text.string_join(fields: ["LOCATE REJECTED ", probe_reasons(ds: ds)], separator: "")
+  }
+}
+
+type PoolPair {
+  pool: v2.lens.module_graph.ReferenceDerivedPool
+  roots: List<v2.lens.module_graph.LocatedModuleRoot>
+}
+
+fn probe_pool_of(population: List<String>) -> v2.std.diagnostic.Outcome<PoolPair> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.lens.module_graph.source_refs_from_declared(
+      declared: std.algebra.list_map(xs: population, f: fn(px) { v2.lens.module_graph.ModuleDeclarationFact { module: "", path: px } }),
+      pool_roots: ["dag", "src/v2"]
+    ),
+    f: fn(refs) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
+        f: fn(ingest) {
+          v2.std.diagnostic.bind_outcome(
+            o: v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest),
+            f: fn(pop) {
+              v2.std.diagnostic.outcome_accepted(
+                value: PoolPair {
+                  pool: v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop),
+                  roots: pop
+                }
+              )
+            }
+          )
+        }
+      )
+    }
+  )
+}
+
+fn probe_resolve_subject_only() -> String {
+  probe_resolve_of(population: [probe_subject_file])
+}
+
+fn probe_resolve_two() -> String {
+  probe_resolve_of(population: probe_two_population())
+}
+
+fn probe_at_file(d: v2.std.diagnostic.Diagnostic) -> String {
+  match d.at {
+    v2.std.diagnostic.Textual { file: f, extent: _ } => v2.std.node.symbol_lexeme(sym: f)
+    v2.std.diagnostic.NodeLocus { anchor: _ } => "node"
+    v2.std.diagnostic.SourcePortLocus { anchor: _, file: f, extent: _ } => v2.std.node.symbol_lexeme(sym: f)
+    v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: i } => v2.std.node.symbol_lexeme(sym: i)
+    v2.std.diagnostic.DeclarationLocus { declaration: syms } =>
+      v2.std.text.string_join(
+        fields: std.algebra.list_map(xs: syms, f: fn(sym) { v2.std.node.symbol_lexeme(sym: sym) }),
+        separator: "."
+      )
+  }
+}
+
+fn probe_facts_all_reasons() -> String {
+  match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: ["dag", "src/v2"],
+    importers: probe_importers(),
+    exclude_substrings: []
+  ) {
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } =>
+      v2.std.text.string_join(fields: ["FACTS OK edges=", probe_targets(edges: edges)], separator: "")
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      v2.std.text.string_join(fields: ["FACTS REJECTED ", probe_reasons(ds: ds)], separator: "")
+  }
+}
+
+fn probe_three_population() -> List<String> {
+  std.algebra.list_snoc_item(xs: probe_two_population(), item: "dag/std/types.dag")
+}
+
+fn probe_resolve_three() -> String {
+  probe_resolve_of(population: probe_three_population())
+}
+
+fn probe_chain_three() -> String {
+  probe_chain_roots(population: probe_three_population(), roots: ["dag", "src/v2"])
+}
+
+// RED classification row (manager msg_e8b784c3): the PRODUCTION demand fold arm at the subject
+// path, straight through the module_graph door. EXECUTED pre-H2 this must read exactly
+// demand:provider_demand_rows_unobserved -- the refusal is the seam table having no row for the
+// importer (absence of observation refuses, msg_100af307). Post-H2 it reads accepted with the
+// subject's providers as edges. Any other text means the RED is not the RED.
+fn probe_demand_arm_row() -> String {
+  match v2.lens.module_graph.demand_owner_edges_for_importer(
+    fact: v2.lens.module_graph.ModuleDeclarationFact { module: "", path: "dag/test/fixture/reference_derived_demand_entry.dag" }
+  ) {
+    v2.std.diagnostic.Accepted { value: fold_value, diagnostics: _ } =>
+      v2.std.text.string_join(fields: ["accepted edges=", probe_marks(xs: std.algebra.list_map(xs: fold_value.edges, f: fn(e) { e.target_module }))], separator: "")
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.text.string_join(fields: ["demand:", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)], separator: "")
+  }
+}

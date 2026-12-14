@@ -1847,6 +1847,99 @@ fn keyed_import_find_row(rows: List<List<String>>, path: String) -> Optional<Lis
   }
 }
 
+// THE PER-MODULE PROVIDER-DEMAND FACTS, compiler-supplied (gunbc.plans.names_without_imports /
+// namespace-reference-derived-closure, manager approval msg_48df2a17). Same carrier form as
+// keyed_import_facts above: a self-call declaration whose DeclarationRef names the seam
+// (gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both). The compiler's
+// realization pass REPLACES it with an ordinary function whose body is the literal table the
+// compile ITSELF projected: the GeneratedProviderDemand list its typecheck emitted
+// (v1_compiler_infer InferEmissions.provider_demands), grouped by the importer module each demand
+// was minted in, provider module names (the demand declaration's owning module) in first-seen
+// order, deduplicated. A conversion-route demand is a reference the resolve arm cannot see as a
+// path -- its provider module is a dependency the file has, so the closure must hear it from the
+// compiler that minted it. No new mint site, no host door read at fold time: the compiler supplies
+// these rows ALONGSIDE the closure it already supplies, compiled data, the exact class of
+// keyed_import_facts. THE CANONICAL ROW SHAPE, stated once here: each row is a List<String> whose
+// HEAD is the importer's workspace path and whose TAIL, in order, are the provider module
+// names (dotted) its body crossed into. A compile the typecheck never reached for a module has no
+// rows and the synthesis REFUSES -- absence of observation refuses, it never answers empty.
+// THE ROWS ARE KEYED BY THE IMPORTER'S WORKSPACE PATH, the same grain as keyed_import_facts above
+// (the site span's file is the compiler's own attribution), so the fold asks with fact.path and
+// needs no second layout derivation.
+fn running_program_provider_demand_facts() -> List<List<String>> {
+  running_program_provider_demand_facts()
+}
+
+// THE KEYED DEMAND-ROW LOOKUP, the fold's one reader of the supplied table. Absent means this
+// compile never observed demand data for a module the fold is asking about -- the caller REFUSES,
+// it does not read Absent as "crosses nothing"; a one-element row (head only) means the compile
+// typechecked the module and projected zero crossings, a real production observation.
+fn keyed_provider_demand_fact_row(path: String) -> Optional<List<String>> {
+  match running_program_provider_demand_facts() {
+    Empty => Absent
+    Cons { head: row, tail: rest } => keyed_provider_demand_find_row(rows: Cons { head: row, tail: rest }, path: path)
+  }
+}
+
+fn keyed_provider_demand_find_row(rows: List<List<String>>, path: String) -> Optional<List<String>> {
+  match rows {
+    Empty => Absent
+    Cons { head: row, tail: rest } =>
+      match row {
+        Empty => keyed_provider_demand_find_row(rows: rest, path: path)
+        Cons { head: importer, tail: _ } =>
+          if importer == path { Present { value: row } } else { keyed_provider_demand_find_row(rows: rest, path: path) }
+      }
+  }
+}
+
+// THE DEMAND-OWNER EDGE ARM (provider-demand entry leaf, manager approval msg_48df2a17; hunk
+// split msg_bd5c9b3b / msg_341450e5: the fold's single consumer line belongs to this leaf's PR,
+// merged AFTER the bounded producer lands, per manager msg_f9c90c5b). One edge per supplied
+// provider name, keyed by declaration identity at the mint: the compiler typechecked this route
+// at THIS call site, so its owner module is a resolved dependency of the importer -- the same
+// status a qualified reference's owner carries. ABSENT REFUSES: a module this compile never
+// typechecked is an ABSENCE OF OBSERVATION, and absence of observation refuses -- it never answers
+// "no dependencies" (manager ruling msg_100af307; the same law that made the keyed route refuse
+// instead of silently zeroing). A PRESENT row with no providers (head only) is the production
+// observation "typechecked, projected zero crossings" and contributes no edge -- the two absences
+// are never collapsed, and the seam's claim units pin the grain. A present row's providers enter
+// as target_declared true: the compiler resolved the route declaration to emit the demand; a
+// name-table read is not needed (the owner arrives IN the row), so the located population gains no
+// new name-table demand.
+fn demand_owner_edges_for_importer(fact: ModuleDeclarationFact) -> Outcome<ReferenceDerivedEdgeFold> {
+  match keyed_provider_demand_fact_row(path: fact.path) {
+    Absent =>
+      outcome_rejected(
+        d: Diagnostic {
+          reason: ^provider_demand_rows_unobserved,
+          at: Textual { file: ^provider_demand_rows_unobserved, extent: WholeFile },
+          correction: Unavailable { reason: ExternalContractUnknown }
+        }
+      )
+    Present { value: row } =>
+      outcome_accepted(
+        value: ReferenceDerivedEdgeFold {
+          edges: match row {
+            Cons { head: _, tail: providers } => demand_edges_from_providers(path: fact.path, providers: providers)
+            Empty => []
+          },
+          unreadable_roots: Empty
+        }
+      )
+  }
+}
+
+fn demand_edges_from_providers(path: String, providers: List<String>) -> List<ModuleDependencyEdge> {
+  std.algebra.fold_list_right(
+    xs: providers,
+    empty: [],
+    snoc: fn(acc, provider) {
+      std.algebra.list_snoc_item(xs: acc, item: ModuleDependencyEdge { path: path, target_module: provider, target_declared: true })
+    }
+  )
+}
+
 // THE LIVE CLOSURE IS EXPANDED FROM THE ENTRY, NOT READ OFF A CORPUS-WIDE ADJACENCY. The question is
 // "which modules does THIS entry reach", so the only edges it may demand are those of modules it has
 // already reached: each visited path asks the one edge producer's keyed read
