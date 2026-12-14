@@ -1,6 +1,6 @@
 module v1.compiler.emit_rust
 
-import v1.compiler.infer_emit_info { declaring_span_key, type_decl_occurrence_binding, type_decl_resolution_at_identity }
+import v1.compiler.infer_emit_info { declaring_span_key, type_decl_occurrence_binding, type_decl_resolution_at_identity, type_decl_identity }
 import v1.std.core { expr_literal_string_optional, item_generic_param_names }
 import v1.compiler.infer_types { is_leaf_type }
 import v1.compiler.emit { render_target_name }
@@ -3685,28 +3685,39 @@ fn variant_pattern_nodes(node: Node) -> List<Node> {
 }
 
 // DOES THIS PATTERN NEED A LEAF ANSWER FOR THE DISAGREEING `leaf` -- and would that answer be WRONG
-// for some declaration it might meet? Refuse only where the bare-leaf answer bites: the pattern's
-// variants must be OWNED, per the summary index (identity-qualified variant_name_set -- the emitter's
-// own ownership data), by at least one MARKED declarer of the leaf. A pattern over variants only the
-// BARE declarer owns (the xdecl fixture's North/South/East/West beside the marked record `Placement`)
-// is answered correctly by leaf absence: absence is that declarer's own answer and its render is
-// bare. A variant owned by the MARKED declaration (or by both, like the twin's `Idle`) meeting a
-// scrutinee the other declaration also owns is the inverse-mismatch class -- no leaf answer exists to
-// mint -- and refuses located. A kernel/native mint owned by no summary answers false.
+// for some declaration it might meet? THE PATTERN CARRIES ITS OWN DECLARATION: inference reads the
+// scrutinee's resolved type once and stamps `parent_identity` on the occurrence
+// (std.target_representation VariantParentIdentity -- the same key the realization authority
+// rust_native_variant_spelling consults, whose BeforeInference arm already refuses emission rather
+// than guess). So the guard asks the SAME identity the emitter should have asked:
+//   - VariantParentIdentified(declaration): the pattern belongs to THAT declaration -- answer by its
+//     own marking. Marked into identity_shared -> the leaf-keyed RcPatternAnalysis would answer bare
+//     against an Rc scrutinee (the manager's C-class mismatch, msg_d4a06397) and refuses located;
+//     unmarked -> bare is that declaration's own answer, admitted even beside a marked homonym (the
+//     xdecl fixture's North/South/East/West, whose bare match must keep emitting -- a pattern's
+//     spelling is not a disagreement; two declarations are two facts).
+//   - VariantParentIdentified(kernel): a kernel mint owns no declaration under this leaf; false.
+//   - VariantParentUnrecovered / VariantParentBeforeInference: inference could NOT name the
+//     declaration this occurrence belongs to. That is exactly where a leaf-keyed answer would be
+//     minted for a family the tree cannot name -- FAIL CLOSED, matching the emitter's own
+//     BeforeInference refusal one screen away: any such occurrence meeting the disagreeing leaf
+//     refuses located rather than answering bare.
 fn variant_pattern_answers_for_leaf(pattern: MatchPattern, leaf: String, type_summaries: TypeSummaryIndex, identity_shared: Set<String>) -> Bool {
   match pattern {
-    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: _, parent_identity: _ } =>
-      match parent_enum {
+    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: _, parent_identity: pid } =>
+      let meets_leaf = match parent_enum {
         Present { value: pe } => qualified_last_segment(name: pe) == leaf
-        Absent =>
-          let bare_n = qualified_last_segment(name: n)
-          type_summary_keys_of_leaf(index: type_summaries, leaf: leaf) |> any(key =>
-            set_contains(identity_shared, key)
-              && match type_summary_at_key(index: type_summaries, key: key) {
-                   TypeSummaryFound { summary } => match map_get(summary.variant_name_set, bare_n) { Present { value: _ } => true Absent => false }
-                   _ => false
-                 }
-          )
+        Absent => qualified_last_segment(name: n) == leaf
+      }
+      match pid {
+        VariantParentIdentified { key: key } =>
+          match key {
+            VariantParentDeclaration { declaration: d } =>
+              set_contains(identity_shared, v1.compiler.infer_emit_info.type_decl_identity(owner_module: d.module_path, decl_name: d.decl_name))
+            VariantParentKernelType { kernel_name: _ } => false
+          }
+        VariantParentUnrecovered { cause: _ } => meets_leaf
+        VariantParentBeforeInference => meets_leaf
       }
     _ => false
   }
