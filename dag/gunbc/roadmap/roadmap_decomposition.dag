@@ -1898,6 +1898,37 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "a claim open past its declared deadline reported as an escalation, never as nothing", days: 2),
     ],
   ]),
+  // Follow-up of dispatched-claims-close-with-one-terminal-entry. Its parents are declared edges (not project
+  // membership): stage 0 waits on dispatched-claims-close-with-one-terminal-entry stage 2, and stage 1 -- the route
+  // readback that consumes the overdue receipt or performs the live dispositions -- waits on
+  // escalations-route-to-the-replan stage 0. NotDispatchable: held until the operator authorizes its staffing/writes.
+  decomposition(node: "historical-claims-ledger-remediation", waits_on: [
+    waits(item: "dispatched-claims-close-with-one-terminal-entry", from_stage: 2, into_stage: 0),
+    waits(item: "escalations-route-to-the-replan", from_stage: 0, into_stage: 1),
+  ], stages: [
+    [
+      leaf(label: "read-only reconciliation over the live log: re-read the current standing of all 46 claims by identity at a fresh read-on and classify each, no live append", days: 3),
+      leaf(label: "develop the claim-addressed terminal-disposition law and its controls on scratch against the pinned fixture, including the sweep-cannot-close and manufactured-ResultReturned refusals", days: 3),
+    ],
+    [
+      leaf(label: "read escalations-route-to-the-replan's recorded disposition or receipt for the 3 overdue (7a1caefaa4f1c988, 7e7bedd623161606, b817955dd8c5801d) as a reader and not a second emitter, assign a named owner to each of the 43 undeclared (41 no item plan, 2 item price with no days) and record each as planning debt without inventing a price", days: 3),
+    ],
+    [
+      leaf(label: "under the operator's recorded disposition of the exact claim ids over a fresh established chain/head under the conditional publication boundary, append the operator-determined abandoned releases and the claim-addressed terminal entries, settling each claim once, and read back each claim's actual disposition", days: 4),
+    ],
+  ]),
+  // Belt-side leaf CONSUMER + the forward grain/deadline policy. Its parent is the offered-leaf dispatch it consumes:
+  // roadmap-dispatch-carries-leaf stage 0 (which already depends transitively on the offer/frontier/coordinate owners).
+  decomposition(node: "roadmap-belt-chooses-the-leaf", waits_on: [
+    waits(item: "roadmap-dispatch-carries-leaf", from_stage: 0, into_stage: 0),
+  ], stages: [
+    [
+      leaf(label: "thread the offered leaf from roadmap-dispatch-carries-leaf once through timer launch, the claim's leaf coordinate and the dispatch brief (GUNBC_BELT_LEAF), with the timer refusal when no offered leaf is present and the admission when it is", days: 4),
+    ],
+    [
+      leaf(label: "render the three prospective cases -- a valid AtPath the plan priced, an invalid or foreign path refused at the grain guard, and a Pathless-on-undecomposed admitted and not on-time -- each consuming the existing grain guard and deadline authority, with an unpriced AtPath failed closed or given a recorded owned planning disposition", days: 3),
+    ],
+  ]),
   decomposition(node: "replan-criterion-and-decision-modeled", waits_on: [
     waits(item: "roadmap-typed-handback", from_stage: 0, into_stage: 1),
   ], stages: [
@@ -1930,7 +1961,7 @@ data roadmap_decompositions: List<WorkDecomposition> = [
     waits(item: "owed-replan-refuses-dispatch", from_stage: 0, into_stage: 0),
   ], stages: [
     [
-      leaf(label: "a disproved premise and a plan-defect lineage routed through the classifier to the node's owner instead of a fresh attempt, with today's continuation replayed before and after; an audit or review rejection of a dispatched attempt carried with its typed reasons (the existing ReplanEscalation FromGoalAudit / FromSupervisorVerdict carriers) as the escalation entry that settles its claim", days: 4),
+      leaf(label: "a disproved premise and a plan-defect lineage routed through the classifier to the node's owner instead of a fresh attempt, with today's continuation replayed before and after; an audit or review rejection of a dispatched attempt carried with its typed reasons (the existing ReplanEscalation FromGoalAudit / FromSupervisorVerdict carriers), and the FromClaimStanding source (#17989, gunbc.roadmap.roadmap_silent_claim silent_claim_escalation_of_standing) carried with its standing, as the escalation entry that settles its claim -- FromClaimStanding is consumed by this route so a claim open past its declared deadline reaches the replan here with no separate escalation procedure, the 3 overdue claims on the pinned log (7a1caefaa4f1c988, 7e7bedd623161606, b817955dd8c5801d) the concrete case", days: 4),
     ],
     [
       leaf(label: "the escalated-to-parent outcome routed by the same route, a three-level replay reaching the operator as one owed replan per level", days: 3),

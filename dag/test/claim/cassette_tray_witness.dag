@@ -2,7 +2,7 @@ module test.claim.cassette_tray_witness
 import std.types {Bool,Int,List,String}
 import std.measure {micrometer,millimeter}
 import extdeps.printing.fdm {build_envelope,Petg}
-import product.printing.print_recipe {PrintRecipe,a1_mini_petg_functional_v2}
+import product.printing.print_recipe {PrintRecipe,a1_mini_petg_functional_v2,MachineGcodeOfProfile}
 import product.printed_chassis.cassette_layout {TrayPrintProcess,a1_mini_tray_process,current_layout}
 import product.printed_chassis.tray {tray_realization,tray_realization_for,tray_join_size,tray_lock_trial,TrayRealization,TrayRealized,TrayRefused,tray_report,TrayReport,MinimumWithinAxisAlignedFamily,FeasibleOnly,BestFound,MinimumAgainstProvedLowerBound}
 import product.printed_chassis.puzzle_join {Connection,RunAlongZ,JoinSmall,JoinMedium,JoinLarge,JoinSize,PlainSeat,SplitSnap,SteppedUndercut,TabSpan,engages_wrongly,connections_exclude}
@@ -141,7 +141,7 @@ test fn the_tray_carries_one_of_each_lock_trial() -> Bool {
 // Refusals: a recipe that sets no brim leaves the bed allowance unknown; a join too large for the shortest seam
 // cannot hold its code there. Neither yields a tray.
 test fn a_brimless_recipe_and_an_unplaceable_join_refuse() -> Bool {
- let brimless=PrintRecipe {name:"brimless-fixture",material:Petg,machine:"fixture",filament:"fixture",process:"fixture",process_name:"fixture",process_overrides:[]}
+ let brimless=PrintRecipe {name:"brimless-fixture",material:Petg,machine:"fixture",filament:"fixture",process:"fixture",process_name:"fixture",process_overrides:[],machine_gcode:MachineGcodeOfProfile}
  let p=TrayPrintProcess {printer:"Bambu Lab A1 mini",envelope:a1_mini_tray_process.envelope,recipe:brimless,edge_clearance_each_side_um:micrometer(count: 500)}
  refused_with(r:realize(process:p),pattern:"brimless-fixture")
   && refused_with(r:tray_realization_for(process:a1_mini_tray_process,layout:current_layout(),size:JoinLarge,trial:tray_lock_trial),pattern:"cannot hold its code")
