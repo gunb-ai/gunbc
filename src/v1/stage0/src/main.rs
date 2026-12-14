@@ -627,20 +627,27 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         ))
     }
 
-    // `gunbc compiler-identity` (remote-compile-reuses-the-compiler-build L2a/L2b). Prints, on two lines,
-    // the whole-source-subject compiler identity for the submitted tree and the observed toolchain, and
-    // the whole-source-subject digest that identity was folded from -- both from the ONE shared derivation
-    // `cli_run::compiler_identity_for_subject`, so one exec yields `producer_compiler` (line 1) and
-    // `source_closure` (line 2) for `NativeCompilerArtifactRequest`. derive-never-pass-in: it reads the
-    // tree and the toolchain and mints the identity; there is no input through which a caller supplies it.
+    // `gunbc compiler-identity` (remote-compile-reuses-the-compiler-build L2a/L2b). Prints the whole-source-
+    // subject compiler identity for the submitted tree and the observed toolchain, as two LABELLED lines
+    // (`producer_compiler=…`, `source_closure=…`), both from the ONE shared derivation
+    // `cli_run::compiler_identity_for_subject`, so one exec yields both `producer_compiler` and
+    // `source_closure` for `NativeCompilerArtifactRequest` and the route parses each by LABEL -- position
+    // can never confuse them (srv1 finding msg_94bec6cf). derive-never-pass-in: it reads the tree and the
+    // toolchain and mints the identity; there is no input through which a caller supplies it.
     // The trait method is added to the generated dispatch mirror by the heal route.
     fn compiler_identity_verb(&self, subject_root: String, toolchain: String) -> ! {
         match v1_compiler::cli_run::compiler_identity_for_subject(
             std::path::Path::new(&subject_root),
             &toolchain,
         ) {
-            Ok((producer, source_closure)) => {
-                println!("{producer}\n{source_closure}");
+            Ok((source_subject, producer)) => {
+                println!(
+                    "{}",
+                    v1_compiler::cli_run::compiler_identity_output_lines(
+                        &source_subject,
+                        &producer
+                    )
+                );
                 std::process::exit(0);
             }
             Err(cause) => {

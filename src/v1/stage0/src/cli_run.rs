@@ -14803,6 +14803,15 @@ pub fn compiler_identity_for_subject(
     native_product_cache::observe_subject_and_producer(subject_root, toolchain)
 }
 
+/// THE LABELLED OUTPUT of `gunbc compiler-identity` (remote-compile-reuses-the-compiler-build L2b, srv1
+/// finding msg_94bec6cf). One labelled line per key axis -- `producer_compiler=…` then `source_closure=…` --
+/// so the remote route parses each value by LABEL and position can never be confused. The line ORDER is
+/// fixed too, but the labels are the source of truth. `cli_run::compiler_identity_for_subject` returns
+/// `(source_subject, producer)`; this is the single home that renders those two into the printed form.
+pub fn compiler_identity_output_lines(source_subject: &str, producer: &str) -> String {
+    format!("producer_compiler={producer}\nsource_closure={source_subject}")
+}
+
 /// Generic, temporary launcher for a successor-authored bootstrap operation whose import closure
 /// cannot enter the frozen v1 seed. All operation-specific facts arrive from the modeled CLI row;
 /// this declaration knows only source/declaration identity, named String bindings, an internal

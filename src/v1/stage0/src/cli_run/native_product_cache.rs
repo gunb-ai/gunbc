@@ -833,6 +833,23 @@ mod tests {
         );
     }
 
+    // LABEL PINNING (srv1 finding msg_94bec6cf): the printed form is labelled -- producer_compiler=… on the
+    // first line, source_closure=… on the second -- so the route reads each by LABEL, not position. This control
+    // pins BOTH the label text and the value each label carries; a swap of which digest goes under which label,
+    // or a label rename, flips it. The one-observation values are the two pinned digests above.
+    #[test]
+    fn the_compiler_identity_output_is_labelled_so_position_cannot_confuse_it() {
+        let printed = crate::cli_run::compiler_identity_output_lines(
+            "sha256:1589e24e63145c3712b6e4b1e58e0cf4854c39059d1782605012eb3e36e72738",
+            "sha256:9e22b7d0b51439f39ac6ff8197d850b928ac27dd9416eaf1944b2ae9fab71441",
+        );
+        assert_eq!(
+            printed,
+            "producer_compiler=sha256:9e22b7d0b51439f39ac6ff8197d850b928ac27dd9416eaf1944b2ae9fab71441\nsource_closure=sha256:1589e24e63145c3712b6e4b1e58e0cf4854c39059d1782605012eb3e36e72738",
+            "the subcommand must print producer_compiler= then source_closure=, each carrying its own pinned digest"
+        );
+    }
+
     // NEGATIVE CONTROL (side-chat P2-2): a manifest that exists but is NOT a regular file must REFUSE,
     // never be silently omitted into a "successful" identity. Here Cargo.lock is a DIRECTORY. This is the
     // red's target: restoring `path.is_file()` makes the directory fall through as absent and mint an
