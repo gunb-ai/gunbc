@@ -1,0 +1,38 @@
+module test.claim.same_module_data_call_witness
+
+// THE CLAIM-ROUTE TWIN OF THE RUN-ROUTE STANDING CONTROL
+// test.fixture.demand_acquired_run_route.same_module_data_entry (regression from the merge of
+// #17774 at e7f99214feb). Same broken shape -- a BARE call to a same-module DATA member from a
+// function body -- compiled on the route this harness runs: the claim batch's own demand-acquired
+// compile of this module. It is kept beside the run-route fixture, not instead of it: the fixture
+// is the control for the route that broke (`gunbc run` with an in-tree entry, per the manager's
+// ruling of 2026-12-14, msg_badfbafa -- no claim covered the run route and the regression reached
+// main), while this twin makes the same census corruption fail the ordinary claim gate at
+// parse-plus-lane time. Both would have gone red at e7f99214feb: the effect pass refused the
+// call with "no established callee identity" because the realization driver's symbol-index fold
+// re-inserted kept authored items under nodes the census did not hold, flipping the name's
+// `global_bare` entry to a two-candidate AMBIGUOUS that the census reports as no identity.
+
+data zz_witness_rows: List<Int> = [40, 2]
+
+fn zz_witness_double(xs: List<Int>) -> Int {
+  fold(xs, init: 0, f: (acc, x) => acc + x * 2)
+}
+
+fn zz_witness_total() -> Int {
+  zz_witness_double(zz_witness_rows())
+}
+
+// THE CALL JOINS, AND THE VALUE IS THE DATA'S: if the callee identity were invented rather than
+// established, the join could pass while computing from the wrong target; the seed values make a
+// wrong-target answer observable.
+test fn bare_same_module_data_call_has_an_established_callee() -> Bool {
+  zz_witness_total() == 84
+}
+
+// THE DATA VALUE ITSELF IS REACHABLE THROUGH THE CENSUS, NOT JUST THE JOIN: read the bare call's
+// result a second way, so a summary that omitted the callee's contribution (the silent-absence
+// failure this effect pass exists to remove) cannot answer true.
+test fn bare_same_module_data_call_reads_the_declared_value() -> Bool {
+  fold(zz_witness_rows(), init: 0, f: (acc, x) => acc + x) == 42
+}

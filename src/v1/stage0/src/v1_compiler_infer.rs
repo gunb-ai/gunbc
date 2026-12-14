@@ -41858,6 +41858,12 @@ pub fn ground_kernel_views(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RealizedModuleItems {
+    pub items: Rc<Vec<Rc<Node>>>,
+    pub newly_indexed: Rc<Vec<Rc<Node>>>,
+}
+
 pub fn compiler_realized_synthesized_items(
     items: Rc<Vec<Rc<Node>>>,
     module_name: String,
@@ -41865,7 +41871,7 @@ pub fn compiler_realized_synthesized_items(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     program_source_closure: Rc<Vec<String>>,
     program_import_facts: Rc<Vec<Rc<ImportFact>>>,
-) -> Rc<Vec<Rc<Node>>> {
+) -> Rc<RealizedModuleItems> {
     {
         let scope = Rc::new(RealizeScope {
             module_name: module_name.clone(),
@@ -42022,10 +42028,16 @@ pub fn compiler_realized_synthesized_items(
             }
             __result
         });
-        v1_rt::concat(
-            v1_rt::concat(kept.clone(), synthesized_items.clone()),
-            refusal_items.clone(),
-        )
+        Rc::new(RealizedModuleItems {
+            items: v1_rt::concat(
+                v1_rt::concat(kept.clone(), synthesized_items.clone()),
+                refusal_items.clone(),
+            ),
+            newly_indexed: v1_rt::concat(
+                synthesized_items.clone(),
+                refusal_items.clone(),
+            ),
+        })
     }
 }
 
@@ -44391,7 +44403,7 @@ pub fn typecheck_module_demanded(
         }
         let resolved_module_name =
             crate::v1_std_core::authored_name_at(source_indices.clone(), resolved.module.clone());
-        let module_items_out = compiler_realized_synthesized_items(
+        let realized_out = compiler_realized_synthesized_items(
             realized_items.clone(),
             resolved_module_name.clone(),
             env.clone(),
@@ -44399,7 +44411,8 @@ pub fn typecheck_module_demanded(
             program_source_closure,
             program_import_facts,
         );
-        let realized_index = module_items_out.iter().cloned().fold(
+        let module_items_out = realized_out.items.clone();
+        let realized_index = realized_out.newly_indexed.iter().cloned().fold(
             env.symbol_index.clone(),
             |index: Rc<SymbolIndex>, item: Rc<Node>| {
                 crate::v1_compiler_infer_env::symbol_index_insert_decl(
