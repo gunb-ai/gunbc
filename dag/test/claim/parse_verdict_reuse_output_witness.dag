@@ -1,0 +1,319 @@
+// WHAT EACH PARSE-POPULATION ROUTE HANDS BACK, DECIDED WHERE IT IS DECIDED.
+//
+// WHY THIS CARRIER EXISTS HERE AND NOT UNDER src/v2/test/claim. These rows decide what the population walk
+// carries OUT of the walk -- the ordered stored lines, the counts, the failure text and `held` (the host
+// turns `held` into the exit status in v2.cli.compile_cli `cli_population_reported`). They are tests over v2
+// modules (v2.cli.population_verbs), and after
+// gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12 a test module
+// under src/v2/test/claim earns no EXECUTED verdict through the interpreter. So they run where the seed claim
+// route executes them -- in dag/test/claim, over the same v2 modules, the way
+// test.claim.parse_verdict_content_reuse_witness does. What is under test is the DECISION about what to
+// retain, not the transport: fixtures supply the member judgments, no tree is read, no cache is contacted.
+//
+// THE CLAIM THEY SERVE (node ci-parse-reuse-output, under pipeline-runs-in-seconds): the walk answers one
+// question about each member and records the answer; WHAT IT MUST CARRY OUT IS A SEPARATE QUESTION, stated
+// by the caller as `v2.cli.population_verbs` ParseReceipts and never inferred from the shape of an option.
+// Before this node the walk built a stored accepted line on EVERY acceptance whenever a compiler identity was
+// supplied -- including the reuse walk, whose report prints the counts line and discarded every line the walk
+// had formatted (gunbc.recurring_failure_mode::
+// a_producer_renders_an_output_its_consumer_discards, PR-walk arm: "Track acceptance in that mode and build
+// ordered lines only for publication"). The rows below are the two halves of that change: the reuse route
+// retains no line and still counts a hit as an acceptance, and every mode's bytes, counts, failure text and
+// `held` are pinned, so the saving cannot move a verdict.
+module test.claim.parse_verdict_reuse_output_witness
+
+import std.types { Bool, List, String }
+import std.algebra { length, string_contains }
+import std.optional { Absent, Optional, Present, optional_present }
+import gunbc.parse_population_refusals { RefusalClass }
+import gunbc.parse_verdict_schema {
+  ParseVerdictStanding,
+  Reused,
+  parse_verdict_stored_accepted_line,
+  parse_verdict_receipts_empty_detail,
+}
+import v2.cli.parse_verdict_reuse {
+  ParseVerdictBase,
+  parse_verdict_receipt_lines,
+  parse_verdict_reuse_counts_text,
+}
+import v2.cli.population_verbs {
+  PopulationBegun,
+  PopulationDeclarationDuplicated,
+  PopulationParse,
+  ParseReceipts,
+  ParseVerdictReuse,
+  PublishReceipts,
+  ReportCounts,
+  ReportReuseCounts,
+  parse_verdict_reuse_off,
+  parse_verdict_reuse_requested,
+  population_parse_accepted,
+  population_parse_begin,
+  population_parse_counted,
+  population_parse_refused,
+  population_parse_report,
+  population_parse_standing,
+}
+
+data fixture_compiler: String = "reuse-output-fixture-compiler"
+
+data fixture_source_key: String = "reuse-output-fixture-compiler-population-digest"
+
+// The one declared refusal of the fixture population: a module the declaration names refused, which the rows
+// below meet exactly as declared.
+data fixture_declared_key: String = "dag:r/declared.dag"
+
+data fixture_declared_cause: String = "parse_g0_tokens_remain"
+
+data fixture_classes: List<RefusalClass> = [
+  RefusalClass { drop: "fixture_reuse_output_drop", cause: "parse_g0_tokens_remain", keys: ["dag:r/declared.dag"] }
+]
+
+data fixture_hit_key: String = "dag:r/hit.dag"
+
+data fixture_hit_digest: String = "d-hit"
+
+data fixture_plain_key: String = "dag:r/plain.dag"
+
+data fixture_plain_digest: String = "d-plain"
+
+data fixture_unseen_digest: String = "d-nothing-sealed-this"
+
+// The recording the restore would hand the walk: one sealed line, for the hit alone, stamped by this
+// compiler. Built through the same builder the walk writes with, so a row that supplies it still executes the
+// crossing between the two.
+fn recording() -> String {
+  parse_verdict_stored_accepted_line(module_path: fixture_hit_key, source_digest: fixture_hit_digest, compiler: fixture_compiler)
+}
+
+fn restored_reuse() -> ParseVerdictReuse {
+  parse_verdict_reuse_requested(base: ParseVerdictBase {
+    source: optional_present(value: fixture_source_key),
+    i_base: optional_present(value: fixture_compiler),
+    receipt_lines: parse_verdict_receipt_lines(text: recording(), current_compiler: fixture_compiler)
+  })
+}
+
+// A walk begun under the request its caller would state. The duplicated-declaration arm is unreachable with
+// these fixtures (every key is declared once), and its fall-back declares nothing, so no row can read a
+// roster it did not supply and the fall-back cannot loop.
+fn begun_with(classes: List<RefusalClass>, receipts: ParseReceipts, reuse: ParseVerdictReuse) -> PopulationParse {
+  match population_parse_begin(classes: classes, receipts: receipts, reuse: reuse) {
+    PopulationBegun { tally: tally } => tally
+    PopulationDeclarationDuplicated { keys: _ } => begun_with(classes: [], receipts: receipts, reuse: reuse)
+  }
+}
+
+// THE THREE REQUESTS THE VERB CAN BE ASKED FOR, each over the same walk state: what the main route asks for
+// with a compiler identity, what the pull-request route asks for, and what the plain verb asks for.
+fn published_walk() -> PopulationParse {
+  begun_with(classes: fixture_classes, receipts: PublishReceipts { compiler: fixture_compiler }, reuse: parse_verdict_reuse_off())
+}
+
+fn reuse_walk() -> PopulationParse {
+  begun_with(classes: fixture_classes, receipts: ReportReuseCounts { compiler: fixture_compiler }, reuse: restored_reuse())
+}
+
+// The same reuse walk over a population with NOTHING declared: the pull request whose every module reused
+// has no declaration to meet, so R2 reads the guard alone.
+fn reuse_walk_over_nothing_declared() -> PopulationParse {
+  begun_with(classes: [], receipts: ReportReuseCounts { compiler: fixture_compiler }, reuse: restored_reuse())
+}
+
+fn plain_walk() -> PopulationParse {
+  begun_with(classes: fixture_classes, receipts: ReportCounts, reuse: parse_verdict_reuse_off())
+}
+
+// The judgments `population_parse_member` reaches for, supplied: every member's standing is the one the walk
+// itself answered, and it is counted before the member is judged -- so a row cannot call an acceptance a hit
+// by hand, and the counts the report prints are the counts the walk kept.
+fn judge_accepts(tally: PopulationParse, key: String, source_digest: String) -> PopulationParse {
+  let standing = population_parse_standing(tally: tally, key: key, source_digest: source_digest)
+  population_parse_accepted(tally: population_parse_counted(tally: tally, standing: standing), key: key, source_digest: source_digest)
+}
+
+fn judge_refused_as_declared(tally: PopulationParse, key: String) -> PopulationParse {
+  let standing = population_parse_standing(tally: tally, key: key, source_digest: fixture_unseen_digest)
+  population_parse_refused(tally: population_parse_counted(tally: tally, standing: standing), key: key, cause: fixture_declared_cause, at: Absent)
+}
+
+// THE MIXED POPULATION EVERY ROW COMPARES: one reuse hit, one module that had to be parsed, one module
+// refused exactly as its declaration says.
+fn mixed(tally: PopulationParse) -> PopulationParse {
+  let after_hit = judge_accepts(tally: tally, key: fixture_hit_key, source_digest: fixture_hit_digest)
+  let after_plain = judge_accepts(tally: after_hit, key: fixture_plain_key, source_digest: fixture_plain_digest)
+  judge_refused_as_declared(tally: after_plain, key: fixture_declared_key)
+}
+
+// A POPULATION OF ONLY DECLARED REFUSALS: nothing parsed, and every declaration met.
+fn only_declared_refusals(tally: PopulationParse) -> PopulationParse {
+  judge_refused_as_declared(tally: tally, key: fixture_declared_key)
+}
+
+// The declared module parses: the walk's list can only shrink, so this is a red, not an acceptance.
+fn contradicted(tally: PopulationParse) -> PopulationParse {
+  let after_hit = judge_accepts(tally: tally, key: fixture_hit_key, source_digest: fixture_hit_digest)
+  judge_accepts(tally: after_hit, key: fixture_declared_key, source_digest: fixture_unseen_digest)
+}
+
+fn standing_is(standing: Optional<ParseVerdictStanding>, expected: ParseVerdictStanding) -> Bool {
+  match standing {
+    Present { value: got } => got == expected
+    Absent => false
+  }
+}
+
+fn no_standing(standing: Optional<ParseVerdictStanding>) -> Bool {
+  match standing {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+// ---- the rows ------------------------------------------------------------------------------------------
+
+// R1, THE WASTE IS GONE AND THE COUNTER IS NOT. The publication route keeps one stored line per ordinary
+// acceptance; the reuse route keeps none, while both count the same two acceptances. The near-identity it
+// kills: a walk that formats the publication's lines for a report that prints the counts line and throws
+// every one of them away -- and, from the other direction, a walk that stopped counting acceptances the
+// moment it stopped formatting lines, which R2 is for.
+test fn only_the_publication_route_builds_a_stored_line_and_both_routes_still_count_acceptances() -> Bool {
+  let published = mixed(tally: published_walk())
+  let reuse = mixed(tally: reuse_walk())
+  let plain = mixed(tally: plain_walk())
+  published.parsed == 2
+    && reuse.parsed == 2
+    && plain.parsed == 2
+    && length(xs: published.accepted_receipts) == 2
+    && length(xs: reuse.accepted_receipts) == 0
+    && length(xs: plain.accepted_receipts) == 0
+}
+
+// R2, A HIT IS AN ACCEPTANCE, AND NO LINE IS NEEDED TO PROVE IT. The walk whose ONLY acceptance is a reuse
+// hit holds: the empty-result guard reads the walk's evidence of an ordinary acceptance, not whether a list
+// was filled. The near-identity it kills: a guard that reads the stored-line list, which would refuse this
+// walk -- a pull request whose every module reused would exit as though it had parsed nothing.
+test fn a_walk_whose_only_acceptance_is_a_reuse_hit_holds_without_building_a_line() -> Bool {
+  let tally = reuse_walk_over_nothing_declared()
+  let standing = population_parse_standing(tally: tally, key: fixture_hit_key, source_digest: fixture_hit_digest)
+  if standing_is(standing: standing, expected: Reused) {
+    let walked = judge_accepts(tally: tally, key: fixture_hit_key, source_digest: fixture_hit_digest)
+    let report = population_parse_report(tally: walked)
+    walked.parsed == 1
+      && length(xs: walked.accepted_receipts) == 0
+      && report.held
+      && report.text == parse_verdict_reuse_counts_text(counts: walked.reuse.counts)
+      && string_contains(s: report.text, pattern: "reused=1")
+  } else {
+    false
+  }
+}
+
+// R3, AN EMPTY POPULATION STILL FAILS IN THE RECEIPT MODES, both of them, with the same text and the same
+// detail it failed with before the lines were separated from the walk. The near-identity it kills: dropping
+// the line-building from the reuse route and with it the walk's only reason to refuse a population that
+// produced nothing -- a reuse walk over an empty tree would exit green on counts of zero.
+test fn an_empty_walk_refuses_in_every_receipt_mode_with_the_same_failure() -> Bool {
+  let published = population_parse_report(tally: begun_with(classes: [], receipts: PublishReceipts { compiler: fixture_compiler }, reuse: parse_verdict_reuse_off()))
+  let reuse = population_parse_report(tally: begun_with(classes: [], receipts: ReportReuseCounts { compiler: fixture_compiler }, reuse: restored_reuse()))
+  !published.held
+    && !reuse.held
+    && published.text == ""
+    && reuse.text == ""
+    && published.detail == parse_verdict_receipts_empty_detail
+    && reuse.detail == published.detail
+}
+
+// R4, A POPULATION OF ONLY DECLARED REFUSALS STILL FAILS IN THE RECEIPT MODES. Nothing parsed, every
+// declaration met: the walk holds no evidence of an ordinary acceptance, so it refuses in both receipt modes
+// with the receipts-empty detail, and the plain route refuses with the detail it has always carried.
+// `held` is what the host turns into the exit status, so these three together ARE the exit status: identical.
+test fn a_population_of_only_declared_refusals_refuses_in_every_mode() -> Bool {
+  let published = population_parse_report(tally: only_declared_refusals(tally: published_walk()))
+  let reuse = population_parse_report(tally: only_declared_refusals(tally: reuse_walk()))
+  let plain = population_parse_report(tally: only_declared_refusals(tally: plain_walk()))
+  !published.held
+    && !reuse.held
+    && !plain.held
+    && published.detail == parse_verdict_receipts_empty_detail
+    && reuse.detail == parse_verdict_receipts_empty_detail
+    && plain.detail == "the bound trees store no module under the declared namespaces; a parse over nothing is not a parse of zero"
+}
+
+// R5, THE PUBLICATION BYTES ARE THE LINES OF THE ACCEPTANCES, IN WALK ORDER. Pinned against the same builder
+// the walk stamps with, in the order the member judgments arrived -- the report reverses the newest-first
+// list, so the bytes are acceptance order. The near-identity it kills: publication bytes that drift with the
+// separation (a dropped acceptance, a reversed pair, a line stamped by the wrong compiler), which is the
+// cache the next run restores from.
+test fn the_publication_route_publishes_one_stored_line_per_acceptance_in_walk_order() -> Bool {
+  let report = population_parse_report(tally: mixed(tally: published_walk()))
+  let expected = join(
+    [
+      parse_verdict_stored_accepted_line(module_path: fixture_hit_key, source_digest: fixture_hit_digest, compiler: fixture_compiler),
+      parse_verdict_stored_accepted_line(module_path: fixture_plain_key, source_digest: fixture_plain_digest, compiler: fixture_compiler)
+    ],
+    "\n"
+  )
+  report.held && report.text == expected
+}
+
+// R6, WHAT EACH ROUTE PRINTS IS ITS OWN, BYTE FOR BYTE. The plain route prints the counts sentence, the
+// reuse route prints the counts line the restored recording produced, the publication route prints the
+// ordered lines: one population, three reports, each exactly what its route printed before the separation.
+// The near-identity it kills: a separation that let one route's report be printed by another -- counts stored
+// as receipts, or a receipt blob printed where the fleet reads the counts line.
+test fn each_route_prints_its_own_report_over_the_same_population() -> Bool {
+  let published = population_parse_report(tally: mixed(tally: published_walk()))
+  let reuse = population_parse_report(tally: mixed(tally: reuse_walk()))
+  let plain = population_parse_report(tally: mixed(tally: plain_walk()))
+  published.held
+    && reuse.held
+    && plain.held
+    && plain.text == "population parses: 2 module(s); 1 refusal(s) declared by gunbc.parse_population_refusals, each met"
+    && reuse.text
+      == "parse-verdict reuse: source=reuse-output-fixture-compiler-population-digest reused=1 miss_identity_absent=0 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=2 miss_declared_refused=0"
+    && published.text != reuse.text
+    && plain.text != reuse.text
+    && published.detail == reuse.detail
+    && reuse.detail == plain.detail
+    && reuse.detail == "every enumerated module parsed or is refused exactly as declared, and every declared refusal was met"
+}
+
+// R7, A DECLARED REFUSAL THAT NOW PARSES FAILS EVERY MODE THE SAME WAY. The contradicted declaration is the
+// population's most common red, and it is the first branch of the report -- the one branch every mode shares.
+// The near-identity it kills: a separation that made the failure text depend on the mode, so a fleet reading
+// one mode's output learned something different from a run of another.
+test fn a_declared_refusal_that_now_parses_fails_every_mode_with_one_text_and_one_detail() -> Bool {
+  let published = population_parse_report(tally: contradicted(tally: published_walk()))
+  let reuse = population_parse_report(tally: contradicted(tally: reuse_walk()))
+  let plain = population_parse_report(tally: contradicted(tally: plain_walk()))
+  !published.held
+    && published.held == reuse.held
+    && reuse.held == plain.held
+    && published.text == reuse.text
+    && reuse.text == plain.text
+    && published.detail == reuse.detail
+    && reuse.detail == plain.detail
+    && string_contains(s: published.text, pattern: "parses, but gunbc.parse_population_refusals declares it refused for ")
+}
+
+// R8, THE IDENTITY OPENS NO DOOR: STANDINGS ARE REQUESTED, NOT INFERRED. The same restored recording, under
+// the publication request or the plain one, answers no standing at all -- a compiler identity present in the
+// walk is not a request for reuse. The near-identity it kills: a walk that decided "reuse" from the identity
+// or the basis being there rather than from what the caller asked for, which is the conflation this node
+// separated (and which would have the publication route build lines from standings nobody requested).
+test fn a_compiler_identity_alone_answers_no_standing_while_the_request_answers_one() -> Bool {
+  let published_standing = population_parse_standing(
+    tally: begun_with(classes: fixture_classes, receipts: PublishReceipts { compiler: fixture_compiler }, reuse: restored_reuse()),
+    key: fixture_hit_key,
+    source_digest: fixture_hit_digest
+  )
+  let plain_standing = population_parse_standing(
+    tally: begun_with(classes: fixture_classes, receipts: ReportCounts, reuse: restored_reuse()),
+    key: fixture_hit_key,
+    source_digest: fixture_hit_digest
+  )
+  let reuse_standing = population_parse_standing(tally: reuse_walk(), key: fixture_hit_key, source_digest: fixture_hit_digest)
+  no_standing(standing: published_standing) && no_standing(standing: plain_standing) && standing_is(standing: reuse_standing, expected: Reused)
+}

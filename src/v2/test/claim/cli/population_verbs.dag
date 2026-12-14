@@ -23,6 +23,10 @@ import gunbc.parse_verdict_schema {
 }
 import v2.cli.population_verbs {
   ParseVerdictReuse,
+  ParseReceipts,
+  PublishReceipts,
+  ReportCounts,
+  ReportReuseCounts,
   parse_verdict_reuse_off,
   parse_verdict_reuse_requested,
   population_parse_standing,
@@ -91,7 +95,7 @@ fn held_parse_report_text() -> String {
 // The begun declaration as a fixture tally. A duplicated declaration is carried as a tally whose
 // located lines are the duplicated keys, so the clean-start control below refuses it.
 fn begun(classes: List<RefusalClass>) -> PopulationParse {
-  match population_parse_begin(classes: classes, compiler: optional_absent(), reuse: parse_verdict_reuse_off()) {
+  match population_parse_begin(classes: classes, receipts: ReportCounts, reuse: parse_verdict_reuse_off()) {
     PopulationBegun { tally: tally } => tally
     PopulationDeclarationDuplicated { keys: keys } => {
       let no_declared: List<DeclaredRefusal> = []
@@ -104,7 +108,7 @@ fn begun(classes: List<RefusalClass>) -> PopulationParse {
         judged: no_judged,
         refusals: keys,
         accepted_receipts: [],
-        compiler: optional_absent(),
+        receipts: ReportCounts,
         reuse: parse_verdict_reuse_off()
       }
     }
@@ -119,9 +123,23 @@ fn judge(tally: PopulationParse, judgment: Judgment) -> PopulationParse {
 }
 
 // The verdict over a supplied walk: the same two steps `parse_population_listed` takes over the real
-// enumeration, with the member judgments supplied.
+// enumeration, with the member judgments supplied. THE REQUEST IS THE PUBLICATION ROUTE'S, which is what
+// `v2.cli.compile_cli` `parse_population_published` supplies when a compiler identity was given: the
+// report IS the ordered stored lines (node ci-parse-reuse-output).
 fn verdict(classes: List<RefusalClass>, judgments: List<Judgment>) -> PopulationReport {
-  match population_parse_begin(classes: classes, compiler: optional_present(value: fixture_compiler), reuse: parse_verdict_reuse_off()) {
+  match population_parse_begin(classes: classes, receipts: PublishReceipts { compiler: fixture_compiler }, reuse: parse_verdict_reuse_off()) {
+    PopulationDeclarationDuplicated { keys: keys } => population_declaration_duplicated_report(keys: keys)
+    PopulationBegun { tally: tally } =>
+      population_parse_report(tally: fold_list(xs: judgments, empty: tally, cons: fn(acc, judgment) { judge(tally: acc, judgment: judgment) }))
+  }
+}
+
+// The same walk under the PLAIN verb's request -- what `v2.cli.compile_cli` `published_receipts` supplies
+// when no compiler identity was given (node ci-parse-reuse-output). Its report counts what the walk saw, and
+// this is the only route whose empty-population detail is the host's walked empty-root control reads
+// (src/v1/stage0/src/cli_run/native_lane_runner.rs `walk_population_controls`).
+fn plain_verdict(classes: List<RefusalClass>, judgments: List<Judgment>) -> PopulationReport {
+  match population_parse_begin(classes: classes, receipts: ReportCounts, reuse: parse_verdict_reuse_off()) {
     PopulationDeclarationDuplicated { keys: keys } => population_declaration_duplicated_report(keys: keys)
     PopulationBegun { tally: tally } =>
       population_parse_report(tally: fold_list(xs: judgments, empty: tally, cons: fn(acc, judgment) { judge(tally: acc, judgment: judgment) }))
@@ -293,10 +311,12 @@ test fn a_walk_that_parsed_nothing_does_not_hold() -> Bool {
 
 // A walk over nothing with a declaration is red on both counts: the detail says that no module was
 // enumerated (the cause every other unmet declaration follows from), and the text still names each
-// declared module the walk never met. The host's walked empty-root control reads the detail.
+// declared module the walk never met. THE PLAIN ROUTE IS THE ONE THE HOST'S WALKED EMPTY-ROOT CONTROL READS
+// (it runs the verb with no --compiler), so this row asks for the plain request: under the publication
+// request the same walk refuses with the receipts-empty detail, which `verdict`'s own rows pin.
 test fn a_walk_over_no_enumerated_module_does_not_hold_and_names_the_declared_modules() -> Bool {
   let nothing_judged: List<Judgment> = []
-  let report = verdict(classes: fixture_classes, judgments: nothing_judged)
+  let report = plain_verdict(classes: fixture_classes, judgments: nothing_judged)
   !report.held
     && report.text.starts_with(prefix: "dag:a/one.dag: ")
     && string_contains(s: report.detail, pattern: "a parse over nothing is not a parse of zero")
@@ -323,7 +343,7 @@ fn reuse_base(i_base: Optional<String>, text: Optional<String>) -> ParseVerdictR
 }
 
 fn reuse_tally(reuse: ParseVerdictReuse) -> PopulationParse {
-  match population_parse_begin(classes: [], compiler: optional_present(value: fixture_compiler), reuse: reuse) {
+  match population_parse_begin(classes: [], receipts: ReportReuseCounts { compiler: fixture_compiler }, reuse: reuse) {
     PopulationBegun { tally: tally } => tally
     PopulationDeclarationDuplicated { keys: _ } => begun(classes: [])
   }
@@ -490,7 +510,7 @@ test fn parse_verdict_declared_refused_module_is_its_own_miss_holds() -> Bool {
   let reuse = reuse_base(i_base: optional_present(value: fixture_compiler), text: optional_present(value: reuse_receipts_text()))
   match population_parse_begin(
     classes: [RefusalClass { drop: "fixture_drop_a", cause: "parse_g0_tokens_remain", keys: ["dag:a/four.dag"] }],
-    compiler: optional_present(value: fixture_compiler),
+    receipts: ReportReuseCounts { compiler: fixture_compiler },
     reuse: reuse
   ) {
     PopulationBegun { tally: tally } =>
@@ -557,4 +577,65 @@ test fn an_unlocated_undeclared_refusal_reports_the_cause_alone() -> Bool {
   let tally = population_parse_refused(tally: begun(classes: fixture_classes), key: "dag:a/five.dag", cause: "parse_data_value_missing_after_eq", at: Absent)
   (length(xs: tally.refusals) == 1)
     && (first_refusal(tally: tally) == "dag:a/five.dag: parse_data_value_missing_after_eq")
+}
+
+// ---- what each route hands back (node ci-parse-reuse-output) -----------------------------------------
+//
+// The walk answers one question about each member and records the answer; WHAT IT CARRIES OUT is a separate
+// question, stated by the caller as `ParseReceipts`. The executed half of these rows is
+// test.claim.parse_verdict_reuse_output_witness (dag/test/claim/parse_verdict_reuse_output_witness.dag),
+// which runs on the seed claim route; these are the same decisions at the typed interface, with the member
+// judgments supplied.
+
+// The judgment `population_parse_member` reaches for: the standing is the walk's own answer, it is counted,
+// and only then is the member judged -- so a row cannot call an acceptance a hit by hand.
+fn judge_counted(tally: PopulationParse, key: String, source_digest: String) -> PopulationParse {
+  let standing = population_parse_standing(tally: tally, key: key, source_digest: source_digest)
+  population_parse_accepted(tally: population_parse_counted(tally: tally, standing: standing), key: key, source_digest: source_digest)
+}
+
+// THE PLAIN ROUTE PRINTS ITS COUNTS SENTENCE, and retains no line: the same walk that publishes the stored
+// lines under the publication request publishes a sentence under this one. The near-identity it kills: a
+// separation that left the plain verb printing receipt bytes, or a receipt route printing the sentence.
+test fn the_plain_route_prints_its_counts_sentence_and_the_publication_route_the_lines() -> Bool {
+  let plain = plain_verdict(classes: fixture_classes, judgments: every_declared_met)
+  let published = verdict(classes: fixture_classes, judgments: every_declared_met)
+  plain.held
+    && plain.text == "population parses: 1 module(s); 3 refusal(s) declared by gunbc.parse_population_refusals, each met"
+    && published.held
+    && published.text == held_parse_report_text()
+    && plain.detail == published.detail
+}
+
+// THE REUSE ROUTE COUNTS EVERY ACCEPTANCE AND BUILDS NO LINE. Both modules stand on a sealed line, so both
+// reuse; the report is the counts line, and the walk carries no stored line at all. The near-identity it
+// kills: the walk formatting a line per acceptance for a report that prints counts and discards every one
+// (gunbc.recurring_failure_mode::a_producer_renders_an_output_its_consumer_discards).
+test fn the_reuse_route_counts_every_acceptance_and_builds_no_stored_line() -> Bool {
+  let tally = reuse_tally(reuse: reuse_base(i_base: optional_present(value: fixture_compiler), text: optional_present(value: reuse_receipts_text())))
+  let after_hit = judge_counted(tally: tally, key: "dag:a/four.dag", source_digest: fixture_source_digest)
+  let after_other = judge_counted(tally: after_hit, key: "dag:a/other.dag", source_digest: "other-digest")
+  let report = population_parse_report(tally: after_other)
+  after_other.parsed == 2
+    && length(xs: after_other.accepted_receipts) == 0
+    && report.held
+    && report.text == parse_verdict_reuse_counts_text(counts: after_other.reuse.counts)
+    && string_contains(s: report.text, pattern: "reused=2")
+}
+
+// THE IDENTITY OPENS NO DOOR: standings are requested, not inferred. The restored recording, the same
+// compiler identity, and a module whose sealed line matches -- under the publication request, no standing at
+// all. The near-identity it kills: a walk that read "reuse" from the identity or the basis being present
+// rather than from what the caller asked for; `parse_verdict_reuse_off_has_no_standing_holds` covers the
+// basis half, this row the identity half.
+test fn a_stamped_identity_without_the_reuse_request_answers_no_standing() -> Bool {
+  let reuse = reuse_base(i_base: optional_present(value: fixture_compiler), text: optional_present(value: reuse_receipts_text()))
+  match population_parse_begin(classes: [], receipts: PublishReceipts { compiler: fixture_compiler }, reuse: reuse) {
+    PopulationBegun { tally: tally } =>
+      match population_parse_standing(tally: tally, key: "dag:a/four.dag", source_digest: fixture_source_digest) {
+        Absent => true
+        Present { value: _ } => false
+      }
+    PopulationDeclarationDuplicated { keys: _ } => false
+  }
 }
