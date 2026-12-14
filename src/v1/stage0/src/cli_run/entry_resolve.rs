@@ -2930,11 +2930,26 @@ pub(crate) fn reference_pool_names_for_index(
 
 /// The name index for a consumer that holds no resolve index (the whole-pool selection tier's
 /// affected-set demand): its own heads walk over the roots, into the same derivation.
+///
+/// A ledger row directory whose roster cannot be derived is not a tolerable read miss: a short
+/// pool-name set would silently drop the roster module's names. This wrapper keeps that refusal
+/// fatal for its legacy consumers, while the accounted variant below hands the SAME located
+/// refusal to callers — the review census — that must contain it as an outcome, not die at it.
 pub(crate) fn reference_pool_names(pool_roots: &[String]) -> Rc<ReferencePoolNames> {
+    reference_pool_names_accounted(pool_roots).unwrap_or_else(|cause| panic!("{cause}"))
+}
+
+/// The same walk, with the roster-derivation refusal carried as a value: `Err(cause)` names the
+/// located failure (`acquire_dir_files`' own words — the path, the reserved identity, the fix).
+/// An accountable consumer turns that into its own typed refusal; nothing here shortens the
+/// pool silently, and nothing here exits the process.
+pub(crate) fn reference_pool_names_accounted(
+    pool_roots: &[String],
+) -> Result<Rc<ReferencePoolNames>, String> {
     let abs_pool_roots = pool_roots_abs(pool_roots);
     let key = abs_pool_roots.join("\u{1e}");
     if let Some(hit) = REFERENCE_POOL_NAMES_CACHE.with(|c| c.borrow().get(&key).cloned()) {
-        return hit;
+        return Ok(hit);
     }
     // A PROCESS-WIDE POOL FILL. The heads index is built once per pool per process and then
     // served to every consumer. Unrecorded, it was billed as the own CPU of whichever claim
@@ -2947,9 +2962,7 @@ pub(crate) fn reference_pool_names(pool_roots: &[String]) -> Rc<ReferencePoolNam
             continue;
         }
         let mut files = Vec::new();
-        // A ledger row directory whose roster cannot be derived is not a tolerable read miss:
-        // a short pool-name set would silently drop the roster module's names.
-        collect_dag_files_tolerant(root_path, &mut files).unwrap_or_else(|cause| panic!("{cause}"));
+        collect_dag_files_tolerant(root_path, &mut files)?;
         files.sort();
         for file in files {
             let rel = rel_path_for_layer_import(file.path());
@@ -2974,7 +2987,7 @@ pub(crate) fn reference_pool_names(pool_roots: &[String]) -> Rc<ReferencePoolNam
         started.elapsed(),
     );
     REFERENCE_POOL_NAMES_CACHE.with(|c| c.borrow_mut().insert(key, names.clone()));
-    names
+    Ok(names)
 }
 
 /// The heads reading of one pool file, `None` on a heads-grammar refusal. It is the pooled
@@ -3470,7 +3483,24 @@ pub fn reference_resolution_facts(
     if let Some(cached) = REFERENCE_EDGE_CACHE.with(|c| c.borrow().get(&cache_key).cloned()) {
         return cached;
     }
-    let names = reference_pool_names(pool_roots);
+    // THE POOL'S OWN NAME INDEX IS ACCOUNTED TOO. A ledger row directory whose roster cannot be
+    // derived (a physical roster.dag, an unreadable sibling) refuses HERE, in the same ledger as
+    // every other accounting refusal, so the review census — the consumer that must contain
+    // refusals as values — sees a located outcome instead of a process death. Before this, this
+    // one walk panicked on the very failure every other walk in this function reports.
+    let names = match reference_pool_names_accounted(pool_roots) {
+        Ok(names) => names,
+        Err(cause) => {
+            let unaccounted = vec![ReferenceAccountingRefusal {
+                path: abs_pool_roots.join("\u{1e}"),
+                cause: format!("the pool's name index could not be derived: {cause}"),
+            }];
+            REFERENCE_UNACCOUNTED_CACHE
+                .with(|c| c.borrow_mut().insert(cache_key.clone(), unaccounted));
+            REFERENCE_EDGE_CACHE.with(|c| c.borrow_mut().insert(cache_key, Vec::new()));
+            return Vec::new();
+        }
+    };
     let mut unaccounted: Vec<ReferenceAccountingRefusal> = Vec::new();
     let mut edges: Vec<ReferenceEdgeRaw> = Vec::new();
     for root in &abs_importer_roots {

@@ -15,6 +15,7 @@ module test.claim.roadmap.roadmap_review_closure_producer_wet_witness
 
 import std.types { Bool, String, List, NonEmptyStr }
 import std.algebra { string_contains, trim, take_prefix }
+import std.content_hash { content_hash_validate_lower_hex_length }
 import std.optional { Absent, Present }
 import extdeps.shell
 import extdeps.shell.exec
@@ -26,9 +27,10 @@ import gunbc.roadmap.roadmap_belt_actuate {
   dependency_relation_declared_inputs,
   BeltGraphCheckout, GraphCheckoutReady, GraphCheckoutRefused,
   dependency_relation_materialization_path, dependency_relation_declared_source,
-  dependency_relation_producer_identity, dependency_relation_integrity_line, dependency_relation_file_content, relation_nth_field,
+  dependency_relation_producer_identity, dependency_relation_carried_compiler_identity, dependency_relation_integrity_line, dependency_relation_file_content, relation_nth_field,
   belt_window_changed_paths, ChangedPathsRead, ChangedPathsUnreadable,
   belt_graph_bytes, GraphBytes, BytesAt, BytesChanged, BytesUnreadable,
+  belt_established_pool_roots, BeltPoolRoots, PoolRootsEstablished, PoolRootsRefused,
 }
 import gunbc.roadmap.roadmap_review_criteria {
   ChangeDependencyClosure, ReachedModules, Undecided, dependency_closure_is_decided, review_criterion_keys_for_closure,
@@ -684,6 +686,158 @@ test fn the_relation_is_resolved_by_the_producer_once_and_read_from_its_material
   }
 }
 
+// CONTROLS -- THE MATERIALIZATION KEY BINDS THE EXECUTING BINARY ITSELF (review 6321508255, item 2).
+// The producer's implementation-closure identity is the carried compiler identity the build stamps
+// into the image (build_slice_identity.rs -- the value `gunbc test` gates freshness on and the
+// resolved-program store keys its compiler axis on), bound into the process environment at startup
+// by cli_run::bind_seed_build_identity and read back through the ordinary exec surface. A hand-kept
+// source list could not cover the producer's closure (the import tokenizer, pool acquire, the parse);
+// the carried identity does, because it is a digest OF that closure. These two claims run in driver
+// order around a REAL producer change -- the driver (red6/producer_driver.sh) creates a fixture
+// repository once at a fixed path (deterministic content, so one revision names one candidate for
+// both arms), lets the current producer materialize the candidate's relation, then rebuilds the
+// binary with a real mutation to the import producer (the tokenizer stops seeing `import ` at all --
+// a change to what the SAME tree means) and runs the second claim under THAT binary.
+//   arm A: the producer computes fresh, materializes, and its edges really carry the change's import.
+//   arm B: the changed producer must NOT accept the older producer's file. Its own relation has no
+//     such edge, the planted file stands untouched beside a second (its own) materialization, and no
+//     header declares these inputs. Under the restored defect -- the identity reduced to the four
+//     hand-listed files, which the mutation does not touch -- the header still matches, the stale
+//     leasing-carrying edge is reused, and this claim is RED. That is the discriminator the literal
+//     "a-corrected-producer" could not provide: nobody can name yesterday's executable's answer from
+//     inside today's, because only the executable itself can say who it was.
+data producer_change_fixture_root: String = "/tmp/gunbc_producer_change_fixture"
+
+fn producer_fixture_has_change(dir: String) -> Bool {
+  Filesystem.Read(path: join([dir, "/dag/gunbc/witness_probe/change.dag"], "")).success
+}
+
+fn relation_directory_file_count(dir: String) -> Int {
+  match belt_exec(
+    cmd: host_exec_argv(program: "ls", args: [join([dir, "/target/review-graphs/relations"], "")]),
+    workdir: dir,
+  ) {
+    ExecOk { stdout } => count(filter(split(s: stdout, delimiter: "\n"), x => x != ""))
+    ExecFailed { program: _, exit_code: _, stderr: _ } => -1
+    ExecRefused { program: _, reason: _ } => -1
+  }
+}
+
+fn producer_change_import_edge(e: v2.lens.module_graph.ModuleDependencyEdge) -> Bool {
+  string_contains(s: e.path, pattern: "witness_probe/change.dag")
+    && e.target_module == "gunbc.witness_probe.helper"
+}
+
+// The carried reader says who the executing image is, in its own words: a stable `sha256:<hex>` fold
+// of the build slice and the toolchain -- the value the build stamped in, not a caller's environment
+// (cli_run::bind_seed_build_identity overwrote any inherited value at startup with this one).
+fn carried_reader_is_the_images_own_identity() -> Bool {
+  let a = dependency_relation_carried_compiler_identity()
+  let b = dependency_relation_carried_compiler_identity()
+  // The carried fold is stamped as `sha256:<lower hex>`; the hex itself must be a well-formed digest.
+  let tail_hex = if string_contains(s: a, pattern: "sha256:") {
+    join(skip(xs: split(s: a, delimiter: ":"), n: 1), ":")
+  } else {
+    a
+  }
+  a == b && content_hash_validate_lower_hex_length(text: tail_hex, expected_hex_digits: 64)
+}
+
+// The relations file for THIS census: the pool it reads is the tree-established one (which may be a
+// strict subset of the declared governed roots), so presence is checked against the path the belt
+// actually wrote, not a path spelled from roots the tree did not offer.
+fn relation_file_present_with_roots(dir: String, head: String, tree: String, oid: String) -> Bool {
+  match belt_established_pool_roots(repo_root: dir, git: "git", tree_oid: oid) {
+    PoolRootsEstablished { roots: roots, absent: _ } => Filesystem.Read(
+      path: dependency_relation_materialization_path(
+        repo_root: dir,
+        revision: head,
+        tree_relative_root: tree,
+        tree_oid: oid,
+        pool: roots,
+        producer_identity: dependency_relation_producer_identity(),
+      ),
+    ).success
+    PoolRootsRefused { cause: _ } => false
+  }
+}
+
+test fn the_unchanged_producer_materializes_the_change_import_edge() -> Bool {
+  let dir = producer_change_fixture_root
+  if !producer_fixture_has_change(dir: dir) {
+    // absent fixture, honest false: the driver plants it; a green here without it would witness nothing
+    false
+  } else {
+    let rel_dir = join([dir, "/target/review-graphs/relations"], "")
+    let cleared = rm_tree(path: rel_dir)
+    let head = git_out(dir: dir, args: ["rev-parse", "HEAD"])
+    if !cleared || head == "" {
+      false
+    } else {
+      match belt_review_graph_checkout(
+        workspace_root: real_candidate_repository,
+        repo_root: dir,
+        git: "git",
+        revision: head,
+      ) {
+        GraphCheckoutRefused { revision: _, cause: _ } => false
+        GraphCheckoutReady { tree_relative_root: tree, tree_oid: oid } =>
+          match belt_revision_graph(
+            workspace_root: real_candidate_repository,
+            repo_root: dir,
+            git: "git",
+            revision: head,
+          ) {
+            GraphRefused { revision: _, cause: _ } => false
+            GraphReady { graph: g, source } =>
+              source == dependency_relation_declared_source
+                && count(g.edges) >= 4
+                && any(g.edges, e => producer_change_import_edge(e: e))
+                && carried_reader_is_the_images_own_identity()
+                && relation_file_present_with_roots(dir: dir, head: head, tree: tree, oid: oid)
+                && relation_directory_file_count(dir: dir) == 1
+          }
+      }
+    }
+  }
+}
+
+test fn the_changed_producer_refuses_the_materialization_of_an_older_producer() -> Bool {
+  let dir = producer_change_fixture_root
+  if !producer_fixture_has_change(dir: dir) {
+    false
+  } else {
+    let head = git_out(dir: dir, args: ["rev-parse", "HEAD"])
+    if head == "" {
+      false
+    } else {
+      match belt_review_graph_checkout(
+        workspace_root: real_candidate_repository,
+        repo_root: dir,
+        git: "git",
+        revision: head,
+      ) {
+        GraphCheckoutRefused { revision: _, cause: _ } => false
+        GraphCheckoutReady { tree_relative_root: tree, tree_oid: oid } =>
+          match belt_revision_graph(
+            workspace_root: real_candidate_repository,
+            repo_root: dir,
+            git: "git",
+            revision: head,
+          ) {
+            GraphRefused { revision: _, cause: _ } => false
+            GraphReady { graph: g, source } =>
+              // this binary answers for itself: no reuse of the older executable's file, and its OWN
+              // tokenizer's verdict (no import edges) is what the relation says, not the planted one's
+              !any(g.edges, e => producer_change_import_edge(e: e))
+                && relation_directory_file_count(dir: dir) == 2
+                && relation_file_present_with_roots(dir: dir, head: head, tree: tree, oid: oid)
+          }
+      }
+    }
+  }
+}
+
 // CONTROL -- A REFUSED ACQUISITION IS CONTAINED, LOCATED, AND KEEPS THE WHOLE ROSTER. The census
 // acquires through the accounted route (`dependency_resolution_facts_accounted_live`), which composes the
 // same authorities the bare union composes -- the try-variant of the module index, the one importer walk
@@ -719,6 +873,39 @@ test fn a_refused_census_is_contained_as_a_located_undecided_that_keeps_the_whol
           count(review_criterion_keys_for_closure(closure: closure)) == count(review_criteria)
             // located: the cause names the stage the acquisition refused at, not a blank
             && string_contains(s: cause, pattern: "module_index")
+        ReachedModules { modules: _ } => false
+      })
+}
+
+// CONTROL -- A POISONED LEDGER-ROW DIRECTORY REFUSES THE CENSUS; IT DOES NOT KILL THE PRODUCER
+// (merge review 6321508255 item 3). A candidate that carries a PHYSICAL `dag/gunbc/rung_drop/roster.dag`
+// -- the legacy artifact the ledger-row law refuses (the roster is DERIVED from the sibling rows, so a
+// file at that identity is stale-by-construction) -- used to reach the pool-name walk's
+// `unwrap_or_else(panic)` BEFORE any accounted outcome existed: the process died instead of answering,
+// and a review built over that pool had no located refusal to hold on to. The refusal now rides the
+// SAME accounted channel as every other census refusal: a located Undecided, the WHOLE roster kept.
+// On the pre-fix binary this claim does not merely fail -- it is a process panic, which is the very
+// behavior it was demanded for.
+test fn a_physical_roster_file_poisons_the_census_locally_and_keeps_the_whole_roster() -> Bool {
+  let dir = fresh_repo(tag: "poisoned_roster")
+  let seeded = dir != ""
+    && plant_std(dir: dir)
+    // the legacy artifact: a physical file at the reserved derived-roster identity of a modeled row directory
+    && write_in(dir: dir, path: "dag/gunbc/rung_drop/roster.dag", content: "module gunbc.rung_drop.roster\n")
+    && write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\nimport std.types { String }\n")
+  let base = if seeded { commit_all(dir: dir, message: "base") } else { "" }
+  let advanced = base != ""
+    && write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\nimport std.types { String }\n// changed under a pool a legacy roster poisons\n")
+  let head = if advanced { commit_all(dir: dir, message: "a change whose census the pool's roster law refuses") } else { "" }
+  let closure = if head != "" { belt_change_dependency_closure_of_window(workspace_root: real_candidate_repository, worktree: dir, git: "git", base_sha: base, head_sha: head) } else { Undecided { cause: "the poisoned-roster fixture was never committed" } }
+  base != ""
+    && head != ""
+    && (match closure {
+        Undecided { cause: cause } =>
+          count(review_criterion_keys_for_closure(closure: closure)) == count(review_criteria)
+            // located: the reference half carries the refusal, and the cause carries the roster law's own words
+            && string_contains(s: cause, pattern: "reference_accounting")
+            && string_contains(s: cause, pattern: "roster")
         ReachedModules { modules: _ } => false
       })
 }
@@ -881,3 +1068,50 @@ test fn materialized_bytes_that_do_not_declare_these_inputs_are_refetched_and_ne
     }
   }
 }
+
+// CONTROLS (arm C) -- THE OTHER BUILD REFUSES THE OTHER BUILD'S FILE (carried axis, review
+// 6321508255 item 2). Same tree, same rules, a different executing image: the producer change lives
+// in the binary's implementation closure rather than in the census rules, which is exactly what the
+// hand-kept four-file list could not see. The driver builds a second image (a byte change under the
+// executable package directory -- a line in the build script that the build slice digests), runs this
+// claim under it, and the identity the new image carries must key it away from the older image's
+// materialization: its own answer, computed fresh, in a second file beside the untouched first.
+// Under the restored defect (the key reduced to the four hand-listed files, which that byte change
+// does not touch -- the build script was never on the list) the two builds share one key, the stale
+// file answers the newer binary, and this claim is RED by `source`.
+test fn the_changed_binary_refuses_the_materialization_of_an_other_binary() -> Bool {
+  let dir = producer_change_fixture_root
+  if !producer_fixture_has_change(dir: dir) {
+    false
+  } else {
+    let head = git_out(dir: dir, args: ["rev-parse", "HEAD"])
+    if head == "" {
+      false
+    } else {
+      match belt_review_graph_checkout(
+        workspace_root: real_candidate_repository,
+        repo_root: dir,
+        git: "git",
+        revision: head,
+      ) {
+        GraphCheckoutRefused { revision: _, cause: _ } => false
+        GraphCheckoutReady { tree_relative_root: tree, tree_oid: oid } =>
+          match belt_revision_graph(
+            workspace_root: real_candidate_repository,
+            repo_root: dir,
+            git: "git",
+            revision: head,
+          ) {
+            GraphRefused { revision: _, cause: _ } => false
+            GraphReady { graph: _, source } =>
+              carried_reader_is_the_images_own_identity()
+                // a hit here would be the older image answering for the newer one
+                && source == dependency_relation_declared_source
+                && relation_directory_file_count(dir: dir) == 2
+                && relation_file_present_with_roots(dir: dir, head: head, tree: tree, oid: oid)
+          }
+      }
+    }
+  }
+}
+

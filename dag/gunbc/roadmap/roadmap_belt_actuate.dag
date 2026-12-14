@@ -15002,12 +15002,22 @@ fn belt_review_graph_checkout_establish(repo_root: String, git: String, revision
   ) {
     // Whether it was there or not, or whether git would say anything about it, the next step is the same:
     // put the revision on disk where nothing of anyone else's is.
-    ExecOk { stdout: _ } => belt_review_graph_checkout_add(repo_root: repo_root, git: git, revision: revision, tree_abs: tree_abs, tree: tree)
+    ExecOk { stdout: _ } => belt_review_graph_checkout_clear(tree_abs: tree_abs, repo_root: repo_root, git: git, revision: revision, tree: tree)
     ExecFailed { program: _, exit_code: _, stderr: _ } =>
-      belt_review_graph_checkout_add(repo_root: repo_root, git: git, revision: revision, tree_abs: tree_abs, tree: tree)
+      belt_review_graph_checkout_clear(tree_abs: tree_abs, repo_root: repo_root, git: git, revision: revision, tree: tree)
     ExecRefused { program: _, reason: _ } =>
-      belt_review_graph_checkout_add(repo_root: repo_root, git: git, revision: revision, tree_abs: tree_abs, tree: tree)
+      belt_review_graph_checkout_clear(tree_abs: tree_abs, repo_root: repo_root, git: git, revision: revision, tree: tree)
   }
+}
+
+// GIT'S OWN REMOVE CANNOT REACH AN ORPHAN: a directory left by a repository that no longer exists (the
+// fixture rebuilt under a cached checkout) is not a registered worktree of ANY repository, so `git
+// worktree remove` fails and `git worktree add` then refuses with "already exists" -- a revision that
+// can never be re-established. The tree lives under the workspace's review-graphs directory, disposable
+// derived data by construction, so the re-establishment tears the directory down itself before adding.
+fn belt_review_graph_checkout_clear(tree_abs: String, repo_root: String, git: String, revision: String, tree: String) -> BeltGraphCheckout {
+  let _ = belt_exec(cmd: host_exec_argv(program: "rm", args: ["-rf", tree_abs]), workdir: ".")
+  belt_review_graph_checkout_add(repo_root: repo_root, git: git, revision: revision, tree_abs: tree_abs, tree: tree)
 }
 
 fn belt_review_graph_checkout_add(repo_root: String, git: String, revision: String, tree_abs: String, tree: String) -> BeltGraphCheckout {
@@ -15073,35 +15083,65 @@ fn dependency_relation_materialization_path(repo_root: String, revision: String,
   )
 }
 
-// WHO THE PRODUCER WAS, read from the producer's own source bytes. The census is host code: it reads
-// working files and composes the keyed lookup, the import walk and the reference producer, and a later
-// correction to any of those changes what the SAME candidate tree means. A materialization keyed only on
-// the candidate would then hand yesterday's executable's answer to today's call -- so the identity of the
-// acquisition is part of the key and of the header (std.computation_identity's grade for this name is the
-// structural one: equal content over the declared inputs, here including the producer's digest). These
-// reads are the acquisition's own infrastructure, not candidate reads: they belong outside the window's
-// 600-read walk budget, whose scope is reads OF THE CANDIDATE, and they run at most once per side.
-// An unreadable producer source yields "" and the consumer treats that as a REFUSAL: no identity, no
-// key, no materialization, full roster. Guessing an identity is how a stale answer gets a fresh name.
-fn dependency_relation_producer_source_paths() -> List<String> {
+// WHO THE PRODUCER WAS, on two axes, neither hand-kept. The census is host code: the executing
+// interpreter's Rust (the keyed door and pool acquire, the parser and the import tokenizer, the
+// reference reader) composes the relation, and the .dag rules beside it spell the acquisition. A
+// correction to ANY of that changes what the SAME candidate tree means, so a materialization keyed
+// only on the candidate would hand yesterday's executable's answer to today's call
+// (std.computation_identity's grade for this name is the structural one: equal content over the
+// declared inputs, here including the producer's identity).
+//   AXIS ONE is the EXECUTING BINARY's own enforced identity: the carried compiler identity the
+// build stamps into the image (src/v1/stage0/src/cli_run/build_slice_identity.rs -- the SHA-256 over
+// the build slice that covers the executable and every linked partition crate, so import tokenizer,
+// parse and pool acquire are inside its closure; the same value `gunbc test` gates freshness on and
+// the resolved-program store keys its compiler axis on). cli_run::bind_seed_build_identity binds it
+// into the process environment at every startup, overwriting anything inherited, so printenv reports
+// what THIS binary carries and nothing a caller set. A hand-kept file list is exactly what this
+// replaces: expanding it could not have covered the producer's implementation closure.
+//   AXIS TWO is the .dag rules of the acquisition itself, hashed by name: the reference producer and
+// this module's composition of the two producers. These bytes are not in the build slice, so they
+// are read, at most once per side, outside the window's 600-read budget whose scope is reads OF THE
+// CANDIDATE.
+// Any unreadable half yields "" and the consumer treats that as a REFUSAL: no identity, no key, no
+// materialization, full roster. Guessing an identity is how a stale answer gets a fresh name.
+fn dependency_relation_producer_rule_paths() -> List<String> {
   [
-    "src/v1/stage0/src/cli_run.rs",
-    "src/v1/stage0/src/cli_run/entry_resolve.rs",
-    "src/v1/stage0/src/v1_interpreter.rs",
     "src/v2/lens/module_graph.dag",
+    "dag/gunbc/roadmap/roadmap_belt_actuate.dag",
   ]
 }
 
+// The executing binary reporting itself: the carried compiler identity, as bound at startup by
+// cli_run::bind_seed_build_identity. An empty answer means the bind did not happen (some other
+// process's environment, some other route): no identity, no key, refusal.
+fn dependency_relation_carried_compiler_identity() -> String {
+  match belt_exec(
+    cmd: host_exec_argv(program: "printenv", args: ["GUNBC_CARRIED_COMPILER_IDENTITY"]),
+    workdir: ".",
+  ) {
+    ExecOk { stdout } => trim(s: stdout)
+    ExecFailed { program: _, exit_code: _, stderr: _ } => ""
+    ExecRefused { program: _, reason: _ } => ""
+  }
+}
+
 fn dependency_relation_producer_identity() -> String {
-  let rows = map(dependency_relation_producer_source_paths(), p => {
-    let r = Filesystem.Read(path: p)
-    if r.success {
-      join([p, "#", sha256_hex_of_text(text: r.content)], "")
-    } else {
-      ""
+  let carried = dependency_relation_carried_compiler_identity()
+  if carried == "" {
+    ""
+  } else {
+    let rows = map(dependency_relation_producer_rule_paths(), p => {
+      let r = Filesystem.Read(path: p)
+      if r.success {
+        join([p, "#", sha256_hex_of_text(text: r.content)], "")
+      } else {
+        ""
+      }
+    })
+    if any(rows, x => x == "") { "" } else {
+      sha256_hex_of_text(text: join(["carried=", carried, ";rules=\n", join(rows, "\n")], ""))
     }
-  })
-  if any(rows, x => x == "") { "" } else { sha256_hex_of_text(text: join(rows, "\n")) }
+  }
 }
 
 fn dependency_relation_ensure_directory(repo_root: String) -> Bool {

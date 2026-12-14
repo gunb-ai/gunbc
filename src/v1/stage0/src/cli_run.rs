@@ -14403,6 +14403,21 @@ pub fn bind_seed_build_identity(identity: &'static str) {
         );
         std::process::exit(2);
     }
+    // THE EXECUTING BINARY REPORTS ITSELF (gunbc.roadmap.derived-reviewers-skip-only-on-established-reach,
+    // producer-identity obligation). The carried compiler identity -- the fold of the enforced build-slice
+    // identity of the sources this image was compiled from (build_slice_identity.rs, the same value
+    // `gunbc test` gates on and the resolved-program store keys its compiler axis on) and the toolchain
+    // that compiled it -- is stamped into the image at build time, so no caller can forge it: this bind
+    // OVERWRITES any inherited value with what the executing binary itself carries. The census consumer
+    // (roadmap_belt_actuate's `dependency_relation_producer_identity`) reads it back through the ordinary
+    // exec surface to complete its materialization key preimage, so a change anywhere in the producer's
+    // implementation closure (import tokenizer, parse, pool acquire, ...) invalidates materializations
+    // the hand-kept source list could not see. This is a readout of the existing enforced identity, not
+    // a new identity scheme.
+    std::env::set_var(
+        "GUNBC_CARRIED_COMPILER_IDENTITY",
+        crate::closure_identity::carried_compiler_identity(),
+    );
 }
 
 /// Why [`load_entry_for_functions`] produced no program. Two causes, kept apart because they end the
@@ -19811,6 +19826,64 @@ pub fn dependency_resolution_facts_accounted(
         reference_edges_as_import_facts(&reference_edges, /* strict */ true),
         imports.facts,
     ))
+}
+
+#[cfg(test)]
+mod dependency_acquisition_tests {
+    use super::*;
+
+    fn fixture_root(tag: &str) -> std::path::PathBuf {
+        // Under the workspace `target/` (gitignored), like the reference-producer fixtures: the
+        // census normalizes pool paths repo-relative and refuses one outside the workspace.
+        super::process_workspace_root()
+            .join("target")
+            .join(format!("gunbc-acct-{tag}-{}", std::process::id()))
+    }
+
+    fn write(root: &std::path::Path, rel: &str, content: &str) {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).expect("mkdir");
+        std::fs::write(&p, content).expect("write dag");
+    }
+
+    // RED CONTROL (side chat, review 6321508255 item 3): a candidate carrying a PHYSICAL
+    // `dag/gunbc/rung_drop/roster.dag` — the legacy artifact `acquire_dir_files` refuses — used to
+    // reach `reference_pool_names`' `unwrap_or_else(panic)` BEFORE the accounted outcome existed,
+    // so the process died instead of answering. The builder must now hand back ONE located
+    // refusal (the reference half, observed first, carries it) whose cause names the reserved
+    // derived-roster identity. On the pre-fix binary this test does not merely fail: the process
+    // panics, which is exactly the behavior this control was demanded for.
+    #[test]
+    fn a_poisoned_pool_directory_refuses_the_accounted_builder_rather_than_killing_it() {
+        let root = fixture_root("poisoned_roster");
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root, "dag/std/types.dag", "module std.types\n");
+        write(
+            &root,
+            "dag/gunbc/rung_drop/roster.dag",
+            "module gunbc.rung_drop.roster\n",
+        );
+        let pool = vec![root.to_string_lossy().into_owned()];
+        let acquisition = dependency_resolution_facts_accounted(&pool, &pool, &[]);
+        match acquisition {
+            DependencyAcquisition::Refused {
+                stage,
+                location: _,
+                cause,
+            } => {
+                assert_eq!(stage, "reference_accounting");
+                assert!(
+                    cause.contains("reserved derived-roster module identity"),
+                    "the refusal must carry the roster law's own words, got: {cause}"
+                );
+            }
+            DependencyAcquisition::Complete(rows) => panic!(
+                "a poisoned pool must never answer as a complete census ({} rows)",
+                rows.len()
+            ),
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 /// THE SAME UNION, KEYED BY IMPORTER, BUILT FROM THE SAME PER-FILE HALVES. `v2.lens.module_graph`

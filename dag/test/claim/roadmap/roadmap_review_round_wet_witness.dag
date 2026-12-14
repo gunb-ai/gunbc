@@ -69,6 +69,8 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_lookup_node, BeltNodeLookup, AuthorityProjectionRefused, NodeMissing, NodeFound,
 }
 import gunbc.roadmap.roadmap_review_compare_cli { review_join_standings, arm_findings }
+import gunbc.roadmap.roadmap_event_carrier_directory { roadmap_event_carrier_directory }
+import gunbc.owned_directory { owned_directory_path }
 import test.claim.roadmap.witness_supplied_instance {
   WitnessSuppliedPrincipal, witness_supplied_instance, witness_principal_from_texts, witness_unnameable_principal,
   witness_uid_command, witness_gid_command, witness_effective_user_command, witness_group_name_command,
@@ -241,8 +243,14 @@ fn subject_of_evidence(fixture: RoundFixture, base: String, detail: String, evid
 // The claim does not write the verdict. A process OUTSIDE the claim's own writes puts the bytes at the path the
 // attempt-state store mints for this attempt, head and call key, and every read below is the production read of
 // that file. If a standing is approved, it is approved because a reviewer's artifact on disk said so.
-fn spawn_verdict(instance: HostDashboardInstance, head: String, plan: ReviewPlan, call_key: String, round: Int, verdict: String) -> Bool {
-  let path = attempt_state_text(instance: instance, node_id: witness_node as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, member: AttemptReviewVerdict { head_sha: head, criterion_key: call_key })
+fn spawn_verdict(instance: HostDashboardInstance, nid: String, head: String, plan: ReviewPlan, call_key: String, round: Int, verdict: String) -> Bool {
+  // THE WRITER IS ADDRESSED BY NODE. A verdict planted under a different node id is a verdict no
+  // report will ever find -- and a fixture that planted under one node while the report read
+  // another would "approve" nothing. The path below is the SAME store path the production read
+  // mints for (this node, this attempt, this head, this call key), for whatever node the caller
+  // names: the reuse controls run against the fixture node, the identity claims against the real
+  // node's store, and neither gets a silent address change on the way to disk.
+  let path = attempt_state_text(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, member: AttemptReviewVerdict { head_sha: head, criterion_key: call_key })
   wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: path)])
     && wet_argv_ok(program: "sh", arguments: ["-c", "printf %s \"$2\" > \"$1\"", "sh", path, verdict])
 }
@@ -251,6 +259,7 @@ fn spawn_verdicts(instance: HostDashboardInstance, head: String, plan: ReviewPla
   all(plan.calls, call =>
     spawn_verdict(
       instance: instance,
+      nid: witness_node,
       head: head,
       plan: plan,
       call_key: belt_review_call_key(plan: plan, call: call, round: round),
@@ -320,7 +329,13 @@ fn call_of(plan: ReviewPlan, key: String) -> List<ReviewCall> {
   filter(plan.calls, c => c.id == key)
 }
 
-// CONTROL -- A REUSED REVIEW WITH CHANGED INPUTS IS INVALIDATED, at the round, on the store.
+// CONTROL -- STORED-VERDICT INVALIDATION ACROSS TWO WINDOWS WITH THE SAME ROSTER, at the round, on the
+// store. What this arm claims, precisely: two windows over one head, one roster, identical verification
+// detail, only the base moving -- and the verdict stored for the first window does not answer for the
+// second. The ISOLATING base-blind red (a review identity keyed on the roster alone reusing the stale
+// answer) is the hermetic control9, `control9_changed_base_with_an_unchanged_roster_refuses_the_stale_review`
+// in test.claim.roadmap.roadmap_review_function_witness; this wet arm is the store-side companion, not a
+// second proof of the identity law.
 test fn a_review_recorded_over_one_window_is_refused_when_the_base_moves_though_the_roster_is_unchanged() -> Bool {
   let fixture = round_fixture(tag: "reuse")
   let nid = witness_node as NonEmptyStr as RoadmapNodeId
@@ -676,8 +691,8 @@ fn state_write_ok(outcome: FilesystemWriteOutcome) -> Bool {
 // projection returns, its criteria digest as the emitter renders it, the derived branch name, the observed
 // head. Nothing here is invented; if the authority cannot name the node or its digest, the fixture refuses
 // ("" below) and the claim does not run.
-fn identity_receipt_subject(nid: String, head: String, window_hex: String) -> String {
-  match belt_lookup_node(node_id: nid) {
+fn identity_receipt_subject(instance: HostDashboardInstance, nid: String, head: String, window_hex: String) -> String {
+  match belt_lookup_node(instance: instance, node_id: nid) {
     NodeFound { node } =>
       match node_criteria_digest(rn: node) {
         Present { value: digest } =>
@@ -696,27 +711,63 @@ fn identity_receipt_subject(nid: String, head: String, window_hex: String) -> St
   }
 }
 
+// THE AUTHORITY THE CLAIM READS IS THE INSTANCE'S OWN CARRIER, AND THE CLAIM SUPPLIES IT A REPO THE
+// PRODUCTION READ CAN ANSWER (merge review 6321508255 item 1; the manager's ruling of msg_e423e6ed
+// option b, re-scoped by 6321508255: the positive identity leg is a PRE-MERGE obligation, so it must
+// execute off-lab through the production seam rather than wait for a lab run). The seam is
+// roadmap_plan_projection_for_instance(instance): the carrier runs `git ls-remote`, `fetch` and
+// `worktree add` with the INSTANCE as its argument, so the claim builds a repository at the supplied
+// instance's own repo_root, with a bare origin at the instance's own local_origin_root -- the roots the
+// witness already owns and may write -- and the SAME production read serves it: ensure finds no branch,
+// creates the branch's first commit and pushes it, the private snapshot fetches it, and the events
+// directory is absent, which the reader answers as an EMPTY history (never a refusal, never a default).
+// An empty history means NOTHING has been accepted yet, and the frontier fold projects every DECLARED
+// row -- exactly the standing a work item has before an operator records its acceptance. The claim
+// invents no event and no route grows a test-only arm: it is the srv1 route, with a different repo,
+// because the instance was always the parameter.
+fn establish_authority(instance: HostDashboardInstance) -> Bool {
+  let repo = instance.repo_root as String
+  let origin = instance.local_origin_root as String
+  wet_argv_ok(program: "mkdir", arguments: ["-p", repo])
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", instance.instance_root as String])
+    // The carrier checks the event branch out under the instance root; the production deployment
+    // ensures this directory on the live host, and the witness creates exactly what deployment
+    // would create, at the instance's own declared path.
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", owned_directory_path(t: roadmap_event_carrier_directory(instance: instance)) as String])
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", origin])
+    && git_in(dir: repo, args: ["init", "-q"])
+    && git_in(dir: repo, args: ["config", "user.name", "witness"])
+    && git_in(dir: repo, args: ["config", "user.email", "witness@invalid"])
+    && git_in(dir: origin, args: ["init", "--bare", "-q"])
+    && write_file(path: join([repo, "/authority-anchor"], ""), content: "the carrier's first commit: no events recorded, nothing accepted\n")
+    && git_in(dir: repo, args: ["add", "authority-anchor"])
+    && git_in(dir: repo, args: ["commit", "-q", "-m", "roadmap authority anchor"])
+    && git_in(dir: repo, args: ["remote", "add", "origin", origin])
+}
+
 // THE ATTEMPT, ESTABLISHED -- everything the negative row lacks, written through the store's own writers:
 // the current-key pointer naming this attempt, an admission receipt the emitter's own prefix admits, and a
 // verification selection naming the worktree's head, plus the exact-head receipt the selection addresses.
 fn establish_attempt(instance: HostDashboardInstance, nid: String, head: String) -> Bool {
   let window_hex = witness_oracle_wire
-  // THE PROVISIONING THE ACTUATOR'S state-prepare ARGVS PERFORM IN PRODUCTION: the attempt's directory,
-  // its verification subdirectory and the node's `-current` pointer directory. The store treats an
-  // unlisted directory as an UNPROVISIONED attempt and refuses every write -- a claim that drives the
-  // store must provision the way the actuator provisions, with mkdir, and never write into a store that
-  // was never listed.
-  let attempt_root = join([dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", nid, "-a", witness_attempt], "")
-  let current_root = join([dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", nid, "-current"], "")
-  lower_hex_16(text: window_hex)
-    && wet_argv_ok(program: "mkdir", arguments: ["-p", join([attempt_root, "/verification"], "")])
-    && wet_argv_ok(program: "mkdir", arguments: ["-p", current_root])
-    && write_file(path: join([current_root, "/attempt-key"], ""), content: witness_attempt)
+  // THE AUTHORITY FIRST: the carrier repository the instance's own production read answers (see
+  // establish_authority). Without it every node lookup on the route refuses, and the claim must
+  // refuse too -- it may not plan a review from an authority it could not read.
+  establish_authority(instance: instance)
+    // THE PROVISIONING THE ACTUATOR'S state-prepare ARGVS PERFORM IN PRODUCTION: the attempt's directory,
+    // its verification subdirectory and the node's `-current` pointer directory. The store treats an
+    // unlisted directory as an UNPROVISIONED attempt and refuses every write -- a claim that drives the
+    // store must provision the way the actuator provisions, with mkdir, and never write into a store that
+    // was never listed.
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", join([dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", nid, "-a", witness_attempt, "/verification"], "")])
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", join([dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", nid, "-current"], "")])
+    && lower_hex_16(text: window_hex)
+    && write_file(path: join([dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", nid, "-current", "/attempt-key"], ""), content: witness_attempt)
     && state_write_ok(outcome: attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: AttemptKeyRecord, content: witness_attempt))
     && state_write_ok(outcome: attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: AttemptEnvironmentAdmission, content: join(["{\"schema\": \"", dispatch_environment_receipt_schema, "\", \"status\": \"admitted\"}"], "")))
     && state_write_ok(outcome: attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: AttemptVerificationSelection { head_sha: head }, content: join(["{\"schema\": \"roadmap-verification-current-selection/v1\", \"head_sha\": \"", head, "\", \"change_window_identity\": \"", window_hex, "\"}"], "")))
-    && identity_receipt_subject(nid: nid, head: head, window_hex: window_hex) != ""
-    && state_write_ok(outcome: attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: AttemptVerificationReceipt { head_sha: head, window_identity_hex: window_hex }, content: join(["{\"schema\": \"roadmap-verification-receipt/v2\", \"subject\": ", identity_receipt_subject(nid: nid, head: head, window_hex: window_hex), ", \"oracle_identity\": \"", witness_oracle_wire, "\", \"verdict\": {\"key\": \"passed\", \"command\": \"", witness_verification_command, "\", \"oracle_identity\": \"", witness_oracle_wire, "\"}, \"executions\": []}"], "")))
+    && identity_receipt_subject(instance: instance, nid: nid, head: head, window_hex: window_hex) != ""
+    && state_write_ok(outcome: attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: AttemptVerificationReceipt { head_sha: head, window_identity_hex: window_hex }, content: join(["{\"schema\": \"roadmap-verification-receipt/v2\", \"subject\": ", identity_receipt_subject(instance: instance, nid: nid, head: head, window_hex: window_hex), ", \"oracle_identity\": \"", witness_oracle_wire, "\", \"verdict\": {\"key\": \"passed\", \"command\": \"", witness_verification_command, "\", \"oracle_identity\": \"", witness_oracle_wire, "\"}, \"executions\": []}"], "")))
 }
 
 // THE ATTEMPT'S WORKTREE, AS A REPOSITORY GIT CAN ANSWER IN: the candidate cloned (objects complete, no
@@ -746,6 +797,7 @@ fn spawn_verdicts_for_node(instance: HostDashboardInstance, nid: String, head: S
     } else {
       spawn_verdict(
         instance: instance,
+        nid: nid,
         head: head,
         plan: plan,
         call_key: belt_review_call_key(plan: plan, call: call, round: round),
