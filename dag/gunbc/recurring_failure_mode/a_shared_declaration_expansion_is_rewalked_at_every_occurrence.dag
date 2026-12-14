@@ -1,0 +1,31 @@
+module gunbc.recurring_failure_mode.a_shared_declaration_expansion_is_rewalked_at_every_occurrence
+
+import std.types { NonEmptyStr }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_shared_declaration_expansion_is_rewalked_at_every_occurrence: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_shared_declaration_expansion_is_rewalked_at_every_occurrence" as NonEmptyStr,
+
+  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: BelowCeiling { current: FoundOnRung { rung: Mitigatable }, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "a declaration boundary in the resolved type representation that a walker over an OCCURRENCE's type can cross only through that declaration's once-computed fact -- SUFFICIENT FOR every such walker in the seed (the import-surface walk, the realization spelled-name walk, and the alias-grounding peel that re-resolves a binding) to cost the occurrence's own extent rather than the declaration's transitive closure, measured by a perf capture attached to the seed's compile of the self-host entry showing none of them grow when a declaration's closure grows. For the grounding peel that capability needs the binding's STANDING declared on what lookup returns (resolved once by v1.compiler.infer topo_resolve_types, or a parse-grade census projection out of the symbol index), because a raw projection genuinely needs the re-resolution a resolved binding does not." } },
+
+  receipts: [
+    "**INVALID STATE: a walker over the type of one occurrence descends into a declared type's stored expansion and walks that declaration's whole transitive closure, once per occurrence.** Resolve already shares ONE expansion per declaration: v1.compiler.infer topo_resolve_types resolves each declaration once, dependencies first, into TypeBinding.resolved, and the resolve leaf arm hands every non-recursive use that node by reference, so a field typed by a declaration holds that declaration's expansion the same way. The representation is a shared DAG. A walker that treats it as a tree re-derives, at every expression, parameter and field, a fact the declaration owns and that was established once.",
+
+    "HARM, measured on #17995. The false recursive set (gunbc.recurring_failure_mode a_type_outside_every_cycle_is_classified_recursive) used to cut that DAG at every misclassified type, because a recursive use resolves to an unexpanded leaf. Repairing the classification removed the cut, and the seed's own compile of the v2 self-host entry grew: compile.reconcile 2 -> 4 min and compile.emit 9 -> 14 min locally, and CI's v2-bootstrap lane was cancelled at its 90-minute cap on two attempts while both emit-and-build instruments succeeded. The harm is time, bounded by the cap -- the line stopped, nothing wrong shipped -- which is why the class is found at mitigatable, not below the ladder. The cost was already being paid for every genuinely non-recursive declaration; the misclassification hid how much.",
+
+    "DISTINGUISHING FACTS. The capture (perf record -F 299 -g attached to the seed's in-process `gunbc compile --entry src/v2/compiler/source_root_eval.dag --target rust`, base f963ff5 against head 21ca765) attributes the growth to walkers, not to resolution: v1.compiler.infer_emit_info collect_type_node_import_surface_occurrences (the use-line plan's type surface, reached for every expression's inferred type), v1.compiler.infer_resolve ground_ungrounded_alias_leaf (reached from expand_nominal_alias_rhs at about twenty-five inference peel sites; it runs resolve_node_bounded on whatever binding it is handed, so a structured binding is re-expanded in full), and v1.compiler.infer spelled_names_into (the realization read set, whose `deep: false` arm still folds the expansion's children with `deep: true`). A natural experiment separates semantics from cost: base stopped these walks at the misclassified types and head walks through them, and the two self-host emissions differ in ZERO use lines.",
+
+    "REPAIRED PATH: the import-surface walk records the occurrence's own name and stops at a node the parse constructor marked ModuleItemTypeDeclaration that carries structure (the conjunction v1.compiler.emit_core_support is_type_def_item states downstream). Output unchanged: heal_repair moved only that module's own mirror and reached FixedPoint mirrors=181 artifacts=11, and the self-host and v2-native-cli emissions are byte-identical to the previous head's. Emit phase: self-host 14 -> 7 min (below base), v2-native-cli 11 -> 8 min; the walker fell from 85K samples to under 1K.",
+
+    "RUNG NOW, at the class's minimum across paths: mitigatable. Two paths stand. (1) ground_ungrounded_alias_leaf: lookup_type_for answers both from bindings resolved once and from symbol-index census projections, which hold RAW parse-grade declarations (census_with_resolved_fn_sigs resolves only function signatures). The re-resolution is real grounding for the second and pure re-derivation for the first, and nothing on what lookup returns says which, so a guard at the peel would hand raw declarations to every peel site -- refused. (2) spelled_names_into feeds the realization boundary audit's edge set, so stopping it at a declaration is not output-neutral by inspection, and inference-semantic changes cannot be checked corpus-wide while the whole-corpus compile needs more than 40 GiB. CEILING: structurally guaranteed. NEXT TRIGGER: the capability in this row's rung.",
+  ],
+
+  evidence: [
+    DeclarationRef { module_path: "v1.compiler.infer_emit_info", decl_name: "collect_type_node_import_surface_occurrences", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1.compiler.infer_resolve", decl_name: "ground_ungrounded_alias_leaf", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1.compiler.infer", decl_name: "spelled_names_into", field: WholeDeclaration },
+  ],
+}

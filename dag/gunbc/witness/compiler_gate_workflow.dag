@@ -186,6 +186,7 @@ import gunbc.host.memory_envelope {
 import gunbc.parse_verdict_restore {
   parse_verdict_locate_step,
   parse_verdict_locate_step_name,
+  parse_verdict_population_digest_step,
   parse_verdict_receipts_restore_step,
   parse_verdict_receipts_restore_step_name,
   parse_verdict_record_step,
@@ -212,6 +213,7 @@ import gunbc.parse_verdict_publish {
   parse_verdict_publish_save_step_guarded,
   parse_verdict_publish_step_name,
   parse_verdict_save_step_name,
+  parse_verdict_digest_step_name,
 }
 import gunbc.ci.ci_yaml_validate { ci_yml_parses }
 import gunbc.generated_artifact { WitnessFloorYamlArtifact, artifact_path }
@@ -754,7 +756,7 @@ fn compiler_gate_parse_verdict_audit_notice_lines() -> List<String> {
       "parse-verdict-audit is the DAILY SCHEDULED MAIN AUDIT of the fresh parse-population walk and its receipt save (gunbc.design_ruling::parse_verdict_walk_moves_to_scheduled_audit_2026_11_24).",
       "It is NOT a required check: a red here blocks no merge, and no pull-request author owns this run -- a scheduled audit has no author.",
       "What a red means: this run's judged head of main failed the walk, the receipt save, or a subject arm before them. The required lane `v2-bootstrap` is a separate job and is unaffected by this one.",
-      "Consequence of leaving it red: the published parse-verdict receipts age past this lane's cadence (once daily is the freshness bound), and pull-request fast-lane reuse falls back to walking the nearest published ancestor. No gate degrades silently: the required lane still walks every module those receipts do not cover.",
+      "Consequence of leaving it red: the published parse-verdict receipts age past this lane's cadence (once daily is the freshness bound), and pull-request parse-verdict reuse loses the receipts it would restore: the restore finds no unit this compiler published for comparable content, so every module falls through to a fresh parse -- a typed miss, never a pass (gunbc.design_argument::fail_closed). No gate degrades silently: the required lane still walks every module those receipts do not cover.",
     ],
     right: emit_build_memory_envelope_lines(ownership: gunbc_runner_slot_job_cgroup_ownership)
   )
@@ -1072,26 +1074,24 @@ fn compiler_gate_floor_steps_after_checkout() -> Outcome<List<Step>> {
   )
 }
 
-// Every declared ordinal carries a gated identity and receipts restore pair: the first ordinal whose
-// identity hit disables the later ones, and its receipts restore alone runs. The record step then
-// leaves the winning sha for the verb.
+// ONE digest step and ONE restore, not a chain. The digest is the walked population's content identity
+// (the roots' git tree ids), the restore keys on it under the compiler identity and falls back on that
+// prefix; the record step then leaves the matched KEY for the verb. The fast-lane family keeps its
+// gated ordinal chain (gunbc.read_set_restore) and the locator that feeds it -- this family has no
+// ancestors to walk (gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01).
 fn compiler_gate_parse_verdict_restore_bound_steps() -> List<CompilerGateBoundStep> {
-  fold_list(
-    xs: parse_verdict_restore_ancestor_ordinals,
-    empty: [],
-    cons: fn(acc, ordinal) {
-      concat(
-        acc,
-        [
-          CompilerGateBoundStep {
-            step: parse_verdict_receipts_restore_step(ordinal: ordinal),
-            role: capability_neutral,
-            step_name: parse_verdict_receipts_restore_step_name(ordinal: ordinal),
-          },
-        ],
-      )
+  [
+    CompilerGateBoundStep {
+      step: parse_verdict_population_digest_step(),
+      role: capability_neutral,
+      step_name: parse_verdict_digest_step_name,
     },
-  )
+    CompilerGateBoundStep {
+      step: parse_verdict_receipts_restore_step(),
+      role: capability_neutral,
+      step_name: parse_verdict_receipts_restore_step_name(),
+    },
+  ]
 }
 
 fn compiler_gate_emit_build_tail_bound_steps() -> List<CompilerGateBoundStep> {
@@ -1191,6 +1191,13 @@ fn compiler_gate_parse_verdict_audit_bound_steps() -> Outcome<List<CompilerGateB
           step: parse_verdict_publish_walk_step_guarded(if_value: materialization_audit_publish_if()),
           role: capability_neutral,
           step_name: parse_verdict_publish_step_name,
+        },
+        // The digest runs in the audit job too: the publisher saves under the SAME content key the pull
+        // request restores by, so the two sides cannot disagree on what a publication covers.
+        CompilerGateBoundStep {
+          step: parse_verdict_population_digest_step(),
+          role: capability_neutral,
+          step_name: parse_verdict_digest_step_name,
         },
         CompilerGateBoundStep {
           step: parse_verdict_publish_save_step_guarded(if_value: materialization_audit_publish_if()),

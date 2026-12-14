@@ -1,0 +1,984 @@
+module test.claim.roadmap.roadmap_review_round_wet_witness
+
+// THE REVIEW ROUND, RUN -- not modeled. The hermetic controls in test.claim.roadmap.roadmap_review_function_witness
+// hand the law its plans and observations; these make the belt and the store do it for real: a git repository with
+// three revisions, an attempt-state store under an instance the claim created, verdict FILES WRITTEN BY A SPAWNED
+// PROCESS at the paths the store mints, and every read below the production read. Two things are witnessed that a
+// value-supplied observation cannot witness.
+//
+//   THE REUSE REFUSAL, at the one place reuse is decided. One candidate, TWO change windows over it that select
+//   the SAME roster -- the window's base moved, nothing else did. The review recorded over the first window is the
+//   review already paid for; the second must refuse it. The first window's plan keeps its recorded verdict (reuse
+//   stays a real possibility, not a fiction: `belt_review_call_needs_launch` says nothing has to run), while the
+//   moved window finds NOTHING at its own key, is refused the other window's observation by the join, is denied the
+//   share by std.computation_identity, and is told its reviewer runs. The thing that does this is the plan revision
+//   the review already carried -- whose preimage now includes the declared inputs -- so no new key scheme appears:
+//   same verdict name, same call key, same supersession census, all of them keyed on the identity that moved.
+//
+//   THE COMPARISON, at the same seam. Both rosters -- the derived one and the full one -- are planned and run over
+//   ONE candidate whose inputs are identical in every field a reviewer reads, and a criterion the derivation
+//   omitted gets a changes-requested verdict from the full arm. The derived join cannot see it (it planned no such
+//   call, which is the point of the derivation); the comparison must bring it back, and does: the omitted reviewer's
+//   defect is reported with the reason that reviewer gave, and the report says which arm said it.
+//
+// WHAT THE CLAIM DOES NOT DO. It does not write a verdict, approve a criterion, or invent a finding: the bytes on
+// disk come from a spawned `sh`, and a criterion neither arm reviewed would be reported as unreviewed rather than
+// clean. The subject's prose (boundary, red control, acceptance command) is the fixture node's own text: on a real
+// node those three fields are read from the roadmap authority projection by the plan builder the run kit drives
+// (gunbc.roadmap.roadmap_review_compare_cli, whose `belt_review_plan_from_window` refuses without the projection).
+// Everything the two controls turn on -- the window, the closure, the roster, the revision, the call keys, the
+// verdict paths, the census, the join and the comparison -- is produced by production code over the real fixture.
+
+import std.types { Bool, String, List, NonEmptyStr, FilePath, CommitSha }
+import std.algebra { trim, string_contains, take_prefix }
+import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import std.optional { Absent, Present }
+import extdeps.filesystem.filesystem_io { FilesystemWriteOutcome, FilesystemWritten }
+import std.content_hash { Fnv1a64Structural, fnv1a64_structural_hex_digest, content_hash_validate_lower_hex_length, content_hash_of_value }
+import gunbc.roadmap.roadmap_verification_receipt { VerificationReceipt, VerificationSubject, ValidationExecution, ExecutedRan, verification_receipt_json }
+import gunbc.roadmap.roadmap_validation_oracle { ValidationPassed }
+import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation, ModeledValidationCommand }
+import gunbc.git_diff_change_window { git_diff_window_identity_hex }
+import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_branch_name }
+import gunbc.roadmap.roadmap_dispatch_environment { dispatch_environment_receipt_schema }
+import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady }
+import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worktree_path_for_instance }
+import gunbc.roadmap.roadmap_attempt_exit_spool { attempt_exit_record_put_mkdir_name, AttemptExitRecordPut, AttemptExitRecordPutOk, AttemptExitRecordPutFailed, attempt_reviewer_role_prefix, attempt_exit_entry_separator, attempt_exit_spool_prepare }
+import gunbc.worker_lifecycle { WorkerProcessAbsent }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNode, node_criteria_digest }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_dispatch_attempt_state_root }
+import gunbc.roadmap.roadmap_attempt_state_store { AttemptStateMember, AttemptKeyRecord, AttemptEnvironmentAdmission, AttemptVerificationSelection, AttemptVerificationReceipt, AttemptReviewVerdict, attempt_state_text, attempt_state_write_at }
+import gunbc.roadmap.roadmap_review_role { ReviewReceiptSource, ReviewReceiptAbsent, ReviewReceiptPresent, ReviewReceiptUnreadable }
+import gunbc.roadmap.roadmap_review_criteria { dependency_closure_is_decided, review_criteria, all_homes_dependency_closure, change_dependency_closure_text }
+import gunbc.roadmap.roadmap_review_function {
+  ReviewSubject, ReviewPlan, ReviewCall, ReviewObservation, ReviewJoin, ReviewJoined, ReviewJoinRefused, ReviewObservationForOtherRevision,
+  review_plan, review_join, review_subject_id, full_reach_subject,
+  review_report_approved, ReviewReport,
+  CandidateFinding, compare_one_review_against_the_full_roster, roster_findings_report_text, roster_findings_comparison_loses_nothing,
+  comparison_arm_verdict_gaps, comparison_candidate_input_differences,
+  standing_key, criterion_standing_text_of, review_reuse_is_permitted, review_reuse_identity,
+  BeltWindowEvidence, unestablished_reach, established_reach_of_names, revision_reach_text,
+}
+import std.computation_identity { identity_permits_share }
+import gunbc.roadmap.roadmap_belt_actuate {
+  belt_change_dependency_closure_of_window, belt_window_evidence, belt_revision_graph, GraphReady, GraphRefused, belt_review_receipt_source, belt_review_call_key, belt_review_call_needs_launch, belt_review_observations,
+  belt_module_text, ModuleTextRead, ModuleTextAvailable, ModuleTextAbsent, ModuleTextUnreadable,
+  belt_review_verification_detail, BeltVerificationDetail, VerificationDetailObserved, VerificationDetailUnreadable,
+  belt_review_computation_for_window, BeltReviewComputation, BeltReviewComputationReady, BeltReviewComputationRefused,
+  belt_review_plan_for_head, BeltReviewPlan, BeltReviewPlanned, BeltReviewPlanRefused,
+  belt_review_report_for_instance, belt_review_resume_for_instance, BeltReviewResumeResult, BeltReviewResumeRefused, BeltReviewResumed,
+  belt_lookup_node, belt_lookup_node_for_instance, BeltNodeLookup, AuthorityProjectionRefused, NodeMissing, NodeFound,
+}
+import gunbc.roadmap.roadmap_review_compare_cli { review_join_standings, arm_findings }
+import gunbc.roadmap.roadmap_event_carrier_directory { roadmap_event_carrier_directory }
+import gunbc.owned_directory { owned_directory_path }
+import test.claim.roadmap.witness_supplied_instance {
+  WitnessSuppliedPrincipal, witness_supplied_instance, witness_principal_from_texts, witness_unnameable_principal,
+  witness_uid_command, witness_gid_command, witness_effective_user_command, witness_group_name_command,
+  witness_supplied_root_is_refused, witness_supplied_roots_are_off_the_live_host, witness_refused_instance,
+  wet_out, witness_scratch_parent_command,
+}
+
+data witness_node: String = "node-review-round-wet"
+data witness_attempt: String = "a1"
+data witness_round: Int = 1
+// The checkout the witness runs IN, asked of the host rather than remembered from one machine: every graph
+// materialization and report path hangs off it, so pinning it to a path would make the claim green only
+// where it was first written.
+data witness_workspace_root: String = git_out_in(dir: ".", args: ["rev-parse", "--show-toplevel"])
+data leasing_key: String = "conformance-leasing"
+data defect_path: String = "dag/gunbc/witness_round/change.dag"
+data defect_reason: String = "the change reaches leasing without stating the lease discipline"
+
+// ---------------------------------------------------------------- THE HOST SEAM
+// One argv, no word-splitting: the program and its words go to the host as argv, and a host that cannot answer is
+// a NO, never an exception (the same rule test.claim.roadmap.witness_supplied_instance's own readers follow).
+fn wet_argv(program: String, arguments: List<String>) -> String {
+  let read = shell.Exec.RunArgvOutcome(program: program, arguments: arguments)
+  match read.outcome {
+    ShellSpawnRefused { program: _, cause: _ } => ""
+    ShellExited => trim(s: read.stdout)
+  }
+}
+
+fn wet_argv_ok(program: String, arguments: List<String>) -> Bool {
+  let read = shell.Exec.RunArgvOutcome(program: program, arguments: arguments)
+  match read.outcome {
+    ShellSpawnRefused { program: _, cause: _ } => false
+    ShellExited => read.exit_code == 0
+  }
+}
+
+fn git_in(dir: String, args: List<String>) -> Bool {
+  wet_argv_ok(program: "git", arguments: concat(["-C", dir], args))
+}
+
+fn git_out_in(dir: String, args: List<String>) -> String {
+  wet_argv(program: "git", arguments: concat(["-C", dir], args))
+}
+
+fn parent_of(path: String) -> String {
+  join(take_prefix(xs: split(s: path, delimiter: "/"), n: count(split(s: path, delimiter: "/")) - 1), "/")
+}
+
+fn write_file(path: String, content: String) -> Bool {
+  wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: path)])
+    && Filesystem.Write(path: path, content: content).success
+}
+
+fn wet_principal() -> WitnessSuppliedPrincipal {
+  match witness_principal_from_texts(
+    uid_text: wet_out(command: witness_uid_command()),
+    gid_text: wet_out(command: witness_gid_command()),
+    user_text: wet_out(command: witness_effective_user_command()),
+    group_text: wet_out(command: witness_group_name_command()),
+  ) {
+    Present { value: principal } => principal
+    Absent => witness_unnameable_principal()
+  }
+}
+
+// THE CANDIDATE, AS A REPOSITORY, AND THE STORE, AS AN INSTANCE. Three revisions over one head, so two windows
+// share the head and differ only in the base. Both windows' changed files reach the leasing home -- one directly,
+// one through a helper the change starts importing -- so the DERIVED ROSTER IS THE SAME for both windows and the
+// only thing that moves is the window. A fixture whose two windows selected different reviewers would be testing
+// the roster, not the window.
+type RoundFixture {
+  ok: Bool
+  instance: HostDashboardInstance
+  candidate: String
+  base_a: String
+  base_b: String
+  head: String
+}
+
+fn round_fixture(tag: String) -> RoundFixture {
+  round_fixture_at(tag: tag, parent: wet_out(command: witness_scratch_parent_command()))
+}
+
+// ONE PLACEMENT RULE, ONE FN. Every round fixture lives under the declared scratch prefix -- the witness
+// admission (`witness_supplied_root_is_refused`) refuses roots outside it -- and the census keys an
+// out-of-tree absolute path by its absolute spelling (module_index_path_key), which is what lets a BUILDER
+// claim drive the production review over a scratch candidate at all. A caller that wants a named parent
+// passes it; every current caller passes the scratch leaf.
+fn round_fixture_at(tag: String, parent: String) -> RoundFixture {
+  let scratch = parent
+  let candidate = join([scratch, "/candidate-", tag], "")
+  let repo = join([scratch, "/source-", tag], "")
+  let usable = trim(s: scratch) != ""
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", repo])
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", candidate])
+  let supplied = witness_supplied_instance(scratch_parent: scratch as FilePath, repo: repo as FilePath, principal: wet_principal())
+  let instance = if witness_supplied_root_is_refused(scratch) || witness_supplied_root_is_refused(repo) || !witness_supplied_roots_are_off_the_live_host(instance: supplied) {
+    witness_refused_instance(repo: repo as FilePath)
+  } else {
+    supplied
+  }
+  if !usable || !plant_candidate_fixture(dir: candidate) {
+    RoundFixture { ok: false, instance: instance, candidate: candidate, base_a: "", base_b: "", head: "" }
+  } else {
+    let base_a = git_out_in(dir: candidate, args: ["rev-parse", "HEAD~2"])
+    let base_b = git_out_in(dir: candidate, args: ["rev-parse", "HEAD~1"])
+    let head = git_out_in(dir: candidate, args: ["rev-parse", "HEAD"])
+    RoundFixture {
+      ok: base_a != "" && base_b != "" && head != "" && base_a != base_b && base_b != head,
+      instance: instance,
+      candidate: candidate,
+      base_a: base_a,
+      base_b: base_b,
+      head: head,
+    }
+  }
+}
+
+fn plant_candidate_fixture(dir: String) -> Bool {
+  git_in(dir: dir, args: ["init", "-q"])
+    && git_in(dir: dir, args: ["config", "user.name", "witness"])
+    && git_in(dir: dir, args: ["config", "user.email", "witness@invalid"])
+    && write_file(path: join([dir, "/dag/std/types.dag"], ""), content: "module std.types\n")
+    && write_file(path: join([dir, "/dag/std/temporal_effect.dag"], ""), content: "module std.temporal_effect\nimport std.types { String }\n")
+    && write_file(path: join([dir, "/dag/gunbc/witness_round/helper.dag"], ""), content: "module gunbc.witness_round.helper\nimport std.temporal_effect { HeldLease }\n")
+    && write_file(path: join([dir, "/dag/gunbc/witness_round/change.dag"], ""), content: "module gunbc.witness_round.change\nimport std.temporal_effect { HeldLease }\n")
+    && write_file(path: join([dir, "/dag/gunbc/witness_round/other.dag"], ""), content: "module gunbc.witness_round.other\nimport std.temporal_effect { HeldLease }\n")
+    // THE POOL THE EDGE PRODUCER READS IS NAMED BY THE LAYOUT, NOT BY THE FIXTURE: it asks for `dag` and
+    // `src/v2` of the tree, and a declared pool that contributes nothing is refused rather than treated as
+    // empty -- so the candidate has to be a repository of the shape the authority reads, including a layer
+    // this change never touches.
+    && write_file(path: join([dir, "/src/v2/witness/leaf.dag"], ""), content: "module v2.witness.leaf\n")
+    && git_in(dir: dir, args: ["add", "-A"])
+    && git_in(dir: dir, args: ["commit", "-q", "-m", "the candidate, over window A"])
+    && write_file(path: join([dir, "/dag/gunbc/witness_round/other.dag"], ""), content: "module gunbc.witness_round.other\nimport std.temporal_effect { HeldLease }\nimport std.types { String }\n")
+    && git_in(dir: dir, args: ["add", "-A"])
+    && git_in(dir: dir, args: ["commit", "-q", "-m", "a second revision, the base of window B"])
+    && write_file(path: join([dir, "/dag/gunbc/witness_round/change.dag"], ""), content: "module gunbc.witness_round.change\nimport std.temporal_effect { HeldLease }\nimport gunbc.witness_round.helper { helper_uses_leasing }\n")
+    && git_in(dir: dir, args: ["add", "-A"])
+    && git_in(dir: dir, args: ["commit", "-q", "-m", "the head both windows review"])
+}
+
+// A subject over the fixture's real window, with the closure the PRODUCER read from the real repository. Only the
+// three prose fields are the fixture's own; on a real node the plan builder reads them from the authority
+// projection, which is what the run kit's entry does and this host cannot serve.
+fn subject_over(fixture: RoundFixture, base: String, detail: String) -> ReviewSubject {
+  subject_of_evidence(fixture: fixture, base: base, detail: detail, evidence: belt_window_evidence(workspace_root: witness_workspace_root, worktree: fixture.candidate, git: "git", base_sha: base, head_sha: fixture.head))
+}
+
+// THE SUBJECT OVER THE WINDOW'S OWN EVIDENCE -- the closure AND each side's reach, all three from one read of
+// the authority. A subject that carried only the union would let a review computed with the base graph closed
+// stand in for one computed with it open, which is the reuse defect this witness exists to refuse.
+fn subject_of_evidence(fixture: RoundFixture, base: String, detail: String, evidence: BeltWindowEvidence) -> ReviewSubject {
+  ReviewSubject {
+    node_id: witness_node,
+    boundary: "the review roster is the change's dependency closure, not the full criteria list",
+    red_control: "a reused review with changed inputs is invalidated",
+    acceptance_command: "gunbc test --source-root dag --source-root src/v1 --source-root src/v2 //test/claim/roadmap/roadmap_review_round_wet_witness:all",
+    base_sha: base,
+    head_sha: fixture.head,
+    verification_detail: detail,
+    closure: evidence.closure,
+    base_reach: evidence.base,
+    head_reach: evidence.head,
+  }
+}
+
+// ---------------------------------------------------------------- THE VERDICTS, WRITTEN BY A SPAWNED PROCESS
+// The claim does not write the verdict. A process OUTSIDE the claim's own writes puts the bytes at the path the
+// attempt-state store mints for this attempt, head and call key, and every read below is the production read of
+// that file. If a standing is approved, it is approved because a reviewer's artifact on disk said so.
+fn spawn_verdict(instance: HostDashboardInstance, nid: String, head: String, plan: ReviewPlan, call_key: String, round: Int, verdict: String) -> Bool {
+  // THE WRITER IS ADDRESSED BY NODE. A verdict planted under a different node id is a verdict no
+  // report will ever find -- and a fixture that planted under one node while the report read
+  // another would "approve" nothing. The path below is the SAME store path the production read
+  // mints for (this node, this attempt, this head, this call key), for whatever node the caller
+  // names: the reuse controls run against the fixture node, the identity claims against the real
+  // node's store, and neither gets a silent address change on the way to disk.
+  let path = attempt_state_text(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, member: AttemptReviewVerdict { head_sha: head, criterion_key: call_key })
+  wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: path)])
+    && wet_argv_ok(program: "sh", arguments: ["-c", "printf %s \"$2\" > \"$1\"", "sh", path, verdict])
+}
+
+fn spawn_verdicts(instance: HostDashboardInstance, head: String, plan: ReviewPlan, round: Int, defect_for: List<String>) -> Bool {
+  all(plan.calls, call =>
+    spawn_verdict(
+      instance: instance,
+      nid: witness_node,
+      head: head,
+      plan: plan,
+      call_key: belt_review_call_key(plan: plan, call: call, round: round),
+      round: round,
+      verdict: if any(defect_for, k => k == call.id) { defect_verdict_text() } else { approve_verdict_text() },
+    ))
+}
+
+fn approve_verdict_text() -> String {
+  "{\"schema\": \"roadmap-review-verdict/v1\", \"verdict\": \"approve\", \"summary\": \"the reviewer read the window and found nothing this criterion owes\", \"reasons\": []}"
+}
+
+fn defect_verdict_text() -> String {
+  join(["{\"schema\": \"roadmap-review-verdict/v1\", \"verdict\": \"request_changes\", \"reasons\": [{\"path\": \"", defect_path, "\", \"reason\": \"", defect_reason, "\"}]}"], "")
+}
+
+fn receipt_is_present(source: ReviewReceiptSource) -> Bool {
+  match source { ReviewReceiptPresent { text: _ } => true  ReviewReceiptAbsent => false  ReviewReceiptUnreadable { detail: _ } => false }
+}
+
+fn receipt_is_absent(source: ReviewReceiptSource) -> Bool {
+  match source { ReviewReceiptPresent { text: _ } => false  ReviewReceiptAbsent => true  ReviewReceiptUnreadable { detail: _ } => false }
+}
+
+fn plan_call_keys(plan: ReviewPlan) -> List<String> { map(plan.calls, c => c.id) }
+
+// The same roster, compared as a SET: a claim that read an ordering as the assertion would pass on a roster that
+// had lost one reviewer and gained another.
+fn same_keys(a: List<String>, b: List<String>) -> Bool {
+  count(a) == count(b) && all(a, k => any(b, x => x == k))
+}
+
+fn observation_for(observations: List<ReviewObservation>, key: String) -> ReviewObservation? {
+  (filter(observations, o => o.call_id == key)).first()
+}
+
+fn joined_keys(join_result: ReviewJoin) -> List<String> {
+  match join_result {
+    ReviewJoinRefused { cause: _ } => []
+    ReviewJoined { standings } => map(standings, s => standing_key(standing: s))
+  }
+}
+
+fn all_approved(join_result: ReviewJoin) -> Bool {
+  match join_result {
+    ReviewJoinRefused { cause: _ } => false
+    ReviewJoined { standings } => count(standings) > 0 && all(standings, s => string_contains(s: criterion_standing_text_of(standing: s), pattern: "approved"))
+  }
+}
+
+fn standing_text_for(join_result: ReviewJoin, key: String) -> String {
+  match join_result {
+    ReviewJoinRefused { cause: _ } => "the join refused"
+    ReviewJoined { standings } =>
+      match (filter(standings, s => standing_key(standing: s) == key)).first() {
+        Present { value: s } => criterion_standing_text_of(standing: s)
+        Absent => "no standing"
+      }
+  }
+}
+
+// One verification text for both arms of the changed-base control, so the ONLY differing declared input
+// is the base.
+data witness_verification_detail: String = "the attempt's own verification text, held identical across both arms"
+
+fn call_of(plan: ReviewPlan, key: String) -> List<ReviewCall> {
+  filter(plan.calls, c => c.id == key)
+}
+
+// CONTROL -- STORED-VERDICT INVALIDATION ACROSS TWO WINDOWS WITH THE SAME ROSTER, at the round, on the
+// store. What this arm claims, precisely: two windows over one head, one roster, identical verification
+// detail, only the base moving -- and the verdict stored for the first window does not answer for the
+// second. The ISOLATING base-blind red (a review identity keyed on the roster alone reusing the stale
+// answer) is the hermetic control9, `control9_changed_base_with_an_unchanged_roster_refuses_the_stale_review`
+// in test.claim.roadmap.roadmap_review_function_witness; this wet arm is the store-side companion, not a
+// second proof of the identity law.
+test fn a_review_recorded_over_one_window_is_refused_when_the_base_moves_though_the_roster_is_unchanged() -> Bool {
+  let fixture = round_fixture(tag: "reuse")
+  let nid = witness_node as NonEmptyStr as RoadmapNodeId
+  // ONLY THE BASE MOVES. The verification detail is held IDENTICAL across the two subjects: an identity
+  // blind to the base but reading the detail would still tell these apart, and the control would pass
+  // without discriminating the thing it exists to discriminate. (The unchanged-input reuse positive beside
+  // this arm is control10 / `an_unchanged_review_subject_reuses_its_recorded_verdict`.)
+  let plan_a = review_plan(subject: subject_over(fixture: fixture, base: fixture.base_a, detail: witness_verification_detail))
+  let plan_b = review_plan(subject: subject_over(fixture: fixture, base: fixture.base_b, detail: witness_verification_detail))
+  let wrote = spawn_verdicts(instance: fixture.instance, head: fixture.head, plan: plan_a, round: witness_round, defect_for: [])
+  let a_call = call_of(plan: plan_a, key: leasing_key)
+  let b_call = call_of(plan: plan_b, key: leasing_key)
+  let a_receipt = match a_call.first() {
+    Present { value: c } => belt_review_receipt_source(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, criterion_key: belt_review_call_key(plan: plan_a, call: c, round: witness_round))
+    Absent => ReviewReceiptAbsent
+  }
+  let b_receipt = match b_call.first() {
+    Present { value: c } => belt_review_receipt_source(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, criterion_key: belt_review_call_key(plan: plan_b, call: c, round: witness_round))
+    Absent => ReviewReceiptAbsent
+  }
+  let a_launch = match a_call.first() {
+    Present { value: c } => belt_review_call_needs_launch(instance: fixture.instance, node_id: witness_node, attempt_key: witness_attempt, head: fixture.head, plan: plan_a, call: c, round: witness_round)
+    Absent => true
+  }
+  let b_observations = belt_review_observations(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, plan: plan_b, round: witness_round)
+  let b_join = review_join(plan: plan_b, observations: b_observations)
+  let a_observations = belt_review_observations(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, plan: plan_a, round: witness_round)
+  let stale = match observation_for(observations: a_observations, key: leasing_key) { Present { value: o } => [ o ]  Absent => [] }
+  fixture.ok
+    // the leasing reviewer really is in the roster, and the closure really was read from the repository
+    && dependency_closure_is_decided(closure: plan_a.subject.closure)
+    && dependency_closure_is_decided(closure: plan_b.subject.closure)
+    && any(plan_call_keys(plan: plan_a), k => k == leasing_key)
+    && wrote
+    // ONLY the window moved: same candidate, same head, same roster; the revision moved with the base
+    && review_subject_id(s: plan_a.subject) == review_subject_id(s: plan_b.subject)
+    && same_keys(a: plan_call_keys(plan: plan_a), b: plan_call_keys(plan: plan_b))
+    && plan_a.revision != plan_b.revision
+    && review_reuse_is_permitted(plan: plan_a)
+    && review_reuse_is_permitted(plan: plan_b)
+    // reuse is a real possibility, not a fiction: the window's own recorded verdict stands and nothing re-runs
+    && receipt_is_present(source: a_receipt)
+    && !a_launch
+    && all_approved(join_result: review_join(plan: plan_a, observations: a_observations))
+    // and the moved window cannot borrow it: nothing at its own key, no share its identity permits, the join
+    // refuses the other window's observation by revision, and the census sends its reviewer out
+    && receipt_is_absent(source: b_receipt)
+    // the moved window is not clean by borrowing: its own join covers every call it planned, and the leasing
+    // criterion it must review stands unapproved -- nothing was carried from the window that already paid
+    && count(joined_keys(join_result: b_join)) == count(plan_b.calls)
+    && !string_contains(s: standing_text_for(join_result: b_join, key: leasing_key), pattern: "approved")
+    && !identity_permits_share(review_reuse_identity(candidate: plan_a.subject, current: plan_b.subject))
+    && (match review_join(plan: plan_b, observations: stale) {
+         ReviewJoinRefused { cause: ReviewObservationForOtherRevision { call_id: _, expected: _, observed: _ } } => true
+         _ => false
+       })
+}
+
+// CONTROL -- THE COMPARED REVIEW, at the round. Both rosters over one candidate with identical inputs; the
+// reviewer the derivation omitted reports a defect through the full arm; the derived join cannot see it and the
+// comparison must bring it back, with the reviewer's own reason, never dismissed.
+test fn both_rosters_review_the_same_candidate_and_the_omitted_reviewers_defect_is_reported() -> Bool {
+  let fixture = round_fixture(tag: "compare")
+  let nid = witness_node as NonEmptyStr as RoadmapNodeId
+  let subject = subject_over(fixture: fixture, base: fixture.base_a, detail: "the comparison, both arms")
+  let derived = review_plan(subject: subject)
+  let full = review_plan(subject: full_reach_subject(s: subject))
+  let dropped = filter(plan_call_keys(plan: full), k => !any(plan_call_keys(plan: derived), x => x == k))
+  let omitted = match dropped.first() { Present { value: k } => k  Absent => "" }
+  let wrote_derived = spawn_verdicts(instance: fixture.instance, head: fixture.head, plan: derived, round: witness_round, defect_for: [])
+  let wrote_full = spawn_verdicts(instance: fixture.instance, head: fixture.head, plan: full, round: witness_round, defect_for: [ omitted ])
+  let derived_observations = belt_review_observations(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, plan: derived, round: witness_round)
+  let full_observations = belt_review_observations(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, plan: full, round: witness_round)
+  // the same arm with one reviewer's verdict withheld -- what the gate must refuse a comparison over
+  let withheld_full = filter(full_observations, o => o.call_id != omitted)
+  let derived_join = review_join(plan: derived, observations: derived_observations)
+  let full_join = review_join(plan: full, observations: full_observations)
+  let findings = map(full.calls, c =>
+    match observation_for(observations: full_observations, key: c.id) {
+      Present { value: o } => CandidateFinding { criterion_key: c.id, source: o.source, process: o.process }
+      Absent => CandidateFinding { criterion_key: c.id, source: ReviewReceiptAbsent, process: WorkerProcessAbsent }
+    })
+  let comparison = compare_one_review_against_the_full_roster(closure: derived.subject.closure, subject: derived.subject, findings: findings)
+  let report = roster_findings_report_text(comparison: comparison)
+  fixture.ok
+    && wrote_derived
+    && wrote_full
+    && dependency_closure_is_decided(closure: derived.subject.closure)
+    // ONE candidate: every field a reviewer reads is the same in both arms; only the closure differs
+    && full.subject.node_id == derived.subject.node_id
+    && full.subject.base_sha == derived.subject.base_sha
+    && full.subject.head_sha == derived.subject.head_sha
+    && full.subject.verification_detail == derived.subject.verification_detail
+    && full.subject.boundary == derived.subject.boundary
+    && full.subject.red_control == derived.subject.red_control
+    && full.subject.acceptance_command == derived.subject.acceptance_command
+    // the derivation really omitted reviewers, and really kept the one the window reaches
+    && count(plan_call_keys(plan: derived)) < count(plan_call_keys(plan: full))
+    && count(dropped) > 0
+    && any(plan_call_keys(plan: derived), k => k == leasing_key)
+    && count(plan_call_keys(plan: full)) == count(review_criteria)
+    // the derived review alone is clean, and blind: it approved everything it planned and planned no call for
+    // the omitted criterion -- which is exactly why the comparison, not the derived join, has to catch this
+    && all_approved(join_result: derived_join)
+    && same_keys(a: joined_keys(join_result: derived_join), b: plan_call_keys(plan: derived))
+    && !any(joined_keys(join_result: derived_join), k => k == omitted)
+    // the full arm read the verdict file the spawned reviewer wrote, and it said changes requested
+    && string_contains(s: standing_text_for(join_result: full_join, key: omitted), pattern: "changes requested")
+    && string_contains(s: standing_text_for(join_result: full_join, key: omitted), pattern: defect_reason)
+    // the comparison reports it: an omitted defect, named, with the reviewer's own reason; and it loses nothing
+    && count(comparison.omitted_defects) == 1
+    && (match comparison.omitted_defects.first() { Present { value: d } => standing_key(standing: d) == omitted  Absent => false })
+    && string_contains(s: report, pattern: omitted)
+    && string_contains(s: report, pattern: defect_reason)
+    && roster_findings_comparison_loses_nothing(comparison: comparison)
+    // every criterion is accounted for: nothing is left unreviewed by both arms
+    && count(comparison.unreviewed) == 0
+    // THE ENTRY'S GATES RUN HERE, which is what makes the comparison entry an instrument with a consumer rather
+    // than a one-off: gunbc.roadmap.roadmap_review_compare_cli claims nothing it has not observed, and these are
+    // the same functions it calls. Empty means every planned call of that arm has a verdict the reviewer admitted
+    // and the decoder could read; a withheld verdict is a located gap naming the criterion; and one arm's
+    // observations never stand in for the other's, because they carry the other computation's identity.
+    && count(comparison_arm_verdict_gaps(arm: "derived", plan: derived, observations: derived_observations)) == 0
+    && count(comparison_arm_verdict_gaps(arm: "full", plan: full, observations: full_observations)) == 0
+    && count(comparison_arm_verdict_gaps(arm: "full", plan: full, observations: withheld_full)) == 1
+    && (match comparison_arm_verdict_gaps(arm: "full", plan: full, observations: withheld_full).first() {
+         Present { value: g } => string_contains(s: g, pattern: omitted)
+         Absent => false
+       })
+    && count(comparison_arm_verdict_gaps(arm: "full", plan: full, observations: derived_observations)) == count(plan_call_keys(plan: full))
+    // ONE candidate, measured by the fields the reviewers declare as their inputs -- including the reaches, which
+    // is where a base that moved while the roster stood still shows up.
+    && count(comparison_candidate_input_differences(full: full.subject, derived: derived.subject)) == 0
+    && count(comparison_candidate_input_differences(full: full.subject, derived: subject_over(fixture: fixture, base: fixture.base_b, detail: "the comparison, both arms"))) > 0
+}
+
+// THE COMPARISON DOCUMENT THE ENTRY WRITES, claimed at its renderers.
+// gunbc.roadmap.roadmap_review_compare_cli runs both arms through the round's own launcher on the lab and writes
+// one document; its two renderers are exercised here so the report the operator reads is not a format nobody
+// executed. A changes-requested verdict must appear WITH the reason the reviewer gave (a report that printed the
+// word and dropped the findings would let a comparison hide a defect), and a planned call with no observation must
+// appear as AWAITING -- an absent reviewer is never rendered as silence, and never as approval.
+test fn the_comparison_document_the_entry_writes_names_the_reviewer_and_the_reason_it_gave() -> Bool {
+  let subject = ReviewSubject {
+    node_id: witness_node,
+    boundary: "the review roster is the change's dependency closure, not the full criteria list",
+    red_control: "a reused review with changed inputs is invalidated",
+    acceptance_command: "gunbc test --source-root dag //test/claim/roadmap/roadmap_review_round_wet_witness:all",
+    base_sha: "aaa",
+    head_sha: "bbb",
+    verification_detail: "the renderers only",
+    closure: all_homes_dependency_closure(),
+    // The renderers claim turns on how a standing is rendered, not on what the change reaches; both sides are
+    // stated as never read, which is the arm that keeps every reviewer rather than inventing a reach.
+    base_reach: unestablished_reach(revision: "aaa", cause: "witness: the renderers claim opened no graph", reads: 0),
+    head_reach: unestablished_reach(revision: "bbb", cause: "witness: the renderers claim opened no graph", reads: 0),
+  }
+  let plan = review_plan(subject: subject)
+  let observations = map(plan.calls, call =>
+    ReviewObservation {
+      call_id: call.id,
+      subject_id: review_subject_id(s: plan.subject),
+      plan_revision: plan.revision,
+      source: if call.id == leasing_key { ReviewReceiptPresent { text: defect_verdict_text() } } else { ReviewReceiptAbsent },
+      process: WorkerProcessAbsent,
+    })
+  let findings = arm_findings(observations: observations, plan: plan)
+  let document = review_join_standings(plan: plan, observations: observations)
+  count(findings) == count(plan.calls)
+    && all(findings, f => f.criterion_key != "")
+    // the leasing reviewer's own words travel into the document
+    && string_contains(s: document, pattern: "changes requested")
+    && string_contains(s: document, pattern: defect_reason)
+    && string_contains(s: document, pattern: leasing_key)
+    // a planned call with no verdict is rendered as awaiting, never as silence and never as approval
+    && string_contains(s: document, pattern: "awaiting")
+    && !string_contains(s: document, pattern: join([leasing_key, ": approved"], ""))
+}
+
+// CONTROL 18 -- THE BELT'S OWN MEMBERSHIP ANSWER, ON A REAL REPOSITORY. main asked `git cat-file -e`, whose
+// exit code is the same whether the path is missing from the tree, the revision does not resolve, or there is
+// no repository where the walk thinks one is. A walk that was never allowed to ask then reports what a walk
+// that asked and was told "no" reports: the change reaches nothing, so a Rust-only change -- or any window
+// whose tree the host could not show -- skips every conformance reviewer. Here the ONLY answer that means
+// absence is a listing the host PRODUCED and that did not name the path; the same question with an
+// unresolvable revision is carried, with git's own words, and a side carried unreadable keeps every reviewer
+// (control2 and control6 in the hermetic witness are where that consequence is pinned; what is pinned HERE,
+// which no hermetic reader can pin, is which host answer produces which of the two).
+test fn the_belts_membership_answer_distinguishes_a_refused_lookup_from_an_established_absence() -> Bool {
+  let fx = round_fixture(tag: "membership")
+  if !fx.ok {
+    false
+  } else {
+    match belt_revision_graph(workspace_root: witness_workspace_root, repo_root: fx.candidate, git: "git", revision: fx.head) {
+      GraphRefused { revision: _, cause: _ } => false
+      GraphReady { graph: graph, source: _ } => {
+        // ASKED AND ANSWERED: the bytes of a module the tree holds, from the revision the graph is read at.
+        let held = belt_module_text(worktree: fx.candidate, git: "git", revision: fx.head, graph: graph, module_name: "gunbc.witness_round.helper")
+        // ASKED AND ANSWERED "NO": a listing the host produced, which did not name the path. THIS is absence.
+        let missing = belt_module_text(worktree: fx.candidate, git: "git", revision: fx.head, graph: graph, module_name: "gunbc.witness_round.never_planted")
+        // NEVER ASKED: the revision does not resolve, so membership was never answered -- and a walk may not
+        // read that as the tree having said no.
+        let refused = belt_module_text(worktree: fx.candidate, git: "git", revision: "not-a-revision-in-this-repository", graph: graph, module_name: "gunbc.witness_round.helper")
+        let held_is_bytes = match held {
+          ModuleTextAvailable { module_name: name, source: source } =>
+            name == "gunbc.witness_round.helper" && string_contains(s: source, pattern: "import std.temporal_effect { HeldLease }")
+          _ => false
+        }
+        let missing_is_absence = match missing {
+          ModuleTextAbsent { module_name: name } => name == "gunbc.witness_round.never_planted"
+          _ => false
+        }
+        let refused_is_carried = match refused {
+          ModuleTextUnreadable { module_name: name, cause: cause } =>
+            name == "gunbc.witness_round.helper" && string_contains(s: cause, pattern: "ls-tree") && count(cause) > 8
+          _ => false
+        }
+        held_is_bytes && missing_is_absence && refused_is_carried
+      }
+    }
+  }
+}
+
+// CONTROL -- ONE REVIEW SUBJECT, AT THE OUTER PRODUCTION ROUTES. The defect this discharges was three
+// spellings of one subject: launch read the attempt's verification detail and report/resume passed
+// `verification_detail: ""`, so the reviewers' verdicts were addressed by a revision no report ever
+// computed and every criterion came back awaiting -- an unreadable review wearing a completed face.
+// There is now ONE builder, and the detail comes from ONE authority that sits UPSTREAM of both the
+// complete progress read and review construction (`belt_attempt_verification_evidence`, read by nobody
+// else), so the cycle detail -> progress -> report -> computation -> detail cannot close.
+//
+// What is witnessed here is the half this host can serve, and it is the half that keeps the defect from
+// returning unnoticed: a route that cannot establish the attempt's verification detail REFUSES at every
+// outer entry -- plan-for-head, report, resume -- rather than computing a plan on a defaulted one, and
+// the empty string is provably no stand-in, because a subject carrying it is a DIFFERENT review (a
+// different revision, so a different verdict path, unit name and exit-record role for every call).
+// The identity half -- launch, report and resume carrying ONE plan revision for one attempt with a
+// readable head and a nonempty detail -- needs the live authority projection this host does not serve,
+// so it travels in the run kit as the lab's third command.
+test fn no_review_route_computes_a_plan_on_an_unestablished_verification_detail() -> Bool {
+  let fixture = round_fixture(tag: "one_identity")
+  let nid = witness_node as NonEmptyStr as RoadmapNodeId
+  let detail = belt_review_verification_detail(instance: fixture.instance, node_id: witness_node, attempt_key: witness_attempt)
+  let computation = belt_review_computation_for_window(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, base_sha: fixture.base_a, head_sha: fixture.head)
+  let planned = belt_review_plan_for_head(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head)
+  let reported = belt_review_report_for_instance(instance: fixture.instance, node_id: witness_node, attempt_key: witness_attempt)
+  let resumed = belt_review_resume_for_instance(instance: fixture.instance, node_id: witness_node, attempt_key: witness_attempt)
+  // Two subjects over ONE window that differ only in the verification detail: different revisions, so the
+  // empty string addressed a different review's artifacts, never this one's.
+  let with_detail = review_plan(subject: subject_over(fixture: fixture, base: fixture.base_a, detail: "the attempt's own verification text"))
+  let without_detail = review_plan(subject: subject_over(fixture: fixture, base: fixture.base_a, detail: ""))
+  fixture.ok
+    // The authority is typed: an attempt whose verification evidence is not established is refused, and
+    // the refusal says which evidence is missing.
+    && (match detail {
+         VerificationDetailUnreadable { reason } => string_contains(s: reason, pattern: "verification detail") && count(trim(reason)) > 8
+         VerificationDetailObserved { detail: _ } => false
+       })
+    // The one builder refuses for that reason, and the plan route refuses with a located reason: no
+    // caller may supply the detail, and none gets a plan computed without it.
+    && (match computation {
+         BeltReviewComputationRefused { reason } => string_contains(s: reason, pattern: "verification detail")
+         BeltReviewComputationReady { plan: _ } => false
+       })
+    && (match planned {
+         BeltReviewPlanRefused { reason } => count(trim(reason)) > 0
+         BeltReviewPlanned { plan: _ } => false
+       })
+    // The report does not report an approved review it could not have joined, and the operator resume
+    // refuses rather than re-running a review whose subject no route can establish. (The resume may be
+    // stopped at the automatic-step gate before it reaches the detail; either way it does not compute.)
+    && !review_report_approved(report: reported)
+    && (match resumed {
+         BeltReviewResumeRefused { reason } => count(trim(reason)) > 0
+         BeltReviewResumed { node_id: _, attempt_key: _, round: _, report: _ } => false
+       })
+    // And the default that caused the defect is not merely avoided here, it is unavailable: a review with
+    // the detail defaulted is a different review, so no route could have reused it by accident.
+    && with_detail.revision != without_detail.revision
+    && with_detail.revision != ""
+}
+
+// ================================================================ THE ONE PLAN IDENTITY, RUN
+// THE POSITIVE ARM the negative row above cannot reach, and the arm the run kit alone could not answer:
+// an attempt with a CURRENT key pointer, a worktree whose head git can read, and a verification receipt the
+// attempt's own selection addresses. Launch (the builder the launch path uses -- belt_review_computation_for_window
+// is the one builder that path calls), report and resume must then all speak ONE plan identity for ONE
+// attempt: not three readings that happen to agree, because every one of them RE-COMPUTES the subject from
+// the attempt store, the worktree and the roadmap authority. The node named below is the REAL node this
+// witness exists to serve -- the prose, the criteria digest and the roster are the authority's, not the
+// fixture's. The first claim drives the clean positive (verdicts recorded, report approved, resume of a
+// review that is not the environment's refusal refuses in its own words); the second drives the operator
+// resume of an ELIGIBLE ENVIRONMENT-REFUSED review -- every reviewer ended without a verdict -- and the
+// resumed report still carries the builder's identity.
+
+data identity_node: String = "derived-reviewers-skip-only-on-established-reach"
+data witness_oracle_wire: String = "0123456789abcdef"
+data witness_verification_command: String = "gunbc test --wet //test/claim/roadmap/roadmap_review_round_wet_witness:all"
+
+fn lower_hex_16(text: String) -> Bool {
+  content_hash_validate_lower_hex_length(text: text, expected_hex_digits: 16)
+}
+
+// THE SAME ISOLATED INSTANCE, IN THE MODE WHERE THE BELT RUNS ITS OWN STEPS. The lab row carries Paused,
+// and an automatic step under Paused is withheld by the work gate before it can reach anything -- which is
+// correct for the lab and wrong for a claim that must drive resume. Only the spawn mode moves.
+fn instance_automatic(instance: HostDashboardInstance) -> HostDashboardInstance {
+  HostDashboardInstance {
+    deployment: instance.deployment,
+    instance_id: instance.instance_id,
+    stage: instance.stage,
+    host_identity: instance.host_identity,
+    provision_parent_root: instance.provision_parent_root,
+    instance_root: instance.instance_root,
+    local_origin_root: instance.local_origin_root,
+    local_origin_publish_ref: instance.local_origin_publish_ref,
+    repo_root: instance.repo_root,
+    dispatch_base_ref: instance.dispatch_base_ref,
+    publication_base_branch: instance.publication_base_branch,
+    dispatch_state_scope: instance.dispatch_state_scope,
+    execution_environment: instance.execution_environment,
+    provider_state: instance.provider_state,
+    serve_binary: instance.serve_binary,
+    serve_function: instance.serve_function,
+    listen_host: instance.listen_host,
+    listen_port: instance.listen_port,
+    tmux_server: instance.tmux_server,
+    actuation: instance.actuation,
+    actuator_host: instance.actuator_host,
+    source_seed: instance.source_seed,
+    admitted_revision: instance.admitted_revision,
+    toolchain: instance.toolchain,
+    dispatch_worker_memory_max: instance.dispatch_worker_memory_max,
+    compute_build_memory_ceiling: instance.compute_build_memory_ceiling,
+    belt_obligation_memory_max: instance.belt_obligation_memory_max,
+    belt_reviewer_memory_max: instance.belt_reviewer_memory_max,
+    belt_max_concurrent: instance.belt_max_concurrent,
+    belt_spawn_mode_override: Present { value: AutomaticReady },
+    directory_owner: instance.directory_owner,
+    worker: instance.worker,
+    materialization_store_root: instance.materialization_store_root,
+  }
+}
+
+fn state_write_ok(outcome: FilesystemWriteOutcome) -> Bool {
+  match outcome {
+    FilesystemWritten { path: _ } => true
+    FilesystemWriteRefused { path: _, error: _ } => false
+  }
+}
+
+// THE SUBJECT THE RECEIPT MUST ANSWER, built by the authority's own readers: the node the roadmap
+// projection returns, its criteria digest as the emitter renders it, the derived branch name, the observed
+// head. Nothing here is invented; if the authority cannot name the node or its digest, the fixture refuses
+// ("" below) and the claim does not run.
+fn identity_receipt_subject(instance: HostDashboardInstance, nid: String, head: String, window_hex: String) -> String {
+  match belt_lookup_node_for_instance(instance: instance, node_id: nid) {
+    NodeFound { node } =>
+      match node_criteria_digest(rn: node) {
+        Present { value: digest } =>
+          join([
+            "{\"node_identity\": \"", node.identity as String,
+            "\", \"criteria_digest\": \"", digest.digest as String,
+            "\", \"attempt_key\": \"", witness_attempt,
+            "\", \"branch\": \"", dispatch_branch_name(node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt),
+            "\", \"head_sha\": \"", head,
+            "\", \"change_window_identity\": \"", window_hex, "\"}",
+          ], "")
+        Absent => ""
+      }
+    AuthorityProjectionRefused { detail: _ } => ""
+    NodeMissing => ""
+  }
+}
+
+// THE POPULATION THE MODERN READER ADMITS. A v2 receipt with an EMPTY executions list is the legacy
+// shape (exact_head_without_population): it settles nothing and the verification segment renders it as
+// pending, so a witness that writes one can never observe its own passed verdict. This is the same
+// population the hand-in witnesses write -- one modeled execution, exit 0, captured stdout -- serialized
+// by the PRODUCTION serializer, so the reader decodes exactly what the writer meant.
+fn identity_witness_execution() -> ValidationExecution {
+  ValidationExecution {
+    validation: GunbcClaimValidation {
+      entry: "dag/test/claim/roadmap/roadmap_review_round_wet_witness.dag" as FilePath,
+      function: "identity_witness_validation" as NonEmptyStr,
+    },
+    command: ModeledValidationCommand {
+      label: "gunbc-claim" as NonEmptyStr,
+      program: "/bin/true" as FilePath,
+      args: [],
+    },
+    exit_code: 0,
+    stdout: "true\n",
+    stderr: "",
+    computation: none,
+  }
+}
+
+fn identity_verification_subject(instance: HostDashboardInstance, nid: String, head: String, window_hex: String) -> VerificationSubject? {
+  match belt_lookup_node_for_instance(instance: instance, node_id: nid) {
+    NodeFound { node } =>
+      match node_criteria_digest(rn: node) {
+        Present { value: digest } =>
+          match fnv1a64_structural_hex_digest(hex: window_hex) {
+            Present { value: window } => Present { value: VerificationSubject {
+              node_identity: node.identity,
+              criteria_digest: digest,
+              attempt_key: witness_attempt,
+              branch: dispatch_branch_name(node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt) as NonEmptyStr,
+              head_sha: head as CommitSha,
+              change_window_identity: window,
+            } }
+            Absent => Absent
+          }
+        Absent => Absent
+      }
+    AuthorityProjectionRefused { detail: _ } => Absent
+    NodeMissing => Absent
+  }
+}
+
+fn identity_receipt_text(instance: HostDashboardInstance, nid: String, head: String, window_hex: String) -> String {
+  match identity_verification_subject(instance: instance, nid: nid, head: head, window_hex: window_hex) {
+    Present { value: subject } =>
+      verification_receipt_json(receipt: VerificationReceipt {
+        subject: subject,
+        oracle_identity: content_hash_of_value(value: witness_oracle_wire),
+        executed: ExecutedRan { ran: [identity_witness_execution()] },
+        verdict: ValidationPassed {
+          command: witness_verification_command,
+          oracle_identity: content_hash_of_value(value: witness_oracle_wire),
+        },
+      })
+    Absent => ""
+  }
+}
+
+// THE AUTHORITY THE CLAIM READS IS THE INSTANCE'S OWN CARRIER, AND THE CLAIM SUPPLIES IT A REPO THE
+// PRODUCTION READ CAN ANSWER (merge review 6321508255 item 1; the manager's ruling of msg_e423e6ed
+// option b, re-scoped by 6321508255: the positive identity leg is a PRE-MERGE obligation, so it must
+// execute off-lab through the production seam rather than wait for a lab run). The seam is
+// roadmap_plan_projection_for_instance(instance): the carrier runs `git ls-remote`, `fetch` and
+// `worktree add` with the INSTANCE as its argument, so the claim builds a repository at the supplied
+// instance's own repo_root, with a bare origin at the instance's own local_origin_root -- the roots the
+// witness already owns and may write -- and the SAME production read serves it: ensure finds no branch,
+// creates the branch's first commit and pushes it, the private snapshot fetches it, and the events
+// directory is absent, which the reader answers as an EMPTY history (never a refusal, never a default).
+// An empty history means NOTHING has been accepted yet, and the frontier fold projects every DECLARED
+// row -- exactly the standing a work item has before an operator records its acceptance. The claim
+// invents no event and no route grows a test-only arm: it is the srv1 route, with a different repo,
+// because the instance was always the parameter.
+fn establish_authority(instance: HostDashboardInstance) -> Bool {
+  let repo = instance.repo_root as String
+  let origin = instance.local_origin_root as String
+  wet_argv_ok(program: "mkdir", arguments: ["-p", repo])
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", instance.instance_root as String])
+    // The carrier checks the event branch out under the instance root; the production deployment
+    // ensures this directory on the live host, and the witness creates exactly what deployment
+    // would create, at the instance's own declared path.
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", owned_directory_path(t: roadmap_event_carrier_directory(instance: instance)) as String])
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", origin])
+    && git_in(dir: repo, args: ["init", "-q"])
+    && git_in(dir: repo, args: ["config", "user.name", "witness"])
+    && git_in(dir: repo, args: ["config", "user.email", "witness@invalid"])
+    && git_in(dir: origin, args: ["init", "--bare", "-q"])
+    && write_file(path: join([repo, "/authority-anchor"], ""), content: "the carrier's first commit: no events recorded, nothing accepted\n")
+    && git_in(dir: repo, args: ["add", "authority-anchor"])
+    && git_in(dir: repo, args: ["commit", "-q", "-m", "roadmap authority anchor"])
+    && git_in(dir: repo, args: ["remote", "add", "origin", origin])
+}
+
+// THE ATTEMPT, ESTABLISHED -- everything the negative row lacks, written through the store's own writers:
+// the current-key pointer naming this attempt, an admission receipt the emitter's own prefix admits, and a
+// verification selection naming the worktree's head, plus the exact-head receipt the selection addresses.
+fn establish_attempt(instance: HostDashboardInstance, nid: String, head: String) -> Bool {
+  let window_hex = witness_oracle_wire
+  // THE AUTHORITY FIRST: the carrier repository the instance's own production read answers (see
+  // establish_authority). Without it every node lookup on the route refuses, and the claim must
+  // refuse too -- it may not plan a review from an authority it could not read.
+  establish_authority(instance: instance)
+    // THE SPOOL THE ACTUATOR PREPARES AT ATTEMPT START: the exit records the refused-review standing is
+    // read from live in a spool whose stage directories already exist (mkdir at the spool is create-only,
+    // and dispatch-replay's wet witness provisions it the same way before writing any death record).
+    && attempt_exit_spool_prepare(instance_root: instance.instance_root as String)
+    // THE PROVISIONING THE ACTUATOR'S state-prepare ARGVS PERFORM IN PRODUCTION: the attempt's directory,
+    // its verification subdirectory and the node's `-current` pointer directory. The store treats an
+    // unlisted directory as an UNPROVISIONED attempt and refuses every write -- a claim that drives the
+    // store must provision the way the actuator provisions, with mkdir, and never write into a store that
+    // was never listed.
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", join([dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", nid, "-a", witness_attempt, "/verification"], "")])
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", join([dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", nid, "-current"], "")])
+    && lower_hex_16(text: window_hex)
+    && write_file(path: join([dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", nid, "-current", "/attempt-key"], ""), content: witness_attempt)
+    && state_write_ok(outcome: attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: AttemptKeyRecord, content: witness_attempt))
+    && state_write_ok(outcome: attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: AttemptEnvironmentAdmission, content: join(["{\"schema\": \"", dispatch_environment_receipt_schema, "\", \"status\": \"admitted\"}"], "")))
+    && state_write_ok(outcome: attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: AttemptVerificationSelection { head_sha: head }, content: join(["{\"schema\": \"roadmap-verification-current-selection/v1\", \"head_sha\": \"", head, "\", \"change_window_identity\": \"", window_hex, "\"}"], "")))
+    && identity_receipt_subject(instance: instance, nid: nid, head: head, window_hex: window_hex) != ""
+    && identity_receipt_subject(instance: instance, nid: nid, head: head, window_hex: window_hex) != ""
+    && identity_receipt_text(instance: instance, nid: nid, head: head, window_hex: window_hex) != ""
+    && state_write_ok(outcome: attempt_state_write_at(instance: instance, node: nid, attempt_key: witness_attempt, member: AttemptVerificationReceipt { head_sha: head, window_identity_hex: window_hex }, content: identity_receipt_text(instance: instance, nid: nid, head: head, window_hex: window_hex)))
+}
+
+// THE ATTEMPT'S WORKTREE, AS A REPOSITORY GIT CAN ANSWER IN: the candidate cloned (objects complete, no
+// checkout the claim needs -- head and diff are object reads) with its origin ref moved to the window's
+// base, so the review base production computes -- merge-base(dispatch_base_ref, head) -- IS the fixture's
+// window rather than the empty one.
+fn prepare_identity_worktree(instance: HostDashboardInstance, nid: String, candidate: String, base_a: String) -> Bool {
+  let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt)
+  let parent = parent_of(path: worktree)
+  wet_argv_ok(program: "mkdir", arguments: ["-p", parent])
+    && git_in(dir: parent, args: ["clone", "-q", "--no-checkout", candidate, worktree])
+    // THE REF PRODUCTION ASKS GIT ABOUT IS THE INSTANCE'S OWN dispatch_base_ref -- not a hardcoded
+    // origin/main. The witness instance names its admitted base ref; the review base production computes
+    // is merge-base(dispatch_base_ref, head), so THAT is the ref the fixture has to point at the window.
+    && git_in(dir: worktree, args: ["update-ref", instance.dispatch_base_ref as String, base_a])
+}
+
+// THE VERDICTS, WRITTEN BY A SPAWNED PROCESS AT THE PATH THE STORE MINTS -- the reuse control's writer,
+// addressed by NODE (these claims run against the real node's store, not the fixture node's). skip_for
+// names the criteria left WITHOUT a verdict: their reviewers' deaths are the environment's.
+fn spawn_verdicts_for_node(instance: HostDashboardInstance, nid: String, head: String, plan: ReviewPlan, round: Int, defect_for: List<String>, skip_for: List<String>) -> Bool {
+  all(plan.calls, call =>
+    if any(skip_for, k => k == call.id) {
+      // still create the review directory: the round ledger reads its listing, and an unreadable listing
+      // is not a defaulted zero -- the directory must exist for round 0 to be READ as zero.
+      wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: attempt_state_text(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, member: AttemptReviewVerdict { head_sha: head, criterion_key: "witness-directory-fixture" }))])
+    } else {
+      spawn_verdict(
+        instance: instance,
+        nid: nid,
+        head: head,
+        plan: plan,
+        call_key: belt_review_call_key(plan: plan, call: call, round: round),
+        round: round,
+        verdict: if any(defect_for, k => k == call.id) { defect_verdict_text() } else { approve_verdict_text() },
+      )
+    })
+}
+
+fn spawn_reviewer_death(instance: HostDashboardInstance, nid: String, head: String, criterion: String) -> Bool {
+  let role_token = join([attempt_reviewer_role_prefix, criterion, ".", head], "")
+  let entry = join([nid, attempt_exit_entry_separator, witness_attempt, attempt_exit_entry_separator, role_token, attempt_exit_entry_separator, "witness-invocation", attempt_exit_entry_separator, "exit-code", attempt_exit_entry_separator, "exited", attempt_exit_entry_separator, "137"], "")
+  match attempt_exit_record_put_mkdir_name(instance_root: instance.instance_root as String, entry_name: entry) {
+    AttemptExitRecordPutOk => true
+    AttemptExitRecordPutFailed { reason: _ } => false
+  }
+}
+
+// CONTROL -- THE ESTABLISHED ATTEMPT GIVES LAUNCH, REPORT AND RESUME ONE PLAN IDENTITY. The verification
+// detail is the attempt's OWN text (the receipt's passed verdict, naming its command and the head), the
+// builder computes the review, the verdicts land at the paths that identity mints, and the report -- which
+// RE-BUILDS the plan from the store, the worktree and the authority -- finds them: approval, because the
+// verdicts are findable under the recomputed identity. The resume refuses, in its own words: this review is
+// not the environment's refusal, so nothing is owed and nothing re-runs.
+test fn the_established_attempt_gives_builder_report_and_resume_one_plan_identity() -> Bool {
+  let fixture = round_fixture(tag: "identity")
+  let instance = instance_automatic(fixture.instance)
+  let nid = identity_node
+  let prepared = fixture.ok
+    && prepare_identity_worktree(instance: instance, nid: nid, candidate: fixture.candidate, base_a: fixture.base_a)
+    && establish_attempt(instance: instance, nid: nid, head: fixture.head)
+  let detail = belt_review_verification_detail(instance: instance, node_id: nid, attempt_key: witness_attempt)
+  let computation = belt_review_computation_for_window(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, base_sha: fixture.base_a, head_sha: fixture.head)
+  let builder_revision = match computation {
+    BeltReviewComputationReady { plan: p } => p.revision
+    BeltReviewComputationRefused { reason: _ } => ""
+  }
+  let planned = belt_review_plan_for_head(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, head_sha: fixture.head)
+  let spawned = match computation {
+    BeltReviewComputationReady { plan: p } => spawn_verdicts_for_node(instance: instance, nid: nid, head: fixture.head, plan: p, round: 0, defect_for: [], skip_for: [])
+    BeltReviewComputationRefused { reason: _ } => false
+  }
+  let report = belt_review_report_for_instance(instance: instance, node_id: nid, attempt_key: witness_attempt)
+  let resumed = belt_review_resume_for_instance(instance: instance, node_id: nid, attempt_key: witness_attempt)
+  prepared
+    // the detail is ESTABLISHED -- the attempt's own verification text, not a default, not a refusal
+    && (match detail {
+         VerificationDetailObserved { detail: d } =>
+           trim(s: d) != ""
+             && string_contains(s: d, pattern: witness_verification_command)
+             && string_contains(s: d, pattern: fixture.head)
+         VerificationDetailUnreadable { reason: _ } => false
+       })
+    && builder_revision != ""
+    && (match computation {
+         BeltReviewComputationReady { plan: p } => count(p.calls) > 0 && any(p.calls, c => c.id == leasing_key)
+         BeltReviewComputationRefused { reason: _ } => false
+       })
+    && (match planned {
+         BeltReviewPlanned { plan: q } => q.revision == builder_revision && count(q.calls) > 0
+         BeltReviewPlanRefused { reason: _ } => false
+       })
+    && spawned
+    // the report finds the verdicts: same revision, approval, because findability IS identity agreement
+    && review_report_approved(report: report)
+    && report.plan_revision == builder_revision
+    // and the resume of a review that is NOT an environment refusal refuses with its own reason
+    && (match resumed {
+         BeltReviewResumeRefused { reason } => count(trim(reason)) > 0
+         BeltReviewResumed { node_id: _, attempt_key: _, round: _, report: _ } => false
+       })
+}
+
+
+// CONTROL -- THE ELIGIBLE ENVIRONMENT-REFUSED REVIEW RESUMES UNDER THE BUILDER'S IDENTITY. Every planned
+// reviewer ends WITHOUT a verdict (the OOM signature the refused route turns on), none objects, so the
+// standing is the environment's and the operator resume advances the round rather than refusing. The
+// report the resumed arm carries -- recomputed again, from the store and the authority -- still names the
+// ONE plan identity the builder computed. Spawn side effects belong to the pass the resume drives; this
+// claim asserts the identity the resume reports, not what the cohort's room answer was.
+test fn the_environment_refused_review_resumes_under_the_same_plan_identity() -> Bool {
+  let fixture = round_fixture(tag: "identity_resume")
+  let instance = instance_automatic(fixture.instance)
+  let nid = identity_node
+  let prepared = fixture.ok
+    && prepare_identity_worktree(instance: instance, nid: nid, candidate: fixture.candidate, base_a: fixture.base_a)
+    && establish_attempt(instance: instance, nid: nid, head: fixture.head)
+  let computation = belt_review_computation_for_window(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, base_sha: fixture.base_a, head_sha: fixture.head)
+  let builder_revision = match computation {
+    BeltReviewComputationReady { plan: p } => p.revision
+    BeltReviewComputationRefused { reason: _ } => ""
+  }
+  let died = match computation {
+    BeltReviewComputationReady { plan: p } =>
+      all(p.calls, c => spawn_reviewer_death(instance: instance, nid: nid, head: fixture.head, criterion: belt_review_call_key(plan: p, call: c, round: 0)))
+        // the review directory must exist for round 0 to be READ (an unreadable listing is not a zero)
+        && wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: attempt_state_text(instance: instance, node_id: nid as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, member: AttemptReviewVerdict { head_sha: fixture.head, criterion_key: "witness-directory-fixture" }))])
+    BeltReviewComputationRefused { reason: _ } => false
+  }
+  let resumed = belt_review_resume_for_instance(instance: instance, node_id: nid, attempt_key: witness_attempt)
+  prepared
+    && builder_revision != ""
+    && (match computation {
+         BeltReviewComputationReady { plan: p } => count(p.calls) > 0
+         BeltReviewComputationRefused { reason: _ } => false
+       })
+    && died
+    && (match resumed {
+         BeltReviewResumed { node_id: n2, attempt_key: a2, round: r, report: rep } =>
+           n2 == nid && a2 == witness_attempt && r == 1 && rep.plan_revision == builder_revision
+         BeltReviewResumeRefused { reason: _ } => false
+       })
+}

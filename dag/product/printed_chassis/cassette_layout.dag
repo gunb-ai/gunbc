@@ -1,10 +1,12 @@
 module product.printed_chassis.cassette_layout
-import std.types {Int,List}
-import std.nat {nat_range_inclusive}
+import std.types {Int,List,NonEmptyStr}
+import std.optional {Present,Absent}
 import std.measure {Micrometer, micrometer, micrometer_count, millimeter_count}
 import extdeps.printing.bambu_lab_a1_mini {a1_mini_build_envelope}
-import extdeps.printing.fdm {build_envelope_x,build_envelope_y}
-import product.printed_chassis.tray_panel_features {donor_joint_overhang_um,side_panel_overhang_um,front_handle_overhang_um}
+import extdeps.printing.fdm {BuildEnvelope,build_envelope_x,build_envelope_y}
+import product.printing.print_recipe {PrintRecipe,a1_mini_petg_functional_v2,recipe_brim_width}
+import product.printed_chassis.tray_panel_features {side_panel_overhang_um,front_handle_overhang_um}
+import product.printed_chassis.puzzle_join {JoinSize,join_protrusion}
 import product.printed_chassis.bed_partition {AxisPrintAllowance,allocate_axis,AxisAllocated,AxisAllocationInvalid,AxisAllocationNoFit}
 import product.printed_chassis.cassette_profile {CassetteProfile,BoardOutlineKnown,BoardOutlinePending}
 import extdeps.boards.asrock_rack {asrock_altrad8ud_extent_along_rear_io,asrock_altrad8ud_extent_depth}
@@ -24,18 +26,29 @@ fn current_layout() -> CassetteLayout {
  layout_from_outline(width_um:asrock_altrad8ud_extent_along_rear_io,depth_um:asrock_altrad8ud_extent_depth,edge_margin_um:micrometer(count: 14000))
 }
 
-// The allocator accounts for the actual retained panel feature dimensions. The
-// new multi-cell solid generator must still realize and validate these envelopes.
+// THE PRINTER AND PROCESS A TRAY IS LAID OUT FOR, as one row: the printer's build envelope, the recipe its
+// pieces are sliced with (whose brim is the bed allowance, read from the recipe itself), and the clearance kept
+// to the bed edge. Bringing another printer is another row; nothing below names one.
+type TrayPrintProcess {printer:NonEmptyStr,envelope:BuildEnvelope,recipe:PrintRecipe,edge_clearance_each_side_um:Micrometer}
+data a1_mini_tray_process:TrayPrintProcess = TrayPrintProcess {printer:"Bambu Lab A1 mini",envelope:a1_mini_build_envelope,recipe:a1_mini_petg_functional_v2,edge_clearance_each_side_um:micrometer(count: 500)}
+
+// The allocator accounts for the actual retained piece feature dimensions: the rails and rear sockets on the
+// outer sides, the handle at the front, and on every internal seam the donor's puzzle tab, which stands past
+// the seam by join_protrusion and so needs that much more bed on the donor's side.
 type TrayPrintPolicy {along_width:AxisPrintAllowance,along_depth:AxisPrintAllowance}
-fn panel_print_policy(brim_each_side_um:Micrometer,edge_clearance_each_side_um:Micrometer) -> TrayPrintPolicy {
+fn envelope_print_policy(envelope:BuildEnvelope,brim_each_side_um:Micrometer,edge_clearance_each_side_um:Micrometer,join:JoinSize) -> TrayPrintPolicy {
  TrayPrintPolicy {
- along_width:AxisPrintAllowance {bed_um:micrometer(count: 1000*millimeter_count(m:build_envelope_x(e:a1_mini_build_envelope))),brim_each_side_um:brim_each_side_um,edge_clearance_each_side_um:edge_clearance_each_side_um,outer_low_um:side_panel_overhang_um(),outer_high_um:side_panel_overhang_um(),internal_low_um:micrometer(count: 0),internal_high_um:donor_joint_overhang_um()},
- along_depth:AxisPrintAllowance {bed_um:micrometer(count: 1000*millimeter_count(m:build_envelope_y(e:a1_mini_build_envelope))),brim_each_side_um:brim_each_side_um,edge_clearance_each_side_um:edge_clearance_each_side_um,outer_low_um:micrometer(count: 0),outer_high_um:front_handle_overhang_um(),internal_low_um:micrometer(count: 0),internal_high_um:donor_joint_overhang_um()}
+ along_width:AxisPrintAllowance {bed_um:micrometer(count: 1000*millimeter_count(m:build_envelope_x(e:envelope))),brim_each_side_um:brim_each_side_um,edge_clearance_each_side_um:edge_clearance_each_side_um,outer_low_um:side_panel_overhang_um(),outer_high_um:side_panel_overhang_um(),internal_low_um:micrometer(count: 0),internal_high_um:join_protrusion(size:join)},
+ along_depth:AxisPrintAllowance {bed_um:micrometer(count: 1000*millimeter_count(m:build_envelope_y(e:envelope))),brim_each_side_um:brim_each_side_um,edge_clearance_each_side_um:edge_clearance_each_side_um,outer_low_um:micrometer(count: 0),outer_high_um:front_handle_overhang_um(),internal_low_um:micrometer(count: 0),internal_high_um:join_protrusion(size:join)}
  }
 }
-// Proposed slicing allowances, not a statement about previously printed jobs.
-// A larger required brim must be supplied here and causes the layout to recompute.
-data proposed_panel_print_policy:TrayPrintPolicy = panel_print_policy(brim_each_side_um:micrometer(count: 2000),edge_clearance_each_side_um:micrometer(count: 500))
+type TrayPolicyReading = TrayPolicyKnown {policy:TrayPrintPolicy} | TrayPolicyRecipeWithoutBrim {recipe:NonEmptyStr}
+fn process_print_policy(process:TrayPrintProcess,join:JoinSize) -> TrayPolicyReading {
+ match recipe_brim_width(r:process.recipe) {
+ Present {value:b}=>TrayPolicyKnown {policy:envelope_print_policy(envelope:process.envelope,brim_each_side_um:b,edge_clearance_each_side_um:process.edge_clearance_each_side_um,join:join)}
+ Absent=>TrayPolicyRecipeWithoutBrim {recipe:process.recipe.name}
+ }
+}
 type TrayCell {index:Int,column:Int,row:Int,x0_um:Micrometer,x1_um:Micrometer,z0_um:Micrometer,z1_um:Micrometer,print_width_um:Micrometer,print_depth_um:Micrometer}
 type TrayEdge = AcrossColumns {donor:Int,receiver:Int} | AcrossRows {donor:Int,receiver:Int}
 type TrayPartition {columns:Int,rows:Int,cells:List<TrayCell>,edges:List<TrayEdge>,policy:TrayPrintPolicy}

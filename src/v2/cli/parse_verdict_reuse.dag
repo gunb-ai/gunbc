@@ -27,7 +27,7 @@ import gunbc.parse_verdict_schema {
   ParseVerdictStanding,
   parse_verdict_restore_identity_basename,
   parse_verdict_restore_receipts_basename,
-  parse_verdict_restore_ancestors_basename,
+  parse_verdict_restore_cache_key_basename,
   parse_verdict_reuse_counts_prefix,
 }
 
@@ -46,7 +46,7 @@ import gunbc.parse_verdict_schema {
 // contents are malformed or self-conflicting is `DigestAcceptsUnreadable` naming the offending line --
 // a corrupt recording is never silently narrowed into a valid one (fail-closed).
 type ParseVerdictBase {
-  ancestor: Optional<String>
+  source: Optional<String>
   i_base: Optional<String>
   receipt_lines: ReadSetDigestAccepts
 }
@@ -211,13 +211,13 @@ fn parse_verdict_field(line: String, index: Int) -> Optional<String> {
 }
 
 fn parse_verdict_base_from(
-  ancestor: Optional<String>,
+  source: Optional<String>,
   identity: FilesystemReadOutcome,
   receipts: FilesystemReadOutcome,
   current_compiler: String
 ) -> ParseVerdictBase {
   ParseVerdictBase {
-    ancestor: ancestor,
+    source: source,
     i_base: match identity {
       FilesystemReadSucceeded { content: c } => Present { value: c }
       FilesystemReadRefused { error: _ } => Absent
@@ -235,8 +235,8 @@ fn parse_verdict_base_from(
 fn parse_verdict_restored_path(dir: String, basename: String) -> String { join([dir, "/", basename], "") }
 
 // The sha the restore chain recorded: the first line of the record (a head read, no list built), Absent when the record is missing
-// or empty. An entry restored without a named ancestor is still reused only on exact identity.
-fn parse_verdict_ancestor_from(record: FilesystemReadOutcome) -> Optional<String> {
+// or empty. An entry restored without a named source is still reused only on exact identity.
+fn parse_verdict_restored_source_from(record: FilesystemReadOutcome) -> Optional<String> {
   match record {
     FilesystemReadSucceeded { content: c } =>
       match list_head(xs: parse_verdict_line_scalars(text: c)) {
@@ -249,13 +249,13 @@ fn parse_verdict_ancestor_from(record: FilesystemReadOutcome) -> Optional<String
 
 // THE RESTORE CHAIN ALREADY CHOSE THE ANCESTOR (first published identity wins, gated in the
 // workflow), so there is exactly one pair of blobs here and nothing to select between: a mismatch
-// refuses reuse in the standing, and no other ancestor is ever consulted.
+// refuses reuse in the standing, and no other publication is ever consulted.
 fn parse_verdict_base_read(dir: String, current_compiler: String) -> ParseVerdictBase {
-  let record = Filesystem.Read(path: parse_verdict_restored_path(dir: dir, basename: parse_verdict_restore_ancestors_basename))
+  let record = Filesystem.Read(path: parse_verdict_restored_path(dir: dir, basename: parse_verdict_restore_cache_key_basename))
   let identity = Filesystem.Read(path: parse_verdict_restored_path(dir: dir, basename: parse_verdict_restore_identity_basename))
   let receipts = Filesystem.Read(path: parse_verdict_restored_path(dir: dir, basename: parse_verdict_restore_receipts_basename))
   parse_verdict_base_from(
-    ancestor: parse_verdict_ancestor_from(record: filesystem_read_outcome(content: record.content, success: record.success, error: record.error)),
+    source: parse_verdict_restored_source_from(record: filesystem_read_outcome(content: record.content, success: record.success, error: record.error)),
     identity: filesystem_read_outcome(content: identity.content, success: identity.success, error: identity.error),
     receipts: filesystem_read_outcome(content: receipts.content, success: receipts.success, error: receipts.error),
     current_compiler: current_compiler
@@ -263,7 +263,7 @@ fn parse_verdict_base_read(dir: String, current_compiler: String) -> ParseVerdic
 }
 
 type ParseVerdictReuseCounts {
-  ancestor: String
+  source: String
   reused: Int
   miss_identity_absent: Int
   miss_identity_mismatch: Int
@@ -272,13 +272,13 @@ type ParseVerdictReuseCounts {
   miss_declared_refused: Int
 }
 
-data parse_verdict_reuse_ancestor_none: String = "none"
+data parse_verdict_reuse_source_none: String = "none"
 
-fn parse_verdict_reuse_counts_zero(ancestor: Optional<String>) -> ParseVerdictReuseCounts {
+fn parse_verdict_reuse_counts_zero(source: Optional<String>) -> ParseVerdictReuseCounts {
   ParseVerdictReuseCounts {
-    ancestor: match ancestor {
-      Present { value: sha } => sha
-      Absent => parse_verdict_reuse_ancestor_none
+    source: match source {
+      Present { value: key } => key
+      Absent => parse_verdict_reuse_source_none
     },
     reused: 0,
     miss_identity_absent: 0,
@@ -292,7 +292,7 @@ fn parse_verdict_reuse_counts_zero(ancestor: Optional<String>) -> ParseVerdictRe
 fn parse_verdict_reuse_counts_add(counts: ParseVerdictReuseCounts, standing: ParseVerdictStanding) -> ParseVerdictReuseCounts {
   match standing {
     Reused => ParseVerdictReuseCounts {
-      ancestor: counts.ancestor,
+      source: counts.source,
       reused: counts.reused + 1,
       miss_identity_absent: counts.miss_identity_absent,
       miss_identity_mismatch: counts.miss_identity_mismatch,
@@ -301,7 +301,7 @@ fn parse_verdict_reuse_counts_add(counts: ParseVerdictReuseCounts, standing: Par
       miss_declared_refused: counts.miss_declared_refused
     }
     MissIdentityAbsent => ParseVerdictReuseCounts {
-      ancestor: counts.ancestor,
+      source: counts.source,
       reused: counts.reused,
       miss_identity_absent: counts.miss_identity_absent + 1,
       miss_identity_mismatch: counts.miss_identity_mismatch,
@@ -310,7 +310,7 @@ fn parse_verdict_reuse_counts_add(counts: ParseVerdictReuseCounts, standing: Par
       miss_declared_refused: counts.miss_declared_refused
     }
     MissIdentityMismatch => ParseVerdictReuseCounts {
-      ancestor: counts.ancestor,
+      source: counts.source,
       reused: counts.reused,
       miss_identity_absent: counts.miss_identity_absent,
       miss_identity_mismatch: counts.miss_identity_mismatch + 1,
@@ -319,7 +319,7 @@ fn parse_verdict_reuse_counts_add(counts: ParseVerdictReuseCounts, standing: Par
       miss_declared_refused: counts.miss_declared_refused
     }
     MissEntryAbsent => ParseVerdictReuseCounts {
-      ancestor: counts.ancestor,
+      source: counts.source,
       reused: counts.reused,
       miss_identity_absent: counts.miss_identity_absent,
       miss_identity_mismatch: counts.miss_identity_mismatch,
@@ -328,7 +328,7 @@ fn parse_verdict_reuse_counts_add(counts: ParseVerdictReuseCounts, standing: Par
       miss_declared_refused: counts.miss_declared_refused
     }
     MissDigestUnseen => ParseVerdictReuseCounts {
-      ancestor: counts.ancestor,
+      source: counts.source,
       reused: counts.reused,
       miss_identity_absent: counts.miss_identity_absent,
       miss_identity_mismatch: counts.miss_identity_mismatch,
@@ -337,7 +337,7 @@ fn parse_verdict_reuse_counts_add(counts: ParseVerdictReuseCounts, standing: Par
       miss_declared_refused: counts.miss_declared_refused
     }
     MissDeclaredRefused => ParseVerdictReuseCounts {
-      ancestor: counts.ancestor,
+      source: counts.source,
       reused: counts.reused,
       miss_identity_absent: counts.miss_identity_absent,
       miss_identity_mismatch: counts.miss_identity_mismatch,
@@ -369,7 +369,7 @@ type ParseVerdictReuseCountsField {
 // if the order moves.
 fn parse_verdict_reuse_counts_fields(counts: ParseVerdictReuseCounts) -> List<ParseVerdictReuseCountsField> {
   [
-    ParseVerdictReuseCountsField { label: "ancestor", value: counts.ancestor },
+    ParseVerdictReuseCountsField { label: "source", value: counts.source },
     ParseVerdictReuseCountsField { label: "reused", value: int_to_decimal_string(value: counts.reused) },
     ParseVerdictReuseCountsField { label: "miss_identity_absent", value: int_to_decimal_string(value: counts.miss_identity_absent) },
     ParseVerdictReuseCountsField { label: "miss_identity_mismatch", value: int_to_decimal_string(value: counts.miss_identity_mismatch) },
@@ -390,7 +390,7 @@ fn parse_verdict_reuse_counts_field_names() -> List<String> {
 // anything, so generation can ask what the verb prints; these zeros are never printed and never reach a
 // runner. Same device parse_verdict_invocation_verb_args uses for the option sequence.
 fn parse_verdict_reuse_counts_probe_fields() -> List<ParseVerdictReuseCountsField> {
-  parse_verdict_reuse_counts_fields(counts: parse_verdict_reuse_counts_zero(ancestor: Absent))
+  parse_verdict_reuse_counts_fields(counts: parse_verdict_reuse_counts_zero(source: Absent))
 }
 
 // THE PRINTED LINE FOR THE PROBE, AND THE FIELD TEXTS IT IS BUILT FROM. Two different productions over
@@ -401,11 +401,11 @@ fn parse_verdict_reuse_counts_probe_fields() -> List<ParseVerdictReuseCountsFiel
 // That is the recorded silent-green itself (four runs printed the six-field shape under a seven-field
 // contract and exited green), checked at the point where an artifact can still be refused.
 fn parse_verdict_reuse_counts_probe_text() -> String {
-  parse_verdict_reuse_counts_text(counts: parse_verdict_reuse_counts_zero(ancestor: Absent))
+  parse_verdict_reuse_counts_text(counts: parse_verdict_reuse_counts_zero(source: Absent))
 }
 
 fn parse_verdict_reuse_counts_probe_field_texts() -> List<String> {
-  parse_verdict_reuse_counts_field_texts(counts: parse_verdict_reuse_counts_zero(ancestor: Absent))
+  parse_verdict_reuse_counts_field_texts(counts: parse_verdict_reuse_counts_zero(source: Absent))
 }
 
 // THE PRINTED LINE: the schema's prefix, one space, then every declared field joined by one space. The
