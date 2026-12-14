@@ -1,0 +1,175 @@
+$ cd /home/briansrls/.worktrees/gunbc/sc611-mainred && for f in $(git grep -l resolve_in_context -- 'src/v2/test/claim' | sort); do awk -v F=$f '
+/^fn /{if(name!=""){if(hitRI)direct[name]=1; else if(hitAny)wrap[name]=1; if(direct[name])direct[name]=1}; name=$2; sub(/\(.*/,"",name); hitRI=0; hitAny=0}
+/resolve_in_context\(/{hitRI=1}
+END{for(n in direct)print F" :: "n" :: direct"}' $f; done > /tmp/sc611-live/wcells.txt; python3 - <<'PY'
+import collections,re,subprocess
+files=sorted(subprocess.check_output(['git','grep','-l','resolve_in_context','--','src/v2/test/claim'],cwd='.',text=True).split())
+direct={}
+wrappers=collections.defaultdict(set)
+for f in files:
+    src=open(f).read()
+    # split top-level fns
+    fns=[]
+    for m in re.finditer(r'^fn ([A-Za-z0-9_]+)', src, re.M):
+        fns.append((m.group(1), m.start()))
+    fns.append(('__END__', len(src)))
+    body={}; 
+    for i in range(len(fns)-1):
+        body[fns[i][0]]=src[fns[i][1]:fns[i+1][1]]
+    d={n for n,b in body.items() if 'resolve_in_context(' in b}
+    direct[f]=d
+    for n,b in body.items():
+        if n not in d and any(re.search(r'\b'+x+r'\(', b) for x in d):
+            wrappers[f].add(n)
+# transitive closure wrappers->... iterate
+for _ in range(5):
+    for f in files:
+        for n,b in [(n,src) for n,src in []]:
+            pass
+    for f in files:
+        src=open(f).read()
+        fns=[m.group(1) for m in re.finditer(r'^fn ([A-Za-z0-9_]+)', src, re.M)]
+        bodies={}
+        pos=[m.start() for m in re.finditer(r'^fn [A-Za-z0-9_]+', src, re.M)]+['']
+        for i,n in enumerate(fns):
+            bodies[n]=src[pos[i]:(pos[i+1] if pos[i+1] else len(src))]
+        for n in list(wrappers[f]):
+            for g in files:
+                for x in (direct.get(g,set()) | wrappers.get(g,set())):
+                    if re.search(r'\b'+x+r'\(', bodies[n]):
+                        wrappers[f].add(n)
+cells=sum(len(direct[f])+len(wrappers[f]) for f in files)
+for f in files:
+    for n in sorted(direct[f]): print(f+" :: "+n+" :: direct")
+    for n in sorted(wrappers[f]): print(f+" :: "+n+" :: verdict")
+print("TOTAL", cells)
+PY
+(exit 0, 1s, 12.7 KB)
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolve_subject :: direct
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolved_binder :: verdict
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolved_call_argument :: verdict
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolved_constant :: verdict
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolved_coproduct :: verdict
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolved_cycle :: verdict
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolved_headed :: verdict
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolved_headless :: verdict
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolved_key_quoted :: verdict
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolved_list_headed :: verdict
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolved_list_headless :: verdict
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolved_partial :: verdict
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolved_rename_headed :: verdict
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolved_rename_headless :: verdict
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolved_reorder :: verdict
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolved_value_mismatch :: verdict
+src/v2/test/claim/body_lowering/anonymous_record.dag :: ar_resolved_value_mismatch_headed :: verdict
+src/v2/test/claim/body_lowering/map_literal.dag :: ml_int_key_verdict_refused :: direct
+src/v2/test/claim/body_lowering/map_literal.dag :: ml_resolve_subject :: direct
+src/v2/test/claim/body_lowering/map_literal.dag :: ml_infers :: verdict
+src/v2/test/claim/body_lowering/map_literal.dag :: ml_resolved_call_argument :: verdict
+src/v2/test/claim/body_lowering/map_literal.dag :: ml_resolved_distinct :: verdict
+src/v2/test/claim/body_lowering/map_literal.dag :: ml_resolved_duplicate :: verdict
+src/v2/test/claim/body_lowering/map_literal.dag :: ml_resolved_escape_duplicate :: verdict
+src/v2/test/claim/body_lowering/map_literal.dag :: ml_resolved_headed :: verdict
+src/v2/test/claim/body_lowering/map_literal.dag :: ml_resolved_headless :: verdict
+src/v2/test/claim/body_lowering/map_literal.dag :: ml_resolved_key_kind :: verdict
+src/v2/test/claim/body_lowering/map_literal.dag :: ml_resolved_name_key :: verdict
+src/v2/test/claim/body_lowering/map_literal.dag :: ml_resolved_samemod :: verdict
+src/v2/test/claim/body_lowering/map_literal.dag :: ml_resolved_value_mismatch :: verdict
+src/v2/test/claim/body_lowering/qualified_construct.dag :: qc_resolve_subject :: direct
+src/v2/test/claim/body_lowering/qualified_construct.dag :: qc_resolved_bare :: verdict
+src/v2/test/claim/body_lowering/qualified_construct.dag :: qc_resolved_bodyless :: verdict
+src/v2/test/claim/body_lowering/qualified_construct.dag :: qc_resolved_qualified :: verdict
+src/v2/test/claim/body_lowering/qualified_construct.dag :: qc_resolved_twins :: verdict
+src/v2/test/claim/body_lowering/qualified_construct.dag :: qc_resolved_type_tag :: verdict
+src/v2/test/claim/body_lowering/qualified_construct.dag :: qc_resolved_unimported :: verdict
+src/v2/test/claim/compiler/free_semigroup_empty_producer_witness.dag :: fse_resolve :: direct
+src/v2/test/claim/compiler/free_semigroup_empty_producer_witness.dag :: fse_accepted_plain :: verdict
+src/v2/test/claim/compiler/free_semigroup_empty_producer_witness.dag :: fse_applied :: verdict
+src/v2/test/claim/compiler/free_semigroup_empty_producer_witness.dag :: fse_lower_is :: verdict
+src/v2/test/claim/compiler/generic_closure_outcome_construct_probe.dag :: gbo_resolve_subject :: direct
+src/v2/test/claim/compiler/generic_closure_outcome_construct_probe.dag :: gbo_resolved_alias :: verdict
+src/v2/test/claim/compiler/infer_application_argument_inhabitance_witness.dag :: iaai_resolved_with_optional :: direct
+src/v2/test/claim/compiler/infer_expected_type_record_instantiation_witness.dag :: etr_resolve_subject :: direct
+src/v2/test/claim/compiler/infer_expected_type_record_instantiation_witness.dag :: etr_resolved_phantom :: verdict
+src/v2/test/claim/compiler/infer_expected_type_record_instantiation_witness.dag :: etr_resolved_two_good :: verdict
+src/v2/test/claim/compiler/infer_free_monoid_element_inhabitance_witness.dag :: fmj_resolve_subject :: direct
+src/v2/test/claim/compiler/infer_free_monoid_element_inhabitance_witness.dag :: fmj_accepted_and_decided :: verdict
+src/v2/test/claim/compiler/infer_free_monoid_element_inhabitance_witness.dag :: fmj_accepted_but_undecided :: verdict
+src/v2/test/claim/compiler/infer_free_monoid_element_inhabitance_witness.dag :: fmj_refused_at_the_argument :: verdict
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolve_subject :: direct
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolved_alias_bad :: verdict
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolved_alias_ok :: verdict
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolved_arrow_arg_bad :: verdict
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolved_arrow_arg_ok :: verdict
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolved_arrow_domain_bad :: verdict
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolved_arrow_lambda_ok :: verdict
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolved_arrow_named_ok :: verdict
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolved_arrow_named_x :: verdict
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolved_arrow_nullary :: verdict
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolved_arrow_return_bad :: verdict
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolved_field_bad :: verdict
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolved_field_bool :: verdict
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolved_field_ok :: verdict
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolved_lift :: verdict
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolved_plain_bad :: verdict
+src/v2/test/claim/compiler/infer_optional_at_required_witness.dag :: oar_resolved_return_bad :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolve_subject :: direct
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_alias_wrong :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_bad :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_bool_field :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_far_missing :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_far_value :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_fs :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_fs_color :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_fs_conflict :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_fs_let :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_fs_position :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_fs_return :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_fs_return_mismatch :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_generic_bad :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_generic_good :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_good :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_missing :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_nested_good :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_other :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_pattern :: verdict
+src/v2/test/claim/compiler/infer_record_construct_field_inhabitance_witness.dag :: rcf_resolved_unknown :: verdict
+src/v2/test/claim/compiler/infer_route_candidates_inhabitance_witness.dag :: qrc_resolve_subject :: direct
+src/v2/test/claim/compiler/infer_route_candidates_inhabitance_witness.dag :: qrc_accepted :: verdict
+src/v2/test/claim/compiler/infer_route_candidates_inhabitance_witness.dag :: qrc_refused_as :: verdict
+src/v2/test/claim/compiler/infer_sibling_position_inhabitance_witness.dag :: skp_resolve_subject :: direct
+src/v2/test/claim/compiler/infer_sibling_position_inhabitance_witness.dag :: skp_accepted :: verdict
+src/v2/test/claim/compiler/infer_sibling_position_inhabitance_witness.dag :: skp_refused_at_the_argument :: verdict
+src/v2/test/claim/compiler/kernel_value_type_roster_witness.dag :: kvr_resolve_subject :: direct
+src/v2/test/claim/compiler/kernel_value_type_roster_witness.dag :: kvr_resolved_formal :: verdict
+src/v2/test/claim/compiler/kernel_value_type_roster_witness.dag :: kvr_resolved_return_bad :: verdict
+src/v2/test/claim/compiler/kernel_value_type_roster_witness.dag :: kvr_resolved_return_good :: verdict
+src/v2/test/claim/compiler/literal_refinement_judgment_witness.dag :: lrj_resolve :: direct
+src/v2/test/claim/compiler/literal_refinement_judgment_witness.dag :: lrj_end_to_end_admits :: verdict
+src/v2/test/claim/compiler/literal_refinement_judgment_witness.dag :: lrj_end_to_end_reason_is :: verdict
+src/v2/test/claim/compiler/literal_refinement_judgment_witness.dag :: lrj_end_to_end_refuses :: verdict
+src/v2/test/claim/compiler/literal_refinement_judgment_witness.dag :: lrj_obligation_count :: verdict
+src/v2/test/claim/compiler/literal_refinement_judgment_witness.dag :: lrj_obligations_dropped_admits :: verdict
+src/v2/test/claim/compiler/literal_refinement_judgment_witness.dag :: lrj_verdict_code :: verdict
+src/v2/test/claim/long/imported_decl_emit_probe.dag :: probe_bundle :: direct
+src/v2/test/claim/name_resolve/admission_fail_closed.dag :: fc_namespaces_built :: direct
+src/v2/test/claim/name_resolve/admission_fail_closed.dag :: fc_shared_subject_roots :: direct
+src/v2/test/claim/name_resolve/admission_fail_closed.dag :: fc_shared_validation_refusal_preserved :: direct
+src/v2/test/claim/namespace_xl0/cross_module_reference_resolution.dag :: xl0r_resolve_subject :: direct
+src/v2/test/claim/namespace_xl0/cross_module_reference_resolution.dag :: xl0r_resolved_consumer_a :: verdict
+src/v2/test/claim/namespace_xl0/cross_module_reference_resolution.dag :: xl0r_resolved_consumer_b :: verdict
+src/v2/test/claim/namespace_xl0/cross_module_reference_resolution.dag :: xl0r_resolved_data_target_consumer :: verdict
+src/v2/test/claim/namespace_xl0/cross_module_reference_resolution.dag :: xl0r_resolved_declared_consumer :: verdict
+src/v2/test/claim/namespace_xl0/cross_module_reference_resolution.dag :: xl0r_resolved_field_access_consumer :: verdict
+src/v2/test/claim/namespace_xl0/cross_module_reference_resolution.dag :: xl0r_resolved_import_consumer_a :: verdict
+src/v2/test/claim/namespace_xl0/cross_module_reference_resolution.dag :: xl0r_resolved_import_consumer_b :: verdict
+src/v2/test/claim/namespace_xl0/cross_module_reference_resolution.dag :: xl0r_resolved_imported_param_type_consumer :: verdict
+src/v2/test/claim/namespace_xl0/cross_module_reference_resolution.dag :: xl0r_resolved_local_consumer :: verdict
+src/v2/test/claim/namespace_xl0/cross_module_reference_resolution.dag :: xl0r_resolved_method_call_consumer :: verdict
+src/v2/test/claim/namespace_xl0/cross_module_reference_resolution.dag :: xl0r_resolved_relay_consumer :: verdict
+src/v2/test/claim/namespace_xl0/cross_module_reference_resolution.dag :: xl0r_resolved_shadowing_consumer :: verdict
+src/v2/test/claim/namespace_xl0/cross_module_reference_resolution.dag :: xl0r_resolved_undeclared_consumer :: verdict
+src/v2/test/claim/namespace_xl0/cross_module_reference_resolution.dag :: xl0r_resolved_unimported_param_type_consumer :: verdict
+src/v2/test/claim/reference_closure.dag :: rc_resolved_entry :: direct
+src/v2/test/claim/reference_closure.dag :: rc_ownership_over :: verdict
+TOTAL 127
