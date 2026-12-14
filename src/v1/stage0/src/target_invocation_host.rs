@@ -1572,19 +1572,203 @@ fn present_value<'a>(
     }
 }
 
-/// THE HOST READ POINT for the interpreted-serve producer's binding row: the reader module and the boot
-/// budget are read from `gunbc.instrument_targets` exactly as `read_native_serve_binding` reads the emitted
-/// one, so this producer branches on no binding and holds no per-entry fact. THE CASE TRAVELS WITH THE ENTRY
-/// because the row is keyed by both: one entry, two readers, and a case the entry does not arm is a refusal.
-fn read_interpreted_serve_binding(entry: &str, case: &str) -> Result<(String, u64), String> {
+/// WHAT KIND OF INTERPRETED-SERVE CLAIM A ROW MAKES, spelled by the row itself
+/// (`gunbc.interpreted_serve_parity_probe_plan` `interpreted_serve_probe_kind_name`). THE HOST BRANCHES ON
+/// THIS AND ON NOTHING ELSE when it builds a reader's arguments: one argument set per kind, spelled out in
+/// `interpreted_serve_judge_args` and `interpreted_serve_report_args` below.
+///
+/// IT IS NOT AN ADAPTER. The host never drops an argument because a reader did not ask for it and never adds
+/// one "in case": a judge called with anything other than its kind's set is refused by the call's own shape
+/// check, before it can answer. That is what keeps a restart-cost claim from being silently judged by the
+/// parity rules (the defect this row fixes: two readers exported one function name at two arities, and a
+/// name lookup inside the loaded closure answered the neighbour's judge), and it keeps a reader that owes a
+/// reading from losing it in silence -- such a reader's own canned red refuses, not a host that noticed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum InterpretedServeProbeKind {
+    Parity,
+    RestartCost,
+}
+
+/// THE FIVE FACTS THE HOST READS OFF AN INTERPRETED-SERVE ROW BEFORE LOADING ANYTHING: which module judges,
+/// how long a boot may take, the names of the reader's own judge and report functions, and the kind that
+/// decides their arguments. All five are the row's; the host holds no spelling of any of them, so a third
+/// interpreted-serve instrument is a binding row and never a host branch.
+struct InterpretedServeBindingRead {
+    reader: String,
+    admit_deadline_ms: u64,
+    judge: String,
+    report: String,
+    kind: InterpretedServeProbeKind,
+}
+
+/// EVERY FACT AN INTERPRETED-SERVE RUN CAN OFFER ITS READER, in the shape both routes produce it: the real
+/// door and the canned witness each fill two `InterpretedServeBoot`s, and the reader's judgment is then
+/// called with the argument set its kind owns. Assembling the sets here, once, is what keeps the real route
+/// and the canned route from drifting apart -- a canned arm that quietly lost an argument the real arm hands
+/// over is the same defect as a judge that never received it.
+///
+/// THE PARITY SET is the eleven facts both instruments compare: which entry ran, what was asked of it, and
+/// per arm the statuses, bodies and receipt, plus the fresh/reuse receipt lines the reader was written to
+/// look for and the host's sentence about what the two arms ran on. THE RESTART-COST SET adds the three
+/// facts only a cost claim judges from: the two arms' measurement rows (the readings the parent took from
+/// outside the door -- launch to the first complete answer, the resident set at rest) and the CASE the label
+/// carries, which is what tells that reader which of its four claims to rule on.
+#[allow(clippy::too_many_arguments)]
+fn interpreted_serve_judge_args(
+    kind: InterpretedServeProbeKind,
+    entry: &str,
+    case: &str,
+    requests: &[String],
+    boot1: &InterpretedServeBoot,
+    boot2: &InterpretedServeBoot,
+    fresh_lines: &[String],
+    reuse_lines: &[String],
+    arms: &str,
+) -> Vec<(Option<String>, crate::v1_interpreter::Value)> {
+    let strings = |items: &[String]| {
+        crate::v1_interpreter::list_value(
+            items
+                .iter()
+                .map(|s| crate::v1_interpreter::str_value(s))
+                .collect::<Vec<crate::v1_interpreter::Value>>(),
+        )
+    };
+    let numbers = |items: &[i64]| {
+        crate::v1_interpreter::list_value(
+            items
+                .iter()
+                .map(|n| crate::v1_interpreter::Value::Int(*n))
+                .collect::<Vec<crate::v1_interpreter::Value>>(),
+        )
+    };
+    let cost = kind == InterpretedServeProbeKind::RestartCost;
+    let mut args: Vec<(Option<String>, crate::v1_interpreter::Value)> = Vec::new();
+    for (name, value) in [
+        ("entry", crate::v1_interpreter::str_value(entry)),
+        ("requests", strings(requests)),
+        ("boot1_statuses", numbers(&boot1.statuses)),
+        ("boot1_bodies", strings(&boot1.bodies)),
+        (
+            "boot1_receipt",
+            crate::v1_interpreter::str_value(&boot1.receipt),
+        ),
+    ] {
+        args.push((Some(name.to_string()), value));
+    }
+    if cost {
+        args.push((
+            Some("boot1_measurements".to_string()),
+            strings(&boot1.measurements),
+        ));
+    }
+    for (name, value) in [
+        ("boot2_statuses", numbers(&boot2.statuses)),
+        ("boot2_bodies", strings(&boot2.bodies)),
+        (
+            "boot2_receipt",
+            crate::v1_interpreter::str_value(&boot2.receipt),
+        ),
+    ] {
+        args.push((Some(name.to_string()), value));
+    }
+    if cost {
+        args.push((
+            Some("boot2_measurements".to_string()),
+            strings(&boot2.measurements),
+        ));
+        args.push((
+            Some("case".to_string()),
+            crate::v1_interpreter::str_value(case),
+        ));
+    }
+    for (name, value) in [
+        ("fresh_lines", strings(fresh_lines)),
+        ("reuse_lines", strings(reuse_lines)),
+        ("arms", crate::v1_interpreter::str_value(arms)),
+    ] {
+        args.push((Some(name.to_string()), value));
+    }
+    args
+}
+
+/// THE REPORT'S ARGUMENTS, by the same kind. A report is the reader's own words about the run it judged, so
+/// it is called with what its judge was called with: the parity report speaks from the compared answers
+/// alone, and the cost report cannot attribute a reading, or quote a receipt line, without the measurements,
+/// the receipts and the sentence naming the two boots.
+fn interpreted_serve_report_args(
+    kind: InterpretedServeProbeKind,
+    requests: &[String],
+    boot1: &InterpretedServeBoot,
+    boot2: &InterpretedServeBoot,
+    arms: &str,
+) -> Vec<(Option<String>, crate::v1_interpreter::Value)> {
+    let strings = |items: &[String]| {
+        crate::v1_interpreter::list_value(
+            items
+                .iter()
+                .map(|s| crate::v1_interpreter::str_value(s))
+                .collect::<Vec<crate::v1_interpreter::Value>>(),
+        )
+    };
+    let numbers = |items: &[i64]| {
+        crate::v1_interpreter::list_value(
+            items
+                .iter()
+                .map(|n| crate::v1_interpreter::Value::Int(*n))
+                .collect::<Vec<crate::v1_interpreter::Value>>(),
+        )
+    };
+    let cost = kind == InterpretedServeProbeKind::RestartCost;
+    let mut args: Vec<(Option<String>, crate::v1_interpreter::Value)> = Vec::new();
+    for (name, value) in [
+        ("requests", strings(requests)),
+        ("boot1_statuses", numbers(&boot1.statuses)),
+        ("boot1_bodies", strings(&boot1.bodies)),
+        ("boot2_statuses", numbers(&boot2.statuses)),
+        ("boot2_bodies", strings(&boot2.bodies)),
+    ] {
+        args.push((Some(name.to_string()), value));
+    }
+    if cost {
+        for (name, value) in [
+            ("boot1_measurements", strings(&boot1.measurements)),
+            ("boot2_measurements", strings(&boot2.measurements)),
+            (
+                "boot1_receipt",
+                crate::v1_interpreter::str_value(&boot1.receipt),
+            ),
+            (
+                "boot2_receipt",
+                crate::v1_interpreter::str_value(&boot2.receipt),
+            ),
+            ("arms", crate::v1_interpreter::str_value(arms)),
+        ] {
+            args.push((Some(name.to_string()), value));
+        }
+    }
+    args
+}
+
+/// THE HOST READ POINT for the interpreted-serve producer's binding row: the reader module, the boot budget,
+/// the reader's judge and report names and the probe's kind are read from `gunbc.instrument_targets` exactly
+/// as `read_native_serve_binding` reads the emitted one, so this producer branches on no binding and holds no
+/// per-entry fact. THE CASE TRAVELS WITH THE ENTRY because the row is keyed by both: one entry, two readers,
+/// and a case the entry does not arm is a refusal.
+fn read_interpreted_serve_binding(
+    entry: &str,
+    case: &str,
+) -> Result<InterpretedServeBindingRead, String> {
     const BINDINGS: &str = "dag/gunbc/instrument_targets.dag";
     const READER: &str = "interpreted_serve_probe_reader_for_entry";
     const DEADLINE: &str = "interpreted_serve_probe_admit_deadline_ms_for_entry";
+    const JUDGE: &str = "interpreted_serve_probe_judge_for_entry";
+    const REPORT: &str = "interpreted_serve_probe_report_for_entry";
+    const KIND: &str = "interpreted_serve_probe_kind_for_entry";
     let roots = cli_run::default_source_roots();
     let (_, ctx) = cli_run::load_entry_for_functions(
         &roots,
         BINDINGS,
-        &[READER, DEADLINE],
+        &[READER, DEADLINE, JUDGE, REPORT, KIND],
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
     )
@@ -1627,7 +1811,32 @@ fn read_interpreted_serve_binding(entry: &str, case: &str) -> Result<(String, u6
             "the binding's boot budget for {entry} is not positive"
         ));
     }
-    Ok((reader, admit_deadline_ms as u64))
+    let named = |function: &str, what: &str| -> Result<String, String> {
+        match present_value(&ctx, &ask(function)?) {
+            Some(crate::v1_interpreter::Value::Str(s)) if !s.is_empty() => Ok(s.to_string()),
+            _ => Err(format!(
+                "the binding for {entry} under the case {case} names no {what} (asked {function})"
+            )),
+        }
+    };
+    let judge = named(JUDGE, "judge function")?;
+    let report = named(REPORT, "report function")?;
+    let kind = match named(KIND, "probe kind")?.as_str() {
+        "interpreted-serve-parity" => InterpretedServeProbeKind::Parity,
+        "interpreted-serve-restart-cost" => InterpretedServeProbeKind::RestartCost,
+        other => {
+            return Err(format!(
+                "the binding for {entry} under the case {case} names the probe kind `{other}`, which is not one of the kinds the host builds an argument set for"
+            ))
+        }
+    };
+    Ok(InterpretedServeBindingRead {
+        reader,
+        admit_deadline_ms: admit_deadline_ms as u64,
+        judge,
+        report,
+        kind,
+    })
 }
 
 /// THE INTERPRETED SERVE PROGRAM PRODUCER: start the entry's OWN door -- `gunbc run` of its admit
@@ -1672,7 +1881,13 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
             message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
         };
     }
-    let (reader, admit_deadline_ms) = match read_interpreted_serve_binding(entry, case) {
+    let InterpretedServeBindingRead {
+        reader,
+        admit_deadline_ms,
+        judge,
+        report,
+        kind,
+    } = match read_interpreted_serve_binding(entry, case) {
         Ok(read) => read,
         Err(cause) => {
             return InvocationOutcome {
@@ -1683,6 +1898,11 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
     };
     #[allow(non_snake_case)]
     let READER: &str = reader.as_str();
+    // THE FUNCTIONS TO CALL AND THE SET TO CALL THEM WITH, both from the row: the names are the reader's own
+    // and the argument set is its kind's. The host holds neither, so a third interpreted-serve instrument is
+    // a binding row and never a branch here.
+    let judge_name = judge.as_str();
+    let report_name = report.as_str();
     const ADMIT: &str = "interpreted_serve_probe_admit_fn_for_entry";
     const HANDLER: &str = "interpreted_serve_probe_handler_for_entry";
     const HANDLER_MODULE: &str = "interpreted_serve_probe_handler_module_for_entry";
@@ -1695,7 +1915,6 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
     const REUSE: &str = "interpreted_serve_probe_reuse_receipt_lines";
     const ANN_PREFIX: &str = "interpreted_serve_probe_announcement_prefix";
     const ANN_SUFFIX: &str = "interpreted_serve_probe_announcement_suffix";
-    const JUDGE: &str = "interpreted_serve_parity_judge";
     // WHAT THE READER OWES THE COVERAGE OF THE MOUNTED TABLE: the parameterised templates whose subject it
     // binds, the source document each subject is read from, the bound path itself, the line that explains a
     // subject that could not be read, one disposition row per mounted row, the summary sentence, and the
@@ -1723,10 +1942,9 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
     // it out would be a second home for the definition of the quantity.
     const SAMPLING_METHOD: &str = "interpreted_serve_probe_sampling_method";
     // THE READER'S OWN ACCOUNT, loaded beside its judgment. The host prints what the reader accepted; a
-    // function the run did not load is not silence, it is a defect in the instrument, so `REPORT` is
-    // resolved here and a failure to answer is printed by `interpreted_serve_accepted_report` rather than
-    // passed off as "accepted nothing".
-    const REPORT: &str = "interpreted_serve_parity_report";
+    // function the run did not load is not silence, it is a defect in the instrument, so the report function
+    // the ROW names is resolved here and a failure to answer is printed by
+    // `interpreted_serve_accepted_report` rather than passed off as "accepted nothing".
     let roots = cli_run::default_source_roots();
     let (_, ctx) = match cli_run::load_entry_for_functions(
         &roots,
@@ -1744,8 +1962,8 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
             REUSE,
             ANN_PREFIX,
             ANN_SUFFIX,
-            JUDGE,
-            REPORT,
+            judge_name,
+            report_name,
             SUBJECT_TEMPLATES,
             SUBJECT_SOURCE,
             SUBJECT_OF,
@@ -2249,47 +2467,6 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
 
     // HAND THE BYTES TO THE READER. The host compares nothing: the reader's ProcessExit, classified
     // through the same classifier as every other instrument, is the verdict.
-    let value_list =
-        |items: Vec<crate::v1_interpreter::Value>| crate::v1_interpreter::list_value(items);
-    let to_value = |boot: &InterpretedServeBoot| {
-        (
-            value_list(
-                boot.statuses
-                    .iter()
-                    .map(|n| crate::v1_interpreter::Value::Int(*n))
-                    .collect(),
-            ),
-            value_list(
-                boot.bodies
-                    .iter()
-                    .map(|b| crate::v1_interpreter::str_value(b))
-                    .collect(),
-            ),
-            crate::v1_interpreter::str_value(&boot.receipt),
-            value_list(
-                boot.measurements
-                    .iter()
-                    .map(|r| crate::v1_interpreter::str_value(r))
-                    .collect(),
-            ),
-        )
-    };
-    let (boot1_statuses, boot1_bodies, boot1_receipt, boot1_measurements) = to_value(&boot1);
-    let (boot2_statuses, boot2_bodies, boot2_receipt, boot2_measurements) = to_value(&boot2);
-    let requests_value = value_list(
-        requests
-            .iter()
-            .map(|r| crate::v1_interpreter::str_value(r))
-            .collect(),
-    );
-    let lines_value = |lines: &[String]| {
-        value_list(
-            lines
-                .iter()
-                .map(|l| crate::v1_interpreter::str_value(l))
-                .collect(),
-        )
-    };
     // WHAT EACH ARM RAN ON, in the host's own words: the one staged door both arms started and the
     // one resolved-program store they share. These are the only files this instrument put in place, so
     // anything else a route reads while answering -- an instance's receipts dir, an event-log snapshot
@@ -2308,32 +2485,19 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
     };
     let judgment = crate::v1_interpreter::run_in_context_with_args(
         &ctx,
-        JUDGE,
-        &[
-            (
-                Some("entry".to_string()),
-                crate::v1_interpreter::str_value(entry),
-            ),
-            (Some("requests".to_string()), requests_value),
-            (Some("boot1_statuses".to_string()), boot1_statuses),
-            (Some("boot1_bodies".to_string()), boot1_bodies),
-            (Some("boot1_receipt".to_string()), boot1_receipt),
-            (Some("boot1_measurements".to_string()), boot1_measurements),
-            (Some("boot2_statuses".to_string()), boot2_statuses),
-            (Some("boot2_bodies".to_string()), boot2_bodies),
-            (Some("boot2_receipt".to_string()), boot2_receipt),
-            (Some("boot2_measurements".to_string()), boot2_measurements),
-            (
-                Some("case".to_string()),
-                crate::v1_interpreter::str_value(case),
-            ),
-            (Some("fresh_lines".to_string()), lines_value(&fresh_lines)),
-            (Some("reuse_lines".to_string()), lines_value(&reuse_lines)),
-            (
-                Some("arms".to_string()),
-                crate::v1_interpreter::str_value(&arms),
-            ),
-        ],
+        judge_name,
+        &interpreted_serve_judge_args(
+            kind,
+            entry,
+            case,
+            &requests,
+            &boot1,
+            &boot2,
+            &fresh_lines,
+            &reuse_lines,
+            &arms,
+        ),
+        true,
     );
     let standing = match judgment {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
@@ -2359,7 +2523,15 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
             format!("the probe reader returned `{type_name}`, not a ProcessExit"),
         ),
     };
-    let report = interpreted_serve_accepted_report(&ctx, &requests, &boot1, &boot2, &arms);
+    let report = interpreted_serve_accepted_report(
+        &ctx,
+        report_name,
+        kind,
+        &requests,
+        &boot1,
+        &boot2,
+        &arms,
+    );
     let report_note = if report.is_empty() {
         String::new()
     } else {
@@ -2409,84 +2581,18 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
 /// come to look like ordinary parity.
 fn interpreted_serve_accepted_report(
     ctx: &crate::v1_interpreter::InterpContext,
+    report_name: &str,
+    kind: InterpretedServeProbeKind,
     requests: &[String],
     boot1: &InterpretedServeBoot,
     boot2: &InterpretedServeBoot,
     arms: &str,
 ) -> String {
-    const REPORT: &str = "interpreted_serve_parity_report";
-    let value_list =
-        |items: Vec<crate::v1_interpreter::Value>| crate::v1_interpreter::list_value(items);
-    let statuses = |boot: &InterpretedServeBoot| {
-        value_list(
-            boot.statuses
-                .iter()
-                .map(|n| crate::v1_interpreter::Value::Int(*n))
-                .collect(),
-        )
-    };
-    let bodies = |boot: &InterpretedServeBoot| {
-        value_list(
-            boot.bodies
-                .iter()
-                .map(|b| crate::v1_interpreter::str_value(b))
-                .collect(),
-        )
-    };
     match crate::v1_interpreter::run_in_context_with_args(
         ctx,
-        REPORT,
-        &[
-            (
-                Some("requests".to_string()),
-                value_list(
-                    requests
-                        .iter()
-                        .map(|r| crate::v1_interpreter::str_value(r))
-                        .collect(),
-                ),
-            ),
-            (Some("boot1_statuses".to_string()), statuses(boot1)),
-            (Some("boot1_bodies".to_string()), bodies(boot1)),
-            (Some("boot2_statuses".to_string()), statuses(boot2)),
-            (Some("boot2_bodies".to_string()), bodies(boot2)),
-            // WHAT THE REPORT SPEAKS WITH. A report is the reader's own words about the run it judged, so it
-            // gets what the judge got: the readings it measured, the receipts the arms wrote and the context
-            // of the two boots. A reader that reports only the answers it compared cannot say what it measured
-            // or what its receipts recorded, which is what this leaf's evidence is.
-            (
-                Some("boot1_measurements".to_string()),
-                value_list(
-                    boot1
-                        .measurements
-                        .iter()
-                        .map(|r| crate::v1_interpreter::str_value(r))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("boot2_measurements".to_string()),
-                value_list(
-                    boot2
-                        .measurements
-                        .iter()
-                        .map(|r| crate::v1_interpreter::str_value(r))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("boot1_receipt".to_string()),
-                crate::v1_interpreter::str_value(&boot1.receipt),
-            ),
-            (
-                Some("boot2_receipt".to_string()),
-                crate::v1_interpreter::str_value(&boot2.receipt),
-            ),
-            (
-                Some("arms".to_string()),
-                crate::v1_interpreter::str_value(arms),
-            ),
-        ],
+        report_name,
+        &interpreted_serve_report_args(kind, requests, boot1, boot2, arms),
+        true,
     ) {
         Ok(crate::v1_interpreter::Value::Str(ref text)) => text.to_string(),
         Ok(_) => "<the reader's report answered something other than a String>".to_string(),
@@ -2541,7 +2647,6 @@ fn run_interpreted_serve_parity_witness(
     const MEASURED: &str = "canned_arm_measurements";
     const EXPECT: &str = "canned_arm_expectation";
     const NOTE: &str = "canned_arm_note";
-    const JUDGE: &str = "interpreted_serve_parity_judge";
     // WHAT THE READER OWES THE COVERAGE OF THE MOUNTED TABLE: the parameterised templates whose subject it
     // binds, the source document each subject is read from, the bound path itself, the line that explains a
     // subject that could not be read, one disposition row per mounted row, the summary sentence, and the
@@ -2564,7 +2669,6 @@ fn run_interpreted_serve_parity_witness(
     const READY_ROUTE: &str = "interpreted_serve_probe_ready_route_for_entry";
     const IDLE_WAIT: &str = "interpreted_serve_probe_idle_wait_ms";
     const SAMPLING_METHOD: &str = "interpreted_serve_probe_sampling_method";
-    const REPORT: &str = "interpreted_serve_parity_report";
     let refuse = |cause: String| InvocationOutcome {
         termination: Termination::Refused,
         message: format!("{LABEL_NAME}: refused: {cause}"),
@@ -2573,12 +2677,22 @@ fn run_interpreted_serve_parity_witness(
         termination: Termination::SubjectUnreached,
         message: format!("{LABEL_NAME}: {cause}"),
     };
-    let (reader, _) = match read_interpreted_serve_binding(entry, case) {
+    let InterpretedServeBindingRead {
+        reader,
+        judge,
+        report,
+        kind,
+        ..
+    } = match read_interpreted_serve_binding(entry, case) {
         Ok(read) => read,
         Err(cause) => return refuse(cause),
     };
     #[allow(non_snake_case)]
     let READER: &str = reader.as_str();
+    // THE SAME TWO NAMES AND THE SAME KIND the real arm reads, from the same row: a canned arm is judged by
+    // its own reader, by that reader's own functions, with exactly the arguments the real arm would hand it.
+    let judge_name = judge.as_str();
+    let report_name = report.as_str();
     let roots = cli_run::default_source_roots();
     let (_, wctx) = match cli_run::load_entry_for_functions(
         &roots,
@@ -2600,8 +2714,8 @@ fn run_interpreted_serve_parity_witness(
             READY_ROUTE,
             IDLE_WAIT,
             SAMPLING_METHOD,
-            JUDGE,
-            REPORT,
+            judge_name,
+            report_name,
             // THE SURFACE THE REAL ARM ENTERS, loaded here too. Resolve type-checks the closures the
             // requested functions reach, so a canned label used to compile five reader functions while the
             // roadmap arm compiles thirteen -- and srv1 found the difference: every canned label HELD at
@@ -2882,8 +2996,6 @@ fn run_interpreted_serve_parity_witness(
         Ok(value) => as_strings(&value),
         Err(cause) => return unreached(format!("{READER} reuse lines failed: {cause}")),
     };
-    let value_list =
-        |items: Vec<crate::v1_interpreter::Value>| crate::v1_interpreter::list_value(items);
     // WHAT EACH ARM RAN ON, for a canned arm: nothing at all. This witness starts no door and stages
     // no store -- the reader judged bytes the host supplied -- and the string says so, so a verdict
     // that quotes its arms' state can never be mistaken for the real arm's account of a staged door.
@@ -2894,116 +3006,19 @@ fn run_interpreted_serve_parity_witness(
     );
     let judgment = crate::v1_interpreter::run_in_context_with_args(
         &ctx,
-        JUDGE,
-        &[
-            (
-                Some("entry".to_string()),
-                crate::v1_interpreter::str_value(entry),
-            ),
-            (
-                Some("requests".to_string()),
-                value_list(
-                    requests
-                        .iter()
-                        .map(|r| crate::v1_interpreter::str_value(r))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("boot1_statuses".to_string()),
-                value_list(
-                    boot1
-                        .statuses
-                        .iter()
-                        .map(|n| crate::v1_interpreter::Value::Int(*n))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("boot1_bodies".to_string()),
-                value_list(
-                    boot1
-                        .bodies
-                        .iter()
-                        .map(|b| crate::v1_interpreter::str_value(b))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("boot1_receipt".to_string()),
-                crate::v1_interpreter::str_value(&boot1.receipt),
-            ),
-            (
-                Some("boot1_measurements".to_string()),
-                value_list(
-                    boot1
-                        .measurements
-                        .iter()
-                        .map(|r| crate::v1_interpreter::str_value(r))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("boot2_statuses".to_string()),
-                value_list(
-                    boot2
-                        .statuses
-                        .iter()
-                        .map(|n| crate::v1_interpreter::Value::Int(*n))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("boot2_bodies".to_string()),
-                value_list(
-                    boot2
-                        .bodies
-                        .iter()
-                        .map(|b| crate::v1_interpreter::str_value(b))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("boot2_receipt".to_string()),
-                crate::v1_interpreter::str_value(&boot2.receipt),
-            ),
-            (
-                Some("boot2_measurements".to_string()),
-                value_list(
-                    boot2
-                        .measurements
-                        .iter()
-                        .map(|r| crate::v1_interpreter::str_value(r))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("case".to_string()),
-                crate::v1_interpreter::str_value(case),
-            ),
-            (
-                Some("fresh_lines".to_string()),
-                value_list(
-                    fresh_lines
-                        .iter()
-                        .map(|l| crate::v1_interpreter::str_value(l))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("reuse_lines".to_string()),
-                value_list(
-                    reuse_lines
-                        .iter()
-                        .map(|l| crate::v1_interpreter::str_value(l))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("arms".to_string()),
-                crate::v1_interpreter::str_value(&arms),
-            ),
-        ],
+        judge_name,
+        &interpreted_serve_judge_args(
+            kind,
+            entry,
+            case,
+            &requests,
+            &boot1,
+            &boot2,
+            &fresh_lines,
+            &reuse_lines,
+            &arms,
+        ),
+        true,
     );
     let standing = match judgment {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
@@ -3029,7 +3044,15 @@ fn run_interpreted_serve_parity_witness(
     // The reader's accepted exceptions travel with the canned verdict too: a stem that passes BY ACCEPTING
     // something must show what it accepted, or a green canned arm would be indistinguishable from one that
     // silently ignored a status difference.
-    let report = interpreted_serve_accepted_report(&ctx, &requests, &boot1, &boot2, &arms);
+    let report = interpreted_serve_accepted_report(
+        &ctx,
+        report_name,
+        kind,
+        &requests,
+        &boot1,
+        &boot2,
+        &arms,
+    );
     let report_note = if report.is_empty() {
         String::new()
     } else {

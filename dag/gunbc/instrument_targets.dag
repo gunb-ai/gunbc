@@ -3,7 +3,9 @@ module gunbc.instrument_targets
 import gunbc.ci.ci_run_step_target { gunbc_run_step_target }
 import extdeps.bazel.label { Label, PackageName, PackagePath, TargetName }
 import gunbc.build_target { BuildTarget, TestRule }
-import gunbc.interpreted_serve_parity_probe_plan { InterpretedServeProbe }
+import gunbc.interpreted_serve_parity_probe_plan {
+  InterpretedServeProbe, ParityProbe, RestartCostProbe, interpreted_serve_probe_kind_name,
+}
 import gunbc.native_serve_probe_plan {
   NativeServeProbe, NativeServePhase, NativeServePeerInstance, NativeServeRefusedLaunch, NativeServeDeadlineExit, NativeServeUnixSocket,
   native_serve_phase_names, native_serve_declares_peer, native_serve_declares_refused_launch, native_serve_declares_deadline_exit, native_serve_declares_unix_socket,
@@ -186,6 +188,9 @@ fn interpreted_serve_parity_roadmap_binding() -> TargetBinding {
       probe: InterpretedServeProbe {
         reader: "dag/gunbc/instruments/interpreted_serve_parity_probe.dag"
         admit_deadline: millisecond(count: 1800000)
+        judge: "interpreted_serve_parity_judge"
+        report: "interpreted_serve_parity_report"
+        kind: ParityProbe
       }
       case: "parity"
     }
@@ -200,6 +205,9 @@ fn interpreted_serve_parity_seam_binding() -> TargetBinding {
       probe: InterpretedServeProbe {
         reader: "dag/gunbc/instruments/interpreted_serve_parity_probe.dag"
         admit_deadline: millisecond(count: 900000)
+        judge: "interpreted_serve_parity_judge"
+        report: "interpreted_serve_parity_report"
+        kind: ParityProbe
       }
       case: "parity"
     }
@@ -207,7 +215,7 @@ fn interpreted_serve_parity_seam_binding() -> TargetBinding {
 }
 
 fn interpreted_serve_restart_cost_records_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "interpreted-serve-restart-cost-records-neither-resolve-nor-typing" } }
+  Label { package: instruments_package() target: TargetName { name: "interpreted-serve-restart-cost-records-no-resolve-nor-type" } }
 }
 
 fn interpreted_serve_restart_cost_ready_label() -> Label {
@@ -239,6 +247,9 @@ fn interpreted_serve_restart_cost_binding(target: Label, case: String) -> Target
       probe: InterpretedServeProbe {
         reader: "dag/gunbc/instruments/interpreted_serve_restart_cost_probe.dag"
         admit_deadline: millisecond(count: 1800000)
+        judge: "interpreted_serve_restart_cost_judge"
+        report: "interpreted_serve_restart_cost_report"
+        kind: RestartCostProbe
       }
       case: case
     }
@@ -286,11 +297,11 @@ fn interpreted_serve_restart_cost_stem_bindings() -> List<TargetBinding> {
       case: "launch-to-ready",
     ),
     interpreted_serve_restart_cost_stem_binding(
-      name: "red-launch-to-ready-route-other",
+      name: "red-launch-to-ready-alt-route",
       case: "launch-to-ready",
     ),
     interpreted_serve_restart_cost_stem_binding(
-      name: "red-resting-memory-sampling-twice",
+      name: "red-resting-memory-read-twice",
       case: "resting-memory",
     ),
     interpreted_serve_restart_cost_stem_binding(
@@ -306,15 +317,15 @@ fn interpreted_serve_restart_cost_stem_bindings() -> List<TargetBinding> {
       case: "records-neither-resolve-nor-typing",
     ),
     interpreted_serve_restart_cost_stem_binding(
-      name: "red-records-reuse-receipt-reports-resolving",
+      name: "red-records-reuse-says-resolve",
       case: "records-neither-resolve-nor-typing",
     ),
     interpreted_serve_restart_cost_stem_binding(
-      name: "red-records-receipt-capture-failed",
+      name: "red-records-capture-failed",
       case: "records-neither-resolve-nor-typing",
     ),
     interpreted_serve_restart_cost_stem_binding(
-      name: "red-records-receipt-capture-silent",
+      name: "red-records-capture-silent",
       case: "records-neither-resolve-nor-typing",
     ),
   ]
@@ -665,6 +676,27 @@ fn interpreted_serve_probe_reader_for_entry(entry: String, case: String) -> Stri
   match interpreted_serve_probe_for_entry_and_case(entry: entry, case: case) {
     Absent => optional_absent()
     Present { value: p } => optional_present(value: p.reader)
+  }
+}
+
+fn interpreted_serve_probe_judge_for_entry(entry: String, case: String) -> String? {
+  match interpreted_serve_probe_for_entry_and_case(entry: entry, case: case) {
+    Absent => optional_absent()
+    Present { value: p } => optional_present(value: p.judge)
+  }
+}
+
+fn interpreted_serve_probe_report_for_entry(entry: String, case: String) -> String? {
+  match interpreted_serve_probe_for_entry_and_case(entry: entry, case: case) {
+    Absent => optional_absent()
+    Present { value: p } => optional_present(value: p.report)
+  }
+}
+
+fn interpreted_serve_probe_kind_for_entry(entry: String, case: String) -> String? {
+  match interpreted_serve_probe_for_entry_and_case(entry: entry, case: case) {
+    Absent => optional_absent()
+    Present { value: p } => optional_present(value: interpreted_serve_probe_kind_name(kind: p.kind))
   }
 }
 
