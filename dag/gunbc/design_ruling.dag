@@ -182,6 +182,15 @@ data printer_start_gate_is_the_approval_not_the_ref: DesignRuling = DesignRuling
   provenance: "Operator, to sleek-wren-619 on 2026-11-05, verbatim: \"what is reviewed main - its not that sensitive - we should be able to print anything from anywhere with an approval from the app\". SUPERSEDES the 2026-10-25 design-A ruling that only reviewed main's code may start a printer (gunbc.fleet.print_converge print_pass_ref, print_pass_route and PrinterStartRefusedOffReviewedMain, deleted; gunbc.fleet.fleet_converge_workflow the workflow route's printer WIF sign-in stays main-only, because the printer-lan provider's attribute condition pins ref to main (gunbc.auth.oidc_claim_pins fleet_converge_workflow_claim_pins) and that is unchanged; the off-main route is the shell route, which reads host custody and holds no Google identity). The gate is the approval, which binds printer, project sha256, credential version, attempt, the selected AMS slot and the printer state the human saw (gunbc.fleet.printer_actuation print_subject); the ref is not a gate.",
 }
 
+// ONE ACT STARTS A PRINT. Narrows printer_start_gate_is_the_approval_not_the_ref: the approval stays the gate,
+// and it is now the operator's print request itself rather than a second confirmation after it.
+data the_operators_print_request_is_the_bed_clear_approval_2026_12_13: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "the_operators_print_request_is_the_bed_clear_approval_2026_12_13"),
+  decided: "2026-12-13",
+  governs: decl_ref(module_path: "gunbc.design_argument", decl_name: "selection_precedes_convergence"),
+  provenance: "OPERATOR WORDS (to nimble-stag-233 on 2026-12-13, explicit, not a timeout default), verbatim: \"regarding stops and waits - i think we need to get rid of that, or make the \"print on x printer an implicit bed clear approval - right now we have two redundant checks\". Asked which request counts (only the operator's own, or any dispatcher including an agent, nimble-stag-233 recommending the first), the operator answered \"2. yes please\", accepting the recommendation: only the operator's own request. INTERPRETATION (this session's words, not the operator's): the only act the system can attribute to the operator alone is a decision in the approval app (an agent's GitHub dispatch carries the operator's token and is indistinguishable from the operator's), so the single act is the printer-start approval, worded and bound as the print request itself (this plate of this root, on this printer, with the bed clear); an agent prepares the plate and files that card and asks the operator nothing else, and nothing an agent does alone starts a printer. The approval still binds printer, project sha256, credential version, attempt, AMS slot and the printer state shown (gunbc.fleet.printer_actuation print_subject), and start_authorized still re-reads the printer and refuses if it moved. NOT YET REALIZED at this revision: the card's wording and the filing in the same pass as preparation are owed by the change that cites this row.",
+}
+
 data printer_credential_is_held_in_host_custody: DesignRuling = DesignRuling {
   reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "printer_credential_is_held_in_host_custody"),
   decided: "2026-11-05",
@@ -2095,6 +2104,7 @@ fn design_rulings() -> List<DesignRuling> {
     thermal_runner_cap_lifted_2026_11_08,
     dispatch_is_continue_or_start_fresh,
     printer_start_gate_is_the_approval_not_the_ref,
+    the_operators_print_request_is_the_bed_clear_approval_2026_12_13,
     printer_execution_hold_deleted,
     printer_credential_is_held_in_host_custody,
     slot_memory_overrun_crashes_not_throttles,

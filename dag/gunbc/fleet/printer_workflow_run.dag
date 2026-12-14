@@ -26,7 +26,7 @@ import gunbc.host_state_root {host_state_tree}
 import gunbc.fleet.print_converge {converge_print}
 import gunbc.fleet.printer_credential_source { PrinterCredentialSource, SecretManagerCredentialSource, MintAtUseCredentialSource, HostCustodyCredentialSource, GooglePrinterCredentialSource, PrinterGoogleTokenSource, PrinterGoogleMintAtUse, read_printer_custody_version, PrinterCustodyVersionPresent, PrinterCustodyVersionRefused }
 import gunbc.fleet.printer_mint_at_use { resolve_printer_google_token, MintAtUseTokenPresent, MintAtUseTokenRefused, printer_federated_workload_mint }
-import gunbc.fleet.print_request {PrintRequest}
+import gunbc.fleet.print_request {PrintRequest, plates_from_wire}
 
 // Discovery records the provider's numeric identity, never the code. Starting is a different
 // operation and requires that exact numeric pin. Over Secret Manager it reads latest once; over host
@@ -89,10 +89,13 @@ fn printer_operation(operation: String, printer: PhysicalAssetIdentity, credenti
   else if operation != "converge" { exit_failure(reason: "Unknown printer operation; use observe or converge") }
   else if request_id == "" || root == "" || plate == "" || recipe == "" || revision == "" {
     exit_failure(reason: "Converge requires request_id, root, plate and recipe, and an attributed revision")
-  } else { converge_print(
-    tree: host_state_tree(),
-    request: PrintRequest { request_id: request_id as NonEmptyStr, root: root as NonEmptyStr, plate: plate as NonEmptyStr, recipe: recipe as NonEmptyStr, printer: printer },
-    source_revision: revision as NonEmptyStr, run_id: run_id, credential_source: credential_source) }
+  } else { match plates_from_wire(s: plate) {
+    Absent => exit_failure(reason: "PRINTER_PLATE names one plate, or several in print order separated by commas; each is lowercase letters, digits and hyphens")
+    Present { value: plates } => converge_print(
+      tree: host_state_tree(),
+      request: PrintRequest { request_id: request_id as NonEmptyStr, root: root as NonEmptyStr, plates: plates, recipe: recipe as NonEmptyStr, printer: printer },
+      source_revision: revision as NonEmptyStr, run_id: run_id, credential_source: credential_source)
+  } }
 }
 
 fn run() -> ProcessExit {
