@@ -713,6 +713,27 @@ mod tests {
         );
     }
 
+    // PINNED-OUTPUT CONTROL (L2a): the `gunbc compiler-identity` subcommand's body is
+    // `cli_run::compiler_identity_for_subject` = `derive_producer_identity_for_subject`. On a FIXED tree
+    // (src/v1/a.rs = "fn a(){}", Cargo.toml = "x") and a FIXED observed toolchain it must print exactly the
+    // fold's pinned output -- so the subcommand the route reaches via compute_exec is pinned to the one
+    // derivation, not to an independently recomputed value. PROVENANCE: sha256:9e22b7d0b51439f39ac6ff8197d850b928ac27dd9416eaf1944b2ae9fab71441
+    // is observe_whole_source_subject over those two fixed files (sorted rel/len/bytes SHA-256), folded by
+    // compiler_identity_from_causes(WholeSourceSubject{that digest}, "rustc 1.93.0; host: x86_64-unknown-linux-gnu").
+    #[test]
+    fn the_subcommand_body_prints_the_pinned_fold_output_for_a_fixed_tree() {
+        let tree = write_subject_tree("pin", &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
+        let identity = derive_producer_identity_for_subject(
+            &tree,
+            "rustc 1.93.0; host: x86_64-unknown-linux-gnu",
+        )
+        .unwrap();
+        assert_eq!(
+            identity, "sha256:9e22b7d0b51439f39ac6ff8197d850b928ac27dd9416eaf1944b2ae9fab71441",
+            "the subcommand body must print the pinned fold output for the fixed tree and toolchain"
+        );
+    }
+
     // C4 DERIVE, NEVER PASS IN: the entry point takes only the tree to observe and the observed
     // toolchain and returns their derived identity -- there is no parameter through which a caller
     // could hand a chosen producer identity to the key. The result is a deterministic function of the
