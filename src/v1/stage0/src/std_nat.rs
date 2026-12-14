@@ -7,7 +7,7 @@ use self::NatDivision::*;
 use self::NatSubtraction::*;
 use crate::std_algebra::Ordering::{Equal, Greater, Less};
 pub use crate::std_algebra::{
-    collection_concat_shape, CommutativeMonoid, CommutativeSemiring, Ordering,
+    concat_roster_signature, CommutativeMonoid, CommutativeSemiring, Ordering,
 };
 pub use crate::std_optional::Optional;
 pub use crate::std_types::{Bool, List};
