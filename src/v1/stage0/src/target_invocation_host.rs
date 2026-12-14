@@ -3218,8 +3218,16 @@ fn run_interpreted_serve_parity_witness(
     );
     const ACCEPTS_NOTHING: &str = "accepted no exception";
     // The phrase is a fragment of the sentence the reader owns for that case (the probe's
-    // `interpreted_serve_parity_report`); it is checked for, never written here.
-    let missing_sentence = if required_note.is_empty() {
+    // `interpreted_serve_parity_report`); it is checked for, never written here. THE SENTENCE IS OWED BY A
+    // GREEN ARM ONLY. What it witnesses is that an arm which ended equal did NOT reach that equality by
+    // ignoring a difference; a stem whose judge is EXPECTED to refuse owes nothing of the kind, because it is
+    // witnessed by the refusal itself, whose words the host quotes in the same message. Asking a refusing arm
+    // for an acceptance sentence instead turns the judge's correct refusal into a host-side DID-NOT-HOLD that
+    // names the wrong thing: that is what every expected-refusal canned stem did before this condition, on
+    // both probes, and it is why the restart-cost reds could not be run at all.
+    let missing_sentence = if expectation != 0 {
+        None
+    } else if required_note.is_empty() {
         if report.contains(ACCEPTS_NOTHING) {
             None
         } else {
