@@ -13407,6 +13407,21 @@ fn belt_lookup_node(node_id: String) -> BeltNodeLookup {
   }
 }
 
+// THE SAME LOOKUP FOR A NAMED INSTANCE. `roadmap_plan_projection_for_instance` has always been the
+// per-instance production read (the served dispatch routes reach the carrier through it), and a lookup
+// that cannot name which repository it read is not an answer an isolated worker can consume: the default
+// `belt_lookup_node` reads the deployment's own environment, which off-lab is `/opt/gunbc/gunbc` and
+// refuses. This twin keeps the authority, the fold and the refusal shape identical -- only the carrier
+// is addressed by the caller's instance, exactly as every other for-instance production route does.
+fn belt_lookup_node_for_instance(instance: HostDashboardInstance, node_id: String) -> BeltNodeLookup {
+  match roadmap_plan_projection_for_instance(instance: instance) {
+    RoadmapAuthorityProjectionRefused { detail: detail } =>
+      AuthorityProjectionRefused { detail: detail }
+    RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _, receipt_mismatched: _ } =>
+      belt_find_node_in(nodes: doc_all_nodes(doc: doc), node_id: node_id)
+  }
+}
+
 // A TMUX CONTAINER IS NOT A LIVE AGENT, AND ADMISSION WAS THE LAST PLACE IN THIS MODULE TO LEARN
 // IT. dispatch_process_cleanup_separation_note settled the rule for cleanup and
 // belt_sessions_observation_separation_note for the sessions route: session presence and process

@@ -66,7 +66,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_review_computation_for_window, BeltReviewComputation, BeltReviewComputationReady, BeltReviewComputationRefused,
   belt_review_plan_for_head, BeltReviewPlan, BeltReviewPlanned, BeltReviewPlanRefused,
   belt_review_report_for_instance, belt_review_resume_for_instance, BeltReviewResumeResult, BeltReviewResumeRefused, BeltReviewResumed,
-  belt_lookup_node, BeltNodeLookup, AuthorityProjectionRefused, NodeMissing, NodeFound,
+  belt_lookup_node, belt_lookup_node_for_instance, BeltNodeLookup, AuthorityProjectionRefused, NodeMissing, NodeFound,
 }
 import gunbc.roadmap.roadmap_review_compare_cli { review_join_standings, arm_findings }
 import gunbc.roadmap.roadmap_event_carrier_directory { roadmap_event_carrier_directory }
@@ -692,7 +692,7 @@ fn state_write_ok(outcome: FilesystemWriteOutcome) -> Bool {
 // head. Nothing here is invented; if the authority cannot name the node or its digest, the fixture refuses
 // ("" below) and the claim does not run.
 fn identity_receipt_subject(instance: HostDashboardInstance, nid: String, head: String, window_hex: String) -> String {
-  match belt_lookup_node(instance: instance, node_id: nid) {
+  match belt_lookup_node_for_instance(instance: instance, node_id: nid) {
     NodeFound { node } =>
       match node_criteria_digest(rn: node) {
         Present { value: digest } =>
