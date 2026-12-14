@@ -6003,44 +6003,37 @@ pub fn shared_type_consistency_diagnostics(
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     {
         let source_indices = merged_module_source_indices(typed.modules.clone());
-        v1_rt::concat(
-            Rc::new({
-                let mut __result = Vec::new();
-                for leaf in shared_types.inconsistent_leaves.clone().iter().cloned() {
-                    __result.extend(
-                        (*{
-                            let declarers = ambiguous_leaf_owner_candidates(
-                                leaf.clone(),
-                                typed.item_registry.clone(),
-                            );
-                            match shared_type_first_declaring_site(
-                                typed.clone(),
-                                leaf.clone(),
-                                source_indices.clone(),
-                            ) {
-                                Some(site) => Rc::new(vec![crate::v1_std_core::make_error_node(
-                                    Rc::new(CompilerDiagnostic::SharedTypeSharingDisagreement {
-                                        name: leaf.clone(),
-                                        declarers: declarers.clone(),
-                                        span: site.span.clone(),
-                                    }),
-                                    site.module_name.clone(),
-                                )]),
-                                std::option::Option::None => Rc::new(vec![]),
-                            }
-                        })
-                        .iter()
-                        .cloned(),
-                    );
-                }
-                __result
-            }),
-            shared_type_variant_pattern_disagreements(
-                typed.clone(),
-                shared_types.clone(),
-                type_summaries,
-            ),
-        )
+        Rc::new({
+            let mut __result = Vec::new();
+            for leaf in shared_types.inconsistent_leaves.clone().iter().cloned() {
+                __result.extend(
+                    (*{
+                        let declarers = ambiguous_leaf_owner_candidates(
+                            leaf.clone(),
+                            typed.item_registry.clone(),
+                        );
+                        match shared_type_first_declaring_site(
+                            typed.clone(),
+                            leaf.clone(),
+                            source_indices.clone(),
+                        ) {
+                            Some(site) => Rc::new(vec![crate::v1_std_core::make_error_node(
+                                Rc::new(CompilerDiagnostic::SharedTypeSharingDisagreement {
+                                    name: leaf.clone(),
+                                    declarers: declarers.clone(),
+                                    span: site.span.clone(),
+                                }),
+                                site.module_name.clone(),
+                            )]),
+                            std::option::Option::None => Rc::new(vec![]),
+                        }
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        })
     }
 }
 
@@ -6084,144 +6077,6 @@ pub fn shared_type_first_declaring_site(
             ),
         },
     )
-}
-
-pub fn shared_type_variant_pattern_disagreements(
-    typed: Rc<ResolvedGraph>,
-    shared_types: Rc<SharedTypes>,
-    type_summaries: Rc<TypeSummaryIndex>,
-) -> Rc<Vec<Rc<ErrorNode>>> {
-    {
-        let source_indices = merged_module_source_indices(typed.modules.clone());
-        let disagreeing = shared_type_disagreeing_leaves(shared_types.clone());
-        Rc::new({
-            let mut __result = Vec::new();
-            for leaf in disagreeing.iter().cloned() {
-                __result.extend((*{
-            let declarers = ambiguous_leaf_owner_candidates(leaf.clone(), typed.item_registry.clone());
-Rc::new({ let mut __result = Vec::new(); for tm in typed.modules.clone().iter().cloned() { __result.extend((*{
-                let module_name = crate::v1_std_core::authored_name_at(source_indices.clone(), tm.module.clone());
-Rc::new({ let mut __result = Vec::new(); for item in tm.items.clone().iter().cloned() { __result.extend((*Rc::new({ let mut __result = Vec::new(); for child in item.children.clone().iter().cloned() { __result.extend((*Rc::new({ let mut __result = Vec::new(); for n in variant_pattern_nodes(child.clone()).iter().cloned() { __result.extend((*if variant_pattern_answers_for_leaf(crate::v1_std_core::arm_pattern(n.clone()), leaf.clone(), type_summaries.clone(), shared_types.identity_shared.clone()) {
-                    Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::SharedTypeSharingDisagreement {
-    name: leaf.clone(),
-    declarers: declarers.clone(),
-    span: n.span.clone(),
-}), module_name.clone())])
-                } else {
-                    Rc::new(vec![])
-                }).iter().cloned()); } __result })).iter().cloned()); } __result })).iter().cloned()); } __result })
-}).iter().cloned()); } __result })
-}).iter().cloned());
-            }
-            __result
-        })
-    }
-}
-
-pub fn shared_type_disagreeing_leaves(shared_types: Rc<SharedTypes>) -> Rc<Vec<String>> {
-    Rc::new(v1_rt::map_keys(
-        &shared_types.type_decl_items.identities_by_leaf.clone(),
-    ))
-    .iter()
-    .cloned()
-    .fold(Rc::new(vec![]), |acc: Rc<Vec<String>>, leaf: String| {
-        if v1_rt::set_contains(&shared_types.leaf_shared.clone(), leaf.clone()) {
-            acc.clone()
-        } else {
-            {
-                let identities = crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(
-                    shared_types.type_decl_items.clone(),
-                    leaf.clone(),
-                );
-                let any_marked = {
-                    let mut __found = false;
-                    for ident in identities.iter().cloned() {
-                        if v1_rt::set_contains(&shared_types.identity_shared.clone(), ident.clone())
-                        {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                };
-                if any_marked.clone() {
-                    v1_rt::concat(acc.clone(), Rc::new(vec![leaf.clone()]))
-                } else {
-                    acc.clone()
-                }
-            }
-        }
-    })
-}
-
-pub fn variant_pattern_nodes(node: Rc<Node>) -> Rc<Vec<Rc<Node>>> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let here = match node.match_pattern.clone().as_deref().cloned() {
-            Some(MatchPattern::VariantPattern { .. }) => Rc::new(vec![node.clone()]),
-            _ => Rc::new(vec![]),
-        };
-        let nested_body = match node.body.clone() {
-            Some(b) => variant_pattern_nodes(b.clone()),
-            std::option::Option::None => Rc::new(vec![]),
-        };
-        v1_rt::concat(
-            v1_rt::concat(
-                here.clone(),
-                Rc::new({
-                    let mut __result = Vec::new();
-                    for c in node.children.clone().iter().cloned() {
-                        __result.extend((*variant_pattern_nodes(c.clone())).iter().cloned());
-                    }
-                    __result
-                }),
-            ),
-            nested_body.clone(),
-        )
-    })
-}
-
-pub fn variant_pattern_answers_for_leaf(
-    pattern: Rc<MatchPattern>,
-    leaf: String,
-    type_summaries: Rc<TypeSummaryIndex>,
-    identity_shared: Rc<BTreeSet<String>>,
-) -> bool {
-    match (*pattern.clone()).clone() {
-        MatchPattern::VariantPattern {
-            name: n,
-            parent_enum,
-            parent_identity: pid,
-            ..
-        } => {
-            let meets_leaf = match parent_enum.clone() {
-                Some(pe) => {
-                    (crate::v1_std_core::qualified_last_segment(pe.clone()) == leaf.clone())
-                }
-                std::option::Option::None => {
-                    (crate::v1_std_core::qualified_last_segment(n.clone()) == leaf.clone())
-                }
-            };
-            match (*pid.clone()).clone() {
-                VariantParentIdentity::VariantParentIdentified { key: key, .. } => {
-                    match (*key.clone()).clone() {
-                        VariantParentKey::VariantParentDeclaration { declaration: d, .. } => {
-                            v1_rt::set_contains(
-                                &identity_shared,
-                                crate::v1_compiler_infer_emit_info::type_decl_identity(
-                                    d.module_path.clone(),
-                                    d.decl_name.clone(),
-                                ),
-                            )
-                        }
-                        VariantParentKey::VariantParentKernelType { kernel_name: _, .. } => false,
-                    }
-                }
-                VariantParentIdentity::VariantParentUnrecovered { cause: _, .. } => meets_leaf,
-                VariantParentIdentity::VariantParentBeforeInference => meets_leaf,
-            }
-        }
-        _ => false,
-    }
 }
 
 pub fn ambiguous_leaf_value_ref_diagnostics_in_module(
@@ -26195,6 +26050,7 @@ pub fn analyze_rc_pattern(
                 name: n,
                 parent_enum,
                 field_bindings: fbs,
+                parent_identity: pid,
                 ..
             } => {
                 let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
@@ -26235,24 +26091,26 @@ pub fn analyze_rc_pattern(
                             scrut_type,
                             emit_info.type_summaries.clone(),
                         );
-                        let matches_rc_variant = match resolved_parent.clone() {
-                            Some(enum_name) => v1_rt::set_contains(
-                                &shared_types.leaf_shared.clone(),
-                                enum_name.clone(),
-                            ),
-                            std::option::Option::None => {
-                                match crate::v1_compiler_infer_emit_info::type_summary_decided(
-                                    emit_info.type_summaries.clone(),
-                                    bare_n.clone(),
-                                ) {
-                                    Some(_) => v1_rt::set_contains(
-                                        &shared_types.leaf_shared.clone(),
-                                        bare_n.clone(),
-                                    ),
-                                    std::option::Option::None => false,
-                                }
-                            }
-                        };
+                        let matches_rc_variant = match (*pid.clone()).clone() {
+    VariantParentIdentity::VariantParentIdentified { key: key, .. } => match (*key.clone()).clone() {
+    VariantParentKey::VariantParentDeclaration { declaration: d, .. } => v1_rt::set_contains(&shared_types.identity_shared.clone(), crate::v1_compiler_infer_emit_info::type_decl_identity(d.module_path.clone(), d.decl_name.clone())),
+    VariantParentKey::VariantParentKernelType { kernel_name: _, .. } => false,
+},
+    VariantParentIdentity::VariantParentUnrecovered { cause: _, .. } => match resolved_parent.clone() {
+    Some(enum_name) => v1_rt::set_contains(&shared_types.leaf_shared.clone(), enum_name.clone()),
+    std::option::Option::None => match crate::v1_compiler_infer_emit_info::type_summary_decided(emit_info.type_summaries.clone(), bare_n.clone()) {
+    Some(_) => v1_rt::set_contains(&shared_types.leaf_shared.clone(), bare_n.clone()),
+    std::option::Option::None => false,
+},
+},
+    VariantParentIdentity::VariantParentBeforeInference => match resolved_parent.clone() {
+    Some(enum_name) => v1_rt::set_contains(&shared_types.leaf_shared.clone(), enum_name.clone()),
+    std::option::Option::None => match crate::v1_compiler_infer_emit_info::type_summary_decided(emit_info.type_summaries.clone(), bare_n.clone()) {
+    Some(_) => v1_rt::set_contains(&shared_types.leaf_shared.clone(), bare_n.clone()),
+    std::option::Option::None => false,
+},
+},
+};
                         let ref_bound_fields = Rc::new({
                             let mut __result = Vec::new();
                             for fb in fbs.iter().cloned() {
@@ -39021,8 +38879,8 @@ pub fn emit_typed_record_lit(
                                                     let wrapped_val = wrap_rust_record_field_value(fval0, Some(crate::v1_std_core::field_init_node_value(f.clone())), scope.clone(), emit_info.clone(), shared_types.clone(), r_sn.clone(), fname0.clone());
                                                     let struct_lit = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(r_sn.clone(), " {\n    ".to_string()), crate::v1_compiler_emit::emit_ident(fname0.clone(), RenderTarget::Rust)), ": ".to_string()), wrapped_val.clone()), ",\n}".to_string());
                                                     if v1_rt::set_contains(
-                                                        &shared_types.leaf_shared.clone(),
-                                                        r_sn.clone(),
+                                                        &shared_types.identity_shared.clone(),
+                                                        cand.key.clone(),
                                                     ) {
                                                         rust_shared_wrap_ctor(struct_lit.clone())
                                                     } else {
@@ -39114,8 +38972,8 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                                             "\n}".to_string(),
                                         );
                                         if v1_rt::set_contains(
-                                            &shared_types.leaf_shared.clone(),
-                                            resolved_sn.clone(),
+                                            &shared_types.identity_shared.clone(),
+                                            cand.key.clone(),
                                         ) {
                                             rust_shared_wrap_ctor(struct_lit.clone())
                                         } else {

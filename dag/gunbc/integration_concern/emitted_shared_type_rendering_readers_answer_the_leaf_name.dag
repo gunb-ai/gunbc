@@ -58,24 +58,30 @@ data emitted_shared_type_rendering_readers_inventory_revision: CommitSha = "6b59
 //     which for a roster subject is off-population (a roster is authored by the declaring module, so
 //     its own identity is always Present), and the agreement gate covers the rest.
 //   - 12278 `analyze_rc_pattern` (matches_rc_variant / needs_rc_pattern / matches_option_rc_variant):
-//     this overload DISCARDS the pattern's parent identity (its arm binds `parent_identity: _` and
-//     none of its 21 callers pass one), so it answers leaf membership for EVERY variant pattern. Its
-//     soundness hole -- leaf absence answers BARE, so a match on a MARKED declaration's variants
-//     beside a bare homonym would emit a bare pattern against that declaration's own `Rc<..>`
-//     scrutinee render (manager msg_d4a06397; the P1-1 class at the pattern site) -- is CLOSED AT THE
-//     GUARD, not by this reader: `shared_type_consistency_diagnostics` adds
-//     `shared_type_variant_pattern_disagreements`, a located SharedTypeSharingDisagreement at the
-//     pattern node whenever the pattern's spelling is a DISAGREEING leaf (some marked representation-
-//     owning declarer and leaf_shared lacks it; `shared_type_disagreeing_leaves`). The leaf answer is
-//     therefore reachable only for agree/universal-bare/kernel populations. Re-keying the reader
-//     itself means threading identity through the 21-call pattern machinery: this census's work.
+//     RE-KEYED at fix head -- the Pattern::Variant arm binds the pattern's parent identity and the
+//     recursion CARRIES it (nested field-binding patterns analyze against their own resolved parent),
+//     and match_rc_variant consumes the bound identity: Identified -> marking of the resolved
+//     declaration; KernelType -> false; unrecovered/before-inference parents fall back to the leaf
+//     only when no declarer is decided. The pattern-leaf guard this row previously relied on
+//     (shared_type_variant_pattern_disagreements) is DELETED as redundant: no variant answer is
+//     leaf-keyed anymore, so nothing remains for it to police.
 //   - the unrecovered arms of 12895 `variant_ref_self_wraps`: the identified parent asks its own
 //     marking; the leaf arms are reached only for kernel or never-recovered variant parents, whose
 //     population is the kernel mint, not a pair of corpus declarations.
 //   - 17561 (three sites), 17600, 17763 `emit_typed_record_lit`: the ANONYMOUS/ALIAS-CTOR classes --
-//     the constructor is chosen by unique field-shape match over the summary index, and a leaf whose
-//     declarers share that shape is REFUSED ("ambiguous anonymous record literal shape; add a nominal
-//     type"), so no mixed pair is ever ANSWERED there; a unique candidate is a single declarer.
+//     RE-KEYED at fix head: candidate selection consumes `cand.key` (declaration identity) against
+//     the marking set, never the projected leaf; shape ambiguity across declarers is still REFUSED
+//     ("ambiguous anonymous record literal shape; add a nominal type"), and a unique candidate now
+//     wraps by ITS OWN declaration's marking even beside a disagreeing bare homonym.
+//   - MATCH-SCRUTINEE EXPRESSION TYPING (found writing the round-2 nested-optional control): a match
+//     over a BARE homonym's value taken from its own declaration (fn `ping_idle`-style bridge: the
+//     marked module calling `ping()` of the bare twin's module) wraps the scrutinee as
+//     `(*ping()).clone()` -- the emitter types the scrutinee expression by the ENCLOSING module's
+//     spelling (local marked Choice => Rc) and dereferences a bare value (E0614 class). Sighting at
+//     pre-fix binary 9014a4bca849, emitted fx_enumopt_marked.rs `idle_remote`, 06:0xZ 2026-12-14; the
+//     witness fixture bridges through the declaring module instead (`ping_idle`), so the control does
+//     not depend on this site. It is a name-keyed TYPE-OF-EXPRESSION reader of the same class: its
+//     answer must come from the callee declaration's module, not the caller's spelling.
 // The census re-keying even these is what makes `shared_type_consistency_diagnostics`' remaining route
 // arm unreachable and deletable; until then the agreement gate above is what makes the registered arms
 // safe, and the route arm must not be deleted along with the cross-declaration arm it lost.

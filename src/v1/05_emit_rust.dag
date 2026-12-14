@@ -3522,11 +3522,11 @@ fn ambiguous_leaf_value_ref_diagnostics(typed: ResolvedGraph, source_indices: Ma
 // (gunbc.design_argument::closed_grounded_substrate: identity keys on the declaration a position
 // resolves to, never on its leaf name; operator decision msg_18da8df0, roadmap node
 // emitted-shared-types-key-on-declaration-identity) -- with ONE realization-side exception that is
-// not about the pair at all: where a leaf-keyed consumer must answer and the pair DISAGREES (some
-// declarer marked, leaf_shared absent), no leaf answer exists to mint, so that CONSUMER position --
-// a variant pattern over such a spelling -- is refused located, below at
-// shared_type_variant_pattern_disagreements. Each declaration being answered by its own shape is the
-// rule; a site that cannot tell the shapes apart refusing is the emitter's honest inability.
+// not about the pair at all: a variant pattern over such a spelling is now answered by the
+// occurrence's OWN resolved parent identity inside analyze_rc_pattern (side-chat round 2 (a): the
+// answer rides the pattern, nested field-binding patterns included), so the pattern-population guard
+// that used to refuse it here became unreachable and is DELETED, not completed. Each declaration
+// being answered by its own shape is the rule.
 //
 // IT READS THE CARRIER'S OWN ANSWER, NOT A RECOMPUTATION OF IT. The leaves it refuses are
 // SharedTypes.inconsistent_leaves of the SharedTypes emit_rust_selected renders with
@@ -3579,8 +3579,7 @@ fn shared_type_consistency_diagnostics(typed: ResolvedGraph, shared_types: v1.co
         )]
         Absent => []
       }
-    ),
-    shared_type_variant_pattern_disagreements(typed: typed, shared_types: shared_types, type_summaries: type_summaries)
+    )
   )
 }
 
@@ -3610,117 +3609,6 @@ fn shared_type_first_declaring_site(typed: ResolvedGraph, leaf: String, source_i
       )
     }
   )
-}
-
-// C FAILS CLOSED (manager msg_d4a06397, side-chat P1-1). LEAF ABSENCE IS A BARE ANSWER, not an
-// undecided state: reference_is_shared_type's unresolved arms return leaf membership, and the pattern
-// overload of analyze_rc_pattern DISCARDS the parent identity (`parent_identity: _`; none of its 21
-// callers passes one) and asks leaf_shared. So for a spelling that SOME declarer marks Rc-shared but
-// leaf_shared does NOT hold -- a mixed pair, where each declaration answers for itself and no leaf
-// answer exists -- a variant pattern over the SHARED declaration would be answered BARE and emitted
-// against that declaration's own `Rc<..>` scrutinee render: the inverse mismatch, unsound Rust. The
-// pattern site cannot know WHICH declarer marked (the leaf-keyed machinery cannot, by construction),
-// so the emission FAILS CLOSED here: a located SharedTypeSharingDisagreement at the pattern node.
-// Refusing is the emitter's honest inability (DESIGN section 4: a target may refuse what it cannot
-// realize), never an answer about the program; the located refusal names the pattern, so the author
-// sees WHERE the mixed spelling bites. The green half of the pair is the guard witness's fixture
-// cell (a match over the marked enum's variants beside a bare homonym refuses located); the red half
-// is the acceptance probe, where restored NAME keying puts the spelling into leaf_shared and the
-// refusal retreats to the marking-time cross-declaration arm at the declaration span.
-fn shared_type_variant_pattern_disagreements(typed: ResolvedGraph, shared_types: v1.compiler.infer_emit_info.SharedTypes, type_summaries: TypeSummaryIndex) -> List<ErrorNode> {
-  let source_indices = merged_module_source_indices(modules: typed.modules)
-  let disagreeing = shared_type_disagreeing_leaves(shared_types: shared_types)
-  disagreeing |> flat_map(leaf =>
-    let declarers = ambiguous_leaf_owner_candidates(leaf: leaf, registry: typed.item_registry)
-    typed.modules |> flat_map(tm =>
-      let module_name = authored_name_at(source_indices: source_indices, node: tm.module)
-      tm.items |> flat_map(item =>
-        item.children |> flat_map(child =>
-          variant_pattern_nodes(node: child) |> flat_map(n =>
-            if variant_pattern_answers_for_leaf(pattern: arm_pattern(n: n), leaf: leaf, type_summaries: type_summaries, identity_shared: shared_types.identity_shared) {
-              [make_error_node(
-                diagnostic: SharedTypeSharingDisagreement { name: leaf, declarers: declarers, span: n.span },
-                module_name: module_name
-              )]
-            } else { [] }
-          )
-        )
-      )
-    )
-  )
-}
-
-// THE DISAGREEING POPULATION: a leaf the declaration index carries with AT LEAST ONE representation-
-// owning declarer marked into identity_shared, while the leaf-keyed residual does NOT hold the
-// spelling. Agreement (every owner marked -> leaf_shared holds) and universal bareness (no marked
-// declarer -> every site's bare answer is each declaration's own) both stay OUT of this set; only a
-// pair that disagrees enters it, which is exactly the population whose leaf answer the leaf-keyed
-// machinery cannot safely mint.
-fn shared_type_disagreeing_leaves(shared_types: v1.compiler.infer_emit_info.SharedTypes) -> List<String> {
-  map_keys(shared_types.type_decl_items.identities_by_leaf) |> fold(init: [], f: (acc, leaf) =>
-    if set_contains(shared_types.leaf_shared, leaf) {
-      acc
-    } else {
-      let identities = type_decl_identities_of_leaf(index: shared_types.type_decl_items, leaf: leaf)
-      let any_marked = identities |> any(ident => set_contains(shared_types.identity_shared, ident))
-      if any_marked { concat(acc, [leaf]) } else { acc }
-    }
-  )
-}
-
-// Every arm node carrying a VARIANT pattern, the same children+body descent the ambiguous value-ref
-// guard uses (type annotations deliberately unwalked: patterns live on arm nodes, not on type
-// positions). Nested field-binding patterns are NOT walked -- their answers ride the outer arm's
-// RcPatternAnalysis, which is refused together with it.
-fn variant_pattern_nodes(node: Node) -> List<Node> {
-  let here = match node.match_pattern {
-    Present { value: VariantPattern { name: _, parent_enum: _, field_bindings: _, parent_identity: _ } } => [node]
-    _ => []
-  }
-  let nested_body = match node.body {
-    Present { value: b } => variant_pattern_nodes(node: b)
-    Absent => []
-  }
-  concat(here, node.children |> flat_map(c => variant_pattern_nodes(node: c)), nested_body)
-}
-
-// DOES THIS PATTERN NEED A LEAF ANSWER FOR THE DISAGREEING `leaf` -- and would that answer be WRONG
-// for some declaration it might meet? THE PATTERN CARRIES ITS OWN DECLARATION: inference reads the
-// scrutinee's resolved type once and stamps `parent_identity` on the occurrence
-// (std.target_representation VariantParentIdentity -- the same key the realization authority
-// rust_native_variant_spelling consults, whose BeforeInference arm already refuses emission rather
-// than guess). So the guard asks the SAME identity the emitter should have asked:
-//   - VariantParentIdentified(declaration): the pattern belongs to THAT declaration -- answer by its
-//     own marking. Marked into identity_shared -> the leaf-keyed RcPatternAnalysis would answer bare
-//     against an Rc scrutinee (the manager's C-class mismatch, msg_d4a06397) and refuses located;
-//     unmarked -> bare is that declaration's own answer, admitted even beside a marked homonym (the
-//     xdecl fixture's North/South/East/West, whose bare match must keep emitting -- a pattern's
-//     spelling is not a disagreement; two declarations are two facts).
-//   - VariantParentIdentified(kernel): a kernel mint owns no declaration under this leaf; false.
-//   - VariantParentUnrecovered / VariantParentBeforeInference: inference could NOT name the
-//     declaration this occurrence belongs to. That is exactly where a leaf-keyed answer would be
-//     minted for a family the tree cannot name -- FAIL CLOSED, matching the emitter's own
-//     BeforeInference refusal one screen away: any such occurrence meeting the disagreeing leaf
-//     refuses located rather than answering bare.
-fn variant_pattern_answers_for_leaf(pattern: MatchPattern, leaf: String, type_summaries: TypeSummaryIndex, identity_shared: Set<String>) -> Bool {
-  match pattern {
-    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: _, parent_identity: pid } =>
-      let meets_leaf = match parent_enum {
-        Present { value: pe } => qualified_last_segment(name: pe) == leaf
-        Absent => qualified_last_segment(name: n) == leaf
-      }
-      match pid {
-        VariantParentIdentified { key: key } =>
-          match key {
-            VariantParentDeclaration { declaration: d } =>
-              set_contains(identity_shared, v1.compiler.infer_emit_info.type_decl_identity(owner_module: d.module_path, decl_name: d.decl_name))
-            VariantParentKernelType { kernel_name: _ } => false
-          }
-        VariantParentUnrecovered { cause: _ } => meets_leaf
-        VariantParentBeforeInference => meets_leaf
-      }
-    _ => false
-  }
 }
 
 fn ambiguous_leaf_value_ref_diagnostics_in_module(tm: TypedModule, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
@@ -13107,7 +12995,7 @@ fn field_needs_rc_ref(field_name: String, rc_analysis: RcPatternAnalysis) -> Boo
 // `AdmitExportsFold`, four record sites). The record is decided by the same shared set.
 fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> RcPatternAnalysis {
   match pattern {
-    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: _ } =>
+    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: pid } =>
       let bare_n = qualified_last_segment(name: n)
       if is_optional_variant_name(name: bare_n) && is_optional_parent(parent_enum: parent_enum) {
         if fbs |> count == 1 {
@@ -13125,21 +13013,41 @@ fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: v
         } else { empty_rc_pattern_analysis() }
       } else {
         let resolved_parent = pattern_parent_enum(name: bare_n, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries)
-        // This overload DISCARDS the pattern's parent identity (its VariantPattern arm binds
-        // `parent_identity: _` and its 21 callers pass none), so matches_rc_variant answers from
-        // the leaf set -- the agreement-gated residual gunbc.integration_concern
-        // .emitted_shared_type_rendering_readers_answer_the_leaf_name registers for the census.
-        // A disagreeing homonym pair gets NO leaf answer (leaf_shared grows only under
-        // shared_by_every_declarer), so this cannot answer shared for a declaration that declined
-        // sharing; re-keying this site needs identity threaded through the 21-call pattern
-        // machinery, which is that census's work, not #17945's.
-        let matches_rc_variant = match resolved_parent {
-          Present { value: enum_name } => set_contains(shared_types.leaf_shared, enum_name)
-          Absent =>
-            match type_summary_decided(index: emit_info.type_summaries, key: bare_n) {
-              Present { value: _ } => set_contains(shared_types.leaf_shared, bare_n)
-              Absent => false
+        // PARENT IDENTITY DRIVES THE ANSWER (gunbc#17945 side-chat round 2 (a); roadmap node
+        // emitted-shared-types-key-on-declaration-identity; operator msg_18da8df0). A VariantPattern
+        // carries the parent identity INFERENCE RESOLVED FOR IT -- including for the nested
+        // field-binding patterns this recursion reaches (the optional counterexample
+        // `match c: Choice? { Present { value: Hot { payload: _ } } => ... }` answers its inner
+        // Hot pattern from Hot's OWN declaration, so matches_option_rc_variant turns true for a
+        // marked Choice). Identified -> the resolved declaration's own marking in identity_shared;
+        // a kernel type is never an Rc carrier; the Unrecovered readings (04_infer's witness-wrapper
+        // arm and non-coproduct-scrutinee arms) belong to a declaration that is NOT the shared
+        // partner -- the wrapper's own, or none -- so the agreement-gated leaf answer at those nodes
+        // IS that declaration's own answer. The 21 callers need no per-caller threading: the answer
+        // rides the pattern, which is why the pattern-population guard at the top of this file
+        // became unreachable and was deleted with this change rather than completed.
+        let matches_rc_variant = match pid {
+          VariantParentIdentified { key: key } =>
+            match key {
+              VariantParentDeclaration { declaration: d } => set_contains(shared_types.identity_shared, v1.compiler.infer_emit_info.type_decl_identity(owner_module: (d.module_path as String), decl_name: (d.decl_name as String)))
+              VariantParentKernelType { kernel_name: _ } => false
             }
+          VariantParentUnrecovered { cause: _ } => match resolved_parent {
+            Present { value: enum_name } => set_contains(shared_types.leaf_shared, enum_name)
+            Absent =>
+              match type_summary_decided(index: emit_info.type_summaries, key: bare_n) {
+                Present { value: _ } => set_contains(shared_types.leaf_shared, bare_n)
+                Absent => false
+              }
+          }
+          VariantParentBeforeInference => match resolved_parent {
+            Present { value: enum_name } => set_contains(shared_types.leaf_shared, enum_name)
+            Absent =>
+              match type_summary_decided(index: emit_info.type_summaries, key: bare_n) {
+                Present { value: _ } => set_contains(shared_types.leaf_shared, bare_n)
+                Absent => false
+              }
+          }
         }
         let ref_bound_fields = fbs |> flat_map(fb =>
           let fb_name = field_binding_name_at(n: fb, source_indices: source_indices)
@@ -18665,7 +18573,11 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
                     if rust_record_field_needs_fn_rc(scope: scope, struct_name: r_sn, field_name: fname0) {
                     let wrapped_val = wrap_rust_record_field_value(raw: fval0, value_node: Present { value: field_init_node_value(n: f) }, scope: scope, emit_info: emit_info, shared_types: shared_types, struct_name: r_sn, field_name: fname0)
                     let struct_lit = concat(r_sn, " {\n    ", emit_ident(name: fname0, target: Rust), ": ", wrapped_val, ",\n}")
-                    if set_contains(shared_types.leaf_shared, r_sn) {
+                    // THE CANDIDATE'S OWN KEY, NOT ITS SPELLING (side-chat r2 (b)): the
+                    // candidate was selected uniquely BY KEY through the typed-hint filter; projecting
+                    // cand.name back into the leaf-keyed residual would answer a marked candidate bare
+                    // beside a bare homonym. The rendered name stays the spelling; only the wrap asks identity.
+                    if set_contains(shared_types.identity_shared, cand.key) {
                       rust_shared_wrap_ctor(inner_expr: struct_lit)
                     } else { struct_lit }
                   } else { fval0 }
@@ -18704,7 +18616,8 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
                 )
                 let body = field_strs |> join(separator: "\n")
                 let struct_lit = concat(resolved_sn, " {\n", body, "\n}")
-                if set_contains(shared_types.leaf_shared, resolved_sn) {
+                // THE CANDIDATE'S OWN KEY, NOT ITS SPELLING (side-chat r2 (b)) -- as above.
+                if set_contains(shared_types.identity_shared, cand.key) {
                   rust_shared_wrap_ctor(inner_expr: struct_lit)
                 } else { struct_lit }
               // Unreachable by totality: a count==1 list always has a first element; the

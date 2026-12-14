@@ -430,9 +430,10 @@ fn enumtwin_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerF
 // THE EMIT-BY-DECLARATION PAIR CELL (manager msg_d4a06397 green option, measured 22:5xZ): the enum
 // twin is a MIXED closure -- `Choice` has one marked Rc-shared declarer (fx.enumtwin.marked) and one
 // bare (fx.enumtwin.unmarked), so NO leaf answer exists for the spelling. Post-rewrite the pattern
-// readers answer by the occurrence's inference-carried parent identity (variant_pattern_answers_for_leaf:
-// VariantParentIdentified -> identity_shared of the resolved declaration; unrecovered/before-inference
-// parents on a disagreeing leaf stay fail-closed), so the marked match emits the SHARED branch
+// readers answer by the occurrence's inference-carried parent identity -- analyze_rc_pattern's
+// Pattern::Variant arm binds parent_identity and match_rc_variant consumes it (Identified ->
+// identity_shared of the resolved declaration; KernelType -> false; unrecovered/before-inference ->
+// leaf fallback through type_summary_decided) -- so the marked match emits the SHARED branch
 // (`match (*c.clone()).clone() { Choice::Idle ... }` over its Rc<Choice> receiver) and the bare match
 // emits bare against its own declaration. No sharing-disagreement rows, emission completes, and the
 // emitted crate cargo-builds rc=0 (reviewed side-chat evidence, msg_a4014fa2(1)); the old leaf-qualified
@@ -444,6 +445,57 @@ test data w_enum_twin_variant_pattern_emits_by_declaration: gunbc.instruments.mu
 
 test data w_enum_twin_mixed_closure_emission_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_completed_emission(enumtwin_manifest())
+
+// ROUND-2 CONTROL (a) -- NESTED-OPTIONAL (side-chat r2 counterexample). `peek` matches a
+// `Choice?` scrutinee with a NESTED field-binding variant pattern: Present { value: Hot { payload: _ } }.
+// The old pattern guard walked item.children only and skipped nested field-binding patterns, and the
+// analyze_rc_pattern overload discarded parent_identity, so matches_option_rc_variant answered false
+// for the marked Choice and the whole Present arm was analyzed bare against the declaration's own
+// Rc<Choice> render. With identity threaded INTO the recursion (the inner Hot pattern carries its own
+// resolved parent identity), the optional arm takes the shared branch: the emitted body dereferences
+// the Rc scrutinee and matches Hot through Some/Present. Zero blocking + completion here; the exact
+// byte rows are pinned from the measured emission; the emitted crate cargo-builds rc=0 (PR-body
+// receipt). At the probe head the arm emits bare against Rc -> E0308 and completion fails.
+data enumopt_marked_source: String = "module fx.enumopt.marked\nimport fx.enumopt.unmarked \{ ping_idle \}\n\ntype Payload \{ name: String \}\ntype Choice = Idle | Hot \{ payload: Payload \}\nfn peek(c: Choice?) -> Bool \{\n  match c \{\n    Present \{ value: Hot \{ payload: _ \} \} => true\n    Present \{ value: Idle \} => false\n    Absent => false\n  \}\n\}\nfn idle_remote() -> Bool \{ ping_idle() \}\n"
+data enumopt_unmarked_source: String = "module fx.enumopt.unmarked\ntype Choice = Idle | Away\nfn ping() -> Choice \{ Idle \}\nfn ping_idle() -> Bool \{\n  match ping() \{\n    Idle => true\n    Away => false\n  \}\n\}\n"
+
+fn enumopt_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/enumopt/marked.dag", enumopt_marked_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/enumopt/unmarked.dag", enumopt_unmarked_source)
+  ], "fx/enumopt/marked.dag")
+}
+
+test data w_nested_optional_marked_match_emits_shared_branch: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(enumopt_manifest(), "src/fx_enumopt_marked.rs", ["pub fn peek(c: Option<Rc<Choice>>", "c.clone().as_deref().cloned()", "Some(Choice::Hot { payload: _, .. })", "pub fn idle_remote() -> bool", "crate::fx_enumopt_unmarked::ping_idle()"], ["match c {", "Some(Choice::Hot{"])
+
+test data w_nested_optional_closure_emission_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(enumopt_manifest())
+
+// ROUND-2 CONTROL (b) -- UNIQUE ANONYMOUS-RECORD CANDIDATE BY IDENTITY (side-chat r2 (b)).
+// fx.anonrec.marked's Widget { name, size, tag } is the ONLY struct carrying all three field names
+// (the bare homonym in fx.anonrec.unmarked carries name/size only), so the anonymous literal selects
+// it uniquely -- but the two declarations DISAGREE on sharing (the marked one has a record field, the
+// bare one is all-scalar), so `Widget` is absent from leaf_shared. The old unique-selection sites
+// projected cand.name back into the leaf-keyed residual and emitted the literal BARE against the
+// marked declaration's Rc<Widget> render. They now consume cand.key: the literal wraps by identity.
+// Zero blocking + completion; byte rows pinned from measurement; emitted crate cargo rc=0 in the PR
+// body; the probe head emits the bare literal against Rc -> E0308.
+data anonrec_marked_source: String = "module fx.anonrec.marked\n\ntype Tag \{ name: String \}\ntype Widget \{ name: String, tag: Tag \}\nfn make() -> Widget \{ \{ name: \"a\", tag: Tag \{ name: \"t\" \} \} \}\nfn read_it(w: Widget) -> String \{ w.tag.name \}\n"
+data anonrec_unmarked_source: String = "module fx.anonrec.unmarked\ntype Widget \{ name: String, size: String \}\nfn plain() -> Widget \{ Widget \{ name: \"b\", size: \"s\" \} \}\n"
+
+fn anonrec_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/anonrec/marked.dag", anonrec_marked_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/anonrec/unmarked.dag", anonrec_unmarked_source)
+  ], "fx/anonrec/marked.dag")
+}
+
+test data w_anonrec_unique_marked_candidate_wraps_by_identity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(anonrec_manifest(), "src/fx_anonrec_marked.rs", ["pub tag: Rc<Tag>", "pub fn make() -> Rc<Widget>", "Rc::new(Widget {", "Rc::new(Tag {", "pub fn read_it(w: Rc<Widget>)"], ["pub fn make() -> Widget {", "= Widget {"])
+
+test data w_anonrec_closure_emission_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(anonrec_manifest())
 
 // THE UNIVERSAL-BARE CONTROL: without the marked twin the same unmarked module is not a pair, every
 // site's bare answer IS its declaration's own answer, and the closure emits and completes -- the
