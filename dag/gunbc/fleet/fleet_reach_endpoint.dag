@@ -186,12 +186,13 @@ type FleetProbePrincipal
 // host. NOT ghrunner: ghrunner holds NOPASSWD systemctl/install/rm (root-equivalent),
 // stays nologin, and the automation account gets NO sudo — probe/collect need read
 // reach only. Applied + readback-verified on srv1/srv2 (uid 1001, shell /bin/bash,
-// password locked, sudo refused, authorized_keys 0600 with exactly the fleet key);
-// srv3/srv4 carry the allocated name but the account is NOT yet created there
+// password locked, sudo refused, authorized_keys 0600 with exactly the fleet key), and on
+// srv3 on 2026-12-14 (uid 1008; gunbc.fleet.fleet_posix_accounts fleet_automation_user_srv3);
+// srv4 carries the allocated name but the account is NOT yet created there
 // (bootstrap actor unreachable) — a standing DISTINCT from refused and from reachable.
 
 fn fleet_probe_remote_user_for(host: String) -> FleetProbePrincipal {
-  if host == "srv1" || host == "srv2" {
+  if host == "srv1" || host == "srv2" || host == "srv3" {
     ProbeUserKnown { user: "gunbc-fleet" }
   } else {
     PrincipalAllocationPending {
