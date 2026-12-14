@@ -239,10 +239,25 @@ fn carrier_ref_is_withheld(r: DeclarationRef) -> Bool {
   })
 }
 
+// THE WITHHELD HOME POPULATION IS ITS OWN FIXED LIST — membership by module path, independent of
+// the pins (manager ruling 2026-12-14, node layer-zero-bounded-checks-are-ported-to-the-keyed-read):
+// dropping a pin must make the gate REFUSE with a typed failure BEFORE any read, never send the
+// fold into a withheld home. The fold's readable population excludes every ref into these homes,
+// so a withheld home cannot be opened even by a probe that deletes a pin; the no_stray gate then
+// goes RED because a ref into a withheld home matches no pinned citation.
+data carrier_withheld_homes: List<String> = [
+  "v1.compiler.infer",
+  "v1.compiler.trait_derive_emit",
+  "gunbc.host.host_effect_realize",
+  "gunbc.roadmap.roadmap_page",
+  "v2.std.compilers.target_model",
+  "gunbc.roadmap.roadmap_belt_actuate",
+]
+
 // A ref into a WITHHELD HOME that is not one of the pinned citations: a stray. Pinned membership is
 // by name, never by size; the homes themselves are never opened, not even to resolve a stray.
 fn carrier_targets_a_withheld_home(r: DeclarationRef) -> Bool {
-  any(xs: carrier_withheld_pairs, predicate: fn(p) { p.module_path == r.module_path })
+  any(xs: carrier_withheld_homes, predicate: fn(h) { h == r.module_path })
 }
 
 // THE SPLIT (manager ruling, 2026-12-13, node layer-zero-bounded-checks-are-ported-to-the-keyed-read):

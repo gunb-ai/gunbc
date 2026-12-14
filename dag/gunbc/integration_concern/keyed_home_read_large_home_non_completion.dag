@@ -140,6 +140,30 @@ data keyed_home_read_large_home_non_completion: IntegrationConcern = Integration
         },
         account: "Fold-shape attempts on the inhabitance claims OOM-killed repeatedly (whole-module :all, split :all, and single-claim processes) while an earlier commit's identical per-home fold body passed the superset population in one process at ~1GB. Observed facts only: mechanism UNRESOLVED; the cgroup is shared across sessions, and evaluator variance is not excluded. Recorded so anyone running this module expects it; per-claim label runs are the evidence unit while attribution is open.",
       },
+      ConcernSighting {
+        revision: "bc231b3ba3f9fc5312b5f776591d23613e4cdc16",
+        evidence: FreeSemigroup {
+          head: CitesArtifact {
+            label: "claim B single-claim run at the bc231b3ba3f tree (per-read front-end preparation), OOM-KILLED at pid RSS 6,576,912 kB with the whole cgroup at 6,810,279,936 of a 25,769,803,776-byte max, EXIT 137, cgroup memory.events oom_kill 8->9; an all-pid kill-catcher sampled every 3s shows NO large peer (top RSS peer ~88MB) and MemAvailable ~80GB at kill; the claim process itself is in the container-root cgroup (0::/, no sub-cgroups exist, memory.high=max). Retained log 7f_wit23-claimB.log",
+            sha256: Sha256Digest { hex: "b87582c719e5b92020b8407df6379e38096688275f768d6c4da275f64dc3c92e" as Sha256DigestHex },
+          },
+          tail: [
+            CitesArtifact {
+              label: "kill-catcher trace around the kill (3s samples: cgroup total, oom_kill counter, MemAvailable, top-3 RSS processes host-wide); retained 7f_wit24-killcatch.txt",
+              sha256: Sha256Digest { hex: "c8c20ae9d07c3ba7b51e772ad7f127260b65735c3af6eff5e473fde61e80f3ab" as Sha256DigestHex },
+            },
+            CitesArtifact {
+              label: "retry of the SAME claim at the SAME tree completed: carrier_instance_gap_refs_all_resolve HELD outcome=Pass eval_steps=988477439 cpu_ms=3210250, 20 Filesystem.Reads, EXIT 0 — the same ~6.5GB band where attempt 1 died. Retained log 7f_wit24-claimB2.log",
+              sha256: Sha256Digest { hex: "acbd85e1210b15cc3bf8c90bd795f33f87c86d20b5b2e04e0abeaf5300bb5179" as Sha256DigestHex },
+            },
+            CitesArtifact {
+              label: "the paired claim at the same tree completed: carrier_ref_hand_authored_binds_all_resolve HELD outcome=Pass eval_steps=550773847 cpu_ms=2282389, peak pid RSS ~6.79GB, EXIT 0; retained log 7f_wit22.log",
+              sha256: Sha256Digest { hex: "fcbffdebb2a6f103739342efe94f7e6f22f8de5adf0a69be9fb310908ed0a416" as Sha256DigestHex },
+            },
+          ],
+        },
+        account: "Kill band, not a limit: single-claim inhabitance runs are SIGKILLed near pid RSS 6.2-6.6GB while the only visible cgroup stands at ~6.8GB of its 24GB max, its oom_kill counter increments per kill, no large peer process exists in the kill-catch samples, and MemAvailable stays ~80GB — a kill that the cgroup limit as seen from inside this namespace does not explain. A retry of the identical claim at the identical tree passed through the band to a Pass verdict. Mechanism UNRESOLVED (host-level pressure outside the namespace and an external supervisor are not excluded, nor is allocator-internal variance); no scaling law claimed. Anyone running this witness should treat a kill in this band as UNOBSERVED-with-retry, not as a claim failure.",
+      },
     ],
   },
   disposition: Open,
