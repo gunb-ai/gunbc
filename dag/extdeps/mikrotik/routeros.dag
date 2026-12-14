@@ -60,6 +60,18 @@ type RouterOsResourceWire {
   version: String
 }
 
+type RouterOsDeviceModeWire {
+  mode: String
+  container: String
+}
+
+// One installed package (`/system/package print`).
+type RouterOsPackageWire {
+  name: String
+  version: String
+  disabled: String
+}
+
 type RouterOsEthernetWire {
   name: String
   disabled: String
@@ -100,6 +112,8 @@ service routeros.Rest {
     output {
       board_name: String from "board-name",
       version: String from "version",
+      free_hdd_space: String from "free-hdd-space",
+      total_hdd_space: String from "total-hdd-space",
     }
     readonly
     transport rest {
@@ -109,6 +123,46 @@ service routeros.Rest {
     }
     response {
       200 => RouterOsResourceWire
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListPackages {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { packages: List<RouterOsPackageWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/system/package",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsPackageWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  // Device-mode gates features (containers among them) behind a change only someone at the device can
+  // confirm; reading it needs no confirmation.
+  operation GetDeviceMode {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { mode: String from "mode", container: String from "container" }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/system/device-mode",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsDeviceModeWire
       401 => String
       403 => String
       404 => String

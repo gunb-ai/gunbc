@@ -18,7 +18,7 @@ import extdeps.cloud.gcp.secret_ref { SecretRef }
 import extdeps.transports.rest { RestAnswered, RestRefused, RestRefusal }
 import extdeps.mikrotik.routeros
 import extdeps.mikrotik.routeros {
-  RouterOsEthernetWire, RouterOsWireBool, WireBoolTrue, WireBoolFalse, WireBoolUnmodelled, routeros_wire_bool,
+  RouterOsEthernetWire, RouterOsPackageWire, RouterOsDeviceModeWire, RouterOsWireBool, WireBoolTrue, WireBoolFalse, WireBoolUnmodelled, routeros_wire_bool,
   routeros_factory_admin_username,
 }
 import extdeps.network.mikrotik_rb5009 { rb5009_facts, rb5009_factory_internet_port, rb5009_factory_setup_address }
@@ -65,7 +65,7 @@ fn site_router_intent(router: PhysicalAssetIdentity) -> SiteRouterIntent {
 
 // ================= THE READ =================
 //
-// Three GETs, all or nothing: a refusal names the operation that refused and carries the transport's
+// Five GETs, all or nothing: a refusal names the operation that refused and carries the transport's
 // typed refusal, so a 401, an unreachable address and an undecodable body stay distinct.
 type SiteRouterRead
   = SiteRouterReadTaken {
@@ -73,8 +73,17 @@ type SiteRouterRead
       board_name: String,
       version: String,
       ethernet: List<RouterOsEthernetWire>,
+      platform: SiteRouterPlatformWire,
     }
   | SiteRouterReadRefused { operation: NonEmptyStr, refusal: RestRefusal }
+
+// What the container steps read: storage, installed packages and device-mode, as RouterOS sent them.
+type SiteRouterPlatformWire {
+  free_hdd_space: String
+  total_hdd_space: String
+  packages: List<RouterOsPackageWire>
+  device_mode: RouterOsDeviceModeWire
+}
 
 fn read_site_router(base: String, username: String, password: Secret) -> SiteRouterRead uses net: Network {
   match routeros.Rest.GetIdentity(base: base, username: username, password: password) {
@@ -85,12 +94,26 @@ fn read_site_router(base: String, username: String, password: Secret) -> SiteRou
         RestAnswered { answer: resource } =>
           match routeros.Rest.ListEthernet(base: base, username: username, password: password) {
             RestRefused { refusal: r } => SiteRouterReadRefused { operation: "routeros.Rest.ListEthernet", refusal: r }
-            RestAnswered { answer: ethernet } => SiteRouterReadTaken {
-              identity: identity.name,
-              board_name: resource.board_name,
-              version: resource.version,
-              ethernet: ethernet.interfaces,
-            }
+            RestAnswered { answer: ethernet } =>
+              match routeros.Rest.ListPackages(base: base, username: username, password: password) {
+                RestRefused { refusal: r } => SiteRouterReadRefused { operation: "routeros.Rest.ListPackages", refusal: r }
+                RestAnswered { answer: packages } =>
+                  match routeros.Rest.GetDeviceMode(base: base, username: username, password: password) {
+                    RestRefused { refusal: r } => SiteRouterReadRefused { operation: "routeros.Rest.GetDeviceMode", refusal: r }
+                    RestAnswered { answer: device_mode } => SiteRouterReadTaken {
+                      identity: identity.name,
+                      board_name: resource.board_name,
+                      version: resource.version,
+                      ethernet: ethernet.interfaces,
+                      platform: SiteRouterPlatformWire {
+                        free_hdd_space: resource.free_hdd_space,
+                        total_hdd_space: resource.total_hdd_space,
+                        packages: packages.packages,
+                        device_mode: RouterOsDeviceModeWire { mode: device_mode.mode, container: device_mode.container },
+                      },
+                    }
+                  }
+              }
           }
       }
   }
@@ -103,16 +126,32 @@ type ObservedEthernet {
   running: Bool
 }
 
+type ObservedPackage {
+  name: String
+  version: String
+  enabled: Bool
+}
+
+type SiteRouterPlatform {
+  free_hdd_space: String
+  total_hdd_space: String
+  packages: List<ObservedPackage>
+  device_mode: String
+  container_mode: Bool
+}
+
 type SiteRouterObserved sole_constructor {
   identity: String
   board_name: String
   version: String
   ethernet: List<ObservedEthernet>
+  platform: SiteRouterPlatform
 }
 
 type SiteRouterObserveRefusal
   = SiteRouterUnread { operation: NonEmptyStr, refusal: RestRefusal }
   | EthernetFieldUnmodelled { interface: String, field: NonEmptyStr, wire: String }
+  | PlatformFieldUnmodelled { subject: String, field: NonEmptyStr, wire: String }
 
 type EthernetDecode
   = EthernetDecoded { port: ObservedEthernet }
@@ -150,16 +189,64 @@ fn decode_all_ethernet(wires: List<RouterOsEthernetWire>) -> EthernetFold {
   })
 }
 
+type PlatformDecode
+  = PlatformDecoded { platform: SiteRouterPlatform }
+  | PlatformUndecoded { subject: String, field: NonEmptyStr, wire: String }
+
+type PackageFold
+  = PackageFoldOk { packages: List<ObservedPackage> }
+  | PackageFoldRefused { package: String, wire: String }
+
+fn decode_packages(wires: List<RouterOsPackageWire>) -> PackageFold {
+  fold(wires, init: PackageFoldOk { packages: [] }, f: fn(acc, w) {
+    match acc {
+      PackageFoldRefused { package: _, wire: _ } => acc
+      PackageFoldOk { packages: ps } => match routeros_wire_bool(w: w.disabled) {
+        WireBoolUnmodelled { wire: x } => PackageFoldRefused { package: w.name, wire: x }
+        WireBoolTrue => PackageFoldOk { packages: ps + [ObservedPackage { name: w.name, version: w.version, enabled: false }] }
+        WireBoolFalse => PackageFoldOk { packages: ps + [ObservedPackage { name: w.name, version: w.version, enabled: true }] }
+      }
+    }
+  })
+}
+
+fn decode_platform(w: SiteRouterPlatformWire) -> PlatformDecode {
+  match decode_packages(wires: w.packages) {
+    PackageFoldRefused { package: n, wire: x } => PlatformUndecoded { subject: n, field: "disabled", wire: x }
+    PackageFoldOk { packages: ps } =>
+      match routeros_wire_bool(w: w.device_mode.container) {
+        WireBoolUnmodelled { wire: x } => PlatformUndecoded { subject: "device-mode", field: "container", wire: x }
+        WireBoolTrue => PlatformDecoded { platform: platform_of(w: w, packages: ps, container_mode: true) }
+        WireBoolFalse => PlatformDecoded { platform: platform_of(w: w, packages: ps, container_mode: false) }
+      }
+  }
+}
+
+fn platform_of(w: SiteRouterPlatformWire, packages: List<ObservedPackage>, container_mode: Bool) -> SiteRouterPlatform {
+  SiteRouterPlatform {
+    free_hdd_space: w.free_hdd_space,
+    total_hdd_space: w.total_hdd_space,
+    packages: packages,
+    device_mode: w.device_mode.mode,
+    container_mode: container_mode,
+  }
+}
+
 // The observer is goal-blind: it decodes what the read returned and nothing else.
 fn observe_site_router(router: PhysicalAssetIdentity, read: SiteRouterRead) -> ObservationAttempt<SiteRouterObserved, SiteRouterObserveRefusal> {
   match read {
     SiteRouterReadRefused { operation: o, refusal: r } => ObservationRefused { cause: SiteRouterUnread { operation: o, refusal: r } }
-    SiteRouterReadTaken { identity: i, board_name: b, version: v, ethernet: es } =>
+    SiteRouterReadTaken { identity: i, board_name: b, version: v, ethernet: es, platform: pw } =>
       match decode_all_ethernet(wires: es) {
         EthernetFoldRefused { interface: n, field: f, wire: x } =>
           ObservationRefused { cause: EthernetFieldUnmodelled { interface: n, field: f, wire: x } }
         EthernetFoldOk { ports: ps } =>
-          ObservationEstablished { observed: SiteRouterObserved { identity: i, board_name: b, version: v, ethernet: ps } }
+          match decode_platform(w: pw) {
+            PlatformUndecoded { subject: n, field: f, wire: x } =>
+              ObservationRefused { cause: PlatformFieldUnmodelled { subject: n, field: f, wire: x } }
+            PlatformDecoded { platform: pl } =>
+              ObservationEstablished { observed: SiteRouterObserved { identity: i, board_name: b, version: v, ethernet: ps, platform: pl } }
+          }
       }
   }
 }
@@ -175,6 +262,7 @@ type SiteRouterDeviation
 type SiteRouterReceipt sole_constructor {
   board_name: String
   version: String
+  platform: SiteRouterPlatform
 }
 
 fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) -> List<SiteRouterDeviation> {
@@ -189,7 +277,7 @@ fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) 
 
 fn assess_site_router(goal: SiteRouterIntent, observed: SiteRouterObserved) -> GoalAssessment<SiteRouterReceipt, SiteRouterDeviation, Never, Never> {
   assess_by_deviations(
-    evidence: SiteRouterReceipt { board_name: observed.board_name, version: observed.version },
+    evidence: SiteRouterReceipt { board_name: observed.board_name, version: observed.version, platform: observed.platform },
     deviations: site_router_deviations(goal: goal, observed: observed),
   )
 }
@@ -358,8 +446,8 @@ fn site_router_inspection_line(i: SiteRouterInspection) -> String {
       concat(join(["router ", s as String, " could not be observed: "], ""), to_string(c))
     GoalInspected { subject: s, goal: _, request: _, observed: o, assessment: a } =>
       match a {
-        GoalSatisfied { evidence: e } => join(["router ", s as String, " CONVERGED (board ", e.board_name, ", RouterOS ", e.version, ")"], "")
-        GoalDiverged { deviations: ds } => join(["router ", s as String, " DIVERGED (board ", o.board_name, ", RouterOS ", o.version, "): ", to_string(ds)], "")
+        GoalSatisfied { evidence: e } => join(["router ", s as String, " CONVERGED (board ", e.board_name, ", RouterOS ", e.version, "; ", to_string(e.platform), ")"], "")
+        GoalDiverged { deviations: ds } => join(["router ", s as String, " DIVERGED (board ", o.board_name, ", RouterOS ", o.version, "; ", to_string(o.platform), "): ", to_string(ds)], "")
         GoalIndeterminate { known_deviations: _, unknowns: _ } => "unreachable: no unknown fact exists for this subject"
         GoalAssessmentRefused { cause: _ } => "unreachable: no refusal exists for this subject"
       }
