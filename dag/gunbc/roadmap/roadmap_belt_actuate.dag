@@ -15141,22 +15141,17 @@ fn dependency_relation_carried_compiler_identity() -> String {
 }
 
 fn dependency_relation_producer_identity() -> String {
-  let carried = dependency_relation_carried_compiler_identity()
-  if carried == "" {
-    ""
-  } else {
-    let rows = map(dependency_relation_producer_rule_paths(), p => {
-      let r = Filesystem.Read(path: p)
-      if r.success {
-        join([p, "#", sha256_hex_of_text(text: r.content)], "")
-      } else {
-        ""
-      }
-    })
-    if any(rows, x => x == "") { "" } else {
-      sha256_hex_of_text(text: join(["carried=", carried, ";rules=\n", join(rows, "\n")], ""))
+  // P-BINDING RESTORATION: the four hand-listed files, no carried identity, no rule-module axis.
+  let rows = map(["src/v1/stage0/src/cli_run.rs", "src/v1/stage0/src/cli_run/entry_resolve.rs",
+                  "src/v1/stage0/src/v1_interpreter.rs", "src/v2/lens/module_graph.dag"], p => {
+    let r = Filesystem.Read(path: p)
+    if r.success {
+      join([p, "#", sha256_hex_of_text(text: r.content)], "")
+    } else {
+      ""
     }
-  }
+  })
+  if any(rows, x => x == "") { "" } else { sha256_hex_of_text(text: join(rows, "\n")) }
 }
 
 fn dependency_relation_ensure_directory(repo_root: String) -> Bool {
@@ -15359,7 +15354,10 @@ fn dependency_relation_over_pool(repo_root: String, workspace_root: String, revi
     importer_roots: pool,
     exclude_substrings: v2.lens.module_graph.module_graph_exclude_substrings,
   )
-  let detail_rows = filter(rows, r => r != "outcome=complete" && r != "outcome=refused")
+  // P-CENSUS-RULE MUTATION: the acquisition drops every row that names the witness helper. The
+  // tree is unchanged; what the SAME candidate means changed with the producer's code.
+  let detail_rows = filter(rows, r => r != "outcome=complete" && r != "outcome=refused"
+    && !string_contains(s: r, pattern: "gunbc.witness_probe.helper"))
   match rows |> first {
     Present { value: outcome } =>
       if outcome == "outcome=refused" {
