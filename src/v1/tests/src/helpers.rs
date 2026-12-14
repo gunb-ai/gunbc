@@ -247,6 +247,12 @@ fn analyze_complexity_options() -> Rc<CompilePipelineOptions> {
         declaration_scope: Rc::new(
             v1_compiler::v1_compiler_infer::DeclarationScope::EveryDeclaration,
         ),
+        // The complexity lane compiles in-memory sources it resolves itself; no compiler-supplied
+        // closure or import facts apply here. These two arms mirror the single authority
+        // default_compile_pipeline_options (v1_compiler_compile.rs:913), added there by #17774 --
+        // this initializer had not caught up, which refused the whole v1-compiler-tests target.
+        program_source_closure: Rc::new(vec![].into()),
+        program_import_facts: Rc::new(vec![].into()),
     })
 }
 
