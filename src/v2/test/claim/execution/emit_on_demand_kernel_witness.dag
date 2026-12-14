@@ -31,7 +31,7 @@ import std.emit_on_demand {
 }
 import v2.std.emit_on_demand { witness_family_realize_width }
 import extdeps.realization.emit_on_demand_host {
-  native_cache_workspace_root, emit_on_demand_evict_native_cache,
+  native_cache_workspace_root,
 }
 import v2.compiler.emit { emit }
 import extdeps.communication.medium { Medium }
@@ -73,7 +73,11 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // kernel's first customer, consolidated to ONE-BUILD grain (std.emit_on_demand
 // witness_family_build_grain_ruling, merry-pike-487 fan-out): the singleton family's crate is built
 // ONCE per corpus pass. The single wet receipt is emit_on_demand_kernel_native_one_build_holds: one
-// root, both keys evicted up front; primary cold then warm (compile_skipped octet receipts), the
+// root the RUNNER provisions fresh and exclusively for this measurement attempt (node
+// native-cache-measurement-preconditions-are-runner-owned: the runner establishes the initially
+// empty namespace through the cache-root realization, so cold is a construction, not an eviction
+// the claim performs on itself); both keys start empty; primary cold then warm (compile_skipped
+// octet receipts), the
 // eval-anchored agreement (run_test_claim_from_source_emit_vs_eval_cached, oracle = eval,
 // primitive-five subject) and the wrong-oracle RED (primitive-six subject -> semantic mismatch) run
 // WARM on the same build, then the changed-tree alt key colds in the SAME root (cache-impurity MISS
@@ -339,14 +343,6 @@ test fn emit_on_demand_kernel_native_one_build_holds() -> Bool {
     let workspace_primary = native_cache_workspace_root(
       cache_root: shared_parent,
       key: key_primary
-    )
-    let _evict_primary = emit_on_demand_evict_native_cache(
-      cache_root: shared_parent,
-      key: key_primary
-    )
-    let _evict_alt = emit_on_demand_evict_native_cache(
-      cache_root: shared_parent,
-      key: key_alt
     )
     let warmed = kernel_cached_cold_then_warm_for_tree(
       workspace: workspace_primary,

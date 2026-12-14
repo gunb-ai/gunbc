@@ -4118,6 +4118,10 @@ fn evaluated_claim_verdict(outcome: &cli_run::ClaimOutcome) -> ClaimRouteVerdict
         | O::CompletedOverBudget { .. }
         | O::HostToolUnresolved { .. }
         | O::HostEffectRefused { .. }
+        // THE RUNNER COULD NOT ESTABLISH THE CACHE NAMESPACE, so the measurement has no cold
+        // first build to observe. The absence of an observation, never a pass: see the arm's doc
+        // on `ClaimOutcome` (node native-cache-measurement-preconditions-are-runner-owned).
+        | O::CacheNamespaceUnobserved { .. }
         | O::Panicked { .. }
         | O::NotAttempted { .. } => ClaimRouteVerdict::ClaimUnobserved,
     }
