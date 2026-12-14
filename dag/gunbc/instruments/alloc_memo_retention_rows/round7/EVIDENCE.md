@@ -1,4 +1,4 @@
-# round 7 — grafted head (post-#17774 base): FLAT perfect; wall re-measured in chain13
+# round 7 — grafted head (post-#17774 base): FLAT perfect; wall re-measured clean in chain14
 
 PR head session/royal-ibex-569-memo-v2 @ 202536b44cf (parent = main
 cc9d9a901e8; src/v1/stage0/src/v1_interpreter.rs blob d38f047dd579 = main's
@@ -26,13 +26,17 @@ Verdicts (EXECUTED, chain12 09:48-11:33Z; launches gated on MemAvailable>=64G):
   entries=7,206 stores=74,484 bytes=34,789,434 hits=55,821
   misses=116,404 stale=0 refused_budget=0 — the graft changed no memo
   behaviour (same live set, same serves).
-- Wall pair: BOTH legs hit a host-load episode (head r3=6m r4=10m r6=6m
-  r7=2m; main r6=5m) -> chain12 wall NOT usable as the pair. Quiet-repeat
-  means head {17,17,18,18}s vs main {15..16}x8 ~ 1.11x, at the gate edge.
-  A clean paired re-measure with a load1<25 gate runs as chain13
-  (g_lc2_w7b / r_lc2_w7b, rows added beside this file when printed).
+- Wall pair, min-of-2 alternating (chain14 11:51-12:31Z, launch gate
+  MemAvailable>=64G AND load1<25): the second pair ran clean -
+  HEAD g_lc2_w7b2 wall 287 s vs MAIN r_lc2_w7b2 wall 283 s = **1.014x**.
+  First pair (chain14 b1) hit the same host-load episode on both sides
+  (head 569 s, main 930 s incl. one 9-minute repeat) - discarded, kept for
+  the record; chain13 (b) head 539 s (one 4-minute repeat) / main 272 s
+  likewise contaminated. Quiet per-repeat means across all five head legs
+  and four main legs: head 16-18 s, main 15-17 s - consistent with the
+  clean 287/283 total. The wall gate (~1.1x) is met by the clean pair.
 
 Meaning: the leaf's red/green pair stands at the corrected head: main
 retains ~one tree per call (+56.97 MiB/repeat), head retains zero (constant
 RSS, all ten repeats), with the memo serving (55,821 hits) and dead entries
-purged; cost is the chain13 wall row.
+purged; cost on the route is 1.014x wall (clean pair).
