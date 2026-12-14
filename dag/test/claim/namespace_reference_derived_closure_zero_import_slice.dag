@@ -17,10 +17,10 @@ module test.claim.namespace_reference_derived_closure_zero_import_slice
 //
 // THE TWO SETS, both production observations from the ordinary producers (never a second closure
 // walker, never a hand-written list):
-//   Set B: v2.lens.module_graph.import_resolution_facts_live over the census, filtered to the subject
+//   Set B: the KEYED read of the subject's own file (v2.lens.module_graph::module_import_names), filtered to the subject
 //     -- EMPTY, because the file holds no import lines. This is an observation, not an assumption:
 //     probe_set_b prints the production answer.
-//   Set A: v2.lens.module_graph.reference_resolution_facts (the declaration whose call resolves to the
+//   Set A: v2.lens.module_graph.reference_derived_resolution_facts (the surviving production resolve fold; the
 //     registered builtin; the _live wrapper of the same shape is refused by name on the native lane --
 //     banked lane sighting), filtered to the subject, read at MODULE-OWNER grain.
 //
@@ -83,21 +83,18 @@ fn zi_snoc_all(base: List<String>, more: List<String>) -> List<String> {
   std.algebra.fold_list_right(xs: more, empty: base, snoc: fn(acc, x) { std.algebra.list_snoc_item(xs: acc, item: x) })
 }
 
-// Set B, production: the import-list arm over the census, filtered to the subject. The subject holds
-// no import lines, so the production answer is the empty list -- observed, not asserted by reading.
+// Set B, production: the import-list arm, THE KEYED READ OF THE SUBJECT'S OWN FILE
+// (v2.lens.module_graph::module_import_names -- the compiler's keyed read
+// v2.compiler.module_file_read of the one file the layout derives for the subject's module name, its
+// parsed `import` declarations, never text). This replaced the census call
+// `import_resolution_facts_live(pool_roots:, importer_roots:, ...)` filtered to the subject, deleted
+// with gunbc.plans.interpreter_back_doors layer 1 / running-program-closure-is-compiler-generated
+// (PR #17774). The subject holds no import lines, so the keyed read answers the empty list --
+// OBSERVED from the file's parsed declarations, not asserted by reading. The pool_roots argument
+// stays for the control legs; the keyed answer is pool-independent by construction.
 fn zi_import_targets_from_pool(pool_roots: List<String>) -> List<String> {
   zi_distinct(
-    xs: std.algebra.fold_list_right(
-      xs: v2.lens.module_graph.import_resolution_facts_live(
-        pool_roots: pool_roots,
-        importer_roots: ["dag/std"],
-        exclude_substrings: []
-      ),
-      empty: [],
-      snoc: fn(acc, f) {
-        if f.path == zi_subject_path { std.algebra.list_snoc_item(xs: acc, item: f.import_module) } else { acc }
-      }
-    )
+    xs: v2.lens.module_graph.module_import_names(module_name: zi_subject_module)
   )
 }
 
@@ -105,31 +102,55 @@ fn zi_import_targets() -> List<String> {
   zi_import_targets_from_pool(pool_roots: zi_pool_roots)
 }
 
-// Set A, production: what the subject's QUALIFIED references resolved to, read off the real resolver's
-// facts through the registered builtin's .dag declaration. Pool and census are ARGUMENTS so the
-// controls can move the declarations without touching the subject.
+// Set A, production: what the subject's QUALIFIED references resolved to, read at MODULE-OWNER grain
+// off the resolved edges of the production resolve fold v2.lens.module_graph
+// ::reference_derived_resolution_facts (importer rows -> declaration-closure -> located pool ->
+// emit_reference_edges_for_importer). This replaced the census call `reference_resolution_facts(...)`
+// of the deleted builtin family (gunbc.plans.interpreter_back_doors layer 1 / PR #17774): the
+// surviving twin takes the SUBJECT as rows the caller read through the keyed read
+// (v2.lens.module_graph::module_declaration_facts_via_read), never a root census. Pool and extra
+// importers are ARGUMENTS so the controls can move the declarations without touching the subject;
+// `extra_importers` are module NAMES, each keyed through the same read -- the pool-independence leg
+// loads the same-spelled decoy fixture as an additional importer, putting its file into the located
+// population exactly as the census load did. A REFUSED fold (a demand the shrunken pool cannot
+// answer) yields the empty set here: fail-closed, the legs that need an owner go red on it.
 fn zi_reference_targets_from_roots(
   pool_roots: List<String>,
-  importer_roots: List<String>,
+  extra_importers: List<String>,
   excludes: List<String>
 ) -> List<String> {
+  let importers = std.algebra.fold_list_right(
+    xs: extra_importers,
+    empty: v2.lens.module_graph.module_declaration_facts_via_read(module_name: zi_subject_module),
+    snoc: fn(acc, m) {
+      std.algebra.fold_list_right(
+        xs: v2.lens.module_graph.module_declaration_facts_via_read(module_name: m),
+        empty: acc,
+        snoc: fn(a, fact) { std.algebra.list_snoc_item(xs: a, item: fact) }
+      )
+    }
+  )
+  let edges = match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: pool_roots,
+    importers: importers,
+    exclude_substrings: excludes
+  ) {
+    v2.std.diagnostic.Accepted { value: es, diagnostics: _ } => es
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+  }
   zi_distinct(
     xs: std.algebra.fold_list_right(
-      xs: v2.lens.module_graph.reference_resolution_facts(
-        pool_roots: pool_roots,
-        importer_roots: importer_roots,
-        exclude_substrings: excludes
-      ),
+      xs: edges,
       empty: [],
       snoc: fn(acc, f) {
-        if f.path == zi_subject_path { std.algebra.list_snoc_item(xs: acc, item: f.import_module) } else { acc }
+        if f.path == zi_subject_path { std.algebra.list_snoc_item(xs: acc, item: f.target_module) } else { acc }
       }
     )
   )
 }
 
 fn zi_reference_targets() -> List<String> {
-  zi_reference_targets_from_roots(pool_roots: zi_pool_roots, importer_roots: ["dag/std"], excludes: [])
+  zi_reference_targets_from_roots(pool_roots: zi_pool_roots, extra_importers: [], excludes: [])
 }
 
 // Module name -> file, through the KEYED declaration read (the one authority on where a module name's
@@ -142,7 +163,7 @@ fn zi_owner_paths(names: List<String>) -> List<String> {
       zi_snoc_all(
         acc,
         std.algebra.list_map(
-          xs: v2.lens.module_graph.module_declaration_facts_at_live(pool_roots: zi_pool_roots, module_path: n),
+          xs: v2.lens.module_graph.module_declaration_facts_via_read(module_name: n),
           f: fn(fact) { fact.path }
         )
       )
@@ -217,7 +238,7 @@ fn zi_join(xs: List<String>) -> String {
 // ---- the claims -------------------------------------------------------------------------------------
 
 // THE ZERO-IMPORT CONTRACT, both arms production: the import arm answers EMPTY for the subject
-// (production, from import_resolution_facts_live -- the file carries no import lines), while the
+// (production, from the keyed read of its own file -- the file carries no import lines), while the
 // resolve arm is NON-EMPTY and carries at least the owner of the subject's qualified CALLS. A
 // zero-import module is not dependency-free: its dependencies exist because references resolved.
 test fn zero_import_slice_b_empty_by_production_a_nonempty() -> Bool {
@@ -240,7 +261,7 @@ test fn zero_import_slice_pool_perturbation_is_caught() -> Bool {
   let perturbed =
     zi_reference_targets_from_roots(
       pool_roots: zi_pool_roots,
-      importer_roots: ["dag/std", "dag/test/fixture/reference_derived_graph"],
+      extra_importers: [zi_decoy_module],
       excludes: []
     )
   !std.algebra.is_empty(xs: base)
@@ -258,7 +279,7 @@ test fn zero_import_slice_pool_perturbation_is_caught() -> Bool {
 test fn zero_import_slice_a_moves_with_the_declarations_not_the_pool() -> Bool {
   let full = zi_reference_targets()
   let shrunk =
-    zi_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: [])
+    zi_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], extra_importers: [], excludes: [])
   let b_shrunk = zi_import_targets_from_pool(pool_roots: ["dag/std/unicode"])
   !std.algebra.is_empty(xs: full)
     && std.algebra.is_empty(xs: shrunk)
@@ -310,7 +331,7 @@ fn zi_probe_population() -> String {
 }
 
 fn zi_probe_shrunk() -> String {
-  "A_shrunk=" + zi_join(xs: zi_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: []))
+  "A_shrunk=" + zi_join(xs: zi_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], extra_importers: [], excludes: []))
 }
 
 fn zi_probe_fold_shape() -> String {

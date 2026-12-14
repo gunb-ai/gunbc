@@ -115,11 +115,29 @@ fn cited_population() -> List<std.decl_ref.DeclarationRef> {
     |> map(o => ref_or_unnamed(ref: o))
 }
 
-// THE LIVE SEED POPULATION, one walk of the root the seed .dag tree lives under. Read once per claim
-// that needs it: every consumer below filters this list, so the walk is paid once (the probe-side rule
-// at gunbc.compile_census_probe: one builtin call per distinct question, no cache).
+// THE LIVE SEED POPULATION, KEYED. This used to be one census walk of the root the seed .dag tree
+// lives under (`module_declaration_facts_live(pool_roots: ["src/v1"])`), deleted with
+// gunbc.plans.interpreter_back_doors layer 1 / running-program-closure-is-compiler-generated (PR
+// #17774): a whole-corpus read is not what a consumer that asks about NAMED modules ever needed. The
+// population is now the keyed declaration read (v2.lens.module_graph
+// ::module_declaration_facts_via_read, which reads each name's own file through the compiler's keyed
+// read v2.compiler.module_file_read) applied to exactly the module names the rows themselves cite —
+// one keyed answer per distinct cited name, in roster order, no pool walk and no cache (the probe-side
+// rule at gunbc.compile_census_probe: one call per distinct question). The facts still come from the
+// READ, not from the roster: a cited module the keyed read answers NOT THERE or UNREADABLE yields no
+// fact, and row (8) reds on it exactly as it reds on a fabricated citation.
 fn seed_pool() -> List<v2.lens.module_graph.ModuleDeclarationFact> {
-  v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["src/v1"])
+  std.algebra.fold_list_right(
+    xs: std.list.distinct_by_key(xs: cited_population() |> map(ref => ref.module_path as String), key: fn(m) { m }),
+    empty: [],
+    snoc: fn(acc, m) {
+      std.algebra.fold_list_right(
+        xs: v2.lens.module_graph.module_declaration_facts_via_read(module_name: m),
+        empty: acc,
+        snoc: fn(a, fact) { std.algebra.list_snoc_item(xs: a, item: fact) }
+      )
+    }
+  )
 }
 
 fn module_declared_live(facts: List<v2.lens.module_graph.ModuleDeclarationFact>, module_path: String) -> Bool {
@@ -254,14 +272,15 @@ test fn no_two_retained_rows_share_a_source_file() -> std.process.ProcessExit {
 // trigger testable rather than merely readable: a `DeclarationRetires` ref whose subject does not exist
 // would read FIRED from the moment it was written — a row born retired, which is how a fabricated
 // citation laundered itself through the forward shape (gunbc.design_argument::single_authority names that
-// class). The evidence is the lens's own module roster plus the file that roster names; it is containment
-// in that file, not a resolver verdict, and the header above says why a claim cannot reach the resolver.
+// class). The evidence is the keyed declaration read (`seed_pool` above, the one authority on where a
+// module name's file is) plus the file that read names; it is containment in that file, not a resolver
+// verdict, and the header above says why a claim cannot reach the resolver.
 test fn every_trigger_ref_cites_a_declaration_the_live_seed_tree_carries() -> std.process.ProcessExit {
   let facts = seed_pool()
   gunbc.compile_census_probe.census_verdict_all(
     std.algebra.list_append(
       left: [gunbc.compile_census_probe.census_premise(
-        name: "the live seed read returned a corpus, not a projection of the cited refs",
+        name: "the live keyed seed read answered for the cited roster (an empty read reds here, not in the per-row legs)",
         holds: (facts |> count) > (cited_population() |> map(ref => ref.module_path as String) |> filter(m => (facts |> any(f => f.module == m)) == false) |> count))],
       right: retained_rows() |> map(row => gunbc.compile_census_probe.census_premise(
         name: row.source_file + " cites a live seed declaration",
