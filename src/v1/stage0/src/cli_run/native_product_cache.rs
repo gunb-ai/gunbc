@@ -89,32 +89,16 @@ pub(super) fn observe_whole_source_subject(subject_root: &Path) -> Result<String
     let workspace = subject_root;
     let mut files = Vec::new();
     walk_files(&workspace.join("src").join("v1"), &mut files)?;
-    // PROVEN ABSENCE vs UNREADABLE vs INADMISSIBLE (side-chat P2-2): `is_file()` conflated a genuinely
-    // absent optional manifest with a metadata-access error or a non-regular file (a directory, socket,
-    // ...), silently dropping all three from the subject and still minting a "successful" identity.
-    // Classify each optional manifest explicitly: proven absence (NotFound) is optional and skipped --
-    // as the pinned fixture relies -- a regular file is observed, and anything else REFUSES rather than
-    // being silently omitted. `metadata()` follows symlinks, matching the `std::fs::read` below.
+    // RED CONTROL (L2a is_file): restore the pre-P2 `path.is_file()` gate. A directory (or an unreadable
+    // metadata error) now falls through as absent and is silently omitted instead of refused, so the
+    // negative control (Cargo.lock as a directory) no longer gets a refusal. Absence and regular files are
+    // unchanged, so the pinned digest and the structural controls still hold -- this flips ONLY the negative
+    // control.
     for name in ["Cargo.toml", "Cargo.lock"] {
         let path = workspace.join(name);
-        let md = match std::fs::metadata(&path) {
-            Ok(md) => md,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, // proven absence: optional
-            Err(e) => {
-                return Err(format!(
-                    "NativeProductKeyUnreadable — metadata {}: {e}",
-                    path.display()
-                ));
-            }
-        };
-        if !md.is_file() {
-            return Err(format!(
-                "NativeProductKeyInadmissible — {}: expected a regular file or proven absence, found {:?}",
-                path.display(),
-                md.file_type()
-            ));
+        if path.is_file() {
+            files.push(path);
         }
-        files.push(path);
     }
     files.sort();
     let mut h = sha2::Sha256::new();
