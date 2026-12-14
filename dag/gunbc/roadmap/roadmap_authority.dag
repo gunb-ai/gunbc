@@ -8071,6 +8071,43 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       ) },
       parent: in_project(project: "factory", contribution: "A dispatched node closes by an adversarial review of what it published, not by someone remembering to sign."),
     ),
+    // MERGED-BUT-UNACCEPTED WORK BOUNDS NEW STARTS (2026-12-13): gunbc.design_ruling::merged_unaccepted_work_bounds_new_starts_2026_12_13.
+    roadmap_node(
+      identity: "rn_TDNZ2OTKFMUGLLKE7ZBRC6I96Y",
+      id: "merged-unaccepted-work-bounds-new-starts",
+      owner: "planning",
+      carriers: carrier(path: "dag/gunbc/roadmap/roadmap_readiness.dag"),
+      line: ticket(t: fields(
+        headline: "A project holding two merged nodes that are not yet accepted starts no new node until one is accepted, and a refused acceptance makes the nodes built on it owe a replan",
+        boundary: "gunbc.design_ruling::merged_unaccepted_work_bounds_new_starts_2026_12_13. Merged means merged to main; accepted means an acceptance recorded under gunbc.design_ruling::acceptance_is_recorded_only_on_work_merged_to_main_2026_12_11. The merged-but-unaccepted set is derived from the event log, never written beside it. It is one more arm of the one readiness predicate (gunbc.roadmap.roadmap_readiness), beside the owed-replan arm, not a second gate: a node in a project that already holds two merged-but-unaccepted nodes is refused with a typed cause naming them. A start on top of a merged-but-unaccepted predecessor is run-ahead and is admitted only while that bound has slack. A predecessor whose acceptance is refused makes each dependent owe a replan through the owed-replan arm. A merged-but-unaccepted node past its acceptance deadline is reported as an escalation, never as nothing. Only work dispatched after this arm lands is counted; the backlog merged before it is the operator's, handled by hand (operator, 2026-12-13).",
+        displaced_cost: "Without the bound, work runs ahead of its acceptance without limit: from 2026-12-03 to 2026-12-10, 315 pull requests merged against 23 acceptances, so nodes were started on premises nobody had checked, and a premise found false later reaches every node built on it at once.",
+        first_slice: "Derive the merged-but-unaccepted set per project from the event log and add the refusal arm to the readiness predicate with its witness, the bound of two held as one modeled value.",
+        red_control: "A project with two merged-but-unaccepted nodes refuses a third start with both named; recording an acceptance for one admits the start again. A project with one such node admits a start, including one on top of that node. A refused acceptance of a predecessor leaves its dependent owing a replan, refused until the replan is decided. A node merged before the arm landed counts toward no bound. A merged-but-unaccepted node past its deadline appears as an escalation.",
+        out_of_scope: "The acceptance review itself (acceptance-is-a-stage-of-every-dispatched-node); the owed-replan arm and its decision (owed-replan-refuses-dispatch); the backlog merged before this lands, which the operator handles by hand; a per-owner bound, which the ruling did not choose.",
+        handback: "The readiness arm, the derivation of the merged-but-unaccepted set, the dependent-owes-a-replan route, and the witness."
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "factory", contribution: "Work runs ahead of its acceptance only a bounded distance, so a false premise is found before much is built on it."),
+    ),
+    // AUTOMATIC DISPATCH IS ADMITTED BY A LAB REHEARSAL (2026-12-13): the operator, 2026-12-13, wants acceptance and replan
+    // working and tested before automatic dispatch; the rehearsal does not wait on placement off srv1, scaling past it does.
+    roadmap_node(
+      identity: "rn_GP4GX7JC65SUP5PRBYMAX5861S",
+      id: "automatic-dispatch-admitted-by-a-lab-rehearsal",
+      owner: "harness",
+      carriers: carrier(path: "dag/gunbc/roadmap/roadmap_spawn_mode.dag"),
+      line: ticket(t: fields(
+        headline: "The lab dispatches a declared set of nodes automatically and each ends in the outcome written down before dispatch -- accepted, refused with its cause, or returned to its owner as an owed replan -- with no node dispatched twice for one claim",
+        boundary: "Premises: acceptance-is-a-stage-of-every-dispatched-node (a node closes by an adversarial review of what it published); owed-replan-refuses-dispatch (a node owing a replan is not dispatchable); dispatched-claims-close-with-one-terminal-entry (one claim, one settling entry); merged-unaccepted-work-bounds-new-starts (run-ahead is bounded); the operator, 2026-12-13: automatic dispatch needs acceptance and replan working and tested first. The rehearsal runs on the srv1 lab at a recorded revision, with a set of three to five nodes. Before any dispatch, a rehearsal record names each node, its expected terminal outcome and the route that outcome must take. The comparison reads the lab's event log, not a session's account of it. The rehearsal does not wait on lab-workers-validate-on-the-remote-compile-route; switching automatic dispatch on beyond the rehearsal set does (operator, 2026-12-13).",
+        displaced_cost: "Without this, automatic dispatch is switched on by belief: the 2026-12-11 six-hour retry loop showed a node that could not succeed re-dispatched with nobody reading why.",
+        first_slice: "One node expected to be accepted and one whose premise is deliberately false, dispatched automatically on the lab; the first closes by the acceptance review, the second comes back as an owed replan and is refused re-dispatch.",
+        red_control: "The rehearsal fails if any node is dispatched a second time under one claim, if the false-premise node gets a fresh attempt instead of an owed replan, if a node is recorded accepted without the review, if a refused audit leaves no cause, or if any outcome was not written down before dispatch.",
+        out_of_scope: "Placement off srv1 (lab-workers-validate-on-the-remote-compile-route), which gates switching automatic dispatch on beyond the rehearsal set and not the rehearsal; estimate overrun; per-project replan views.",
+        handback: "The rehearsal record (expected outcome and route per node, written before dispatch), the lab event-log entries that settled each node, and the comparison, with every miss classified as a defect of the route or of the expectation."
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "factory", contribution: "Automatic dispatch is switched on only after the lab shows each terminal outcome reached by the route it is supposed to take."),
+    ),
     // FAILURE DISPOSITION IS POLICY (2026-12-10): gunbc.design_ruling::deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10. The transactional element the
     // convergence row declares as its frontier: prior capture, commit point, and a disposition chosen by policy.
     roadmap_node(
@@ -13172,6 +13209,16 @@ fn declared_roadmap_edges() -> List<RoadmapEdge> {
     edge(child: "acceptance-is-a-stage-of-every-dispatched-node", parent: "review-and-hand-in-outcomes-are-typed"),
     edge(child: "fleet-hardware-error-health", parent: "fleet-health-0-live-receipt"),
     edge(child: "fleet-hardware-error-health", parent: "fleet-health-1-admitted-baselines"),
+    // Run-ahead is bounded by acceptance (gunbc.design_ruling::merged_unaccepted_work_bounds_new_starts_2026_12_13): the bound counts
+    // recorded acceptances and its refused-acceptance arm records an owed replan; the lab rehearsal reads all of them.
+    edge(child: "merged-unaccepted-work-bounds-new-starts", parent: "acceptance-is-a-stage-of-every-dispatched-node"),
+    edge(child: "merged-unaccepted-work-bounds-new-starts", parent: "owed-replan-refuses-dispatch"),
+    edge(child: "automatic-dispatch-admitted-by-a-lab-rehearsal", parent: "dispatched-claims-close-with-one-terminal-entry"),
+    edge(child: "automatic-dispatch-admitted-by-a-lab-rehearsal", parent: "acceptance-is-a-stage-of-every-dispatched-node"),
+    edge(child: "automatic-dispatch-admitted-by-a-lab-rehearsal", parent: "owed-replan-refuses-dispatch"),
+    edge(child: "automatic-dispatch-admitted-by-a-lab-rehearsal", parent: "escalations-route-to-the-replan"),
+    edge(child: "automatic-dispatch-admitted-by-a-lab-rehearsal", parent: "dispatch-brief-asks-for-the-finding"),
+    edge(child: "automatic-dispatch-admitted-by-a-lab-rehearsal", parent: "merged-unaccepted-work-bounds-new-starts"),
   ], guarantee_ladder_edges())
 }
 
