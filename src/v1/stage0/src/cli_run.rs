@@ -11228,7 +11228,7 @@ fn finish_resolved_graph_assembly(
     resolve_stage_slot_add(|s| s.assembly_registry += registry_started.elapsed().as_nanos());
     let services_started = std::time::Instant::now();
     let effect_analysis =
-        v1_compiler_infer::effect_analysis_with_key_realization(modules.clone(), item_registry);
+        v1_compiler_infer::expand_transitive_services(modules.clone(), item_registry);
     // ONE AUTHORITY FOR THE CAUSE-TO-DIAGNOSTIC MAPPING, called rather than mirrored by hand. This
     // block used to hand-copy `typecheck`'s five-arm `EffectIncompleteness` match,
     // three of its message strings verbatim included -- two sources for one fact, which gunbc.design_argument::minimize_redundancy
@@ -14786,6 +14786,19 @@ pub(crate) fn bootstrap_declaration_entry(module: &str) -> String {
         eprintln!("REFUSED: no repository source path for bootstrap module `{module}`: {cause}");
         std::process::exit(2);
     })
+}
+
+/// THE ONE body for `gunbc compiler-identity` (remote-compile-reuses-the-compiler-build L2). It is a
+/// thin delegation to the single shared derivation `native_product_cache::derive_producer_identity_for_subject`
+/// (the whole-source-subject observation + the one `compiler_identity_from_causes` fold). It takes only
+/// the tree to observe and the observed toolchain -- derive-never-pass-in: there is no caller-chosen
+/// identity here. The restricted remote-compile route reaches it via the CLI subcommand and keys
+/// `NativeCompilerArtifactRequest` on its output.
+pub fn compiler_identity_for_subject(
+    subject_root: &std::path::Path,
+    toolchain: &str,
+) -> Result<String, String> {
+    native_product_cache::derive_producer_identity_for_subject(subject_root, toolchain)
 }
 
 /// Generic, temporary launcher for a successor-authored bootstrap operation whose import closure
@@ -22697,7 +22710,7 @@ pub fn value_to_wire_json(
             v1_interpreter::Value::Map(m) => {
                 let _object = crate::v1_interpreter::claim_json_nesting(1, "")?;
                 let mut obj = serde_json::Map::new();
-                for (k, v) in m.spine().iter() {
+                for (k, v) in m.iter() {
                     let key = match k.value_ref() {
                         Value::Str(s) => s.to_string(),
                         other => {

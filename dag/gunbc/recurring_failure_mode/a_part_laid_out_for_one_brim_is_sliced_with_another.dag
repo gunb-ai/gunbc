@@ -25,6 +25,8 @@ data a_part_laid_out_for_one_brim_is_sliced_with_another: RecurringFailureMode =
 
     "THE REPAIR: the staged process profile's brim_type and brim_width join the readback's required keys, so the brim the packer reads is the brim the slicer was fed and the archive is checked against it. print_preparation_kernel pack_plate refuses a part closer to the bed edge than that brim plus deposited_path_edge_allowance_um, before slicing. Recipe a1-mini-petg-functional-v2 carries the 2 mm brim the panels were laid out for; v1 keeps its 4 mm under its own name.",
 
+    "THE LAYOUT HALF (r09, 2026-12-12): the tray no longer budgets a brim of its own. cassette_layout process_print_policy reads the brim from the recipe its process row names (print_recipe recipe_brim_width), and a recipe that sets none refuses the layout, so the tray is sized for the brim of the recipe it is laid out for. A print request naming a different recipe still meets the part first at pack_plate, which is why the ceiling stands.",
+
     "THE DISCRIMINATOR: pack the r08 P3 at y 2.7 mm under brim_width 4 and under brim_width 2. The first must refuse with 'Part with its brim exceeds the bed edge allowance' and the second must pack; both were run on srv1 against the CAD of run 42762907363.",
   ],
 
@@ -32,6 +34,7 @@ data a_part_laid_out_for_one_brim_is_sliced_with_another: RecurringFailureMode =
     decl_ref(module_path: "product.printed_chassis.print_preparation_kernel", decl_name: "source"),
     decl_ref(module_path: "product.printed_chassis.print_preparation", decl_name: "required_process_keys"),
     decl_ref(module_path: "product.printing.print_recipe", decl_name: "a1_mini_petg_functional_v2"),
-    decl_ref(module_path: "product.printed_chassis.cassette_layout", decl_name: "proposed_panel_print_policy"),
+    decl_ref(module_path: "product.printed_chassis.cassette_layout", decl_name: "process_print_policy"),
+    decl_ref(module_path: "product.printing.print_recipe", decl_name: "recipe_brim_width"),
   ],
 }

@@ -1,0 +1,971 @@
+module test.claim.roadmap.roadmap_claim_balance_witness
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  THE BALANCE PROJECTION and THE APPEND LAW — node://dispatched-claims-close-with-one-terminal-entry,
+//  stage 2 leaf 1. HERMETIC: every row here is a pure call over in-memory envelopes and over a SUPPLIED
+//  carrier read — no filesystem, no git, no network, host-limited. The durable half of the evidence — the
+//  real append/publish path refusing a re-claim with the log read back byte-identical afterwards, and the
+//  projection over the REAL bytes of refs/heads/roadmap-events at the pinned commit
+//  4aca93df61af7bb3fa78ccf15ad7279baf3d1670 — is in test.claim.roadmap.roadmap_claim_balance_wet_witness,
+//  which execs git against a scratch carrier under a /tmp scratch it sweeps.
+//
+//  WHAT THIS FILE PINS.
+//    1 THE BALANCE PROJECTION (gunbc.roadmap.roadmap_event_log claim_balance_projection): open claims,
+//      re-claims over an open claim, and unestablished histories, KEPT DISTINCT — never folded into one
+//      count and never one read as another. The boundary's two recorded figures (37 re-claims over an open
+//      claim, 9 open with nothing after them) are the law's 46 open claims split by whether a later Claimed
+//      took the node up again; all three are reported, and claim_balance_balances says every claim sits in
+//      exactly one bucket. The wet witness measures these same functions against the pinned log.
+//    2 THE APPEND LAW (claim_reclaim_append_admission, consumed by the real append/publish path in
+//      gunbc.roadmap.roadmap_event_carrier roadmap_event_append_after_no_operation_receipt): a Claimed over
+//      the LATEST claim the ledger law reads OPEN is refused; a history the law cannot establish is refused
+//      WITH ITS TYPED CAUSE; a Claimed after a release, retirement, acceptance or settled result is
+//      admitted EVEN WHEN older superseded claims are still open (the shell-dag-live-deploy-restart-tailscale
+//      shape — manager ruling 2026-12-13, which is also what keeps the refusal from locking the 10 nodes
+//      that hold the historical 37).
+//    3 A REFUSED LOG READ REFUSES THE VIEW (claim_balance_projection_of_read, and the served surface):
+//      never a totals object of zeroes.
+//
+//  EVERY SETTLEMENT ANSWER HERE IS THE LAW'S OWN. No row counts terminal kinds and no row restates what
+//  settles or closes a claim — this leaf is that law's first production consumer. Rows assert the EXACT
+//  variant and the EXACT event id, never a helper that admits several arms.
+//
+//  RUN:
+//    gunbc test --source-root dag --source-root src/v1 --source-root src/v2 \
+//      //test/claim/roadmap/roadmap_claim_balance_witness:all
+//
+//  THE RED CONTROLS — the SAME committed rows below, DID-NOT-HOLD, on probe trees that break only
+//  production code (same binary, byte-identical witness), pushed and never deleted:
+//    red-control/claim-balance-append-refusal
+//      deletes the claim_reclaim_append_admission branch from roadmap_event_append_after_no_operation_
+//      receipt, so a Claimed publishes through the path that existed before this leaf. DID-NOT-HOLD: the wet
+//      rows a_reclaim_over_an_open_claim_refuses_at_append_and_the_log_is_unchanged and
+//      a_forked_history_refuses_the_append_with_the_ledgers_cause_and_the_log_is_unchanged.
+//    red-control/claim-balance-refused-read-shows-zero
+//      makes claim_balance_projection_of_read answer the OBSERVED arm for a refused read — a fold over an
+//      empty envelope list, which is all a refusal carries — so the view publishes a balanced-looking zero
+//      instead of refusing. DID-NOT-HOLD: a_refused_log_read_refuses_the_view_never_shows_zero,
+//      the_served_balance_refuses_rather_than_publishing_zeroes,
+//      one_unreadable_node_refuses_the_whole_view_rather_than_a_partial_ledger.
+//    red-control/claim-balance-clusters-the-buckets
+//      empties the debt bucket (re_claimed_over_open answered false on every row), so every open claim is
+//      reported as open-with-nothing-after-it — one figure wearing the two names the leaf keeps apart, and
+//      the 37 historical re-claims over an open claim vanish. DID-NOT-HOLD: hermetic
+//      a_reclaim_over_an_open_claim_is_reported_as_debt_and_not_as_an_open_claim,
+//      the_served_balance_publishes_the_three_buckets_kept_distinct,
+//      the_served_balance_publishes_each_per_claim_answer; wet the_pinned_log_projects_the_recorded_37_and_9.
+//    red-control/claim-balance-blocks-any-open-claim
+//      makes the append law ask the law's question of the node's FIRST claim instead of its latest, which is
+//      how a refusal keyed on "any open claim on the node" behaves. DID-NOT-HOLD: hermetic
+//      a_reclaim_is_admitted_over_older_open_claims_when_the_latest_claim_is_closed and
+//      a_reclaim_after_a_release_retirement_acceptance_or_settled_result_is_admitted; wet
+//      a_reclaim_after_the_pinned_acceptance_is_admitted_and_lands.
+// ─────────────────────────────────────────────────────────────────────────────
+
+import std.types { Bool, String, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import gunbc.principal_projection { PrincipalRef, fabric_workflow_principal }
+import std.content_hash { content_hash_atom, Fnv1a64Structural }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapAcceptanceReceipt, Pathless }
+import gunbc.roadmap.roadmap_status { RedControlExecuted, RedObservedOnMain, HandbackDelivered }
+import gunbc.roadmap.roadmap_event_log {
+  RoadmapEvent, RoadmapEventKind, RoadmapEventEnvelope, RoadmapEventId, EventPrincipal, EventPrincipalAuthenticated,
+  Claimed, Released, Progress, Retired, ResultReturned, AttemptResultOutcome, ResultPublished,
+  AcceptanceRecordedEvent, AcceptancePrEvidence, NoPullRequest,
+  ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement, ClaimClosedByAcceptance,
+  ClaimNotSettled, ClaimHistoryUnestablished, ClaimHistoryForked, ClaimHistoryMissingAncestors,
+  claim_settlement, roadmap_event_envelope,
+  RoadmapStandings, StandingsObserved,
+  ReClaimAdmitted, ReClaimRefusedOverOpen, ReClaimRefusedUnestablished,
+  claim_reclaim_append_admission, re_claim_append_step,
+}
+import gunbc.roadmap.roadmap_claim_balance {
+  ClaimBalanceProjection, ClaimBalanceObserved, ClaimBalanceUnobserved, ClaimBalanceTotals,
+  ClaimNodeBalance, ClaimLedgerRow,
+  claim_balance_projection, claim_balance_balances, claim_balance_projection_of_read,
+  claim_balance_open_ids, claim_balance_re_claimed_ids, claim_balance_open_never_reclaimed_ids,
+  claim_balance_unestablished_ids,
+}
+import gunbc.roadmap.roadmap_event_carrier {
+  RoadmapAllEventsRead, AllEventsRead, AllEventsReadRefused, roadmap_event_parent_admitted,
+}
+import gunbc.roadmap.roadmap_served_observation {
+  served_observation_claim_balance_surface, ServedObservationSurface, ServedObservationAccount, ServedObservationSource,
+  ServedObservationKind, ClaimBalanceJson,
+}
+import gunbc.roadmap.roadmap_standings_document { ServedReleaseIdentity }
+import extdeps.git.object_store { git_object_id_from_untagged_hex }
+import extdeps.languages.json.emit { JsonValue, JsonNumber, JsonString, JsonBool }
+import extdeps.http.server { ServedRouteTable, ServedRouteTableBuilt, ServedRouteTableBuildRefused, serve_select_route }
+import extdeps.ietf.http_semantics { HttpMethod, GET }
+import gunbc.roadmap.roadmap_serve {
+  RoadmapServeHandler, RoadmapDailyPageHandler, StandingsJsonHandler, ClaimBalanceJsonHandler,
+  roadmap_serve_route_table_build,
+}
+import extdeps.languages.json.parse {
+  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member,
+  JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
+}
+
+// The witness voice: a named assertion, checked by its own line.
+fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
+
+// ─── FIXTURES ────────────────────────────────────────────────────────────────
+
+fn cb_principal(subject: String) -> EventPrincipal {
+  EventPrincipalAuthenticated { ref: PrincipalRef {
+    authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr,
+    subject: subject as NonEmptyStr } }
+}
+
+fn cb_alice() -> EventPrincipal { cb_principal(subject: "sub-alice") }
+
+fn cb_fabric() -> EventPrincipal { EventPrincipalAuthenticated { ref: fabric_workflow_principal } }
+
+fn cb_ev(node: RoadmapNodeId, kind: RoadmapEventKind, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
+  roadmap_event_envelope(e: RoadmapEvent { node: node, author: cb_fabric(), parent: parent, kind: kind, recorded_at: at })
+}
+
+fn cb_claim(node: RoadmapNodeId, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
+  cb_ev(node: node, kind: Claimed { assignee: cb_fabric(), return_to: cb_alice(), grain: Pathless }, parent: parent, at: at)
+}
+
+fn cb_result(node: RoadmapNodeId, claim_id: RoadmapEventId, attempt: String, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
+  cb_ev(node: node, kind: ResultReturned {
+    attempt: attempt as NonEmptyStr, claim: claim_id,
+    outcome: ResultPublished { pr: "https://github.com/gunb-ai/gunbc/pull/17990" as NonEmptyStr, head: "a1b2c3d4" as NonEmptyStr } },
+    parent: parent, at: at)
+}
+
+fn cb_receipt(node: RoadmapNodeId) -> RoadmapAcceptanceReceipt {
+  RoadmapAcceptanceReceipt {
+    node: node,
+    criteria_digest: content_hash_atom(value: "3502539e920d9e40" as NonEmptyStr),
+    red_control: RedControlExecuted {
+      witness_module: "test.claim.roadmap.roadmap_claim_balance_witness" as NonEmptyStr,
+      witness_fn: "cb_receipt_fixture" as NonEmptyStr,
+      executed_on: "2026-12-13" as NonEmptyStr,
+      observation: RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+    },
+    handback: HandbackDelivered { first_artifact: "claim-balance-fixture" as NonEmptyStr, further_artifacts: [] },
+    accepted_by: "briansrls" as NonEmptyStr,
+    accepted_on: "2026-12-13" as NonEmptyStr,
+  }
+}
+
+fn cb_acceptance(node: RoadmapNodeId, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
+  cb_ev(node: node, kind: AcceptanceRecordedEvent { receipt: cb_receipt(node: node), evidence: NoPullRequest }, parent: parent, at: at)
+}
+
+fn cb_node(name: String) -> RoadmapNodeId { name as NonEmptyStr as RoadmapNodeId }
+
+// A RUN OF N CLAIMS ON ONE NODE, each parented on the last, with nothing after any of them: the shape the
+// pinned log holds 37 of, and (with an acceptance after the newest) the shape
+// shell-dag-live-deploy-restart-tailscale holds 11 of.
+fn claim_run(node: RoadmapNodeId, wanted: Int) -> List<RoadmapEventEnvelope> {
+  claim_run_from(node: node, built: [], parent: none, left: wanted)
+}
+
+fn claim_run_from(node: RoadmapNodeId, built: List<RoadmapEventEnvelope>, parent: RoadmapEventId?, left: Int) -> List<RoadmapEventEnvelope> {
+  if left <= 0 { built }
+  else {
+    let c = cb_claim(node: node, parent: parent, at: "2026-12-10T09:00:00Z")
+    claim_run_from(node: node, built: concat(built, [c]), parent: Present { value: c.id }, left: left - 1)
+  }
+}
+
+fn last_env(envs: List<RoadmapEventEnvelope>) -> RoadmapEventEnvelope? { envs.skip(n: count(envs) - 1).first() }
+
+fn row_at(b: ClaimNodeBalance, i: Int) -> ClaimLedgerRow? { b.rows.skip(n: i).take(n: 1).last() }
+
+// ─── CONTROL 1: A LOG IN WHICH EVERY CLAIM HAS ONE TERMINAL ENTRY BALANCES TO ZERO OPEN ──
+// In-memory (a pure fold over constructed envelopes); the same two functions over the real pinned log are
+// the wet witness's rows. The four closers are one per node so no closer can be confused with another.
+
+fn closed_by_result_log() -> List<RoadmapEventEnvelope> {
+  let n = cb_node("balance-closed-by-result")
+  let c = cb_claim(node: n, parent: none, at: "2026-12-10T09:00:00Z")
+  [c, cb_result(node: n, claim_id: c.id, attempt: "attempt-001", parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
+}
+
+fn closed_by_release_log() -> List<RoadmapEventEnvelope> {
+  let n = cb_node("balance-closed-by-release")
+  let c = cb_claim(node: n, parent: none, at: "2026-12-10T09:00:00Z")
+  [c, cb_ev(node: n, kind: Released, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
+}
+
+fn closed_by_retirement_log() -> List<RoadmapEventEnvelope> {
+  let n = cb_node("balance-closed-by-retirement")
+  let c = cb_claim(node: n, parent: none, at: "2026-12-10T09:00:00Z")
+  [c, cb_ev(node: n, kind: Retired { reason: "no longer wanted" as NonEmptyStr }, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
+}
+
+fn closed_by_acceptance_log() -> List<RoadmapEventEnvelope> {
+  let n = cb_node("balance-closed-by-acceptance")
+  let c = cb_claim(node: n, parent: none, at: "2026-12-10T09:00:00Z")
+  [c, cb_acceptance(node: n, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
+}
+
+fn closed_log() -> List<RoadmapEventEnvelope> {
+  concat(concat(concat(closed_by_result_log(), closed_by_release_log()), closed_by_retirement_log()), closed_by_acceptance_log())
+}
+
+test fn every_claim_with_one_terminal_entry_balances_to_zero_open() -> Bool {
+  match claim_balance_projection(envelopes: closed_log()) {
+    ClaimBalanceUnobserved { reason } => claim("the projection refused a log it was handed: " + reason, false)
+    ClaimBalanceObserved { totals, nodes } =>
+      claim("four nodes are balanced", count(nodes) == 4)
+        && claim("four claims are accounted for", totals.claims == 4)
+        && claim("nothing is open", totals.open_claims == 0)
+        && claim("nothing was re-claimed over an open claim", totals.re_claims_over_open == 0)
+        && claim("nothing is open and never re-claimed", totals.open_never_reclaimed == 0)
+        && claim("no history was unestablished", totals.unestablished_claims == 0)
+        && claim("one claim settled by a returned result", totals.settled_by_result == 1)
+        && claim("one claim closed by a release", totals.closed_by_release == 1)
+        && claim("one claim closed by a retirement", totals.closed_by_retirement == 1)
+        && claim("one claim closed by an acceptance", totals.closed_by_acceptance == 1)
+        && claim("no node blocks a new claim for either cause", totals.refused_open_latest == 0 && totals.refused_unestablished == 0)
+        && claim("the balance adds up", claim_balance_balances(t: totals))
+  }
+}
+
+// THE LAW'S VARIANT AND THE CLOSING EVENT'S ID, per closer. A projection that counted a kind and named a
+// different entry fails here; so does one that answered the wrong variant.
+
+test fn a_result_naming_the_claim_is_reported_as_settled_by_that_event() -> Bool {
+  let log = closed_by_result_log()
+  let c = log.take(n: 1).take(n: 1).first()
+  let r = log.skip(n: 1).take(n: 1).first()
+  match c {
+    Absent => claim("the fixture has no claim", false)
+    Present { value: claim_env } => match r {
+      Absent => claim("the fixture has no result", false)
+      Present { value: result_env } => match claim_settlement(envs: log, claim: claim_env.id) {
+        ClaimSettledByResult { by } => claim("settled by the result event itself", (by as String) == (result_env.id as String))
+        ClaimClosedByRelease { by: _ } => claim("a release is not what settled it", false)
+        ClaimClosedByRetirement { by: _ } => claim("a retirement is not what settled it", false)
+        ClaimClosedByAcceptance { by: _ } => claim("an acceptance is not what settled it", false)
+        ClaimNotSettled => claim("the result never settled the claim", false)
+        ClaimHistoryUnestablished { reason: _ } => claim("the history was refused", false)
+      }
+    }
+  }
+}
+
+test fn a_release_is_reported_as_closing_by_that_event() -> Bool {
+  let log = closed_by_release_log()
+  match log.take(n: 1).first() {
+    Absent => claim("the fixture has no claim", false)
+    Present { value: claim_env } => match log.skip(n: 1).take(n: 1).first() {
+      Absent => claim("the fixture has no release", false)
+      Present { value: release_env } => match claim_settlement(envs: log, claim: claim_env.id) {
+        ClaimClosedByRelease { by } => claim("closed by the release event itself", (by as String) == (release_env.id as String))
+        ClaimSettledByResult { by: _ } => claim("a result did not settle it", false)
+        ClaimClosedByRetirement { by: _ } => claim("a retirement did not close it", false)
+        ClaimClosedByAcceptance { by: _ } => claim("an acceptance did not close it", false)
+        ClaimNotSettled => claim("the release never closed the claim", false)
+        ClaimHistoryUnestablished { reason: _ } => claim("the history was refused", false)
+      }
+    }
+  }
+}
+
+test fn a_retirement_is_reported_as_closing_by_that_event() -> Bool {
+  let log = closed_by_retirement_log()
+  match log.take(n: 1).first() {
+    Absent => claim("the fixture has no claim", false)
+    Present { value: claim_env } => match log.skip(n: 1).take(n: 1).first() {
+      Absent => claim("the fixture has no retirement", false)
+      Present { value: retired_env } => match claim_settlement(envs: log, claim: claim_env.id) {
+        ClaimClosedByRetirement { by } => claim("closed by the retirement event itself", (by as String) == (retired_env.id as String))
+        ClaimSettledByResult { by: _ } => claim("a result did not settle it", false)
+        ClaimClosedByRelease { by: _ } => claim("a release did not close it", false)
+        ClaimClosedByAcceptance { by: _ } => claim("an acceptance did not close it", false)
+        ClaimNotSettled => claim("the retirement never closed the claim", false)
+        ClaimHistoryUnestablished { reason: _ } => claim("the history was refused", false)
+      }
+    }
+  }
+}
+
+test fn an_acceptance_is_reported_as_closing_by_that_event() -> Bool {
+  let log = closed_by_acceptance_log()
+  match log.take(n: 1).first() {
+    Absent => claim("the fixture has no claim", false)
+    Present { value: claim_env } => match log.skip(n: 1).take(n: 1).first() {
+      Absent => claim("the fixture has no acceptance", false)
+      Present { value: acceptance_env } => match claim_settlement(envs: log, claim: claim_env.id) {
+        ClaimClosedByAcceptance { by } => claim("closed by the acceptance event itself", (by as String) == (acceptance_env.id as String))
+        ClaimSettledByResult { by: _ } => claim("a result did not settle it", false)
+        ClaimClosedByRelease { by: _ } => claim("a release did not close it", false)
+        ClaimClosedByRetirement { by: _ } => claim("a retirement did not close it", false)
+        ClaimNotSettled => claim("the acceptance never closed the claim", false)
+        ClaimHistoryUnestablished { reason: _ } => claim("the history was refused", false)
+      }
+    }
+  }
+}
+
+// ─── CONTROL 2: THE THREE BUCKETS STAY DISTINCT ──────────────────────────────
+// A claim re-claimed while open is DEBT (the append law would have refused that re-claim) and is still,
+// by the law, OPEN. Both facts are reported; the two counts are disjoint and total the open set. Goes
+// DID-NOT-HOLD on a projection that clusters the buckets.
+
+test fn a_reclaim_over_an_open_claim_is_reported_as_debt_and_not_as_an_open_claim() -> Bool {
+  let n = cb_node("balance-reclaim-node")
+  match claim_balance_projection(envelopes: claim_run(node: n, wanted: 2)) {
+    ClaimBalanceUnobserved { reason } => claim("the projection refused a log it was handed: " + reason, false)
+    ClaimBalanceObserved { totals, nodes } => match nodes.take(n: 1).first() {
+      Absent => claim("the node is missing", false)
+      Present { value: b } =>
+        claim("the law reads both claims open", totals.open_claims == 2)
+          && claim("exactly one was re-claimed while it was open", totals.re_claims_over_open == 1)
+          && claim("exactly one is open with nothing after it", totals.open_never_reclaimed == 1)
+          && claim("the buckets are disjoint and total the open set", claim_balance_balances(t: totals))
+          && claim("the open list holds both claims", count(claim_balance_open_ids(b: b)) == 2)
+          && claim("the debt list holds only the first", count(claim_balance_re_claimed_ids(b: b)) == 1)
+          && claim("the still-owed list holds only the newest", count(claim_balance_open_never_reclaimed_ids(b: b)) == 1)
+          && claim("nothing was refused", count(claim_balance_unestablished_ids(b: b)) == 0)
+          && match row_at(b: b, i: 0) {
+              Absent => claim("no row for the first claim", false)
+              Present { value: first } => match row_at(b: b, i: 1) {
+                Absent => claim("no row for the newest claim", false)
+                Present { value: newest } =>
+                  claim("the first claim is the one that was re-claimed over", first.re_claimed_over_open)
+                    && claim("the newest claim was not re-claimed over", !(newest.re_claimed_over_open))
+                    && claim("the first claim names the claim that superseded it", match first.superseded_by {
+                      Present { value: by } => (by as String) == (newest.claim as String)
+                      Absent => false })
+                    && claim("the newest claim names nothing superseding it", match newest.superseded_by {
+                      Absent => true  Present { value: _ } => false })
+              }
+            }
+    }
+  }
+}
+
+// ─── CONTROL 3: AN UNESTABLISHED HISTORY IS REPORTED AS UNESTABLISHED ────────
+// Never counted open, never counted closed, never dropped. The cause is the standing's own, in typed form.
+
+fn forked_log(node: RoadmapNodeId) -> List<RoadmapEventEnvelope> {
+  let first = cb_claim(node: node, parent: none, at: "2026-12-10T09:00:00Z")
+  let branch_a = cb_ev(node: node, kind: Progress { note: "a" as NonEmptyStr }, parent: Present { value: first.id }, at: "2026-12-10T10:00:00Z")
+  let branch_b = cb_ev(node: node, kind: Progress { note: "b" as NonEmptyStr }, parent: Present { value: first.id }, at: "2026-12-10T10:00:00Z")
+  [first, branch_a, branch_b]
+}
+
+test fn a_forked_history_is_reported_unestablished_with_the_standing_cause() -> Bool {
+  let n = cb_node("balance-forked-node")
+  match claim_balance_projection(envelopes: forked_log(node: n)) {
+    ClaimBalanceUnobserved { reason } => claim("a fork refuses per node, not the whole view: " + reason, false)
+    ClaimBalanceObserved { totals, nodes } =>
+      claim("the claim is not counted open", totals.open_claims == 0)
+        && claim("the claim is not counted closed", totals.settled_by_result + totals.closed_by_release + totals.closed_by_retirement + totals.closed_by_acceptance == 0)
+        && claim("the claim is counted unestablished", totals.unestablished_claims == 1)
+        && claim("the balance still adds up", claim_balance_balances(t: totals))
+        && match nodes.take(n: 1).first() {
+            Absent => claim("the node is missing", false)
+            Present { value: b } => match row_at(b: b, i: 0) {
+              Absent => claim("no row", false)
+              Present { value: row } => match row.settlement {
+                ClaimHistoryUnestablished { reason } => match reason {
+                  ClaimHistoryForked { heads } => claim("the typed cause carries the standing's own two heads", count(heads) == 2)
+                  ClaimHistoryMissingAncestors { missing_parents: _ } => claim("a fork is not a missing ancestor", false)
+                  ClaimHistoryNoSuchEntry { entry: _ } => claim("the cause names an entry that is not in the history", false)
+                  ClaimHistoryEntryNotClaimed { entry: _ } => claim("the cause names an entry that is not a claim", false)
+                  ClaimHistoryUnorderable {} => claim("the history cannot be put in causal order", false)
+                }
+                ClaimNotSettled => claim("a forked history was answered as OPEN", false)
+                ClaimSettledByResult { by: _ } => claim("a forked history was answered as settled", false)
+                ClaimClosedByRelease { by: _ } => claim("a forked history was answered as released", false)
+                ClaimClosedByRetirement { by: _ } => claim("a forked history was answered as retired", false)
+                ClaimClosedByAcceptance { by: _ } => claim("a forked history was answered as accepted", false)
+              }
+            }
+          }
+  }
+}
+
+// ─── CONTROL 4: THE APPEND LAW ───────────────────────────────────────────────
+// The answer the real append path is handed. The DURABLE refusal — appended through
+// roadmap_event_append and read back from the carrier with the log unchanged — is the wet witness's row;
+// this row pins the typed answer, its arm and the id it names.
+
+test fn a_reclaim_over_an_open_latest_claim_is_refused_naming_that_claim() -> Bool {
+  let n = cb_node("balance-append-refused")
+  let log = claim_run(node: n, wanted: 2)
+  match last_env(envs: log) {
+    Absent => claim("the fixture built no claims", false)
+    Present { value: newest } => match claim_reclaim_append_admission(envs: log) {
+      ReClaimAdmitted => claim("a claim over an open claim was ADMITTED", false)
+      ReClaimRefusedOverOpen { latest } =>
+        claim("the refusal names the NEWEST open claim, not an older one", (latest as String) == (newest.id as String))
+          && claim("the carrier step is the append law's own", re_claim_append_step(admission: claim_reclaim_append_admission(envs: log)) == "reclaim-over-open")
+      ReClaimRefusedUnestablished { latest: _, reason: _ } => claim("an established chain was refused as unestablished", false)
+    }
+  }
+}
+
+test fn a_reclaim_after_a_release_retirement_acceptance_or_settled_result_is_admitted() -> Bool {
+  claim("a returned result admits the next claim", is_admitted(envs: closed_by_result_log()))
+    && claim("a release admits the next claim", is_admitted(envs: closed_by_release_log()))
+    && claim("a retirement admits the next claim", is_admitted(envs: closed_by_retirement_log()))
+    && claim("an acceptance admits the next claim", is_admitted(envs: closed_by_acceptance_log()))
+    && claim("an empty history admits the first claim", is_admitted(envs: []))
+}
+
+fn is_admitted(envs: List<RoadmapEventEnvelope>) -> Bool {
+  match claim_reclaim_append_admission(envs: envs) {
+    ReClaimAdmitted => true
+    ReClaimRefusedOverOpen { latest: _ } => false
+    ReClaimRefusedUnestablished { latest: _, reason: _ } => false
+  }
+}
+
+// THE TAILSCALE SHAPE (manager ruling 2026-12-13). Eleven claims; the newest closed by the node's
+// acceptance; the ten before it open, superseded, and closable by nothing that exists. A refusal that
+// fired on ANY open claim would lock this node for ever, so the law refuses only over the LATEST claim —
+// and the ten stay reported as debt rather than as a block.
+
+test fn a_reclaim_is_admitted_over_older_open_claims_when_the_latest_claim_is_closed() -> Bool {
+  let n = cb_node("balance-tailscale-shape")
+  let run = claim_run(node: n, wanted: 11)
+  match last_env(envs: run) {
+    Absent => claim("the fixture built no claims", false)
+    Present { value: newest } => {
+      let log = concat(run, [cb_acceptance(node: n, parent: Present { value: newest.id }, at: "2026-12-11T09:00:00Z")])
+      claim("the next claim is ADMITTED although ten older claims are open", is_admitted(envs: log))
+        && match claim_balance_projection(envelopes: log) {
+            ClaimBalanceUnobserved { reason } => claim("the projection refused: " + reason, false)
+            ClaimBalanceObserved { totals, nodes: _ } =>
+              claim("eleven claims are accounted for", totals.claims == 11)
+                && claim("ten are open", totals.open_claims == 10)
+                && claim("all ten are re-claim debt", totals.re_claims_over_open == 10)
+                && claim("none is owed with nothing after it", totals.open_never_reclaimed == 0)
+                && claim("one closed by the acceptance", totals.closed_by_acceptance == 1)
+                && claim("the balance adds up", claim_balance_balances(t: totals))
+                && claim("the node is not blocked for a new claim for either cause", totals.refused_open_latest == 0 && totals.refused_unestablished == 0)
+          }
+    }
+  }
+}
+
+test fn an_unestablished_history_refuses_the_append_with_its_cause() -> Bool {
+  let n = cb_node("balance-append-forked")
+  let log = forked_log(node: n)
+  match claim_reclaim_append_admission(envs: log) {
+    ReClaimAdmitted => claim("a forked history ADMITTED a re-claim", false)
+    ReClaimRefusedOverOpen { latest: _ } => claim("a fork was refused as an open claim rather than unestablished", false)
+    ReClaimRefusedUnestablished { latest: _, reason } =>
+      claim("the step names the ledger refusal", re_claim_append_step(admission: claim_reclaim_append_admission(envs: log)) == "claim-history-unestablished")
+        && match reason {
+            ClaimHistoryForked { heads } => claim("the typed cause carries the standing's own heads", count(heads) == 2)
+            ClaimHistoryMissingAncestors { missing_parents: _ } => claim("the cause is a missing ancestor, not a fork", false)
+            ClaimHistoryNoSuchEntry { entry: _ } => claim("the cause names an entry that is not in the history", false)
+            ClaimHistoryEntryNotClaimed { entry: _ } => claim("the cause names an entry that is not a claim", false)
+            ClaimHistoryUnorderable {} => claim("the history cannot be put in causal order", false)
+          }
+  }
+}
+
+test fn a_history_with_a_missing_ancestor_refuses_the_append_with_its_cause() -> Bool {
+  let n = cb_node("balance-append-incomplete")
+  let first = cb_claim(node: n, parent: none, at: "2026-12-10T09:00:00Z")
+  let orphan = cb_ev(node: n, kind: Progress { note: "orphan" as NonEmptyStr }, parent: Present { value: "ffffffffffffffff" as RoadmapEventId }, at: "2026-12-10T10:00:00Z")
+  match claim_reclaim_append_admission(envs: [first, orphan]) {
+    ReClaimAdmitted => claim("an ancestor-incomplete history ADMITTED a re-claim", false)
+    ReClaimRefusedOverOpen { latest: _ } => claim("an incomplete history was refused as an open claim", false)
+    ReClaimRefusedUnestablished { latest: _, reason } => match reason {
+      ClaimHistoryMissingAncestors { missing_parents } =>
+        claim("the typed cause names the missing parent", count(missing_parents) == 1
+          && match missing_parents.take(n: 1).first() {
+              Present { value: p } => (p as String) == "ffffffffffffffff"
+              Absent => false })
+      ClaimHistoryForked { heads: _ } => claim("the cause is a fork, not a missing ancestor", false)
+      ClaimHistoryNoSuchEntry { entry: _ } => claim("the cause names an entry that is not in the history", false)
+      ClaimHistoryEntryNotClaimed { entry: _ } => claim("the cause names an entry that is not a claim", false)
+      ClaimHistoryUnorderable {} => claim("the history cannot be put in causal order", false)
+    }
+  }
+}
+
+// ─── CONTROL 5: A REFUSED LOG READ REFUSES THE VIEW, NEVER SHOWING ZERO ──────
+// claim_balance_projection_of_read is the only entry the served surface and the carrier reader use. The
+// all-events fold (roadmap_envelopes_of_reads) DROPS the events of a node it could not read and hands back
+// what it did get, so a caller that reached for envelopes on a refusal would publish the surviving nodes
+// as a whole ledger — a log that never finished reading would "balance" at zero open.
+
+test fn a_refused_log_read_refuses_the_view_never_shows_zero() -> Bool {
+  let refused: RoadmapAllEventsRead = AllEventsReadRefused { step: "node balance-read-node decode", reason: "the event file is not valid roadmap-event/v3" }
+  match claim_balance_projection_of_read(read: refused) {
+    ClaimBalanceObserved { totals, nodes } =>
+      claim("a refused read was published as a ledger: " + to_string(totals.open_claims) + " open claims over " + to_string(count(nodes)) + " nodes", false)
+    ClaimBalanceUnobserved { reason } =>
+      claim("the refusal names the step that failed", string_contains(s: reason, pattern: "node balance-read-node decode"))
+        && claim("the refusal names the reason the read gave", string_contains(s: reason, pattern: "not valid roadmap-event/v3"))
+  }
+}
+
+test fn one_unreadable_node_refuses_the_whole_view_rather_than_a_partial_ledger() -> Bool {
+  match claim_balance_projection_of_read(read: AllEventsReadRefused { step: "node balance-partial-node read", reason: "the node's directory could not be read" }) {
+    ClaimBalanceObserved { totals: _, nodes: _ } => claim("a partial read was published as the ledger", false)
+    ClaimBalanceUnobserved { reason } =>
+      claim("the view refuses and names the node it could not read", string_contains(s: reason, pattern: "balance-partial-node"))
+        && claim("a log that really is empty is a separate, observed fact", match claim_balance_projection(envelopes: []) {
+             ClaimBalanceObserved { totals, nodes } => totals.claims == 0 && count(nodes) == 0 && claim_balance_balances(t: totals)
+             ClaimBalanceUnobserved { reason: _ } => false })
+  }
+}
+
+// ─── CONTROL 6: THE SURFACE BESIDE THE STANDINGS ─────────────────────────────
+// The tick's own surface function (gunbc.roadmap.roadmap_served_observation
+// served_observation_claim_balance_surface), driven with a SUPPLIED account — the same one the standings
+// row and the work-item projection render from. Host-limited: no carrier, no clock, no HTTP. The route's
+// own selection is pinned by roadmap_serve_witness; the rendered-bytes route by the wet witness.
+
+fn cb_account(events: RoadmapAllEventsRead, log_head: String) -> ServedObservationAccount {
+  ServedObservationAccount {
+    source: ServedObservationSource {
+      source_head: "3333333333333333333333333333333333333333",
+      release_identity: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
+      acceptance_log_head: log_head, acceptance_log_refusal: "" },
+    standings: StandingsObserved { rows: [] },
+    events: events,
+  }
+}
+
+// The release identity the surface is asked to stamp. `revision` is a GitObjectId, so it is minted by
+// extdeps.git's own reader and the row runs INSIDE the arm that got one: a surface stamped with an
+// identity nobody read is the fact this leaf refuses to publish.
+fn with_identity(body: fn(ServedReleaseIdentity) -> Bool) -> Bool {
+  match git_object_id_from_untagged_hex(hex: "3333333333333333333333333333333333333333") {
+    Present { value: oid } => body(ServedReleaseIdentity {
+      revision: oid,
+      surface: Fnv1a64Structural { digest: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" as NonEmptyStr } })
+    Absent => claim("the fixture's source revision is not a git object id", false)
+  }
+}
+
+// THE DOCUMENT, READ BACK AS JSON rather than grepped: a number asserted out of a body's text is a number
+// guessed at. A body that does not parse fails the row outright.
+fn body_root(body: String) -> JsonValue? {
+  match parse_json_document(s: body) {
+    JsonDocumentParsed { value: v } => Present { value: v }
+    JsonDocumentUnreadable { gap: _ } => none
+  }
+}
+
+fn member_of(parent: JsonValue?, key: String) -> JsonValue? {
+  match parent {
+    Absent => none
+    Present { value: v } => match json_object_unique_member(v: v, key: key) {
+      JsonMemberFound { value: m } => Present { value: m }
+      JsonMemberAbsent => none
+      JsonMemberDuplicated { count: _ } => none
+      JsonMemberNotAnObject => none
+    }
+  }
+}
+
+fn number_member(parent: JsonValue?, key: String) -> String? {
+  match member_of(parent: parent, key: key) {
+    Absent => none
+    Present { value: JsonNumber { lexeme } } => Present { value: lexeme as String }
+    Present { value: _ } => none
+  }
+}
+
+fn string_member(parent: JsonValue?, key: String) -> String? {
+  match member_of(parent: parent, key: key) {
+    Absent => none
+    Present { value: JsonString { value: text } } => Present { value: text }
+    Present { value: _ } => none
+  }
+}
+
+fn is_number(parent: JsonValue?, key: String, wanted: String) -> Bool {
+  match number_member(parent: parent, key: key) {
+    Present { value: lexeme } => lexeme == wanted
+    Absent => false
+  }
+}
+
+fn is_string(parent: JsonValue?, key: String, wanted: String) -> Bool {
+  match member_of(parent: parent, key: key) {
+    Present { value: JsonString { value: text } } => text == wanted
+    Present { value: _ } => false
+    Absent => false
+  }
+}
+
+fn is_bool(parent: JsonValue?, key: String, wanted: Bool) -> Bool {
+  match member_of(parent: parent, key: key) {
+    Present { value: JsonBool { value: v } } => v == wanted
+    Present { value: _ } => false
+    Absent => false
+  }
+}
+
+fn refuses_the_view(surface: ServedObservationSurface) -> Bool {
+  surface.status == 503
+    && match body_root(body: surface.body) {
+        Absent => claim("the refusal body is not JSON", false)
+        Present { value: root } =>
+          claim("it is the balance schema", match string_member(parent: Present { value: root }, key: "schema") {
+            Present { value: s } => s == "roadmap-claim-balance/v1"
+            Absent => false })
+            && claim("it refuses", match member_of(parent: Present { value: root }, key: "refused") {
+                 Absent => false
+                 Present { value: r } => match string_member(parent: Present { value: r }, key: "reason") {
+                   Present { value: why } => string_contains(s: why, pattern: "could not") || string_contains(s: why, pattern: "unreachable") || string_contains(s: why, pattern: "unobserved")
+                   Absent => false } })
+            && claim("it publishes no totals at all", match member_of(parent: Present { value: root }, key: "totals") {
+                 Absent => true  Present { value: _ } => false })
+      }
+}
+
+test fn the_served_balance_refuses_rather_than_publishing_zeroes() -> Bool {
+  with_identity(body: fn(identity) {
+    refuses_the_view(surface: served_observation_claim_balance_surface(
+      observed_at: "2026-12-13T09:00:00Z", identity: identity,
+      account: cb_account(events: AllEventsReadRefused { step: "sync/fetch", reason: "the remote could not be reached" }, log_head: "")))
+  })
+}
+
+test fn an_unobserved_log_head_refuses_the_surface_rather_than_naming_a_head_it_did_not_read() -> Bool {
+  let n = cb_node("balance-no-head-node")
+  with_identity(body: fn(identity) {
+    refuses_the_view(surface: served_observation_claim_balance_surface(
+      observed_at: "2026-12-13T09:00:00Z", identity: identity,
+      account: cb_account(events: AllEventsRead { envelopes: claim_run(node: n, wanted: 1) }, log_head: "")))
+  })
+}
+
+
+// ─── CONTROL 4: THE PUBLISHED DOCUMENT, READ BACK AS JSON ───────────────────
+// THREE CLAIMS ON ONE NODE (each re-claimed over the open one before it) and one claim on another node
+// that an acceptance closed: 4 claims, of which 3 stand open — 2 of them re-claimed over an open claim
+// and 1 open with nothing after it — and 1 closed by acceptance. These are the three figures the document
+// exists to keep apart; the wet witness measures the same functions against the real pinned log.
+fn served_balance_owed_node() -> RoadmapNodeId { cb_node("balance-served-owed") }
+
+fn served_balance_log() -> List<RoadmapEventEnvelope> {
+  concat(claim_run(node: served_balance_owed_node(), wanted: 3), closed_by_acceptance_log())
+}
+
+// The newest claim of the owed node, taken from the FIXTURE and not from the projection, so the document
+// is checked against an id this file can name independently.
+fn served_balance_newest_claim() -> String {
+  match last_env(envs: claim_run(node: served_balance_owed_node(), wanted: 3)) {
+    Absent => "no fixture claim"
+    Present { value: e } => e.id as String
+  }
+}
+
+fn served_balance_surface(identity: ServedReleaseIdentity) -> ServedObservationSurface {
+  served_observation_claim_balance_surface(
+    observed_at: "2026-12-10T09:00:00Z",
+    identity: identity,
+    account: cb_account(
+      events: AllEventsRead { envelopes: served_balance_log() },
+      log_head: "1111111111111111111111111111111111111111"))
+}
+
+fn served_balance_totals_row(identity: ServedReleaseIdentity) -> Bool {
+  let surface = served_balance_surface(identity: identity)
+  let root = body_root(body: surface.body)
+  surface.status == 200
+    && surface.kind == ClaimBalanceJson
+    && is_string(parent: root, key: "schema", wanted: "roadmap-claim-balance/v1")
+    && is_number(parent: member_of(parent: root, key: "totals"), key: "claims", wanted: "4")
+    && is_number(parent: member_of(parent: root, key: "totals"), key: "open_claims", wanted: "3")
+    && is_number(parent: member_of(parent: root, key: "totals"), key: "re_claims_over_open", wanted: "2")
+    && is_number(parent: member_of(parent: root, key: "totals"), key: "open_never_reclaimed", wanted: "1")
+    && is_number(parent: member_of(parent: root, key: "totals"), key: "unestablished_claims", wanted: "0")
+}
+
+fn served_balance_identity_row(identity: ServedReleaseIdentity) -> Bool {
+  let surface = served_balance_surface(identity: identity)
+  let root = body_root(body: surface.body)
+  let totals = member_of(parent: root, key: "totals")
+  surface.status == 200
+    && is_string(parent: root, key: "log_head", wanted: "1111111111111111111111111111111111111111")
+    && is_string(parent: root, key: "source_head", wanted: "3333333333333333333333333333333333333333")
+    && is_string(parent: root, key: "release_identity",
+         wanted: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9")
+    && is_bool(parent: totals, key: "balances", wanted: true)
+    && is_number(parent: totals, key: "nodes", wanted: "2")
+    && is_number(parent: totals, key: "settled_by_result", wanted: "0")
+    && is_number(parent: totals, key: "closed_by_release", wanted: "0")
+    && is_number(parent: totals, key: "closed_by_retirement", wanted: "0")
+    && is_number(parent: totals, key: "closed_by_acceptance", wanted: "1")
+    && is_number(parent: totals, key: "nodes_with_open_claims", wanted: "1")
+    && is_number(parent: totals, key: "refused_open_latest", wanted: "1")
+    && is_number(parent: totals, key: "refused_unestablished", wanted: "0")
+}
+
+fn served_balance_refusal_row(identity: ServedReleaseIdentity) -> Bool {
+  let surface = served_balance_surface(identity: identity)
+  surface.status == 200
+    && string_contains(s: surface.body, pattern: "\"node\": \"balance-served-owed\"")
+    && string_contains(s: surface.body, pattern: "\"node\": \"balance-closed-by-acceptance\"")
+    && string_contains(s: surface.body, pattern: served_balance_newest_claim())
+    && string_contains(s: surface.body, pattern: "\"new_claim_admission\": \"refused_over_open\"")
+    && string_contains(s: surface.body, pattern: "\"new_claim_admission\": \"admitted\"")
+}
+
+fn served_balance_per_claim_row(identity: ServedReleaseIdentity) -> Bool {
+  let surface = served_balance_surface(identity: identity)
+  surface.status == 200
+    && string_contains(s: surface.body, pattern: "\"settlement\": \"open\"")
+    && string_contains(s: surface.body, pattern: "\"settlement\": \"closed_by_acceptance\"")
+    && string_contains(s: surface.body, pattern: "\"re_claimed_over_open\": true")
+    && string_contains(s: surface.body, pattern: "\"re_claimed_over_open\": false")
+    && string_contains(s: surface.body, pattern: "\"superseded_by\"")
+}
+
+// THE PUBLISHED DOCUMENT SEPARATES THE THREE FIGURES: three claims stand open, two of them because a
+// later Claimed was appended over them while they were open, and one with nothing after it. They are
+// published apart, and the totals balance — every claim sits in exactly one bucket.
+test fn the_served_balance_publishes_the_three_buckets_kept_distinct() -> Bool {
+  with_identity(body: fn(identity) { served_balance_totals_row(identity: identity) })
+}
+
+// THE DOCUMENT NAMES THE RELEASE IT SERVES, the log head the tick read, and the balance as its own
+// member — a document that silently balanced nothing is as refused as one that counted wrong.
+test fn the_served_balance_publishes_the_release_it_serves_and_the_nodes_it_names() -> Bool {
+  with_identity(body: fn(identity) { served_balance_identity_row(identity: identity) })
+}
+
+// THE DOCUMENT SAYS WHERE THE APPEND LAW STANDS, per node: the still-open node is the one a new claim is
+// refused over, and the claim it is refused over is the newest claim of that fixture, named by id.
+test fn the_served_balance_names_which_claim_a_new_claim_is_refused_over() -> Bool {
+  with_identity(body: fn(identity) { served_balance_refusal_row(identity: identity) })
+}
+
+// EVERY PER-CLAIM ANSWER REACHES THE DOCUMENT BY NAME, with the re-claim debt stated apart from the open
+// list and the superseding claim named.
+test fn the_served_balance_publishes_each_per_claim_answer() -> Bool {
+  with_identity(body: fn(identity) { served_balance_per_claim_row(identity: identity) })
+}
+
+// THE ROUTE IS SELECTED BESIDE THE STANDINGS by the live router: GET /claim-balance.json reaches the
+// balance handler and nothing else, and the standings and daily page still answer. In-memory route-table
+// selection; the body it serves is the surface the four rows above read back.
+fn balance_route_selects(method: HttpMethod, path: String, want: RoadmapServeHandler) -> Bool {
+  match serve_select_route(table: balance_route_table(), method: method, path: path) {
+    SelectedDynamic { handler: h, params: _ } => h == want
+    SelectedStatic { route: _ } => false
+    MethodNotAllowed { allowed: _ } => false
+    NoRouteMatched => false
+  }
+}
+
+fn balance_route_table() -> ServedRouteTable<RoadmapServeHandler> {
+  match roadmap_serve_route_table_build() {
+    ServedRouteTableBuilt { table: t } => t
+    ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => ServedRouteTable { routes: [] }
+  }
+}
+
+test fn the_balance_document_is_a_served_route_beside_the_standings() -> Bool {
+  balance_route_selects(method: GET, path: "/claim-balance.json", want: ClaimBalanceJsonHandler)
+    && balance_route_selects(method: GET, path: "/standings.json", want: StandingsJsonHandler)
+    && balance_route_selects(method: GET, path: "/", want: RoadmapDailyPageHandler)
+}
+
+// ─── CONTROL 9: AN UNESTABLISHED HISTORY ADVERTISES NO TIP AND NO SUPERSEDER ───
+// review 6325320094, P2A. roadmap_event_causal_chain admits a one-tip walk whose count equals the supplied
+// population, and that walk alone does NOT establish that every ancestor exists: a contiguous surviving
+// suffix whose parent is absent from the log has one tip and the right count. So claim_node_balance asks
+// the standing's OWN admission first — claim_history_admission, the authority the settlement law already
+// asks, never a second graph check — and a history it refuses has no tip and no superseder to advertise.
+// The rows keep their raw claim rows and the law's typed refusal, because what the law answered IS the
+// report. The red is a projection that orders on the chain alone:
+// red-control/claim-balance-unestablished-tip-v3.
+
+data missing_parent_id: String = "ffffffffffffffff"
+
+fn missing_parent_suffix(node: RoadmapNodeId) -> List<RoadmapEventEnvelope> {
+  let c1 = cb_claim(node: node, parent: Present { value: missing_parent_id as RoadmapEventId }, at: "2026-12-10T09:00:00Z")
+  let c2 = cb_claim(node: node, parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
+  [c1, c2]
+}
+
+// THE ROW KEEPS THE LAW'S OWN CAUSE, named exactly: the missing parent, not a fork and not an unorderable
+// history. An arm that answers several causes is not this control.
+fn missing_parent_row_is_refused_by_the_missing_parent(row: ClaimLedgerRow) -> Bool {
+  match row.settlement {
+    ClaimHistoryUnestablished { reason } => match reason {
+      ClaimHistoryMissingAncestors { missing_parents } =>
+        count(missing_parents) == 1
+          && match missing_parents.take(n: 1).first() {
+              Present { value: p } => (p as String) == missing_parent_id
+              Absent => false }
+      ClaimHistoryForked { heads: _ } => claim("a missing ancestor was refused as a fork", false)
+      ClaimHistoryNoSuchEntry { entry: _ } => claim("the suffix names an entry that is not in the history", false)
+      ClaimHistoryEntryNotClaimed { entry: _ } => claim("the suffix names an entry that is not a claim", false)
+      ClaimHistoryUnorderable {} => claim("a missing ancestor was refused as unorderable", false)
+    }
+    ClaimNotSettled => claim("a claim whose ancestor is absent was reported OPEN", false)
+    ClaimSettledByResult { by: _ } => claim("a claim whose ancestor is absent was reported settled by a result", false)
+    ClaimClosedByRelease { by: _ } => claim("a claim whose ancestor is absent was reported closed by a release", false)
+    ClaimClosedByRetirement { by: _ } => claim("a claim whose ancestor is absent was reported retired", false)
+    ClaimClosedByAcceptance { by: _ } => claim("a claim whose ancestor is absent was reported accepted", false)
+  }
+}
+
+// TWO CLAIMED, the older one parented outside the log, the newer parented on the older: a contiguous
+// surviving suffix with one tip. The projection must report it as unestablished, keep both rows with the
+// missing-parent cause, and advertise NO tip and NO superseder.
+test fn a_contiguous_suffix_with_a_missing_parent_advertises_no_tip_and_no_superseder() -> Bool {
+  let n = cb_node("balance-missing-parent-suffix")
+  match claim_balance_projection(envelopes: missing_parent_suffix(node: n)) {
+    ClaimBalanceUnobserved { reason } => claim("a missing parent refuses that node, not the whole view: " + reason, false)
+    ClaimBalanceObserved { totals, nodes } =>
+      match nodes.take(n: 1).first() {
+        Absent => claim("the node vanished from the projection", false)
+        Present { value: b } =>
+          claim("one node is balanced", count(nodes) == 1)
+            && claim("and it is the node asked about", (b.node as String) == (n as String))
+            && claim("both claims keep their rows", count(b.rows) == 2)
+            && claim("each row keeps the law's own typed cause", all(b.rows, r => missing_parent_row_is_refused_by_the_missing_parent(row: r)))
+            && claim("THE TIP IS NOT ADVERTISED on a history the law will not read",
+              match b.tip {
+                Absent => true
+                Present { value: t } => claim("a missing-ancestor suffix advertised a tip: " + (t as String), false) })
+            && claim("NO SUPERSEDER is advertised on a history the law will not read",
+              all(b.rows, r => match r.superseded_by {
+                Absent => true
+                Present { value: by } => claim("an unestablished history named a superseder: " + (by as String), false) }))
+            && claim("and none of it is counted as re-claim debt", all(b.rows, r => !r.re_claimed_over_open))
+            && claim("a new claim is refused with the missing-ancestor cause, never as an open claim",
+              match b.new_claim {
+                ReClaimRefusedUnestablished { latest: _, reason } => match reason {
+                  ClaimHistoryMissingAncestors { missing_parents } => count(missing_parents) == 1
+                  ClaimHistoryForked { heads: _ } => claim("the append admission said fork", false)
+                  ClaimHistoryNoSuchEntry { entry: _ } => claim("the append admission named a missing entry", false)
+                  ClaimHistoryEntryNotClaimed { entry: _ } => claim("the append admission named a non-claim entry", false)
+                  ClaimHistoryUnorderable {} => claim("the append admission said unorderable", false) }
+                ReClaimAdmitted => claim("the append admission ADMITTED a claim over a missing ancestor", false)
+                ReClaimRefusedOverOpen { latest: _ } => claim("the append refusal called a missing ancestor an open claim", false) })
+            && claim("two claims, both unestablished, none open, none in debt",
+              totals.claims == 2 && totals.unestablished_claims == 2
+                && totals.open_claims == 0 && totals.re_claims_over_open == 0 && totals.open_never_reclaimed == 0)
+            && claim("THE REFUSAL TOTAL NAMES THE UNESTABLISHED CAUSE, not the open one",
+              totals.refused_unestablished == 1 && totals.refused_open_latest == 0)
+            && claim("the balance adds up", claim_balance_balances(t: totals))
+      }
+  }
+}
+
+// The single-entry version: one Claimed whose parent is nowhere in the log. A one-event walk matches the
+// population exactly, so this is where a chain-only projection most easily advertises a tip.
+test fn a_single_claim_with_a_missing_parent_advertises_no_tip() -> Bool {
+  let n = cb_node("balance-missing-parent-single")
+  let orphan = cb_claim(node: n, parent: Present { value: missing_parent_id as RoadmapEventId }, at: "2026-12-10T09:00:00Z")
+  match claim_balance_projection(envelopes: [orphan]) {
+    ClaimBalanceUnobserved { reason } => claim("a missing parent refuses that node, not the whole view: " + reason, false)
+    ClaimBalanceObserved { totals, nodes } =>
+      match nodes.take(n: 1).first() {
+        Absent => claim("the node vanished from the projection", false)
+        Present { value: b } =>
+          claim("no tip for a claim whose ancestor is absent",
+            match b.tip {
+              Absent => true
+              Present { value: t } => claim("a single orphan advertised a tip: " + (t as String), false) })
+            && claim("its row keeps the typed cause",
+              count(b.rows) == 1
+                && match b.rows.take(n: 1).first() {
+                    Present { value: r } => missing_parent_row_is_refused_by_the_missing_parent(row: r)
+                    Absent => claim("the orphan lost its row", false) })
+            && claim("counted unestablished, never open",
+              totals.claims == 1 && totals.unestablished_claims == 1 && totals.open_claims == 0)
+            && claim("and the refusal total counts it under the unestablished cause",
+              totals.refused_unestablished == 1 && totals.refused_open_latest == 0)
+            && claim("the balance adds up", claim_balance_balances(t: totals))
+      }
+  }
+}
+
+// THE FORK, counted where it belongs. The fork specimen already refuses the append with the standing's own
+// heads; before this control the totals answered "no nodes refuse a new claim" over it, because the
+// unestablished refusal added zero. The red is a total that counts only the open-latest variant:
+// red-control/claim-balance-unestablished-refusal-uncounted-v3.
+test fn the_forked_node_is_counted_as_refused_for_an_unestablished_history() -> Bool {
+  let n = cb_node("balance-fork-refusal-total")
+  match claim_balance_projection(envelopes: forked_log(node: n)) {
+    ClaimBalanceUnobserved { reason } => claim("a fork refuses that node, not the whole view: " + reason, false)
+    ClaimBalanceObserved { totals, nodes: _ } =>
+      claim("the forked node is refused a new claim, and the total says so",
+        totals.refused_unestablished == 1 && totals.refused_open_latest == 0)
+        && claim("nothing is counted open or in debt", totals.open_claims == 0 && totals.re_claims_over_open == 0)
+        && claim("its one claim is unestablished", totals.unestablished_claims == 1)
+        && claim("the balance adds up", claim_balance_balances(t: totals))
+  }
+}
+
+// THE SAME FACT ON THE SERVED DOCUMENT: the unestablished node is published with no tip, with the law's
+// cause, and with the refusal total under the unestablished head.
+fn missing_parent_served_row(identity: ServedReleaseIdentity) -> Bool {
+  let surface = served_observation_claim_balance_surface(
+    observed_at: "2026-12-10T09:00:00Z",
+    identity: identity,
+    account: cb_account(
+      events: AllEventsRead { envelopes: missing_parent_suffix(node: cb_node("balance-served-missing-parent")) },
+      log_head: "2222222222222222222222222222222222222222"))
+  let totals = member_of(parent: body_root(body: surface.body), key: "totals")
+  surface.status == 200
+    && surface.kind == ClaimBalanceJson
+    && string_contains(s: surface.body, pattern: "\"history_refusal\": \"missing_ancestors\"")
+    && string_contains(s: surface.body, pattern: "\"tip\": \"\"")
+    && is_number(parent: totals, key: "refused_unestablished", wanted: "1")
+    && is_number(parent: totals, key: "refused_open_latest", wanted: "0")
+    && is_number(parent: totals, key: "unestablished_claims", wanted: "2")
+    && is_bool(parent: totals, key: "balances", wanted: true)
+}
+
+test fn the_served_document_reports_no_tip_and_the_missing_ancestor_cause() -> Bool {
+  with_identity(body: fn(identity) { missing_parent_served_row(identity: identity) })
+}
+
+// ─── CONTROL 10: THE PARENT/NODE ADMISSION STILL HOLDS THE CLAIMED DOOR ────────
+// review 6325320094, P1. roadmap_event_admitted_after answers TRUE for Claimed and the publication lease
+// only stops a CONCURRENT publication, so between a stale caller's Claimed and the log there is exactly one
+// guard: roadmap_event_parent_admitted — expected issue revision, and no foreign-node envelope in the node's
+// directory. The re-claim law is additive to it (both must pass before roadmap_event_publish_private), and
+// this row discriminates the shapes at that boundary: behind-the-tip parent, absent parent, a parent the
+// log does not hold, and another node's envelope in the directory — all refused; the tip itself and the
+// first claim of an empty history admitted. The durable face of the same fact is in
+// test.claim.roadmap.roadmap_claim_balance_wet_witness (a stale-parent Claimed and a parentless Claimed
+// refused with the log read back byte-identical), and the red is the bypass:
+// red-control/claim-balance-parent-admission-bypass-v3.
+
+fn parent_admission_claim(node: RoadmapNodeId, parent: RoadmapEventId?) -> RoadmapEvent {
+  RoadmapEvent {
+    node: node, author: cb_fabric(), parent: parent,
+    kind: Claimed { assignee: cb_fabric(), return_to: cb_alice(), grain: Pathless },
+    recorded_at: "2026-12-10T11:00:00Z",
+  }
+}
+
+test fn the_parent_admission_holds_the_claimed_door_for_every_stale_shape() -> Bool {
+  let n = cb_node("balance-parent-admission")
+  let c = cb_claim(node: n, parent: none, at: "2026-12-10T09:00:00Z")
+  let a = cb_acceptance(node: n, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")
+  let log = [c, a]
+  let foreign = cb_claim(node: cb_node("balance-parent-admission-foreign"), parent: none, at: "2026-12-10T09:00:00Z")
+  claim("a Claimed parented at the committed tip is admitted",
+    roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: Present { value: a.id }), envelopes: log))
+    && claim("the FIRST claim of an empty history is admitted",
+      roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: none), envelopes: []))
+    && claim("a Claimed parented one event BEHIND the tip is refused: that event is a second child of the claim the acceptance closed",
+      !roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: Present { value: c.id }), envelopes: log))
+    && claim("a Claimed with NO parent over a non-empty log is refused: it opens a second root",
+      !roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: none), envelopes: log))
+    && claim("a Claimed parented at an event the log does not hold is refused",
+      !roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: Present { value: missing_parent_id as RoadmapEventId }), envelopes: log))
+    && claim("a Claimed over a directory holding another node's envelope is refused, foreign record and all",
+      !roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: Present { value: a.id }), envelopes: concat(log, [foreign])))
+}
