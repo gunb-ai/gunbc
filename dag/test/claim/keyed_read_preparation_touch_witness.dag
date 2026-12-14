@@ -1,0 +1,53 @@
+module test.claim.keyed_read_preparation_touch_witness
+
+// KEYED-MODULE-READS-PREPARE-THE-FRONT-END-ONCE-PER-RUN, first_slice (gunbc.plans.interpreter_back_doors).
+// THE PREPARATION SIDE OF THE PARTITION: what a run pays when it touches the prepared .dag front end
+// (dag_prepared_grammar / dag_prepared_lex), measured once against measured K. This module imports ONLY
+// the pure front-end producers - no filesystem reader is in the closure - so if the preparation performed
+// any gated filesystem effect, the hermetic runner would refuse these claims; their holding is itself
+// evidence about which effects preparation performs.
+
+import std.types { Bool, Int, List }
+import std.algebra { for_all }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// ONE TOUCH OF EACH PRODUCER. The baseline of the partition: everything this claim pays beyond its own
+// constant is preparation work.
+test fn preparation_touch_once_is_accepted() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } =>
+      match prepared {
+        PreparedVoidGrammar => false
+        _ =>
+          match dag_prepared_lex() {
+            _ => true
+          }
+      }
+  }
+}
+
+// EIGHT TOUCHES OF EACH PRODUCER, all consumed. If preparation work (fill plus the interpreter's
+// cross-claim memo key walk) scales with the number of touches rather than staying constant, the
+// difference between this claim and the one-touch claim names the per-read preparation cost the node
+// is about.
+test fn preparation_touch_eight_times_are_accepted() -> Bool {
+  let touches = map(
+    xs: [1, 2, 3, 4, 5, 6, 7, 8],
+    f: fn(_k) {
+      match dag_prepared_grammar() {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: prepared, diagnostics: _ } =>
+          match prepared {
+            PreparedVoidGrammar => false
+            _ => true
+          }
+      }
+    }
+  )
+  for_all(xs: touches, predicate: fn(t) { t })
+}
