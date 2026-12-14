@@ -298,8 +298,32 @@ fn existing_subtree_derives_the_regroup(lab_spec: DeploymentSpec, dirs: List<Own
     EffectsDerived { plan } =>
       count(dirs) == 6
         && plan_mutation_count(plan: plan) == count(dirs)
-        && all(dirs, t => worker_dir_legs_in_the_right_plan(t: t, lab_spec: lab_spec, host_group: host_group))
+        && all(dirs, t => if is_dashboard_git_worker_directory_demand(t: t)
+          { dedicated_git_dir_leg_in_the_right_plan(t: t, lab_spec: lab_spec, host_group: host_group) }
+          else { worker_dir_legs_in_the_right_plan(t: t, lab_spec: lab_spec, host_group: host_group) })
   }
+}
+
+// THE .git CHILD DEMANDS RIDE THE DEDICATED ROUTE (deployment-stage-ladder L3). With every rostered row
+// answering the service-user arm, the ONLY plan that renders their EnsureDirectory legs is the subtree
+// group decided WITH the declared dedicated row's members. Each child demand must appear there, named
+// with the shared attempt group -- its DECLARED group, never the host's -- and must appear nowhere in
+// the lab's standing plan: the dedicated row mints them, nothing else may adopt them.
+fn dedicated_git_dir_leg_in_the_right_plan(t: OwnedDirectoryTarget, lab_spec: DeploymentSpec, host_group: NonEmptyStr) -> Bool {
+  let own_plan = match dedicated_group_plan(spec: lab_spec) {
+    ApplyPlanReady { legs } => legs
+    ApplyPlanRefused { step: _, reason: _ } => []
+  }
+  let standing_legs = match deploy_apply_directories_plan(spec: lab_spec, plan: deploy_witness_full_install_plan(spec: lab_spec)) {
+    ApplyPlanReady { legs } => legs
+    ApplyPlanRefused { step: _, reason: _ } => []
+  }
+  let in_own = any(own_plan, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
+  let not_in_standing = !any(standing_legs, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
+  let owner = owned_directory_owner(t: t)
+  in_own && not_in_standing
+    && (owner.group as String) == (fleet_posix_worker_shared_group_name as String)
+    && (owner.group as String) != (host_group as String)
 }
 
 fn refuses_all(dirs: List<OwnedDirectoryTarget>, host_user: NonEmptyStr, host_group: NonEmptyStr, expected: Int) -> Bool {
