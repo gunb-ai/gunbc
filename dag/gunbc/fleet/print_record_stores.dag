@@ -20,7 +20,7 @@ import gunbc.fleet.print_request {
   PrintRequest, PrintRequestRecord, print_attempt_id, request_record_name, record_matches, field, field_is,
   completion_matches, plates_from_names,
 }
-import std.algebra { non_empty_to_list }
+import std.algebra { non_empty_to_list, FreeSemigroup }
 
 // THE PRINT REQUEST RECORDS AND THE COMPLETION RECORDS, two plain-file record stores sealed in place
 // (operator ruling 2026-10-24: no format change). Each is a member of the printer-starts parent
@@ -153,6 +153,14 @@ fn print_request_read(store: PrintRequestStore, request: PrintRequest) -> Record
   }
 }
 
+// v4 names its plates in print order. A v3 record, written before a request could name several, named one
+// "plate" and reads as that one plate: its request id, artifact and attempt are unchanged, so a request
+// started under v3 still converges (completion, observation) with no second print.
+fn recorded_plates(v: JsonValue, v4: Bool) -> FreeSemigroup<NonEmptyStr>? {
+  if v4 { match json_field_string_list(obj: v, key: "plates") { FieldRead { value: names } => plates_from_names(names: names) _ => none } }
+  else { match field(v: v, key: "plate") { Present { value: x } => plates_from_names(names: [x as String]) Absent => none } }
+}
+
 // WHAT A STORED REQUEST RECORD SAYS, read from its bytes alone, so old and new shapes are judged without a store.
 fn decode_request_record(text: String, request: PrintRequest) -> RecordRead {
   match parse_json_document(s: text) {
@@ -160,14 +168,9 @@ fn decode_request_record(text: String, request: PrintRequest) -> RecordRead {
     JsonDocumentParsed { value: v } => {
       let request_id = match field(v: v, key: "request_id") { Present { value: x } => x Absent => return missing(name: "request_id") }
       let root = match field(v: v, key: "root") { Present { value: x } => x Absent => return missing(name: "root") }
-      // v4 names its plates in print order. A v3 record, written before a request could name several,
-      // named one "plate" and reads as that one plate: its request id, artifact and attempt are unchanged,
-      // so a request started under v3 still converges (completion, observation) with no second print.
-      let plates = if field_is(v: v, key: "schema", expected: "gunbc.print-request-record.v4") {
-        match json_field_string_list(obj: v, key: "plates") { FieldRead { value: names } => match plates_from_names(names: names) { Present { value: ps } => ps Absent => return missing(name: "plates") } _ => return missing(name: "plates") }
-      } else if field_is(v: v, key: "schema", expected: "gunbc.print-request-record.v3") {
-        match field(v: v, key: "plate") { Present { value: x } => match plates_from_names(names: [x as String]) { Present { value: ps } => ps Absent => return missing(name: "plate") } Absent => return missing(name: "plate") }
-      } else { return RecordRefused { cause: "Request record declares neither schema gunbc.print-request-record.v4 nor its predecessor v3" } }
+      let v4 = field_is(v: v, key: "schema", expected: "gunbc.print-request-record.v4")
+      if !v4 && !field_is(v: v, key: "schema", expected: "gunbc.print-request-record.v3") { return RecordRefused { cause: "Request record declares neither schema gunbc.print-request-record.v4 nor its predecessor v3" } }
+      let plates = match recorded_plates(v: v, v4: v4) { Present { value: ps } => ps Absent => return missing(name: if v4 { "plates" } else { "plate" }) }
       let recipe = match field(v: v, key: "recipe") { Present { value: x } => x Absent => return missing(name: "recipe") }
       let printer = match field(v: v, key: "printer") { Present { value: x } => x Absent => return missing(name: "printer") }
       let revision = match field(v: v, key: "source_revision") { Present { value: x } => x Absent => return missing(name: "source_revision") }
