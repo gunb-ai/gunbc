@@ -1,0 +1,596 @@
+module gunbc.roadmap.roadmap_serve_readiness
+
+// IS THIS INSTANCE fit to serve the roadmap surfaces it holds? (gunbc.roadmap.roadmap_serve
+// served_observation_surface_response_for_instance, R6 served-roadmap-surfaces-say-what-they-read
+// leaf L2 readiness.)
+//
+// WHY A SECOND PROBE BESIDE /healthz IS NOT A SECOND ROUTE BESIDE A MODELED ONE. /healthz answers a
+// different question and is answered by a different authority: it is the STARTUP FINGERPRINT — which
+// revision this process is, read out of what it printed at start (gunbc.live_deploy.readiness
+// observe_service_readiness_from_healthz, and healthz_body_verdict's fixed order
+// parse -> identity -> revision -> surface). It stays exactly that; nothing here changes it. What
+// /healthz CANNOT answer is whether the bytes the process will hand out are usable: a process can be
+// up, on the right revision, holding the right bundle, and be about to answer every stored surface
+// with a 503 because the index on disk is absent, unreadable, older than the horizon, or dated after
+// the clock. That is the question the deploy needs answered BEFORE it calls a release good, and
+// today it is answered nowhere: the readiness a deploy reads is the fingerprint alone.
+//
+// TYPED, NOT BOOLEAN, AND NOT A STRING THE CALLER GREPS. The answer is the canonical
+// gunbc.readiness.Readiness coproduct: Ready carries the account (what was read, when, from which
+// source, under which release, folded against which acceptance log, at what age against which
+// declared horizon); Pending carries the located reason NOT YET ready, and each arm says which;
+// Refused carries the located reason that waiting will not fix. Pending and Refused are the two
+// answers the ticket's third red control turns on: a refused authority projection makes this REFUSE,
+// and it may never answer Ready.
+//
+// THE STATUS IS THE COARSE GATE; THE BODY IS THE TYPED TRUTH. Ready answers 200; Pending and Refused
+// both answer 503, because to an orchestrator they both mean "do not put traffic here yet" — and
+// neither can be mistaken for readiness by a caller that reads only the status. Which of the two it
+// is, and why, is in the body, in the arm the reply names. The remedy differs (Pending: wait for the
+// next tick; Refused: go look), and a remedy is never carried in a status code.
+//
+// ONE JUDGEMENT, TWO CALLERS, NO SECOND LAW. The instance answers it at /readyz (this module's
+// roadmap_serve_readiness_response_over), and the deploy reads that same reply back and folds it into
+// the readiness it judges a release on (gunbc.live_deploy.readiness
+// service_readiness_with_served_roadmap_readiness, over the one modeled probe fold
+// live_deploy_healthz_get_for_url's transport family). The reply is a wire contract with a closed
+// vocabulary and its own decode that FAILS CLOSED: a "ready" that cannot name its source is refused,
+// so a truncated or forged answer cannot become a green deploy.
+
+import std.types { String, Int, Bool, NonEmptyStr, CommitSha }
+import std.measure { second_count }
+import std.optional { Present, Absent }
+import gunbc.readiness { Readiness, Ready, Pending, Refused }
+import extdeps.clock { ClockUnixMillisRead, clock_unix_millis_read }
+import extdeps.http.server { ServeHttpResponse, application_json_utf8 }
+import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, serialize_json }
+import extdeps.languages.json.parse {
+  parse_json_document, json_field_string, JsonDocumentParsed, JsonDocumentUnreadable,
+  json_document_gap_text, FieldRead, FieldAbsent, FieldMalformed,
+}
+import gunbc.live_deploy.belt_cadence { belt_standings_refresh_staleness_horizon }
+import gunbc.roadmap.roadmap_authority {
+  RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
+}
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.roadmap.roadmap_served_observation {
+  ServedObservationRead, ServedObservationPresent, ServedObservationAbsent, ServedObservationUnreadable,
+  ServedObservationFreshness,
+  ObservationCurrent, ObservationStale, ObservationStaleByAge, ObservationUnparseable,
+  ObservationFreshnessUnread,
+  served_observation_read_for_instance, served_observation_events_for_instance,
+  served_observation_freshness_for_read, served_observation_age_verdict_over,
+  served_observation_admit_instant,
+  served_provenance_age_word, served_provenance_source_head_word,
+  served_provenance_release_identity_word, served_provenance_acceptance_log_word,
+  served_provenance_identity_word, served_provenance_fields, served_provenance_headers,
+  served_provenance_attach,
+}
+
+// THE ROUTE. Declared here, next to the probe it answers, and mounted by
+// gunbc.roadmap.roadmap_serve roadmap_serve_own_route_specs — one route, one handler, one meaning.
+data roadmap_serve_readiness_path: NonEmptyStr = "/readyz"
+
+// The surface name the L1 provenance headers carry for this route
+// (gunbc.roadmap.roadmap_served_observation served_provenance_fields). It is a surface like any
+// other, so the account it states is spelled by the same authority and cannot drift from the
+// surfaces' own.
+data served_readiness_surface_name: String = "serve_readiness"
+
+// THE REPLY CONTRACT. A version member, not a bare shape: the decode below refuses anything else, so
+// an old serve answering an old vocabulary is REFUSED by a new deploy rather than misread as one of
+// the three arms (gunbc.design_argument::fail_closed).
+data served_readiness_schema: String = "roadmap-serve-readiness/v1"
+
+data served_readiness_ready_word: String = "ready"
+data served_readiness_pending_word: String = "pending"
+data served_readiness_refused_word: String = "refused"
+
+// WHAT MAKES A BODY AN ANSWER THIS ROUTE GAVE. The one place the readiness document's identity is
+// spelled, so the probe's fold and the probe's transport routing (gunbc.live_deploy.readiness
+// healthz_effective_read_from_status_body) ask the same question of a body and cannot drift: a body is
+// a readiness reply exactly when it carries this schema member. Everything else on /readyz — a proxy's
+// 502, a foreign listener's page — is not an answer, and is refused as one.
+fn roadmap_serve_readiness_reply_document(body: String) -> Bool {
+  match parse_json_document(s: body) {
+    JsonDocumentUnreadable { gap: _ } => false
+    JsonDocumentParsed { value: doc } =>
+      match served_readiness_required_member(doc: doc, key: "schema") {
+        Present { value: schema } => schema == served_readiness_schema
+        Absent => false
+      }
+  }
+}
+
+// WHAT A READY ANSWER MUST PROVE. These are the same fields the surfaces state about themselves
+// (served_provenance_fields), reached through the same word-folds, so the probe and the surfaces
+// cannot disagree about what they read: the readiness answer that invents its own account is a
+// second authority over one fact. `acceptance_log` carries the head, or the refusal that stopped the
+// fold from reading it — the fold cannot record both and the index decode refuses a source that does
+// (served_observation_source_of_members), so a Ready here always names exactly one.
+type RoadmapServeReadyEvidence {
+  observed_at: String
+  snapshot_identity: String
+  source_head: String
+  release_identity: String
+  acceptance_log: String
+  age_secs: String
+  horizon_secs: String
+}
+
+// THE HORIZON, IN THE ONE SPELLING BOTH SIDES USE. The serve renders this and the deploy requires the
+// reply to name EXACTLY it: a reply that says "ready" against a horizon this process does not read is
+// answering under a law that is not the one belt_cadence declares, and accepting it would let a serve
+// that copied a stale constant, or one from a build before the cadence moved, certify itself ready.
+// Rendered from the declared Second here and nowhere else, so the number is never restated — the rule
+// ctrl gave L1 for the surfaces' own horizon field.
+fn served_readiness_declared_horizon_word() -> String {
+  to_string(second_count(s: belt_standings_refresh_staleness_horizon))
+}
+
+// NOT YET, WITH THE REASON THAT EXPLAINS THE WAITING. Every arm here is a state the NEXT TICK can
+// legitimately end; that is what makes it Pending rather than Refused (gunbc.readiness: "Pending is
+// 'not yet' and does not choose a remedy").
+type RoadmapServeReadinessPending
+  = ServeBytesAbsent
+  // THE INDEX IS ON DISK AND ITS OWN READER REFUSES IT. Pending, and deliberately so, on a reason
+  // that is only visible from the deploy's side of this route. The fold rewrites the index on every
+  // tick, so the remedy for bytes the reader refuses is the same fold that produced them: waiting
+  // ends it. Making this a Refusal would turn the v3 schema bump into a HARD deploy failure for as
+  // long as a stored v2 index survives (one tick, bounded by belt_standings_refresh_backstop plus
+  // belt_tick_cadence plus belt_tick_run_bound), where the surfaces beside it answer 503 and the
+  // deploy still lands. The located reason the decoder computed is carried, not summarised, so
+  // "served observation schema is unknown" and "identity does not match its members" stay apart, and
+  // a fold that never produces readable bytes still ends at the deploy's own poll bound -- waiting
+  // has a deadline here, it is just not this fold's to set.
+  | ServeBytesUnusable { reason: String }
+  | ServeBytesStaleByEvent { observed_at: String, newest_event_at: String }
+  | ServeBytesOverAge { observed_at: String, horizon_secs: Int }
+  | ServeObservedAtUnparseable { observed_at: String }
+
+// NO AMOUNT OF WAITING FIXES THIS. Named apart from Pending because a caller that polled through a
+// refusal is a caller that hid a broken authority behind a timeout. Both arms are a refusal to JUDGE,
+// not a negative answer about the bytes: the authority the answer speaks under refused, or the clock
+// the age law needs could not be read (which includes an index dated after the present -- the next
+// tick stamps it with the same unreadable clock, so waiting is not the remedy).
+type RoadmapServeReadinessRefusal
+  = ServeProjectionRefused { detail: String }
+  | ServeAgeLawRefused { reason: String }
+
+type RoadmapServeReadiness = Readiness<RoadmapServeReadyEvidence, RoadmapServeReadinessPending, RoadmapServeReadinessRefusal>
+
+// THE ARM, IN ONE WORD, FOR THE BODY AND FOR THE LOG LINE. Total over both coproducts, so a new arm
+// breaks this fold and cannot be silently rendered as "something went wrong".
+fn roadmap_serve_readiness_arm_word(pending: RoadmapServeReadinessPending) -> String {
+  match pending {
+    ServeBytesAbsent => "bytes_absent"
+    ServeBytesUnusable { reason: _ } => "bytes_unusable"
+    ServeBytesStaleByEvent { observed_at: _, newest_event_at: _ } => "bytes_stale_by_event"
+    ServeBytesOverAge { observed_at: _, horizon_secs: _ } => "bytes_over_age"
+    ServeObservedAtUnparseable { observed_at: _ } => "observed_at_unparseable"
+  }
+}
+
+fn roadmap_serve_readiness_refusal_word(refusal: RoadmapServeReadinessRefusal) -> String {
+  match refusal {
+    ServeProjectionRefused { detail: _ } => "projection_refused"
+    ServeAgeLawRefused { reason: _ } => "age_law_refused"
+  }
+}
+
+// THE LOCATED FACT AND THE REMEDY, IN ONE LINE. Every payload the arm carries is stated, because a
+// not-ready that says only "not ready" is the defect #17829 recorded against /projection.json: an
+// operator reading this must be able to tell WHICH law declined and against WHAT value, and must be
+// able to tell the two negatives apart. The remedy is then a projection of a fact the coproduct
+// already carries -- whether to wait -- not a second judgement.
+fn roadmap_serve_readiness_pending_detail(pending: RoadmapServeReadinessPending) -> String {
+  match pending {
+    ServeBytesAbsent =>
+      "no served observation index has been published yet: wait for the next belt tick to write it"
+    ServeBytesUnusable { reason } =>
+      join(
+        [
+          "the stored served observation index is refused by its own reader: ",
+          reason,
+          "; wait for the next belt tick to rewrite it, and if it persists the fold is writing bytes its own reader refuses",
+        ],
+        "",
+      )
+    ServeBytesStaleByEvent { observed_at: o, newest_event_at: n } =>
+      join(
+        [
+          "the stored observation predates the newest event: observed ",
+          o,
+          ", newest event ",
+          n,
+          "; wait for the next belt tick to fold the newer events",
+        ],
+        "",
+      )
+    ServeBytesOverAge { observed_at: o, horizon_secs: h } =>
+      join(
+        [
+          "the stored observation is older than the declared freshness horizon of ",
+          to_string(h),
+          "s: observed ",
+          o,
+          "; wait for the next belt tick to re-publish, and if it persists the refresh cadence is not running",
+        ],
+        "",
+      )
+    ServeObservedAtUnparseable { observed_at: o } =>
+      join(
+        [
+          "the stored observed_at is not a canonical RFC 3339 UTC instant: ",
+          o,
+          "; wait for the next belt tick to rewrite the stamp, and if it persists the producer is writing stamps it cannot itself parse",
+        ],
+        "",
+      )
+  }
+}
+
+fn roadmap_serve_readiness_detail_word(refusal: RoadmapServeReadinessRefusal) -> String {
+  match refusal {
+    ServeProjectionRefused { detail } => join(["the authority projection this entry was given refused: ", detail], "")
+    ServeAgeLawRefused { reason } => join(["the freshness law could not be judged: ", reason], "")
+  }
+}
+
+// THE PROBE, PURE. Read, event law's verdict, clock instant and the plan this entry was given are all
+// SUPPLIED, so a witness drives every arm — absent, unreadable, stale by event, over age,
+// unparseable, refused clock, refused projection — without a host in sight
+// (gunbc.design_argument::witness_one_interface). The boundary fold below is the only caller that
+// reads a host or a clock.
+//
+// THE ORDER IS THE LAW, AND IT IS WHY A REFUSED PROJECTION CANNOT BECOME READY:
+//  1. the authority first — a plan that refused is not a plan, and nothing read off disk can
+//     substitute for the authority the answer is supposed to speak under;
+//  2. then the bytes — absent is "not yet", anything the decoder refused is "no";
+//  3. then the two freshness laws in the order the surfaces apply them, event law first, and THE AGE
+//     LAW ALWAYS APPLIES HERE. The surfaces apply the age gate to their STATUS only on the two
+//     surfaces ctrl admits roadmap work items against (served_observation_verdict); readiness is not
+//     one of those surfaces and has no status law to protect — answering Ready from bytes older than
+//     the declared horizon would be the exact defect the first red control exists to catch.
+fn roadmap_serve_readiness_probe(
+  plan: RoadmapAuthorityProjection,
+  read: ServedObservationRead,
+  freshness: ServedObservationFreshness,
+  now: ClockUnixMillisRead,
+) -> RoadmapServeReadiness {
+  match plan {
+    RoadmapAuthorityProjectionRefused { detail } =>
+      Refused { cause: ServeProjectionRefused { detail: detail } }
+    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } =>
+      match read {
+        ServedObservationAbsent => Pending { cause: ServeBytesAbsent }
+        ServedObservationUnreadable { reason } => Pending { cause: ServeBytesUnusable { reason: reason } }
+        ServedObservationPresent { index } =>
+          match served_observation_verdict_for_readiness(freshness: freshness, observed_at: index.observed_at, now: now) {
+            ObservationStale { observed_at: o, newest_event_at: n } =>
+              Pending { cause: ServeBytesStaleByEvent { observed_at: o, newest_event_at: n } }
+            ObservationStaleByAge { observed_at: o, horizon: h } =>
+              Pending { cause: ServeBytesOverAge { observed_at: o, horizon_secs: second_count(s: h) } }
+            ObservationUnparseable { observed_at: o } =>
+              Pending { cause: ServeObservedAtUnparseable { observed_at: o } }
+            ObservationFreshnessUnread { reason } =>
+              Refused { cause: ServeAgeLawRefused { reason: reason } }
+            ObservationCurrent =>
+              Ready {
+                evidence: RoadmapServeReadyEvidence {
+                  observed_at: index.observed_at,
+                  snapshot_identity: served_provenance_identity_word(read: read),
+                  source_head: served_provenance_source_head_word(read: read),
+                  release_identity: served_provenance_release_identity_word(read: read),
+                  acceptance_log: served_provenance_acceptance_log_word(read: read),
+                  age_secs: served_provenance_age_word(read: read, now: now),
+                  horizon_secs: served_readiness_declared_horizon_word(),
+                },
+              }
+          }
+      }
+  }
+}
+
+// THE TWO LAWS, COMPOSED FOR A CALLER THAT HAS NO STATUS LAW TO PROTECT. The event law already
+// refused (stale by event, unparseable, unread) answers first and unchanged; only bytes the event law
+// called current go on through the age gate. This is served_observation_verdict's composition with
+// the per-surface kind gate removed — and it is a SEPARATE fn rather than a widened one because that
+// gate is what ctrl admits for the surfaces' statuses, and widening it there would change what
+// /standings.json and / are allowed to answer (the side-chat verdict on this leaf's first head).
+//
+// THE STORED STAMP IS JUDGED HERE, BY READINESS, BEFORE THE EVENT LAW'S VERDICT IS READ. The index
+// decoder requires `observed_at` to be a string and verifies the record's identity, but it does NOT
+// parse the stamp (roadmap_served_observation served_observation_index_of_members), so a stored index
+// can be perfectly digest-consistent and still carry an inadmissible instant. The event law reports
+// that pair as ObservationFreshnessUnread — the two instants cannot be compared — and for a SURFACE
+// that is a 409, which is right: the surface cannot state an age it cannot measure. For READINESS a
+// Refusal would be wrong, because the fold rewrites `observed_at` on every tick: the remedy is the
+// next tick, which is the definition this leaf gives Pending ("not yet", the caller waits). A
+// malformed stored stamp therefore becomes ObservationUnparseable here, which the probe maps to
+// Pending / `observed_at_unparseable`, so the same stamp cannot be Pending when the event log is empty
+// and terminal Refused when it is not. Two things are preserved by the position of this match:
+// projection refusal still takes precedence (the probe judges the plan before calling this fold), and
+// an event-log reader that refused beside a WELL-SPELLED stamp still answers ObservationFreshnessUnread
+// and is still refused — only the stamp's own inadmissibility is re-classified.
+fn served_observation_verdict_for_readiness(freshness: ServedObservationFreshness, observed_at: String, now: ClockUnixMillisRead) -> ServedObservationFreshness {
+  match served_observation_admit_instant(text: observed_at) {
+    Absent => ObservationUnparseable { observed_at: observed_at }
+    Present { value: _ } =>
+      match freshness {
+        ObservationCurrent => served_observation_age_verdict_over(observed_at: observed_at, now: now)
+        _ => freshness
+      }
+  }
+}
+
+// THE HOST BOUNDARY: one read of the index, one read of the events, ONE read of the clock, then the
+// pure probe. Same shape as served_observation_surface_response_for_instance, so the two cannot
+// disagree by measuring "now" twice.
+fn roadmap_serve_readiness_for_instance(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection) -> RoadmapServeReadiness {
+  let read = served_observation_read_for_instance(instance: instance)
+  let freshness = served_observation_freshness_for_read(read: read, events: served_observation_events_for_instance(instance: instance))
+  roadmap_serve_readiness_probe(plan: plan, read: read, freshness: freshness, now: clock_unix_millis_read())
+}
+
+// THE BODY. `readiness` is the closed three-word vocabulary the decode admits; `arm` is the located
+// fact (bytes_absent, bytes_over_age, age_law_refused, ...) and `detail` the prose that says what to
+// do. A Ready carries the account and no prose: the account IS the proof, and prose beside it is how
+// a fabricated "ready" gets written.
+//
+// THE BODY NAMES NO ANSWERING IDENTITY. Which release and which surface bundle this process is, is
+// /healthz's answer, spelled once at startup from the bytes the ingress rendered
+// (gunbc.running_release_identity running_release_healthz_members, held in
+// gunbc.roadmap.roadmap_ingress HttpIngressBinding.answered_before_evaluation and executed at the real
+// route by test.claim.roadmap.roadmap_serve_healthz_served_plan_witness
+// .every_comparing_party_agrees_on_the_tree_surface_the_process_publishes). This route does not restate
+// it: a per-request restatement of a startup fact means re-rendering the whole tree on every poll, and
+// a poll that outlasts its own deadline answers nothing at all. What this route states is what only it
+// can state — the account of the stored snapshot it read.
+fn roadmap_serve_readiness_json_value(readiness: RoadmapServeReadiness) -> JsonValue {
+  match readiness {
+    Ready { evidence: e } =>
+      json_object(members: [
+        json_kv(key: "schema", value: json_string(s: served_readiness_schema)),
+        json_kv(key: "readiness", value: json_string(s: served_readiness_ready_word)),
+        json_kv(key: "arm", value: json_string(s: "bytes_current")),
+        json_kv(key: "surface", value: json_string(s: served_readiness_surface_name)),
+        json_kv(key: "observed_at", value: json_string(s: e.observed_at)),
+        json_kv(key: "snapshot_identity", value: json_string(s: e.snapshot_identity)),
+        json_kv(key: "source_head", value: json_string(s: e.source_head)),
+        json_kv(key: "release_identity", value: json_string(s: e.release_identity)),
+        json_kv(key: "acceptance_log", value: json_string(s: e.acceptance_log)),
+        json_kv(key: "age_secs", value: json_string(s: e.age_secs)),
+        json_kv(key: "freshness_horizon_secs", value: json_string(s: e.horizon_secs)),
+      ]),
+    Pending { cause: p } =>
+      json_object(members: [
+        json_kv(key: "schema", value: json_string(s: served_readiness_schema)),
+        json_kv(key: "readiness", value: json_string(s: served_readiness_pending_word)),
+        json_kv(key: "arm", value: json_string(s: roadmap_serve_readiness_arm_word(pending: p))),
+        json_kv(key: "surface", value: json_string(s: served_readiness_surface_name)),
+        json_kv(key: "detail", value: json_string(s: roadmap_serve_readiness_pending_detail(pending: p))),
+      ]),
+    Refused { cause: r } =>
+      json_object(members: [
+        json_kv(key: "schema", value: json_string(s: served_readiness_schema)),
+        json_kv(key: "readiness", value: json_string(s: served_readiness_refused_word)),
+        json_kv(key: "arm", value: json_string(s: roadmap_serve_readiness_refusal_word(refusal: r))),
+        json_kv(key: "surface", value: json_string(s: served_readiness_surface_name)),
+        json_kv(key: "detail", value: json_string(s: roadmap_serve_readiness_detail_word(refusal: r))),
+      ])
+  }
+}
+
+fn roadmap_serve_readiness_body(readiness: RoadmapServeReadiness) -> String {
+  serialize_json(v: roadmap_serve_readiness_json_value(readiness: readiness))
+}
+
+// THE STATUS: the coarse gate only. Ready is 200; both negatives are 503 — "do not route here" — and
+// which of the two it was is in the body, where the remedy lives.
+fn roadmap_serve_readiness_status(readiness: RoadmapServeReadiness) -> Int {
+  match readiness {
+    Ready { evidence: _ } => 200
+    Pending { cause: _ } => 503
+    Refused { cause: _ } => 503
+  }
+}
+
+// THE SERVED ANSWER, WITH THE SAME ACCOUNT OF ITSELF the surfaces carry. The provenance mark is the
+// one L1 built; a refused mark downgrades the whole answer to a located 503 rather than serving a
+// surface whose account could not be spelled (served_provenance_attach).
+fn roadmap_serve_readiness_response_over(
+  instance: HostDashboardInstance,
+  plan: RoadmapAuthorityProjection,
+) -> ServeHttpResponse {
+  let read = served_observation_read_for_instance(instance: instance)
+  let freshness = served_observation_freshness_for_read(read: read, events: served_observation_events_for_instance(instance: instance))
+  let now = clock_unix_millis_read()
+  let readiness = roadmap_serve_readiness_probe(plan: plan, read: read, freshness: freshness, now: now)
+  let answered = ServeHttpResponse {
+    status: roadmap_serve_readiness_status(readiness: readiness),
+    content_type: application_json_utf8,
+    body: roadmap_serve_readiness_body(readiness: readiness),
+    headers: [],
+  }
+  let mark = served_provenance_headers(fields: served_provenance_fields(read: read, surface: served_readiness_surface_name, verdict: readiness_verdict_for_mark(freshness: freshness, read: read, now: now), now: now))
+  served_provenance_attach(response: answered, mark: mark)
+}
+
+// THE VERDICT THE HEADERS STATE. Readiness applies the age law unconditionally, so the headers state
+// the composed verdict the probe actually judged — not the event law alone, which would let the
+// headers say `current` on bytes the body calls too old.
+fn readiness_verdict_for_mark(freshness: ServedObservationFreshness, read: ServedObservationRead, now: ClockUnixMillisRead) -> ServedObservationFreshness {
+  match read {
+    ServedObservationPresent { index } => served_observation_verdict_for_readiness(freshness: freshness, observed_at: index.observed_at, now: now)
+    _ => freshness
+  }
+}
+
+// ── THE DEPLOY'S SIDE OF THE CONTRACT ────────────────────────────────────────────────────────────
+//
+// The reply a deploy reads back is EXTERNAL DATA, and it is decoded like one: fail closed, name the
+// gap, never reconstruct the remote's judgement from a word that happened to appear. That is why the
+// not-ready answers below are NOT re-typed into RoadmapServeReadinessPending — the serve's arm is the
+// serve's assertion, quoted (`arm`, `detail`) and passed on, not a fact this process computed and
+// gets to re-name. The only judgement the deploy makes is its own: Ready needs a complete account,
+// and an account with a hole in it is unreadable.
+// THE REPLY CARRIES NO ANSWERING IDENTITY, AND THE ROUTE IS STILL ROUTED AS AN ANSWER. Who is answering
+// is /healthz's fact, from the one startup render; the deploy gates on it there
+// (gunbc.live_deploy.readiness observe_service_readiness_from_healthz, which compares the read identity
+// against the candidate's revision AND surface digest) and does not need it repeated here, at the price
+// of a render per poll. What keeps a 503 readiness reply from being truncated into an answered-unhealthy
+// detail by the one modeled probe fold (gunbc.live_deploy.readiness
+// healthz_effective_read_from_status_body) is instead the schema member the reply always carries: the
+// fold asks roadmap_serve_readiness_reply_document, this module's own spelling of "a reply this route
+// gave", so an answer survives its status without this route claiming an identity it did not compute.
+type RoadmapServeReadinessReply
+  = ServeReadinessReplyReady { evidence: RoadmapServeReadyEvidence }
+  | ServeReadinessReplyPending { arm: String, detail: String }
+  | ServeReadinessReplyRefused { arm: String, detail: String }
+  | ServeReadinessReplyUnreadable { reason: String }
+  | ServeReadinessReplyTransportRefused { detail: String }
+
+fn served_readiness_required_member(doc: JsonValue, key: String) -> String? {
+  match json_field_string(obj: doc, key: key) {
+    FieldRead { value: v } => if v == "" { Absent } else { Present { value: v } }
+    FieldAbsent => Absent
+    FieldMalformed { cause: _ } => Absent
+  }
+}
+
+fn served_readiness_missing(reason: String) -> RoadmapServeReadinessReply {
+  ServeReadinessReplyUnreadable { reason: reason }
+}
+
+// THE DECODE, TOTAL AND FAIL CLOSED. Every member a ready answer must prove is required non-empty;
+// the first hole names itself. `arm` and `detail` are required on all three answers, so there is no
+// reply this fold renders as a bare status.
+fn roadmap_serve_readiness_of_body(body: String) -> RoadmapServeReadinessReply {
+  match parse_json_document(s: body) {
+    JsonDocumentUnreadable { gap } =>
+      served_readiness_missing(join(["the served readiness reply is ", json_document_gap_text(gap: gap)], ""))
+    JsonDocumentParsed { value: doc } =>
+      match served_readiness_required_member(doc: doc, key: "schema") {
+        Absent => served_readiness_missing("the served readiness reply names no schema")
+        Present { value: schema } =>
+          if schema != served_readiness_schema {
+            served_readiness_missing(join(["the served readiness reply names an unknown schema: ", schema], ""))
+          } else {
+            match served_readiness_required_member(doc: doc, key: "readiness") {
+              Absent => served_readiness_missing("the served readiness reply names no readiness")
+              Present { value: word } =>
+                match served_readiness_required_member(doc: doc, key: "arm") {
+                  Absent => served_readiness_missing("the served readiness reply names no arm")
+                  Present { value: arm } =>
+                    if word == served_readiness_ready_word {
+                      served_readiness_ready_reply(doc: doc)
+                    } else if word == served_readiness_pending_word {
+                      served_readiness_not_ready_reply(doc: doc, arm: arm, is_pending: true)
+                    } else if word == served_readiness_refused_word {
+                      served_readiness_not_ready_reply(doc: doc, arm: arm, is_pending: false)
+                    } else {
+                      served_readiness_missing(join(["the served readiness reply names an unknown readiness: ", word], ""))
+                    }
+                }
+            }
+          }
+      }
+  }
+}
+
+fn served_readiness_ready_reply(doc: JsonValue) -> RoadmapServeReadinessReply {
+  match served_readiness_required_member(doc: doc, key: "observed_at") {
+    Absent => served_readiness_missing("a ready served readiness reply names no observed_at")
+    Present { value: observed_at } =>
+      match served_readiness_required_member(doc: doc, key: "snapshot_identity") {
+        Absent => served_readiness_missing("a ready served readiness reply names no snapshot_identity")
+        Present { value: snapshot_identity } =>
+          match served_readiness_required_member(doc: doc, key: "source_head") {
+            Absent => served_readiness_missing("a ready served readiness reply names no source_head")
+            Present { value: source_head } =>
+              match served_readiness_required_member(doc: doc, key: "release_identity") {
+                Absent => served_readiness_missing("a ready served readiness reply names no release_identity")
+                Present { value: release_identity } =>
+                  match served_readiness_required_member(doc: doc, key: "acceptance_log") {
+                    Absent => served_readiness_missing("a ready served readiness reply names no acceptance_log")
+                    Present { value: acceptance_log } =>
+                      match served_readiness_required_member(doc: doc, key: "age_secs") {
+                        Absent => served_readiness_missing("a ready served readiness reply names no age_secs")
+                        Present { value: age_secs } =>
+                          match served_readiness_required_member(doc: doc, key: "freshness_horizon_secs") {
+                            Absent => served_readiness_missing("a ready served readiness reply names no freshness_horizon_secs")
+                            Present { value: horizon_secs } =>
+                              if horizon_secs != served_readiness_declared_horizon_word() {
+                                served_readiness_missing(join(
+                                  [
+                                    "the served readiness reply states a freshness horizon of ",
+                                    horizon_secs,
+                                    "s, and this process reads ",
+                                    served_readiness_declared_horizon_word(),
+                                    "s from belt_cadence: the reply was judged under a law that is not the declared one",
+                                  ],
+                                  "",
+                                ))
+                              } else {
+                                ServeReadinessReplyReady {
+                                  evidence: RoadmapServeReadyEvidence {
+                                    observed_at: observed_at,
+                                    snapshot_identity: snapshot_identity,
+                                    source_head: source_head,
+                                    release_identity: release_identity,
+                                    acceptance_log: acceptance_log,
+                                    age_secs: age_secs,
+                                    horizon_secs: horizon_secs,
+                                  },
+                                }
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+      }
+  }
+}
+
+fn served_readiness_not_ready_reply(doc: JsonValue, arm: String, is_pending: Bool) -> RoadmapServeReadinessReply {
+  match served_readiness_required_member(doc: doc, key: "detail") {
+    Absent => served_readiness_missing("the served readiness reply names no detail beside its arm")
+    Present { value: detail } =>
+      if is_pending {
+        ServeReadinessReplyPending { arm: arm, detail: detail }
+      } else {
+        ServeReadinessReplyRefused { arm: arm, detail: detail }
+      }
+  }
+}
+
+// THE WORDS THE DEPLOY STATES when the probe itself could not be answered — kept here, beside the
+// contract they describe, so the answer to "what did the deploy read?" is one read away.
+fn served_readiness_reply_reason(reply: RoadmapServeReadinessReply) -> String {
+  match reply {
+    ServeReadinessReplyReady { evidence: e } =>
+      join(
+        [
+          "ready at ",
+          e.observed_at,
+          " (age ",
+          e.age_secs,
+          "s against the declared ",
+          e.horizon_secs,
+          "s horizon) from source ",
+          e.source_head,
+          " under release ",
+          e.release_identity,
+          "; acceptance log ",
+          e.acceptance_log,
+        ],
+        "",
+      )
+    ServeReadinessReplyPending { arm: a, detail: d } => join(["pending: ", a, " — ", d], "")
+    ServeReadinessReplyRefused { arm: a, detail: d } => join(["refused: ", a, " — ", d], "")
+    ServeReadinessReplyUnreadable { reason } => join(["unreadable reply: ", reason], "")
+    ServeReadinessReplyTransportRefused { detail } => join(["the readiness endpoint did not answer: ", detail], "")
+  }
+}
