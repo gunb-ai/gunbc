@@ -148,28 +148,39 @@ fn print_request_read(store: PrintRequestStore, request: PrintRequest) -> Record
     FilesystemEntryListed { directory: _, name: _ } => {
       let read = Filesystem.Read(path: request_record_path(store: store, request: request))
       if !read.success { return RecordRefused { cause: "Request record listed but unreadable" } }
-      match parse_json_document(s: read.content) {
-        JsonDocumentUnreadable { gap: _ } => RecordRefused { cause: "Request record is not JSON" }
-        JsonDocumentParsed { value: v } => {
-          if !field_is(v: v, key: "schema", expected: "gunbc.print-request-record.v4") { return RecordRefused { cause: "Request record does not declare schema gunbc.print-request-record.v4" } }
-          let request_id = match field(v: v, key: "request_id") { Present { value: x } => x Absent => return missing(name: "request_id") }
-          let root = match field(v: v, key: "root") { Present { value: x } => x Absent => return missing(name: "root") }
-          let plates = match json_field_string_list(obj: v, key: "plates") { FieldRead { value: names } => match plates_from_names(names: names) { Present { value: ps } => ps Absent => return missing(name: "plates") } _ => return missing(name: "plates") }
-          let recipe = match field(v: v, key: "recipe") { Present { value: x } => x Absent => return missing(name: "recipe") }
-          let printer = match field(v: v, key: "printer") { Present { value: x } => x Absent => return missing(name: "printer") }
-          let revision = match field(v: v, key: "source_revision") { Present { value: x } => x Absent => return missing(name: "source_revision") }
-          let location = match field(v: v, key: "artifact_location") { Present { value: x } => x Absent => return missing(name: "artifact_location") }
-          let artifact = match digest_field(v: v, key: "artifact_sha256") { Present { value: x } => x Absent => return missing(name: "artifact_sha256") }
-          let attempt = match field(v: v, key: "attempt_id") { Present { value: x } => x Absent => return missing(name: "attempt_id") }
-          let recorded = PrintRequestRecord {
-            request: PrintRequest { request_id: request_id, root: root, plates: plates, recipe: recipe, printer: printer as PhysicalAssetIdentity },
-            source_revision: revision, artifact_sha256: artifact, artifact_location: location, attempt_id: attempt,
-          }
-          if !record_matches(record: recorded, request: request) { RecordRefused { cause: "This request id is recorded for a different root, plate list, recipe or printer; use a new request id" } }
-          else { if recorded.attempt_id != print_attempt_id(request: request, artifact_sha256: recorded.artifact_sha256) { RecordRefused { cause: "Recorded attempt does not derive from the recorded request and artifact" } }
-          else { RecordPresent { record: recorded } } }
-        }
+      decode_request_record(text: read.content, request: request)
+    }
+  }
+}
+
+// WHAT A STORED REQUEST RECORD SAYS, read from its bytes alone, so old and new shapes are judged without a store.
+fn decode_request_record(text: String, request: PrintRequest) -> RecordRead {
+  match parse_json_document(s: text) {
+    JsonDocumentUnreadable { gap: _ } => RecordRefused { cause: "Request record is not JSON" }
+    JsonDocumentParsed { value: v } => {
+      let request_id = match field(v: v, key: "request_id") { Present { value: x } => x Absent => return missing(name: "request_id") }
+      let root = match field(v: v, key: "root") { Present { value: x } => x Absent => return missing(name: "root") }
+      // v4 names its plates in print order. A v3 record, written before a request could name several,
+      // named one "plate" and reads as that one plate: its request id, artifact and attempt are unchanged,
+      // so a request started under v3 still converges (completion, observation) with no second print.
+      let plates = if field_is(v: v, key: "schema", expected: "gunbc.print-request-record.v4") {
+        match json_field_string_list(obj: v, key: "plates") { FieldRead { value: names } => match plates_from_names(names: names) { Present { value: ps } => ps Absent => return missing(name: "plates") } _ => return missing(name: "plates") }
+      } else if field_is(v: v, key: "schema", expected: "gunbc.print-request-record.v3") {
+        match field(v: v, key: "plate") { Present { value: x } => match plates_from_names(names: [x as String]) { Present { value: ps } => ps Absent => return missing(name: "plate") } Absent => return missing(name: "plate") }
+      } else { return RecordRefused { cause: "Request record declares neither schema gunbc.print-request-record.v4 nor its predecessor v3" } }
+      let recipe = match field(v: v, key: "recipe") { Present { value: x } => x Absent => return missing(name: "recipe") }
+      let printer = match field(v: v, key: "printer") { Present { value: x } => x Absent => return missing(name: "printer") }
+      let revision = match field(v: v, key: "source_revision") { Present { value: x } => x Absent => return missing(name: "source_revision") }
+      let location = match field(v: v, key: "artifact_location") { Present { value: x } => x Absent => return missing(name: "artifact_location") }
+      let artifact = match digest_field(v: v, key: "artifact_sha256") { Present { value: x } => x Absent => return missing(name: "artifact_sha256") }
+      let attempt = match field(v: v, key: "attempt_id") { Present { value: x } => x Absent => return missing(name: "attempt_id") }
+      let recorded = PrintRequestRecord {
+        request: PrintRequest { request_id: request_id, root: root, plates: plates, recipe: recipe, printer: printer as PhysicalAssetIdentity },
+        source_revision: revision, artifact_sha256: artifact, artifact_location: location, attempt_id: attempt,
       }
+      if !record_matches(record: recorded, request: request) { RecordRefused { cause: "This request id is recorded for a different root, plate list, recipe or printer; use a new request id" } }
+      else { if recorded.attempt_id != print_attempt_id(request: request, artifact_sha256: recorded.artifact_sha256) { RecordRefused { cause: "Recorded attempt does not derive from the recorded request and artifact" } }
+      else { RecordPresent { record: recorded } } }
     }
   }
 }
