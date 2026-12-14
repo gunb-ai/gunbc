@@ -79,9 +79,14 @@ fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
-/// Producer axis: the seed's own source. Its binary is not stable across runner slots (build paths
-/// differ), but what it is built FROM is, and the seed's behaviour is a function of that source.
-fn producer_axis(workspace: &Path) -> Result<String, String> {
+/// THE ONE whole-source-subject observation (remote-compile-reuses-the-compiler-build L2, ruling A').
+/// A sorted SHA-256 over the whole `src/v1` tree plus `Cargo.toml`/`Cargo.lock` under `subject_root`.
+/// Both lanes observe the SAME KIND of cause with THIS one function: the fast lane applies it to the
+/// workspace, the restricted remote-compile route applies it to the submitted tree. It is NOT folded
+/// with a toolchain here -- that happens once, in `compiler_identity_from_causes`, on both lanes.
+/// Its binary is not stable across runner slots (build paths differ), but what it is built FROM is.
+pub(super) fn observe_whole_source_subject(subject_root: &Path) -> Result<String, String> {
+    let workspace = subject_root;
     let mut files = Vec::new();
     walk_files(&workspace.join("src").join("v1"), &mut files)?;
     for name in ["Cargo.toml", "Cargo.lock"] {
@@ -160,13 +165,43 @@ pub(super) fn derive_key(
     let toolchain = super::emitted_closure_compile_host::probe_toolchain_identity_for_key()?;
     let build_configuration =
         hex(super::emitted_closure_compile_host::probe_build_configuration_for_key().as_bytes());
+    // THE ONE FOLD (remote-compile-reuses-the-compiler-build L2, ruling A'). Both lanes derive
+    // producer_compiler through the whole-source-subject arm over the shared observation and the
+    // observed toolchain; the fast lane observes the workspace. The fast-lane key therefore moves
+    // (a one-time cold miss per committed artifact, authorized); it stays the same KEY LAW.
+    let source_subject = observe_whole_source_subject(workspace)?;
+    let producer_compiler = crate::closure_identity::compiler_identity_from_causes(
+        &crate::closure_identity::CompilerIdentityCause::WholeSourceSubject {
+            source_subject_identity: source_subject,
+        },
+        &toolchain,
+    );
     Ok(assemble_key(AxisInputs {
-        producer_compiler: producer_axis(workspace)?,
+        producer_compiler,
         source_closure,
         toolchain,
         build_configuration,
         entry: entry.to_string(),
     }))
+}
+
+/// Derive the producer-compiler identity for a SUBMITTED tree on the restricted remote-compile route
+/// (remote-compile-reuses-the-compiler-build L2). It uses the SAME whole-source-subject observation
+/// and the SAME `compiler_identity_from_causes` fold as the fast lane's `derive_key`, so both lanes
+/// agree on the producer identity for the same tree and toolchain (the cross-lane control). The
+/// identity is DERIVED from the observed tree and the observed toolchain and never passed in: this
+/// function takes no producer identity -- only the tree to observe and the toolchain that built it.
+pub(super) fn derive_producer_identity_for_subject(
+    subject_root: &Path,
+    toolchain: &str,
+) -> Result<String, String> {
+    let source_subject = observe_whole_source_subject(subject_root)?;
+    Ok(crate::closure_identity::compiler_identity_from_causes(
+        &crate::closure_identity::CompilerIdentityCause::WholeSourceSubject {
+            source_subject_identity: source_subject,
+        },
+        toolchain,
+    ))
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -186,6 +221,7 @@ pub(super) struct Manifest {
     pub discriminating_red_held: bool,
 }
 
+#[derive(Debug)]
 pub(super) enum Lookup {
     Hit {
         executable: PathBuf,
@@ -634,6 +670,123 @@ mod tests {
             assert_ne!(k0, assemble_key(v).digest);
         }
         assert_eq!(assemble_key(base()).axes.len(), 6);
+    }
+
+    // A subject tree on disk, for the whole-source-subject observation controls.
+    fn write_subject_tree(name: &str, files: &[(&str, &str)]) -> PathBuf {
+        let root = scratch(name);
+        for (rel, body) in files {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, body).unwrap();
+        }
+        root
+    }
+
+    // CROSS-LANE CONTROL (ruling A'): both lanes observe the same KIND of whole-source-subject cause
+    // with the ONE observation function and the ONE fold, so given the same tree and toolchain they
+    // derive the SAME producer_compiler. A changed tree rekeys it (the whole subject is observed, never
+    // stale). This is the identity the restricted route keys NativeCompilerArtifactRequest on.
+    #[test]
+    fn both_lanes_derive_the_same_producer_identity_for_one_tree_and_toolchain() {
+        let tree = write_subject_tree("lanes", &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
+        let toolchain = "rustc 1.93.0; host: x86_64-unknown-linux-gnu";
+        // Restricted route: derived from the submitted tree.
+        let restricted = derive_producer_identity_for_subject(&tree, toolchain).unwrap();
+        // Fast lane: the SAME shared observation and the SAME fold, applied to the workspace (= tree).
+        let observed = observe_whole_source_subject(&tree).unwrap();
+        let fast = crate::closure_identity::compiler_identity_from_causes(
+            &crate::closure_identity::CompilerIdentityCause::WholeSourceSubject {
+                source_subject_identity: observed,
+            },
+            toolchain,
+        );
+        assert_eq!(
+            fast, restricted,
+            "the two lanes must agree on the producer identity"
+        );
+        std::fs::write(tree.join("src/v1/a.rs"), "fn a(){/*changed*/}").unwrap();
+        let changed = derive_producer_identity_for_subject(&tree, toolchain).unwrap();
+        assert_ne!(
+            restricted, changed,
+            "a changed whole source subject must rekey"
+        );
+    }
+
+    // C4 DERIVE, NEVER PASS IN: the entry point takes only the tree to observe and the observed
+    // toolchain and returns their derived identity -- there is no parameter through which a caller
+    // could hand a chosen producer identity to the key. The result is a deterministic function of the
+    // observed inputs alone.
+    #[test]
+    fn the_producer_identity_is_derived_from_observation_not_passed_in() {
+        let tree = write_subject_tree("derive", &[("src/v1/a.rs", "1")]);
+        assert_eq!(
+            derive_producer_identity_for_subject(&tree, "tc").unwrap(),
+            derive_producer_identity_for_subject(&tree, "tc").unwrap(),
+            "the same observed inputs must give the same identity"
+        );
+        assert_ne!(
+            derive_producer_identity_for_subject(&tree, "tc").unwrap(),
+            derive_producer_identity_for_subject(&tree, "other").unwrap(),
+            "a different observed toolchain rekeys -- it is never a caller-spelled producer axis"
+        );
+    }
+
+    // C5 SIX AXES AND THE OBSERVED CAUSE: the folded key keeps all six PreMaterializationIdentity
+    // axes, and its producer_compiler axis is the whole-source-subject fold of the OBSERVED tree, not
+    // a value the caller supplied.
+    #[test]
+    fn the_producer_axis_is_the_whole_subject_fold_and_the_key_carries_six_axes() {
+        let tree = write_subject_tree("axes", &[("src/v1/a.rs", "x"), ("Cargo.toml", "y")]);
+        let toolchain = "tc";
+        let derived = derive_producer_identity_for_subject(&tree, toolchain).unwrap();
+        let k = assemble_key(AxisInputs {
+            producer_compiler: derived.clone(),
+            source_closure: "sc".into(),
+            toolchain: toolchain.into(),
+            build_configuration: "bc".into(),
+            entry: "dag/e".into(),
+        });
+        assert_eq!(
+            k.axes.len(),
+            6,
+            "all six PreMaterializationIdentity axes are preserved"
+        );
+        assert_eq!(k.axes[0].0, "producer_compiler");
+        assert_eq!(
+            k.axes[0].1,
+            hex(derived.as_bytes()),
+            "the axis is the whole-subject fold"
+        );
+    }
+
+    // C6 PERSISTED ARTIFACT: a committed compiler artifact carries the executable AND its build
+    // diagnostics together; a verified Hit returns both, so a stored compiler is never reduced to a
+    // bare binary that has lost the build that made it.
+    #[test]
+    fn a_committed_artifact_persists_the_executable_and_its_build_diagnostics() {
+        let root = scratch("persist");
+        let store = root.join("store");
+        let bin = root.join("bin");
+        std::fs::write(&bin, b"the-compiler-binary").unwrap();
+        let k = key("abcd");
+        let mut m = manifest_for(&k, b"the-compiler-binary");
+        m.warning_count = 2;
+        m.warning_headers = vec!["warning: unused".into(), "warning: dead".into()];
+        m.exit_status = 0;
+        commit(&store, &k, &bin, &m).unwrap();
+        match lookup(&store, &k) {
+            Lookup::Hit {
+                executable,
+                manifest,
+            } => {
+                assert_eq!(std::fs::read(&executable).unwrap(), b"the-compiler-binary");
+                assert_eq!(manifest.warning_count, 2);
+                assert_eq!(manifest.warning_headers.len(), 2);
+                assert_eq!(manifest.binary_sha256, hex(b"the-compiler-binary"));
+            }
+            other => panic!("expected a Hit, got {other:?}"),
+        }
     }
 
     // Defect: a restored entry that fails verification stayed in place and the cold commit treated the
