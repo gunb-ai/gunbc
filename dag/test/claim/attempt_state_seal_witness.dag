@@ -8,12 +8,18 @@ import gunbc.instruments.multi_module_compile_fixture {
   inline_fixture_module,
   single_module_fixture,
   selector_all_blocking,
-  row_located_blocking_eq,
   row_census_pair,
   census_relation_count_delta,
   delta_cmp_at_least,
   delta_cmp_at_most,
-  rows_all, measure_occurrences }
+  rows_all,
+  measure_occurrences,
+  row_count,
+  selector_located,
+  severity_blocking,
+  cmp_eq,
+  measure_rows,
+}
 import std.process { ProcessExit }
 
 // THE PER-ATTEMPT DISPATCH STATE (gunbc.roadmap.roadmap_attempt_state_store) IS MINTED FROM instance+node+attempt_key
@@ -36,7 +42,7 @@ fn sf(source: String) -> RunnerFixtureManifest {
 // Same key as the seed blocking_subject_census: the class, located at its own subject, blocking
 // severity; k is the count the claim compared (0 or 1). No relaxation.
 fn seal_violations(source: String, subject: String, k: Int) -> CompileFixtureRow {
-  row_located_blocking_eq(fixture: sf(source), diagnostic_class: "SoleConstructorViolation", subject_name: subject, k: k)
+  row_count(fixture: sf(source), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_rows())
 }
 
 // Same measure as the seed blocking_delta: blocking-row count of HOSTILE minus blocking-row count
@@ -46,7 +52,7 @@ fn blocking_delta(hostile: String, safe: String, cmp: CensusDeltaCmp, k: Int) ->
 }
 
 fn located_blocking(source: String, cls: String, subject: String, k: Int) -> CompileFixtureRow {
-  row_located_blocking_eq(fixture: sf(source), diagnostic_class: cls, subject_name: subject, k: k)
+  row_count(fixture: sf(source), selector: selector_located(diagnostic_class: cls, subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_rows())
 }
 
 data baseline_source: String = "module probe_attempt_state_baseline\nimport std.types { NonEmptyStr, String }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_attempt_state_store { AttemptState, AttemptStateReady, AttemptStateUnready, AttemptStateProvision, AttemptStateReading, AttemptWorkerLog, AttemptLaunchIdentity, attempt_state_open, attempt_state_read, attempt_state_provision, attempt_state_external_path }\nimport gunbc.roadmap.roadmap_attempt_request_record { attempt_request_binding_json }\nimport gunbc.roadmap.roadmap_verification_receipt { verification_receipt_json }\nimport gunbc.roadmap.roadmap_belt_actuate { belt_publish_attempt_receipt }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"

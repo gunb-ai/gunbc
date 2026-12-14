@@ -8,12 +8,16 @@ import gunbc.instruments.multi_module_compile_fixture {
   inline_fixture_module,
   single_module_fixture,
   selector_all_blocking,
-  row_located_blocking_eq,
   row_census_pair,
   census_relation_count_delta,
   delta_cmp_at_least,
   delta_cmp_at_most,
   rows_all,
+  row_count,
+  selector_located,
+  severity_blocking,
+  cmp_eq,
+  measure_rows,
 }
 import std.process { ProcessExit }
 
@@ -36,7 +40,7 @@ fn sf(source: String) -> RunnerFixtureManifest {
 // Same key as the seed blocking_subject_census: the class, located at its own subject, blocking
 // severity; k is the count the claim compared (0 or 1). No relaxation.
 fn seal_violations(source: String, subject: String, k: Int) -> CompileFixtureRow {
-  row_located_blocking_eq(fixture: sf(source), diagnostic_class: "SoleConstructorViolation", subject_name: subject, k: k)
+  row_count(fixture: sf(source), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_rows())
 }
 
 
