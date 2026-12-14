@@ -543,6 +543,28 @@ fn filter<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> FreeMonoid<T> {
 }
 
 
+
+// THE FREE-MONOID CONCATENATION OPERATION'S CALLABLE IDENTITY at std.algebra.concat, and THE ONE
+// AUTHORITY for the primitive two-list append: this declaration carries the realization the roster
+// row RosterFreeMonoidPrimitiveCall admits the bare `concat` head to -- it does NOT delegate to
+// list_append. The body is the DEAD SELF-CALL idiom (map_insert_primitive_delegate, this file;
+// list_push above): the realization is the HostRealizedSeam selected by THIS declaration's
+// projection row (dag/std/primitive_projection.dag primitive_projection_roster,
+// primitive_list_concat keyed by declaration identity), reusing the existing interpreter arm
+// free_call.list_concat (dag/gunbc/v1/v1_interpreter_primitive_surface.dag) and the existing emit
+// bridge row list_concat -> v1_rt::rc_list_concat (dag/extdeps/languages/rust/emit.dag
+// rust_host_bridge_shapes). Population note for the collection-family migration: concat joins
+// list_push's Layer-3 population (primitives-are-one-emitter-literal); it is not a new form.
+// DO NOT route this body through list_append: fn list_append's own body (`left |> concat(right)`)
+// binds its bare `concat` head HERE -- a module-level declaration shadows the collection roster
+// rung for same-module bodies (gunbc.recurring_failure_mode::
+// a_new_module_level_fn_silently_rebinds_a_roster_admitted_bare_head) -- so delegating to
+// list_append closes a descent-proof-less mutual recursion (gunbc.recurring_failure_mode::
+// a_mutual_recursion_pair_is_emitted_without_descent_proof).
+fn concat<T>(left: FreeMonoid<T>, right: FreeMonoid<T>) -> FreeMonoid<T> {
+  concat(left: left, right: right)
+}
+
 // THE FREE-CALL FIRST ELEMENT, NAMED so a v2 call head can bind to one declaration (the same
 // discipline as `concat`). Kernel spelling `first` has no separate fn; this row is
 // the home. Import is explicit (operator ruling B, 2026-10-14); the ambient last-tier roster bind
