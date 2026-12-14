@@ -1,8 +1,8 @@
 module test.claim.serving.demand_serve_program_image_parity_wet_witness
 
 import std.types { Int, String, List }
-import std.algebra { length }
-import std.host_text { chars }
+import std.algebra { length, string_contains }
+import std.host_text { chars, starts_with }
 import gunbc.instruments.interpreted_serve_parity_probe {
   interpreted_serve_probe_announcement_prefix,
   interpreted_serve_probe_announcement_suffix,
@@ -12,6 +12,8 @@ import gunbc.instruments.interpreted_serve_parity_probe {
   interpreted_serve_probe_cpu_limit_ms_for_entry,
   interpreted_serve_probe_wall_limit_ms_for_entry,
   interpreted_serve_probe_requests_for_entry,
+  interpreted_serve_probe_ready_route_for_entry,
+  interpreted_serve_probe_idle_wait_ms,
 }
 
 
@@ -42,6 +44,16 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
     1
   } else if fixture == "freshness-409-fresh" || fixture == "freshness-409-stored" {
     0
+  } else if fixture == "cost-held-records" || fixture == "cost-held-launch-to-ready" || fixture == "cost-held-resting-memory" || fixture == "cost-held-answers-without-readings" {
+    0
+  } else if fixture == "cost-red-records-receipt-capture-silent" {
+    2
+  } else if fixture == "cost-red-records-receipt-capture-failed" {
+    2
+  } else if fixture == "cost-red-launch-to-ready-ms-removed" || fixture == "cost-red-launch-to-ready-sha-short" || fixture == "cost-red-resting-memory-sampling-twice" {
+    2
+  } else if fixture == "cost-red-launch-to-ready-route-other" || fixture == "cost-red-records-lookup-row-removed" || fixture == "cost-red-records-lookup-row-twice" || fixture == "cost-red-records-load-ms-unreadable" || fixture == "cost-red-records-reuse-receipt-reports-resolving" {
+    1
   } else {
     2
   }
@@ -56,6 +68,8 @@ fn canned_arm_note(entry: String, fixture: String) -> String {
     "answered 409 from the fresh start"
   } else if fixture == "freshness-409-stored" {
     "answered 409 from the stored product"
+  } else if starts_with(text: fixture, prefix: "cost-held-") {
+    "readings of the stored product"
   } else {
     ""
   }
@@ -344,4 +358,88 @@ fn role_singletons_object(clock: String, other_clock: String, nested: String = "
     ],
     "",
   )
+}
+
+fn canned_arm_measurements(entry: String, fixture: String, arm: String) -> List<String> {
+  let rows = [
+    "revision=" + interpreted_serve_probe_release_revision(),
+    "door_binary_sha256=" + canned_door_sha(fixture: fixture, arm: arm),
+    "door_store=/tmp/gunbc-interpreted-serve-canned/door/store",
+    "ready_route=" + canned_ready_route(entry: entry, fixture: fixture, arm: arm),
+    "ready_status=200",
+    canned_ready_ms_row(fixture: fixture, arm: arm),
+    "idle_wait_ms=" + to_string(value: interpreted_serve_probe_idle_wait_ms()),
+    canned_vm_rss_row(fixture: fixture, arm: arm),
+    "receipt_truncated=" + canned_capture_row(fixture: fixture, arm: arm),
+    canned_extra_measurement_row(fixture: fixture, arm: arm),
+  ]
+  rows |> filter(row => string_contains(s: row, pattern: "="))
+}
+
+fn canned_ready_route(entry: String, fixture: String, arm: String) -> String {
+  if fixture == "cost-red-launch-to-ready-route-other" {
+    if arm == "2" {
+      "/healthz"
+    } else {
+      interpreted_serve_probe_ready_route_for_entry(entry: entry)
+    }
+  } else {
+    interpreted_serve_probe_ready_route_for_entry(entry: entry)
+  }
+}
+
+fn canned_door_sha(fixture: String, arm: String) -> String {
+  if fixture == "cost-red-launch-to-ready-sha-short" {
+    if arm == "2" {
+      "0f3c1a7db2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e"
+    } else {
+      "0f3c1a7db2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4"
+    }
+  } else {
+    "0f3c1a7db2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4"
+  }
+}
+
+fn canned_ready_ms_row(fixture: String, arm: String) -> String {
+  if arm == "2" && (fixture == "cost-red-launch-to-ready-ms-removed" || fixture == "cost-held-answers-without-readings") {
+    ""
+  } else {
+    if arm == "1" {
+      "ready_ms=212000"
+    } else {
+      "ready_ms=1450"
+    }
+  }
+}
+
+fn canned_vm_rss_row(fixture: String, arm: String) -> String {
+  if fixture == "cost-held-answers-without-readings" && arm == "2" {
+    ""
+  } else {
+    if arm == "1" {
+      "vm_rss_kib=7260016"
+    } else {
+      "vm_rss_kib=5906892"
+    }
+  }
+}
+
+fn canned_capture_row(fixture: String, arm: String) -> String {
+  if fixture == "cost-red-records-receipt-capture-failed" && arm == "2" {
+    "true"
+  } else {
+    if fixture == "cost-red-records-receipt-capture-silent" && arm == "2" {
+      "unknown"
+    } else {
+      "false"
+    }
+  }
+}
+
+fn canned_extra_measurement_row(fixture: String, arm: String) -> String {
+  if fixture == "cost-red-resting-memory-sampling-twice" && arm == "2" {
+    "sampling_method=by a second method nobody named"
+  } else {
+    ""
+  }
 }
