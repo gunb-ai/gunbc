@@ -1,0 +1,166 @@
+module v2.test.claim.name_resolve.reference_identity_kernel_exact
+
+// KERNEL IDENTITY IS EXACT: a path is the kernel exactly when the kernel-spelling roster lists
+// THAT PATH (its DeclarationRef containment path), and a bare name is the kernel only as a single
+// segment in the closed language-model set. Matching only the LAST SEGMENT of a path never makes
+// it a kernel name: other.m.String names a path and is never the kernel String. A field and a
+// variant sharing one name stay different because the carrier holds containment paths, never the
+// leaf. The roster is read through v2.extdeps.languages.dag.dag_kernel_type_declaration_binding_optional
+// -- the same KernelSpelling rows (dag/std/kernel_spelling.dag) the declaration-side refusal reads:
+// one authority per concept, no second roster, no by-spelling binder added here.
+//
+// FIXTURE SHAPE (operator rule b): these cells REFERENCE paths; none declares a member spelled
+// like a kernel name, so the declaration-side refusal never fires on this file. The RED twin is
+// the same file run on main's binary, where the leaf-membership arm classifies a multi-segment
+// path by its suffix; there the *_never_kernel cells report the recorded shapes (kernel
+// classification instead of the declaration read).
+
+data ri_subject: String = "v2.test.ri.subject"
+
+fn ri_symbol(name: String) -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: name)
+}
+
+fn ri_qn(dotted: String) -> v2.std.qualified_name.QualifiedName {
+  v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted)
+}
+
+// A namespace whose canonical set carries the fixture spellings. This is the fixture's stand-in
+// for a language model that owns those names; the cells that depend on bare membership use ONLY
+// this fixture, never production membership, so no cell's verdict moves when a language model's
+// set changes. Multi-segment cells do not consult it at all after the cut.
+fn ri_fixture_power() -> std.algebra.PointwisePower<v2.std.node.Symbol> {
+  std.algebra.PointwisePower {
+    member: fn(s) {
+      s == ri_symbol(name: "String") || s == ri_symbol(name: "List") || s == ri_symbol(name: "Tag")
+    }
+  }
+}
+
+fn ri_context() -> v2.compiler.resolve.ResolveContext {
+  let empty = v2.compiler.resolve.empty_namespace()
+  let namespace = v2.compiler.resolve.Namespace {
+    bindings: empty.bindings,
+    canonical_symbols: ri_fixture_power(),
+    symbol_index: v2.std.symbol_index.empty_symbol_index(),
+    module_qn: ri_qn(dotted: ri_subject),
+    test_code: empty.test_code,
+    declared_in: ri_qn(dotted: ri_subject),
+    imported_origins: empty.imported_origins,
+    module_outcomes: empty.module_outcomes
+  }
+  v2.compiler.resolve.ResolveContext {
+    scope: v2.compiler.resolve.scope_from_namespace(namespace: namespace),
+    type_scope: v2.compiler.resolve.scope_from_namespace(namespace: namespace),
+    namespace: namespace,
+    policy: v2.std.resolution_policy.default_name_resolution_policy(),
+    position: namespace.module_qn,
+    lm: v2.extdeps.languages.dag.dag_language_model(),
+    under_module_root: false,
+    declaring: v2.compiler.resolve.NotDeclaring,
+    reference_category: std.occurrence_identity.LexicalValueOccurrence
+  }
+}
+
+fn ri_is_kernel(i: v2.compiler.resolve.ResolvedReferenceIdentity) -> Bool {
+  match i {
+    v2.compiler.resolve.ResolvedToKernelSymbol { symbol: _ } => true
+    _ => false
+  }
+}
+
+fn ri_declared_path(i: v2.compiler.resolve.ResolvedReferenceIdentity) -> Optional<v2.std.qualified_name.QualifiedName> {
+  match i {
+    v2.compiler.resolve.ResolvedToDeclaration { path: p } => std.optional.optional_present(value: p)
+    _ => std.optional.optional_absent()
+  }
+}
+
+fn ri_verdict(ok: Bool) -> v2.std.process.ProcessExit {
+  if ok {
+    v2.std.process.ExitSuccess
+  } else {
+    v2.std.process.exit_failure(reason: "ri cell refused")
+  }
+}
+
+// R1 RED TWIN (on main's leaf arm this classifies KernelSymbol and the cell refuses): a REFERENCE
+// path other.m.String where nothing declares it. GREEN: a corpus declaration reference to that
+// path, never the kernel.
+fn other_m_string_is_never_kernel_string_holds() -> v2.std.process.ProcessExit {
+  let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "other.m.String"))
+  let ok = match ri_declared_path(i: i) {
+    Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "other.m.String"
+    Absent => false
+  }
+  ri_verdict(ok: ok)
+}
+
+// R3 RED TWIN: same shape for List, and the FOREIGN HOMONYM: a List in an unrelated module
+// referenced by its full path keeps its own representation and is refused the container lowering.
+fn other_m_list_is_never_kernel_list_holds() -> v2.std.process.ProcessExit {
+  let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "other.m.List"))
+  let ok = match ri_declared_path(i: i) {
+    Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "other.m.List"
+    Absent => false
+  }
+  ri_verdict(ok: ok)
+}
+
+fn std_other_list_homonym_is_never_kernel_holds() -> v2.std.process.ProcessExit {
+  let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "std.other.List"))
+  ri_verdict(ok: ri_is_kernel(i: i) == false)
+}
+
+// GREEN half of R3: the roster's OWN paths are kernel, read BY PATH, not by suffix.
+fn roster_declared_path_is_kernel_holds() -> v2.std.process.ProcessExit {
+  let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "std.types.List"))
+  ri_verdict(ok: ri_is_kernel(i: i))
+}
+
+fn roster_string_declaration_path_is_kernel_holds() -> v2.std.process.ProcessExit {
+  let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "v2.std.node.String"))
+  ri_verdict(ok: ri_is_kernel(i: i))
+}
+
+// The bare arm keeps today's population: a single-segment name in the closed set is kernel.
+fn bare_fixture_member_still_kernel_holds() -> v2.std.process.ProcessExit {
+  let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "String"))
+  ri_verdict(ok: ri_is_kernel(i: i))
+}
+
+// A field and a variant with one name stay different: the carrier distinguishes them by their
+// containment paths, so two same-leaf paths never collapse to one identity.
+fn same_leaf_two_paths_stay_different_holds() -> v2.std.process.ProcessExit {
+  let a = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "v2.test.ri.record.Tag"))
+  let b = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "v2.test.ri.coproduct.Tag"))
+  let ok = match ri_declared_path(i: a) {
+    Present { value: pa } =>
+      match ri_declared_path(i: b) {
+        Present { value: pb } => pa != pb && ri_is_kernel(i: a) == false && ri_is_kernel(i: b) == false
+        Absent => false
+      }
+    Absent => false
+  }
+  ri_verdict(ok: ok)
+}
+
+// PROBES, not assertions: each cell IS one membership question of the PRODUCTION dag language
+// model set -- the set the deleted leaf arm consulted for every path. The verdict recorded per
+// binary (rc per cell) is the measurement of how wide the leaf arm's population was in
+// production; no mechanism cell above depends on these answers.
+fn probe_production_set_string_true() -> v2.std.process.ProcessExit {
+  ri_verdict(ok: v2.extdeps.languages.dag.dag_language_model().canonical_symbols.member(ri_symbol(name: "String")))
+}
+
+fn probe_production_set_list_true() -> v2.std.process.ProcessExit {
+  ri_verdict(ok: v2.extdeps.languages.dag.dag_language_model().canonical_symbols.member(ri_symbol(name: "List")))
+}
+
+fn probe_production_set_int_true() -> v2.std.process.ProcessExit {
+  ri_verdict(ok: v2.extdeps.languages.dag.dag_language_model().canonical_symbols.member(ri_symbol(name: "Int")))
+}
+
+fn probe_production_set_tag_true() -> v2.std.process.ProcessExit {
+  ri_verdict(ok: v2.extdeps.languages.dag.dag_language_model().canonical_symbols.member(ri_symbol(name: "Tag")))
+}

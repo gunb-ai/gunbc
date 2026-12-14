@@ -1643,25 +1643,34 @@ fn symbol_index_lookup_position(ctx: ResolveContext) -> QualifiedName {
 // spelled `run` in two modules are two paths, and a leaf would collapse them silently (the class
 // gunbc.recurring_failure_mode refusal_reason_minted_as_canonical_identity records, whose interim
 // refusal resolve_reason_qualified_target_identity_unrepresentable stood where this carrier now
-// stands). A reference whose LEAF is a kernel canonical symbol resolves to the kernel atom, as it did
-// before this carrier: the language model owns those names, they are not free for the corpus to
-// re-declare, and every downstream kernel judgment (infer's Bool and Int checks, translate's
-// binding spellings) is keyed on the canonical symbol. That arm is the whole of what stays
-// spelling-keyed here, on a closed set the language model declares; a corpus twin of a kernel name
-// is a pre-existing fork beside this seam, not one this decision widens.
+// stands). A BARE reference whose name is a kernel canonical symbol resolves to the kernel atom, as
+// it did before this carrier: the language model owns those names, they are not free for the corpus
+// to re-declare, and every downstream kernel judgment (infer's Bool and Int checks, translate's
+// binding spellings) is keyed on the canonical symbol. That bare arm is the whole of what stays
+// spelling-keyed here, on a closed set the language model declares, and it applies only to a single
+// segment -- the name ITSELF, never the last segment of a longer path. A multi-segment PATH names
+// the kernel exactly when the kernel-spelling roster lists that path as a kernel declaration
+// (dag_kernel_type_declaration_binding_optional reads the KernelSpelling rows by DeclarationRef
+// containment path -- the same rows the declaration-side rule reads, one authority per concept):
+// matching only the last segment of a path never makes it a kernel name, so other.m.String is a
+// corpus reference and never the kernel String.
 type ResolvedReferenceIdentity
   = ResolvedToKernelSymbol { symbol: Symbol }
   | ResolvedToDeclaration { path: QualifiedName }
 
 fn resolved_reference_identity(ctx: ResolveContext, path: QualifiedName) -> ResolvedReferenceIdentity {
-  match qualified_name_last_segment(qn: path) {
-    Present { value: leaf } =>
-      if namespace_has_canonical_symbol(namespace: ctx.namespace, name: leaf) {
-        ResolvedToKernelSymbol { symbol: leaf }
-      } else {
-        ResolvedToDeclaration { path: path }
+  match dag_kernel_type_declaration_binding_optional(path: path) {
+    Present { value: canonical } => ResolvedToKernelSymbol { symbol: canonical }
+    Absent =>
+      match qualified_name_last_segment(qn: path) {
+        Present { value: leaf } =>
+          if qualified_name_init(qn: path) == path && namespace_has_canonical_symbol(namespace: ctx.namespace, name: leaf) {
+            ResolvedToKernelSymbol { symbol: leaf }
+          } else {
+            ResolvedToDeclaration { path: path }
+          }
+        Absent => ResolvedToDeclaration { path: path }
       }
-    Absent => ResolvedToDeclaration { path: path }
   }
 }
 
