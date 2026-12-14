@@ -283,19 +283,25 @@ fn carrier_split_disjoint_and_complete(
 }
 
 // The shared fold: ONE keyed read per home in `homes` (the module's only reads), five-arm
-// resolution of that home's refs, over the THREADED readable population — nothing is recomputed
-// here, and the preparation is hoisted (one grammar/lex per claim).
+// resolution of that home's refs, over the THREADED readable population. THE FRONT-END
+// PREPARATION IS PER-READ, NOT SHARED: each keyed read pays its own dag_prepared_grammar /
+// dag_prepared_lex, which is what gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run
+// prices ("each keyed read costs a front-end preparation today"). The attribution run of
+// 2026-12-14 (witness 20) observed: with ONE GRAMMAR HOISTED AND SHARED across the fold, the
+// process was OOM-killed at ~10-13GB RSS at the v2.std.node parse (wit16A/17A/19A), while the
+// SAME binary and environment ran the per-home preparation shape through the same parse at
+// 7.5GB RSS and held (wit20 at 375ab204a74) — the shared grammar is the leading suspect for
+// retaining each parsed home; keeping the preparation per read is both the ruling's literal
+// cost and the observed-safe shape. Mechanism stays UNRESOLVED until bisect confirms.
 fn carrier_fold_homes(homes: List<String>, readable: List<DeclarationRef>) -> Bool {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
-      fold(homes, init: true, f: fn(acc, h) {
-        let refs_for_h = filter(readable, r => r.module_path == h)
-        acc && carrier_home_resolves(h: h, refs_for_h: refs_for_h, prepared: prepared, lex: lex)
-      })
+  fold(homes, init: true, f: fn(acc, h) {
+    let refs_for_h = filter(readable, r => r.module_path == h)
+    match dag_prepared_grammar() {
+      Rejected { diagnostics: _ } => false
+      Accepted { value: prepared, diagnostics: _ } =>
+        acc && carrier_home_resolves(h: h, refs_for_h: refs_for_h, prepared: prepared, lex: dag_prepared_lex())
     }
-  }
+  })
 }
 
 // Pure gates shared by both inhabitance claims, over THREADED values: every pinned citation is
