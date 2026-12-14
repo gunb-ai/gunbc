@@ -1,0 +1,135 @@
+module test.claim.bold_owl_cspell_red_probe
+// DURABLE RED CONTROL (bold-owl-700) for roadmap node
+// keyed-read-conserves-construction-spelling-provenance (rn_YF9ILOJHSBS4FIGTZMS9C2TT5N),
+// gunbc.plans.interpreter_back_doors, on red_base d3da0443934ce04d9a7e1819f53a737dbf7972d6,
+// green_at the delivered head dc6381dd914164c6406f4cc54feb73c5a91a8d53 (PR #17932, 6b596ec1f0c,
+// eager-wren-605). Self-contained: the probe reads its OWN home through the keyed route
+// (v2.compiler.module_file_read home_module_read), so no fixture is needed at the red base.
+// THE SUBJECT, authored in the shape of the delivered head's green-by-execution same-spelling subject
+// (v2.workflow.floor_expected_red_coherence, test.claim.floor.floor_expected_red_coherence_witness):
+// a fn-body construction whose constructor spelling is also an authored string value. The skeleton
+// census (v2.std.decl_facts_skeleton skeleton_atom_lexeme_census_fold) plus the shared reader
+// (node_skeleton_authored_non_construction_atom_lexemes) must recognise the construction spine the
+// keyed read conserves and subtract it by OCCURRENCE, so the fold's all-atom count for the planted
+// spelling strictly exceeds the kept count. At the red base the fold consumes no
+// construction-provenance carrier (its sole subtraction input was the host route's Authored
+// record_construction_spelling edge, which parse plus normalize does not carry -- measured zero), so
+// nothing is subtracted and the strict comparison refuses: DID-NOT-HOLD, while the non-vacuity and
+// survival controls (same fold, same reader, era-invariant directions) HELD. An unread home is never
+// credited: the read's Absent arm reads false in every claim.
+
+
+import std.algebra { count_where }
+import v2.std.node_query { ConstructTagAuthored, NotAConstruct, construct_tag_reading }
+import std.optional { Absent, Optional, Present }
+import std.types { Bool, Int, List }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.node {
+  Atom,
+  Authored,
+  Conj,
+  ConstructTagEdge,
+  CoreMarker,
+  Edge,
+  Node,
+  NodeFold,
+  NotADeclaration,
+  OccurrenceSynthetic,
+  StructuralLabel,
+  Symbol,
+  TypeNode,
+  fold_node,
+  edge_is_core,
+  LexicalReferenceEdge,
+  symbol_intern_lexeme,
+  symbol_lexeme,
+}
+import v2.std.text { String }
+import v2.std.decl_facts_skeleton { node_skeleton_authored_non_construction_atom_lexemes, skeleton_atom_lexeme_census_fold }
+
+// THE PLANTED SUBJECTS. One record construction in a fn body, one in a data initializer, and two
+// authored string literals SPELLING the two constructor lexemes. The skeleton reader
+// node_skeleton_authored_non_construction_atom_lexemes must subtract the constructor-reference spine
+// atoms (the construction provenance the keyed read carries on the ConstructTagEdge) by occurrence,
+// leaving exactly the authored same-spelling string atoms: one per planted spelling.
+type ProbeFnCarrier {
+  payload: Int
+}
+
+fn probe_fn_planted() -> ProbeFnCarrier {
+  ProbeFnCarrier { payload: 42 }
+}
+
+type ProbeDataCarrier {
+  payload: Int
+}
+
+data probe_data_planted: ProbeDataCarrier = ProbeDataCarrier { payload: 7 }
+
+data probe_same_spelling_fn: String = "ProbeFnCarrier"
+
+data probe_same_spelling_data: String = "ProbeDataCarrier"
+
+fn probe_kept_count(root: Node, want: String) -> Int {
+  count_where(node_skeleton_authored_non_construction_atom_lexemes(node: root), predicate: fn(lex) { ends_with(s: lex, suffix: want) })
+}
+
+fn probe_all_count(root: Node, want: String) -> Int {
+  count_where(skeleton_atom_lexeme_census_fold(n: root).all_atom_lexemes, predicate: fn(lex) { ends_with(s: lex, suffix: want) })
+}
+
+
+fn probe_read_root() -> Optional<Node> {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => Absent
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(
+        home: "test.claim.bold_owl_cspell_red_probe",
+        prepared: prepared,
+        lex: dag_prepared_lex()
+      ) {
+        HomeModuleParsed { home: _, file: _, root: r, imported: _, bindings: _ } => Present { value: r }
+        HomeModuleUnread { home: _, file: _, cause: _ } => Absent
+      }
+  }
+}
+
+
+
+
+
+// SAME-SPELLING SUBTRACTION SUBJECT, authored in the shape of the delivered head's green-by-execution
+// subject (test.fixture.floor_expected_red_coherence.severed_chunk_fixture ferc_same_spelling_probe):
+// the constructor spelling and an authored identity share the lexeme "Cons". The keyed read's tree
+// carries the ConstructTagEdge on the Cons constructor; the shared reader excludes constructor-spine
+// atoms by OCCURRENCE, so the authored string "Cons" -- different occurrence, same lexeme -- survives.
+// At the red base the fold consumes no construction-provenance carrier at all (its only subtraction
+// input was the host route's Authored record_construction_spelling edge, which parse plus normalize
+// does not carry), so nothing is excluded, kept equals all, and the subtraction claim below refuses:
+// DID-NOT-HOLD at the named red base.
+fn probe_same_spelling_planted() -> List<String> {
+  Cons { head: "Cons", tail: Empty {} }
+}
+
+test fn cspell_keyed_read_construction_spine_is_subtracted() -> Bool {
+  match probe_read_root() {
+    Present { value: r } => probe_all_count(root: r, want: "Cons") > probe_kept_count(root: r, want: "Cons")
+    Absent => false
+  }
+}
+
+test fn cspell_keyed_read_fold_sees_both_cons_spellings() -> Bool {
+  match probe_read_root() {
+    Present { value: r } => probe_all_count(root: r, want: "Cons") >= 2
+    Absent => false
+  }
+}
+
+test fn cspell_keyed_read_same_spelling_string_survives() -> Bool {
+  match probe_read_root() {
+    Present { value: r } => probe_kept_count(root: r, want: "Cons") >= 1
+    Absent => false
+  }
+}
