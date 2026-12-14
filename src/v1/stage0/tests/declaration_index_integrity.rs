@@ -1600,3 +1600,27 @@ fn nested_calls_and_value_reads_respect_local_binders_and_argument_labels() {
         [("local".into(), "x".into())].into()
     );
 }
+
+#[test]
+fn input_membership_depends_on_each_occurrence_before_deduplication() {
+    let dir = scratch_root("interface_positions");
+    author(
+        &dir,
+        "reader.dag",
+        "module probe.reader\n\n\
+         fn both(x: Tag) -> Tag { x }\n\
+         fn produce_tag() -> Tag { value }\n\
+         fn factory() -> fn(Tag) -> Tag { identity }\n",
+    );
+    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+    let record = plant(&sweep.index, "probe.reader");
+    let both = ("both".into(), "Tag".into());
+    let output = ("produce_tag".into(), "Tag".into());
+    let factory = ("factory".into(), "Tag".into());
+    assert!(record.interface_references.contains(&both));
+    assert!(record.interface_references.contains(&output));
+    assert!(record.interface_references.contains(&factory));
+    assert!(record.input_interface_references.contains(&both));
+    assert!(!record.input_interface_references.contains(&output));
+    assert!(record.input_interface_references.contains(&factory));
+}

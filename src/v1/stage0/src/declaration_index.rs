@@ -1155,14 +1155,21 @@ fn unpositioned_interface_parts_skipping(
     }
 }
 
-/// `interface_type_references` restricted to INPUT positions: an occurrence inside the
-/// declaring function's return-type extent is an output and is left out.
-fn input_interface_type_references(
+#[derive(Default)]
+struct InterfaceReferences {
+    all: BTreeSet<(String, String)>,
+    inputs: BTreeSet<(String, String)>,
+}
+
+/// Attribute each type occurrence by span, after widening the regions. Classify
+/// before deduplicating: `fn f(x: Tag) -> Tag` has an input even though the
+/// return position contributes the same (declaration, spelling) pair.
+fn interface_type_references(
     occurrences: &ModuleOccurrences<'_>,
     regions: &[InterfaceRegion],
     output_extents: &BTreeMap<String, (String, i64, i64)>,
-) -> BTreeSet<(String, String)> {
-    let mut out = BTreeSet::new();
+) -> InterfaceReferences {
+    let mut references = InterfaceReferences::default();
     for (_, projection) in projected_type_references(occurrences) {
         let spelling = &projection.authored_name;
         let span = &projection.diagnostic_span;
@@ -1170,6 +1177,9 @@ fn input_interface_type_references(
             continue;
         }
         for region in regions.iter().filter(|r| region_contains(r, span)) {
+            references
+                .all
+                .insert((region.declaration.clone(), spelling.clone()));
             let is_output =
                 output_extents
                     .get(&region.declaration)
@@ -1177,32 +1187,13 @@ fn input_interface_type_references(
                         &span.file == file && span.start >= *start && span.end <= *end
                     });
             if !is_output {
-                out.insert((region.declaration.clone(), spelling.clone()));
+                references
+                    .inputs
+                    .insert((region.declaration.clone(), spelling.clone()));
             }
         }
     }
-    out
-}
-
-/// The parser's type occurrences that lie in a declaration's interface region, keyed
-/// `(declaration, spelling)`. Attribution is by span containment in the regions this module's
-/// own items declare, so an import member (enclosed by no item) is never attributed.
-fn interface_type_references(
-    occurrences: &ModuleOccurrences<'_>,
-    regions: &[InterfaceRegion],
-) -> BTreeSet<(String, String)> {
-    let mut out = BTreeSet::new();
-    for (_, projection) in projected_type_references(occurrences) {
-        let spelling = &projection.authored_name;
-        let span = &projection.diagnostic_span;
-        if spelling.is_empty() {
-            continue;
-        }
-        for region in regions.iter().filter(|r| region_contains(r, span)) {
-            out.insert((region.declaration.clone(), spelling.clone()));
-        }
-    }
-    out
+    references
 }
 
 #[derive(Default)]
@@ -1484,6 +1475,7 @@ pub fn record_from_module(
         });
     }
 
+    let interfaces = interface_type_references(&occurrences, &interface_regions, &output_extents);
     let reads = lexical_reads_from_transport(&occurrences, &declared);
     ModuleDeclarationRecord {
         referenced,
@@ -1492,12 +1484,8 @@ pub fn record_from_module(
         called_occurrences: reads.calls,
         value_occurrences: reads.values,
         authored_type_references: authored_type_references_from_transport(&occurrences, &declared),
-        interface_references: interface_type_references(&occurrences, &interface_regions),
-        input_interface_references: input_interface_type_references(
-            &occurrences,
-            &interface_regions,
-            &output_extents,
-        ),
+        interface_references: interfaces.all,
+        input_interface_references: interfaces.inputs,
         where_refinements,
         declaration_interfaces,
         admitted_callers,
