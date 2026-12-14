@@ -25,7 +25,7 @@ module test.claim.namespace_reference_derived_closure_type_position_slice
 // authority (the builtin), no second edge producer (module_graph.dag:300 migration note).
 //
 // THE CLAIMS read the SAME production arm as the two accepted slices: v2.lens.module_graph.
-// reference_resolution_facts (the declaration whose call resolves to the registered builtin),
+// reference_derived_resolution_facts (the surviving production resolve fold; the
 // filtered to the subject, module-owner grain. The wall (the eight accepted slice claims) stays
 // byte-stable and green beside every row here.
 
@@ -65,29 +65,56 @@ fn tp_distinct(xs: List<String>) -> List<String> {
   std.list.distinct_by_key(xs: xs, key: fn(x) { x })
 }
 
-// The production resolve arm, filtered to the subject; pool and census are ARGUMENTS for the controls.
+// The production resolve arm, filtered to the subject: what each qualified reference RESOLVED to,
+// read at MODULE-OWNER grain off the resolved edges of the production resolve fold
+// v2.lens.module_graph::reference_derived_resolution_facts (importer rows -> declaration-closure ->
+// located pool -> emit_reference_edges_for_importer). This replaced the census call
+// `reference_resolution_facts(...)` of the deleted builtin family
+// (gunbc.plans.interpreter_back_doors layer 1 / running-program-closure-is-compiler-generated,
+// PR #17774): the surviving twin takes the SUBJECT as rows the caller read through the keyed read
+// (v2.lens.module_graph::module_declaration_facts_via_read), never a root census. Pool and extra
+// importers are ARGUMENTS for the controls; `extra_importers` are module NAMES, each keyed through
+// the same read -- the pool-independence and call-edge legs load the same-spelled decoy fixture as
+// an additional importer, putting its file into the located population exactly as the census load
+// did. A REFUSED fold (a demand the shrunken pool cannot answer) yields the empty set here:
+// fail-closed, the legs that need an owner go red on it.
 fn tp_reference_targets_from_roots(
   pool_roots: List<String>,
-  importer_roots: List<String>,
+  extra_importers: List<String>,
   excludes: List<String>
 ) -> List<String> {
+  let importers = std.algebra.fold_list_right(
+    xs: extra_importers,
+    empty: v2.lens.module_graph.module_declaration_facts_via_read(module_name: tp_subject_module),
+    snoc: fn(acc, m) {
+      std.algebra.fold_list_right(
+        xs: v2.lens.module_graph.module_declaration_facts_via_read(module_name: m),
+        empty: acc,
+        snoc: fn(a, fact) { std.algebra.list_snoc_item(xs: a, item: fact) }
+      )
+    }
+  )
+  let edges = match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: pool_roots,
+    importers: importers,
+    exclude_substrings: excludes
+  ) {
+    v2.std.diagnostic.Accepted { value: es, diagnostics: _ } => es
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+  }
   tp_distinct(
     xs: std.algebra.fold_list_right(
-      xs: v2.lens.module_graph.reference_resolution_facts(
-        pool_roots: pool_roots,
-        importer_roots: importer_roots,
-        exclude_substrings: excludes
-      ),
+      xs: edges,
       empty: [],
       snoc: fn(acc, f) {
-        if f.path == tp_subject_path { std.algebra.list_snoc_item(xs: acc, item: f.import_module) } else { acc }
+        if f.path == tp_subject_path { std.algebra.list_snoc_item(xs: acc, item: f.target_module) } else { acc }
       }
     )
   )
 }
 
 fn tp_reference_targets() -> List<String> {
-  tp_reference_targets_from_roots(pool_roots: tp_pool_roots, importer_roots: ["dag/std"], excludes: [])
+  tp_reference_targets_from_roots(pool_roots: tp_pool_roots, extra_importers: [], excludes: [])
 }
 
 fn tp_join(xs: List<String>) -> String {
@@ -122,7 +149,7 @@ test fn tp_pool_independence_type_arm() -> Bool {
   let perturbed =
     tp_reference_targets_from_roots(
       pool_roots: tp_pool_roots,
-      importer_roots: ["dag/std", "dag/test/fixture/reference_derived_graph"],
+      extra_importers: [tp_decoy_module],
       excludes: []
     )
   tp_any(xs: base, keep: fn(x) { x == tp_type_owner_measure })
@@ -138,7 +165,7 @@ test fn tp_pool_independence_type_arm() -> Bool {
 test fn tp_provenance_type_arm() -> Bool {
   let full = tp_reference_targets()
   let shrunk =
-    tp_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: [])
+    tp_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], extra_importers: [], excludes: [])
   tp_any(xs: full, keep: fn(x) { x == tp_type_owner_measure })
     && std.algebra.is_empty(xs: shrunk)
 }
@@ -150,7 +177,7 @@ test fn tp_call_edge_still_minted() -> Bool {
   let perturbed =
     tp_reference_targets_from_roots(
       pool_roots: tp_pool_roots,
-      importer_roots: ["dag/std", "dag/test/fixture/reference_derived_graph"],
+      extra_importers: [tp_decoy_module],
       excludes: []
     )
   tp_any(xs: a, keep: fn(x) { x == tp_call_owner })
@@ -164,20 +191,15 @@ fn tp_probe_set_a() -> String {
 }
 
 fn tp_probe_shrunk() -> String {
-  "A_shrunk=" + tp_join(xs: tp_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: []))
+  "A_shrunk=" + tp_join(xs: tp_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], extra_importers: [], excludes: []))
 }
 
-// MANAGER CONDITION 1 (rank ruling): the SELECTION tier, sized on a fixed real input before and
-// after the recorder change. dependency_resolution_facts is the host union of the STRICT reference
-// edges (Qualified + UniqueBare, the tier SELECTION reads -- reference_edges_as_import_facts
-// strict=true) with the import edges, deduped reference-first: exactly what downstream selection
-// picks. Census fixed: pool and importer = src/v2, no exclusions. The delta between the pre-fix and
-// post-fix rows is the widening the ruling asked to see.
-fn tp_probe_selection_size() -> String {
-  let rows = v2.lens.module_graph.dependency_resolution_facts(
-    pool_roots: ["src/v2"],
-    importer_roots: ["src/v2"],
-    exclude_substrings: []
-  )
-  "SEL=" + std.integer.int_to_decimal_string(value: count(std.list.distinct_by_key(xs: std.algebra.list_map(xs: rows, f: fn(r) { r.path + "\u{1f}" + r.target_module }), key: fn(k) { k })))
-}
+// (Manager condition 1, rank ruling: the SELECTION-TIER sizing probe this file carried --
+// tp_probe_selection_size, counting v2.lens.module_graph::dependency_resolution_facts rows over a
+// fixed src/v2 census -- was retired with this port. Its census call belongs to the deleted builtin
+// family (gunbc.plans.interpreter_back_doors layer 1 / running-program-closure-is-compiler-generated,
+// PR #17774); the pre-fix and post-fix rows it printed are recorded in the #17994 hand-back, and the
+// standing edge-coverage oracle after the deletion is the re-homed keyed import closure in
+// v2.lens.module_graph (the differential over the compiler's keyed read), not a corpus census. No
+// label depended on the probe; the seed-run-route rows below remain.)
+
