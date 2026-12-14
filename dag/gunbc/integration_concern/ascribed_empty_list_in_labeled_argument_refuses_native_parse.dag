@@ -11,44 +11,16 @@ module gunbc.integration_concern.ascribed_empty_list_in_labeled_argument_refuses
 // production nor an accepted spelling. The same ascribed empty list in an arrow-body position
 // parses natively, so the divergence is position-dependent, not a blanket absence of the
 // production. Two front ends reading the same source disagree at the parse layer: the seed
-// interpreter runs bodies that the native front end cannot even tokenize-into-a-tree, which makes
-// a claim module unservable on the native route for a spelling its author can ship on the seed
-// route. The gap is OPEN: the site that surfaced it was REWRITTEN to avoid the spelling (PR
-// #17864, merged ad37ce3ceb2, replaced the three fold empties with the typed parameter position
-// `empty: []`), so nothing in the tree today exercises it -- the production's status is undecided
-// by anyone, and the next author hits the same silent divergence.
+// interpreter runs bodies that the native front end cannot even read, which makes a claim module
+// unservable on the native route for a spelling its author can ship on the seed route. The gap is
+// OPEN: the site that surfaced it was REWRITTEN to avoid the spelling (PR #17864, merged
+// ad37ce3ceb2, replaced the three fold empties with the typed parameter position `empty: []`), so
+// nothing in the tree today exercises it -- the production's status is undecided by anyone, and
+// the next author hits the same silent divergence.
 
 import std.algebra { FreeSemigroup }
-import std.content_hash { Sha256Digest, Sha256DigestHex }
 import std.decl_ref { decl_ref }
-import gunbc.integration_concern { CitesArtifact, CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }
-
-// The refusal log of the ascribed-empty-list probe in the labeled fold-argument position, measured
-// at main 08c962bd08f5416076d0185ac7bbeb0112aba345 by the emitted door (binary sha256
-// 6c4ba320e5fcb08d3235d89137d460f156d13bd2121e8792b9b5cb678ad224a1, closure
-// 93c68d64cb14c7aa8f0983ff3f617f53595d402c97ab33ab432c08a2c5d97604, built by //gunbc/instruments:
-// v2-native-cli through the seed 5a175369912784463ef8ce66704159874566099488327c3793dc4e0edc90a618).
-data ascribed_empty_label_arg_refusal_artifact: Sha256Digest = Sha256Digest {
-  hex: "44975626c7849a00c5d6ca0e8808f672df91a545444fe88c3609251835771d66" as Sha256DigestHex,
-}
-
-// The CONTRAST probe: the same `[] as List<String>` in an arrow-body position on the same door --
-// the native front end parses it and refuses later, at typing (find_witness_reason_no_candidate),
-// which shows the parse layer admits the ascribed empty list in that position.
-data ascribed_empty_arrow_body_parsed_artifact: Sha256Digest = Sha256Digest {
-  hex: "5907cf679f98e1da5bf9b72f026848f6653472a48675434cefb1ad80a85c5ebe" as Sha256DigestHex,
-}
-
-// The CI run in which the class first blocked a PR: the v2-native-cli row refused the edited
-// carrier `src/v2/workflow/roster_import_sweep.dag` at head 53b8b24 (force-pushed pre-merge head,
-// unreachable; merged as ad37ce3ceb2f6110ddf1a4846409d13f1c647215) with
-// cause=NativeMarkedReferenceDoesNotResolveOnTheLiveRoots and, for both roster run-step targets,
-// RunStepTargetModuleUnreadable -- the native front end could not read the module the seed
-// interpreter ran. The three refused spellings were `empty: [] as List<RosterAtomPair>` at that
-// head's roster_import_sweep.dag lines 5646, 5648 and 5677.
-data native_cli_ci_refusal_artifact: Sha256Digest = Sha256Digest {
-  hex: "162e21618e20829d5217a3ca6769539088147719c744b739f2351fdd740ed6b3" as Sha256DigestHex,
-}
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }
 
 data ascribed_empty_list_in_labeled_argument_refuses_native_parse: IntegrationConcern = IntegrationConcern {
   identity: "ascribed_empty_list_in_labeled_argument_refuses_native_parse",
@@ -61,9 +33,7 @@ data ascribed_empty_list_in_labeled_argument_refuses_native_parse: IntegrationCo
   },
   affected: FreeSemigroup {
     head: decl_ref(module_path: "v2.compiler.parse", decl_name: "parse_g0_tokens_remain_diagnostic"),
-    tail: [
-      decl_ref(module_path: "v1.compiler.parse", decl_name: "token_stream_new"),
-    ],
+    tail: [],
   },
   question: "Which side owns the empty-list-literal grammar: should the native G0 grammar admit `[] as List<T>` as a labeled-argument term (seed parity), or is the ascription-in-argument position deliberately outside G0 -- in which case where is that stated, and does the refusal say it, since today `parse_g0_tokens_remain` names only a leftover token?",
   sightings: [
@@ -71,17 +41,15 @@ data ascribed_empty_list_in_labeled_argument_refuses_native_parse: IntegrationCo
       revision: "08c962bd08f5416076d0185ac7bbeb0112aba345",
       evidence: [
         CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.parse", decl_name: "parse_g0_tokens_remain_diagnostic") },
-        CitesArtifact { label: "r15 asb_e_label_as refusal: emit of module v2.workflow.asb_e_label_as (fold_list(xs: xs, empty: [] as List<String>, cons: ...)) by the emitted door, main 08c962bd", sha256: ascribed_empty_label_arg_refusal_artifact },
-        CitesArtifact { label: "r15 asb_c_as_no_data contrast: `[] as List<String>` in an arrow-body position on the same door parses and refuses at typing only", sha256: ascribed_empty_arrow_body_parsed_artifact },
       ],
-      account: "EXECUTED probes. The emitted native door (binary 6c4ba320, seed 5a175369) refused `[] as List<String>` passed as the labeled `empty:` argument of fold_list with `the source roots did not yield an exact closure: module v2.workflow.asb_e_label_as did not front-end: parse_g0_tokens_remain`, while the same ascription in an arrow-body position parsed (refused later at typing only). Both probes share every other spelling, so the position is the only variable. Retained logs: /tmp/r15_e_label_as.log, /tmp/r15_c_as_no_data.log.",
+      account: "EXECUTED probes against the emitted native door (binary sha256 6c4ba320e5fcb08d3235d89137d460f156d13bd2121e8792b9b5cb678ad224a1, closure 93c68d64cb14c7aa8f0983ff3f617f53595d402c97ab33ab432c08a2c5d97604, built at this main by //gunbc/instruments:v2-native-cli through seed 5a175369912784463ef8ce66704159874566099488327c3793dc4e0edc90a618, label exit 0 at 2026-12-14T05:32Z). The door refused `[] as List<String>` passed as the labeled `empty:` argument of fold_list with `module v2.workflow.asb_e_label_as did not front-end: parse_g0_tokens_remain`, while the same ascription in an arrow-body position on the same door parsed and refused only later, at typing (find_witness_reason_no_candidate). Both probes share every other spelling, so the argument position is the only variable.",
     },
     ConcernSighting {
       revision: "53b8b24",
       evidence: [
-        CitesArtifact { label: "CI run of PR #17864 at head 53b8b24, v2-native-cli row: NativeMarkedReferenceDoesNotResolveOnTheLiveRoots with RunStepTargetModuleUnreadable on both roster run-step targets; the seed route read and ran the same module", sha256: native_cli_ci_refusal_artifact },
+        CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.parse", decl_name: "parse_g0_tokens_remain_diagnostic") },
       ],
-      account: "OBSERVED in CI (head force-pushed pre-merge, unreachable; merged as ad37ce3ceb2). The required v2-native-cli job refused to front-end src/v2/workflow/roster_import_sweep.dag whose three fold empties were spelled `empty: [] as List<RosterAtomPair>` (lines 5646, 5648, 5677 at that head); the seed interpreter ran the same file. The lane rewrote the three sites to the typed parameter position instead of resolving the grammar question, so the production remains unowned.",
+      account: "OBSERVED in CI (force-pushed pre-merge head of PR #17864, unreachable; the PR merged as ad37ce3ceb2f6110ddf1a4846409d13f1c647215). The required v2-native-cli job refused to front-end src/v2/workflow/roster_import_sweep.dag whose three fold empties were spelled `empty: [] as List<RosterAtomPair>` (lines 5646, 5648, 5677 at that head): cause NativeMarkedReferenceDoesNotResolveOnTheLiveRoots, with RunStepTargetModuleUnreadable on both roster run-step targets, while the seed route ran the same file. The lane rewrote the three sites to the typed parameter position instead of resolving the grammar question, so the production remains unowned.",
     },
   ],
   disposition: Open,
