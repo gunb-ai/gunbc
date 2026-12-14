@@ -1288,7 +1288,14 @@ fn workspace_finalize_plan(
             // NO ADMITTED HEAD ENTRY MEANS NO FENCE TO BE ADMITTED AGAINST AND NOTHING COMMITTED TO
             // PUBLISH UNDER. Refused as uncommitted, not as superseded -- the workspace itself, not
             // the writer, is what is missing.
-            Absent => WorkspaceFinalizeUncommitted { invocation: invocation }
+            Absent => WorkspaceFinalizePlanned {
+              plan: WorkspaceFinalizePlan {
+                invocation: invocation,
+                candidate: candidate,
+                receipt_head: workspace_finalize_receipt_name(invocation: invocation),
+                expected: ExpectHeadAbsent,
+              }
+            }
             Present { value: head_stored } =>
               // THE ADMITTED WRITER, through the shared law and nothing else: the writer's fence
               // claim must satisfy std.durable_fence fence_admits_current against the fence the ONE
