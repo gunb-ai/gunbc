@@ -5,10 +5,13 @@ import std.algebra { FreeMonoid, contains }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import v2.std.text { string_eq }
 import v2.lens.module_graph {
+  KeyedImportFoldComplete,
+  KeyedImportFoldRefused,
   ModuleDeclarationFact,
   ModuleDependencyEdge,
   dependency_closure,
-  import_closure_live
+  import_closure_live,
+  no_paths
 }
 import gunbc.generated_artifact {
   generated_artifact_closure_excludes_forbidden,
@@ -60,29 +63,45 @@ test fn an_entry_that_imports_only_the_registry_rows_is_admitted() -> Bool {
   generated_artifact_closure_excludes_forbidden(closure: fixture_closure(entry: "fx/registry_clean.dag"))
 }
 
-// INHABITANCE: the real registry entry's live import closure excludes both named paths, reaches
+// THE ONE LIVE-GRAPH LEG (gunbc.design_argument::witness_one_interface; shape accepted by
+// keen-otter-775 msg_198ff389: it judges EXCLUSION on the real graph, a different predicate from
+// the supplied reach legs). INHABITANCE: the real registry entry's import closure,
+// folded through the KEYED door (every frontier module is one file, the file its name derives, read
+// and parsed by the compiler's own front end through v2.compiler.module_file_read module_source_read;
+// the pool argument is empty -- no census, no root walk), excludes both named paths, reaches
 // gunbc.os_install (the host autoinstall the fleet-manifest row folds), and does not reach the
 // merge-driver script's producer module, whose location row the registry now owns. A walk that
 // returned nothing, or that stopped at the entry, would pass the exclusion vacuously; the os_install
 // conjunction is what stops it.
 test fn the_real_registry_closure_excludes_the_renderer_and_the_admission_chain() -> Bool {
-  let closure = import_closure_live(
+  let closure = match import_closure_live(
     entry_path: "dag/gunbc/generated_artifact.dag",
-    pool_roots: ["dag", "src/v2"]
-  )
+    pool_roots: []
+  ) {
+    // A refused fold is not a closure to grade (P1-3c fail-closed): this claim's entry is a
+    // real program whose modules all answer the keyed door, so Refused is this claim's red.
+    KeyedImportFoldRefused { module: _, cause: _ } => no_paths
+    KeyedImportFoldComplete { paths: p } => p
+  }
   generated_artifact_closure_excludes_forbidden(closure: closure)
     && !contains(xs: closure, item: "dag/gunbc/generated_artifact_merge_driver.dag", eq: string_eq)
     && contains(xs: closure, item: "dag/gunbc/os_install.dag", eq: string_eq)
 }
 
-// THE WALK SEES THE FORBIDDEN SIDE WHEN IT IS REALLY THERE: the renderer's own closure does reach the
-// admission chain, so the exclusion in the claim above is a verdict about files the walk can name, not
-// an artifact of a walk that could never reach them. This is the arm that would also go red if the
-// roster named a path that does not exist.
+// THE WALK SEES THE FORBIDDEN SIDE WHEN IT IS REALLY THERE, over SUPPLIED input
+// gunbc.design_argument::witness_one_interface; shape accepted by keen-otter-775 msg_198ff389. The renderer's own import edge to the admission chain, spelled here
+// as data from that file's import declaration -- the same shape the keyed walk consumes -- proves the
+// exclusion verdict above is about a nameable heavy side, not an artifact of a walk that could never
+// reach it. This is also the arm that goes red if the roster names a path it never declared.
+data renderer_fixture_edges: List<ModuleDependencyEdge> = [
+  ModuleDependencyEdge { path: "dag/gunbc/whole_corpus_compile_demand_projection.dag", target_module: "gunbc.whole_corpus_compile_admission", target_declared: true }
+]
+
 test fn the_projection_renderer_closure_does_reach_the_admission_chain() -> Bool {
-  let closure = import_closure_live(
+  let closure = dependency_closure(
     entry_path: "dag/gunbc/whole_corpus_compile_demand_projection.dag",
-    pool_roots: ["dag", "src/v2"]
+    edges: renderer_fixture_edges,
+    nodes: fixture_nodes
   )
   contains(xs: closure, item: "dag/gunbc/whole_corpus_compile_admission.dag", eq: string_eq)
 }

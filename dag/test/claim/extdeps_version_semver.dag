@@ -2,7 +2,18 @@ module test.claim.extdeps_version_semver
 
 import std.host_text { chars }
 import extdeps.version.semver { semver_compare, semver_compare_identifier, semver_numeric_field, semver_scheme, semver_to_version_identity, semver_version_label, semver_version_parse }
-import gunbc.compile_diagnostic_census { census_total_count }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  cmp_at_least,
+  cmp_eq,
+  inline_fixture_module,
+  row_count,
+  rows_all,
+  selector_classes,
+  severity_either,
+  single_module_fixture,
+  measure_occurrences
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -369,32 +380,22 @@ test fn w_numeric_field_constructor_refuses_forged_sequences() -> Bool {
 // through the checking constructor must compile with no such refusal. The .dag route is what
 // this probe executes (seed SoleConstructorViolation). Native v2 refuses the same forged
 // literals via v2.compiler.infer infer_sole_constructor_diags.
-fn sole_constructor_refusals(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_rows_of_class(rows: rows, wanted: "SoleConstructorViolation"))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
 data forged_leading_zero_field_source: String = "module probe_forged_leading_zero_field\nimport extdeps.version.semver { SemVerNumericField }\nfn forged() -> SemVerNumericField { SemVerNumericField { digits: [48, 49] } }\n"
 
 data forged_non_digit_field_source: String = "module probe_forged_non_digit_field\nimport extdeps.version.semver { SemVerNumericField }\nfn forged() -> SemVerNumericField { SemVerNumericField { digits: [65] } }\n"
 
 data forged_empty_field_source: String = "module probe_forged_empty_field\nimport extdeps.version.semver { SemVerNumericField }\nfn forged() -> SemVerNumericField { SemVerNumericField { digits: [] } }\n"
 
-test fn w_semver_numeric_field_construction_is_sealed_outside_its_module() -> Bool {
-  sole_constructor_refusals(source: forged_leading_zero_field_source) >= 1
-    && sole_constructor_refusals(source: forged_non_digit_field_source) >= 1
-    && sole_constructor_refusals(source: forged_empty_field_source) >= 1
+test fn w_semver_numeric_field_construction_is_sealed_outside_its_module() -> CompileFixtureRow {
+  rows_all([
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_leading_zero_field_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_non_digit_field_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_empty_field_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+  ])
 }
 
 data admitted_field_source: String = "module probe_admitted_field\nimport extdeps.version.semver { SemVerNumericField, semver_numeric_field }\nfn admitted() -> SemVerNumericField? { semver_numeric_field(cps: [50]) }\n"
 
-test fn w_semver_numeric_field_admission_has_no_sole_constructor_refusal() -> Bool {
-  match compile_dag_diagnostic_census(source: admitted_field_source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_rows_of_class(rows: rows, wanted: "SoleConstructorViolation")) == 0
-    CensusNotRunnable { cause: _ } => false
-  }
+test fn w_semver_numeric_field_admission_has_no_sole_constructor_refusal() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: admitted_field_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
