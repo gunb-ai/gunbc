@@ -78,7 +78,7 @@ import extdeps.github.actions {
   github_event_name_schedule, github_event_name_pull_request, github_event_name_workflow_dispatch,
 }
 import extdeps.github.expressions {
-  Expression, ContextAccess, StringLiteral, LogicalAnd, Equals, LogicalNot, Github,
+  Expression, ContextAccess, StringLiteral, LogicalAnd, LogicalOr, Equals, LogicalNot, Github,
   GithubPathValue, GithubPathUnmodeled, ExpressionValue, ExpressionEvaluationRefused,
   evaluate_expression, serialize_expression,
 }
@@ -91,8 +91,6 @@ import gunbc.parse_verdict_publish {
 import gunbc.parse_verdict_restore { parse_verdict_restore_receipts_key }
 import gunbc.emitted_subject_build_gate { emitted_subject_v2_native_cli_step_id }
 import std.algebra { string_contains, list_head }
-import extdeps.filesystem.filesystem_io
-import gunbc.output_policy { ExpectSuccess }
 
 // --------------------------------------------------------------------------
 // Helpers. Reads are pure: builders, the guard tree, the committed workflow text.
@@ -187,10 +185,6 @@ fn carries_no_status_function_call(text: String) -> Bool {
     && (string_contains(s: text, pattern: "cancelled(") == false)
 }
 
-fn committed_witnesses_yml() -> String {
-  Filesystem.Read(path: ".github/workflows/witnesses.yml", expect: ExpectSuccess).content
-}
-
 // ==========================================================================
 // GREEN -- the positive authorization (the clock on main), the byte-bind, the
 // trusted content the key binds, and the positional-trust shape.
@@ -234,13 +228,33 @@ test fn the_publish_pair_steps_do_not_carry_continue_on_error() -> Bool {
     && step_continue_on_error_absent(step: parse_verdict_publish_save_step_guarded(if_value: g))
 }
 
-// THE SHIPPED WORKFLOW CARRIES THE ONE PUBLISH GUARD on both publish steps (tamper tie): the guard
-// string and both publish-step names appear in the committed artifact.
-test fn the_committed_workflow_ships_the_publish_guard() -> Bool {
-  let y = committed_witnesses_yml()
-  string_contains(s: y, pattern: materialization_audit_publish_if())
-    && string_contains(s: y, pattern: parse_verdict_publish_step_name)
-    && string_contains(s: y, pattern: parse_verdict_save_step_name())
+// THE PUBLISH PAIR IS BOUND TO THE ONE GUARD, AS THE AUDIT ASSEMBLES IT. The single assembly site
+// (gunbc.witness.compiler_gate_workflow::compiler_gate_parse_verdict_audit_bound_steps) feeds BOTH
+// publish steps the SAME expression `if_value: materialization_audit_publish_if()`; here we re-run the
+// two builders with that one value and pin that each carries that guard as its `if`, that each step is
+// the named publish step, and that the guard bytes are exactly serialize_expression(schedule-tree).
+// The committed-artifact text grep (the guard + both publish-step names in .github/workflows/
+// witnesses.yml) is executed by the sibling test.claim.compiler_gate_emit_build_lane_witness; this
+// file never reads that 138 KB file (string_contains is a model fold -- reading the whole workflow per
+// claim blew the claim eval-step budget and failed the module).
+fn step_name_of(step: Step) -> String {
+  match step {
+    RunStep { name: n, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match n { Present { value: v } => v, Absent => "" }
+    UsesStep { name: n, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match n { Present { value: v } => v, Absent => "" }
+  }
+}
+
+test fn the_publish_pair_is_bound_to_the_one_guard() -> Bool {
+  let g = materialization_audit_publish_if()
+  let walk = parse_verdict_publish_walk_step_guarded(if_value: g)
+  let save = parse_verdict_publish_save_step_guarded(if_value: g)
+  (step_if_of(step: walk) == g)
+    && (step_if_of(step: save) == g)
+    && (serialize_expression(expression: audit_guard_tree()) == step_if_of(step: walk))
+    && (step_name_of(step: walk) == parse_verdict_publish_step_name)
+    && (step_name_of(step: save) == parse_verdict_save_step_name())
 }
 
 // ==========================================================================
@@ -296,19 +310,40 @@ test fn w_RED_the_publish_guard_carries_no_status_function() -> Bool {
   carries_no_status_function_call(text: save_guard())
 }
 
-// THE WALK'S AND SAVE'S GUARDS MUST BE BUILT FROM ONE VALUE. Today both audit publish steps are bound
-// to materialization_audit_publish_if(); the builders are total in their caller guard, so fed the same
-// value they agree exactly, and neither injects a status function. If a future edit diverges the two
-// guards -- the skipped-walk hazard in the proof (a skipped walk leaves the prepended success()
-// true) -- this row is where that asymmetry surfaces first.
+// THE WALK'S AND SAVE'S GUARDS MUST BE BUILT FROM ONE VALUE. The single assembly site feeds BOTH audit
+// publish steps the SAME `if_value: materialization_audit_publish_if()`, and the builders are total in
+// their caller guard, so fed one value they agree byte-for-byte and neither injects a status function.
+// The row is not just an equality echo: it also EXECUTES the hazard the one-value invariant prevents.
+// A guard built from a DIFFERENT value -- here a save guard with a pull_request disjunct that the walk's
+// guard lacks -- would AUTHORIZE the save under event=pull_request while the walk's own guard REFUSES
+// that context. GitHub's prepend rule (the save carries no status function, so success() is prepended,
+// and a SKIPPED step leaves success() true) would then let the save publish an UNWALKED unit. Detecting
+// that asymmetry is precisely why the proposed fix replaces the positional prepend with an explicit
+// steps.<walk-id>.outcome == 'success' term. A future edit that diverges the two builders' guards trips
+// the byte equality AND this asymmetry.
+fn pull_request_tolerant_save_guard_tree() -> Expression {
+  LogicalOr {
+    left: audit_guard_tree(),
+    right: Equals {
+      left: ContextAccess { context: Github, path: ["event_name"] },
+      right: StringLiteral { value: github_event_name_pull_request }
+    }
+  }
+}
+
 test fn w_RED_walk_and_save_publish_guards_are_built_from_one_value() -> Bool {
   let g = materialization_audit_publish_if()
   let walk_if = step_if_of(step: parse_verdict_publish_walk_step_guarded(if_value: g))
   let save_if = step_if_of(step: parse_verdict_publish_save_step_guarded(if_value: g))
+  // (1) the shipped invariant: both builders, fed one value, carry byte-identical guards, no status fn.
   (walk_if == g) && (save_if == g) && (walk_if == save_if)
     && carries_no_status_function_call(text: walk_if)
     && carries_no_status_function_call(text: save_if)
-    && string_contains(s: committed_witnesses_yml(), pattern: g)
+  // (2) the hazard the invariant prevents: a save guard built from a DIFFERENT value authorizes a
+  //     context the walk's guard refuses -- a pull request -- which the prepended success() would not
+  //     stop (the walk is SKIPPED there, leaving success() true). So the save could publish unwalked.
+    && (guard_value_under(tree: audit_guard_tree(), event: github_event_name_pull_request, branch_ref: materialization_default_branch_ref) == "true") == false
+    && (guard_value_under(tree: pull_request_tolerant_save_guard_tree(), event: github_event_name_pull_request, branch_ref: materialization_default_branch_ref) == "true")
 }
 
 // A FAILED REQUIRED CALIBRATION DOES NOT GATE THE PUBLISHER, AND MUST NOT. The audit deliberately
