@@ -832,51 +832,6 @@ fn dedicated_group_legs(spec: DeploymentSpec) -> List<DeployApplyLeg> {
   ))
 }
 
-// ── THE DEDICATED ROUTE, SUPPLIED BY THE DECLARED DEDICATED ROW (deployment-stage-ladder L3) ──────────
-//
-// With L1's admitted interim change every ROSTERED row answers the service-user arm, so plan()'s
-// dedicated arm has no rostered instance to dispatch. These helpers drive the route's OWN builders with
-// the dedicated_worker_probe row (DeclaredWorkerAccount { WorkerDedicatedAccount }, sharing the lab's
-// repo root): the spec gains the declared row's three git-worker demands, the release roster gains the
-// declared row's subtree members and posture member (an ARGUMENT to full_install_plan -- roster
-// MEMBERSHIP is untouched), and the group builder runs the dedicated body. The plan-level dispatch arm
-// dedicated->group is reachable only by a dedicated row; the accessor that decides it is what the red
-// attacks and the ladder control's consumer legs catch.
-fn dedicated_probe_row() -> HostDashboardInstance { dedicated_worker_probe_instance() }
-
-fn dedicated_dir_spec(base: DeploymentSpec) -> DeploymentSpec {
-  DeploymentSpec {
-    role_singletons: base.role_singletons,
-    target: base.target,
-    steps: base.steps,
-    service: base.service,
-    approval_broker: base.approval_broker,
-    names: base.names,
-    instance_id: base.instance_id,
-    directories: concat(base.directories, dashboard_instance_worker_git_directories(instance: dedicated_probe_row())),
-  }
-}
-
-fn dedicated_group_legs(spec: DeploymentSpec) -> List<DeployApplyLeg> {
-  legs_of(p: deploy_apply_git_worker_subtree_group(
-    spec: dedicated_dir_spec(base: spec),
-    plan: full_install_plan(
-      roster: concat(
-        deployment_member_roster(spec: spec),
-        concat(
-          map(dashboard_git_worker_directory_children, child => GitWorkerSubtree {
-            path: dashboard_git_worker_subtree_path(instance: dedicated_probe_row(), child: child) as NonEmptyStr,
-            child: child,
-          }),
-          [RepositorySharedPosture { path: dedicated_probe_row().repo_root as NonEmptyStr }],
-        ),
-      ),
-      target: deploy_witness_release_target(spec: spec),
-    ),
-    instance: dedicated_probe_row(),
-  ))
-}
-
 fn subtree_legs_for(spec: DeploymentSpec) -> List<DeployApplyLeg> {
   legs_of(p: deploy_apply_git_worker_subtree_plan(spec: spec, plan: deploy_witness_full_install_plan(spec: spec)))
 }
