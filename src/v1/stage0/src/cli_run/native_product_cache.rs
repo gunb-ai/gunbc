@@ -63,17 +63,43 @@ fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
         )
     })?;
     for entry in entries {
-        let path = entry
-            .map_err(|e| format!("NativeProductKeyUnreadable — {}: {e}", dir.display()))?
-            .path();
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-        if path.is_dir() {
-            if name.as_deref() == Some("target") {
+        let entry =
+            entry.map_err(|e| format!("NativeProductKeyUnreadable — {}: {e}", dir.display()))?;
+        let path = entry.path();
+        // POLICY A (L2b, remote-compile symlink boundary): observe the ADMITTED set only.
+        // DirEntry::file_type() does NOT follow a symlink, so a link anywhere in the walk -- in-tree,
+        // out-of-tree, or dangling -- is seen as a LINK and refused, never followed and never folded via
+        // a target's bytes (which could live outside the admitted subject). `path.is_dir()`/`fs::read`
+        // followed one; that is exactly the reuse-unsafety this closes -- the identity is then a function
+        // of the admitted regular files alone. `main`'s `src/v1` carries no symlinks
+        // (`git ls-tree -r origin/main -- src/v1` -> 0 mode-120000 entries), so this refuses nothing real.
+        let ft = entry
+            .file_type()
+            .map_err(|e| format!("NativeProductKeyUnreadable — {}: {e}", path.display()))?;
+        if ft.is_symlink() {
+            return Err(format!(
+                "NativeProductKeyInadmissible — symlink {}: links are never observed",
+                path.display()
+            ));
+        }
+        if ft.is_dir() {
+            if path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .as_deref()
+                == Some("target")
+            {
                 continue;
             }
             walk_files(&path, out)?;
-        } else {
+        } else if ft.is_file() {
             out.push(path);
+        } else {
+            return Err(format!(
+                "NativeProductKeyInadmissible — {}: expected a regular file, found {:?}",
+                path.display(),
+                ft
+            ));
         }
     }
     Ok(())
@@ -89,15 +115,14 @@ pub(super) fn observe_whole_source_subject(subject_root: &Path) -> Result<String
     let workspace = subject_root;
     let mut files = Vec::new();
     walk_files(&workspace.join("src").join("v1"), &mut files)?;
-    // PROVEN ABSENCE vs UNREADABLE vs INADMISSIBLE (side-chat P2-2): `is_file()` conflated a genuinely
-    // absent optional manifest with a metadata-access error or a non-regular file (a directory, socket,
-    // ...), silently dropping all three from the subject and still minting a "successful" identity.
-    // Classify each optional manifest explicitly: proven absence (NotFound) is optional and skipped --
-    // as the pinned fixture relies -- a regular file is observed, and anything else REFUSES rather than
-    // being silently omitted. `metadata()` follows symlinks, matching the `std::fs::read` below.
+    // PROVEN ABSENCE vs UNREADABLE vs INADMISSIBLE (side-chat P2-2 + L2b policy A): classify each optional
+    // manifest explicitly. Use `symlink_metadata` (lstat) so a symlinked manifest is seen as a LINK and
+    // refused, not folded via its target's bytes: proven absence (NotFound) is optional and skipped -- as the
+    // pinned fixture relies -- a regular file is observed, and a symlink or any other non-regular entry
+    // REFUSES rather than being silently omitted or followed.
     for name in ["Cargo.toml", "Cargo.lock"] {
         let path = workspace.join(name);
-        let md = match std::fs::metadata(&path) {
+        let md = match std::fs::symlink_metadata(&path) {
             Ok(md) => md,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, // proven absence: optional
             Err(e) => {
@@ -107,11 +132,18 @@ pub(super) fn observe_whole_source_subject(subject_root: &Path) -> Result<String
                 ));
             }
         };
-        if !md.is_file() {
+        let ft = md.file_type();
+        if ft.is_symlink() {
+            return Err(format!(
+                "NativeProductKeyInadmissible — symlink {}: links are never observed",
+                path.display()
+            ));
+        }
+        if !ft.is_file() {
             return Err(format!(
                 "NativeProductKeyInadmissible — {}: expected a regular file or proven absence, found {:?}",
                 path.display(),
-                md.file_type()
+                ft
             ));
         }
         files.push(path);
@@ -794,6 +826,101 @@ mod tests {
         assert!(
             derive_producer_identity_for_subject(&tree, "tc").is_ok(),
             "a genuinely absent optional manifest must not refuse"
+        );
+    }
+
+    // ── POLICY A (L2b, symlink boundary) ─────────────────────────────────────────────────────────────
+    // A symlink anywhere -- in the src/v1 walk or at a manifest -- is REFUSED as NativeProductKeyInadmissible
+    // and NEVER followed. The four controls cover in-tree, out-of-tree, dangling, and a symlinked manifest.
+    // The observation is SHARED by both lanes, so the fast lane refuses links too (its own tests use plain
+    // files and stay green); `main`'s src/v1 carries none (0 mode-120000 entries).
+    use std::os::unix::fs::symlink;
+
+    fn assert_link_refused(tree: &std::path::Path, toolchain: &str, why: &str) {
+        match derive_producer_identity_for_subject(tree, toolchain) {
+            Err(msg) => {
+                assert!(
+                    msg.starts_with("NativeProductKeyInadmissible"),
+                    "{why}: a link must refuse as Inadmissible, got {msg}"
+                );
+                assert!(
+                    msg.contains("symlink"),
+                    "{why}: a link must refuse as a symlink, got {msg}"
+                );
+            }
+            Ok(identity) => panic!("{why}: a link must never yield an identity; got {identity}"),
+        }
+    }
+
+    #[test]
+    fn an_in_tree_symlink_is_refused_and_never_followed() {
+        let tree = write_subject_tree(
+            "link_intree",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        // A link to a sibling inside the same tree: it escapes nothing, yet policy A refuses it rather than
+        // observe the target -- so the subject's identity is the admitted regular files alone.
+        symlink("a.rs", tree.join("src/v1/link.rs")).unwrap();
+        assert_link_refused(&tree, "tc", "an in-tree link must still refuse");
+    }
+
+    #[test]
+    fn an_out_of_tree_symlink_is_refused_and_its_target_is_never_hashed() {
+        let tree = write_subject_tree(
+            "link_out",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        // An absolute link to bytes OUTSIDE the admitted subject. Following it (the old walk) would fold
+        // bytes the admission never committed; policy A refuses the link, so no external byte is read.
+        let outside = scratch("link_out_secret");
+        let secret = outside.join("passwd");
+        std::fs::write(&secret, "TOP-SECRET-BYTES").unwrap();
+        symlink(&secret, tree.join("src/v1/escape.rs")).unwrap();
+        assert_link_refused(
+            &tree,
+            "tc",
+            "an out-of-tree link must refuse, not fold external bytes",
+        );
+    }
+
+    #[test]
+    fn a_dangling_symlink_is_refused_as_inadmissible_not_unreadable() {
+        let tree = write_subject_tree(
+            "link_dangling",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        symlink(
+            "/nonexistent/target/path/xyz",
+            tree.join("src/v1/dangling.rs"),
+        )
+        .unwrap();
+        // The discriminating case: a walk that follows links reads a dangling link's target and maps the
+        // failure to "Unreadable"; policy A sees the LINK itself and refuses it as Inadmissible, so a tree
+        // differing only in an unresolved link can never share a reused compiler artifact with one without.
+        match derive_producer_identity_for_subject(&tree, "tc") {
+            Err(msg) => {
+                assert!(
+                    msg.starts_with("NativeProductKeyInadmissible"),
+                    "a dangling link must be Inadmissible, not Unreadable, got {msg}"
+                );
+                assert!(
+                    msg.contains("symlink"),
+                    "a dangling link must refuse as a symlink, got {msg}",
+                );
+            }
+            Ok(identity) => panic!("a dangling link must never yield an identity; got {identity}"),
+        }
+    }
+
+    #[test]
+    fn a_symlinked_manifest_is_refused_never_followed() {
+        let tree = write_subject_tree("link_manifest", &[("src/v1/a.rs", "fn a(){}")]);
+        std::fs::write(tree.join("real_manifest.txt"), "x").unwrap();
+        symlink("real_manifest.txt", tree.join("Cargo.toml")).unwrap();
+        assert_link_refused(
+            &tree,
+            "tc",
+            "a symlinked manifest must refuse, not fold its target",
         );
     }
 
