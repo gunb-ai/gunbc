@@ -717,11 +717,15 @@ fn occurrence_resolution_entries(n: Node, binding: OccurrenceResolution) -> List
 }
 
 // THE GENERATED REFERENCE'S ENTRY. No author wrote it, so its spelling is the declaring path it carries:
-// the key the binding census reads it under, distinct from any authored spelling of the same name.
-fn generated_reference_binding_entries(n: Node, path: QualifiedName) -> List<OccurrenceResolutionEntry> {
+// the key the binding census reads it under, distinct from any authored spelling of the same name. Its
+// IDENTITY is the same decision the doors make -- resolved_reference_identity over the path it names --
+// never a hard-coded arm: a generated reference to a path the kernel-spelling roster lists binds the
+// kernel symbol, and any other path is carried as the declaration it names. One producer, so the carrier
+// cannot differ by how the reference was made.
+fn generated_reference_binding_entries(ctx: ResolveContext, n: Node, path: QualifiedName) -> List<OccurrenceResolutionEntry> {
   let record = OccurrenceResolutionRecord {
     authored: optional_present(value: path),
-    binding: BoundByGeneratedReference { identity: ResolvedToDeclaration { path: path } }
+    binding: BoundByGeneratedReference { identity: resolved_reference_identity(ctx: ctx, path: path) }
   }
   match n.occurrence_id {
     OccurrenceMinted { id: id } => [OccurrenceResolutionEntry { reference: id, record: record }]
@@ -4598,7 +4602,7 @@ fn resolve_node_walk_entered(
         Present { value: path } =>
           match resolve_generated_declaration_reference(ctx: ctx, n: n, path: path) {
             Accepted { value: v, diagnostics: d } =>
-              ResolveWalkAccepted { value: v, diagnostics: d, bindings: generated_reference_binding_entries(n: n, path: path), dependencies: [path] }
+              ResolveWalkAccepted { value: v, diagnostics: d, bindings: generated_reference_binding_entries(ctx: ctx, n: n, path: path), dependencies: [path] }
             Rejected { diagnostics: r } => resolve_walk_refused_one(chain: r)
           }
         Absent =>

@@ -190,3 +190,52 @@ fn probe_production_set_int_true() -> std.process.ProcessExit {
 fn probe_production_set_tag_true() -> std.process.ProcessExit {
   ri_verdict(ok: ri_probe(name: "Tag"))
 }
+
+// R4: THE GENERATED ARM MINTS THROUGH THE ONE CARRIER. A compiler-generated reference's binding
+// entry carries exactly resolved_reference_identity over the path it names -- a roster path binds
+// the kernel symbol, any other path is carried as the declaration -- never a hard-coded arm. One
+// derivation for the census key and the identity: the record's target equals the carrier's census
+// target read through v2.compiler.occurrence_resolution_census.resolved_identity_target.
+
+fn ri_minted_id(value: Int) -> std.occurrence_identity.NodeOccurrenceIdentity {
+  std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: value } }
+}
+
+fn ri_minted_node(dotted: String) -> Node {
+  v2.std.qualified_name.qualified_name_spine_node(qn: ri_qn(dotted: dotted), occurrence_id: ri_minted_id(value: 1))
+}
+
+fn ri_first_binding_target(dotted: String) -> Optional<String> {
+  let entries = v2.compiler.resolve.generated_reference_binding_entries(ctx: ri_context(), n: ri_minted_node(dotted: dotted), path: ri_qn(dotted: dotted))
+  match std.algebra.list_head(xs: entries) {
+    Present { value: e } =>
+      match e.record.binding {
+        v2.compiler.resolve.BoundByGeneratedReference { identity: i } =>
+          std.optional.optional_present(value: v2.compiler.occurrence_resolution_census.resolved_identity_target(identity: i))
+        _ => std.optional.optional_absent()
+      }
+    Absent => std.optional.optional_absent()
+  }
+}
+
+fn generated_entry_on_roster_path_carries_kernel_holds() -> std.process.ProcessExit {
+  let ok = match ri_first_binding_target(dotted: "v2.std.node.String") {
+    Present { value: t } => t == "kernel:String"
+    Absent => false
+  }
+  ri_verdict(ok: ok)
+}
+
+fn generated_entry_on_plain_path_carries_declaration_holds() -> std.process.ProcessExit {
+  let ok = match ri_first_binding_target(dotted: "v2.test.ri.foo.Bar") {
+    Present { value: t } => t == "v2.test.ri.foo.Bar"
+    Absent => false
+  }
+  ri_verdict(ok: ok)
+}
+
+fn generated_entry_on_synthetic_occurrence_is_empty_holds() -> std.process.ProcessExit {
+  let n = v2.std.qualified_name.qualified_name_spine_node(qn: ri_qn(dotted: "v2.std.node.String"), occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
+  let entries = v2.compiler.resolve.generated_reference_binding_entries(ctx: ri_context(), n: n, path: ri_qn(dotted: "v2.std.node.String"))
+  ri_verdict(ok: std.algebra.length(xs: entries) == 0)
+}
