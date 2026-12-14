@@ -2616,6 +2616,111 @@ struct AllocationKeyedMemoEntry {
     result: Value,
     arg_weaks: Vec<CompositeWeak>,
     fn_weak: std::rc::Weak<Node>,
+    /// Weak template for a tree-carrying composite result (manager msg_ac4e3703). When
+    /// `Some`, `result` is an ignored placeholder and the entry holds NO strong reference to
+    /// the result: the outer container of the result is downgraded, and a hit upgrades it.
+    /// While a caller still holds the result the entry shares the very same Rc graph (no
+    /// copies, no extra retention); once every external holder drops it the entry can never
+    /// serve again -- get misses, the caller recomputes, and the fresh answer overwrites the
+    /// key. The entry itself adds only per-entry overhead, so a memoized result that carries
+    /// trees cannot retain anything the weak keys already refuse to pin.
+    result_weak: Option<StoredWeak>,
+}
+
+/// The downgraded outer container of a tree-carrying result (see
+/// `AllocationKeyedMemoEntry::result_weak`). Only the OUTERMOST Rc is needed: a composite
+/// value owns its content through that one allocation, so holding it weakly means the entry
+/// pins nothing anywhere in the result's graph. Fn and Closure carry their Rcs directly,
+/// so they downgrade those (Closure downgrades BOTH body and env -- an env chain can retain
+/// a whole scope).
+enum StoredWeak {
+    List(std::rc::Weak<RrbVector<Value>>),
+    Record {
+        type_name: Symbol,
+        fields: std::rc::Weak<Vec<(Symbol, Value)>>,
+    },
+    Variant {
+        type_name: Symbol,
+        variant_name: Symbol,
+        fields: std::rc::Weak<Vec<(Symbol, Value)>>,
+    },
+    Map(std::rc::Weak<HamtMap<CanonKey, Value>>),
+    Set(std::rc::Weak<OrdSet<String>>),
+    Fn(std::rc::Weak<Node>),
+    Closure {
+        params: Vec<Symbol>,
+        body: std::rc::Weak<Node>,
+        env: std::rc::Weak<Env>,
+    },
+}
+
+impl StoredWeak {
+    fn upgrade(&self) -> Option<Value> {
+        match self {
+            StoredWeak::List(w) => w.upgrade().map(Value::List),
+            StoredWeak::Record { type_name, fields } => {
+                fields.upgrade().map(|fields| Value::Record {
+                    type_name: *type_name,
+                    fields,
+                })
+            }
+            StoredWeak::Variant {
+                type_name,
+                variant_name,
+                fields,
+            } => fields.upgrade().map(|fields| Value::Variant {
+                type_name: *type_name,
+                variant_name: *variant_name,
+                fields,
+            }),
+            StoredWeak::Map(w) => w.upgrade().map(Value::Map),
+            StoredWeak::Set(w) => w.upgrade().map(Value::Set),
+            StoredWeak::Fn(w) => w.upgrade().map(|node| Value::Fn { node }),
+            StoredWeak::Closure { params, body, env } => {
+                let body = body.upgrade()?;
+                let env = env.upgrade()?;
+                Some(Value::Closure {
+                    params: params.clone(),
+                    body,
+                    env,
+                })
+            }
+        }
+    }
+}
+
+/// Downgrade the outer container of a tree-carrying result for the weak tier.
+fn stored_weak_from_value(v: &Value) -> Option<StoredWeak> {
+    match v {
+        Value::List(xs) => Some(StoredWeak::List(Rc::downgrade(xs))),
+        Value::Map(m) => Some(StoredWeak::Map(Rc::downgrade(m))),
+        Value::Set(s) => Some(StoredWeak::Set(Rc::downgrade(s))),
+        Value::Record { type_name, fields } => Some(StoredWeak::Record {
+            type_name: *type_name,
+            fields: Rc::downgrade(fields),
+        }),
+        Value::Variant {
+            type_name,
+            variant_name,
+            fields,
+        } => Some(StoredWeak::Variant {
+            type_name: *type_name,
+            variant_name: *variant_name,
+            fields: Rc::downgrade(fields),
+        }),
+        Value::Fn { node } => Some(StoredWeak::Fn(Rc::downgrade(node))),
+        Value::Closure { params, body, env } => Some(StoredWeak::Closure {
+            params: params.clone(),
+            body: Rc::downgrade(body),
+            env: Rc::downgrade(env),
+        }),
+        Value::Null
+        | Value::Unit
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Str(_) => None,
+    }
 }
 
 #[derive(Default)]
@@ -2655,8 +2760,12 @@ struct AllocationKeyedMemo {
     /// do -- retention through the payload instead of the key. The memo's job is answering pure
     /// scalar producers (content_hash, well_formed, ...); a fold whose result IS a tree is
     /// recomputed, not hoarded (leaf #17984 done-when: normalizing N fresh modules stays FLAT).
-    // stores refused because the result holds a tree (Fn/Closure in its walk)
+    // stores refused because the result holds a tree AND has no downgradable container
+    // (unreachable backstop; the weak tier stores tree-carrying composites instead)
     refused_tree_payload: u64,
+    /// Stores that went in as a WEAK template (tree-carrying composites): the entry pins
+    /// nothing; a hit upgrades the caller-shared graph or misses.
+    weak_stores: u64,
     non_portable_stores: u64,
     bytes: usize,
 }
@@ -8482,6 +8591,10 @@ impl InterpContext {
     ) -> (u64, std::collections::HashMap<String, (u64, usize)>) {
         let m = self.allocation_keyed_memo.borrow();
         (m.refused_tree_payload, m.stores_by_qn.clone())
+    }
+
+    pub fn allocation_keyed_memo_weak_stores(&self) -> u64 {
+        self.allocation_keyed_memo.borrow().weak_stores
     }
 
     pub fn account_retained_memory(&self, extra_roots: &[&Value]) -> MemoryAccounting {
@@ -16931,7 +17044,13 @@ fn allocation_keyed_memo_get(ctx: &InterpContext, k: &AllocationKeyedMemoKey) ->
         // trusted, and the recomputation overwrites it under the same key.
         memo.map.get(&k.key).and_then(|entry| {
             (entry.fn_weak.strong_count() > 0 && entry.arg_weaks.iter().all(|w| w.alive()))
-                .then(|| entry.result.clone())
+                .then(|| match &entry.result_weak {
+                    // Weak tier: serve the shared graph only while someone else still holds
+                    // it. A dead template is a miss -- never a stale serve, never a pin.
+                    Some(w) => w.upgrade(),
+                    None => Some(entry.result.clone()),
+                })
+                .flatten()
         })
     };
     let mut memo = ctx.allocation_keyed_memo.borrow_mut();
@@ -16956,61 +17075,87 @@ fn allocation_keyed_memo_put(ctx: &InterpContext, k: &AllocationKeyedMemoKey, re
         .roster_qn_by_ptr
         .get(&(k.fn_weak.as_ptr() as usize))
         .cloned();
-    if !value_is_storable_result(&result) {
-        memo.refused_tree_payload += 1;
-        if alloc_memo_stats_on() {
-            eprintln!(
-                "[amr-memo] tree_refusal qn={:?} entries={} stores={} bytes={} hits={} misses={} stale={} refused_budget={} refused_cap={} tree_refusals={}",
-                qn,
-                memo.map.len(),
-                memo.stores,
-                memo.bytes,
-                memo.hits,
-                memo.misses,
-                memo.stale_refusals,
-                memo.refused_byte_budget,
-                memo.refused_entry_cap,
-                memo.refused_tree_payload,
-            );
-        }
-        return;
-    }
-    let sized = portable_value_from_ctx(ctx, &result).map(|pv| portable_value_size_bytes(&pv));
-    if memo.map.len() >= ALLOCATION_KEYED_MEMO_ENTRY_CAP {
-        memo.refused_entry_cap += 1;
-        return;
-    }
-    match sized {
-        Some(add) => {
-            if memo.bytes.saturating_add(add) > ALLOCATION_KEYED_MEMO_BYTE_BUDGET {
-                memo.refused_byte_budget += 1;
+    // Two tiers (manager msg_ac4e3703). Strong tier: a result whose walk finds no Fn and no
+    // Closure anywhere cannot retain a tree, so it is stored and accounted exactly as before.
+    // Weak tier: a tree-carrying composite is stored as a downgraded outer container -- the
+    // entry shares the caller's graph while a caller exists and pins NOTHING once none does.
+    // A tree never becomes reachable FROM the memo; hits upgrade or miss.
+    let result_weak = if value_is_storable_result(&result) {
+        None
+    } else {
+        match stored_weak_from_value(&result) {
+            Some(w) => Some(w),
+            // Unreachable: tree-carrying values are composite (Fn/Closure downgrades exist).
+            // Retained as the stated backstop; the tree refusal counter now counts only this.
+            None => {
+                memo.refused_tree_payload += 1;
                 if alloc_memo_stats_on() {
                     eprintln!(
-                        "[amr-memo] budget_refusal qn={:?} entries={} stores={} bytes={} refused_budget={} tree_refusals={}",
+                        "[amr-memo] tree_refusal qn={:?} entries={} stores={} bytes={} hits={} misses={} stale={} refused_budget={} refused_cap={} tree_refusals={}",
                         qn,
                         memo.map.len(),
                         memo.stores,
                         memo.bytes,
+                        memo.hits,
+                        memo.misses,
+                        memo.stale_refusals,
                         memo.refused_byte_budget,
+                        memo.refused_entry_cap,
                         memo.refused_tree_payload,
                     );
                 }
                 return;
             }
-            memo.bytes = memo.bytes.saturating_add(add);
         }
-        // A result that cannot be measured at all is refused: the budget
-        // cannot bound what it cannot size. (Unreachable for scalars;
-        // retained as the stated backstop.)
-        None => {
-            memo.non_portable_stores += 1;
-            return;
+    };
+    if memo.map.len() >= ALLOCATION_KEYED_MEMO_ENTRY_CAP {
+        memo.refused_entry_cap += 1;
+        return;
+    }
+    // The byte budget bounds the STRONG tier only: a weak entry retains nothing beyond its
+    // own small slot, which the entry cap bounds instead.
+    let mut accounted = 0usize;
+    if result_weak.is_none() {
+        let sized = portable_value_from_ctx(ctx, &result).map(|pv| portable_value_size_bytes(&pv));
+        match sized {
+            Some(add) => {
+                if memo.bytes.saturating_add(add) > ALLOCATION_KEYED_MEMO_BYTE_BUDGET {
+                    memo.refused_byte_budget += 1;
+                    if alloc_memo_stats_on() {
+                        eprintln!(
+                            "[amr-memo] budget_refusal qn={:?} entries={} stores={} bytes={} refused_budget={} tree_refusals={}",
+                            qn,
+                            memo.map.len(),
+                            memo.stores,
+                            memo.bytes,
+                            memo.refused_byte_budget,
+                            memo.refused_tree_payload,
+                        );
+                    }
+                    return;
+                }
+                memo.bytes = memo.bytes.saturating_add(add);
+                accounted = add;
+            }
+            // A result that cannot be measured at all is refused: the budget
+            // cannot bound what it cannot size. (Unreachable for scalars and
+            // tree-free composites; retained as the stated backstop.)
+            None => {
+                memo.non_portable_stores += 1;
+                return;
+            }
         }
+    } else {
+        memo.weak_stores += 1;
     }
     let entry = AllocationKeyedMemoEntry {
-        result,
+        result: match &result_weak {
+            Some(_) => Value::Unit,
+            None => result,
+        },
         arg_weaks: k.arg_weaks.clone(),
         fn_weak: k.fn_weak.clone(),
+        result_weak,
     };
     let added = match memo.map.get_mut(&k.key) {
         Some(existing) => {
@@ -17026,11 +17171,11 @@ fn allocation_keyed_memo_put(ctx: &InterpContext, k: &AllocationKeyedMemoKey, re
     if let Some(ref q) = qn {
         let e = memo.stores_by_qn.entry(q.clone()).or_insert((0, 0));
         e.0 += 1;
-        e.1 += sized.unwrap_or(0);
+        e.1 += accounted;
     }
     if alloc_memo_stats_on() {
         eprintln!(
-            "[amr-memo] store qn={:?} new={} entries={} stores={} bytes={} hits={} misses={} stale={} refused_budget={} tree_refusals={} by_qn={:?}",
+            "[amr-memo] store qn={:?} new={} entries={} stores={} bytes={} hits={} misses={} stale={} refused_budget={} tree_refusals={} weak_stores={} by_qn={:?}",
             qn,
             added,
             memo.map.len(),
@@ -17041,6 +17186,7 @@ fn allocation_keyed_memo_put(ctx: &InterpContext, k: &AllocationKeyedMemoKey, re
             memo.stale_refusals,
             memo.refused_byte_budget,
             memo.refused_tree_payload,
+            memo.weak_stores,
             memo.stores_by_qn,
         );
     }
@@ -36864,10 +37010,13 @@ mod allocation_keyed_memo_test {
         assert_eq!(stale, 1, "the refusal is counted, never silent");
     }
 
+    /// Two-tier store, tier two (manager msg_ac4e3703): a tree-carrying result is stored as
+    /// a WEAK template. While the caller holds the result the entry serves the SAME graph;
+    /// once the result is held by NOTHING but the entry it is never served again -- the
+    /// entry pins no tree, so RSS cannot ratchet through the payload.
     #[test]
-    fn tree_carrying_result_is_refused_the_store() {
-        // The payload door is closed too: a result that reaches an Rc<Node> (Value::Fn here)
-        // would pin the tree the weak keys refuse to pin. Scalar results stay memoized.
+    fn tree_carrying_result_is_stored_weak_served_while_shared_and_never_after_the_caller_drops_it()
+    {
         let node = fn_node("well_formed");
         let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
         let arg = record_arg(&ctx);
@@ -36875,18 +37024,37 @@ mod allocation_keyed_memo_test {
         let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
         allocation_keyed_memo_put(&ctx, &k, Value::Int(3));
         assert_eq!(allocation_keyed_memo_get(&ctx, &k), Some(Value::Int(3)));
-        allocation_keyed_memo_put(&ctx, &k, Value::Fn { node: fn_node("g") });
+        let captured = fn_node("g");
+        allocation_keyed_memo_put(
+            &ctx,
+            &k,
+            Value::Fn {
+                node: captured.clone(),
+            },
+        );
         assert_eq!(
             allocation_keyed_memo_get(&ctx, &k),
-            Some(Value::Int(3)),
-            "the refused tree store must not displace the scalar entry"
+            Some(Value::Fn {
+                node: captured.clone()
+            }),
+            "while a holder exists the weak entry serves the shared graph"
+        );
+        drop(captured);
+        assert!(
+            allocation_keyed_memo_get(&ctx, &k).is_none(),
+            "a result held ONLY by the entry is never served after the caller drops it"
         );
         let (tree_refusals, by_qn) = ctx.allocation_keyed_memo_tree_counts();
-        assert_eq!(tree_refusals, 1, "the tree store is refused and counted");
+        assert_eq!(tree_refusals, 0, "the weak tier stores; it does not refuse");
         assert_eq!(
             by_qn.get("v2.std.node.well_formed").map(|c| c.0),
-            Some(1),
-            "the accepted store is attributed to the resolved declaration"
+            Some(2),
+            "both the scalar store and the weak store are attributed to the resolved declaration"
+        );
+        assert_eq!(
+            ctx.allocation_keyed_memo_weak_stores(),
+            1,
+            "the tree store went in as a weak template"
         );
     }
 
@@ -36917,38 +37085,64 @@ mod allocation_keyed_memo_test {
         );
         let (tree_refusals, _) = ctx.allocation_keyed_memo_tree_counts();
         assert_eq!(tree_refusals, 0, "no refusal for a tree-free composite");
+        assert_eq!(
+            ctx.allocation_keyed_memo_weak_stores(),
+            0,
+            "a tree-free composite never takes the weak tier"
+        );
     }
 
-    /// Two-tier store, tier two: a composite holding a tree anywhere in it is
-    /// refused the store -- an entry must never be able to outlive the caller's
-    /// hold on the tree the composite references.
+    /// Two-tier store, tier two at depth: a COMPOSITE holding a tree nested inside it is
+    /// stored weak as one template (the outer container covers the whole graph). Served by
+    /// upgrade while any holder keeps the graph alive; a dead template is a counted miss.
     #[test]
-    fn composite_holding_a_tree_anywhere_is_refused_the_store() {
+    fn composite_holding_a_tree_anywhere_is_stored_weak_not_refused() {
         let node = fn_node("well_formed");
         let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
         let arg = record_arg(&ctx);
         let args = args_of(&arg);
         let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
         allocation_keyed_memo_put(&ctx, &k, Value::Int(5));
+        let captured = fn_node("captured");
         let with_tree = Value::Record {
             type_name: ctx.sym("HoldsFn"),
             fields: Rc::new(vec![(
                 ctx.sym("f"),
                 Value::Fn {
-                    node: fn_node("captured"),
+                    node: captured.clone(),
                 },
             )]),
         };
-        allocation_keyed_memo_put(&ctx, &k, with_tree);
+        allocation_keyed_memo_put(&ctx, &k, with_tree.clone());
         assert_eq!(
             allocation_keyed_memo_get(&ctx, &k),
-            Some(Value::Int(5)),
-            "the tree-holding composite must not displace the stored scalar"
+            Some(with_tree.clone()),
+            "the nested-tree composite is served from the weak template while shared"
+        );
+        // The weak entry REPLACED the scalar entry under the same key: last store wins, and
+        // with the composite dropped the key serves nothing (never the old scalar, whose
+        // recomputation will simply store it again under the same key).
+        drop(with_tree);
+        drop(captured);
+        assert!(
+            allocation_keyed_memo_get(&ctx, &k).is_none(),
+            "a dropped nested-tree template serves nothing -- it held nothing to serve"
         );
         let (tree_refusals, _) = ctx.allocation_keyed_memo_tree_counts();
         assert_eq!(
-            tree_refusals, 1,
-            "the tree-holding composite is refused and counted"
+            tree_refusals, 0,
+            "the nested-tree composite is stored weak, not refused"
+        );
+        assert_eq!(
+            ctx.allocation_keyed_memo_weak_stores(),
+            1,
+            "one weak template store, counted"
+        );
+        let (_entries, _hits, misses, stale, _stores, _cap, _budget, _nonport, _bytes) =
+            ctx.allocation_keyed_memo_counts();
+        assert!(
+            stale >= 1,
+            "the dead-template refusal is counted, never silent (misses={misses} stale={stale})"
         );
     }
 }
