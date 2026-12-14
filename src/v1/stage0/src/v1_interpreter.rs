@@ -18476,6 +18476,64 @@ mod key_retention_memo_identity_tests {
         );
     }
 
+    // RESOLVER-SHAPED SLOTS SPLIT ON THE CARRIED IDENTITY (round-6 P1, 2026-12-14): the
+    // collection argument slots `resolve_node_bounded` builds are outer-blank -- ident Absent,
+    // declaration none, name the container's parameter -- carrying their declaring identity
+    // UNDER `inferred.Resolved`. The realization judgment reads it through
+    // `declaration_carried_through_resolution`; the memo fold must consume the SAME authority
+    // at the same horizon. Two such slots (`Key`, no ident, no declaration, empty children)
+    // carrying `v2.std.node::NodeOccurrence` versus `v2.compiler.emit_info::NodeOccurrence`
+    // under `inferred.Resolved`: the judgment answers Admitted vs Structural
+    // (DeclaredNotAdmitted), and the memo digests MUST differ -- identical outer fields made
+    // them share one preimage while the judgment disagreed (the residual the round-6 review
+    // named). Discriminating: deleting the carried fold arm re-collides the digests; equal
+    // inner declarations keep equal ones sharing.
+    #[test]
+    fn resolver_shaped_slots_split_on_the_carried_identity() {
+        let slot = |module_path: &str, decl_name: &str| {
+            let mut inner = (*leaf("Key")).clone();
+            inner.declaration = Some(crate::std_decl_ref::decl_ref(
+                module_path.to_string(),
+                decl_name.to_string(),
+            ));
+            let mut outer = (*leaf("Key")).clone();
+            outer.ident = None;
+            outer.declaration = None;
+            outer.inferred = Some(Rc::new(crate::v1_std_core::InferredNode::Resolved {
+                node: Rc::new(inner),
+            }));
+            Rc::new(outer)
+        };
+        let admitted = slot("v2.std.node", "NodeOccurrence");
+        let not_admitted = slot("v2.compiler.emit_info", "NodeOccurrence");
+        let admitted_again = slot("v2.std.node", "NodeOccurrence");
+        // The judgment itself disagrees about the two slots...
+        let ev_admitted = crate::v1_compiler_infer::map_key_evidence_from_key_type(admitted.clone());
+        let ev_plain = crate::v1_compiler_infer::map_key_evidence_from_key_type(not_admitted.clone());
+        assert!(
+            matches!(&*ev_admitted, crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceAdmitted { .. }),
+            "the v2.std.node::NodeOccurrence slot must answer Admitted through the carried authority"
+        );
+        assert!(
+            matches!(
+                &*ev_plain,
+                crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceStructural { .. }
+            ),
+            "the v2.compiler.emit_info::NodeOccurrence slot must answer Structural -- the judgment reads under inferred.Resolved"
+        );
+        // ...so the memo preimages must split (and equal carriers still share).
+        assert_ne!(
+            key_retention_node_hash(admitted.clone()).digest,
+            key_retention_node_hash(not_admitted.clone()).digest,
+            "two resolver-shaped slots identical on every outer field but differing under inferred.Resolved must not share a memo entry"
+        );
+        assert_eq!(
+            key_retention_node_hash(admitted_again).digest,
+            key_retention_node_hash(admitted).digest,
+            "one carried identity rendered twice must serve from one memo entry"
+        );
+    }
+
     // THE ASSOCIATION IS THE IDENTITY: {K: Edge, V: String} and {K: String, V: Edge} are
     // different instantiations (not an unordered set of substituted types).
     #[test]

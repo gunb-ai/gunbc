@@ -4656,8 +4656,28 @@ fn key_retention_node_hash(n: Node) -> Fnv1a64Structural {
     )
     Absent => content_hash_combine_structural(left: with_ident, right: content_hash_atom(value: ^v1_key_retention_absent_declaration))
   }
+  let with_carried = match declaration_carried_through_resolution(n: n, hops: 8) {
+    // THE RESOLVED SLOT'S CARRIED IDENTITY RIDES THE FOLD TOO (round-6 P1, 2026-12-14): the
+    // collection argument slots the resolver builds (v1.compiler.resolve resolve_node_bounded)
+    // are outer-blank nodes -- ident Absent, declaration none, name the container's param --
+    // whose declaring identity lives UNDER `inferred.Resolved`. The realization judgment reads
+    // that identity through ONE authority, v1.compiler.infer_types
+    // declaration_carried_through_resolution (map_key_evidence_from_key_type, hops 8); the fold
+    // consumes THE SAME call at the same horizon -- never a re-walk of `inferred`, which would
+    // be a second authority. Two resolver-shaped slots that match on every outer field and
+    // differ only under `inferred.Resolved` therefore cannot share a memo preimage while the
+    // judgment answers them differently.
+    Present { value: c } => content_hash_combine_structural(
+      left: with_decl,
+      right: content_hash_combine_structural(
+        left: content_hash_atom(value: ^v1_key_retention_carried_begin),
+        right: content_hash_atom(value: declaration_ref_display_key(ref: c) as NonEmptyStr)
+      )
+    )
+    Absent => content_hash_combine_structural(left: with_decl, right: content_hash_atom(value: ^v1_key_retention_absent_carried))
+  }
   let children_folded = n.children |> fold(
-    init: content_hash_combine_structural(left: with_decl, right: content_hash_atom(value: ^v1_key_retention_children_begin)),
+    init: content_hash_combine_structural(left: with_carried, right: content_hash_atom(value: ^v1_key_retention_children_begin)),
     f: (acc, c) => content_hash_combine_structural(left: acc, right: key_retention_node_hash(n: c))
   )
   n.params |> fold(
