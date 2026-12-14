@@ -1,0 +1,246 @@
+module test.claim.compute.restricted_compile_serve_binary_build_witness
+
+import std.types { String, Bool, Int, List }
+import std.optional { Present, Absent }
+import std.algebra { string_contains, skip }
+import std.measure { byte_size, second }
+import std.content_hash { Sha256Digest }
+import product.host_identity { HostIdentity }
+import extdeps.toolchain.types { TargetTriple, Aarch64, X86_64, UnknownVendor, Linux, Gnu }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_e2d4b7 }
+import gunbc.compute.remote_build_hosts { remote_build_serving_account }
+import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
+import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes }
+import gunbc.live_deploy.emit { user_work_slice_unit_file_for_host_ceiling }
+import gunbc.compute.restricted_compile_units {
+  RestrictedCompileBundle, RestrictedCompileApproved, RestrictedCompileUnapproved,
+  restricted_compile_bundle_cargo_build, restricted_compile_main_commands, restricted_compile_limit_maximums,
+}
+import gunbc.compute.restricted_compile_serve { restricted_compile_standing_for_host }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_times_for_host, RestrictedCompileTimesDerived, RestrictedCompileTimesMeasuring, RestrictedCompileTimesRefused }
+import gunbc.compute.restricted_compile_setup {
+  restricted_compile_serve_binary_producers, restricted_compile_serve_binary_producer_in, RestrictedCompileServeBinaryProducerRow,
+  ServeBinaryProducerSelected, ServeBinaryProducerUndeclared, ServeBinaryProducerAmbiguous, ServeBinaryNamedAtApply, ServeBinaryBuiltWithTheBundle,
+  restricted_compile_serve_binary_build_for, RestrictedCompileServeBinaryBuild, ServeBinaryNotBuiltHere, ServeBinaryBuildPlanned, ServeBinaryBuildRefused,
+  restricted_compile_serve_binary_scratch, restricted_compile_setup_plan, restricted_compile_setup_plan_of, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable,
+  RestrictedCompileSetupStep, SetupServeBinaryBuild, SetupServeBinary, ServeBinaryFromApplyArgument, ServeBinaryFromTheBuild,
+  restricted_compile_apply_serve_binary_refusal, restricted_compile_setup_step_line,
+}
+
+// THE SERVE BINARY'S ONE PRODUCER PER ARCHITECTURE (gunbc.design_ruling
+// remote_build_x86_serve_binary_built_with_the_bundle_operator_accepted_2026_12_11). The first claim is the real path: ken's
+// architecture from the fabric executor class, his approved bundle -- the x86_64 build row -- and limits from the
+// route's standing, his times from the time rule, and the build from the producer row. The plan claims supply the
+// rows the plan reads for a host that is not on the restricted row yet, and run the plan's own fold over them.
+
+// ── THE REAL PATH: KEN BUILDS WITH THE x86_64 BUILD ROW ─────────────────────────────────────────────
+
+fn w_refused(r: String?, part: String) -> Bool {
+  match r { Present { value: reason } => string_contains(s: reason, pattern: part)  Absent => false }
+}
+
+fn w_admitted(r: String?) -> Bool {
+  match r { Present { value: _ } => false  Absent => true }
+}
+
+fn w_has(words: List<String>, word: String) -> Bool {
+  any(words, w => w == word)
+}
+
+fn w_has_containing(words: List<String>, part: String) -> Bool {
+  any(words, w => string_contains(s: w, pattern: part))
+}
+
+fn w_ends_with(xs: List<String>, tail: List<String>) -> Bool {
+  count(xs) >= count(tail) && skip(xs: xs, n: count(xs) - count(tail)) == tail
+}
+
+fn w_real_build(host: HostIdentity) -> RestrictedCompileServeBinaryBuild {
+  match restricted_compile_standing_for_host(host: host) {
+    RestrictedCompileUnapproved { reason } => ServeBinaryBuildRefused { reason: concat("unapproved: ", reason) }
+    RestrictedCompileApproved { bundle, limits } =>
+      match restricted_compile_times_for_host(host: host) {
+        RestrictedCompileTimesRefused { reason } => ServeBinaryBuildRefused { reason: concat("untimed: ", reason) }
+        RestrictedCompileTimesDerived { times } => restricted_compile_serve_binary_build_for(account: remote_build_serving_account(host: host).user, instance: remote_build_serving_instance(host: host), bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int)
+        RestrictedCompileTimesMeasuring { times, host: _, architecture: _, read_obligation: _ } => restricted_compile_serve_binary_build_for(account: remote_build_serving_account(host: host).user, instance: remote_build_serving_instance(host: host), bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int)
+      }
+  }
+}
+
+data w_x86_bundle_root: String = "/opt/gunbc-compile/bundle/v1-416a20162f34-x86_64-unknown-linux-gnu"
+
+// ken's build is the bundle's cargo and config from the x86_64 build row, locked and offline, run by root's manager
+// as the service account in his service checkout, with the x86_64 rustc and linker, bounded by the approved memory
+// with no swap and by the per-command time his units carry; its cargo words are the request build's own, and the
+// installed binary is the build's output. RED: an x86_64 host reading the aarch64 row, or the request build changing
+// without this one, or no build at all.
+test fn ken_builds_its_serve_binary_with_the_x86_64_build_row() -> Bool {
+  let account = remote_build_serving_account(host: operator_host_e2d4b7)
+  let instance = remote_build_serving_instance(host: operator_host_e2d4b7)
+  match restricted_compile_standing_for_host(host: operator_host_e2d4b7) {
+    RestrictedCompileUnapproved { reason: _ } => false
+    RestrictedCompileApproved { bundle, limits } =>
+      match w_real_build(host: operator_host_e2d4b7) {
+        ServeBinaryNotBuiltHere => false
+        ServeBinaryBuildRefused { reason: _ } => false
+        ServeBinaryBuildPlanned { scratch, command, built } =>
+          bundle.version as String == "v1-416a20162f34-x86_64-unknown-linux-gnu"
+            && scratch == restricted_compile_serve_binary_scratch(instance: instance)
+            && built == concat(scratch, "/target/release/gunbc")
+            && (match command |> first { Present { value: w } => w == "systemd-run"  Absent => false })
+            && w_has_containing(words: command, part: concat("User=", account.user.name as String))
+            && w_has_containing(words: command, part: concat("WorkingDirectory=", instance.repo_root as String))
+            && w_has_containing(words: command, part: "MemorySwapMax=0")
+            && w_has_containing(words: command, part: "RuntimeMaxSec=2320")
+            && w_has_containing(words: command, part: concat(concat("RUSTC=", w_x86_bundle_root), "/rust/bin/rustc"))
+            && w_has_containing(words: command, part: "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/usr/bin/gcc")
+            && w_has_containing(words: command, part: concat("CARGO_TARGET_DIR=", concat(scratch, "/target")))
+            && !w_has_containing(words: command, part: "/opt/gunbc-compile/bundle/v1-416a20162f34/")
+            && w_ends_with(xs: command, tail: restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits))
+            && w_has(words: command, word: concat(w_x86_bundle_root, "/rust/bin/cargo"))
+            && w_has(words: command, word: "--locked")
+            && w_has(words: command, word: "--offline")
+            && any(restricted_compile_main_commands(bundle: bundle, limits: limits), line => w_ends_with(xs: line, tail: restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits)))
+      }
+  }
+}
+
+// An aarch64 host keeps its producer: srv3's real standing selects the aarch64 row, and no build is planned there, so
+// the install takes the binary root names at apply. RED: the producer row moving aarch64 onto the host build.
+test fn an_aarch64_host_is_not_its_serve_binarys_producer() -> Bool {
+  (match w_real_build(host: operator_host_srv3) { ServeBinaryNotBuiltHere => true  _ => false })
+    && match restricted_compile_standing_for_host(host: operator_host_srv3) {
+      RestrictedCompileUnapproved { reason: _ } => false
+      RestrictedCompileApproved { bundle, limits } =>
+        match restricted_compile_setup_plan(host: operator_host_srv3, bundle: bundle, limits: limits, units: [], times: w_times) {
+          RestrictedCompileSetupUnplannable { reason: _ } => false
+          RestrictedCompileSetupPlanned { steps } =>
+            !any(steps, st => match st { SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command: _, built: _ } => true  _ => false })
+              && count(w_installs_from(steps: steps, from_build: false)) == 1
+              && count(w_installs_from(steps: steps, from_build: true)) == 0
+        }
+    }
+}
+
+// ── THE PRODUCER ROW ────────────────────────────────────────────────────────────────────────────────
+
+fn w_selected(table: List<RestrictedCompileServeBinaryProducerRow>, x86: Bool) -> String {
+  match restricted_compile_serve_binary_producer_in(table: table, architecture: if x86 { X86_64 } else { Aarch64 }) {
+    ServeBinaryProducerSelected { producer } => match producer { ServeBinaryNamedAtApply => "named"  ServeBinaryBuiltWithTheBundle => "built" }
+    ServeBinaryProducerUndeclared { architecture: _ } => "undeclared"
+    ServeBinaryProducerAmbiguous { architecture: _ } => "ambiguous"
+  }
+}
+
+// The real row: x86_64 builds, aarch64 is named at apply. No row for an architecture, and two rows for it, are each
+// a refusal and never a pick. RED: an x86_64 row that names its binary at apply, or a table read as a default.
+test fn each_architecture_has_exactly_one_serve_binary_producer() -> Bool {
+  let x86_built = RestrictedCompileServeBinaryProducerRow { architecture: X86_64, producer: ServeBinaryBuiltWithTheBundle }
+  let x86_named = RestrictedCompileServeBinaryProducerRow { architecture: X86_64, producer: ServeBinaryNamedAtApply }
+  w_selected(table: restricted_compile_serve_binary_producers, x86: true) == "built"
+    && w_selected(table: restricted_compile_serve_binary_producers, x86: false) == "named"
+    && w_selected(table: [], x86: true) == "undeclared"
+    && w_selected(table: [x86_built], x86: false) == "undeclared"
+    && w_selected(table: [x86_built, x86_named], x86: true) == "ambiguous"
+}
+
+// ── THE PLAN AND THE APPLY'S ARGUMENT ───────────────────────────────────────────────────────────────
+
+data w_times: RemoteBuildRenderedTimes = RemoteBuildRenderedTimes { leg_ceiling: second(count: 2135), command_seconds: 707 }
+
+data w_x86_bundle: RestrictedCompileBundle = RestrictedCompileBundle {
+  version: "fixture-x86",
+  lockfile_sha256: Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" },
+  triple: TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
+}
+
+fn w_plan(build: RestrictedCompileServeBinaryBuild) -> List<RestrictedCompileSetupStep> {
+  match restricted_compile_setup_plan_of(
+    account: remote_build_serving_account(host: operator_host_e2d4b7),
+    instance: remote_build_serving_instance(host: operator_host_e2d4b7),
+    ledger: [],
+    keys: Present { value: "restrict,command=\"x\" ssh-ed25519 AAAA fixture" },
+    slice: user_work_slice_unit_file_for_host_ceiling(memory_max: byte_size(count: 8589934592)),
+    bundle: w_x86_bundle,
+    units: [],
+    resolved_program_runs: [],
+    serve_binary_build: build,
+  ) {
+    RestrictedCompileSetupPlanned { steps } => steps
+    RestrictedCompileSetupUnplannable { reason: _ } => []
+  }
+}
+
+fn w_x86_build() -> RestrictedCompileServeBinaryBuild {
+  restricted_compile_serve_binary_build_for(
+    account: remote_build_serving_account(host: operator_host_e2d4b7).user,
+    instance: remote_build_serving_instance(host: operator_host_e2d4b7),
+    bundle: w_x86_bundle,
+    limits: restricted_compile_limit_maximums(),
+    command_seconds: 707,
+  )
+}
+
+fn w_installs_from(steps: List<RestrictedCompileSetupStep>, from_build: Bool) -> List<String> {
+  flat_map(steps, st => match st {
+    SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source } => match source {
+      ServeBinaryFromApplyArgument => if from_build { [] } else { [""] }
+      ServeBinaryFromTheBuild { path } => if from_build { [path] } else { [] }
+    }
+    _ => []
+  })
+}
+
+type WScan {
+  at: Int
+  directory: Int
+  build: Int
+  install: Int
+}
+
+fn w_order(steps: List<RestrictedCompileSetupStep>, scratch: String) -> WScan {
+  fold(steps, init: WScan { at: 0, directory: -1, build: -1, install: -1 }, f: (acc, st) => {
+    let line = restricted_compile_setup_step_line(step: st)
+    WScan {
+      at: acc.at + 1,
+      directory: if acc.directory < 0 && starts_with(s: line, prefix: concat(concat("directory ", scratch), " ")) { acc.at } else { acc.directory },
+      build: match st { SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command: _, built: _ } => acc.at  _ => acc.build },
+      install: match st { SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source: _ } => acc.at  _ => acc.install },
+    }
+  })
+}
+
+// The plan carries the build where the producer is the host: the account's scratch among its directories, then the
+// build, then the install taking the build's output -- and the install from the argument where it is not. A build
+// the plan cannot write refuses the whole plan. RED: the build dropped from the plan, the install reading the
+// argument on a building host, or the build ordered after the install.
+test fn the_plan_builds_before_it_installs_where_the_host_is_the_producer() -> Bool {
+  match w_x86_build() {
+    ServeBinaryBuildPlanned { scratch, command: _, built } => {
+      let steps = w_plan(build: w_x86_build())
+      let order = w_order(steps: steps, scratch: scratch)
+      count(steps) > 0
+        && order.directory >= 0 && order.directory < order.build && order.build < order.install
+        && w_installs_from(steps: steps, from_build: true) == [built]
+        && count(w_installs_from(steps: steps, from_build: false)) == 0
+        && count(w_installs_from(steps: w_plan(build: ServeBinaryNotBuiltHere), from_build: false)) == 1
+        && !any(w_plan(build: ServeBinaryNotBuiltHere), st => match st { SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command: _, built: _ } => true  _ => false })
+        && count(w_plan(build: ServeBinaryBuildRefused { reason: "fixture" })) == 0
+    }
+    _ => false
+  }
+}
+
+// serve_binary= follows the plan: required by absolute path where the install reads it, refused where the host
+// builds, because a named binary beside the built one is a second producer. RED: an argument admitted on a building
+// host, or an install from the argument with none given.
+test fn the_apply_refuses_a_named_binary_where_the_host_builds_its_own() -> Bool {
+  let building = w_plan(build: w_x86_build())
+  let naming = w_plan(build: ServeBinaryNotBuiltHere)
+  count(building) > 0 && count(naming) > 0
+    && w_admitted(r: restricted_compile_apply_serve_binary_refusal(steps: building, serve_binary_source: ""))
+    && w_refused(r: restricted_compile_apply_serve_binary_refusal(steps: building, serve_binary_source: "/srv/gunbc"), part: "second producer")
+    && w_admitted(r: restricted_compile_apply_serve_binary_refusal(steps: naming, serve_binary_source: "/srv/gunbc"))
+    && w_refused(r: restricted_compile_apply_serve_binary_refusal(steps: naming, serve_binary_source: ""), part: "by absolute path")
+    && w_refused(r: restricted_compile_apply_serve_binary_refusal(steps: naming, serve_binary_source: "srv/gunbc"), part: "by absolute path")
+}

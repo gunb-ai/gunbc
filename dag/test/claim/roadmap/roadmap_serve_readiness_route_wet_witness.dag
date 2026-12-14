@@ -1,0 +1,376 @@
+module test.claim.roadmap.roadmap_serve_readiness_route_wet_witness
+
+// node://served-roadmap-surfaces-say-what-they-read, leaf L2 (the readiness probe) — THE INHABITANCE
+// CLAIM OF THE PROBE ROUTE.
+//
+// WHAT THIS CLAIMS OF THE REAL ROUTE, AND WHY ONLY THE ROUTE CAN SAY IT. GET /readyz is served by
+// gunbc.roadmap.roadmap_serve roadmap_serve_handle_over over gunbc.roadmap.roadmap_serve_readiness
+// roadmap_serve_readiness_response_over, and the answer under test is an account of READS the route
+// makes: the stored served-observation index on disk, the event law, the clock. A supplied value cannot
+// stand in for any of them — the claim that hands the fold a pre-made answer tests the fold, not the
+// route — so this claim mints a directory, gives an isolated instance that root, has the PRODUCTION
+// WRITER place one snapshot into it, runs the entry, and removes the directory. That is why it is wet.
+//
+// IT PAYS NO RENDER, AND THAT IS ITSELF A FACT OF THIS LEAF. The handler used to state which surface
+// bundle the answering process holds by calling roadmap_site_tree_surface_bundle — a full render of the
+// site surface — on EVERY request, including every poll of the deploy's readiness loop, whose answer is
+// worthless if it arrives after the poll's own deadline. The answer states no such identity now: which
+// release and which surface bundle a process serves is /healthz's fact, computed once at startup from
+// the bytes the ingress rendered, and the deploy judges it there (gunbc.live_deploy.readiness
+// observe_service_readiness_from_healthz). The item "the serve states the tree's real bundle identity"
+// is therefore closed by the healthz family's own claim at the real handler,
+// test.claim.roadmap.roadmap_serve_healthz_served_plan_witness
+// .every_comparing_party_agrees_on_the_tree_surface_the_process_publishes, which compares the served
+// healthz bytes with a freshly rendered tree — named, with its figure, in the PR body. Nothing on the
+// readiness path renders: the structural evidence is the grep in the PR body (nothing reachable from
+// roadmap_serve_readiness_response_over calls roadmap_site_tree_surface_bundle), and the behavioural
+// evidence is test.claim.roadmap.roadmap_serve_readiness_witness
+// .no_answer_is_a_bare_status_and_none_names_an_answering_identity, which fails the moment either
+// identity member appears in a served body again.
+//
+// WHAT IT HOLDS OF THE ANSWER ITSELF. The reply is a typed probe, not a status: it decodes under the
+// contract, its word is in the closed three-word vocabulary, its status is exactly the status that word
+// maps to (never a bare 503 called ready, never a 200 beside a negative), and its surface mark names
+// `serve_readiness` under the same provenance fold the surfaces use. And the ticket's third control on
+// the route: an entry GIVEN A REFUSED PROJECTION answers 503 quoting `projection_refused` with the
+// located detail — and the two refusals are told apart, which is the #17829 complaint about
+// /projection.json's bare 409 answered at this surface: the drive with the plan refused answers
+// `projection_refused` and the drive with the plan accepted answers `age_law_refused` (this instance's
+// carrier is unprovisioned, so its freshness law refuses — see below). Two 503s that name different laws
+// cannot be mistaken for each other.
+//
+// WHY NOTHING A REAL HOST DEPENDS ON IS TOUCHED. A claim-made mktemp root, an isolated_dashboard_instance
+// whose root is that directory, the production writer placing one snapshot into it, the entry answering
+// from it, and the directory removed at the end. No /opt path, no srv1 or srv2 root, no unit, and no
+// readiness or allocation store of any real host: the instance is the claim's own, never
+// srv1_live_dashboard_instance() and never srv2_preview_dashboard_instance() (whose root is a real host's).
+// The snapshot is written so the index decode and the account path execute rather than the absent-bytes
+// path; its carrier is left unprovisioned on purpose, because provisioning one needs a git history this
+// claim's facts do not involve. That refusal is asserted, not worked around.
+//
+// THE MUTATION THIS GOES RED UNDER. Answer 200 for a refused projection, or render `projection_refused`
+// as `age_law_refused`, and the refusal leg fails; drop served_provenance_attach from the readiness
+// response and the surface mark disappears; answer with prose instead of the contract body and the
+// decode returns Unreadable, which fails the vocabulary test rather than passing a substring match. The
+// per-request render itself is not claimed here — see the two controls named above.
+
+import extdeps.shell
+import std.types { String, NonEmptyStr, FilePath }
+import std.optional { Present, Absent }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.host.host_layout { srv1_host_layout, instance_receipts_dir }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  HostDashboardInstance, isolated_dashboard_instance, DashboardActuating,
+}
+import gunbc.roadmap.roadmap_belt_actuate { BeltPassOutcome, BeltPassRecorded }
+import gunbc.roadmap.roadmap_authority {
+  RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
+}
+import gunbc.roadmap.roadmap_document { RoadmapDocument }
+import gunbc.roadmap.roadmap_serve { roadmap_serve_handle_over, DailyBodyRenderedUnderThisPlan }
+import gunbc.running_release_identity { running_release_revision_key, running_release_surface_identity_key }
+import gunbc.auth.request_authentication { IngressUnattested }
+import extdeps.http.server { ServeWireHeader, ServeWireResponse }
+import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision }
+import gunbc.roadmap.roadmap_served_observation {
+  ServedObservationSnapshot, ServedObservationSurface, ServedObservationSource,
+  StandingsJson,
+  served_observation_write_for_instance, served_provenance_surface_field,
+}
+import gunbc.roadmap.roadmap_serve_readiness {
+  roadmap_serve_readiness_path,
+  served_readiness_surface_name, served_readiness_schema,
+  served_readiness_ready_word, served_readiness_pending_word, served_readiness_refused_word,
+  RoadmapServeReadinessReply,
+  RoadmapServeReadinessRefusal, ServeProjectionRefused, ServeAgeLawRefused,
+  roadmap_serve_readiness_refusal_word,
+  ServeReadinessReplyReady, ServeReadinessReplyPending, ServeReadinessReplyRefused,
+  ServeReadinessReplyUnreadable, ServeReadinessReplyTransportRefused,
+  roadmap_serve_readiness_of_body,
+}
+
+// ── THE CLAIM'S OWN HOST ──────────────────────────────────────────────────────────────────────────
+// Everything the route reads lives under this one directory, and it is removed at the end.
+data wet_instance_id: String = "served-readiness-route-control"
+data fixture_observed_at: String = "2026-12-01T12:00:00Z"
+data fixture_source_head: String = "0123456789abcdef0123456789abcdef01234567"
+data fixture_release_identity: String = "7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a"
+data fixture_acceptance_log_head: String = "9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f"
+data fixture_projection_refusal_detail: String = "the acceptance log is not readable: exit 128"
+
+// THE SCRATCH ROOT THIS CLAIM OWNS, WITH ITS ALLOCATION VERDICT PRESERVED (the shape the S7 follow-up
+// gave host_held_state_collector_wet_witness, now here too). DirWithTemplate projects stdout into
+// `path` and the exit into `success` SEPARATELY (extdeps.shell), so a failed `mktemp -d` — empty
+// stdout, nonzero exit — hands back an EMPTY path and no success this claim ever looked at. Keeping
+// only the path let a failed mint drive the whole scenario under "": instance_receipts_dir with an
+// empty root is `/receipts` (gunbc.host.host_layout), the production writer then plants served bytes
+// there if the filesystem lets it, and the final cleanup removes a path this claim never acquired. So
+// the ALLOCATION decides everything after it: a failed allocation reaches no branch that builds an
+// instance, makes a directory, writes a snapshot, drives a handler or removes anything.
+type WetScratch
+  = WetScratchAcquired { root: FilePath }
+  | WetScratchFailed { reason: String }
+
+fn wet_scratch() -> WetScratch {
+  let mint = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_served_readiness.XXXXXX")
+  if mint.success && (mint.path as String) != "" {
+    WetScratchAcquired { root: mint.path as FilePath }
+  } else {
+    WetScratchFailed { reason: "mktemp -d returned no directory for this claim" }
+  }
+}
+
+// WHAT THE CLAIM DID, as data, so a real mint and a SUPPLIED allocation answer from ONE
+// implementation and the pure control can read the difference. `effects` names each rooted operation,
+// in the order it was taken; a failed allocation takes none of them.
+type WetRun
+  = WetRunNotTaken { reason: String, effects: List<String> }
+  | WetRunTaken {
+      effects: List<String>,
+      stored: BeltPassOutcome,
+      placed: Bool,
+      answered: ServeWireResponse,
+      refused: ServeWireResponse,
+      cleared: Bool,
+    }
+
+// WHAT THE CLAIM WILL DO, decided BEFORE any of it happens. The plan is a value: it names each rooted
+// operation, in order, that the acquired branch would take, and a failed allocation receives none. The
+// decision is separate from the doing so that the guard can be OBSERVED rather than attempted: the pure
+// control reads the plan a supplied failed allocation is given, so nothing is tried and the absence of an
+// attempt is the fact under test. (Its first shape put that assertion on `wet_run` itself, so under the
+// red the control reached for shell.Mkdir.Parents and the hermetic harness refused the effect — answer
+// UNOBSERVED, not DID-NOT-HOLD — which cannot discriminate anything. A refusal by the harness is not a
+// verdict about the code.)
+type WetPlan
+  = WetPlanTaken { root: FilePath, effects: List<String> }
+  | WetPlanRefused { reason: String, effects: List<String> }
+
+fn wet_plan(scratch: WetScratch) -> WetPlan {
+  match scratch {
+    WetScratchFailed { reason } => WetPlanRefused { reason: reason, effects: [] }
+    WetScratchAcquired { root } =>
+      WetPlanTaken {
+        root: root,
+        effects: ["mkdir", "write", "drive-ready", "drive-refused", "cleanup"],
+      }
+  }
+}
+
+// THE EFFECTS, every one of them inside the acquired branch — which is what makes the guard
+// structural rather than a check performed after the damage. The executed list is the planned list,
+// so a claim that reads one cannot be told a story the other did not say.
+fn wet_run(scratch: WetScratch) -> WetRun {
+  match wet_plan(scratch: scratch) {
+    WetPlanRefused { reason, effects } => WetRunNotTaken { reason: reason, effects: effects }
+    WetPlanTaken { root, effects } => {
+      let root_text = root as String
+      let instance = wet_instance(root: root_text)
+      let placed = shell.Mkdir.Parents(path: instance_receipts_dir(instance_root: root_text) as FilePath).success
+      let stored = served_observation_write_for_instance(instance: instance, snapshot: wet_snapshot())
+      let answered = serve_readyz(instance: instance, plan: fn() { accepted_plan() })
+      let refused = serve_readyz(instance: instance, plan: fn() { refused_plan() })
+      let cleared = shell.Remove.RecursiveForce(path: root).success
+      WetRunTaken {
+        effects: effects,
+        stored: stored,
+        placed: placed,
+        answered: answered,
+        refused: refused,
+        cleared: cleared,
+      }
+    }
+  }
+}
+
+// THE GUARD, WITHOUT WAITING FOR A MINT TO FAIL, AND WITHOUT MAKING THE CLAIM REACH FOR THE HOST.
+// The allocation is a value, so the claim hands the failed verdict to the SAME decision the route takes
+// and reads what it plans: a supplied failed allocation must be refused every rooted effect — no
+// directory, no snapshot, no handler drive, no cleanup — and keep its own words. Nothing here performs
+// an effect, so the harness has nothing to refuse and the assertion is the answer.
+//
+// The red removes the guard in the one place it lives: `wet_plan`'s failed arm is given the acquired
+// arm's plan at a root this claim never acquired — exactly the state that wrote under `/receipts`. THAT
+// fails THIS label, hermetically, while the wet route label — whose mint really succeeds, so it never
+// travels the failed arm — still passes.
+test fn a_failed_allocation_takes_no_effect_and_keeps_its_reason() -> Bool {
+  match wet_plan(scratch: WetScratchFailed { reason: "supplied: the mint said nothing" }) {
+    WetPlanRefused { reason, effects } =>
+      effects == [] && reason == "supplied: the mint said nothing"
+    WetPlanTaken { root: _, effects: _ } => false
+  }
+}
+
+fn wet_instance(root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: wet_instance_id as NonEmptyStr),
+    instance_id: wet_instance_id as NonEmptyStr,
+    layout: srv1_host_layout(),
+    root: root as FilePath,
+    serve_function: "roadmap_serve_handle_over" as NonEmptyStr,
+    listen_port: 18138,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+// ONE surface: the standings body, which is what the stored reader decodes. The readiness answer is not
+// built out of the bodies — it is a judgement over the index's existence, its readability and its age —
+// so storing more surfaces than this would charge the claim for work the facts under test do not involve.
+fn wet_snapshot() -> ServedObservationSnapshot {
+  ServedObservationSnapshot {
+    observed_at: fixture_observed_at,
+    source: ServedObservationSource {
+      source_head: fixture_source_head,
+      release_identity: fixture_release_identity,
+      acceptance_log_head: fixture_acceptance_log_head,
+      acceptance_log_refusal: "",
+    },
+    surfaces: [
+      ServedObservationSurface { kind: StandingsJson, status: 200, body: "{\"schema\":\"roadmap-standings/v3\",\"rows\":[]}" },
+    ],
+  }
+}
+
+fn written(outcome: BeltPassOutcome) -> Bool {
+  match outcome {
+    BeltPassRecorded => true
+    _ => false
+  }
+}
+
+fn accepted_plan() -> RoadmapAuthorityProjection {
+  RoadmapAuthorityProjected {
+    doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [] },
+    accepted: [], withheld: [], receipt_mismatched: [],
+  }
+}
+
+fn refused_plan() -> RoadmapAuthorityProjection {
+  RoadmapAuthorityProjectionRefused { detail: fixture_projection_refusal_detail }
+}
+
+fn header_value(headers: List<ServeWireHeader>, name: String) -> String {
+  match filter(headers, h => h.name == name).first() {
+    Present { value } => value.value
+    Absent => ""
+  }
+}
+
+// THE TYPED ANSWER, READ AS A TYPED ANSWER — never by grepping the body. Each fold is the coproduct's
+// own arm: an answer that does not decode is Unreadable and every fold returns the empty word, which
+// fails the vocabulary test below rather than quietly passing a prose match.
+fn reply_word(reply: RoadmapServeReadinessReply) -> String {
+  match reply {
+    ServeReadinessReplyReady { evidence: _ } => served_readiness_ready_word
+    ServeReadinessReplyPending { arm: _, detail: _ } => served_readiness_pending_word
+    ServeReadinessReplyRefused { arm: _, detail: _ } => served_readiness_refused_word
+    ServeReadinessReplyUnreadable { reason: _ } => ""
+    ServeReadinessReplyTransportRefused { detail: _ } => ""
+  }
+}
+
+fn reply_arm(reply: RoadmapServeReadinessReply) -> String {
+  match reply {
+    ServeReadinessReplyPending { arm: a, detail: _ } => a
+    ServeReadinessReplyRefused { arm: a, detail: _ } => a
+    ServeReadinessReplyReady { evidence: _ } => "bytes_current"
+    ServeReadinessReplyUnreadable { reason: _ } => ""
+    ServeReadinessReplyTransportRefused { detail: _ } => ""
+  }
+}
+
+fn reply_detail(reply: RoadmapServeReadinessReply) -> String {
+  match reply {
+    ServeReadinessReplyPending { arm: _, detail: d } => d
+    ServeReadinessReplyRefused { arm: _, detail: d } => d
+    _ => ""
+  }
+}
+
+// THE CLOSED VOCABULARY. Three words for the readiness, nine for the arm: total over the two coproducts
+// plus Ready's one word. A route answer whose arm is outside this list is an arm the contract never
+// declared, and the served answer that invents one fails here — the check this file inherited when the
+// hermetic witness's route claim moved into it, so the list lives beside the only claim that uses it.
+fn vocabulary_admits(word: String) -> Bool {
+  word == served_readiness_ready_word
+    || word == served_readiness_pending_word
+    || word == served_readiness_refused_word
+}
+
+fn arm_vocabulary_admits(arm: String) -> Bool {
+  any([
+    "bytes_current",
+    "bytes_absent",
+    "bytes_unusable",
+    "bytes_stale_by_event",
+    "bytes_over_age",
+    "observed_at_unparseable",
+    "projection_refused",
+    "age_law_refused",
+  ], w => w == arm)
+}
+
+fn serve_readyz(instance: HostDashboardInstance, plan: fn() -> RoadmapAuthorityProjection) -> ServeWireResponse {
+  roadmap_serve_handle_over(
+    instance: instance,
+    plan: plan,
+    daily_body: DailyBodyRenderedUnderThisPlan,
+    method: "GET",
+    path: roadmap_serve_readiness_path as String,
+    body: "",
+    tailscale_identity: "",
+    ingress: IngressUnattested,
+    request_headers: [],
+    release_revision: deploy_witness_release_revision,
+  )
+}
+
+// THE INHABITANCE CLAIM. Everything below is a fact only the route can state: the mark can only come
+// from the provenance fold, the two arms can only come from the two laws the probe applies in order, and
+// the absence of an answering identity is a fact of the bytes this entry hands out — not of a fold this
+// claim can be handed.
+test fn the_served_readyz_route_answers_the_typed_probe_and_a_refused_plan_refuses_it() -> Bool {
+  match wet_run(scratch: wet_scratch()) {
+    // A mint that failed is NOT a scenario that passed: the claim says so, and the pure control above
+    // carries the assertion that nothing was done.
+    WetRunNotTaken { reason: _, effects: _ } => false
+    WetRunTaken { effects, stored, placed, answered, refused, cleared } => {
+      let reply = roadmap_serve_readiness_of_body(body: answered.body)
+      let refused_reply = roadmap_serve_readiness_of_body(body: refused.body)
+      effects == ["mkdir", "write", "drive-ready", "drive-refused", "cleanup"]
+        && written(stored)
+        && placed
+        && cleared
+    // The answer is typed: it decodes, its word is in the closed vocabulary, and its status is exactly
+    // the status that word maps to — never a 200 beside a negative, never a negative called ready.
+    && vocabulary_admits(word: reply_word(reply: reply))
+    && arm_vocabulary_admits(arm: reply_arm(reply: reply))
+    && arm_vocabulary_admits(arm: reply_arm(reply: refused_reply))
+    && (answered.status == 200) == (reply_word(reply: reply) == served_readiness_ready_word)
+    && (refused.status == 200) == (reply_word(reply: refused_reply) == served_readiness_ready_word)
+    && string_contains(s: answered.body, pattern: served_readiness_schema)
+    // It names itself as a surface of this serve, under the same account the surfaces carry.
+    && header_value(headers: answered.headers, name: served_provenance_surface_field) == served_readiness_surface_name
+    // AND IT CLAIMS NO IDENTITY IT DID NOT COMPUTE AT STARTUP: neither of the members /healthz states
+    // the release and the surface under appears in either answer. Those two bytes are what the render
+    // per poll used to cost; the entry that puts them back is caught here, on the route, as well as by
+    // the hermetic contract claim and by the PR body's structural grep.
+    && !string_contains(s: answered.body, pattern: running_release_revision_key)
+    && !string_contains(s: answered.body, pattern: running_release_surface_identity_key)
+    && !string_contains(s: refused.body, pattern: running_release_revision_key)
+    && !string_contains(s: refused.body, pattern: running_release_surface_identity_key)
+    // THE TICKET'S CONTROL ON THE ROUTE: a refused projection refuses, at 503, quoting the projection's
+    // own located detail — and it is NOT the arm the accepted plan gets, so the two 503s say which law
+    // declined.
+    && refused.status == 503
+    && reply_word(reply: refused_reply) == served_readiness_refused_word
+    && reply_arm(reply: refused_reply)
+        == roadmap_serve_readiness_refusal_word(refusal: ServeProjectionRefused { detail: fixture_projection_refusal_detail })
+    && string_contains(s: reply_detail(reply: refused_reply), pattern: fixture_projection_refusal_detail)
+        && reply_arm(reply: reply)
+            == roadmap_serve_readiness_refusal_word(refusal: ServeAgeLawRefused { reason: "which words the carrier refused is the carrier's; which law declined is the claim's" })
+    }
+  }
+}

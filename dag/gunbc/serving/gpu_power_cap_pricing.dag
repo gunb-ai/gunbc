@@ -320,7 +320,13 @@ type CpuFrequencySetting
 // (decode, draw). A third "MHz" axis would invite a comparison that maximises clock rate, which is not what
 // anyone wants -- clock rate is a means, and the sweep's own decision was made on watts and clock together
 // because decode per 150 s window was too noisy to decide on. That noise is carried below as the width.
-type SmClockCeiling
+//
+// WHY THE NAME SAYS SETTING. This is the SM-clock ceiling as a PRICED CONTROL on a candidate -- the value the
+// pricing fold weighs, one per candidate, the same kind of thing `CpuFrequencySetting` is for the CPU. It is NOT
+// the lock an operator wrote onto a host; that is a separate fact with its own carrier and its own sweep
+// provenance (gunbc.fleet.gpu_power_cap_boot_state::AppliedSmClockLock). The two are different facts, so they
+// carry different names (gunbc.design_argument::single_authority: one name per fact, decided by meaning).
+type SmClockCeilingSetting
   = CappedWithin { maximum: Hertz }
   | Unlocked
   | CeilingUnread { read_obligation: NonEmptyStr }
@@ -362,7 +368,7 @@ type CapCandidate {
   host: HostIdentity
   gpu_cap: GpuPowerCapSelection
   cpu_cap: CpuFrequencySetting
-  sm_clock: SmClockCeiling
+  sm_clock: SmClockCeilingSetting
   condition: CardCondition
   decode: DecodeReading
   draw: DrawReading
@@ -948,9 +954,9 @@ fn card_of(c: CapCandidate) -> Optional<NonEmptyStr> {
 // refuses; the candidates below now name the policy module's rows, which are the only cap decisions there are.
 
 // THE CEILINGS, as the 22:45 UTC sweep decided them.
-data srv4_ceiling_1500_2026_11_24: SmClockCeiling = CappedWithin { maximum: hertz(count: 1500000000) }
-data srv3_ceiling_1500_2026_11_24: SmClockCeiling = CappedWithin { maximum: hertz(count: 1500000000) }
-data ken_ceiling_1000_2026_11_24: SmClockCeiling = CappedWithin { maximum: hertz(count: 1000000000) }
+data srv4_ceiling_1500_2026_11_24: SmClockCeilingSetting = CappedWithin { maximum: hertz(count: 1500000000) }
+data srv3_ceiling_1500_2026_11_24: SmClockCeilingSetting = CappedWithin { maximum: hertz(count: 1500000000) }
+data ken_ceiling_1000_2026_11_24: SmClockCeilingSetting = CappedWithin { maximum: hertz(count: 1000000000) }
 
 // THE CARD CONDITIONS THE SWEEP OBSERVED. ken's two cool cards versus ken's GPU1 is the pair that makes this
 // field load-bearing; srv3's GPU1 is reported hot and leakage-bound in the operator's todo, which is why it

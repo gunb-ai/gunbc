@@ -49,6 +49,9 @@ import gunbc.runner.runner_slot_allocation {
   RunnerWidthUnresolved,
   gunbc_runner_committed_width,
   gunbc_runner_slice_cap_for_width,
+  gunbc_committed_host_runner_slot_allocation,
+  HostSlotAllocationAdmitted,
+  HostSlotAllocationWidthUnresolved,
 }
 import gunbc.runner.runner_slot_enforcement { RunnerSlotEnforced, RunnerSlotUnenforced, gunbc_runner_slot_enforcement_committed }
 import gunbc.runner.runner_unit_live_read { converge_target_live_verdict, gunbc_srv1_runner_unit_live_read_fixture, runner_unit_live_read_typed }
@@ -195,7 +198,12 @@ test fn witness_srv1_slice_cap_infinity_drifts_against_pool_budget() -> Bool {
 // 2026-07-03 row, at which point this witness asserts against an observation contemporary with the
 // declaration rather than one fourteen months older.
 
-// srv2 HAS NO DECLARATION TO CONVERGE AGAINST, AND THAT IS NOW THE CLAIM. This row read
+// srv2's DECLARATION IS A RULED ZERO, AND THE 80 GiB READBACK DRIFTS FROM IT (operator rulings
+// 2026-12-13: gunbc.design_ruling srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13
+// and srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13). The history below is why
+// the row carried no declaration until then.
+//
+// UNTIL 2026-12-13 srv2 HAD NO DECLARATION TO CONVERGE AGAINST. This row read
 // "converges after the 16 GiB ruling" and compared the 2026-07-03 80 GiB readback against whatever
 // slice cap the model derived for srv2. Since the 26/25 GiB transition deleted srv2's held width
 // there is no such cap: the width resolves to a typed refusal, so the comparison had no second
@@ -204,23 +212,28 @@ test fn witness_srv1_slice_cap_infinity_drifts_against_pool_budget() -> Bool {
 // THE COMPARISON COVERAGE IS PRESERVED BY SUPPLYING THE EXPECTATION, at the interface the row is
 // really about: the same real readback converges against its own value and drifts against another,
 // so the verdict function is still exercised in both directions by this module (the superseded
-// 70 GiB row below is the drift half). What is no longer asserted is a relation between srv2's live
-// slice and a declaration that does not exist.
-test fn witness_srv2_slice_cap_has_no_declaration_to_converge_against() -> Bool {
+// 70 GiB row below is the drift half). Now that srv2's width is a ruled zero its committed allocation
+// declares a zero runner slice cap, so the relation is asserted again, against that declaration.
+test fn witness_srv2_slice_cap_drifts_from_its_ruled_zero_declaration() -> Bool {
   let read = runner_slice_cap_live_read_typed(row: gunbc_srv2_runner_slice_cap_fixture_row)
-  let no_declared_width = match gunbc_runner_committed_width(host: operator_host_srv2) {
-    RunnerWidthUnresolved { cause: _ } => true
-    RunnerWidthDerived { slots: _ } => false
+  let declared_zero_width = match gunbc_runner_committed_width(host: operator_host_srv2) {
+    RunnerWidthDerived { slots: n } => n == 0
+    RunnerWidthUnresolved { cause: _ } => false
   }
-  no_declared_width
-    && match slice_property_memory_max_verdict(
-      read: read,
-      property: systemd_memory_max_property,
-      expected: byte_size(85899345920),
-    ) {
+  let declared_cap = match gunbc_committed_host_runner_slot_allocation(host: operator_host_srv2) {
+    HostSlotAllocationAdmitted { allocation: a } => byte_size_count(b: a.runner_slice_cap)
+    HostSlotAllocationWidthUnresolved { host: _, cause: _ } => 0 - 1
+  }
+  declared_zero_width
+    && declared_cap == 0
+    && (match slice_property_memory_max_verdict(read: read, property: systemd_memory_max_property, expected: byte_size(declared_cap)) {
+      Present { value: v } => v == gunbc.host.host_converge.Drifted
+      _ => false
+    })
+    && (match slice_property_memory_max_verdict(read: read, property: systemd_memory_max_property, expected: byte_size(85899345920)) {
       Present { value: VerdictConverged } => true
       _ => false
-    }
+    })
 }
 
 test fn witness_RED_srv2_slice_cap_would_drift_against_the_superseded_70_gib_cap() -> Bool {
@@ -269,19 +282,21 @@ test fn witness_srv1_width_drifts_from_declared_count_after_recarve() -> Bool {
   }
 }
 
-// SAME RE-DERIVATION AS THE SLICE-CAP ROW. srv2 declares no width, so "the live width drifts from
-// the declared count" has no declared count in it. The row now asserts that the reading is still
-// parsed and that the DESIRED side is unavailable -- and keeps the verdict function exercised by
-// supplying a desired count, so a verdict that stopped reporting drift on a real disagreement still
+// SAME RE-DERIVATION AS THE SLICE-CAP ROW. Until 2026-12-13 srv2 declared no width, so "the live width
+// drifts from the declared count" had no declared count in it, and the row supplied one. srv2's width is
+// now a ruled zero, so the declared count is back: the 2026-07-03 reading of 8 active units drifts from
+// it, and the reading still converges against itself, so a verdict that stopped telling the two apart
 // reds here.
-test fn witness_srv2_width_has_no_declared_count_to_drift_from() -> Bool {
+test fn witness_srv2_width_drifts_from_its_ruled_zero_count() -> Bool {
   match runner_width_live_read_typed(row: gunbc_srv2_runner_width_fixture_row) {
     Present { value: read } =>
       match gunbc_runner_committed_width(host: operator_host_srv2) {
-        RunnerWidthDerived { slots: _ } => false
-        RunnerWidthUnresolved { cause: _ } =>
-          runner_width_converge_verdict(observed: read.active_count, desired: read.active_count + 1)
-            == gunbc.host.host_converge.Drifted
+        RunnerWidthUnresolved { cause: _ } => false
+        RunnerWidthDerived { slots: declared } =>
+          declared == 0
+            && read.active_count > 0
+            && runner_width_converge_verdict(observed: read.active_count, desired: declared)
+              == gunbc.host.host_converge.Drifted
             && runner_width_converge_verdict(observed: read.active_count, desired: read.active_count)
                  != gunbc.host.host_converge.Drifted
       }

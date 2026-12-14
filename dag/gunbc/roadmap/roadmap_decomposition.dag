@@ -442,12 +442,20 @@ fn decomposition_for(node: RoadmapNodeId) -> List<WorkDecomposition> {
 // exactly one decomposition refuses. Consumers -- the Claimed append route -- call THIS rather than
 // re-deriving the spelling (single_authority: import the row, do not copy it).
 fn decomposition_has_leaf_path(path: LeafPath) -> Bool {
+  decomposition_has_leaf_path_in(pieces: roadmap_decompositions, path: path)
+}
+
+// THE SAME one leaf-path check over a pieces table carried as a value, so a witness can supply its own
+// decomposition (witness-one-interface: pass the values, do not depend on a live carrier row that will
+// eventually be probed and flip). The live read above passes `roadmap_decompositions` and answers exactly
+// what it always did; `decomposition_for` remains the one place the DECLARED table is read.
+fn decomposition_has_leaf_path_in(pieces: List<WorkDecomposition>, path: LeafPath) -> Bool {
   // The path's indexes are Nat (a negative leaf index is unwritable, not caught here); the list
   // read below is indexed by Int, so each index crosses once, total and exact, via nat_to_int.
   let stage_index: Int = nat_to_int(n: path.stage)
   let piece_index: Int = nat_to_int(n: path.piece)
   let member_index: Int = nat_to_int(n: path.member)
-  let ds = decomposition_for(node: path.item)
+  let ds = decompositions_in(pieces: pieces, node: path.item)
   if count(ds) != 1 {
     false
   } else {
@@ -502,7 +510,15 @@ type ClaimedGrainVerdict
   | Refused { reason: ClaimedGrainRefusal }
 
 fn roadmap_claimed_grain_admissible(node: RoadmapNodeId, grain: ClaimGrain) -> ClaimedGrainVerdict {
-  let ds = decomposition_for(node: node)
+  roadmap_claimed_grain_admissible_in(pieces: roadmap_decompositions, node: node, grain: grain)
+}
+
+// THE SAME append-time guard over a pieces table carried as a value, so a witness can supply its own
+// decomposition table (witness-one-interface): the leaf test below reads the SAME supplied table via the
+// `_in` leaf-path authority, never the live one. The live read above passes `roadmap_decompositions` and
+// answers exactly what it always did.
+fn roadmap_claimed_grain_admissible_in(pieces: List<WorkDecomposition>, node: RoadmapNodeId, grain: ClaimGrain) -> ClaimedGrainVerdict {
+  let ds = decompositions_in(pieces: pieces, node: node)
   let c = count(ds)
   if c > 1 {
     Refused { reason: DecompositionAmbiguous { node: node, count: c } }
@@ -517,7 +533,7 @@ fn roadmap_claimed_grain_admissible(node: RoadmapNodeId, grain: ClaimGrain) -> C
       AtPath { path } =>
         if path.item != node {
           Refused { reason: LeafWrongItem { path: path, expected: node } }
-        } else if decomposition_has_leaf_path(path: path) {
+        } else if decomposition_has_leaf_path_in(pieces: pieces, path: path) {
           Admitted { grain: grain }
         } else {
           Refused { reason: LeafPathUnknown { path: path } }
@@ -583,6 +599,21 @@ fn decomposition_leaf_days() -> LeafPricing { fold(roadmap_decompositions, init:
 fn decomposition_findings_families() -> Int { fold(roadmap_decompositions, init: 0, f: fn(acc, d) { acc + stages_findings_families(stages: d.stages) }) }
 
 data roadmap_decompositions: List<WorkDecomposition> = [
+  decomposition(node: "v1-retained-test-routes-refuse-and-retire", waits_on: [
+  ], stages: [
+    [
+      leaf(label: "author test.claim.retained_symbol_index_route_refusal: the v1 symbol-index route refused from a claim fixture, with the reachable-import positive control and the missing-name-in-a-reachable-module arm beside it", days: 1),
+    ],
+    [
+      probe(label: "run both legs of that witness on the current claim route in ONE heavy-slot wrapper at one pinned tree — default roots, then the node's own three roots — and execute the planted discriminating red (probe)", days: 1, module_path: "test.claim.retained_symbol_index_route_refusal", decl_name: "the_v1_symbol_index_route_is_refused_from_a_claim_fixture"),
+    ],
+    [
+      probe(label: "bind each retained row in dag/test/retirement/model.dag to a std.dissolution.DeclarationRetires trigger over a seed-side declaration that exists today, folding the trigger sentence into purpose (Decision A, no schema change), and author test.claim.retained_row_retirement_triggers over the model alone (probe)", days: 2, module_path: "test.claim.retained_row_retirement_triggers", decl_name: "every_retained_row_carries_a_bound_dissolution"),
+    ],
+    [
+      leaf(label: "author this decomposition and the 2026-12-12 revision layer that re-points first_slice and red_control from the deleted claim_batch route to the current claim route (gunbc#16872), naming the refusal witness and the retirement-trigger witness as carriers", days: 1),
+    ],
+  ]),
   decomposition(node: "namespace-reference-derived-closure", waits_on: [
   ], stages: [
     [
@@ -590,6 +621,7 @@ data roadmap_decompositions: List<WorkDecomposition> = [
     ],
     [
       leaf(label: "pool-independence arm on one real module", days: 5),
+      leaf(label: "type-position references enter the closure: a full-path type in a signature, field or annotation records its owner like a call does; red: std.machine_width_range's Set A omits std.integer and std.measure, which its signature names by full path", days: 4),
       piece(label: "generated demands enter the closure", stages: [
         [
           leaf(label: "list the generated-provider demand kinds (probe)", days: 2),
@@ -610,9 +642,16 @@ data roadmap_decompositions: List<WorkDecomposition> = [
   ], stages: [
     [
       leaf(label: "the stage0 interpreter reuses the activation frame of a tail self-call, so an accumulator fold over N items holds O(1) interpreted frames; red: a one-Int tail recursion past CALL_DEPTH_LIMIT refuses CallDepthExceeded today and completes in bounded memory after", days: 4),
+      leaf(label: "the stage0 allocation-keyed memo validates each argument key by a weak liveness check instead of pinning argument values for the context lifetime, admits a callee by its resolved declaration identity rather than its spelling, and keeps its results under a counted, disclosed byte budget; red: normalizing a freshly parsed module N times retains about one tree per call today and stays flat after, and a foreign homonym of an admitted callee is not memoized", days: 4),
       piece(label: "the producer reads a name table, not the pool", stages: [
         [
           leaf(label: "measure the existing keyed pool and identify unnecessary retained trees; reuse its declaration index", days: 2),
+        ],
+        [
+          leaf(label: "compiler core: one v2.compiler.name_resolve door fills the one SymbolIndex from importer roots by the full fold and from non-closure roots by the existing census lowering, replacing their full normalize with no added census call and no second resolver; red: the subtree nodes the whole ResolutionContext retains on the stated population (entries and roots together), full door against bounded door, with per-entry counts marked but not asserted", days: 5),
+        ],
+        [
+          leaf(label: "compiler core: the bounded door holds every resolve_in_context consumer, with alias expansion over census entries executed, the 21 direct cells as floor and the 127-cell roster run once at the final head; the residency qualification is recorded refusing on both contexts, type-level, until the producer", days: 3),
         ],
         [
           leaf(label: "producer consumes the existing keyed declaration index without unnecessary retained trees; same edges on the N7 closure", days: 5),
@@ -963,13 +1002,25 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       join(label: "milestone read from it"),
     ],
   ]),
+  // REPLAN RECORD (2026-12-13, emitter-produces-main-rs): the stage-0 host-body probe ran, so the
+  // stage-1 population below is KNOWN (the four host bodies the probe listed). It is now a reading_family,
+  // which is priced, so estimate_derivation stops listing this node as unsized (the sizing claim
+  // roadmap_estimate_derivation_witness:emitter_produces_main_rs_is_sized_after_the_probe witnesses it).
+  // The stage-0 probe leaf stays. Decisions this record carries:
+  //   (a) finding 1a, the exit path (print_invocation_receipt + end_process_without_teardown in place of
+  //       std::process::exit): landed in #17929, re-landed in #17970 after a sibling reversion.
+  //   (b) item (2), the free run_verb plus decode_run_args / functions_to_run / run_one_function /
+  //       exit_status_for: #17978 (the old leaf A dissolves into it).
+  //   (c) leaf B, drop the emitted-only insert_module_path / index_source_root / build_module_index: still open.
+  //   (d) DROPPED as a seed defect not carried forward: the --source-dir tail's classifiers plus
+  //       is_cargo_target_output_dir and has_blocking_diagnostics -- no consumer in the emitted main.rs.
   decomposition(node: "emitter-produces-main-rs", waits_on: [
   ], stages: [
     [
       leaf(label: "list the host bodies behind CliDispatchHost (probe)", days: 3),
     ],
     [
-      findings_family(label: "one host body behind an emitted boundary", days: 3, probe: "list the host bodies behind CliDispatchHost (probe)", owner: "emitter-produces-main-rs"),
+      reading_family(label: "one host body behind an emitted boundary", days: 3, members: 4, on: "cb6c39cabcd", basis: "the stage-0 host-body probe report (2026-12-11T10:17Z)", owner: "emitter-produces-main-rs"),
     ],
   ]),
   decomposition(node: "v1-emitter-fixed-point", waits_on: [
@@ -1331,6 +1382,13 @@ data roadmap_decompositions: List<WorkDecomposition> = [
     ],
   ]),
   decomposition(node: "factory-attempt-execution-on-fabric-lease", waits_on: [
+    // Added 2026-12-13 by the lab-source-artifact-and-acceptance-explicit planning PR: the rule "an item waits on
+    // every decomposed parent" (roadmap_decomposition.dag decomposition_waits_on_every_decomposed_parent) was
+    // broken on main by #17919 (0bc042b14d8, node://attempt-workspace-keyed-and-fenced L1), which gave that node a
+    // decomposition while this row's waits_on stayed empty, despite the declared parent edge at
+    // roadmap_authority.dag (child factory-attempt-execution-on-fabric-lease parent attempt-workspace-keyed-and-fenced).
+    // The documented default: the parent's last stage (it decomposes into four, 0..3) into this item's stage 0.
+    waits(item: "attempt-workspace-keyed-and-fenced", from_stage: 3, into_stage: 0),
   ], stages: [
     [
       leaf(label: "cut 1 of section 7 of gunbc.plans.factory_dogfood: attempt_standing(node), a pure fold over recorded facts with every reader on it, derives never-started, running or unobserved, and terminal standing from the same facts across a controller restart; the capture store, capture intent, commit outcome and CaptureOwed are deleted in the same change", days: 5),
@@ -1345,6 +1403,12 @@ data roadmap_decompositions: List<WorkDecomposition> = [
   ]),
   decomposition(node: "instances-deploy-only-through-the-release-pair-route", waits_on: [
     waits(item: "factory-attempt-execution-on-fabric-lease", from_stage: 0, into_stage: 3),
+    // lab-source-artifact-and-acceptance-explicit gained a decomposition on 2026-12-13 (planning PR for R2), so the
+    // rule "an item waits on every decomposed parent" now binds here too: the release-pair route consumes the whole
+    // record (its revision and digest), the readback of the running pair and the derived copies -- the parent's last
+    // stage into this item's stage 0, the documented default. Edge: roadmap_authority.dag child
+    // instances-deploy-only-through-the-release-pair-route parent lab-source-artifact-and-acceptance-explicit.
+    waits(item: "lab-source-artifact-and-acceptance-explicit", from_stage: 1, into_stage: 0),
   ], stages: [
     [
       leaf(label: "establish why the accepted release-pair delivery does not deploy the srv1 lab (probe)", days: 2),
@@ -1479,6 +1543,76 @@ data roadmap_decompositions: List<WorkDecomposition> = [
     [
       leaf(label: "the approval class derived from the stage, reconciled with gunbc.deployment_risk's prod_role_selection so one authority decides risk, with no second switch", days: 3),
       leaf(label: "the worker account and acceptance source derived from the stage, consumed by the dispatch worker unit and the lab's acceptance route", days: 3),
+    ],
+  ]),
+  // lab-source-artifact-and-acceptance-explicit (R2) in three leaves, operator decision msg_2404fe61
+  // (2026-12-13): one release record per instance carries the source revision and the artifact digest, and the
+  // running pair is established by readback -- the installed binary's sha256 against the record's digest, never
+  // by parsing the binary's --version text (both readers delete in leaf B). The acceptance source is NOT declared
+  // per instance: it joins by consuming deployment-stage-ladder L3's stage-derived accessor once that leaf lands,
+  // which is a declared frontier with L3 as its trigger, not a second authority (manager ruling msg_4c879ccb).
+  // The node-digest clause of B1 is dropped by msg_2404fe61: no node-digest tool exists in this
+  // repository or in ctrl at a7731dbf93a (git grep "node-digest" over both returns only the two prose mentions),
+  // so the handback claims no subject for it. Leaves B and C share stage 1: C's derivations need only the record,
+  // and B's deletion has no reader left after its own substitution.
+  decomposition(node: "lab-source-artifact-and-acceptance-explicit", waits_on: [
+    waits(item: "deployment-stage-ladder", from_stage: 0, into_stage: 0),
+  ], stages: [
+    [
+      leaf(label: "the release record and its one mint: source revision and artifact digest minted together at admission, no second mint, and the srv1 lab's row on it (B1)", days: 2),
+    ],
+    [
+      leaf(label: "the running pair by readback: the installed binary's sha256 against the record's digest and the deployed tree's revision against the record's source, disagreement refuses to serve, and the two readers of the binary's --version text (serve_binary_build.serve_binary_version_verdict, roadmap_dashboard_instance_apply.dashboard_serve_binary_current) read the record instead", days: 3),
+      leaf(label: "the remaining copies stop being authorities: the deploy plan's target revision becomes a read of the record, and the drain helper's snapshot, both units' release_revision and CI's release-bins key derive from it or are reported as drift, never trusted (B1 with K3)", days: 2),
+    ],
+  ]),
+  // remote-compile-reuses-the-compiler-build (S6 first node; serves gunbc.plans.remote_build_bandwidth layer 0,
+  // carrier dag/gunbc/compute/restricted_compile_serve.dag) in three leaves, manager ruling msg_a14b5f26 (2026-12-13).
+  // Requests that reach the build unit after a ComputeWorkRequest result-cache miss build gunbc from the submitted
+  // source (restricted_compile_units restricted_compile_main_commands `cargo build --release --offline -p v1-compiler
+  // --bin gunbc`) and discard the program (restricted_compile_serve restricted_compile_store_commit stores the outcome,
+  // log and output manifest keyed by the source subject, never the compiler executable). The whole-operation result
+  // cache already answers an identical request before the build unit, so cross-request compiler-reuse proof must reach
+  // the compiler lookup. The fast lane already reuses the compiler through std.materialization_provider
+  // NativeCompilerArtifactRequest, so the ladder is the only reuse route and no second cache is added.
+  // CAUSE VARIANT (ruling): the remote compiler's identity derives from THIS route's own observed causes -- the whole
+  // source subject (a superset of any read set) as its OWN declared cause variant beside the read set, plus the
+  // observed toolchain -- never a source-subject digest fed into a read_set_identity parameter, so the identity says
+  // which causes it was derived from. A whole-subject key is conservative: it rebuilds on any source change and never
+  // serves a stale compiler; narrowing it to a read set is later work. (The producer src/v1/stage0/src/closure_identity.rs
+  // compiler_identity_from_sources is extended as the ONE derivation, ruling msg_5232531a and the side-chat verdict: its
+  // input becomes a CLOSED CAUSE VARIANT (read-set causes | whole-source-subject causes) and the fold selects the declared
+  // axis tag, the whole source subject under its own length-framed SOURCE_SUBJECT_AXIS beside the existing read-set arm;
+  // the output stays the existing compiler-identity type. The read-set arm preserves its existing preimage and output for
+  // the same observed inputs, so this extension introduces no schema-induced rekeying; changes to the compiler's observed
+  // build inputs still change its identity and dependent keys (closure_identity.rs is inside the build slice that
+  // carried_compiler_identity digests). COMPILER_IDENTITY_TAG is NOT bumped -- no existing preimage changes. The pinned
+  // control uses FIXED read-set and toolchain inputs with their existing expected digest; it does NOT require a rebuilt
+  // compiler to retain the prior compiler's carried identity. NativeCompilerArtifactRequest keeps its full
+  // PreMaterializationIdentity contract (producer compiler, source closure, target model, toolchain, build configuration,
+  // required lens contract) and its persisted executable plus build diagnostics -- the two-input fold does not replace
+  // those axes. Admitted under gunbc.v1.v1_maintenance_standing::v1_seed_standing (planned v2 work), no operator
+  // sign-off. Do not fork a second compiler-identity derivation.)
+  // FRONTIER (corrected per side-chat verdict at efdcbae4fb4): the source already admits the restricted hosts --
+  // remote_build_restricted_compile_hosts (remote_build_hosts.dag) holds srv14, srv4 and srv3 and the front door
+  // (remote_build_serve_front_door.dag) consumes that row for admission; that is SOURCE admission, not a live install.
+  // The current setup neither enables nor starts the restricted-compile socket: the socket is NotInstallable (no
+  // [Install] section) and root starts it manually only for approved checks. These leaves establish behavior through the
+  // claim-owned-store harness over the admitted caller; live deployment and execution evidence stay outside that harness.
+  // The approved deployment/cutover must establish the live installation and activation and collect the compiler hit and
+  // miss receipts on srv3 or srv4; those receipts remain owed for node acceptance, and source admission plus claim-owned
+  // harness evidence do not establish the live host state -- UNOBSERVED does not satisfy the handback. True working-day
+  // priors 1.5/1.5/1; the Int days field carries the whole-day ceilings 2/2/1.
+  decomposition(node: "remote-compile-reuses-the-compiler-build", waits_on: [
+  ], stages: [
+    [
+      leaf(label: "extend the one fold in src/v1/stage0/src/closure_identity.rs compiler_identity_from_sources with a whole-source-subject arm under its own length-framed axis tag SOURCE_SUBJECT_AXIS beside the read-set arm (read-set preimage byte-identical, COMPILER_IDENTITY_TAG not bumped); controls: a pinned existing read-set identity is unchanged, and the same strings under the read-set and source-subject arms give different identities", days: 2),
+    ],
+    [
+      leaf(label: "delete the unconditional per-request Cargo build step in the same change that introduces verified compiler reuse, and route the compiler through the store: a verified hit supplies the stored executable and skips cargo, a true miss runs the existing builder solely through the miss arm, and a corrupt stored compiler object is a typed refusal, never a silent rebuild; key the remote compiler build through std.materialization_provider NativeCompilerArtifactRequest and refuse a caller-chosen identity by the derive-never-pass-in contract, deriving the cause values from observed sources and preserving all six PreMaterializationIdentity axes and the persisted executable plus build diagnostics", days: 2),
+    ],
+    [
+      leaf(label: "a true miss commits the compiler artifact under the derived identity, and a later request reaches the compiler lookup and is served from that committed artifact -- cross-request reuse proven by two DIFFERENT entry operations over unchanged source and toolchain, so the ComputeWorkRequest result cache cannot answer the second request before the build unit -- asserted on the claim-owned-store harness over the admitted caller", days: 1),
     ],
   ]),
   decomposition(node: "work-exec-0-identity-estimate-split", waits_on: [
@@ -1754,7 +1888,7 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "an automatic roadmap dispatch opens one durable claim with a declared actor and return_to principal and binds its attempt to it (LaunchForClaim) before work starts, a retry or replay opening no second claim", days: 3),
     ],
     [
-      leaf(label: "each attempt's outcome appended to the roadmap event log under its claim, the law declaring which entry settles a claim (ResultReturned once per attempt, acceptance once per node), two attempts under one claim settling it once, an audit or review rejection's reasons carried as an escalation", days: 4),
+      leaf(label: "each attempt's outcome appended to the roadmap event log under its claim, the law declaring which entry settles a claim (ResultReturned once per attempt, acceptance once per node), two attempts under one claim settling it once", days: 4),
     ],
     [
       leaf(label: "the balance projection served beside the standings and the append law refusing a re-claim over an open claim, controlled on the 2026-12-10 log (37 re-claims, 9 open)", days: 3),
@@ -1819,7 +1953,7 @@ data roadmap_decompositions: List<WorkDecomposition> = [
     waits(item: "owed-replan-refuses-dispatch", from_stage: 0, into_stage: 0),
   ], stages: [
     [
-      leaf(label: "a disproved premise and a plan-defect lineage routed through the classifier to the node's owner instead of a fresh attempt, with today's continuation replayed before and after", days: 4),
+      leaf(label: "a disproved premise and a plan-defect lineage routed through the classifier to the node's owner instead of a fresh attempt, with today's continuation replayed before and after; an audit or review rejection of a dispatched attempt carried with its typed reasons (the existing ReplanEscalation FromGoalAudit / FromSupervisorVerdict carriers) as the escalation entry that settles its claim", days: 4),
     ],
     [
       leaf(label: "the escalated-to-parent outcome routed by the same route, a three-level replay reaching the operator as one owed replan per level", days: 3),
