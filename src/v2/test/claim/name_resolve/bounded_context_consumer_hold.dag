@@ -235,6 +235,7 @@ fn rcch_importer_subject_resolves_both_v() -> Bool {
                     }
                     Absent => {
                       let _abf = rcch_mark(field: "a1_bounded_rejected", value: "true")
+                      let _an = rcch_mark(field: "a1_bounded_not_found", value: to_string(value: v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.outcome_diagnostics(o: rb), reason: ^resolve_module_not_found)))
                       false
                     }
                   }
@@ -498,6 +499,45 @@ fn probe_bounded_residency() -> std.process.ProcessExit {
     std.process.ExitSuccess
   } else {
     std.process.exit_failure(reason: "rcch: probe_bounded_residency false; read the marks")
+  }
+}
+
+// Residency probe on the import-less census subject (mock_totality): isolates the refusal reason
+// to the subject itself, no import lines in the admission.
+fn rcch_mock_residency_v() -> Bool {
+  match v2.test.claim.name_resolve.bounded_context_census_entries.read_full(home: "v2.lens.mock_totality") {
+    Absent => false
+    Present { value: t } =>
+      match v2.lens.reference_deps.admission_from_module_root(root: t.root) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => {
+          let _m0 = rcch_mark(field: "mock_admission_rejected", value: "true")
+          false
+        }
+        v2.std.diagnostic.Accepted { value: adm, diagnostics: _ } => {
+          let _m1 = rcch_mark(field: "mock_admission_rows", value: to_string(value: std.algebra.length(xs: adm.imports)))
+          match v2.compiler.name_resolve.resolve_in_context(context: rcch_bounded_context(), admission: adm) {
+            v2.compiler.name_resolve.ContextResolved { resolved: rb, context: _ } => {
+              let nf = v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.outcome_diagnostics(o: rb), reason: ^resolve_module_not_found)
+              let _m2 = rcch_mark(field: "mock_bounded_not_found", value: to_string(value: nf))
+              match v2.std.diagnostic.outcome_accepted_value(o: rb) {
+                Present { value: _ } => {
+                  let _m3 = rcch_mark(field: "mock_bounded_accepted", value: "true")
+                  false
+                }
+                Absent => nf
+              }
+            }
+          }
+        }
+      }
+  }
+}
+
+fn mock_residency() -> std.process.ProcessExit {
+  if rcch_mock_residency_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcch: mock_totality bounded residency refusal not as expected; read marks")
   }
 }
 
