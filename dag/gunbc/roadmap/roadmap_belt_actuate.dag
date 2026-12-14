@@ -7029,7 +7029,7 @@ fn belt_validation_summary_for_node(
   instance: HostDashboardInstance,
   node_id: String,
 ) -> String {
-  match belt_lookup_node(node_id: node_id) {
+  match belt_lookup_node_for_instance(instance: instance, node_id: node_id) {
     AuthorityProjectionRefused { detail: _ } => ""
     NodeMissing => ""
     NodeFound { node } =>
@@ -7661,7 +7661,7 @@ fn belt_attempt_verification_reads(
         head_sha: revision as String,
       )
   }
-  let subject = match belt_lookup_node(node_id: node_id as String) {
+  let subject = match belt_lookup_node_for_instance(instance: instance, node_id: node_id as String) {
     AuthorityProjectionRefused { detail: detail } =>
       VerificationSubjectUnobserved {
         reason: concat("roadmap authority projection refused: ", detail),
@@ -7870,7 +7870,7 @@ fn belt_workflow_attempt_evidence_for_key(
   let branch = verification.branch
   let worktree = verification.worktree
   let head = verification.head
-  let publication_subject = match belt_lookup_node(node_id: attempt.node_id) {
+  let publication_subject = match belt_lookup_node_for_instance(instance: instance, node_id: attempt.node_id) {
     AuthorityProjectionRefused { detail } =>
       PublicationSubjectUnobserved {
         reason: concat("roadmap authority projection refused: ", detail),
@@ -12018,7 +12018,7 @@ fn belt_verify_attempt_for_instance_bound(
     belt_verify_terminal_attempt(
       instance: instance,
       progress: progress,
-      lookup: belt_lookup_node(node_id: progress.node_id),
+      lookup: belt_lookup_node_for_instance(instance: instance, node_id: progress.node_id),
       mode: mode,
     )
   } else {
@@ -12754,7 +12754,7 @@ fn belt_verify_one_gated(instance: HostDashboardInstance, admitted: AdmittedAtte
     WorktreeHeadUnobserved { reason } =>
       VerifyOneRefused { reason: join(["the attempt's worktree head cannot be observed: ", reason], "") }
     WorktreeHeadObserved { revision } =>
-      match belt_lookup_node(node_id: node_id) {
+      match belt_lookup_node_for_instance(instance: instance, node_id: node_id) {
         AuthorityProjectionRefused { detail } => VerifyOneRefused { reason: detail }
         NodeMissing => VerifyOneRefused { reason: "the roadmap authority declares no node with this id, so there is no contract to verify against" }
         NodeFound { node } => {
@@ -14428,7 +14428,7 @@ fn belt_publish_admission_for(
     attempt_key: attempt_key,
     selection: selection,
   )
-  match belt_lookup_node(node_id: node_id) {
+  match belt_lookup_node_for_instance(instance: instance, node_id: node_id) {
     AuthorityProjectionRefused { detail } =>
       PublishWithheld { reason: join(["the roadmap authority could not be projected: ", detail], "") as NonEmptyStr }
     NodeMissing =>
@@ -15794,7 +15794,7 @@ fn belt_review_computation_for_window_with_evidence(
   verification_detail: String,
   evidence: BeltWindowEvidence,
 ) -> BeltReviewComputation {
-  match belt_lookup_node(node_id: node_id as String) {
+  match belt_lookup_node_for_instance(instance: instance, node_id: node_id as String) {
     AuthorityProjectionRefused { detail } => BeltReviewComputationRefused { reason: join(["roadmap authority projection refused: ", detail], "") }
     NodeMissing => BeltReviewComputationRefused { reason: "the roadmap authority declares no node with this id, so there is no review subject" }
     NodeFound { node } => {
@@ -16726,7 +16726,7 @@ fn belt_candidate_verification_passed(
   attempt_key: String,
   head_sha: String,
 ) -> BeltCandidateVerdict {
-  match belt_lookup_node(node_id: node_id) {
+  match belt_lookup_node_for_instance(instance: instance, node_id: node_id) {
     AuthorityProjectionRefused { detail } =>
       VerificationUnreadable { reason: concat("roadmap authority projection refused: ", detail) }
     NodeMissing =>
@@ -18084,7 +18084,7 @@ fn belt_publish_project_subject_repository(
   node_id: String,
   attempt_key: String,
 ) -> PublicationSubjectObservation {
-  match belt_lookup_node(node_id: node_id) {
+  match belt_lookup_node_for_instance(instance: instance, node_id: node_id) {
     AuthorityProjectionRefused { detail } =>
       PublicationSubjectUnobserved { reason: concat("roadmap authority projection refused: ", detail) }
     NodeMissing =>
@@ -18655,7 +18655,7 @@ fn belt_publish_attempt_adjudicate(
     node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
     attempt_key: attempt_key,
   )
-  match belt_lookup_node(node_id: node_id) {
+  match belt_lookup_node_for_instance(instance: instance, node_id: node_id) {
     AuthorityProjectionRefused { detail } =>
       PublishDeferred {
         node_id: node_id,
