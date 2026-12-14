@@ -52,8 +52,10 @@ import gunbc.integration_concern {
 // home would take. (v2.std.compilers.target_model and gunbc.roadmap.roadmap_belt_actuate WERE
 // attempted — Observation 3 — and their non-completion is observed, not inferred.)
 // Stated plainly, the strongest datum: ONE keyed read of a single 648,239-byte file, and of a
-// single 1,110,839-byte file, each exhausted the 24GB container cgroup (EXIT 137, oom_kill
-// incremented, ~19-21 minutes). WHY is unresolved; no scaling law is claimed from these points.
+// single 1,110,839-byte file, each was OOM-KILLED (EXIT 137 with the cgroup memory.events oom_kill
+// counter incrementing — an OOM kill is established; exhaustion of the visible 24GB limit is NOT
+// established, see the kill-band sighting below), ~19-21 minutes. WHY is unresolved; no scaling
+// law is claimed from these points.
 //
 // THE CONSEQUENCE INSIDE THIS REPOSITORY, AND THE MITIGATION'S LIMIT. The carrier-integrity witness
 // (dag/test/claim/long/carrier_reference_integrity_witness.dag, layer-zero ledger rows 131-142)
@@ -66,7 +68,7 @@ data keyed_home_read_large_home_non_completion: IntegrationConcern = Integration
   identity: "keyed-home-read-large-home-non-completion",
   kind: SuspectedCapabilityGap {
     model: decl_ref(module_path: "v2.compiler.module_file_read", decl_name: "home_module_read"),
-    requirement: "RESTORATION CAPABILITY (requested, not asserted attainable): home_module_read completes in time LINEAR in the size of the home file; minimum bar — gunbc.host.host_effect_realize, gunbc.roadmap.roadmap_page, v2.std.compilers.target_model and gunbc.roadmap.roadmap_belt_actuate each readable through the keyed read inside one normal long-lane claim budget, so the carrier witness can drop its name-pinned withheld citations.",
+    requirement: "RESTORATION CAPABILITIES (requested, not asserted attainable) — TWO, by reason class, each restoring only its own withheld citations: (i) TRACTABLE READS — home_module_read completes in time tractable in the size of the home file; minimum bar — gunbc.host.host_effect_realize, gunbc.roadmap.roadmap_page, v2.std.compilers.target_model and gunbc.roadmap.roadmap_belt_actuate each readable through the keyed read inside one normal long-lane claim budget, so the carrier witness can drop the four giant-home name-pinned citations; (ii) GOVERNED-LAYOUT ADMISSION — a keyed read that reaches the src/v1 homes (v1.compiler.infer, v1.compiler.trait_derive_emit) without minting a new interpreter door, so the three v1 citations across those two homes can drop their pins. Naming both keeps either class from silently disappearing behind the other.",
     standing: RequirementEstablished {
       by: CitesArtifact {
         label: "lzb-artifacts/retain/7f_giant_read_probe1_killed24m.log and 7f_giant_read_probe2_killed24m.log at 6c6af47e076, sha256 03f2cb53ed9d64e75ec37eff96010d61e77d6c68b0e06ec7475487b63bf85fae and 6b140ecc1c919cf9158304a5076765b2fce97343f00895032f6992fefbd4750b; whole-witness timeout log db8fbde0641bc47d586a91bad023124dee1220c174058609ab2d93a356b0ff77",
@@ -81,7 +83,7 @@ data keyed_home_read_large_home_non_completion: IntegrationConcern = Integration
       decl_ref(module_path: "test.claim.long.carrier_reference_integrity_witness", decl_name: "carrier_instance_gap_refs_all_resolve"),
     ],
   },
-  question: "UNRESOLVED: why did ONE keyed home read of each of gunbc.host.host_effect_realize.dag, v2.std.compilers.target_model.dag and gunbc.roadmap.roadmap_belt_actuate.dag fail to complete — the latter two OOM-killing the 24GB container while a SINGLE file was being read (EXIT 137, oom_kill incremented) — and how does read cost relate to module size (four data points across 0.65MB-1.1MB do not establish a growth model; a fixed per-read cost is not ruled out)? What change makes completion tractable (the requested restoration capability), so the named homes each read inside a normal claim budget and the layer-zero witness can drop its name-pinned withheld citations?",
+  question: "UNRESOLVED: why did ONE keyed home read of each of gunbc.host.host_effect_realize.dag, v2.std.compilers.target_model.dag and gunbc.roadmap.roadmap_belt_actuate.dag fail to complete — the latter two OOM-killed (EXIT 137, oom_kill incremented; an OOM kill is established, exhaustion of the visible 24GB limit is not) while a SINGLE file was being read — and how does read cost relate to module size (four data points across 0.65MB-1.1MB do not establish a growth model; a fixed per-read cost is not ruled out)? What change makes completion tractable — the TWO requested restoration capabilities (tractable reads for the four giant homes; governed-layout admission for the three v1 citations across v1.compiler.infer and v1.compiler.trait_derive_emit), each restoring only its own withheld citations — so the named homes each read inside a normal claim budget and the layer-zero witness can drop its name-pinned withheld citations?",
   sightings: FreeSemigroup {
     head: ConcernSighting {
       revision: "6c6af47e07643dc5ac56721739e5fbec5f24a2b0",
@@ -114,7 +116,7 @@ data keyed_home_read_large_home_non_completion: IntegrationConcern = Integration
             },
           ],
         },
-        account: "Manager-mandated single-home probes (ruling msg_61863f00, 2026-12-13): each home got its own single-claim single-read run at probe commit a8c6cfefe30 (sole parent 4bac582d025, harness bound 2400s; both killed by the kernel OOM before the bound). ONE keyed read of a single 0.65MB / 1.1MB file exhausted the 24GB container cgroup. Non-completion OBSERVED, so both join the name-pinned withheld set; mechanism UNRESOLVED, no scaling law claimed. gunbc.roadmap.roadmap_page remains withheld BY DECISION, UNOBSERVED.",
+        account: "Manager-mandated single-home probes (ruling msg_61863f00, 2026-12-13): each home got its own single-claim single-read run at probe commit a8c6cfefe30 (sole parent 4bac582d025, harness bound 2400s; both OOM-killed by the kernel before the bound — EXIT 137 with the cgroup oom_kill counter incrementing; exhaustion of the visible 24GB limit is not established). ONE keyed read of a single 0.65MB / 1.1MB file per attempt did not complete. Non-completion OBSERVED, so both join the name-pinned withheld set; mechanism UNRESOLVED, no scaling law claimed. gunbc.roadmap.roadmap_page remains withheld BY DECISION, UNOBSERVED.",
       },
       ConcernSighting {
         revision: "127f1a59604a036c012493497ed9e285ab79973d",
@@ -162,7 +164,7 @@ data keyed_home_read_large_home_non_completion: IntegrationConcern = Integration
             },
           ],
         },
-        account: "Kill band, not a limit: single-claim inhabitance runs are SIGKILLed near pid RSS 6.2-6.6GB while the only visible cgroup stands at ~6.8GB of its 24GB max, its oom_kill counter increments per kill, no large peer process exists in the kill-catch samples, and MemAvailable stays ~80GB — a kill that the cgroup limit as seen from inside this namespace does not explain. A retry of the identical claim at the identical tree passed through the band to a Pass verdict. Mechanism UNRESOLVED (host-level pressure outside the namespace and an external supervisor are not excluded, nor is allocator-internal variance); no scaling law claimed. Anyone running this witness should treat a kill in this band as UNOBSERVED-with-retry, not as a claim failure.",
+        account: "Kill band, not a demonstrated limit: single-claim inhabitance runs are SIGKILLed near pid RSS 6.2-6.6GB with EXIT 137 while the cgroup memory.events oom_kill counter increments — the OOM-KILL character is established (exit code plus counter); exhaustion of the visible 25,769,803,776-byte limit is NOT (the only visible cgroup stands at ~6.8GB of it, no large peer process exists in the kill-catch samples, and MemAvailable stays ~80GB — a kill that the limit as seen from inside this namespace does not explain). A retry of the identical claim at the identical tree passed through the band to a Pass verdict. Mechanism UNRESOLVED (host-level pressure outside the namespace and an external supervisor are not excluded, nor is allocator-internal variance); no scaling law claimed. Anyone running this witness should treat a kill in this band as UNOBSERVED-with-retry, not as a claim failure.",
       },
     ],
   },
