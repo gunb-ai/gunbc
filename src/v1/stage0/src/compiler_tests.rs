@@ -6018,6 +6018,58 @@ mod compiler_tests {
         );
     }
 
+    #[test]
+    fn single_field_summaries_follow_the_complete_maps() {
+        use crate::v1_compiler_infer_emit_info as info;
+        use crate::v1_compiler_infer_types::{algebra_value_field, make_tuple_type};
+        use crate::v1_std_core::{with_optional_cardinality, FieldAccessStyle, FieldValueShape};
+        use std::rc::Rc;
+
+        let si = Rc::new(HashMap::new());
+        let int = named_type_node("Int");
+        let optional = with_optional_cardinality(int.clone());
+        let pair = make_tuple_type(int.clone(), optional.clone());
+        let fields = info::build_struct_field_summaries(pair.clone(), si.clone());
+        for name in ["first", "second", "absent"] {
+            assert_eq!(
+                info::struct_field_summary(pair.clone(), name.into(), si.clone()),
+                fields.get(name).cloned()
+            );
+        }
+        assert_eq!(fields["second"].access_style, FieldAccessStyle::TupleSecond);
+        assert_eq!(fields["second"].value_shape, FieldValueShape::OptionalValue);
+
+        let a = shaped_type_node(
+            "A",
+            vec![
+                algebra_value_field("shared".into(), optional.clone()),
+                algebra_value_field("different".into(), int.clone()),
+                algebra_value_field("only_a".into(), int),
+            ],
+        );
+        let b = shaped_type_node(
+            "B",
+            vec![
+                algebra_value_field("different".into(), named_type_node("Bool")),
+                algebra_value_field("shared".into(), optional),
+            ],
+        );
+        let variants = Rc::new(im::vector![a, b]);
+        let common = info::build_enum_field_summaries(variants.clone(), si.clone());
+        assert_eq!(common.len(), 1);
+        assert_eq!(
+            common["shared"].access_style,
+            FieldAccessStyle::EnumAccessor
+        );
+        assert_eq!(common["shared"].value_shape, FieldValueShape::OptionalValue);
+        for name in ["shared", "different", "only_a", "absent"] {
+            assert_eq!(
+                info::enum_field_summary(variants.clone(), name.into(), si.clone()),
+                common.get(name).cloned()
+            );
+        }
+    }
+
     // CAUSE 1b: A DECLARATION FIELD'S TYPE REFERENCE CARRIES THE DECLARATION RESOLVE BOUND IT TO.
     // v1.compiler.infer_resolve resolve_item_types resolved each field's authored reference and kept
     // only its properties, so the typed tree's field reference named no declaration.
