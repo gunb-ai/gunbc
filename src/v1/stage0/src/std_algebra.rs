@@ -321,12 +321,15 @@ pub struct MapIntroductionEntry<K: Clone, V: Clone> {
 
 pub fn map_from_entries<K: Clone + std::cmp::Eq + std::hash::Hash, V: Clone>(
     entries: Rc<FreeMonoid<Rc<MapIntroductionEntry<K, V>>>>,
+    __kc_ret_k: v1_rt::KeyRetention,
 ) -> Rc<HashMap<K, V>> {
     {
         let entries_seed = v1_rt::rc_empty_map::<_, _>();
         entries.iter().cloned().fold(
             entries_seed.clone(),
-            |acc: _, entry: Rc<MapIntroductionEntry<K, V>>| map_entry_insert(acc, entry.clone()),
+            |acc: _, entry: Rc<MapIntroductionEntry<K, V>>| {
+                map_entry_insert(acc, entry.clone(), __kc_ret_k)
+            },
         )
     }
 }
@@ -334,8 +337,16 @@ pub fn map_from_entries<K: Clone + std::cmp::Eq + std::hash::Hash, V: Clone>(
 pub fn map_entry_insert<K: Clone + std::cmp::Eq + std::hash::Hash, V: Clone>(
     acc: Rc<HashMap<K, V>>,
     entry: Rc<MapIntroductionEntry<K, V>>,
+    __kc_ret_k: v1_rt::KeyRetention,
 ) -> Rc<HashMap<K, V>> {
-    v1_rt::rc_map_insert(acc, entry.key.clone(), entry.value.clone())
+    (match __kc_ret_k {
+        v1_rt::KeyRetention::AdmittedRetention => {
+            v1_rt::rc_map_insert_admitted(acc, entry.key.clone(), entry.value.clone())
+        }
+        v1_rt::KeyRetention::OrdinaryInsert => {
+            v1_rt::rc_map_insert(acc, entry.key.clone(), entry.value.clone())
+        }
+    })
 }
 
 #[derive(Clone)]
@@ -2745,16 +2756,24 @@ pub fn map_insert_primitive_delegate<K: Clone + std::cmp::Eq + std::hash::Hash, 
     m: Rc<HashMap<K, V>>,
     key: K,
     value: V,
+    __kc_ret_k: v1_rt::KeyRetention,
 ) -> Rc<HashMap<K, V>> {
-    v1_rt::rc_map_insert(m, key, value)
+    (match __kc_ret_k {
+        v1_rt::KeyRetention::AdmittedRetention => v1_rt::rc_map_insert_admitted(m, key, value),
+        v1_rt::KeyRetention::OrdinaryInsert => v1_rt::rc_map_insert(m, key, value),
+    })
 }
 
 pub fn map_insert<K: Clone + std::cmp::Eq + std::hash::Hash, V: Clone>(
     m: Rc<HashMap<K, V>>,
     key: K,
     value: V,
+    __kc_ret_k: v1_rt::KeyRetention,
 ) -> Rc<HashMap<K, V>> {
-    v1_rt::rc_map_insert(m, key, value)
+    (match __kc_ret_k {
+        v1_rt::KeyRetention::AdmittedRetention => v1_rt::rc_map_insert_admitted(m, key, value),
+        v1_rt::KeyRetention::OrdinaryInsert => v1_rt::rc_map_insert(m, key, value),
+    })
 }
 
 pub fn map_lookup_primitive_delegate<K: Clone + std::cmp::Eq + std::hash::Hash, V: Clone>(
