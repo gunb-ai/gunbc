@@ -263,7 +263,6 @@ pub fn primitive_list_push() -> Rc<PrimitiveIdentity> {
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
 }
 
-
 pub fn primitive_dependency_resolution_facts_accounted() -> Rc<PrimitiveIdentity> {
     thread_local! {
         static CACHED: Rc<PrimitiveIdentity> = {
@@ -272,6 +271,7 @@ pub fn primitive_dependency_resolution_facts_accounted() -> Rc<PrimitiveIdentity
     }
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
 }
+
 pub fn primitive_shell_materialize_operation_argv() -> Rc<PrimitiveIdentity> {
     thread_local! {
         static CACHED: Rc<PrimitiveIdentity> = {
