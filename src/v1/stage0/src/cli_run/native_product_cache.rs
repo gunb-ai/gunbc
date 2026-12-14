@@ -89,11 +89,32 @@ pub(super) fn observe_whole_source_subject(subject_root: &Path) -> Result<String
     let workspace = subject_root;
     let mut files = Vec::new();
     walk_files(&workspace.join("src").join("v1"), &mut files)?;
+    // PROVEN ABSENCE vs UNREADABLE vs INADMISSIBLE (side-chat P2-2): `is_file()` conflated a genuinely
+    // absent optional manifest with a metadata-access error or a non-regular file (a directory, socket,
+    // ...), silently dropping all three from the subject and still minting a "successful" identity.
+    // Classify each optional manifest explicitly: proven absence (NotFound) is optional and skipped --
+    // as the pinned fixture relies -- a regular file is observed, and anything else REFUSES rather than
+    // being silently omitted. `metadata()` follows symlinks, matching the `std::fs::read` below.
     for name in ["Cargo.toml", "Cargo.lock"] {
         let path = workspace.join(name);
-        if path.is_file() {
-            files.push(path);
+        let md = match std::fs::metadata(&path) {
+            Ok(md) => md,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, // proven absence: optional
+            Err(e) => {
+                return Err(format!(
+                    "NativeProductKeyUnreadable — metadata {}: {e}",
+                    path.display()
+                ));
+            }
+        };
+        if !md.is_file() {
+            return Err(format!(
+                "NativeProductKeyInadmissible — {}: expected a regular file or proven absence, found {:?}",
+                path.display(),
+                md.file_type()
+            ));
         }
+        files.push(path);
     }
     files.sort();
     let mut h = sha2::Sha256::new();
@@ -733,6 +754,46 @@ mod tests {
         assert_eq!(
             identity, "sha256:9e22b7d0b51439f39ac6ff8197d850b928ac27dd9416eaf1944b2ae9fab71441",
             "the subcommand body must print the pinned fold output for the fixed tree and toolchain"
+        );
+    }
+
+    // NEGATIVE CONTROL (side-chat P2-2): a manifest that exists but is NOT a regular file must REFUSE,
+    // never be silently omitted into a "successful" identity. Here Cargo.lock is a DIRECTORY. This is the
+    // red's target: restoring `path.is_file()` makes the directory fall through as absent and mint an
+    // identity, so this control goes green-when-it-must-not.
+    #[test]
+    fn a_manifest_that_is_not_a_regular_file_is_refused_not_silently_omitted() {
+        let tree = write_subject_tree(
+            "badmanifest",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        std::fs::create_dir(tree.join("Cargo.lock")).unwrap();
+        match derive_producer_identity_for_subject(
+            &tree,
+            "rustc 1.93.0; host: x86_64-unknown-linux-gnu",
+        ) {
+            Err(msg) => assert!(
+                msg.starts_with("NativeProductKeyInadmissible"),
+                "a directory where a manifest must be must refuse as Inadmissible, got {msg}"
+            ),
+            Ok(identity) => panic!(
+                "a directory manifest must not yield an identity; silently omitting it produced {identity}"
+            ),
+        }
+    }
+
+    // POSITIVE complement: PROVEN absence of the optional Cargo.lock stays optional (the pinned fixture
+    // relies on it), so a tree with no Cargo.lock still folds -- the refusal is only for inadmissible or
+    // unreadable inputs, never for a genuinely absent optional manifest.
+    #[test]
+    fn a_genuinely_absent_optional_manifest_still_folds() {
+        let tree = write_subject_tree(
+            "absentlock",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        assert!(
+            derive_producer_identity_for_subject(&tree, "tc").is_ok(),
+            "a genuinely absent optional manifest must not refuse"
         );
     }
 
