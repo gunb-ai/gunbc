@@ -248,3 +248,24 @@ test data w_candidate_renders_the_free_run_verb_machinery_test: CompileFixtureRo
     ],
     excludes: []
   )
+
+// LEAF B (drop the emitted-only module-index helpers). emit_dep_pool_type_and_fns rendered
+// `insert_module_path`, `index_source_root` and `build_module_index(source_roots, pool_index)` into the
+// candidate main.rs, but NOTHING in the emitted main.rs calls them: build_module_index is the cluster
+// root and has no caller -- every `build_module_index(` in the tree is either the emitter's own
+// differently-typed ModuleIndex builder (sig `modules, leaf_owner_modules`) or an unrelated zero-arg test
+// helper; the seed's live module indexer is cli_run::entry_resolve::build_module_path_index_uncached, a
+// different function (consumers checked by git grep over src/ and dag/ plus source inspection). The
+// committed main.rs already deleted all three -- its own comment records "SEVEN FUNCTIONS WERE DELETED
+// HERE AND THE COMPILER IS WHAT FOUND THEM ... the deletion BEING the census" -- so the candidate carrying
+// them is a divergence, not behaviour. `DependencyPoolIndex` and `parse_dependency_pool_index` STAY:
+// retained_host_kernel reads pool_index via matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence).
+// This row is RED while the emitter still renders the three and GREEN once emit_dep_pool_type_and_fns
+// stops emitting them.
+test data w_candidate_does_not_emit_dead_module_index_helpers_test: CompileFixtureRow =
+  row_with_emitted_text(
+    fixture: single_module_fixture(inline_fixture_module(stage0_host_probe_source)),
+    emitted_file: "src/main.rs",
+    includes: [],
+    excludes: ["fn insert_module_path(", "fn index_source_root(", "fn build_module_index(source_roots:"]
+  )
