@@ -260,10 +260,7 @@ fn claim_chain_index(chain: List<RoadmapEventEnvelope>, claim: RoadmapEventId, i
 // report; an unestablished history is never quietly ordered.
 fn claim_node_balance(node: RoadmapNodeId, envelopes: List<RoadmapEventEnvelope>) -> ClaimNodeBalance {
   let claimed = filter(envelopes, e => roadmap_event_kind_is_claimed(kind: e.event.kind))
-  let chain = match claim_history_admission(envs: envelopes) {
-    Present { value: _ } => none
-    Absent => roadmap_event_causal_chain(envs: envelopes)
-  }
+  let chain = roadmap_event_causal_chain(envs: envelopes)
   match chain {
     Absent => ClaimNodeBalance {
       node: node,
