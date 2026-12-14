@@ -352,6 +352,72 @@ fn resolution_context_of_validated(
   }
 }
 
+// THE BOUNDED CONTEXT: THE FULL FOLD FOR THE CLOSURE SIDE, SIGNATURE-ONLY FOR THE NAME-TABLE SIDE.
+// A caller that resolves subjects inside a compiled closure but answers declaration questions about
+// modules OUTSIDE it today pays for the whole non-closure corpus as full syntax: the same
+// `symbol_index_fill_module_roots` fold, one `entries` row per declaration holding its complete
+// declaration Node (v2.std.symbol_index `entries: Map<QualifiedName, Node>`), even though resolution
+// of a non-member reads that row's path, kind and Arrow domain and never a body -- the census mode
+// header names exactly this audience (v2.compiler.normalize, 'CENSUS MODE: A MODULE OUTSIDE THE
+// COMPILED CLOSURE, NORMALIZED TO WHAT RESOLUTION READS OF IT': a fn becomes its signature-only
+// Arrow, 'so the domain a closure member resolves against is the one whole-root ingest builds').
+// This door is that design made invokable: the closure side arrives as full NormalizedTrees and
+// enters the index through `normalized_tree_roots_to_binding_sources` exactly as it always did; the
+// name-table side arrives as CensusTrees (produced by the ONE census door,
+// v2.compiler.module_file_read `home_module_census_text_read` -- this constructor lowers nothing
+// itself and calls no lowering) and enters through `census_tree_binding_source`. ONE fill route
+// over ONE carrier shape, the projection pair the blueprint already prescribes
+// (v2.compiler.normalized_tree, 'members and non-members enter one index by one route').
+// MEMBERSHIP IS THE CALLER'S, NOT THIS DOOR'S. It takes the two sides as given and asks no
+// question about which module is in which: the existing authority at each call site decides, e.g.
+// the reference-derived pool's own split `pool_roots` vs `importer_roots`
+// (v2.lens.module_graph `reference_derived_pool_from_located_roots`). No membership predicate, no
+// spelling test lives here; a caller that mis-splits pays the same residency bill it pays today,
+// and the residency readings, not this door, are what make that visible.
+// WHY BODIES ARE NOT LOST TO RESOLUTION: a non-closure module has nothing to compile -- emission,
+// body-resolution and TestCodeIndex consumers read closure members only (normalize.dag census
+// header: a non-member contributes NO TestCodeIndex rows, 'by design, since a module outside the
+// closure has no tests run') -- and the census fold folds params and return types exactly as the
+// full fold folds them, so every judgment the consumer map of the compiler-core leaf enumerated
+// (infer derived types, receiver payloads, empty-product and variant-arm shapes, the member walk,
+// declared type params) reads the same type structure it reads today. A demand to RESOLVE a subject
+// on the name-table side refuses at the provider (`resolve_module_not_found`, the standing SCOPE
+// clause of this carrier): this door narrows what is retained, never what can be demanded.
+fn resolution_context_of_importer_roots_and_census_roots(
+  lm: LanguageModel,
+  importer_roots: FreeMonoid<NormalizedTree>,
+  census_roots: FreeMonoid<v2.compiler.normalized_tree.CensusTree>,
+  index: SourceRootIndex,
+  active_roots: FreeMonoid<SourceRootRef>,
+  policy: NameResolutionPolicy
+) -> Outcome<ResolutionContext> {
+  match validate_module_roots(roots: importer_roots) {
+    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    Accepted { value: validated, diagnostics: d } =>
+      Accepted {
+        value: resolution_context_of_validated(
+          lm: lm,
+          roots: validated,
+          symbol_index: symbol_index_fill_module_roots(
+            index: symbol_index_fill_module_roots(
+              index: empty_symbol_index(),
+              roots: normalized_tree_roots_to_binding_sources(roots: validated.roots)
+            ),
+            roots: fold_list(
+              xs: census_roots,
+              empty: Empty,
+              cons: fn(acc, t) { list_snoc_item(xs: acc, item: v2.compiler.normalized_tree.census_tree_binding_source(t: t)) }
+            )
+          ),
+          index: index,
+          active_roots: active_roots,
+          policy: policy
+        ),
+        diagnostics: d
+      }
+  }
+}
+
 type AdmittedSubject {
   namespace: Namespace
   subject_root: NormalizedTree
