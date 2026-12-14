@@ -16,6 +16,7 @@ import v2.compiler.self_host.native_test_verdict_realization {
   RealizationFile,
   RosterManifestOnDisk,
   RosterManifestRead,
+  RosterManifestUnreadable,
   emitted_file_read,
   module_file_stem,
   module_source_declares_all_tests,
@@ -97,6 +98,12 @@ data call_helper: String = "give_back"
 data call_sound_crate_dir: String = "target/native-test-verdict-realization/call-sound"
 data call_broken_crate_dir: String = "target/native-test-verdict-realization/call-broken"
 data call_sound_module_source: String = "src/v2/test/fixture/native_test_realization_call_probe.dag"
+data foreign_module: String = "v2.test.fixture.native_test_realization_foreign_probe"
+data foreign_test: String = "the_call_to_the_foreign_helper_answers_true"
+data foreign_crate_dir: String = "target/native-test-verdict-realization/foreign"
+data foreign_twin: String = "v2.test.fixture.native_test_realization_foreign_probe_no_call"
+data foreign_twin_test: String = "the_twin_without_the_call_answers_true"
+data foreign_twin_crate_dir: String = "target/native-test-verdict-realization/foreign_twin"
 data source_roots: String = "--source-root dag --source-root src/v2"
 data sound_module_source: String = "src/v2/test/fixture/native_test_realization_literal_probe.dag"
 
@@ -636,6 +643,95 @@ test fn the_broken_call_counterpart_fails_under_cargo_test_on_the_same_route() -
         && match receipts {
              Cons { head: receipt, tail: _ } => !receipt_reports_pass(receipt: receipt) && string_contains(s: receipt_content_text(receipt: receipt), pattern: "failed")
              Empty => false
+           }
+  }
+}
+
+fn foreign_plans() -> List<NativeTestSubjectPlan> {
+  [
+    NativeTestSubjectPlan {
+      module: foreign_module as NonEmptyStr,
+      test: foreign_test as NonEmptyStr,
+      reached: [call_helper as NonEmptyStr]
+    }
+  ]
+}
+
+fn foreign_twin_plans() -> List<NativeTestSubjectPlan> {
+  [
+    NativeTestSubjectPlan {
+      module: foreign_twin as NonEmptyStr,
+      test: foreign_twin_test as NonEmptyStr,
+      reached: []
+    }
+  ]
+}
+
+// The twin runs into its OWN crate directory, so the probe's emptiness below stays a claim about the probe.
+fn foreign_twin_run() -> NativeTestVerdictRealization {
+  realize_native_test_verdicts(
+    input: NativeTestRealizationInput {
+      door_command: door_command(module: foreign_twin),
+      door_binary: door_binary,
+      repository_root: ".",
+      crate_dir: foreign_twin_crate_dir,
+      crate_name: "native_test_verdict_foreign_twin",
+      module: foreign_twin as NonEmptyStr,
+      target_spelling: "rust",
+      plans: foreign_twin_plans()
+    }
+  )
+}
+
+fn foreign_run() -> NativeTestVerdictRealization {
+  realize_native_test_verdicts(
+    input: NativeTestRealizationInput {
+      door_command: door_command(module: foreign_module),
+      door_binary: door_binary,
+      repository_root: ".",
+      crate_dir: foreign_crate_dir,
+      crate_name: "native_test_verdict_foreign",
+      module: foreign_module as NonEmptyStr,
+      target_spelling: "rust",
+      plans: foreign_plans()
+    }
+  )
+}
+
+// (7) A FOREIGN CALL REFUSES ON THE DOOR, AND NOTHING IS WRITTEN FOR IT. The pair above reaches a helper the
+// emitting module DECLARES; this subject reaches the same function of the same fixture through an import, so the
+// ONLY difference between them is the declaring module of the callee. The scope ruling is what this claims: a
+// call into another module's declaration does not emit, and the step writes nothing for it -- no manifest row, no
+// emitted file, no receipt.
+//
+// REASON-AGNOSTIC, DELIBERATELY. Measured on the door at sha256
+// bdb12059f683311abd39477a9bf8ee279aee4b9b9ea69ba397e791022750bfb4 (2026-12-14, rev e3af14beddc) the refusal
+// arrives in infer, at the call's operator child, one stage before the fold's callee reading; the fold's own
+// foreign-declaration refusal (v2.compiler.target_serialize translate_declared_callable_callee, reason
+// translate_reason_callable_callee_foreign_declaration) sits behind it and is exercised only by the hand-built
+// row v2.test.claim.compiler.target_declared_callee_channel:a_foreign_declaration_refuses_at_the_call_typed_holds.
+// This row names no stage and no reason, so the day a foreign declaration becomes derivable the call walks into
+// the fold, is refused there, and this row stays green unread. It goes red on the event the same-module ruling
+// must not let pass silently: a foreign call EMITTING.
+test fn the_door_refuses_a_foreign_call_and_writes_no_crate_or_manifest_row() -> Bool {
+  // The twin first, from the same fixture family with the same import and NO call: it must realize. That is
+  // what makes the refusal below a refusal OF THE CALL rather than of a fixture that never parsed or resolved
+  // -- a guard that names no stage and no reason, so it cannot pin today's deficit.
+  match foreign_twin_run() {
+    NativeTestVerdictRefused { cause: _ } => false
+    NativeTestVerdictsRealized { roster: _, receipts: _, cargo_success: twin_success } =>
+      twin_success
+        && match foreign_run() {
+             NativeTestVerdictsRealized { roster: _ } => false
+             NativeTestVerdictRefused { cause: _ } =>
+               match roster_manifest_read(crate_dir: foreign_crate_dir) {
+                 RosterManifestOnDisk { module: _, rows: _ } => false
+                 RosterManifestUnreadable { cause: _ } =>
+                   match emitted_file_read(crate_dir: foreign_crate_dir, module: foreign_module) {
+                     Absent => true
+                     Present { value: _ } => false
+                   }
+               }
            }
   }
 }
