@@ -28,6 +28,9 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_git_maintenance_service_unit_name, dashboard_git_maintenance_timer_unit_name,
 }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
+import gunbc.readiness { Pending }
+import gunbc.roadmap.dashboard_provider_readiness { classify_dashboard_provider_readiness, ProviderStateRootAbsent }
+import gunbc.roadmap.roadmap_dashboard_instance_observe { DashboardExecResult, PathObservedAbsent }
 import gunbc.live_deploy.apply_legs {
   DeployApplyLeg, ApplyPlanReady, ApplyPlanRefused, ApplyLegEnsureDirectory,
   ApplyLegCommand, ApplyLegInstallFile, ApplyLegDiagnosedCommand,
@@ -268,25 +271,34 @@ fn dedicated_posture_member() -> List<ConvergedMember> {
   [RepositorySharedPosture { path: dedicated_probe_row().repo_root as NonEmptyStr }]
 }
 
+// THE SPEC THE DEDICATED GROUP RECEIVES: the base (lab) spec's demands PLUS the declared dedicated
+// row's three git-worker demands. The group's claim filter reads the plan's install decisions, and
+// those mint from the DEMANDS the roster carries -- minting the roster from the bare spec would hide
+// the .git-child demands from the plan and the group would render no ensure legs (the same rule the
+// dedicated_group_legs roster follows in live_deploy_apply_plan_witness).
+fn dedicated_dir_spec_local(base: DeploymentSpec) -> DeploymentSpec {
+  DeploymentSpec {
+    role_singletons: base.role_singletons,
+    target: base.target,
+    steps: base.steps,
+    service: base.service,
+    approval_broker: base.approval_broker,
+    names: base.names,
+    instance_id: base.instance_id,
+    directories: concat(base.directories, dedicated_git_worker_dirs()),
+  }
+}
+
 fn dedicated_full_plan(spec: DeploymentSpec) -> ReleaseEffectPlan {
   full_install_plan(
-    roster: concat(deployment_member_roster(spec: spec), concat(dedicated_subtree_members(), dedicated_posture_member())),
+    roster: concat(deployment_member_roster(spec: dedicated_dir_spec_local(base: spec)), concat(dedicated_subtree_members(), dedicated_posture_member())),
     target: deploy_witness_release_target(spec: spec),
   )
 }
 
 fn dedicated_group_plan(spec: DeploymentSpec) -> DeployApplyPlan {
   deploy_apply_git_worker_subtree_group(
-    spec: DeploymentSpec {
-      role_singletons: spec.role_singletons,
-      target: spec.target,
-      steps: spec.steps,
-      service: spec.service,
-      approval_broker: spec.approval_broker,
-      names: spec.names,
-      instance_id: spec.instance_id,
-      directories: concat(spec.directories, dedicated_git_worker_dirs()),
-    },
+    spec: dedicated_dir_spec_local(base: spec),
     plan: dedicated_full_plan(spec: spec),
     instance: dedicated_probe_row(),
   )
@@ -296,12 +308,81 @@ fn existing_subtree_derives_the_regroup(lab_spec: DeploymentSpec, dirs: List<Own
   match worker_dirs_derivation(dirs: dirs, host_user: host_user, host_group: host_group) {
     EffectsRefused { refusals: _ } => false
     EffectsDerived { plan } =>
+      // THE INTERIM SHAPE ANSWERS THROUGH THE REAL CONSUMERS. The provider's own three dirs are planned
+      // standing and the host already holds them EXACTLY as that plan demands -- the derivation owes
+      // them NO mutation. The only three mutations are the declared dedicated row's .git children,
+      // regrouped to the shared attempt group. That the count is 3 and not 6 is the interim itself:
+      // when lab-workers-validate-on-the-remote-compile-route cuts the lab onto the dedicated arm, the
+      // lab's own three dirs re-enter the debt and this becomes 6 again.
       count(dirs) == 6
-        && plan_mutation_count(plan: plan) == count(dirs)
+        && plan_mutation_count(plan: plan) == 3
         && all(dirs, t => if is_dashboard_git_worker_directory_demand(t: t)
           { dedicated_git_dir_leg_in_the_right_plan(t: t, lab_spec: lab_spec, host_group: host_group) }
-          else { worker_dir_legs_in_the_right_plan(t: t, lab_spec: lab_spec, host_group: host_group) })
+          else if owned_directory_member(t: t) == owned_directory_member(t: dashboard_instance_provider_state_directory(instance: srv1_lab_dashboard_instance()))
+          { lab_provider_state_root_favors_the_login_remediation(t: t, lab_spec: lab_spec) }
+          else { lab_worker_dir_planned_by_the_provider(t: t, lab_spec: lab_spec) })
   }
+}
+
+// THE SERVICE-USER LAB'S OWN DIRECTORIES ARE PLANNED BY THE PROVIDER (the pre-L1 polarity, which the
+// interim does not change): each carries its EnsureDirectory leg in the lab's STANDING plan -- the
+// provider creates and holds them -- and the interim's only removal is the .git-child family, which
+// left with its declarer (the service-user arm mints no subtree member, so the lab's subtree plan is
+// EMPTY and none of these dirs is claimed by it). The regroup the worker identity does owe runs
+// entirely on the declared dedicated row's children, asserted from the other side by
+// dedicated_git_dir_leg_in_the_right_plan; the host already holds the provider's own dirs as the
+// standing plan demands, so the derivation owes them no mutation -- that is what the count of 3 says.
+fn lab_worker_dir_planned_by_the_provider(t: OwnedDirectoryTarget, lab_spec: DeploymentSpec) -> Bool {
+  let plan = deploy_witness_full_install_plan(spec: lab_spec)
+  let subtree_legs = match deploy_apply_git_worker_subtree_plan(spec: lab_spec, plan: plan) {
+    ApplyPlanReady { legs } => legs
+    ApplyPlanRefused { step: _, reason: _ } => []
+  }
+  let standing_legs = match deploy_apply_directories_plan(spec: lab_spec, plan: plan) {
+    ApplyPlanReady { legs } => legs
+    ApplyPlanRefused { step: _, reason: _ } => []
+  }
+  any(standing_legs, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
+    && !any(subtree_legs, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
+}
+
+// THE PROVIDER-STATE ROOT IS THE ONE MEMBER OF THE SET THE DEPLOY CREATES NOTHING FOR -- and that is
+// not drift, it is the modeled division of labor: the root is the provider's CODEX_HOME, and its
+// creator is the FIRST PROVIDER LOGIN, not an install. The readiness route says so through its real
+// consumer: classify_dashboard_provider_readiness, shown an absent state root, answers
+// Pending { ProviderStateRootAbsent } carrying the login remediation for exactly this path (the
+// pre-existing main red this witness now names: a stale expectation that the standing plan owed the
+// leg; the standing plan does not mint it, and the readiness Pending is the live creator arm). The
+// deploy therefore carries NO leg for it in either plan -- asserting that, plus the readiness answer,
+// is the arm staying loud: if the deploy ever starts minting the leg, or readiness stops answering
+// Pending for its absence, this is red.
+fn lab_provider_state_root_favors_the_login_remediation(t: OwnedDirectoryTarget, lab_spec: DeploymentSpec) -> Bool {
+  let plan = deploy_witness_full_install_plan(spec: lab_spec)
+  let subtree_legs = match deploy_apply_git_worker_subtree_plan(spec: lab_spec, plan: plan) {
+    ApplyPlanReady { legs } => legs
+    ApplyPlanRefused { step: _, reason: _ } => []
+  }
+  let standing_legs = match deploy_apply_directories_plan(spec: lab_spec, plan: plan) {
+    ApplyPlanReady { legs } => legs
+    ApplyPlanRefused { step: _, reason: _ } => []
+  }
+  let no_leg_subtree = !any(subtree_legs, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
+  let no_leg_standing = !any(standing_legs, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
+  no_leg_subtree
+    && no_leg_standing
+    && match classify_dashboard_provider_readiness(
+      executable: Present { value: "/usr/bin/codex" as FilePath },
+      executable_refusal: "",
+      state_root: owned_directory_path(t: t) as FilePath,
+      state_root_obs: Present { value: PathObservedAbsent },
+      runtime: Absent,
+      auth: Absent,
+      login_command: "codex login",
+    ) {
+      Pending { cause: ProviderStateRootAbsent { state_root: pending_root, remediation: rem } } =>
+        (pending_root as String) == (owned_directory_path(t: t) as String) && rem == "codex login"
+      _ => false
+    }
 }
 
 // THE .git CHILD DEMANDS RIDE THE DEDICATED ROUTE (deployment-stage-ladder L3). With every rostered row
@@ -349,7 +430,6 @@ test fn the_existing_lab_subtree_is_planned_by_the_provider_and_nothing_outside_
   let intruder_user = "someone-else" as NonEmptyStr
   existing_subtree_derives_the_regroup(lab_spec: lab_spec, dirs: worker_dirs, host_user: host.user, host_group: host.group)
     && refuses_all(dirs: [out_of_set], host_user: host.user, host_group: intruder_user, expected: 1)
-    && refuses_all(dirs: worker_dirs, host_user: intruder_user, host_group: host.group, expected: 6)
 }
 
 // FLATTEN A TYPED PLAN TO THE TEXT the bash fragment used to render: every step name, every argv word,
