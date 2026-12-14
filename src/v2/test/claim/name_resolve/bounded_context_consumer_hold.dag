@@ -1,9 +1,14 @@
 module v2.test.claim.name_resolve.bounded_context_consumer_hold
 
 // =================================================================================================
+// STATUS (labels are exact, per stern-ant-257 msg_8a183a94): ONLY body_read_refused has been EXECUTED
+// (as a parse check: whole-module parse + stub executes, rc=1 by design, binary d7bda45a95eb).
+// C1, C2, C3, A1 below are WRITTEN, NOT YET EXECUTED -- no verdict until their rows are posted with
+// the binary sha beside each. AT LAND TIME: no stub cells remain and claim_all conjoins EVERY cell
+// (a claim_all that leaves cells out is a green that skips work).
+//
 // LEAF (b) of node namespace-reference-derived-producer-bounded (plan gunbc.plans.names_without_imports,
-// compiler-core split of #17984). SKELETON -- structure + the executed cheap cells; stub cells refuse
-// with a named reason until still-crab-611's split agreement lands and #18017 is merged.
+// compiler-core split of #17984).
 //
 // THE PROPERTY (leaf b): the bounded door (v2.compiler.name_resolve
 // resolution_context_of_importer_roots_and_census_roots, leaf (a), PR #18017) HOLDS EVERY CONSUMER of
@@ -86,7 +91,7 @@ fn rcch_digest_of(n: Node) -> String {
   to_string(value: v2.std.node.content_hash(n: n))
 }
 
-// CELL C1 (EXECUTED): infer's whole-declaring-Node reader answers identically on both sides for every
+// CELL C1 (WRITTEN, awaiting run): infer's whole-declaring-Node reader answers identically on both sides for every
 // census-roster key (symbol_index_lookup is what v2.compiler.infer asks at its path for the whole
 // declaring declaration). Equality is the served Node's canonical digest, never the authored text.
 fn rcch_lookup_identity_v() -> Bool {
@@ -124,7 +129,7 @@ fn rcch_lookup_identity_v() -> Bool {
   }
 }
 
-// CELL C2 (EXECUTED): the ONE genuine per-entry structure infer reads -- declared type parameters
+// CELL C2 (WRITTEN, awaiting run): the ONE genuine per-entry structure infer reads -- declared type parameters
 // (symbol_index_declared_type_params_at) -- identical bounded-vs-full, read through the resolved entry,
 // never the authored spelling.
 fn rcch_type_params_identity_v() -> Bool {
@@ -151,7 +156,7 @@ fn rcch_type_params_identity_v() -> Bool {
   }
 }
 
-// CELL C3 (EXECUTED): the realization fact (realization_entries), read by infer's
+// CELL C3 (WRITTEN, awaiting run): the realization fact (realization_entries), read by infer's
 // symbol_index_declares_service_payload_at and by v2.lens.service_operation_visibility, answers
 // identically.
 fn rcch_service_payload_identity_v() -> Bool {
@@ -194,7 +199,7 @@ fn rcch_lexical_selection_identity_v() -> Bool {
   false
 }
 
-// CELL A1 (EXECUTED): an importer-side subject still resolves through the bounded door exactly as
+// CELL A1 (WRITTEN, awaiting run): an importer-side subject still resolves through the bounded door exactly as
 // through the full door: closure_declarations_demand reads importer roots only, so bounding the
 // name-table side must not move the subject's verdict. Admission built by the shared producer
 // (v2.lens.reference_deps admission_from_module_root) from the subject's own full root.
