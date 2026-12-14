@@ -1,0 +1,319 @@
+module test.claim.namespace_reference_derived_closure_zero_import_slice
+
+// THE ZERO-IMPORT ARM of the real-module first slice for roadmap node
+// namespace-reference-derived-closure (dag/gunbc/roadmap/roadmap_authority.dag,
+// namespace_reference_derived_closure_execution_contract), series gunbc.plans.names_without_imports.
+// Manager-approved continuation of the accepted first slice (PR #17983, subject std.unicode.scalar):
+// here the subject has NO import lines at all, so Set B (the import arm) is EMPTY BY PRODUCTION and
+// the whole question sharpens to: is Set A (the resolve arm) non-empty for a real reason -- the
+// declarations its qualified references RESOLVED to -- and not an artifact of what the pool happened
+// to load?
+//
+// THE SUBJECT: std.machine_width_range (dag/std/machine_width_range.dag), a native-seven-closure
+// member with ZERO import lines. Its single function qualifies std.integer_interval.integer_extent_admits
+// and std.integer_interval.integer_machine_interval_spec (calls) and names std.integer.Signedness,
+// std.measure.BitWidth, std.integer.Int, std.types.Bool (annotations) -- every dependency it has is
+// carried by a full path, and it writes no import line for any of them.
+//
+// THE TWO SETS, both production observations from the ordinary producers (never a second closure
+// walker, never a hand-written list):
+//   Set B: v2.lens.module_graph.import_resolution_facts_live over the census, filtered to the subject
+//     -- EMPTY, because the file holds no import lines. This is an observation, not an assumption:
+//     probe_set_b prints the production answer.
+//   Set A: v2.lens.module_graph.reference_resolution_facts (the declaration whose call resolves to the
+//     registered builtin; the _live wrapper of the same shape is refused by name on the native lane --
+//     banked lane sighting), filtered to the subject, read at MODULE-OWNER grain.
+//
+// THE CONTROLS that make Set A non-empty a RESOLUTION fact and not a pool artifact:
+//   (a) pool GROWTH (clause f): loading an UNRELATED file that declares same-spelled members
+//       (dag/test/fixture/reference_derived_graph/nrdfc_zero_import_decoy.dag -- integer_extent_admits,
+//       BitWidth) into the census leaves the answer byte-identical and never mints the decoy module;
+//   (b) pool SHRINK (clause e direction): with the declarations out of the pool (pool = dag/std/unicode,
+//       a directory holding none of the owners, while the importer census and the subject file are
+//       UNCHANGED) the resolve arm empties. An import list would have answered zero either way --
+//       only the resolve arm moves with the declarations, which is the property this node requires.
+//   (c) Set A is the exact observed owner set, a strict subset of the pool: the fold does not mint an
+//     edge for everything it loaded.
+//
+// The located fold of the fixture witness stays the wall for the fold machinery; probe_fold_shape
+// keeps the ordinary-compile-route sighting for this subject beside the rows.
+
+type ZiFold
+  = FoldAccepted { edges: List<String> }
+  | FoldRefused
+
+data zi_subject_path: String = "dag/std/machine_width_range.dag"
+
+data zi_subject_module: String = "std.machine_width_range"
+
+data zi_pool_roots: List<String> = ["dag"]
+
+data zi_types_path: String = "dag/std/types.dag"
+
+data zi_decoy_path: String = "dag/test/fixture/reference_derived_graph/nrdfc_zero_import_decoy.dag"
+
+data zi_decoy_module: String = "test.fixture.reference_derived_graph.nrdfc_zero_import_decoy"
+
+// The owner the subject CALLS qualifiedly; it cannot be absent for any pool that holds the
+// declarations it resolves into.
+data zi_call_owner: String = "std.integer_interval"
+
+fn zi_any(xs: List<String>, keep: fn(String) -> Bool) -> Bool {
+  match std.list.first_where(xs: xs, keep: keep) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+fn zi_distinct(xs: List<String>) -> List<String> {
+  std.list.distinct_by_key(xs: xs, key: fn(x) { x })
+}
+
+fn zi_minus(a: List<String>, b: List<String>) -> List<String> {
+  std.algebra.fold_list_right(
+    xs: a,
+    empty: [],
+    snoc: fn(acc, x) {
+      if zi_any(xs: b, keep: fn(y) { y == x }) { acc } else { std.algebra.list_snoc_item(xs: acc, item: x) }
+    }
+  )
+}
+
+fn zi_snoc_all(base: List<String>, more: List<String>) -> List<String> {
+  std.algebra.fold_list_right(xs: more, empty: base, snoc: fn(acc, x) { std.algebra.list_snoc_item(xs: acc, item: x) })
+}
+
+// Set B, production: the import-list arm over the census, filtered to the subject. The subject holds
+// no import lines, so the production answer is the empty list -- observed, not asserted by reading.
+fn zi_import_targets_from_pool(pool_roots: List<String>) -> List<String> {
+  zi_distinct(
+    xs: std.algebra.fold_list_right(
+      xs: v2.lens.module_graph.import_resolution_facts_live(
+        pool_roots: pool_roots,
+        importer_roots: ["dag/std"],
+        exclude_substrings: []
+      ),
+      empty: [],
+      snoc: fn(acc, f) {
+        if f.path == zi_subject_path { std.algebra.list_snoc_item(xs: acc, item: f.import_module) } else { acc }
+      }
+    )
+  )
+}
+
+fn zi_import_targets() -> List<String> {
+  zi_import_targets_from_pool(pool_roots: zi_pool_roots)
+}
+
+// Set A, production: what the subject's QUALIFIED references resolved to, read off the real resolver's
+// facts through the registered builtin's .dag declaration. Pool and census are ARGUMENTS so the
+// controls can move the declarations without touching the subject.
+fn zi_reference_targets_from_roots(
+  pool_roots: List<String>,
+  importer_roots: List<String>,
+  excludes: List<String>
+) -> List<String> {
+  zi_distinct(
+    xs: std.algebra.fold_list_right(
+      xs: v2.lens.module_graph.reference_resolution_facts(
+        pool_roots: pool_roots,
+        importer_roots: importer_roots,
+        exclude_substrings: excludes
+      ),
+      empty: [],
+      snoc: fn(acc, f) {
+        if f.path == zi_subject_path { std.algebra.list_snoc_item(xs: acc, item: f.import_module) } else { acc }
+      }
+    )
+  )
+}
+
+fn zi_reference_targets() -> List<String> {
+  zi_reference_targets_from_roots(pool_roots: zi_pool_roots, importer_roots: ["dag/std"], excludes: [])
+}
+
+// Module name -> file, through the KEYED declaration read (the one authority on where a module name's
+// file is; never a pool walk).
+fn zi_owner_paths(names: List<String>) -> List<String> {
+  std.algebra.fold_list_right(
+    xs: names,
+    empty: [],
+    snoc: fn(acc, n) {
+      zi_snoc_all(
+        acc,
+        std.algebra.list_map(
+          xs: v2.lens.module_graph.module_declaration_facts_at_live(pool_roots: zi_pool_roots, module_path: n),
+          f: fn(fact) { fact.path }
+        )
+      )
+    }
+  )
+}
+
+// THE POPULATION: the subject (an importer must be a located root), std/types (the kernel Int
+// reference, as the witness population carries it), and the keyed files of every production-discovered
+// reference owner. No hand-written module list; no import list is consulted to build it.
+fn zi_population_paths() -> List<String> {
+  zi_distinct(xs: zi_snoc_all([zi_subject_path, zi_types_path], zi_owner_paths(names: zi_reference_targets())))
+}
+
+// The located chain of the witness, composed from the SAME five production functions the witness
+// composes (source refs -> source-root ingest -> located roots -> pool -> emit_reference_edges_for_importer),
+// with the roots of THIS slice. Not a second closure walker.
+fn zi_located_roots(population_paths: List<String>) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.LocatedModuleRoot>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.lens.module_graph.source_refs_from_declared(
+      declared: std.algebra.list_map(xs: population_paths, f: fn(p) { v2.lens.module_graph.ModuleDeclarationFact { module: "", path: p } }),
+      pool_roots: zi_pool_roots
+    ),
+    f: fn(refs) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
+        f: fn(ingest) {
+          v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest)
+        }
+      )
+    }
+  )
+}
+
+fn zi_fold_of_roots(population_paths: List<String>) -> v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedEdgeFold> {
+  v2.std.diagnostic.bind_outcome(
+    o: zi_located_roots(population_paths: population_paths),
+    f: fn(pop) {
+      let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop)
+      v2.lens.module_graph.emit_reference_edges_for_importer(
+        fact: v2.lens.module_graph.ModuleDeclarationFact { module: "", path: zi_subject_path },
+        pool: pool
+      )
+    }
+  )
+}
+
+fn zi_fold_edges(population_paths: List<String>) -> ZiFold {
+  match zi_fold_of_roots(population_paths: population_paths) {
+    v2.std.diagnostic.Accepted { value: fold_value, diagnostics: _ } =>
+      FoldAccepted { edges: zi_distinct(xs: std.algebra.list_map(xs: fold_value.edges, f: fn(edge) { edge.target_module })) }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => FoldRefused
+  }
+}
+
+fn zi_set_a() -> List<String> {
+  match zi_fold_edges(population_paths: zi_population_paths()) {
+    FoldAccepted { edges: edges } => edges
+    FoldRefused => []
+  }
+}
+
+fn zi_join(xs: List<String>) -> String {
+  std.algebra.concat_separated(
+    fields: xs,
+    separator: ",",
+    combine: fn(x, y) { x + "," + y },
+    empty: ""
+  )
+}
+
+// ---- the claims -------------------------------------------------------------------------------------
+
+// THE ZERO-IMPORT CONTRACT, both arms production: the import arm answers EMPTY for the subject
+// (production, from import_resolution_facts_live -- the file carries no import lines), while the
+// resolve arm is NON-EMPTY and carries at least the owner of the subject's qualified CALLS. A
+// zero-import module is not dependency-free: its dependencies exist because references resolved.
+test fn zero_import_slice_b_empty_by_production_a_nonempty() -> Bool {
+  let b = zi_import_targets()
+  let a = zi_reference_targets()
+  std.algebra.is_empty(xs: b)
+    && !std.algebra.is_empty(xs: a)
+    && zi_any(xs: a, keep: fn(x) { x == zi_call_owner })
+}
+
+// Clause f on the zero-import subject (pool independence): the answer is byte-identical when an
+// UNRELATED file is additionally loaded into the observation -- the same-spelled decoy fixture, whose
+// members `integer_extent_admits` and `BitWidth` share the spellings of the subject's resolved
+// qualified references. The subject's file set is untouched; only the load grows. A by-spelling
+// minting would let the decoy module into the subject's answer; it must not appear, and the sets
+// must agree. Accepted twin: the six-arm witness's
+// production_establishes_e_and_f_and_pool_perturbation_is_caught (green by execution).
+test fn zero_import_slice_pool_perturbation_is_caught() -> Bool {
+  let base = zi_reference_targets()
+  let perturbed =
+    zi_reference_targets_from_roots(
+      pool_roots: zi_pool_roots,
+      importer_roots: ["dag/std", "dag/test/fixture/reference_derived_graph"],
+      excludes: []
+    )
+  !std.algebra.is_empty(xs: base)
+    && test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: base, b: perturbed)
+    && !zi_any(xs: base, keep: fn(x) { x == zi_decoy_module })
+    && !zi_any(xs: perturbed, keep: fn(x) { x == zi_decoy_module })
+}
+
+// The control the manager required for an empty Set B: Set A non-empty is NOT an artifact of the
+// pool. Move the DECLARATIONS out of the pool (pool = dag/std/unicode, which holds none of the
+// owners) while the importer census -- and the subject file itself -- stay exactly as they were:
+// the resolve arm empties, because the qualified mentions resolve to nothing. A hand-written import
+// list would have answered zero under BOTH pools and shown nothing; only the resolve arm moves with
+// the declarations. This is the clause-e provenance direction on a zero-import subject.
+test fn zero_import_slice_a_moves_with_the_declarations_not_the_pool() -> Bool {
+  let full = zi_reference_targets()
+  let shrunk =
+    zi_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: [])
+  let b_shrunk = zi_import_targets_from_pool(pool_roots: ["dag/std/unicode"])
+  !std.algebra.is_empty(xs: full)
+    && std.algebra.is_empty(xs: shrunk)
+    && std.algebra.is_empty(xs: b_shrunk)
+}
+
+// The observed pair at module-owner grain, EXECUTED on the production arm (probe rows, bin
+// 8a4a51f39198 at 57f1d15c86c): Set A is EXACTLY {std.integer_interval} -- the owner of the
+// subject's two qualified CALLS (std.integer_interval.integer_extent_admits,
+// std.integer_interval.integer_machine_interval_spec) -- a strict subset of the pool, so the fold
+// mints no edge for everything it loaded; and Set B is exactly the empty production answer. The
+// per-member reason: the subject CALLS into std.integer_interval by full path and no import line
+// carries it. The four ANNOTATION paths (std.integer.Signedness, std.measure.BitWidth,
+// std.integer.Int, std.types.Bool) mint NO module-owner edge on this arm -- the registered builtin
+// records call-site owners, so those modules appear in neither set; probe_set_a keeps the row. The
+// member list is the resolver's answer, not this file's.
+test fn zero_import_slice_observed_pair() -> Bool {
+  let a = zi_reference_targets()
+  let b = zi_import_targets()
+  std.algebra.is_empty(xs: b)
+    && test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(
+      a: a,
+      b: ["std.integer_interval"]
+    )
+}
+
+// ---- sighting / hand-back rows (seed run route prints the value) -----------------------------------
+
+fn zi_tag(b: Bool) -> String {
+  if b { "T" } else { "F" }
+}
+
+fn zi_probe_set_b() -> String {
+  "B=" + zi_join(xs: zi_import_targets())
+}
+
+fn zi_probe_set_a() -> String {
+  "A=" + zi_join(xs: zi_reference_targets())
+}
+
+fn zi_probe_population() -> String {
+  "POP=" + zi_join(xs: zi_population_paths())
+}
+
+fn zi_probe_shrunk() -> String {
+  "A_shrunk=" + zi_join(xs: zi_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: []))
+}
+
+fn zi_probe_fold_shape() -> String {
+  match zi_fold_of_roots(population_paths: zi_population_paths()) {
+    v2.std.diagnostic.Accepted { value: f, diagnostics: _ } =>
+      "ACC"
+        + " any_edges=" + zi_tag(!std.algebra.is_empty(xs: std.algebra.list_map(xs: f.edges, f: fn(e) { e.target_module })))
+        + " sub_edge=" + zi_tag(zi_any(xs: std.algebra.list_map(xs: f.edges, f: fn(e) { e.path }), keep: fn(x) { x == zi_subject_path }))
+        + " interval=" + zi_tag(zi_any(xs: std.algebra.list_map(xs: f.edges, f: fn(e) { e.target_module }), keep: fn(x) { x == zi_call_owner }))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "REJ"
+  }
+}
