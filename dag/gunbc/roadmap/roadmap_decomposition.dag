@@ -1613,6 +1613,10 @@ data roadmap_decompositions: List<WorkDecomposition> = [
   // harness evidence do not establish the live host state -- UNOBSERVED does not satisfy the handback. True working-day
   // priors 1.5/1.5/1; the Int days field carries the whole-day ceilings 2/2/1.
   decomposition(node: "remote-compile-reuses-the-compiler-build", waits_on: [
+    // L2b's compiler-artifact consult addresses NativeCompilerArtifactRequest in the persistent
+    // materialization store, which refuses structural components until the parent's stage 0 lands
+    // (native-artifact-reuse-through-request-key slice 1, the cryptographic-axis migration; PR #18049).
+    waits(item: "native-artifact-reuse-through-request-key", from_stage: 0, into_stage: 2),
   ], stages: [
     [
       leaf(label: "extend the one fold in src/v1/stage0/src/closure_identity.rs compiler_identity_from_sources with a whole-source-subject arm under its own length-framed axis tag SOURCE_SUBJECT_AXIS beside the read-set arm (read-set preimage byte-identical, COMPILER_IDENTITY_TAG not bumped); controls: a pinned existing read-set identity is unchanged, and the same strings under the read-set and source-subject arms give different identities", days: 2),
@@ -1621,10 +1625,32 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "expose the whole-source-subject compiler identity to the remote route as the ONE shared derivation: generalize native_product_cache's producer axis into observe_whole_source_subject and fold producer_compiler = compiler_identity_from_causes(WholeSourceSubject on that digest, observed toolchain) in BOTH lanes through the one assemble_key (fast-lane rekey authorized, a one-time cold miss per committed artifact); add the derive-never-pass-in entry and the gunbc compiler-identity subcommand whose body is that one shared function (the route reaches it via compute_exec); controls: both lanes agree on the producer identity for one tree and toolchain, derive-never-pass-in, six-axes-and-observed-cause, executable-plus-diagnostics-persisted, and the subcommand on a fixed tree and toolchain prints exactly the fold's pinned output", days: 2), // operator split ruling msg_3d5688c2: L2 split into L2a (this leaf, the shared derivation + CLI subcommand) and L2b (the route consult, next stage); L2b consumes the subcommand and the shared derivation this leaf introduces, so it takes its own later stage
     ],
     [
-      leaf(label: "L2b (route consult; consumes L2a's compiler-identity subcommand and shared derivation): delete the unconditional per-request Cargo build step in the same change that introduces verified compiler reuse, and route the compiler through the store: a verified hit supplies the stored executable and skips cargo, a true miss runs the existing builder solely through the miss arm, and a corrupt stored compiler object is a typed refusal, never a silent rebuild; key the remote compiler build through std.materialization_provider NativeCompilerArtifactRequest and refuse a caller-chosen identity by the derive-never-pass-in contract, deriving the cause values from observed sources and preserving all six PreMaterializationIdentity axes and the persisted executable plus build diagnostics", days: 2), // operator split ruling msg_3d5688c2
+      leaf(label: "L2b (route consult; consumes L2a's compiler-identity subcommand and shared derivation): delete the unconditional per-request Cargo build step in the same change that introduces verified compiler reuse, and route the compiler through the store: a verified hit supplies the stored executable and skips cargo, a true miss runs the existing builder solely through the miss arm, and a corrupt stored compiler object is a typed refusal, never a silent rebuild; key the remote compiler build through std.materialization_provider NativeCompilerArtifactRequest and refuse a caller-chosen identity by the derive-never-pass-in contract, deriving the cause values from observed sources and preserving all six PreMaterializationIdentity axes and the persisted executable plus build diagnostics", days: 5), // operator split ruling msg_3d5688c2; operator re-estimate msg_5e19ce3f: 2 -> 5 working days (one leaf, one PR), making S6 2/2/5/1
     ],
     [
       leaf(label: "a true miss commits the compiler artifact under the derived identity, and a later request reaches the compiler lookup and is served from that committed artifact -- cross-request reuse proven by two DIFFERENT entry operations over unchanged source and toolchain, so the ComputeWorkRequest result cache cannot answer the second request before the build unit -- asserted on the claim-owned-store harness over the admitted caller", days: 1),
+    ],
+  ]),
+  // native-artifact-reuse-through-request-key (the enabling migration S6 L2b waits on; operator go
+  // msg_5e19ce3f chain and the side-chat P1 ruling: the migration is recorded as an explicit STAGED
+  // decomposition of the parent so the child's stage wait names a real stage, not the whole node).
+  // Stage 0 = slice 1, the cryptographic-axis migration shipped in PR #18049: the six generation
+  // axes of PreMaterializationIdentity/GenerationIdentity become sha256 identities at their source
+  // (one named roster fold authored; provider reuses the store's canonical_preimage_sha256), so a
+  // NativeCompilerArtifactRequest addresses in the persistent store (guarantee witness flipped to the
+  // positive control; structural guard kept). Consumers carried: self_host.generation instrument,
+  // materialization witnesses, ancestry, real-execution; seed change through the heal route. 5d.
+  // Stage 1 = the seed-cache retirement (the node's remaining work, 8-10d; priced at the pessimistic
+  // end in two leaves under the 5-day leaf rule so the decomposition total (15d) matches the node's
+  // recorded 2026-11-23 estimate row, planner decision msg_7c4c1f05).
+  decomposition(node: "native-artifact-reuse-through-request-key", waits_on: [
+  ], stages: [
+    [
+      leaf(label: "slice 1, the cryptographic-axis migration: PreMaterializationIdentity and GenerationIdentity carry each of the six axes (producer_compiler, source_closure, target_model, toolchain, build_configuration, required_lens_contract) as a sha256 identity minted from the observed or declared bytes it denotes, with one named cryptographic fold for the source-closure roster; NativeCompilerArtifactRequest then consults the persistent materialization store as an ordinary HIT/MISS (guarantee witness flipped to the positive control, a synthetic structural fixture keeps the refusal guard); consumers carried in the same change (self_host.generation instrument, materialization and ancestry witnesses, real-execution), seed route through heal, no emitted mirrors hand-edited", days: 5),
+    ],
+    [
+      leaf(label: "the seed-side producer and identity consumers move to the one observed-bytes derivation: native_product_cache's seed paths stop minting structural digests for committed compiler artifacts and read the cryptographic axes, with per-axis invalidation controls on the seed route", days: 5),
+      leaf(label: "the seed-cache machinery the cryptographic keying retires is deleted in the same change it is replaced: the credential and hand-keyed cache paths beside the modeled store, their consumers repointed, drift reported not trusted", days: 5),
     ],
   ]),
   decomposition(node: "work-exec-0-identity-estimate-split", waits_on: [
