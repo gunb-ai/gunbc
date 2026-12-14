@@ -2655,6 +2655,7 @@ struct AllocationKeyedMemo {
     /// do -- retention through the payload instead of the key. The memo's job is answering pure
     /// scalar producers (content_hash, well_formed, ...); a fold whose result IS a tree is
     /// recomputed, not hoarded (leaf #17984 done-when: normalizing N fresh modules stays FLAT).
+    // stores refused because the result is not a scalar
     refused_tree_payload: u64,
     non_portable_stores: u64,
     bytes: usize,
@@ -16877,37 +16878,24 @@ fn allocation_keyed_memo_key(
     })
 }
 
-fn value_carries_tree(v: &Value, depth: u32) -> bool {
-    // A stored result that reaches an Rc<Node> (directly via Fn/Closure, or through a
-    // container) would keep that tree alive for the memo's whole lifetime -- retention
-    // re-entering through the payload after the weak keys closed the door through the key.
-    match v {
+// The store rule: admit only scalar results. A composite result -- record,
+// list, map, set, variant, function or closure -- can keep an Rc<Node> alive
+// through structural sharing however small its portable encoding measures,
+// and the byte budget (which counts portable bytes) cannot see that
+// footprint: normalize_with's fold_node/fold_node_content_hash instantiate
+// the generic fold result R with tree-carrying accumulators, which is the
+// retention this memo must not reintroduce through its payload after the
+// weak keys closed the door through the key.
+fn value_is_storable_result(v: &Value) -> bool {
+    matches!(
+        v,
         Value::Null
-        | Value::Unit
-        | Value::Bool(_)
-        | Value::Int(_)
-        | Value::Float(_)
-        | Value::Str(_)
-        | Value::Set(_) => false,
-        Value::Fn { .. } | Value::Closure { .. } => true,
-        Value::List(xs) => {
-            depth > 0
-                && xs
-                    .iter()
-                    .any(|x| value_depth_guarded(|| value_carries_tree(x, depth - 1)))
-        }
-        Value::Map(m) => {
-            depth > 0
-                && m.iter()
-                    .any(|(_k, x)| value_depth_guarded(|| value_carries_tree(x, depth - 1)))
-        }
-        Value::Record { fields, .. } | Value::Variant { fields, .. } => {
-            depth > 0
-                && fields
-                    .iter()
-                    .any(|(_k, x)| value_depth_guarded(|| value_carries_tree(x, depth - 1)))
-        }
-    }
+            | Value::Unit
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Str(_)
+    )
 }
 
 fn alloc_memo_stats_on() -> bool {
@@ -16947,7 +16935,7 @@ fn allocation_keyed_memo_put(ctx: &InterpContext, k: &AllocationKeyedMemoKey, re
         .roster_qn_by_ptr
         .get(&(k.fn_weak.as_ptr() as usize))
         .cloned();
-    if value_carries_tree(&result, 24) {
+    if !value_is_storable_result(&result) {
         memo.refused_tree_payload += 1;
         if alloc_memo_stats_on() {
             eprintln!(
@@ -16990,7 +16978,13 @@ fn allocation_keyed_memo_put(ctx: &InterpContext, k: &AllocationKeyedMemoKey, re
             }
             memo.bytes = memo.bytes.saturating_add(add);
         }
-        None => memo.non_portable_stores += 1,
+        // A result that cannot be measured at all is refused: the budget
+        // cannot bound what it cannot size. (Unreachable for scalars;
+        // retained as the stated backstop.)
+        None => {
+            memo.non_portable_stores += 1;
+            return;
+        }
     }
     let entry = AllocationKeyedMemoEntry {
         result,
