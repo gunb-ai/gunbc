@@ -109,15 +109,15 @@ fn rcch_lookup_identity_v() -> Bool {
               let lb = v2.std.symbol_index.symbol_index_lookup(index: b.symbol_index, qualified_path: k)
               let lf = v2.std.symbol_index.symbol_index_lookup(index: f.symbol_index, qualified_path: k)
               match lb {
-                Present { value: nb } =>
+                std.optional.Present { value: nb } =>
                   match lf {
-                    Present { value: nf } => if rcch_digest_of(n: nb) == rcch_digest_of(n: nf) { acc + 1 } else { acc - 1000000 }
-                    Absent => acc - 1000000
+                    std.optional.Present { value: nf } => if rcch_digest_of(n: nb) == rcch_digest_of(n: nf) { acc + 1 } else { acc - 1000000 }
+                    std.optional.Absent => acc - 1000000
                   }
-                Absent =>
+                std.optional.Absent =>
                   match lf {
-                    Absent => acc
-                    Present { value: _ } => acc - 1000000
+                    std.optional.Absent => acc
+                    std.optional.Present { value: _ } => acc - 1000000
                   }
               }
             }
@@ -205,8 +205,8 @@ fn rcch_lexical_selection_identity_v() -> Bool {
 // (v2.lens.reference_deps admission_from_module_root) from the subject's own full root.
 fn rcch_importer_subject_resolves_both_v() -> Bool {
   match v2.test.claim.name_resolve.bounded_context_census_entries.read_full(home: rcch_importer_home) {
-    Absent => false
-    Present { value: t } =>
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
       match v2.lens.reference_deps.admission_from_module_root(root: t.root) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
         v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
@@ -315,10 +315,26 @@ fn body_read_refused() -> std.process.ProcessExit {
 // binds this fixture to the LIVE roster so a roster change moves the pair's meaning loudly.
 data rcch_census_subject_home: String = "v2.lens.simulated_relationship"
 
-fn rcch_subject_segments(h1: Symbol, h2: Symbol, h3: Symbol) -> Bool {
-  v2.std.node.symbol_eq(a: h1, b: v2.std.node.symbol_intern_lexeme(lexeme: "v2"))
-    && v2.std.node.symbol_eq(a: h2, b: v2.std.node.symbol_intern_lexeme(lexeme: "lens"))
-    && v2.std.node.symbol_eq(a: h3, b: v2.std.node.symbol_intern_lexeme(lexeme: "simulated_relationship"))
+fn rcch_qn_third_from_front(key: v2.std.qualified_name.QualifiedName) -> Bool {
+  match v2.std.qualified_name.qualified_name_last_segment(qn: key) {
+    std.optional.Present { value: s3 } => {
+      let k2 = v2.std.qualified_name.qualified_name_init(qn: key)
+      match v2.std.qualified_name.qualified_name_last_segment(qn: k2) {
+        std.optional.Present { value: s2 } => {
+          let k1 = v2.std.qualified_name.qualified_name_init(qn: k2)
+          match v2.std.qualified_name.qualified_name_last_segment(qn: k1) {
+            std.optional.Present { value: s1 } =>
+              v2.std.node.symbol_eq(a: s1, b: v2.std.node.symbol_intern_lexeme(lexeme: "v2"))
+                && v2.std.node.symbol_eq(a: s2, b: v2.std.node.symbol_intern_lexeme(lexeme: "lens"))
+                && v2.std.node.symbol_eq(a: s3, b: v2.std.node.symbol_intern_lexeme(lexeme: "simulated_relationship"))
+            std.optional.Absent => false
+          }
+        }
+        std.optional.Absent => false
+      }
+    }
+    std.optional.Absent => false
+  }
 }
 
 fn rcch_census_subject_in_live_roster_v() -> Bool {
@@ -330,10 +346,7 @@ fn rcch_census_subject_in_live_roster_v() -> Bool {
       if acc {
         true
       } else {
-        match k {
-          Cons { head: h1, tail: Cons { head: h2, tail: Cons { head: h3, tail: _ } } } => rcch_subject_segments(h1: h1, h2: h2, h3: h3)
-          _ => false
-        }
+        rcch_qn_third_from_front(key: k)
       }
     }
   )
@@ -346,8 +359,8 @@ fn rcch_census_subject_in_live_roster_v() -> Bool {
 // (still-crab-611's twin semantics for the scope leg).
 fn rcch_census_subject_refused_in_bounded_v() -> Bool {
   match v2.test.claim.name_resolve.bounded_context_census_entries.read_full(home: rcch_census_subject_home) {
-    Absent => false
-    Present { value: t } =>
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
       match v2.lens.reference_deps.admission_from_module_root(root: t.root) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
         v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
@@ -365,8 +378,8 @@ fn rcch_census_subject_refused_in_bounded_v() -> Bool {
 
 fn rcch_census_subject_resolves_in_full_v() -> Bool {
   match v2.test.claim.name_resolve.bounded_context_census_entries.read_full(home: rcch_census_subject_home) {
-    Absent => false
-    Present { value: t } =>
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
       match v2.lens.reference_deps.admission_from_module_root(root: t.root) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
         v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
