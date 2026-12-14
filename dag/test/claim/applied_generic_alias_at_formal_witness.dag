@@ -14,7 +14,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_count,
   row_census_pair,
   census_relation_count_delta,
-  delta_cmp_eq, measure_occurrences, measure_rows }
+  delta_cmp_eq, measure_rows, severity_blocking, row_primary_blocking_class }
 import gunbc.guarantee_probe_corpus {
   applied_generic_alias_at_formal_class,
   applied_alias_at_matching_formal_probe,
@@ -26,7 +26,9 @@ import gunbc.guarantee_probe_corpus {
   guarantee_probe_rows,
   probe_row_expectation_holds,
 }
-import std.types { String, Bool, Int, List }
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.guarantee_probe_corpus { probe_expectation_fold, ProbeExpectationFold }
 import std.process { ProcessExit }
 import gunbc.guarantee_measurement { GuaranteeProbeId }
 import std.optional { Absent, Present }
@@ -59,6 +61,21 @@ import std.optional { Absent, Present }
 // nothing and declare everything they need, which is what makes the verdict attributable to the
 // alias edge and to nothing else.
 
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// CAPABILITY OBLIGATION (outstanding, recorded not hidden): the original claims 1, 2, 4, 5, 6 each
+// carried the premise "the probe row expectation holds" (row_holds(probe, source)), which judged
+// the ACTIVE REGISTERED ROW against a live seed census via
+// guarantee_probe_corpus::probe_row_expectation_holds. The runner row route has no bridge that
+// consumes a registered GuaranteeProbeRow against a fixture's observed rows (CensusPredicate has
+// no probe-expectation arm), so that census-side binding CANNOT be expressed here today. It is
+// conserved registry-side by the claim `the_registered_rows_bind_the_judged_expectations` below
+// (registry <-> judged literals) while the row claims conserve (compiler <-> judged literals);
+// the two together red on any registry/compiler drift, as the census premise did.
+// TRIGGER for restoring the census-side form: a runner helper that judges a registered
+// GuaranteeProbeRow against CompileFixtureRow observed rows (a probe-expectation CensusPredicate
+// arm). Tracked in the PR body as an outstanding capability obligation.
+
 // THE SAME SUBJECT, SPOKEN TWO WAYS. These two sources differ in ONE token: the spelling of the
 // formal `q`. Everything else -- declarations, the generic callee, the call form, the actual -- is
 // byte-identical except the module name (the two synthetic compiles cannot share one), which is what
@@ -87,14 +104,14 @@ data both_sides_aliased_source: String = "module probe_aga_both_aliased\ntype In
 test fn aliased_formal_is_counted_and_not_refused() -> CompileFixtureRow {
   rows_all([
     row_count(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: cmp_eq(), k: 1, measure: measure_rows()),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_rows()),
   ])
 }
 
 test fn directly_spelled_formal_is_counted_and_not_refused() -> CompileFixtureRow {
   rows_all([
     row_count(fixture: single_module_fixture(inline_fixture_module(content: form_spelled_directly_source)), selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: cmp_eq(), k: 1, measure: measure_rows()),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: form_spelled_directly_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: form_spelled_directly_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_rows()),
   ])
 }
 
@@ -106,14 +123,14 @@ test fn directly_spelled_formal_is_counted_and_not_refused() -> CompileFixtureRo
 // be enrolled as such, not inherited from this one.
 test fn the_two_spellings_of_one_formal_agree() -> CompileFixtureRow {
   rows_all([
-    row_census_pair(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), source_b: form_spelled_directly_source, relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_eq(), k: 0, measure: measure_occurrences())),
-    row_census_pair(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), source_b: form_spelled_directly_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: delta_cmp_eq(), k: 0, measure: measure_occurrences())),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
+    row_census_pair(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), source_b: form_spelled_directly_source, relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_eq(), k: 0, measure: measure_rows())),
+    row_census_pair(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), source_b: form_spelled_directly_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: delta_cmp_eq(), k: 0, measure: measure_rows())),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: alias_at_matching_formal_source)), selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_rows()),
   ])
 }
 
 test fn unparameterized_alias_stays_transparent_at_its_target_formal() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(content: unparameterized_alias_source)), selector: selector_all_rows(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+  row_count(fixture: single_module_fixture(inline_fixture_module(content: unparameterized_alias_source)), selector: selector_all_rows(), cmp: cmp_eq(), k: 0, measure: measure_rows())
 }
 
 // THE HOLE IS ENROLLED SO ITS REPAIR IS LOUD. If the relation grows the arm that refuses this pair,
@@ -121,13 +138,89 @@ test fn unparameterized_alias_stays_transparent_at_its_target_formal() -> Compil
 // guarantee ladder requires, held by a row rather than by a paragraph.
 test fn wrong_instantiation_through_an_alias_is_admitted_and_counted() -> CompileFixtureRow {
   rows_all([
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: wrong_instantiation_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: wrong_instantiation_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_rows()),
     row_count(fixture: single_module_fixture(inline_fixture_module(content: wrong_instantiation_source)), selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: cmp_eq(), k: 1, measure: measure_rows()),
   ])
 }
 
 test fn both_sides_aliased_refuses_one_type_mismatch() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module(content: both_sides_aliased_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+  rows_all([
+    // The registered expectation for aliased_both_sides_different_instantiation_probe is
+    // ExpectBlockingRefusal { diagnostic_class: "TypeMismatch" }, so the judgment is TYPEMISMATCH
+    // rows (ROWS measure, matching the original count(census_blocking_rows) over the class) -- NOT
+    // any single blocking row -- plus the PRIMARY-BLOCKING-CLASS observation judgment: the census's
+    // first blocking row must carry that class (mirrors observation_is_blocking_refusal).
+    row_count(
+      fixture: single_module_fixture(inline_fixture_module(content: both_sides_aliased_source)),
+      selector: selector_classes(["TypeMismatch"], severity_blocking()),
+      cmp: cmp_eq(),
+      k: 1,
+      measure: measure_rows()
+    ),
+    row_primary_blocking_class(
+      fixture: single_module_fixture(inline_fixture_module(content: both_sides_aliased_source)),
+      expected_class: "TypeMismatch" as NonEmptyStr
+    ),
+  ])
+}
+
+// THE REGISTRY-EXPECTATION BINDING, conserved from the original five row_holds premises (see the
+// CAPABILITY OBLIGATION above). Each of the five probes ACTIVE registered row must carry exactly
+// the judgment its row claim makes here: three accepted-counted rows over
+// DeclaredTypeInhabitanceUnmodeled, the transparency control over zero diagnostics, and the
+// both-sides refusal over TypeMismatch. If the registry re-classes any row (or a row goes absent),
+// this claim reds loudly -- which is what the census-side premise did, from the registry side.
+fn registered_expectation_is_accepted_counted(probe: GuaranteeProbeId, wanted: NonEmptyStr) -> Bool {
+  match active_probe_row(probe: probe) {
+    Present { value: row } => probe_expectation_fold(
+      e: row.expectation,
+      fold: ProbeExpectationFold {
+        blocking_refusal: fn(_) { false },
+        zero_diagnostics: false,
+        accepted_counted: fn(d) { d == wanted },
+        silent_acceptance_hole: fn(_) { false },
+      },
+    )
+    Absent => false
+  }
+}
+
+fn registered_expectation_is_zero_diagnostics(probe: GuaranteeProbeId) -> Bool {
+  match active_probe_row(probe: probe) {
+    Present { value: row } => probe_expectation_fold(
+      e: row.expectation,
+      fold: ProbeExpectationFold {
+        blocking_refusal: fn(_) { false },
+        zero_diagnostics: true,
+        accepted_counted: fn(_) { false },
+        silent_acceptance_hole: fn(_) { false },
+      },
+    )
+    Absent => false
+  }
+}
+
+fn registered_expectation_is_blocking_refusal(probe: GuaranteeProbeId, wanted: NonEmptyStr) -> Bool {
+  match active_probe_row(probe: probe) {
+    Present { value: row } => probe_expectation_fold(
+      e: row.expectation,
+      fold: ProbeExpectationFold {
+        blocking_refusal: fn(d) { d == wanted },
+        zero_diagnostics: false,
+        accepted_counted: fn(_) { false },
+        silent_acceptance_hole: fn(_) { false },
+      },
+    )
+    Absent => false
+  }
+}
+
+test fn the_registered_rows_bind_the_judged_expectations() -> Bool {
+  registered_expectation_is_accepted_counted(probe: applied_alias_at_matching_formal_probe, wanted: "DeclaredTypeInhabitanceUnmodeled" as NonEmptyStr)
+    && registered_expectation_is_accepted_counted(probe: applied_form_spelled_directly_probe, wanted: "DeclaredTypeInhabitanceUnmodeled" as NonEmptyStr)
+    && registered_expectation_is_zero_diagnostics(probe: unparameterized_alias_at_target_formal_probe)
+    && registered_expectation_is_accepted_counted(probe: applied_alias_admits_wrong_instantiation_probe, wanted: "DeclaredTypeInhabitanceUnmodeled" as NonEmptyStr)
+    && registered_expectation_is_blocking_refusal(probe: aliased_both_sides_different_instantiation_probe, wanted: "TypeMismatch" as NonEmptyStr)
 }
 
 // THE ROSTER'S OWN SHAPE. Five probes under one class, each with an active row. Without this, an
