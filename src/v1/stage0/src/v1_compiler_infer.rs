@@ -44662,24 +44662,6 @@ pub fn typecheck_module_demanded(
     }
 }
 
-pub fn typecheck_module_isolated(
-    resolved: Rc<ResolvedModule>,
-    parent_index: Rc<HashMap<String, Rc<TypedModule>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    intern_table: Rc<InternTable>,
-) -> Rc<TypecheckModuleResult> {
-    typecheck_module(
-        resolved,
-        parent_index,
-        v1_rt::rc_empty_map::<String, Rc<VariantExportSurface>>(),
-        source_indices,
-        intern_table,
-        crate::v1_compiler_infer_env::empty_symbol_index(),
-        v1_rt::rc_empty_map::<String, Rc<GlobalBareLookupState>>(),
-        v1_rt::rc_empty_map::<String, bool>(),
-    )
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EnvResolveResult {
     pub env: Rc<TypeEnv>,
