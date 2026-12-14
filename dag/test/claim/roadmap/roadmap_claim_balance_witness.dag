@@ -88,7 +88,7 @@ import gunbc.roadmap.roadmap_claim_balance {
   claim_balance_unestablished_ids,
 }
 import gunbc.roadmap.roadmap_event_carrier {
-  RoadmapAllEventsRead, AllEventsRead, AllEventsReadRefused,
+  RoadmapAllEventsRead, AllEventsRead, AllEventsReadRefused, roadmap_event_parent_admitted,
 }
 import gunbc.roadmap.roadmap_served_observation {
   served_observation_claim_balance_surface, ServedObservationSurface, ServedObservationAccount, ServedObservationSource,
@@ -225,7 +225,7 @@ test fn every_claim_with_one_terminal_entry_balances_to_zero_open() -> Bool {
         && claim("one claim closed by a release", totals.closed_by_release == 1)
         && claim("one claim closed by a retirement", totals.closed_by_retirement == 1)
         && claim("one claim closed by an acceptance", totals.closed_by_acceptance == 1)
-        && claim("no node blocks a new claim", totals.nodes_a_new_claim_is_refused_on == 0)
+        && claim("no node blocks a new claim for either cause", totals.refused_open_latest == 0 && totals.refused_unestablished == 0)
         && claim("the balance adds up", claim_balance_balances(t: totals))
   }
 }
@@ -445,7 +445,7 @@ test fn a_reclaim_is_admitted_over_older_open_claims_when_the_latest_claim_is_cl
                 && claim("none is owed with nothing after it", totals.open_never_reclaimed == 0)
                 && claim("one closed by the acceptance", totals.closed_by_acceptance == 1)
                 && claim("the balance adds up", claim_balance_balances(t: totals))
-                && claim("the node is not blocked for a new claim", totals.nodes_a_new_claim_is_refused_on == 0)
+                && claim("the node is not blocked for a new claim for either cause", totals.refused_open_latest == 0 && totals.refused_unestablished == 0)
           }
     }
   }
@@ -701,7 +701,8 @@ fn served_balance_identity_row(identity: ServedReleaseIdentity) -> Bool {
     && is_number(parent: totals, key: "closed_by_retirement", wanted: "0")
     && is_number(parent: totals, key: "closed_by_acceptance", wanted: "1")
     && is_number(parent: totals, key: "nodes_with_open_claims", wanted: "1")
-    && is_number(parent: totals, key: "nodes_a_new_claim_is_refused_on", wanted: "1")
+    && is_number(parent: totals, key: "refused_open_latest", wanted: "1")
+    && is_number(parent: totals, key: "refused_unestablished", wanted: "0")
 }
 
 fn served_balance_refusal_row(identity: ServedReleaseIdentity) -> Bool {
@@ -772,4 +773,199 @@ test fn the_balance_document_is_a_served_route_beside_the_standings() -> Bool {
   balance_route_selects(method: GET, path: "/claim-balance.json", want: ClaimBalanceJsonHandler)
     && balance_route_selects(method: GET, path: "/standings.json", want: StandingsJsonHandler)
     && balance_route_selects(method: GET, path: "/", want: RoadmapDailyPageHandler)
+}
+
+// ─── CONTROL 9: AN UNESTABLISHED HISTORY ADVERTISES NO TIP AND NO SUPERSEDER ───
+// review 6325320094, P2A. roadmap_event_causal_chain admits a one-tip walk whose count equals the supplied
+// population, and that walk alone does NOT establish that every ancestor exists: a contiguous surviving
+// suffix whose parent is absent from the log has one tip and the right count. So claim_node_balance asks
+// the standing's OWN admission first — claim_history_admission, the authority the settlement law already
+// asks, never a second graph check — and a history it refuses has no tip and no superseder to advertise.
+// The rows keep their raw claim rows and the law's typed refusal, because what the law answered IS the
+// report. The red is a projection that orders on the chain alone:
+// red-control/claim-balance-unestablished-tip-v3.
+
+data missing_parent_id: String = "ffffffffffffffff"
+
+fn missing_parent_suffix(node: RoadmapNodeId) -> List<RoadmapEventEnvelope> {
+  let c1 = cb_claim(node: node, parent: Present { value: missing_parent_id as RoadmapEventId }, at: "2026-12-10T09:00:00Z")
+  let c2 = cb_claim(node: node, parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
+  [c1, c2]
+}
+
+// THE ROW KEEPS THE LAW'S OWN CAUSE, named exactly: the missing parent, not a fork and not an unorderable
+// history. An arm that answers several causes is not this control.
+fn missing_parent_row_is_refused_by_the_missing_parent(row: ClaimLedgerRow) -> Bool {
+  match row.settlement {
+    ClaimHistoryUnestablished { reason } => match reason {
+      ClaimHistoryMissingAncestors { missing_parents } =>
+        count(missing_parents) == 1
+          && match missing_parents.take(n: 1).first() {
+              Present { value: p } => (p as String) == missing_parent_id
+              Absent => false }
+      ClaimHistoryForked { heads: _ } => claim("a missing ancestor was refused as a fork", false)
+      ClaimHistoryNoSuchEntry { entry: _ } => claim("the suffix names an entry that is not in the history", false)
+      ClaimHistoryEntryNotClaimed { entry: _ } => claim("the suffix names an entry that is not a claim", false)
+      ClaimHistoryUnorderable {} => claim("a missing ancestor was refused as unorderable", false)
+    }
+    ClaimNotSettled => claim("a claim whose ancestor is absent was reported OPEN", false)
+    ClaimSettledByResult { by: _ } => claim("a claim whose ancestor is absent was reported settled by a result", false)
+    ClaimClosedByRelease { by: _ } => claim("a claim whose ancestor is absent was reported closed by a release", false)
+    ClaimClosedByRetirement { by: _ } => claim("a claim whose ancestor is absent was reported retired", false)
+    ClaimClosedByAcceptance { by: _ } => claim("a claim whose ancestor is absent was reported accepted", false)
+  }
+}
+
+// TWO CLAIMED, the older one parented outside the log, the newer parented on the older: a contiguous
+// surviving suffix with one tip. The projection must report it as unestablished, keep both rows with the
+// missing-parent cause, and advertise NO tip and NO superseder.
+test fn a_contiguous_suffix_with_a_missing_parent_advertises_no_tip_and_no_superseder() -> Bool {
+  let n = cb_node("balance-missing-parent-suffix")
+  match claim_balance_projection(envelopes: missing_parent_suffix(node: n)) {
+    ClaimBalanceUnobserved { reason } => claim("a missing parent refuses that node, not the whole view: " + reason, false)
+    ClaimBalanceObserved { totals, nodes } =>
+      match nodes.take(n: 1).first() {
+        Absent => claim("the node vanished from the projection", false)
+        Present { value: b } =>
+          claim("one node is balanced", count(nodes) == 1)
+            && claim("and it is the node asked about", (b.node as String) == (n as String))
+            && claim("both claims keep their rows", count(b.rows) == 2)
+            && claim("each row keeps the law's own typed cause", all(b.rows, r => missing_parent_row_is_refused_by_the_missing_parent(row: r)))
+            && claim("THE TIP IS NOT ADVERTISED on a history the law will not read",
+              match b.tip {
+                Absent => true
+                Present { value: t } => claim("a missing-ancestor suffix advertised a tip: " + (t as String), false) })
+            && claim("NO SUPERSEDER is advertised on a history the law will not read",
+              all(b.rows, r => match r.superseded_by {
+                Absent => true
+                Present { value: by } => claim("an unestablished history named a superseder: " + (by as String), false) }))
+            && claim("and none of it is counted as re-claim debt", all(b.rows, r => !r.re_claimed_over_open))
+            && claim("a new claim is refused with the missing-ancestor cause, never as an open claim",
+              match b.new_claim {
+                ReClaimRefusedUnestablished { latest: _, reason } => match reason {
+                  ClaimHistoryMissingAncestors { missing_parents } => count(missing_parents) == 1
+                  ClaimHistoryForked { heads: _ } => claim("the append admission said fork", false)
+                  ClaimHistoryNoSuchEntry { entry: _ } => claim("the append admission named a missing entry", false)
+                  ClaimHistoryEntryNotClaimed { entry: _ } => claim("the append admission named a non-claim entry", false)
+                  ClaimHistoryUnorderable {} => claim("the append admission said unorderable", false) }
+                ReClaimAdmitted => claim("the append admission ADMITTED a claim over a missing ancestor", false)
+                ReClaimRefusedOverOpen { latest: _ } => claim("the append refusal called a missing ancestor an open claim", false) })
+            && claim("two claims, both unestablished, none open, none in debt",
+              totals.claims == 2 && totals.unestablished_claims == 2
+                && totals.open_claims == 0 && totals.re_claims_over_open == 0 && totals.open_never_reclaimed == 0)
+            && claim("THE REFUSAL TOTAL NAMES THE UNESTABLISHED CAUSE, not the open one",
+              totals.refused_unestablished == 1 && totals.refused_open_latest == 0)
+            && claim("the balance adds up", claim_balance_balances(t: totals))
+      }
+  }
+}
+
+// The single-entry version: one Claimed whose parent is nowhere in the log. A one-event walk matches the
+// population exactly, so this is where a chain-only projection most easily advertises a tip.
+test fn a_single_claim_with_a_missing_parent_advertises_no_tip() -> Bool {
+  let n = cb_node("balance-missing-parent-single")
+  let orphan = cb_claim(node: n, parent: Present { value: missing_parent_id as RoadmapEventId }, at: "2026-12-10T09:00:00Z")
+  match claim_balance_projection(envelopes: [orphan]) {
+    ClaimBalanceUnobserved { reason } => claim("a missing parent refuses that node, not the whole view: " + reason, false)
+    ClaimBalanceObserved { totals, nodes } =>
+      match nodes.take(n: 1).first() {
+        Absent => claim("the node vanished from the projection", false)
+        Present { value: b } =>
+          claim("no tip for a claim whose ancestor is absent",
+            match b.tip {
+              Absent => true
+              Present { value: t } => claim("a single orphan advertised a tip: " + (t as String), false) })
+            && claim("its row keeps the typed cause",
+              count(b.rows) == 1
+                && match b.rows.take(n: 1).first() {
+                    Present { value: r } => missing_parent_row_is_refused_by_the_missing_parent(row: r)
+                    Absent => claim("the orphan lost its row", false) })
+            && claim("counted unestablished, never open",
+              totals.claims == 1 && totals.unestablished_claims == 1 && totals.open_claims == 0)
+            && claim("and the refusal total counts it under the unestablished cause",
+              totals.refused_unestablished == 1 && totals.refused_open_latest == 0)
+            && claim("the balance adds up", claim_balance_balances(t: totals))
+      }
+  }
+}
+
+// THE FORK, counted where it belongs. The fork specimen already refuses the append with the standing's own
+// heads; before this control the totals answered "no nodes refuse a new claim" over it, because the
+// unestablished refusal added zero. The red is a total that counts only the open-latest variant:
+// red-control/claim-balance-unestablished-refusal-uncounted-v3.
+test fn the_forked_node_is_counted_as_refused_for_an_unestablished_history() -> Bool {
+  let n = cb_node("balance-fork-refusal-total")
+  match claim_balance_projection(envelopes: forked_log(node: n)) {
+    ClaimBalanceUnobserved { reason } => claim("a fork refuses that node, not the whole view: " + reason, false)
+    ClaimBalanceObserved { totals, nodes: _ } =>
+      claim("the forked node is refused a new claim, and the total says so",
+        totals.refused_unestablished == 1 && totals.refused_open_latest == 0)
+        && claim("nothing is counted open or in debt", totals.open_claims == 0 && totals.re_claims_over_open == 0)
+        && claim("its one claim is unestablished", totals.unestablished_claims == 1)
+        && claim("the balance adds up", claim_balance_balances(t: totals))
+  }
+}
+
+// THE SAME FACT ON THE SERVED DOCUMENT: the unestablished node is published with no tip, with the law's
+// cause, and with the refusal total under the unestablished head.
+fn missing_parent_served_row(identity: ServedReleaseIdentity) -> Bool {
+  let surface = served_observation_claim_balance_surface(
+    observed_at: "2026-12-10T09:00:00Z",
+    identity: identity,
+    account: cb_account(
+      events: AllEventsRead { envelopes: missing_parent_suffix(node: cb_node("balance-served-missing-parent")) },
+      log_head: "2222222222222222222222222222222222222222"))
+  let totals = member_of(parent: body_root(body: surface.body), key: "totals")
+  surface.status == 200
+    && surface.kind == ClaimBalanceJson
+    && string_contains(s: surface.body, pattern: "\"history_refusal\": \"missing_ancestors\"")
+    && string_contains(s: surface.body, pattern: "\"tip\": \"\"")
+    && is_number(parent: totals, key: "refused_unestablished", wanted: "1")
+    && is_number(parent: totals, key: "refused_open_latest", wanted: "0")
+    && is_number(parent: totals, key: "unestablished_claims", wanted: "2")
+    && is_bool(parent: totals, key: "balances", wanted: true)
+}
+
+test fn the_served_document_reports_no_tip_and_the_missing_ancestor_cause() -> Bool {
+  with_identity(body: fn(identity) { missing_parent_served_row(identity: identity) })
+}
+
+// ─── CONTROL 10: THE PARENT/NODE ADMISSION STILL HOLDS THE CLAIMED DOOR ────────
+// review 6325320094, P1. roadmap_event_admitted_after answers TRUE for Claimed and the publication lease
+// only stops a CONCURRENT publication, so between a stale caller's Claimed and the log there is exactly one
+// guard: roadmap_event_parent_admitted — expected issue revision, and no foreign-node envelope in the node's
+// directory. The re-claim law is additive to it (both must pass before roadmap_event_publish_private), and
+// this row discriminates the shapes at that boundary: behind-the-tip parent, absent parent, a parent the
+// log does not hold, and another node's envelope in the directory — all refused; the tip itself and the
+// first claim of an empty history admitted. The durable face of the same fact is in
+// test.claim.roadmap.roadmap_claim_balance_wet_witness (a stale-parent Claimed and a parentless Claimed
+// refused with the log read back byte-identical), and the red is the bypass:
+// red-control/claim-balance-parent-admission-bypass-v3.
+
+fn parent_admission_claim(node: RoadmapNodeId, parent: RoadmapEventId?) -> RoadmapEvent {
+  RoadmapEvent {
+    node: node, author: cb_fabric(), parent: parent,
+    kind: Claimed { assignee: cb_fabric(), return_to: cb_alice(), grain: Pathless },
+    recorded_at: "2026-12-10T11:00:00Z",
+  }
+}
+
+test fn the_parent_admission_holds_the_claimed_door_for_every_stale_shape() -> Bool {
+  let n = cb_node("balance-parent-admission")
+  let c = cb_claim(node: n, parent: none, at: "2026-12-10T09:00:00Z")
+  let a = cb_acceptance(node: n, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")
+  let log = [c, a]
+  let foreign = cb_claim(node: cb_node("balance-parent-admission-foreign"), parent: none, at: "2026-12-10T09:00:00Z")
+  claim("a Claimed parented at the committed tip is admitted",
+    roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: Present { value: a.id }), envelopes: log))
+    && claim("the FIRST claim of an empty history is admitted",
+      roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: none), envelopes: []))
+    && claim("a Claimed parented one event BEHIND the tip is refused: that event is a second child of the claim the acceptance closed",
+      !roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: Present { value: c.id }), envelopes: log))
+    && claim("a Claimed with NO parent over a non-empty log is refused: it opens a second root",
+      !roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: none), envelopes: log))
+    && claim("a Claimed parented at an event the log does not hold is refused",
+      !roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: Present { value: missing_parent_id as RoadmapEventId }), envelopes: log))
+    && claim("a Claimed over a directory holding another node's envelope is refused, foreign record and all",
+      !roadmap_event_parent_admitted(event: parent_admission_claim(node: n, parent: Present { value: a.id }), envelopes: concat(log, [foreign])))
 }

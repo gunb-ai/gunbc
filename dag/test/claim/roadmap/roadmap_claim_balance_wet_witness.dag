@@ -206,7 +206,8 @@ fn the_balance_is_the_boundarys(total: ClaimBalanceTotals) -> Bool {
     && wet_claim("six claims are closed by a retirement", total.closed_by_retirement == pinned_closed_by_retirement)
     && wet_claim("six claims are closed by an acceptance", total.closed_by_acceptance == pinned_closed_by_acceptance)
     && wet_claim("no claim is closed by a release", total.closed_by_release == 0)
-    && wet_claim("exactly the 9 still-owed nodes refuse a new claim", total.nodes_a_new_claim_is_refused_on == boundary_open_never_reclaimed)
+    && wet_claim("exactly the 9 still-owed nodes refuse a new claim, and none refuses for an unreadable history",
+      total.refused_open_latest == boundary_open_never_reclaimed && total.refused_unestablished == 0)
     && wet_claim("every claim sits in exactly one bucket", claim_balance_balances(t: total))
 }
 
@@ -545,7 +546,8 @@ test fn a_reclaim_after_the_pinned_acceptance_is_admitted_and_lands() -> Bool {
                             totals.open_claims == law_open_claims + 1
                               && totals.re_claims_over_open == boundary_re_claims_over_open
                               && totals.open_never_reclaimed == boundary_open_never_reclaimed + 1
-                              && totals.nodes_a_new_claim_is_refused_on == boundary_open_never_reclaimed + 1
+                              && totals.refused_open_latest == boundary_open_never_reclaimed + 1
+                              && totals.refused_unestablished == 0
                               && claim_balance_balances(t: totals)
                           CarrierClosed { result: ClaimBalanceUnobserved { reason }, close: _ } =>
                             wet_claim("the log could not be projected after the admitted append: " + reason, false)
@@ -738,4 +740,125 @@ fn with_identity(body: fn(ServedReleaseIdentity) -> Bool) -> Bool {
       surface: Fnv1a64Structural { digest: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" as NonEmptyStr } })
     Absent => wet_claim("the pinned log commit is not a git object id", false)
   }
+}
+
+// ─── ROWS 6 AND 7: THE RE-CLAIM LAW IS ADDITIVE TO THE PARENT GUARD ───────────
+// review 6325320094, P1. The pre-existing append already refused a Claimed whose parent was not the
+// committed issue head (`roadmap_event_parent_admitted`: expected issue revision, and no foreign-node
+// envelope in the node's directory). The new re-claim law must be ADDITIVE to that guard, never a second
+// way to publish: an admitted Claimed still passes through roadmap_event_publish_if_parent_admitted.
+// The specimen is the pinned accepted-only node — claim c = ceecbdd885ce6c27, closed by acceptance
+// a = 084a64b7bfdae746 — so the ledger law reads the newest claim CLOSED and ADMITS a new Claimed. What
+// must still refuse is the parent. A Claimed parented at c instead of a would be a second child of c: two
+// tips on one log, written by a stale caller. The publication lease does not answer this (it compares the
+// branch against the commit it just read, which stops a CONCURRENT publication, not a stale parent), and
+// roadmap_event_admitted_after answers true for Claimed, so the only thing standing between that event and
+// the log is the parent admission these two rows make durable. Their red is the bypass:
+// red-control/claim-balance-parent-admission-bypass-v3, which publishes on ReClaimAdmitted directly.
+// Paired with the valid-tip positive that already exists here —
+// a_reclaim_after_the_pinned_acceptance_is_admitted_and_lands, the same command shape parented at a.
+
+// The same command shape the admitted row uses, parented ONE event back onto the superseded claim.
+fn claimed_at_the_stale_pinned_claim() -> RoadmapEvent {
+  RoadmapEvent {
+    node: wet_node(pinned_accepted_only_node), author: wet_fabric(),
+    parent: Present { value: pinned_accepted_only_claim as RoadmapEventId },
+    kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-stale-parent-witness"), grain: Pathless },
+    recorded_at: "2026-12-13T09:00:00Z",
+  }
+}
+
+// And the same command with NO parent at all, over a log that already holds 199 events: opening a second
+// root on a non-empty history is the same class of stale-caller write, and it is the parent admission,
+// not the ledger, that refuses it.
+fn claimed_with_no_parent_over_the_pinned_log() -> RoadmapEvent {
+  RoadmapEvent {
+    node: wet_node(pinned_accepted_only_node), author: wet_fabric(),
+    parent: none,
+    kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-no-parent-witness"), grain: Pathless },
+    recorded_at: "2026-12-13T09:30:00Z",
+  }
+}
+
+fn stale_parent_attempted_id() -> RoadmapEventId { roadmap_event_envelope(e: claimed_at_the_stale_pinned_claim()).id }
+fn no_parent_attempted_id() -> RoadmapEventId { roadmap_event_envelope(e: claimed_with_no_parent_over_the_pinned_log()).id }
+
+// A stale-parent Claimed refused, and named as what it is: the guard's own step and sentence, of the event
+// that was attempted, with the log read back byte-identical and the attempted id nowhere in it.
+test fn a_claimed_with_a_stale_parent_is_refused_as_a_revision_conflict_and_the_log_is_unchanged() -> Bool {
+  let run = pinned_log_owned(fn_with: fn(layout) {
+    let before = ledger_of(layout: layout)
+    match before {
+      LedgerUnreadable { step: step, reason: reason } =>
+        wet_claim("the log could not be read before the append (" + step + ": " + reason + ")", false)
+      LedgerReadable { events: events, ids_joined: before_ids, wire_joined: before_wire, envelopes: _ } =>
+        match roadmap_event_append(layout: layout, event: claimed_at_the_stale_pinned_claim(), operation: "") {
+          CarrierClosed { result: EventAppended { id: landed, published_as: _ }, close: _ } =>
+            wet_claim("THE PARENT GUARD WAS BYPASSED: a Claimed parented at the superseded claim " + pinned_accepted_only_claim
+              + " (not its acceptance " + pinned_accepted_only_acceptance + ") landed as " + (landed as String)
+              + ", forking the node into two children of one claim", false)
+          CarrierClosed { result: EventAlreadyPresent { id: _ }, close: _ } =>
+            wet_claim("a stale-parent Claimed answered already-present instead of refusing the revision", false)
+          CarrierClosed { result: EventAppendRefused { id: refused, step: step, reason: reason }, close: _ } => {
+            let after = ledger_of(layout: layout)
+            wet_claim("the refusal is the pre-existing parent admission's own step, not the ledger's and not a write error",
+              step == "revision-conflict")
+              && wet_claim("the refusal says what it refuses: the expected issue revision",
+                string_contains(s: reason, pattern: "expected issue revision"))
+              && wet_claim("the refusal is of the event that was attempted, computed over its own fields",
+                (refused as String) == (stale_parent_attempted_id() as String))
+              && match after {
+                  LedgerUnreadable { step: step2, reason: reason2 } =>
+                    wet_claim("the log could not be read back after the refusal (" + step2 + ": " + reason2 + ")", false)
+                  LedgerReadable { events: later_events, ids_joined: after_ids, wire_joined: after_wire, envelopes: _ } =>
+                    wet_claim("the refused append left the event count where it was", later_events == events)
+                      && wet_claim("the refused append left the log's ids byte-identical", after_ids == before_ids)
+                      && wet_claim("the refused append left the log's event files byte-identical", after_wire == before_wire)
+                      && wet_claim("the attempted event is nowhere in the log",
+                        !string_contains(s: after_ids, pattern: (stale_parent_attempted_id() as String)))
+                }
+          }
+        }
+    }
+  })
+  the_fixture_is_the_pinned_log() && run.result && wet_claim("the scratch carrier was reclaimed", run.swept)
+}
+
+// A parentless Claimed over a non-empty log: refused by the same guard, for the same reason, with the log
+// untouched. Discriminated from the row above by its own command identity and its own absence of a parent.
+test fn a_claimed_with_no_parent_over_a_nonempty_log_is_refused_as_a_revision_conflict_and_the_log_is_unchanged() -> Bool {
+  let run = pinned_log_owned(fn_with: fn(layout) {
+    let before = ledger_of(layout: layout)
+    match before {
+      LedgerUnreadable { step: step, reason: reason } =>
+        wet_claim("the log could not be read before the append (" + step + ": " + reason + ")", false)
+      LedgerReadable { events: events, ids_joined: before_ids, wire_joined: before_wire, envelopes: _ } =>
+        match roadmap_event_append(layout: layout, event: claimed_with_no_parent_over_the_pinned_log(), operation: "") {
+          CarrierClosed { result: EventAppended { id: landed, published_as: _ }, close: _ } =>
+            wet_claim("THE PARENT GUARD WAS BYPASSED: a Claimed with no parent opened a second root on a log of "
+              + to_string(value: events) + " events and landed as " + (landed as String), false)
+          CarrierClosed { result: EventAlreadyPresent { id: _ }, close: _ } =>
+            wet_claim("a parentless Claimed answered already-present instead of refusing the revision", false)
+          CarrierClosed { result: EventAppendRefused { id: refused, step: step, reason: reason }, close: _ } => {
+            let after = ledger_of(layout: layout)
+            wet_claim("the refusal is the pre-existing parent admission's own step", step == "revision-conflict")
+              && wet_claim("the refusal says what it refuses: the expected issue revision",
+                string_contains(s: reason, pattern: "expected issue revision"))
+              && wet_claim("the refusal is of the event that was attempted, computed over its own fields",
+                (refused as String) == (no_parent_attempted_id() as String))
+              && match after {
+                  LedgerUnreadable { step: step2, reason: reason2 } =>
+                    wet_claim("the log could not be read back after the refusal (" + step2 + ": " + reason2 + ")", false)
+                  LedgerReadable { events: later_events, ids_joined: after_ids, wire_joined: after_wire, envelopes: _ } =>
+                    wet_claim("the refused append left the event count where it was", later_events == events)
+                      && wet_claim("the refused append left the log's ids byte-identical", after_ids == before_ids)
+                      && wet_claim("the refused append left the log's event files byte-identical", after_wire == before_wire)
+                      && wet_claim("the attempted event is nowhere in the log",
+                        !string_contains(s: after_ids, pattern: (no_parent_attempted_id() as String)))
+                }
+          }
+        }
+    }
+  })
+  the_fixture_is_the_pinned_log() && run.result && wet_claim("the scratch carrier was reclaimed", run.swept)
 }

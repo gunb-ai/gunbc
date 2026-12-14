@@ -49,7 +49,7 @@ import gunbc.roadmap.roadmap_event_log {
   ClaimSettlement, ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement,
   ClaimClosedByAcceptance, ClaimNotSettled, ClaimHistoryUnestablished,
   ReClaimAppendAdmission, ReClaimAdmitted, ReClaimRefusedOverOpen, ReClaimRefusedUnestablished,
-  claim_settlement, claim_reclaim_append_admission,
+  claim_settlement, claim_reclaim_append_admission, claim_history_admission,
   roadmap_event_causal_chain, roadmap_event_kind_is_claimed,
 }
 // THE ONE SCOPER. Consumed, never duplicated: this module decides which items to ask about and never
@@ -121,7 +121,14 @@ type ClaimBalanceTotals {
   closed_by_retirement: Int
   closed_by_acceptance: Int
   nodes_with_open_claims: Int
-  nodes_a_new_claim_is_refused_on: Int
+  // WHERE A NEW CLAIMED WOULD BE REFUSED, SPLIT BY CAUSE — the two refusals are different debts and are
+  // never folded into one number (review 6325320094, P2B). `refused_open_latest` counts the nodes whose
+  // LATEST Claimed the law reads open: the owed re-claim, the figure the boundary records as 9 on the
+  // pinned log. `refused_unestablished` counts the nodes whose history the law will not read at all — a
+  // fork or a missing ancestor — which is not an open claim and never counted as one. The pinned log
+  // answers 9 and 0.
+  refused_open_latest: Int
+  refused_unestablished: Int
 }
 
 type ClaimBalanceProjection
@@ -242,12 +249,21 @@ fn claim_chain_index(chain: List<RoadmapEventEnvelope>, claim: RoadmapEventId, i
   }
 }
 
-// ONE NODE'S BALANCE ROW. `chain` is the node's causal order when the law established one (none for a
-// forked, ancestor-incomplete or unorderable history — then the rows are built from the read's own
-// order and every one of them carries the law's refusal, because that is what the law answered).
+// ONE NODE'S BALANCE ROW. The chain is asked of the STANDING'S OWN ADMISSION first
+// (gunbc.roadmap.roadmap_event_log claim_history_admission — the same authority the settlement law asks,
+// never a second graph check): a history the law will not read (a fork, or a contiguous surviving suffix
+// whose parent is absent from the supplied log) has NO tip and NO superseder to advertise, even though a
+// tip-count-and-walked-count walk alone can find one there (review 6325320094, P2A — #17964's
+// surviving-suffix case). Only when the history IS established is the causal chain authority asked, and
+// only then are rows put in causal order, the tip named and supersession filled in. The raw claim rows are
+// KEPT in either case, each carrying the law's own typed refusal, because what the law answered is the
+// report; an unestablished history is never quietly ordered.
 fn claim_node_balance(node: RoadmapNodeId, envelopes: List<RoadmapEventEnvelope>) -> ClaimNodeBalance {
   let claimed = filter(envelopes, e => roadmap_event_kind_is_claimed(kind: e.event.kind))
-  let chain = roadmap_event_causal_chain(envs: envelopes)
+  let chain = match claim_history_admission(envs: envelopes) {
+    Present { value: _ } => none
+    Absent => roadmap_event_causal_chain(envs: envelopes)
+  }
   match chain {
     Absent => ClaimNodeBalance {
       node: node,
@@ -301,7 +317,7 @@ fn claim_balance_totals_of(balances: List<ClaimNodeBalance>) -> ClaimBalanceTota
   fold(balances, init: ClaimBalanceTotals {
       nodes: 0, claims: 0, open_claims: 0, re_claims_over_open: 0, open_never_reclaimed: 0,
       unestablished_claims: 0, settled_by_result: 0, closed_by_release: 0, closed_by_retirement: 0,
-      closed_by_acceptance: 0, nodes_with_open_claims: 0, nodes_a_new_claim_is_refused_on: 0 },
+      closed_by_acceptance: 0, nodes_with_open_claims: 0, refused_open_latest: 0, refused_unestablished: 0 },
     f: (t, b) => {
       let rows = b.rows
       let open_rows = filter(rows, r => claim_balance_row_is_open(row: r))
@@ -318,10 +334,14 @@ fn claim_balance_totals_of(balances: List<ClaimNodeBalance>) -> ClaimBalanceTota
         closed_by_retirement: t.closed_by_retirement + count(filter(rows, r => match r.settlement { ClaimClosedByRetirement { by: _ } => true  _ => false })),
         closed_by_acceptance: t.closed_by_acceptance + count(filter(rows, r => match r.settlement { ClaimClosedByAcceptance { by: _ } => true  _ => false })),
         nodes_with_open_claims: t.nodes_with_open_claims + if count(open_rows) > 0 { 1 } else { 0 },
-        nodes_a_new_claim_is_refused_on: t.nodes_a_new_claim_is_refused_on + match b.new_claim {
+        refused_open_latest: t.refused_open_latest + match b.new_claim {
           ReClaimRefusedOverOpen { latest: _ } => 1
           ReClaimAdmitted => 0
           ReClaimRefusedUnestablished { latest: _, reason: _ } => 0 },
+        refused_unestablished: t.refused_unestablished + match b.new_claim {
+          ReClaimRefusedOverOpen { latest: _ } => 0
+          ReClaimAdmitted => 0
+          ReClaimRefusedUnestablished { latest: _, reason: _ } => 1 },
       }
     })
 }
