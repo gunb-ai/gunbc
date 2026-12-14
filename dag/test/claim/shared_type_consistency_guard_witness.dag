@@ -543,10 +543,10 @@ fn unrec_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixt
 }
 
 test data w_alias_of_marked_coproduct_emits_shared_by_declaration: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(unrec_manifest(), "src/fx_unrec_marked.rs", ["pub type PlacementAlias = Rc<Placement>", "pub fn match_alias(a: Rc<Placement>)", "match (*a.clone()).clone()", "Placement::Free { site: _, .. }"], ["match a.clone() {", "compile_error!"])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(unrec_manifest(), "src/fx_unrec_marked.rs", ["pub type PlacementAlias = Rc<Placement>", "pub fn match_alias(a: PlacementAlias)", "match (*a.clone()).clone()", "Placement::Free { site: _, .. }"], ["match a.clone() {", "compile_error!"])
 
 test data w_alias_of_bare_coproduct_stays_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(unrec_manifest(), "src/fx_unrec_bare.rs", ["pub fn is_fixed_alias(a: Placement)", "match a.clone()"], ["Rc<Placement>", "compile_error!"])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(unrec_manifest(), "src/fx_unrec_bare.rs", ["pub fn is_fixed_alias(a: PlacementAlias)", "match a.clone()"], ["Rc<Placement>", "compile_error!"])
 
 test data w_unrec_closure_emission_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_completed_emission(unrec_manifest())
