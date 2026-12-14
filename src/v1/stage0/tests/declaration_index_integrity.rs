@@ -1574,3 +1574,29 @@ fn an_import_member_only_counts_as_a_type_read_inside_a_declaration() {
         [("identity".into(), "Used".into())].into()
     );
 }
+
+#[test]
+fn nested_calls_and_value_reads_respect_local_binders_and_argument_labels() {
+    let dir = scratch_root("lexical_channels");
+    author(
+        &dir,
+        "reader.dag",
+        "module probe.reader\n\n\
+         fn outer(x: Int) -> Int { take(label: convert(x)) }\n\
+         fn local(convert: fn(Int) -> Int) -> Int { convert(x) }\n",
+    );
+    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+    let record = plant(&sweep.index, "probe.reader");
+    assert_eq!(
+        record.called_occurrences,
+        [
+            ("outer".into(), "take".into()),
+            ("outer".into(), "convert".into()),
+        ]
+        .into()
+    );
+    assert_eq!(
+        record.value_occurrences,
+        [("local".into(), "x".into())].into()
+    );
+}

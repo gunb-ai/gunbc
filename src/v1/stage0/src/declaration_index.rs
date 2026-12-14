@@ -1205,115 +1205,77 @@ fn interface_type_references(
     out
 }
 
-/// The parser's genuine value references, shadowing applied -- see
-/// `ModuleDeclarationRecord::value_occurrences`. Scope is read from containment: a value
-/// declaration shadows every same-spelled reference whose ancestor path extends its own.
-fn value_occurrences_from_transport(
-    occurrences: &ModuleOccurrences<'_>,
-    declared: &BTreeSet<String>,
-) -> BTreeSet<(String, String)> {
-    lexical_reads_from_transport(
-        occurrences,
-        declared,
-        OccurrenceCategory::LexicalValueOccurrence,
-    )
+#[derive(Default)]
+struct LexicalReads {
+    calls: BTreeSet<(String, String)>,
+    values: BTreeSet<(String, String)>,
 }
 
-/// The parser's CALL references (`ExprCall` is stamped `CallableOccurrence`), under the SAME
-/// shadowing authority as value reads: a call whose callee a same-spelled value declaration in
-/// scope binds -- a `let convert = ...`, a function-typed parameter named `convert` -- is a call
-/// of that local, not of any global, and is dropped.
-fn call_occurrences_from_transport(
-    occurrences: &ModuleOccurrences<'_>,
-    declared: &BTreeSet<String>,
-) -> BTreeSet<(String, String)> {
-    lexical_reads_from_transport(
-        occurrences,
-        declared,
-        OccurrenceCategory::CallableOccurrence,
-    )
-}
-
-/// ONE scope authority for both read channels: references of `category`, enclosed by a
-/// declaration this module declares, minus any a same-spelled `LexicalValueOccurrence`
-/// declaration shadows by containment prefix.
+/// A local value shadows both reads of its name and calls through that name.
+/// A binder is in scope when its path is a prefix of the reference's path.
 fn lexical_reads_from_transport(
     occurrences: &ModuleOccurrences<'_>,
     declared: &BTreeSet<String>,
-    category: OccurrenceCategory,
-) -> BTreeSet<(String, String)> {
-    let path = |ancestors: &im::Vector<crate::std_occurrence_identity::OccurrenceId>| -> Vec<i64> {
-        ancestors.iter().map(|a| a.value).collect()
-    };
-    // A variant pattern's field bindings are FieldOccurrence declarations, and the binder each
-    // carries (`u` in `Wrap { inner: u }`) is stamped UNDER its field-binding node. The binder's
-    // scope is the arm, not that node: strip trailing field-binding ancestors (one per nesting
-    // level) so the arm body's reads extend it. Read raw, the scope was one step too deep and a
-    // field-pattern binder shadowed nothing -- its arm-body read then planned every module
-    // spelling a same-named global through the flat channel.
-    let field_bindings: HashSet<i64> = occurrences
-        .transport
+) -> LexicalReads {
+    let transport = occurrences.transport;
+    // In Wrap { inner: u }, the parser stamps u under the field binding.
+    // Its scope is the whole arm, so peel one such ancestor per nesting level.
+    let field_bindings: HashSet<_> = transport
         .declarations
         .iter()
         .filter(|d| d.category == OccurrenceCategory::FieldOccurrence)
-        .map(|d| d.occurrence.value)
+        .map(|d| d.occurrence)
         .collect();
-    let binders: Vec<(&str, Vec<i64>)> = occurrences
-        .transport
-        .declarations
-        .iter()
-        .filter(|d| d.category == OccurrenceCategory::LexicalValueOccurrence)
-        .filter_map(|d| {
-            let name = occurrences.by_id.get(&d.occurrence)?.authored_name.as_str();
-            let mut scope = path(&d.containment.ancestors);
-            while scope.last().is_some_and(|id| field_bindings.contains(id)) {
-                scope.pop();
-            }
-            Some((name, scope))
-        })
-        .collect();
-    // A call node carries its callee as its own name, and its children are ONLY its arguments;
-    // the parser stamps the first argument node with the call's head role, so a named first
-    // argument's node -- whose name is its LABEL -- arrives as a callable reference (`take(u: 1)`
-    // reads as a call of `u`). The role is load-bearing for resolution (it passes down to a
-    // positional function value, `host(cmp)`), so it is not removed at the parser; here, a
-    // callable reference whose direct parent is a call node is that argument node, and its name
-    // is a parameter of the callee, never a read. An argument node is itself a callable
-    // reference, so "call node" alternates with depth: `g` in `f(g(1))` has the argument node as
-    // its parent and IS a call. Decided shallowest first, so every parent is decided before its
-    // child.
-    let mut callable: Vec<_> = occurrences
-        .transport
+    let mut scopes: HashMap<&str, Vec<Vec<OccurrenceId>>> = HashMap::new();
+    for binder in transport.declarations.iter() {
+        if binder.category != OccurrenceCategory::LexicalValueOccurrence {
+            continue;
+        }
+        let Some(projection) = occurrences.by_id.get(&binder.occurrence) else {
+            continue;
+        };
+        let mut scope: Vec<_> = binder.containment.ancestors.iter().copied().collect();
+        while scope.last().is_some_and(|id| field_bindings.contains(id)) {
+            scope.pop();
+        }
+        scopes
+            .entry(&projection.authored_name)
+            .or_default()
+            .push(scope);
+    }
+
+    // The first argument inherits the call's role. Visit parents first so
+    // take(label: convert(x)) counts take and convert, skipping the argument
+    // node labelled "label". Only a direct child of a call is an argument.
+    let mut callable: Vec<_> = transport
         .references
         .iter()
         .filter(|r| r.category == OccurrenceCategory::CallableOccurrence)
         .collect();
-    callable.sort_by_key(|r| r.containment.ancestors.len());
-    let mut call_nodes: HashSet<i64> = HashSet::new();
+    callable.sort_unstable_by_key(|r| r.containment.ancestors.len());
+    let mut call_nodes = HashSet::new();
     for r in callable {
         let is_argument = r
             .containment
             .ancestors
             .last()
-            .is_some_and(|parent| call_nodes.contains(&parent.value));
+            .is_some_and(|parent| call_nodes.contains(parent));
         if !is_argument {
-            call_nodes.insert(r.occurrence.value);
+            call_nodes.insert(r.occurrence);
         }
     }
-    let mut out = BTreeSet::new();
-    for reference in occurrences.transport.references.iter() {
-        if reference.category != category {
-            continue;
-        }
-        if category == OccurrenceCategory::CallableOccurrence
-            && reference
-                .containment
-                .ancestors
-                .last()
-                .is_some_and(|parent| call_nodes.contains(&parent.value))
-        {
-            continue;
-        }
+
+    let mut reads = LexicalReads::default();
+    for reference in transport.references.iter() {
+        let out = match reference.category {
+            OccurrenceCategory::LexicalValueOccurrence => &mut reads.values,
+            OccurrenceCategory::CallableOccurrence
+                if call_nodes.contains(&reference.occurrence) =>
+            {
+                &mut reads.calls
+            }
+            _ => continue,
+        };
         let Some(spelling) = occurrences
             .by_id
             .get(&reference.occurrence)
@@ -1328,15 +1290,17 @@ fn lexical_reads_from_transport(
         if !declared.contains(enclosing) {
             continue;
         }
-        let reference_path = path(&reference.containment.ancestors);
-        let shadowed = binders
-            .iter()
-            .any(|(name, scope)| *name == spelling && reference_path.starts_with(scope));
+        let path = &reference.containment.ancestors;
+        let shadowed = scopes.get(spelling).is_some_and(|candidates| {
+            candidates
+                .iter()
+                .any(|scope| path.iter().take(scope.len()).eq(scope))
+        });
         if !shadowed {
             out.insert((enclosing.to_owned(), spelling.to_owned()));
         }
     }
-    out
+    reads
 }
 
 /// One module's record, from that one module's parse tree. No corpus, no resolution.
@@ -1520,12 +1484,13 @@ pub fn record_from_module(
         });
     }
 
+    let reads = lexical_reads_from_transport(&occurrences, &declared);
     ModuleDeclarationRecord {
         referenced,
         matched_arms,
         called,
-        called_occurrences: call_occurrences_from_transport(&occurrences, &declared),
-        value_occurrences: value_occurrences_from_transport(&occurrences, &declared),
+        called_occurrences: reads.calls,
+        value_occurrences: reads.values,
         authored_type_references: authored_type_references_from_transport(&occurrences, &declared),
         interface_references: interface_type_references(&occurrences, &interface_regions),
         input_interface_references: input_interface_type_references(
