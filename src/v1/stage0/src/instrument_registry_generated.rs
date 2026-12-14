@@ -12,8 +12,7 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-records-neither-resolve-nor-typing"
-                    .to_string(),
+                target: "interpreted-serve-restart-cost-records-no-resolve-nor-type".to_string(),
             },
             TargetProducer::InterpretedServeProgram {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
@@ -119,24 +118,22 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-red-launch-to-ready-route-other"
-                    .to_string(),
+                target: "interpreted-serve-restart-cost-red-launch-to-ready-alt-route".to_string(),
             },
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-red-launch-to-ready-route-other",
+                fixture: "cost-red-launch-to-ready-alt-route",
                 case: "launch-to-ready",
             },
         ),
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-red-resting-memory-sampling-twice"
-                    .to_string(),
+                target: "interpreted-serve-restart-cost-red-resting-memory-read-twice".to_string(),
             },
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-red-resting-memory-sampling-twice",
+                fixture: "cost-red-resting-memory-read-twice",
                 case: "resting-memory",
             },
         ),
@@ -176,37 +173,33 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target:
-                    "interpreted-serve-restart-cost-red-records-reuse-receipt-reports-resolving"
-                        .to_string(),
+                target: "interpreted-serve-restart-cost-red-records-reuse-says-resolve".to_string(),
             },
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-red-records-reuse-receipt-reports-resolving",
+                fixture: "cost-red-records-reuse-says-resolve",
                 case: "records-neither-resolve-nor-typing",
             },
         ),
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-red-records-receipt-capture-failed"
-                    .to_string(),
+                target: "interpreted-serve-restart-cost-red-records-capture-failed".to_string(),
             },
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-red-records-receipt-capture-failed",
+                fixture: "cost-red-records-capture-failed",
                 case: "records-neither-resolve-nor-typing",
             },
         ),
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-red-records-receipt-capture-silent"
-                    .to_string(),
+                target: "interpreted-serve-restart-cost-red-records-capture-silent".to_string(),
             },
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-red-records-receipt-capture-silent",
+                fixture: "cost-red-records-capture-silent",
                 case: "records-neither-resolve-nor-typing",
             },
         ),
