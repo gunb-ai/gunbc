@@ -922,34 +922,28 @@ fn resolve_closure_judgment_contract(closure_digest: Sha256Digest, scope: Sha256
 // persistent store's own address (evaluation_store_address / persist_evaluation_store_address) is built on — over a
 // length-prefixed canonical preimage, then carried as an identity_digest_component over as_content_hash_cryptographic.
 // There is deliberately no second hash authority here: the fold is the store's, not a new one (gunbc.design_argument::single_authority).
-// The axes are the observed generation facts as PreMaterializationIdentity carries them; their cryptographic digest is
-// what the store addresses, so a compiler build is keyed on the identical route as every other persistent artifact.
-// PROVENANCE: each axis is digested from the structural digest string that PreMaterializationIdentity holds for it;
-// the raw observed bytes behind that digest live upstream in GenerationIdentity minting and are out of this slice's
-// scope (carrying raw observed-byte digests onto the axes is the follow-up, not this keying migration).
-fn native_compiler_axis_preimage(axis_ref: String, axis_hex: String) -> NonEmptyStr {
-  join([
-    length_prefixed_encode(s: "native_compiler_axis"),
-    length_prefixed_encode(s: axis_ref),
-    length_prefixed_encode(s: axis_hex)
-  ], "") as NonEmptyStr
+// The axes are observed generation facts that PreMaterializationIdentity now carries as cryptographic Sha256Digest
+// values minted at their source (L2a's compiler-identity observations for the producer and source closure; sha256 of
+// the declared or observed text for toolchain, target model, build configuration and the required lens contract), and
+// the roster's source-closure members carry sha256 content digests folded by source_closure_roster_sha256_fold. Their
+// cryptographic digest is what the store addresses, so a compiler build is keyed on the identical route as every
+// other persistent artifact, at 256 bits — not a 64-bit structural fingerprint wearing a sha256 address.
+fn native_compiler_axis_component(axis: Sha256Digest) -> IdentityComponent {
+  identity_digest_component(hash: as_content_hash_cryptographic(digest: axis))
 }
 
-fn native_compiler_axis_component(axis_ref: String, axis_hex: String) -> IdentityComponent {
-  identity_digest_component(hash: as_content_hash_cryptographic(digest: canonical_preimage_sha256(preimage: native_compiler_axis_preimage(axis_ref: axis_ref, axis_hex: axis_hex))))
-}
-
-// The subject folds the six axis preimages under its own domain tag, in the declared axis order, so a request made
-// under one contract can never read as a request made under another and no axis is left out of the key.
+// The subject folds the six cryptographic axis digests under its own domain tag, in the declared axis order, via
+// canonical_preimage_sha256 -- the same fold the persistent store's own address uses -- so a request made under one
+// contract can never read as a request made under another and no axis is left out of the key.
 fn native_compiler_subject_preimage(generation: PreMaterializationIdentity) -> NonEmptyStr {
   join([
     length_prefixed_encode(s: "native_compiler_subject"),
-    native_compiler_axis_preimage(axis_ref: "generation.producer_compiler", axis_hex: generation.producer_compiler.digest as String) as String,
-    native_compiler_axis_preimage(axis_ref: "generation.source_closure", axis_hex: generation.source_closure.digest as String) as String,
-    native_compiler_axis_preimage(axis_ref: "generation.target_model", axis_hex: generation.target_model.digest as String) as String,
-    native_compiler_axis_preimage(axis_ref: "generation.toolchain", axis_hex: generation.toolchain.digest as String) as String,
-    native_compiler_axis_preimage(axis_ref: "generation.build_configuration", axis_hex: generation.build_configuration.digest as String) as String,
-    native_compiler_axis_preimage(axis_ref: "generation.required_lens_contract", axis_hex: generation.required_lens_contract.digest as String) as String
+    length_prefixed_encode(s: generation.producer_compiler.hex as String),
+    length_prefixed_encode(s: generation.source_closure.hex as String),
+    length_prefixed_encode(s: generation.target_model.hex as String),
+    length_prefixed_encode(s: generation.toolchain.hex as String),
+    length_prefixed_encode(s: generation.build_configuration.hex as String),
+    length_prefixed_encode(s: generation.required_lens_contract.hex as String)
   ], "") as NonEmptyStr
 }
 
@@ -959,12 +953,12 @@ fn native_compiler_judgment_contract(generation: PreMaterializationIdentity) -> 
       kind: native_compiler_artifact_kind,
       subject: identity_digest_component(hash: as_content_hash_cryptographic(digest: canonical_preimage_sha256(preimage: native_compiler_subject_preimage(generation: generation)))),
       declared_inputs: [
-        DeclaredInput { ref: "generation.producer_compiler", component: native_compiler_axis_component(axis_ref: "generation.producer_compiler", axis_hex: generation.producer_compiler.digest as String) },
-        DeclaredInput { ref: "generation.source_closure", component: native_compiler_axis_component(axis_ref: "generation.source_closure", axis_hex: generation.source_closure.digest as String) },
-        DeclaredInput { ref: "generation.target_model", component: native_compiler_axis_component(axis_ref: "generation.target_model", axis_hex: generation.target_model.digest as String) },
-        DeclaredInput { ref: "generation.toolchain", component: native_compiler_axis_component(axis_ref: "generation.toolchain", axis_hex: generation.toolchain.digest as String) },
-        DeclaredInput { ref: "generation.build_configuration", component: native_compiler_axis_component(axis_ref: "generation.build_configuration", axis_hex: generation.build_configuration.digest as String) },
-        DeclaredInput { ref: "generation.required_lens_contract", component: native_compiler_axis_component(axis_ref: "generation.required_lens_contract", axis_hex: generation.required_lens_contract.digest as String) }
+        DeclaredInput { ref: "generation.producer_compiler", component: native_compiler_axis_component(axis: generation.producer_compiler) },
+        DeclaredInput { ref: "generation.source_closure", component: native_compiler_axis_component(axis: generation.source_closure) },
+        DeclaredInput { ref: "generation.target_model", component: native_compiler_axis_component(axis: generation.target_model) },
+        DeclaredInput { ref: "generation.toolchain", component: native_compiler_axis_component(axis: generation.toolchain) },
+        DeclaredInput { ref: "generation.build_configuration", component: native_compiler_axis_component(axis: generation.build_configuration) },
+        DeclaredInput { ref: "generation.required_lens_contract", component: native_compiler_axis_component(axis: generation.required_lens_contract) }
       ]
     },
     result: ResultContract {

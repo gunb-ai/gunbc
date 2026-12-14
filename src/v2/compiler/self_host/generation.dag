@@ -8,9 +8,10 @@ import v2.std.diagnostic {
   Unavailable,
   invariant_port_locus
 }
-import v2.std.node { combine_hash, Hash, Symbol, symbol_identity_digest }
+import v2.std.node { Symbol }
 import v2.std.text { String }
-import std.content_hash { Sha512Digest, content_hash_eq_sha512 }
+import std.content_hash { Sha512Digest, content_hash_eq_sha512, Sha256Digest, Sha256DigestHex, sha256_hex_of_text }
+import std.judgment_contract { length_prefixed_encode }
 
 // Generation identity is INDEPENDENT AXES, never one scalar. A single opaque
 // compiler_identity digest can report THAT a generation went stale and cannot report
@@ -114,12 +115,12 @@ type GeneratedArtifactIdentity
 // reproducibility oracle. Registered as an obligation with its trigger in
 // gunbc.self_host_promotion_obligations.
 type GenerationIdentity {
-  producer_compiler: Hash
-  source_closure: Hash
-  target_model: Hash
-  toolchain: Hash
-  build_configuration: Hash
-  required_lens_contract: Hash
+  producer_compiler: Sha256Digest
+  source_closure: Sha256Digest
+  target_model: Sha256Digest
+  toolchain: Sha256Digest
+  build_configuration: Sha256Digest
+  required_lens_contract: Sha256Digest
   materialized_artifact: GeneratedArtifactIdentity
 }
 
@@ -148,12 +149,12 @@ type GenerationIdentity {
 // generation comparison that distinguished two contracts while the key called them the same input
 // would let one contract's artifact serve a request made under another.
 type PreMaterializationIdentity {
-  producer_compiler: Hash
-  source_closure: Hash
-  target_model: Hash
-  toolchain: Hash
-  build_configuration: Hash
-  required_lens_contract: Hash
+  producer_compiler: Sha256Digest
+  source_closure: Sha256Digest
+  target_model: Sha256Digest
+  toolchain: Sha256Digest
+  build_configuration: Sha256Digest
+  required_lens_contract: Sha256Digest
 }
 
 fn pre_materialization_identity(identity: GenerationIdentity) -> PreMaterializationIdentity {
@@ -195,7 +196,7 @@ type SuccessorGeneration {
 
 type SourceClosureMember {
   identity: String
-  content: Hash
+  content: Sha256Digest
 }
 
 type SourceClosureRoster {
@@ -291,37 +292,46 @@ fn roster_order_verdict(roster: SourceClosureRoster) -> RosterOrderVerdict {
   ).verdict
 }
 
-fn member_identity_digest(identity: String) -> Hash {
-  symbol_identity_digest(sym: identity)
+// THE ONE CRYPTOGRAPHIC FOLD FOR THE SOURCE-CLOSURE ROSTER (native-artifact-reuse-through-request-key slice 1).
+// The roster is a source-closure SET, required canonical-ordered before this fold is reached (roster_order_verdict
+// refuses otherwise), so a fold over members is order-stable. Each member is a (identity, content) pair observed
+// from the source tree; the member is digested by std.content_hash sha256_hex_of_text over a length-prefixed
+// (identity, content) preimage, and the roster folds its member digests the same way under its own domain tag. One
+// cryptographic fold (gunbc.design_argument::single_authority), built on the same primitive the persistent store's
+// address fold uses -- a 256-bit digest of the observed source bytes, never a 64-bit structural fingerprint.
+fn sha256_digest_text(text: String) -> Sha256Digest {
+  Sha256Digest { hex: sha256_hex_of_text(text: text) as Sha256DigestHex }
 }
 
-fn source_closure_member_digest(member: SourceClosureMember) -> Hash {
-  combine_hash(
-    a: member_identity_digest(identity: member.identity),
-    b: member.content
-  )
+fn source_closure_member_sha256(member: SourceClosureMember) -> Sha256Digest {
+  sha256_digest_text(text: join([
+    length_prefixed_encode(s: "source_closure_member"),
+    length_prefixed_encode(s: member.identity),
+    length_prefixed_encode(s: member.content.hex as String)
+  ], ""))
 }
 
 // Only reachable for a roster whose order verdict is canonical; the caller-facing
 // surface is source_closure_axis_digest, which refuses first.
-fn source_closure_roster_fold(roster: SourceClosureRoster) -> Hash {
-  fold_list(
+fn source_closure_roster_sha256_fold(roster: SourceClosureRoster) -> Sha256Digest {
+  let body = fold_list(
     xs: roster.members,
-    empty: symbol_identity_digest(sym: ^source_closure_roster_empty),
+    empty: length_prefixed_encode(s: "source_closure_roster"),
     cons: fn(acc, member) {
-      combine_hash(a: acc, b: source_closure_member_digest(member: member))
+      join([acc, length_prefixed_encode(s: source_closure_member_sha256(member: member).hex as String)], "")
     }
   )
+  sha256_digest_text(text: body)
 }
 
 type SourceClosureAxisOutcome
-  = SourceClosureAxisDigest { digest: Hash }
+  = SourceClosureAxisDigest { digest: Sha256Digest }
   | SourceClosureAxisRefused { verdict: RosterOrderVerdict }
 
 fn source_closure_axis_digest(roster: SourceClosureRoster) -> SourceClosureAxisOutcome {
   match roster_order_verdict(roster: roster) {
     RosterCanonicallyOrdered =>
-      SourceClosureAxisDigest { digest: source_closure_roster_fold(roster: roster) }
+      SourceClosureAxisDigest { digest: source_closure_roster_sha256_fold(roster: roster) }
     RosterNotAscending { at_member: m } =>
       SourceClosureAxisRefused { verdict: RosterNotAscending { at_member: m } }
     RosterDuplicateMember { at_member: m } =>
