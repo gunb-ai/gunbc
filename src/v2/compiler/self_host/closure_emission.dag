@@ -330,9 +330,12 @@ fn closure_resolve_member(
 // contributes no row, so the fold's callee reader can never see a record that did not come from a declaration.
 // The emitting module rides beside the map so the fold can tell a declaration it owns from one it does not; the
 // foreign one is refused at the fold, never spelled here. This is the ONLY projection; its one caller is
-// closure_member_emission below, the live self-host emit route -- the one that holds a ResolvedTree. The frozen
-// v2.compiler.self_host.compiler_closure_emit route stays on v2.compiler.program_partition emit_for_target,
-// which passes the explicit absent, so a declared callee there refuses at the call with
+// closure_member_emission below, the live self-host emit route. FILLING is not the same as HOLDING the
+// records: the frozen v2.compiler.self_host.compiler_closure_emit route receives a ResolvedTree too, and it
+// stays on v2.compiler.program_partition emit_for_target -- which passes the explicit absent -- not because it
+// lacks the records but because its own declared dissolution condition compiler_closure_emit_frozen_dissolve_on
+// declares it replaced and not to be extended (the same condition cited at the top of this module). A declared
+// callee reaching the fold by that route therefore refuses at the call with
 // translate_reason_callable_callee_channel_absent rather than binding a name.
 fn closure_resolved_declaration_channel(
   resolved: ResolvedTree,

@@ -15668,8 +15668,12 @@ type ResolvedDeclarationChannel {
   declarations: Map<OccurrenceId, DeclarationRef>,
 }
 
-// THE ONE MINT, called by the emit routes that hold a ResolvedTree. It packages what the caller projects
-// from resolve's own records; it derives nothing and admits nothing itself.
+// THE ONE MINT, called by every emit route that FILLS the channel; today there is one, the closure door's
+// self-host emission (v2.compiler.self_host.closure_emission closure_member_emission). HOLDING the records is
+// not the same as filling: v2.compiler.self_host.compiler_closure_emit also receives a ResolvedTree and is a
+// NON-FILLING route by its own declared dissolution condition compiler_closure_emit_frozen_dissolve_on, so it
+// passes the explicit Absent and a declared callee reaching the fold there refuses at the call with
+// translate_reason_callable_callee_channel_absent. The mint derives nothing and admits nothing itself.
 fn resolved_declaration_channel(emitting_module: String, declarations: Map<OccurrenceId, DeclarationRef>) -> ResolvedDeclarationChannel {
   ResolvedDeclarationChannel { emitting_module: emitting_module, declarations: declarations }
 }
