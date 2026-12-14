@@ -119,8 +119,11 @@ fn standing_count_for(host: HostIdentity) -> Int {
 // STALE PIN, RE-DERIVED AS AN IDENTITY JOIN: the literal 3 counted the admitted rows of a four-host roster; the
 // roster has since grown (mtcollins1 and the CAX guests are CI-enrolled), so a count is a change detector. The
 // claim is that srv1/srv3/srv4 are admitted, and that a ruled zero is admitted while an unresolved width is
-// not: srv2 and srv14 are ruled zero (srv2's width became a ruled zero on 2026-12-13 (gunbc.design_ruling srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13)), and ken (host-e2d4b7), whose width does not resolve, is the
-// host that is counted but not admitted.
+// not: srv2 and srv14 are ruled zero (srv2's width became a ruled zero on 2026-12-13 (gunbc.design_ruling srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13)). Ken (host-e2d4b7) is
+// serving-only since operator decision D3 (2026-12-11), so he is not CI-enrolled and has NO standing here: zero,
+// not one, and not admitted. His width still refuses by name when asked directly
+// (srv2_width_is_its_ruled_zero_and_an_unestablished_denominator_still_refuses_by_name), which is a question about
+// the host, not about the CI population. Re-enrol him for CI and the count conjunct reds.
 fn admitted_has(host: HostIdentity) -> Bool {
   any(gunbc_admitted_runner_slot_allocations(), a => (a.host as String) == (host as String))
 }
@@ -131,7 +134,7 @@ test fn runner_slot_allocation_committed_hosts_cover_the_fleet_exactly_once() ->
     && standing_count_for(host: operator_host_srv3) == 1
     && standing_count_for(host: operator_host_srv4) == 1
     && standing_count_for(host: operator_host_srv14) == 1
-    && standing_count_for(host: operator_host_e2d4b7) == 1
+    && standing_count_for(host: operator_host_e2d4b7) == 0
     && standing_count_for(host: "srv-does-not-exist") == 0
     && admitted_has(host: operator_host_srv1)
     && admitted_has(host: operator_host_srv3)
