@@ -4264,6 +4264,10 @@ fn claim_route_fold(
                         // The runner's own refusal of a fixture row: its token is the closed arm
                         // name, so `cause=` is a key and `detail=` carries the located text.
                         O::FixtureCheckRefused { cause } => Some(cause.token().to_string()),
+                        // The runner's provisioning refusal: closed token, located detail below.
+                        O::CacheNamespaceUnobserved { cause, .. } => {
+                            Some(cause.token().to_string())
+                        }
                         // The cause token is the TYPED payload kind decided at the catch site, so a
                         // non-string panic renders `non_string_payload`, never `string_payload`.
                         O::Panicked { payload_kind, .. } => Some(payload_kind.token().to_string()),
@@ -4282,6 +4286,7 @@ fn claim_route_fold(
                         O::HostToolUnresolved { name, .. } => Some(name.clone()),
                         O::HostEffectRefused { operation, .. } => Some(operation.clone()),
                         O::FixtureCheckRefused { cause } => Some(cause.to_string()),
+                        O::CacheNamespaceUnobserved { detail, .. } => Some(detail.clone()),
                         _ => None,
                     };
                     (cli_run::claim_outcome_kind(o), cause, code, detail)
