@@ -2655,7 +2655,7 @@ struct AllocationKeyedMemo {
     /// do -- retention through the payload instead of the key. The memo's job is answering pure
     /// scalar producers (content_hash, well_formed, ...); a fold whose result IS a tree is
     /// recomputed, not hoarded (leaf #17984 done-when: normalizing N fresh modules stays FLAT).
-    // stores refused because the result is not a scalar
+    // stores refused because the result holds a tree (Fn/Closure in its walk)
     refused_tree_payload: u64,
     non_portable_stores: u64,
     bytes: usize,
@@ -16878,25 +16878,46 @@ fn allocation_keyed_memo_key(
     })
 }
 
-// The store rule: admit only scalar results. A composite result -- record,
-// list, map, set, variant, function or closure -- can keep an Rc<Node> alive
-// through structural sharing however small its portable encoding measures,
-// and the byte budget (which counts portable bytes) cannot see that
-// footprint: normalize_with's fold_node/fold_node_content_hash instantiate
-// the generic fold result R with tree-carrying accumulators, which is the
-// retention this memo must not reintroduce through its payload after the
-// weak keys closed the door through the key.
-fn value_is_storable_result(v: &Value) -> bool {
-    matches!(
-        v,
+// The store rule, two-tier. Scalars always store. A composite result (record,
+// list, map, set) stores when its walk finds NO tree-holding reference anywhere
+// in it -- no Fn, no Closure: the only Value shapes that hold an Rc<Node>. A
+// tree-free composite cannot retain a tree through structural sharing, so the
+// strong store is leak-free by construction, and the portable byte budget sees
+// its whole footprint. Results that DO contain trees (normalize_with's
+// fold_node/fold_node_content_hash instantiate the generic fold result R with
+// tree-carrying accumulators) are refused: an entry must never be able to be
+// the last strong holder of a tree the caller has dropped. Past the walk depth
+// the result is conservatively refused.
+fn value_holds_tree(v: &Value, depth: u32) -> bool {
+    if depth > TREE_PAYLOAD_DEPTH {
+        return true;
+    }
+    match v {
         Value::Null
-            | Value::Unit
-            | Value::Bool(_)
-            | Value::Int(_)
-            | Value::Float(_)
-            | Value::Str(_)
-    )
+        | Value::Unit
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Str(_)
+        | Value::Set(_) => false,
+        Value::Fn { .. } | Value::Closure { .. } => true,
+        Value::List(xs) => xs
+            .iter()
+            .any(|x| value_depth_guarded(|| value_holds_tree(x, depth + 1))),
+        Value::Map(m) => m
+            .iter()
+            .any(|(_k, x)| value_depth_guarded(|| value_holds_tree(x, depth + 1))),
+        Value::Record { fields, .. } | Value::Variant { fields, .. } => fields
+            .iter()
+            .any(|(_k, x)| value_depth_guarded(|| value_holds_tree(x, depth + 1))),
+    }
 }
+
+fn value_is_storable_result(v: &Value) -> bool {
+    !value_holds_tree(v, 0)
+}
+
+const TREE_PAYLOAD_DEPTH: u32 = 24;
 
 fn alloc_memo_stats_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -36866,6 +36887,68 @@ mod allocation_keyed_memo_test {
             by_qn.get("v2.std.node.well_formed").map(|c| c.0),
             Some(1),
             "the accepted store is attributed to the resolved declaration"
+        );
+    }
+
+    /// Two-tier store, tier one: a composite result whose walk finds no Fn and
+    /// no Closure cannot retain a tree, so it stores strongly and is served.
+    #[test]
+    fn tree_free_composite_result_is_stored_and_served() {
+        let node = fn_node("well_formed");
+        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let arg = record_arg(&ctx);
+        let args = args_of(&arg);
+        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        let result = Value::Record {
+            type_name: ctx.sym("Digest"),
+            fields: Rc::new(vec![
+                (
+                    ctx.sym("hash"),
+                    Value::Str(crate::v1_rt::RcStr::from("abc123")),
+                ),
+                (ctx.sym("count"), Value::Int(7)),
+            ]),
+        };
+        allocation_keyed_memo_put(&ctx, &k, result.clone());
+        assert_eq!(
+            allocation_keyed_memo_get(&ctx, &k),
+            Some(result),
+            "the tree-free composite store is served"
+        );
+        let (tree_refusals, _) = ctx.allocation_keyed_memo_tree_counts();
+        assert_eq!(tree_refusals, 0, "no refusal for a tree-free composite");
+    }
+
+    /// Two-tier store, tier two: a composite holding a tree anywhere in it is
+    /// refused the store -- an entry must never be able to outlive the caller's
+    /// hold on the tree the composite references.
+    #[test]
+    fn composite_holding_a_tree_anywhere_is_refused_the_store() {
+        let node = fn_node("well_formed");
+        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let arg = record_arg(&ctx);
+        let args = args_of(&arg);
+        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        allocation_keyed_memo_put(&ctx, &k, Value::Int(5));
+        let with_tree = Value::Record {
+            type_name: ctx.sym("HoldsFn"),
+            fields: Rc::new(vec![(
+                ctx.sym("f"),
+                Value::Fn {
+                    node: fn_node("captured"),
+                },
+            )]),
+        };
+        allocation_keyed_memo_put(&ctx, &k, with_tree);
+        assert_eq!(
+            allocation_keyed_memo_get(&ctx, &k),
+            Some(Value::Int(5)),
+            "the tree-holding composite must not displace the stored scalar"
+        );
+        let (tree_refusals, _) = ctx.allocation_keyed_memo_tree_counts();
+        assert_eq!(
+            tree_refusals, 1,
+            "the tree-holding composite is refused and counted"
         );
     }
 }
