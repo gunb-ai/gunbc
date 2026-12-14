@@ -8,6 +8,7 @@ import gunbc.site.markup { page_render_refusal_body }
 import gunbc.roadmap.roadmap_event_log { RoadmapStandings, StandingsObserved, StandingsUnobserved, RoadmapEventEnvelope, roadmap_acceptance_day }
 import gunbc.roadmap.roadmap_work_item_projection {
   roadmap_projection_document_for_read, roadmap_work_item_projection_refusal_json,
+  roadmap_work_item_projection_timeline_refusal_json,
 }
 import gunbc.roadmap.roadmap_intention_binding { roadmap_intention_bindings }
 import gunbc.roadmap.roadmap_standings_document { roadmap_standings_document_json, roadmap_standings_document_refusal_json, ServedReleaseIdentity }
@@ -463,7 +464,7 @@ fn served_observation_projection_surface_for_instance(instance: HostDashboardIns
   match account.events {
     AllEventsReadRefused { step, reason } => ServedObservationSurface {
       kind: ProjectionJson, status: 503,
-      body: serialize_json(v: roadmap_work_item_projection_refusal_json(read_on: observed_at, step: step, reason: reason)),
+      body: serialize_json(v: roadmap_work_item_projection_timeline_refusal_json(read_on: observed_at, step: step, reason: reason, claims: [])),
     }
     AllEventsRead { envelopes } => match roadmap_acceptance_day(text: substring(s: observed_at, start: 0, end: 10)) {
       Absent => ServedObservationSurface {
