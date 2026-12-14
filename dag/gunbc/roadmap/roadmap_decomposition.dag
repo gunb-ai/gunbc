@@ -442,20 +442,12 @@ fn decomposition_for(node: RoadmapNodeId) -> List<WorkDecomposition> {
 // exactly one decomposition refuses. Consumers -- the Claimed append route -- call THIS rather than
 // re-deriving the spelling (single_authority: import the row, do not copy it).
 fn decomposition_has_leaf_path(path: LeafPath) -> Bool {
-  decomposition_has_leaf_path_in(pieces: roadmap_decompositions, path: path)
-}
-
-// THE SAME one leaf-path check over a pieces table carried as a value, so a witness can supply its own
-// decomposition (witness-one-interface: pass the values, do not depend on a live carrier row that will
-// eventually be probed and flip). The live read above passes `roadmap_decompositions` and answers exactly
-// what it always did; `decomposition_for` remains the one place the DECLARED table is read.
-fn decomposition_has_leaf_path_in(pieces: List<WorkDecomposition>, path: LeafPath) -> Bool {
   // The path's indexes are Nat (a negative leaf index is unwritable, not caught here); the list
   // read below is indexed by Int, so each index crosses once, total and exact, via nat_to_int.
   let stage_index: Int = nat_to_int(n: path.stage)
   let piece_index: Int = nat_to_int(n: path.piece)
   let member_index: Int = nat_to_int(n: path.member)
-  let ds = decompositions_in(pieces: pieces, node: path.item)
+  let ds = decomposition_for(node: path.item)
   if count(ds) != 1 {
     false
   } else {
@@ -510,15 +502,7 @@ type ClaimedGrainVerdict
   | Refused { reason: ClaimedGrainRefusal }
 
 fn roadmap_claimed_grain_admissible(node: RoadmapNodeId, grain: ClaimGrain) -> ClaimedGrainVerdict {
-  roadmap_claimed_grain_admissible_in(pieces: roadmap_decompositions, node: node, grain: grain)
-}
-
-// THE SAME append-time guard over a pieces table carried as a value, so a witness can supply its own
-// decomposition table (witness-one-interface): the leaf test below reads the SAME supplied table via the
-// `_in` leaf-path authority, never the live one. The live read above passes `roadmap_decompositions` and
-// answers exactly what it always did.
-fn roadmap_claimed_grain_admissible_in(pieces: List<WorkDecomposition>, node: RoadmapNodeId, grain: ClaimGrain) -> ClaimedGrainVerdict {
-  let ds = decompositions_in(pieces: pieces, node: node)
+  let ds = decomposition_for(node: node)
   let c = count(ds)
   if c > 1 {
     Refused { reason: DecompositionAmbiguous { node: node, count: c } }
@@ -533,7 +517,7 @@ fn roadmap_claimed_grain_admissible_in(pieces: List<WorkDecomposition>, node: Ro
       AtPath { path } =>
         if path.item != node {
           Refused { reason: LeafWrongItem { path: path, expected: node } }
-        } else if decomposition_has_leaf_path_in(pieces: pieces, path: path) {
+        } else if decomposition_has_leaf_path(path: path) {
           Admitted { grain: grain }
         } else {
           Refused { reason: LeafPathUnknown { path: path } }
@@ -1002,25 +986,13 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       join(label: "milestone read from it"),
     ],
   ]),
-  // REPLAN RECORD (2026-12-13, emitter-produces-main-rs): the stage-0 host-body probe ran, so the
-  // stage-1 population below is KNOWN (the four host bodies the probe listed). It is now a reading_family,
-  // which is priced, so estimate_derivation stops listing this node as unsized (the sizing claim
-  // roadmap_estimate_derivation_witness:emitter_produces_main_rs_is_sized_after_the_probe witnesses it).
-  // The stage-0 probe leaf stays. Decisions this record carries:
-  //   (a) finding 1a, the exit path (print_invocation_receipt + end_process_without_teardown in place of
-  //       std::process::exit): landed in #17929, re-landed in #17970 after a sibling reversion.
-  //   (b) item (2), the free run_verb plus decode_run_args / functions_to_run / run_one_function /
-  //       exit_status_for: #17978 (the old leaf A dissolves into it).
-  //   (c) leaf B, drop the emitted-only insert_module_path / index_source_root / build_module_index: still open.
-  //   (d) DROPPED as a seed defect not carried forward: the --source-dir tail's classifiers plus
-  //       is_cargo_target_output_dir and has_blocking_diagnostics -- no consumer in the emitted main.rs.
   decomposition(node: "emitter-produces-main-rs", waits_on: [
   ], stages: [
     [
       leaf(label: "list the host bodies behind CliDispatchHost (probe)", days: 3),
     ],
     [
-      reading_family(label: "one host body behind an emitted boundary", days: 3, members: 4, on: "cb6c39cabcd", basis: "the stage-0 host-body probe report (2026-12-11T10:17Z)", owner: "emitter-produces-main-rs"),
+      findings_family(label: "one host body behind an emitted boundary", days: 3, probe: "list the host bodies behind CliDispatchHost (probe)", owner: "emitter-produces-main-rs"),
     ],
   ]),
   decomposition(node: "v1-emitter-fixed-point", waits_on: [
@@ -1606,10 +1578,10 @@ data roadmap_decompositions: List<WorkDecomposition> = [
   decomposition(node: "remote-compile-reuses-the-compiler-build", waits_on: [
   ], stages: [
     [
-      leaf(label: "extend the one fold in src/v1/stage0/src/closure_identity.rs compiler_identity_from_sources with a whole-source-subject arm under its own length-framed axis tag SOURCE_SUBJECT_AXIS beside the read-set arm (read-set preimage byte-identical, COMPILER_IDENTITY_TAG not bumped); controls: a pinned existing read-set identity is unchanged, and the same strings under the read-set and source-subject arms give different identities", days: 2),
+      leaf(label: "extend the one fold in src/v1/stage0/src/closure_identity.rs compiler_identity_from_sources with a whole-source-subject arm under its own length-framed axis tag SOURCE_SUBJECT_AXIS beside the read-set arm (read-set preimage byte-identical, COMPILER_IDENTITY_TAG not bumped); key the remote compiler build through std.materialization_provider NativeCompilerArtifactRequest and refuse a caller-chosen identity by the derive-never-pass-in contract; controls: a pinned existing read-set identity is unchanged, and the same strings under the read-set and source-subject arms give different identities", days: 2),
     ],
     [
-      leaf(label: "delete the unconditional per-request Cargo build step in the same change that introduces verified compiler reuse, and route the compiler through the store: a verified hit supplies the stored executable and skips cargo, a true miss runs the existing builder solely through the miss arm, and a corrupt stored compiler object is a typed refusal, never a silent rebuild; key the remote compiler build through std.materialization_provider NativeCompilerArtifactRequest and refuse a caller-chosen identity by the derive-never-pass-in contract, deriving the cause values from observed sources and preserving all six PreMaterializationIdentity axes and the persisted executable plus build diagnostics", days: 2),
+      leaf(label: "delete the unconditional per-request Cargo build step in the same change that introduces verified compiler reuse, and route the compiler through the store: a verified hit supplies the stored executable and skips cargo, a true miss runs the existing builder solely through the miss arm, and a corrupt stored compiler object is a typed refusal, never a silent rebuild", days: 2),
     ],
     [
       leaf(label: "a true miss commits the compiler artifact under the derived identity, and a later request reaches the compiler lookup and is served from that committed artifact -- cross-request reuse proven by two DIFFERENT entry operations over unchanged source and toolchain, so the ComputeWorkRequest result cache cannot answer the second request before the build unit -- asserted on the claim-owned-store harness over the admitted caller", days: 1),

@@ -32,13 +32,8 @@ type LiveDeployReadback {
   port: Int
 }
 
-// THE LOOPBACK URL OF THE ONE LISTENER THE SERVE UNIT OWNS, at whichever route the caller is asking
-// about. The path is a parameter defaulted to /healthz because that is the question every existing
-// probe asks; the typed readiness probe (gunbc.roadmap.roadmap_serve_readiness) asks the same question
-// of the same listener at /readyz, and spelling "http://127.0.0.1:" and the port again there would be
-// a second authority over where the serve listens.
-fn live_deploy_health_url_for_port(port: Int, path: NonEmptyStr = roadmap_site_health_path) -> NonEmptyStr {
-  concat(concat("http://127.0.0.1:", to_string(port)), path) as NonEmptyStr
+fn live_deploy_health_url_for_port(port: Int) -> NonEmptyStr {
+  concat(concat("http://127.0.0.1:", to_string(port)), roadmap_site_health_path) as NonEmptyStr
 }
 
 // The health route as a request over a unix socket: the authority is nominal, the socket is where

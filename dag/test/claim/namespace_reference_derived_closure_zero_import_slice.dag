@@ -265,29 +265,23 @@ test fn zero_import_slice_a_moves_with_the_declarations_not_the_pool() -> Bool {
     && std.algebra.is_empty(xs: b_shrunk)
 }
 
-// The observed pair at module-owner grain, EXECUTED on the production arm. Set A is EXACTLY
-// {std.integer_interval, std.integer, std.measure, std.types} -- the owner of the subject's two
-// qualified CALLS (std.integer_interval.integer_extent_admits,
-// std.integer_interval.integer_machine_interval_spec) plus the owners of the full-path TYPES the
-// subject names in signature, field and annotation positions (std.integer.Int /
-// std.integer.Signedness -> std.integer, std.measure.BitWidth -> std.measure, std.types.Bool ->
-// std.types) -- a strict subset of the pool, so the fold mints no edge for everything it loaded;
-// and Set B is exactly the empty production answer. The per-member reason: the subject CALLS into
-// std.integer_interval by full path and NAMES those type paths, and no import line carries any of
-// them. Original row (bin 8a4a51f39198 at 57f1d15c86c) observed {std.integer_interval} only,
-// because the edge recorder dropped authored_types then; the type-position arm (PR #17999,
-// landed f5c3c21b458, node namespace-reference-derived-closure plan leaf #17993) made a full-path
-// type record its owner like a call does, and the same subject grew to these four members on
-// EXECUTED probes (bin 94c8cd0852fd... at 89b7d84e6ee: A=std.types,std.measure,std.integer_interval,
-// std.integer; twin tp_call_edge_still_minted HELD on both binaries). The member list is the
-// resolver's answer, not this file's.
+// The observed pair at module-owner grain, EXECUTED on the production arm (probe rows, bin
+// 8a4a51f39198 at 57f1d15c86c): Set A is EXACTLY {std.integer_interval} -- the owner of the
+// subject's two qualified CALLS (std.integer_interval.integer_extent_admits,
+// std.integer_interval.integer_machine_interval_spec) -- a strict subset of the pool, so the fold
+// mints no edge for everything it loaded; and Set B is exactly the empty production answer. The
+// per-member reason: the subject CALLS into std.integer_interval by full path and no import line
+// carries it. The four ANNOTATION paths (std.integer.Signedness, std.measure.BitWidth,
+// std.integer.Int, std.types.Bool) mint NO module-owner edge on this arm -- the registered builtin
+// records call-site owners, so those modules appear in neither set; probe_set_a keeps the row. The
+// member list is the resolver's answer, not this file's.
 test fn zero_import_slice_observed_pair() -> Bool {
   let a = zi_reference_targets()
   let b = zi_import_targets()
   std.algebra.is_empty(xs: b)
     && test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(
       a: a,
-      b: ["std.integer_interval", "std.integer", "std.measure", "std.types"]
+      b: ["std.integer_interval"]
     )
 }
 

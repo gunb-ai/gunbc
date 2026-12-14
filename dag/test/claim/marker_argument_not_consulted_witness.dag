@@ -10,21 +10,6 @@ import gunbc.compile_diagnostic_census {
   census_rows_of_class,
   census_total_count
 }
-import gunbc.instruments.multi_module_compile_fixture {
-  measure_occurrences,
-  CompileFixtureRow,
-  census_relation_count_delta,
-  cmp_eq,
-  delta_cmp_eq,
-  inline_fixture_module,
-  row_census_pair,
-  row_count,
-  rows_all,
-  selector_all_blocking,
-  selector_classes,
-  severity_blocking,
-  single_module_fixture
-}
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -83,10 +68,6 @@ type MarkerArm {
   expect_class: String
 }
 
-// THE MATCHED BASELINE FIXTURE, ONE COPY. The inline_identical arm's source and the runner pair's
-// right-hand operand are the same bytes because they are the same binding -- no second copy to drift.
-data inline_identical_source: String = "module marker_probe\ntype MarkerQ = MqA | MqB\ntype Carrier<Q> { count: Int }\nfn take_a(a: Carrier<MqA>) -> Int { a.count }\nfn feed(b: Carrier<MqA>) -> Int { take_a(a: b) }\n"
-
 data marker_arms: List<MarkerArm> = [
   MarkerArm {
     name: "named_distinct",
@@ -102,7 +83,7 @@ data marker_arms: List<MarkerArm> = [
   },
   MarkerArm {
     name: "inline_identical",
-    source: inline_identical_source,
+    source: "module marker_probe\ntype MarkerQ = MqA | MqB\ntype Carrier<Q> { count: Int }\nfn take_a(a: Carrier<MqA>) -> Int { a.count }\nfn feed(b: Carrier<MqA>) -> Int { take_a(a: b) }\n",
     expect_blocking: false,
     expect_class: "TypeMismatch"
   },
@@ -199,72 +180,9 @@ test fn m_all_four_arms_are_enrolled() -> Bool {
   total == 4 && refusing == 2 && accepting == 2 && refusing + accepting == total
 }
 
-// EVERY ARM'S CHECK IS BUILT FROM THE ACTUAL MarkerArm: the refusing/accepting role and the targeted
-// class are READ from a.expect_blocking and a.expect_class at claim time, and the roster is mapped in
-// FULL (rows_all over map(marker_arms, ...)) -- adding, removing or re-declaring an arm changes this
-// claim's rows with no per-name editing anywhere, and swapping expect_blocking between a named and an
-// inline arm flips this claim's expectations with it. A refusing arm must carry EXACTLY one blocking
-// row of its declared class (the original asserted targeted == 1, so the comparator stays cmp_eq at
-// 1, never relaxed); an accepting arm must carry ZERO rows of that class AND its total blocking
-// occurrences must EQUAL the matched baseline's (the original's m.total == baseline_total), expressed
-// as a count delta of zero over all blocking rows. An unrunnable fixture reports UNOBSERVED on the
-// runner route -- never an admitted read, never a silent zero.
-// THE MATCHED-BASELINE OPERAND IS SELECTED FROM THE ROSTER, NOT IMPORTED FROM A BINDING. The
-// original selected the inline_identical roster member by name and seeded its total to the
-// could-not-measure sentinel, so a rename or deletion of that member reds every accepting arm.
-// The port mirrors the selection: exactly one member named inline_identical supplies source_b;
-// any other selection count (zero, duplicate) yields a GUARANTEED-FAILING operand -- the blocking
-// count compared against 0 - 1, a value no occurrence sum can take (counts are never negative),
-// mirroring the fold route's 0 - 1 could-not-measure sentinel: an unmeasurable operand never
-// becomes an admitted read. The selected source is the SAME single inline_identical_source binding
-// the roster member declares -- no second copy of the fixture anywhere.
-fn matched_baseline_row(a: MarkerArm) -> CompileFixtureRow {
-  let selected = filter(marker_arms, m => m.name == "inline_identical")
-  if count(selected) == 1 {
-    row_census_pair(
-      fixture: single_module_fixture(source: inline_fixture_module(content: a.source)),
-      source_b: fold(selected, init: "", f: fn(acc, m) { if acc == "" { m.source } else { acc } }),
-      relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_eq(), k: 0, measure: measure_occurrences())
-    )
-  } else {
-    row_count(
-      fixture: single_module_fixture(source: inline_fixture_module(content: a.source)),
-      selector: selector_all_blocking(),
-      cmp: cmp_eq(),
-      k: 0 - 1,
-      measure: measure_occurrences()
-    )
-  }
-}
-
-// THE PER-ARM CONSTRUCTION, HOMED ONCE: m_every_arm_behaves_as_declared maps it over the FULL
-// roster; a scratch witness (deleted after its run) maps it over ONE selected arm to show the
-// constructed row and its verdict follow the arm's declared expectation.
-fn arm_row(a: MarkerArm) -> CompileFixtureRow {
-  if a.expect_blocking {
-    row_count(
-      fixture: single_module_fixture(source: inline_fixture_module(content: a.source)),
-      selector: selector_classes(classes: [a.expect_class], severity: severity_blocking()),
-      cmp: cmp_eq(),
-      k: 1,
-      measure: measure_occurrences()
-    )
-  } else {
-    rows_all([
-      row_count(
-        fixture: single_module_fixture(source: inline_fixture_module(content: a.source)),
-        selector: selector_classes(classes: [a.expect_class], severity: severity_blocking()),
-        cmp: cmp_eq(),
-        k: 0,
-        measure: measure_occurrences()
-      ),
-      matched_baseline_row(a: a)
-    ])
-  }
-}
-
-test fn m_every_arm_behaves_as_declared() -> CompileFixtureRow {
-  rows_all(map(marker_arms, arm_row))
+test fn m_every_arm_behaves_as_declared() -> Bool {
+  let baseline = inline_baseline_blocking_total()
+  marker_arms |> all(a => arm_agrees(a: a, baseline_total: baseline))
 }
 
 // SELECT EXACTLY ONE ARM, AND RED WHEN THE SELECTION IS EMPTY. A by-name filter folded with `all`
@@ -295,16 +213,6 @@ test fn m_arm_names_are_pairwise_distinct() -> Bool {
 // would green the identical-marker half while the inline half reddened elsewhere in the report, and
 // a reader consulting either alone would draw the opposite conclusion from the one the pair
 // supports. Joined, the only way to pass is for the line to sit exactly where these fixtures put it.
-// PORT NOTE (batch 12): this identity STAYS on the fold route INTENTIONALLY, pending capability. Its
-// predicate needs the exactly-one selection premise -- count(selected) == 1, red when the by-name
-// selection is empty or duplicated -- over measured arm totals. The runner row algebra has no Bool /
-// data-premise row, so the premise cannot be expressed as a row; a by-name fold falling back to empty
-// fixture text would make a missing selection SILENTLY PASS, which is acceptance-as-the-failure-mode
-// of the lookup (gunbc.design_argument::fail_closed), and no sibling guard carries it -- the roster
-// guards above stay because their own properties stand on their own, not as substitutes. Recorded in
-// the L1 #17821 drop registry as awaiting a runner premise / exactly-one-selection capability, same
-// handling as orchestration_tier2_retirement_red and the ntr negated-histogram-equality comparator:
-// coverage named, not lost.
 test fn m_equality_reads_the_name_and_not_the_marker() -> Bool {
   let baseline = inline_baseline_blocking_total()
   exactly_one_arm_agrees(wanted: "named_identical", baseline_total: baseline)

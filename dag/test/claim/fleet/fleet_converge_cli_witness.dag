@@ -124,18 +124,14 @@ test fn witness_converge_cli_srv3_routes_to_slice1_not_realize_frontier() -> Boo
     && !converge_cli_routes_to_slice1(host: "srv2")
 }
 
-// THE CAUSE THIS ASSERTS HAS NOW CHANGED FOUR TIMES, AND THE ROW IS KEPT BECAUSE THE INVARIANT
+// THE CAUSE THIS ASSERTS HAS NOW CHANGED THREE TIMES, AND THE ROW IS KEPT BECAUSE THE INVARIANT
 // UNDER IT HAS NOT. srv2 first refused because gunbc.host_converge_realize found an unimplemented
 // knob target and said so in prose containing its own module name; then because the converge-side
 // in-process apply was withdrawn outright; and now because its runner deployment refuses at the
 // PLAN, so no converge target is built for it at all. Every version is a fail-closed refusal with
 // applied == 0, and each has been strictly stronger than the last: the first depended on which knob
-// targets happened to be unmodelled, the second on the apply path, the third on whether the host's
-// session reservation could be established, and this one on a DECIDED width. Since the operator's
-// 2026-12-13 rulings (gunbc.design_ruling srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
-// srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13) srv2's reservation is
-// established and its CI width is a ruled zero, and the runner deployment refuses a zero width by name:
-// there is no slot to divide the runner CPU among, so no converge target is built for it.
+// targets happened to be unmodelled, the second on the apply path, and this one on whether the
+// host's session reservation could be established.
 //
 // WHAT THIS ROW EXISTS TO CATCH IS THE STATE IT WOULD HAVE SILENTLY BECOME. When the plan moved to
 // per-host refusal, srv2 stopped appearing among the derived converge targets, and the CLI's Absent
@@ -158,8 +154,7 @@ test fn witness_converge_cli_run_srv2_is_enrolled_but_deployment_refused() -> Bo
           ConvergeTargetMissingForDerivedHost { host: _ } => false
           HostDeploymentRefused { host: h, cause: why } =>
             h == "srv2"
-              && string_contains(s: host_deployment_refusal_text(c: why), pattern: "host_cpu_allocation_unchargeable")
-              && string_contains(s: host_deployment_refusal_text(c: why), pattern: "the committed width is zero")
+              && string_contains(s: host_deployment_refusal_text(c: why), pattern: "session_reservation_unestablished")
           KnobFrontier { reason: _ } => false
           PolicyUnsound { reason: _ } => false
           UnknownHost { host: _ } => false
@@ -179,8 +174,7 @@ test fn witness_converge_cli_run_srv2_is_enrolled_but_deployment_refused() -> Bo
           ConvergeTargetMissingForDerivedHost { host: _ } => false
           HostDeploymentRefused { host: h, cause: why } =>
             h == "srv2"
-              && string_contains(s: host_deployment_refusal_text(c: why), pattern: "host_cpu_allocation_unchargeable")
-              && string_contains(s: host_deployment_refusal_text(c: why), pattern: "the committed width is zero")
+              && string_contains(s: host_deployment_refusal_text(c: why), pattern: "session_reservation_unestablished")
           KnobFrontier { reason: _ } => false
           PolicyUnsound { reason: _ } => false
           UnknownHost { host: _ } => false

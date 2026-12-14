@@ -173,12 +173,10 @@ fn no_record_attempt_key() -> String { "5c2a9e70d1b34f86" }
 
 fn unreadable_record_attempt_key() -> String { "8b6f41d2c0a79e35" }
 
-// A coordinate that PARSES and is well-formed and is NOT this item's single committed leaf (0,0,0): stage 1
-// member 0. After the stage-0 host-body probe (replan record in roadmap_decomposition.dag, 2026-12-13) this
-// item's stage 1 is a KNOWN Reading{4}, so (1,0,0) is an admissible-but-DIFFERENT leaf -- the one differing
-// leaf a same-key replay can be given for THIS item (its stage 0 holds exactly one leaf), which forces the
-// carrier's conflict check. Pre-flip (stage 1 an unprobed FindingsOf family) the same coordinate was refused
-// at the grain guard instead; both routes are accepted by the controls that use it.
+// A coordinate that PARSES and is well-formed but names no leaf this item's decomposition holds (its stage
+// 1 is a FindingsOf family with no count until produced). The one differing leaf a same-key replay can be
+// given for THIS item -- its stage 0 holds exactly one leaf, so the payload axis of the carrier's conflict
+// check is pinned by the differing-CAUSE control, where the leaf is the same and admissible.
 fn other_leaf_grain_value() -> ClaimGrain {
   match roadmap_claim_grain_parse(node: item(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
     Parsed { grain } => grain
@@ -650,10 +648,7 @@ test fn the_cli_declares_the_leaf_it_is_given_and_refuses_a_malformed_one() -> B
 
 // THE SERVED ROUTE'S DECLARATION, decided before any dispatch: the guard's reason is the route's refusal,
 // the decomposition's own leaf is admitted, and a blank declaration is the guard's to judge -- so the
-// route cannot launch a leaf nobody declared, and cannot invent one either. In short, the served route
-// admits only guard-admitted leaves. The refused well-formed case is an OUT-OF-RANGE coordinate
-// (1,0,4): emitter-produces-main-rs's stage 1 is a KNOWN Reading{4} (members 0..3) after the stage-0 host-body
-// probe (replan record in roadmap_decomposition.dag, 2026-12-13), so member 4 is no leaf -- RED and GREEN alike.
+// route cannot launch a leaf nobody declared, and cannot invent one either.
 test fn the_dispatch_route_declares_only_what_the_grain_guard_admits() -> Bool {
   match serve_dispatch_claim_declaration(node_id: item() as String, leaf_stage: "0", leaf_piece: "0", leaf_member: "0") {
     ServeDispatchLeafDeclared { grain } => claim("the decomposition's own leaf is declared and admitted",
@@ -664,8 +659,8 @@ test fn the_dispatch_route_declares_only_what_the_grain_guard_admits() -> Bool {
              ServeDispatchLeafDeclared { grain: _ } => claim("a dispatch that declares no leaf of a decomposed item was allowed to launch", false)
              ServeDispatchLeafMalformed { field: f, why: w } => claim("a blank declaration was refused as malformed at " + f + ": " + w, false)
            }
-      && match serve_dispatch_claim_declaration(node_id: item() as String, leaf_stage: "1", leaf_piece: "0", leaf_member: "4") {
-           ServeDispatchLeafRefused { reason } => claim("a well-formed out-of-range coordinate the decomposition does not hold is refused: " + reason,
+      && match serve_dispatch_claim_declaration(node_id: item() as String, leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
+           ServeDispatchLeafRefused { reason } => claim("a well-formed coordinate the decomposition does not hold is refused: " + reason,
                 string_contains(s: reason, pattern: "not a leaf"))
              ServeDispatchLeafDeclared { grain: _ } => claim("a path the decomposition does not have was admitted", false)
              ServeDispatchLeafMalformed { field: f, why: w } => claim("a planted path was refused as malformed at " + f + ": " + w, false)

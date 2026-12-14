@@ -174,38 +174,13 @@ type HostCpuAllocationResolution
   = HostCpuAllocationDerived { allocation: HostCpuAllocation }
   | HostCpuAllocationRefused { reason: String }
 
-// THE SESSIONS' CPU SHARE IS A FACT OF THE HOST, NOT OF ITS RUNNERS (operator ruling 2026-12-13, "fix
-// the model first"). Its inputs are the host's threads, its RAM and the session slice -- the sessions'
-// CPU share is their memory share -- and no slot appears in it. It was computed inside
-// host_cpu_allocation, after that fold had refused a zero committed width, so a host that runs no
-// runners could not derive a sessions CPU cap at all: the zero-width refusal, which is about dividing
-// RUNNER threads among slots, answered a question about sessions. It is its own derivation now;
-// host_cpu_allocation consumes it for the runner division, and gunbc.host.host_converge
-// sessions_slice_cpu_quota_for reads it through host_sessions_cpu_standing_for, which needs a
-// conserving host partition and no slot.
-type SessionsCpuShare
-  = SessionsCpuShareDerived { threads: HardwareThreadCount }
-  | SessionsCpuShareRefused { reason: String }
-
-fn sessions_cpu_share(threads: HardwareThreadCount, host_ram: ByteSize, session_pool: ByteSize) -> SessionsCpuShare {
-  if byte_size_count(b: host_ram) == 0 {
-    SessionsCpuShareRefused { reason: "host RAM is zero bytes, so the sessions' share of the CPU has no denominator" }
-  } else {
-    SessionsCpuShareDerived { threads: measure_scale_fraction_floor(m: threads, num: byte_size_count(b: session_pool), den: byte_size_count(b: host_ram)) }
-  }
-}
-
 fn host_cpu_allocation(threads: HardwareThreadCount, reserve: HardwareThreadCount, host_ram: ByteSize, session_pool: ByteSize, slots: Int) -> HostCpuAllocationResolution {
-  match sessions_cpu_share(threads: threads, host_ram: host_ram, session_pool: session_pool) {
-    SessionsCpuShareRefused { reason: r } => HostCpuAllocationRefused { reason: r }
-    SessionsCpuShareDerived { threads: sessions_cpu_cap } => runner_cpu_division(threads: threads, reserve: reserve, sessions_cpu_cap: sessions_cpu_cap, slots: slots)
-  }
-}
-
-fn runner_cpu_division(threads: HardwareThreadCount, reserve: HardwareThreadCount, sessions_cpu_cap: HardwareThreadCount, slots: Int) -> HostCpuAllocationResolution {
-  if slots <= 0 {
+  if byte_size_count(b: host_ram) == 0 {
+    HostCpuAllocationRefused { reason: "host RAM is zero bytes, so the sessions' share of the CPU has no denominator" }
+  } else if slots <= 0 {
     HostCpuAllocationRefused { reason: "the committed width is zero, so there is no slot to divide the runner CPU among" }
   } else {
+    let sessions_cpu_cap = measure_scale_fraction_floor(m: threads, num: byte_size_count(b: session_pool), den: byte_size_count(b: host_ram))
     let runner_threads = hardware_thread_count_saturating_sub(a: hardware_thread_count_saturating_sub(a: threads, b: reserve), b: sessions_cpu_cap)
     match checked_int_magnitude(a: slots) {
       CheckedNatOverflow { cause: c } => HostCpuAllocationRefused { reason: concat("the committed width has no natural-number magnitude: ", integer_overflow_text(cause: c)) }
@@ -642,53 +617,31 @@ fn session_slice_of(f: HostWidthFacts) -> HostSessionSliceResolution {
 // of values it chose. The control-plane claim is the one input still read here, because it is
 // evaluated under the placement argument rather than the default placement the record holds.
 fn host_deployment_standing_given(offer: ComputeOffer, facts: HostWidthFacts, control_plane_placement: FabricControlPlanePlacement) -> HostRunnerDeploymentStanding {
-  match host_partition_given(offer: offer, facts: facts, control_plane_placement: control_plane_placement) {
-    HostPartitionRefused { refusal: r } => HostRunnerDeploymentRefused { refusal: r }
-    HostPartitionConserves { cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: slots } =>
-      runner_deployment_at_width(offer: offer, host_id: offer.supply.physical.identity, cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: slots)
-  }
-}
-
-// THE HOST'S MEMORY PARTITION UP TO AND INCLUDING THE CONSERVATION WALL, at the committed width the
-// facts resolve -- zero included. Two derivations finish it: the runner deployment, which divides the
-// runner CPU among the slots and refuses a width of zero, and the sessions' CPU share, which needs no
-// slot. A host that runs no runners is a first-class partition: its runner pool is the pool of zero
-// slots, the wall still checks the sessions and every other charge against the host's RAM, and only
-// the runner deployment refuses.
-type HostPartitionStanding
-  = HostPartitionConserves { cpu: CpuFacts, host_ram: ByteSize, session_pool: ByteSize, slots: Int }
-  | HostPartitionRefused { refusal: RefusedHostDeployment }
-
-fn partition_refuse(host: HostIdentity, cause: HostRunnerDeploymentRefusal) -> HostPartitionStanding {
-  HostPartitionRefused { refusal: RefusedHostDeployment { host: host, cause: cause } }
-}
-
-fn host_partition_given(offer: ComputeOffer, facts: HostWidthFacts, control_plane_placement: FabricControlPlanePlacement) -> HostPartitionStanding {
   let host_id = offer.supply.physical.identity
   match compute_host_primary_cpu(host: offer.supply.physical) {
     // TWO REFUSALS, NOT ONE: the board was read and has no CPU in it, or nobody has read the board at all. The
     // second is the case of a host whose fleet row is ahead of its SMBIOS read, and it must not be reported as a
     // fact about the machine (review 96379).
     PrimaryCpuCensusUnread { host: unread_host } =>
-      partition_refuse(host: unread_host, cause: PrimaryCpuUnavailable {
+      refuse_host(host: unread_host, cause: PrimaryCpuUnavailable {
         cause: concat("no hardware census has been read for this host, so no primary CPU is known: ", host_id)
       })
     PrimaryCpuAbsentFromSurvey { host: surveyed_host } =>
-      partition_refuse(host: surveyed_host, cause: PrimaryCpuUnavailable {
+      refuse_host(host: surveyed_host, cause: PrimaryCpuUnavailable {
         cause: concat("compute offer has no primary CPU facts: ", host_id)
       })
     PrimaryCpuMeasured { cpu: cpu } =>
       match host_usable_ram_or_refusal(host: host_id, r: facts.usable_ram) {
         HostUsableRamUnresolved { reason: rr } =>
-          partition_refuse(host: host_id, cause: UsableRamUnavailable { cause: rr })
+          refuse_host(host: host_id, cause: UsableRamUnavailable { cause: rr })
         HostUsableRamResolved { bytes: host_ram } =>
           match session_slice_of(f: facts) {
             SessionSliceUnsized { reason: sr } =>
-              partition_refuse(host: host_id, cause: SessionReservationUnestablished { cause: sr })
+              refuse_host(host: host_id, cause: SessionReservationUnestablished { cause: sr })
             SessionSliceNotApplicable =>
-              host_partition_with_session_slice(offer: offer, facts: facts, cpu: cpu, host_id: host_id, host_ram: host_ram, headroom: oomd_actuation_floor(host: host_ram), session_pool: byte_size(0), control_plane_placement: control_plane_placement)
+              host_standing_with_session_slice(offer: offer, facts: facts, cpu: cpu, host_id: host_id, host_ram: host_ram, headroom: oomd_actuation_floor(host: host_ram), session_pool: byte_size(0), control_plane_placement: control_plane_placement)
             SessionSliceCharged { bytes: session_pool } =>
-              host_partition_with_session_slice(offer: offer, facts: facts, cpu: cpu, host_id: host_id, host_ram: host_ram, headroom: oomd_actuation_floor(host: host_ram), session_pool: session_pool, control_plane_placement: control_plane_placement)
+              host_standing_with_session_slice(offer: offer, facts: facts, cpu: cpu, host_id: host_id, host_ram: host_ram, headroom: oomd_actuation_floor(host: host_ram), session_pool: session_pool, control_plane_placement: control_plane_placement)
           }
       }
   }
@@ -702,7 +655,7 @@ fn host_partition_given(offer: ComputeOffer, facts: HostWidthFacts, control_plan
 // what makes a width unresolvable -- resolving width first would refuse srv2 with the derived cause
 // and leave SessionReservationUnestablished with no production producer, replacing a specific
 // refusal with a general one and killing an arm that names the actual root.
-fn host_partition_with_session_slice(
+fn host_standing_with_session_slice(
   offer: ComputeOffer,
   facts: HostWidthFacts,
   cpu: CpuFacts,
@@ -711,14 +664,14 @@ fn host_partition_with_session_slice(
   headroom: ByteSize,
   session_pool: ByteSize,
   control_plane_placement: FabricControlPlanePlacement
-) -> HostPartitionStanding {
+) -> HostRunnerDeploymentStanding {
   match committed_width_of(f: facts) {
     RunnerWidthUnresolved { cause: wc } =>
-      partition_refuse(host: host_id, cause: CommittedWidthUnresolved {
+      refuse_host(host: host_id, cause: CommittedWidthUnresolved {
         cause: runner_width_unresolved_cause_text(cause: wc)
       })
     RunnerWidthDerived { slots: slots } =>
-      host_partition_at_width(
+      host_standing_at_width(
         offer: offer,
         facts: facts,
         slots: slots,
@@ -732,7 +685,7 @@ fn host_partition_with_session_slice(
   }
 }
 
-fn host_partition_at_width(
+fn host_standing_at_width(
   offer: ComputeOffer,
   facts: HostWidthFacts,
   slots: Int,
@@ -742,14 +695,14 @@ fn host_partition_at_width(
   headroom: ByteSize,
   session_pool: ByteSize,
   control_plane_placement: FabricControlPlanePlacement
-) -> HostPartitionStanding {
+) -> HostRunnerDeploymentStanding {
   match host_overhead_or_refusal(host: host_id, o: facts.fixed_overhead) {
     HostOverheadUnresolved { reason: orr } =>
-      partition_refuse(host: host_id, cause: FixedOverheadUnavailable { cause: orr })
+      refuse_host(host: host_id, cause: FixedOverheadUnavailable { cause: orr })
     HostOverheadResolved { bytes: overhead } =>
       match compile_pool_bytes_for(placement: gunbc_compile_pool_placement) {
         CompilePoolUnresolved { reason: r } =>
-          partition_refuse(host: host_id, cause: CompilePoolUnavailable { cause: concat("compile pool unresolved: ", r) })
+          refuse_host(host: host_id, cause: CompilePoolUnavailable { cause: concat("compile pool unresolved: ", r) })
         CompilePoolDerived { bytes: compile_pool } =>
           match host_allocation_verdict(
             host: host_ram,
@@ -764,73 +717,35 @@ fn host_partition_at_width(
             build_pool: host_build_pool_reservation(host: host_id)
           ) {
             HostAllocationOversubscribed =>
-              partition_refuse(host: host_id, cause: HostAllocationOversubscribedOnHost {
+              refuse_host(host: host_id, cause: HostAllocationOversubscribedOnHost {
                 cause: concat("host allocation over-committed (runner_pool + session_pool + compile_pool + served_deployment_pool + overhead + headroom exceeds host RAM): ", host_id)
               })
             HostAllocationUnchargeable { cause: c } =>
-              partition_refuse(host: host_id, cause: HostAllocationUnchargeableOnHost {
+              refuse_host(host: host_id, cause: HostAllocationUnchargeableOnHost {
                 cause: concat(concat("host allocation unchargeable on ", host_id), concat(": ", c))
               })
             HostAllocationConserves =>
-              HostPartitionConserves { cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: slots }
+              match host_cpu_allocation(threads: cpu_facts_threads(cpu: cpu), reserve: host_cpu_reserve_threads, host_ram: host_ram, session_pool: session_pool, slots: slots) {
+                HostCpuAllocationRefused { reason: ar } =>
+                  refuse_host(host: host_id, cause: HostCpuAllocationUnchargeable { cause: ar })
+                HostCpuAllocationDerived { allocation: alloc } =>
+                  match runner_cpu_boundary_for(placement: gunbc_compile_pool_placement, per_slot: alloc.per_slot) {
+                    RunnerCpuBoundaryUnchargeable { reason: cr } =>
+                      refuse_host(host: host_id, cause: HostCpuAllocationUnchargeable { cause: cr })
+                    RunnerCpuBoundaryDerived { boundary: cpub } =>
+                      admit_or_refuse_zero_width(
+                        dep: conservation_host_deployment(
+                          offer: offer,
+                          slots: slots,
+                          sessions_cpu_cap: alloc.sessions_cpu_cap,
+                          cpu_boundary: cpub
+                        ),
+                        host_id: host_id
+                      )
+                  }
+              }
           }
       }
-  }
-}
-
-// THE RUNNER DEPLOYMENT AT A CONSERVING WIDTH: divide the runner CPU among the slots, bound each slot,
-// and refuse a width of zero by name. Unchanged from the arm it was lifted out of; only its inputs now
-// arrive as the partition's conserving answer.
-fn runner_deployment_at_width(offer: ComputeOffer, host_id: HostIdentity, cpu: CpuFacts, host_ram: ByteSize, session_pool: ByteSize, slots: Int) -> HostRunnerDeploymentStanding {
-  match host_cpu_allocation(threads: cpu_facts_threads(cpu: cpu), reserve: host_cpu_reserve_threads, host_ram: host_ram, session_pool: session_pool, slots: slots) {
-    HostCpuAllocationRefused { reason: ar } =>
-      refuse_host(host: host_id, cause: HostCpuAllocationUnchargeable { cause: ar })
-    HostCpuAllocationDerived { allocation: alloc } =>
-      match runner_cpu_boundary_for(placement: gunbc_compile_pool_placement, per_slot: alloc.per_slot) {
-        RunnerCpuBoundaryUnchargeable { reason: cr } =>
-          refuse_host(host: host_id, cause: HostCpuAllocationUnchargeable { cause: cr })
-        RunnerCpuBoundaryDerived { boundary: cpub } =>
-          admit_or_refuse_zero_width(
-            dep: conservation_host_deployment(
-              offer: offer,
-              slots: slots,
-              sessions_cpu_cap: alloc.sessions_cpu_cap,
-              cpu_boundary: cpub
-            ),
-            host_id: host_id
-          )
-      }
-  }
-}
-
-// THE SESSIONS' CPU SHARE OF ONE HOST, FROM THE SAME PARTITION THE RUNNER DEPLOYMENT READS. It refuses
-// whenever the partition refuses -- an unestablished reservation, an unread overhead, a host whose
-// charges do not fit its RAM -- and otherwise derives from host threads, host RAM and the session slice
-// alone, so a host with no runner slot derives it without one being invented.
-type HostSessionsCpuStanding
-  = HostSessionsCpuDerived { threads: HardwareThreadCount }
-  | HostSessionsCpuRefused { refusal: RefusedHostDeployment }
-
-fn host_sessions_cpu_standing_given(offer: ComputeOffer, facts: HostWidthFacts, control_plane_placement: FabricControlPlanePlacement) -> HostSessionsCpuStanding {
-  match host_partition_given(offer: offer, facts: facts, control_plane_placement: control_plane_placement) {
-    HostPartitionRefused { refusal: r } => HostSessionsCpuRefused { refusal: r }
-    HostPartitionConserves { cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: _ } =>
-      match sessions_cpu_share(threads: cpu_facts_threads(cpu: cpu), host_ram: host_ram, session_pool: session_pool) {
-        SessionsCpuShareRefused { reason: why } =>
-          HostSessionsCpuRefused { refusal: RefusedHostDeployment { host: offer.supply.physical.identity, cause: HostCpuAllocationUnchargeable { cause: why } } }
-        SessionsCpuShareDerived { threads: t } => HostSessionsCpuDerived { threads: t }
-      }
-  }
-}
-
-// THE PRODUCTION SEAM: the converge-applied population runner_deployment_plan derives over, under the
-// same control-plane placement, read for one host. A host outside it refuses with the plan's own causes.
-fn host_sessions_cpu_standing_for(host: HostIdentity) -> HostSessionsCpuStanding {
-  match filter(fleet_converge_applied_offers, o => (o.supply.physical.identity as String) == (host as String)).first() {
-    Present { value: o } =>
-      host_sessions_cpu_standing_given(offer: o, facts: host_width_facts(host: host), control_plane_placement: fabric_control_plane_placement)
-    Absent =>
-      HostSessionsCpuRefused { refusal: RefusedHostDeployment { host: host, cause: if fleet_host_is_image_baked(host: host) { HostRealizedByImage } else { HostNotEnrolledInFleet } } }
   }
 }
 

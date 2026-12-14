@@ -84,7 +84,7 @@ import gunbc.host.host_converge {
   slice_control_caps_for,
   SliceControlNotOwed, SliceControlDerived, SliceControlRefused,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3 }
 import gunbc.live_deploy.spec {
   gunbc_tree_sync_unit_name, gunbc_repository_convergence_slice_unit_name,
   srv1_live_deployment_names, deployment_slice_unit_name,
@@ -1043,24 +1043,12 @@ test fn slice_control_caps_include_sessions_and_broker_on_srv1_only() -> Bool {
   }
 }
 
-// THE REFUSAL ARM RUNS ON KEN (host-e2d4b7), whose session reservation is unestablished: residency places
-// sessions there and no sizing row is authored. srv2 carried this arm until the operator's 2026-12-13 split
-// authored its sessions slice; it now derives its own caps -- 53 GiB MemoryMax, 46 GiB MemoryHigh -- which
-// no route applies on srv2 yet (gunbc.rung_drop srv2_sessions_slice_control_has_no_owner).
 test fn slice_control_refuses_when_session_reservation_is_unestablished() -> Bool {
-  (match slice_control_caps_for(host: operator_host_e2d4b7) {
+  match slice_control_caps_for(host: operator_host_srv2) {
     SliceControlRefused { cause: _ } => true
     SliceControlNotOwed => false
     SliceControlDerived { caps: _ } => false
-  })
-    && (match slice_control_caps_for(host: operator_host_srv2) {
-      SliceControlDerived { caps: caps } =>
-        any(non_empty_to_list(xs: caps), c => c.unit as String == "sessions.slice"
-          && byte_size_count(b: c.memory_max) == 56908316672
-          && byte_size_count(b: c.memory_high) == 49392123904)
-      SliceControlNotOwed => false
-      SliceControlRefused { cause: _ } => false
-    })
+  }
 }
 
 // THE OBSERVED-BOUND ARM: a process whose cgroup chain carries a binding memory.max and forbids swap

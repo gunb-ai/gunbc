@@ -3,14 +3,12 @@ module test.claim.roadmap.roadmap_claim_grain_witness
 // THE GUARD HAS AN EXECUTING CONSUMER, and this is it. roadmap_claimed_grain_admissible (in
 // gunbc.roadmap.roadmap_decomposition, beside the predicate it consumes) decides whether a Claimed of a
 // given grain may be recorded against a node. The Claimed append producers route through it; this witness
-// drives it over a SUPPLIED decomposition table (roadmap_claimed_grain_admissible_in) so the decision is
-// verified by EXECUTION over values this witness owns -- witness-one-interface, and immune to a later probe
-// flipping the live node's stage-1 family. It is the discriminating input the ticket's red_control names: a
-// Claimed whose path is not in the decomposition refuses, and the refusals are the typed ones (fail_closed),
-// never a bool a caller could invert.
+// drives it over REAL decompositions in roadmap_decompositions so the decision is verified by EXECUTION,
+// not by parsing. It is the discriminating input the ticket's red_control names: a Claimed whose path is
+// not in the decomposition refuses, and the refusals are the typed ones (fail_closed), never a bool a
+// caller could invert.
 //
-// The fixture (grain_fixture_pieces) mirrors the corpus shape the live node carries (roadmap_decomposition
-// .dag). Because it is SUPPLIED, it stays fixed at that shape regardless of what the live row later becomes:
+// The corpus facts this leans on (roadmap_decomposition.dag):
 //   node "emitter-produces-main-rs" has exactly one decomposition with
 //     stage 0: [ leaf(...) ]                          -> (0,0,0) is a leaf
 //     stage 1: [ findings_family(...) ]               -> (1,0,m) names NO leaf: a FindingsOf population
@@ -25,8 +23,7 @@ import std.types { Bool, String, NonEmptyStr }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, ClaimGrain, Pathless, AtPath }
 import gunbc.roadmap.roadmap_event_log { ClaimGrainParse, Parsed, Malformed, roadmap_claim_grain_parse }
 import gunbc.roadmap.roadmap_decomposition {
-  roadmap_claimed_grain_admissible_in, WorkDecomposition, decomposition, leaf, findings_family, reading_family,
-  ClaimedGrainVerdict, Admitted, Refused, ClaimedGrainRefusal,
+  roadmap_claimed_grain_admissible, ClaimedGrainVerdict, Admitted, Refused, ClaimedGrainRefusal,
   LeafPathUnknown, LeafWrongItem, PathlessOnDecomposed, DecompositionAmbiguous,
 }
 
@@ -50,40 +47,11 @@ fn refusal_tag(v: ClaimedGrainVerdict) -> String {
   }
 }
 
-// THE SUPPLIED TABLE these guard tests read (witness-one-interface: pass the values, do not depend on a
-// live carrier row). The exemplar node's decomposition is carried HERE as a fixture and passed to the
-// `_in` guard below, so the guard is verified by EXECUTION over a table THIS witness controls and a future
-// probe of the live node's stage-1 family cannot turn a green control red. It mirrors the corpus fact: one
-// leaf at 0/0/0; stage 1 an UNPROBED FindingsOf family (no count until its probe runs), so any member index
-// there names no leaf; nothing at stage 2 or piece 1. The undecomposed Pathless case reads the SAME table,
-// which deliberately omits its witness id, so that node stays count-0.
-fn grain_fixture_pieces() -> List<WorkDecomposition> {
-  [ decomposition(node: "emitter-produces-main-rs", waits_on: [], stages: [
-      [ leaf(label: "the emitted main.rs (fixture leaf)", days: 1) ],
-      [ findings_family(
-          label: "one host body behind an emitted boundary (fixture findings family)",
-          days: 3,
-          probe: "the stage-0 host-body probe report",
-          owner: "emitter-produces-main-rs") ],
-  ]),
-    // The wrong-item control claims one item's leaf against ANOTHER item, so that other item must itself be
-    // decomposed (count 1) for the guard to reach its leaf-wrong-item arm; a count-0 node refuses leaf-path-
-    // unknown instead. One leaf is enough -- the arm only compares path.item against the claimed node.
-    decomposition(node: "v1-emitter-fixed-point", waits_on: [], stages: [
-      [ leaf(label: "a fixed point (fixture leaf)", days: 1) ],
-    ]) ]
-}
-
-// The guard over the SUPPLIED table. Same decision as the live guard; the table is a value this witness owns.
-fn grain_guard(node: RoadmapNodeId, grain: ClaimGrain) -> ClaimedGrainVerdict {
-  roadmap_claimed_grain_admissible_in(pieces: grain_fixture_pieces(), node: node, grain: grain)
-}
-
 // The ticket's first_slice, executed: one Claimed naming a leaf the decomposition HAS is Admissible, and
 // one naming a path it does NOT have refuses. Plus the ruled arms the guard is specced to make.
 test fn claim_grain_guard_admits_a_real_leaf() -> Bool {
   let item = node_of("emitter-produces-main-rs")
-  let v = grain_guard(node: item, grain: AtPath { path: LeafPath { item: item, stage: 0, piece: 0, member: 0 } })
+  let v = roadmap_claimed_grain_admissible(node: item, grain: AtPath { path: LeafPath { item: item, stage: 0, piece: 0, member: 0 } })
   refusal_tag(v) == "admissible"
 }
 
@@ -91,43 +59,18 @@ test fn claim_grain_guard_admits_a_real_leaf() -> Bool {
 // (1,0,0) is a FindingsOf member -- a population with no count -- and (2,0,0) is an out-of-range stage.
 test fn claim_grain_guard_refuses_unknown_paths() -> Bool {
   let item = node_of("emitter-produces-main-rs")
-  let findings = grain_guard(node: item, grain: AtPath { path: LeafPath { item: item, stage: 1, piece: 0, member: 0 } })
-  let oob = grain_guard(node: item, grain: AtPath { path: LeafPath { item: item, stage: 2, piece: 0, member: 0 } })
-  let oob_piece = grain_guard(node: item, grain: AtPath { path: LeafPath { item: item, stage: 0, piece: 1, member: 0 } })
+  let findings = roadmap_claimed_grain_admissible(node: item, grain: AtPath { path: LeafPath { item: item, stage: 1, piece: 0, member: 0 } })
+  let oob = roadmap_claimed_grain_admissible(node: item, grain: AtPath { path: LeafPath { item: item, stage: 2, piece: 0, member: 0 } })
+  let oob_piece = roadmap_claimed_grain_admissible(node: item, grain: AtPath { path: LeafPath { item: item, stage: 0, piece: 1, member: 0 } })
   refusal_tag(findings) == "leaf-path-unknown"
     && refusal_tag(oob) == "leaf-path-unknown"
     && refusal_tag(oob_piece) == "leaf-path-unknown"
 }
 
-// The (1,0,4) OUT-OF-RANGE property, generalised and hermetic (a separate property from the unprobed-FindingsOf
-// arm above): a KNOWN Reading{N} population holds members 0..N-1 as leaves, so an index IN range is Admissible
-// and an index AT or PAST the count refuses, typed leaf-path-unknown. Read over a table THIS witness owns (not the
-// shared fixture), so a probe of the live node's stage-1 family cannot turn it red. This is the property the
-// dispatch route's out-of-range serve leans on; the guard's member_index < members test is what it pins.
-test fn claim_grain_guard_reading_member_index_past_the_count_is_not_a_leaf() -> Bool {
-  let item = node_of("reading-range-item")
-  let pieces: List<WorkDecomposition> = [ decomposition(node: "reading-range-item", waits_on: [], stages: [
-      [ leaf(label: "the stage-0 leaf (fixture)", days: 1) ],
-      [ reading_family(
-          label: "a KNOWN reading family (fixture)",
-          days: 3,
-          members: 2,
-          on: "rev-fixture",
-          basis: "a probe report (fixture)",
-          owner: "reading-range-item") ],
-  ]) ]
-  let in_range = roadmap_claimed_grain_admissible_in(pieces: pieces, node: item, grain: AtPath { path: LeafPath { item: item, stage: 1, piece: 0, member: 1 } })
-  let at_count = roadmap_claimed_grain_admissible_in(pieces: pieces, node: item, grain: AtPath { path: LeafPath { item: item, stage: 1, piece: 0, member: 2 } })
-  let past = roadmap_claimed_grain_admissible_in(pieces: pieces, node: item, grain: AtPath { path: LeafPath { item: item, stage: 1, piece: 0, member: 4 } })
-  refusal_tag(in_range) == "admissible"
-    && refusal_tag(at_count) == "leaf-path-unknown"
-    && refusal_tag(past) == "leaf-path-unknown"
-}
-
 // first-landing ruling: on an item that HAS a decomposition, a Pathless claim refuses (it names no leaf).
 test fn claim_grain_guard_refuses_pathless_on_decomposed() -> Bool {
   let item = node_of("emitter-produces-main-rs")
-  let v = grain_guard(node: item, grain: Pathless)
+  let v = roadmap_claimed_grain_admissible(node: item, grain: Pathless)
   refusal_tag(v) == "pathless-on-decomposed"
 }
 
@@ -135,7 +78,7 @@ test fn claim_grain_guard_refuses_pathless_on_decomposed() -> Bool {
 test fn claim_grain_guard_refuses_wrong_item() -> Bool {
   let item = node_of("emitter-produces-main-rs")
   let other = node_of("v1-emitter-fixed-point")
-  let v = grain_guard(node: other, grain: AtPath { path: LeafPath { item: item, stage: 0, piece: 0, member: 0 } })
+  let v = roadmap_claimed_grain_admissible(node: other, grain: AtPath { path: LeafPath { item: item, stage: 0, piece: 0, member: 0 } })
   refusal_tag(v) == "leaf-wrong-item"
 }
 
@@ -146,7 +89,7 @@ test fn claim_grain_guard_refuses_wrong_item() -> Bool {
 // drift (main decomposed "roadmap-claim-names-leaf" in 09d17c0ec41 and turned an earlier fixture red).
 // If this ever goes red, the table gained this id -- pick a new witness id, do not delete the arm.
 test fn claim_grain_guard_admits_pathless_when_undecomposed() -> Bool {
-  let v = grain_guard(node: node_of("roadmap-witness-undecomposed-fixture"), grain: Pathless)
+  let v = roadmap_claimed_grain_admissible(node: node_of("roadmap-witness-undecomposed-fixture"), grain: Pathless)
   refusal_tag(v) == "admissible"
 }
 
@@ -229,7 +172,7 @@ test fn served_route_pipeline_admits_valid_leaf() -> Bool {
   let item = node_of("emitter-produces-main-rs")
   let parsed = roadmap_claim_grain_parse(node: item, leaf_stage: "0", leaf_piece: "0", leaf_member: "0")
   match parsed {
-    Parsed { grain } => refusal_tag(grain_guard(node: item, grain: grain)) == "admissible"
+    Parsed { grain } => refusal_tag(roadmap_claimed_grain_admissible(node: item, grain: grain)) == "admissible"
     Malformed { field: _, why: _ } => false
   }
 }
@@ -238,7 +181,7 @@ test fn served_route_pipeline_refuses_pathless_on_decomposed_with_typed_reason()
   let item = node_of("emitter-produces-main-rs")
   let parsed = roadmap_claim_grain_parse(node: item, leaf_stage: "", leaf_piece: "", leaf_member: "")
   match parsed {
-    Parsed { grain } => refusal_tag(grain_guard(node: item, grain: grain)) == "pathless-on-decomposed"
+    Parsed { grain } => refusal_tag(roadmap_claimed_grain_admissible(node: item, grain: grain)) == "pathless-on-decomposed"
     Malformed { field: _, why: _ } => false
   }
 }
@@ -251,11 +194,11 @@ test fn served_route_pipeline_refuses_pathless_on_decomposed_with_typed_reason()
 test fn guard_pipeline_admits_and_refuses_correctly() -> Bool {
   let item = node_of("emitter-produces-main-rs")
   let cli_admits = match roadmap_claim_grain_parse(node: item, leaf_stage: "0", leaf_piece: "0", leaf_member: "0") {
-    Parsed { grain } => refusal_tag(grain_guard(node: item, grain: grain)) == "admissible"
+    Parsed { grain } => refusal_tag(roadmap_claimed_grain_admissible(node: item, grain: grain)) == "admissible"
     Malformed { field: _, why: _ } => false
   }
   let serve_refuses = match roadmap_claim_grain_parse(node: item, leaf_stage: "", leaf_piece: "", leaf_member: "") {
-    Parsed { grain } => refusal_tag(grain_guard(node: item, grain: grain)) == "pathless-on-decomposed"
+    Parsed { grain } => refusal_tag(roadmap_claimed_grain_admissible(node: item, grain: grain)) == "pathless-on-decomposed"
     Malformed { field: _, why: _ } => false
   }
   cli_admits && serve_refuses

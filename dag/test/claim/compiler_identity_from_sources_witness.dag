@@ -50,23 +50,7 @@ test fn the_identity_folds_both_causal_inputs_under_its_own_tag() -> Bool {
     && string_contains(s: source, pattern: "const TOOLCHAIN_AXIS: &[u8] = b\"toolchain\";")
     && string_contains(s: source, pattern: "CARRIED_BUILD_SLICE_IDENTITY,")
     && string_contains(s: source, pattern: "CARRIED_BUILD_TOOLCHAIN_IDENTITY,")
-    && string_contains(s: source, pattern: "bytes_identity_hash(carried_compiler_identity().as_bytes())")
-}
-
-// THE WHOLE-SOURCE-SUBJECT ARM IS A SECOND CAUSE UNDER ITS OWN AXIS TAG, folded inside the one fold
-// — not a parallel derivation. The read-set arm keeps its historical signature (so every existing
-// key term and the claim above still route through it), and the source-subject arm is folded under
-// SOURCE_SUBJECT_AXIS inside `compiler_identity_from_causes`. Consumed in production by L2.
-test fn the_source_subject_arm_is_folded_under_its_own_axis() -> Bool {
-  let source = Filesystem.Read(path: closure_identity_source_path, expect: ExpectSuccess).content
-  string_contains(s: source, pattern: "const SOURCE_SUBJECT_AXIS: &[u8] = b\"source-subject\";")
-    && string_contains(s: source, pattern: "pub enum CompilerIdentityCause {")
-    && string_contains(s: source, pattern: "ReadSet { read_set_identity: String },")
-    && string_contains(s: source, pattern: "WholeSourceSubject { source_subject_identity: String },")
-    && string_contains(s: source, pattern: "pub fn compiler_identity_from_causes(")
-    && string_contains(s: source, pattern: "census_key_field(&mut hash, SOURCE_SUBJECT_AXIS);")
-    // One fold, not two derivations: the read-set arm is still the historical entry point.
-    && string_contains(s: source, pattern: "pub fn compiler_identity_from_sources(read_set_identity: &str, toolchain_identity: &str) -> String")
+    && string_contains(s: source, pattern: "bytes_identity_hash(causal.as_bytes())")
 }
 
 // DELETE-FIRST, AND OBSERVE-AT-BUILD-TIME-ONLY. The read set is the causal sources; the executable's
@@ -144,6 +128,4 @@ test fn the_three_controls_are_admitted_and_named() -> Bool {
     && string_contains(s: fixture, pattern: "fn changing_a_file_outside_the_read_set_leaves_the_identity_alone()")
     && string_contains(s: fixture, pattern: "fn the_read_set_is_the_declared_members_and_no_corpus_root()")
     && string_contains(s: fixture, pattern: "fn the_census_reuse_key_is_keyed_on_the_derived_compiler_identity()")
-    && string_contains(s: fixture, pattern: "fn read_set_arm_preserves_pinned_identity_for_fixed_inputs()")
-    && string_contains(s: fixture, pattern: "fn read_set_and_source_subject_arms_give_different_identities()")
 }

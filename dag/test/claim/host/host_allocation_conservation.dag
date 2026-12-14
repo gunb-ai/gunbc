@@ -13,7 +13,7 @@ import std.realization_width { byte_size_saturating_sub }
 import std.optional { Optional, Present, Absent }
 import extdeps.cpu.ampere { altra_max_m12830_catalog }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
 import gunbc.live_deploy.served_slice_charge { host_served_deployment_claim, HostServedDeploymentClaim, ServedDeploymentNotPlaced, ServedDeploymentClaimResolved, ServedDeploymentClaimUnmeasured }
 import gunbc.serving.serving_reservation { host_memory_reserved }
 import gunbc.fleet.fleet_host_budget {
@@ -333,33 +333,26 @@ test fn committed_width_fits_on_every_host_with_an_established_charge() -> Bool 
 // THE SKIP ABOVE IS BOUNDED BY THIS ROW, and without it the check could go green by skipping every
 // host. A conditional that excuses a host from a wall is only honest if something independently
 // pins WHICH hosts it excuses -- otherwise "all established hosts conserve" is satisfied by there
-// being none, which is the vacuous-green shape this module already had to remove once. The excused host
-// is ken (host-e2d4b7), whose session reservation has no sizing row; srv2 was it until its split was
-// authored (operator rulings 2026-12-13, gunbc.design_ruling srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13 and srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13), and it is now charged like the others.
+// being none, which is the vacuous-green shape this module already had to remove once.
 test fn exactly_one_enrolled_host_lacks_an_established_session_charge() -> Bool {
-  !session_charge_is_established(host: operator_host_e2d4b7)
+  !session_charge_is_established(host: operator_host_srv2)
     && session_charge_is_established(host: operator_host_srv1)
-    && session_charge_is_established(host: operator_host_srv2)
     && session_charge_is_established(host: operator_host_srv3)
     && session_charge_is_established(host: operator_host_srv4)
 }
 
 // AND THE SKIPPED HOST MINTS NO VERDICT AT ALL, rather than a false one. This is the arm the
 // deleted host_session_slice_bytes would have answered by charging zero and reporting a
-// conservation result computed from a charge nobody established. Ken is the unsized host; srv2, charged
-// since its split was authored, now gets a real verdict -- its 53 GiB sessions slice beside 64 GiB of
-// residents leaves room for no slot, so it conserves at width 0 and oversubscribes at 5.
+// conservation result computed from a charge nobody established.
 test fn an_unsized_host_yields_no_committed_width_verdict() -> Bool {
-  (match live_conservation_at_width(
-    host: operator_host_e2d4b7,
+  match live_conservation_at_width(
+    host: operator_host_srv2,
     slots: 5,
-    control_plane: host_fabric_control_plane_claim(host: operator_host_e2d4b7)
+    control_plane: host_fabric_control_plane_claim(host: operator_host_srv2)
   ) {
     LiveConservationUnestablished { host: _, slots: _, cause: _ } => true
     LiveConservationEvaluated { host: _, slots: _, verdict: _ } => false
-  })
-    && conserves_at_width(host: operator_host_srv2, slots: 0)
-    && !conserves_at_width(host: operator_host_srv2, slots: 5)
+  }
 }
 
 // THE +1 CONTROL RUNS AGAINST host_memory_admitted_width, NOT AGAINST THE COMMITTED WIDTH, because
@@ -846,18 +839,12 @@ test fn a_session_free_host_reports_no_discriminator_rather_than_a_width() -> Bo
 
 // AN UNSIZED HOST REPORTS UNAVAILABLE FOR ITS OWN REASON, not a fabricated width. This is the arm
 // the deleted host_session_slice_bytes would have answered with a zero charge, producing a width
-// difference of zero and a silently green control. Ken is the unsized host. srv2, sized since its split
-// was authored, is the host where the session charge is decisive: without it srv2 would admit two slots,
-// with it none.
+// difference of zero and a silently green control.
 test fn an_unsized_host_reports_no_discriminator() -> Bool {
-  (match live_session_charge_discriminator(host: operator_host_e2d4b7) {
+  match live_session_charge_discriminator(host: operator_host_srv2) {
     LiveDiscriminatorFound { host: _, width_with: _, width_without: _, probe: _ } => false
     LiveDiscriminatorUnavailable { host: _, cause: _ } => true
-  })
-    && match live_session_charge_discriminator(host: operator_host_srv2) {
-      LiveDiscriminatorFound { host: _, width_with: w, width_without: wo, probe: _ } => w == 0 && wo > w
-      LiveDiscriminatorUnavailable { host: _, cause: _ } => false
-    }
+  }
 }
 
 // every_derived_width_matches_its_authored_copy AND ITS HELPER derived_width_matches_authored ARE
@@ -878,19 +865,13 @@ test fn an_unsized_host_reports_no_discriminator() -> Bool {
 // here the SUBJECT is gone, not merely the mechanism.
 //
 // WHAT SURVIVES AS THE EXECUTING EVIDENCE, so this is a transfer and not a subtraction: the three
-// rows below. the_srv2_width_derivation_is_zero_and_an_unsized_hosts_is_unestablished still discriminates
-// -- its unestablished half is about a host whose derivation cannot run at all, which no amount of
-// deriving makes true (ken now; srv2 until its split was authored (operator rulings 2026-12-13, gunbc.design_ruling srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13 and srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13), after which srv2 derives
-// zero) -- and
+// rows below. the_srv2_width_derivation_is_unestablished still discriminates -- it is about a host
+// whose derivation cannot run at all, which no amount of deriving makes true -- and
 // derived_width_reproduces_the_surviving_host_classes carries the class partition and the binding
 // axis.
 
-test fn the_srv2_width_derivation_is_zero_and_an_unsized_hosts_is_unestablished() -> Bool {
-  derived_width_is_unestablished(s: derived_memory_admitted_width(host: operator_host_e2d4b7))
-    && match derived_memory_admitted_width(host: operator_host_srv2) {
-      DerivedWidth { host: _, slots: n } => n == 0
-      DerivedWidthUnestablished { host: _, cause: _ } => false
-    }
+test fn the_srv2_width_derivation_is_unestablished() -> Bool {
+  derived_width_is_unestablished(s: derived_memory_admitted_width(host: operator_host_srv2))
 }
 
 // THE TWO CLASSES ARE NO LONGER LEGACY-VERSUS-MANAGED, and renaming this row is the honest half of
@@ -899,9 +880,10 @@ test fn the_srv2_width_derivation_is_zero_and_an_unsized_hosts_is_unestablished(
 // the large-memory side and left srv2 alone on the small one, so the surviving split is srv2 versus
 // everyone else and it is a split about DIMM population, not about residency.
 // srv2's AUTHORED 5 IS A HELD ALLOCATION, NOT A PROVEN MEMORY ADMISSION, and this row must not be
-// read as re-proving it. The derivation could not run on srv2 at all until its split was authored
-// (operator rulings 2026-12-13, gunbc.design_ruling srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13 and srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13); it now runs and answers ZERO, because the split leaves no runner room. The host whose
-// derivation cannot run is ken (host-e2d4b7), whose session reservation has no sizing row.
+// read as re-proving it. The derivation cannot run on srv2 at all, so the only honest statement
+// about its memory axis is that it is unestablished; the 5 that gunbc.runner.runner_slot_allocation still
+// carries is what the host is currently allocated while it is re-grounded, and nothing here
+// establishes it as the largest width the wall would pass.
 // THE 25 AND 29 THIS ROW PINNED ARE DELETED, AND THEY ARE A RECEIPT FOR THE RULE THE PARAGRAPH
 // ABOVE STATES (2026-09-18). They were the memory admissions at the 16 GiB slot; the 2026-09-13
 // transition moved the slot to 26 GiB, nothing updated them, and this witness has been RED ON MAIN
@@ -910,17 +892,13 @@ test fn the_srv2_width_derivation_is_zero_and_an_unsized_hosts_is_unestablished(
 // tree would age out the same way". It did, and no one noticed, which is the part worth recording.
 //
 // SO THE REPAIR DOES NOT RE-PIN TODAY'S NUMBERS, because that reproduces the defect with a fresh
-// date on it. What is asserted instead is the CLASS PARTITION the row is named for -- ken cannot
-// derive, srv2 derives zero, the other three derive a width -- plus the fact the module calls the headline: memory is no longer
+// date on it. What is asserted instead is the CLASS PARTITION the row is named for -- srv2 cannot
+// derive, the other three can -- plus the fact the module calls the headline: memory is no longer
 // the binding axis anywhere it can be computed. Both are relations rather than transcriptions, so
 // neither ages out when a slot size or a DIMM population moves; and the second goes RED exactly
 // when memory becomes binding again, which is the event a reader of this file needs to know about.
 test fn derived_width_reproduces_the_surviving_host_classes() -> Bool {
-  derived_width_is_unestablished(s: derived_memory_admitted_width(host: operator_host_e2d4b7))
-    && match derived_memory_admitted_width(host: operator_host_srv2) {
-      DerivedWidth { host: _, slots: n } => n == 0
-      DerivedWidthUnestablished { host: _, cause: _ } => false
-    }
+  derived_width_is_unestablished(s: derived_memory_admitted_width(host: operator_host_srv2))
     && derived_width_establishes(host: operator_host_srv1)
     && derived_width_establishes(host: operator_host_srv3)
     && derived_width_establishes(host: operator_host_srv4)
@@ -1037,8 +1015,6 @@ fn admitted_width_search(host: HostIdentity, control_plane: ByteSize) -> WidthSe
 // THE DISCRIMINATING RED. srv3 admits 29, so a search bounded at 3 is exactly the state the old fold
 // silently reported as a width -- and this row is the executed proof that it now refuses instead.
 // The positive control beside it is what stops the refusal from being satisfied by refusing always.
-// The unsized arm stands on ken (host-e2d4b7); srv2's search, sized since its split was authored
-// (operator rulings 2026-12-13, gunbc.design_ruling srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13 and srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13), resolves to zero.
 // THE ROOMY ARM ASKS THE SEARCH TO REPRODUCE THE PRODUCTION WIDTH, not to match a number typed in
 // beside it. Two independent routes to the same width -- a linear search against the conservation
 // wall, and gunbc.runner.runner_slot_allocation host_memory_admitted_width -- agree or this reds, which is
@@ -1062,9 +1038,8 @@ test fn saturation_refuses_rather_than_reporting_the_ceiling() -> Bool {
     WidthSearchSaturated { host: _, bound: _ } => false
     WidthSearchUnestablished { host: _, cause: _ } => false
   }
-  let unsized = admitted_width_is_unestablished(host: operator_host_e2d4b7, control_plane: byte_size(0))
-  let srv2_zero = admitted_width_charging(host: operator_host_srv2, control_plane: byte_size(0)) == 0
-  short && roomy && unsized && srv2_zero
+  let unsized = admitted_width_is_unestablished(host: operator_host_srv2, control_plane: byte_size(0))
+  short && roomy && unsized
 }
 
 // AND THE FLEET DOES NOT SATURATE THE REAL BOUND TODAY. This is the quiet guard: mechanism exists,
@@ -1158,13 +1133,8 @@ data control_plane_probe_bytes: ByteSize = byte_size(2147483648)
 // specifically. That is acceptable because the exact clause establishes the charge is applied and is
 // linear in its size, which is the property a sub-slot monotonicity was standing in for; it is not
 // acceptable to pretend the coverage is identical.
-// THE UNESTABLISHED HOST IS KEN NOW, AND srv2 HAS NO SLOT TO LOSE. srv2 was the unestablished conjunct
-// until its split was authored (operator rulings 2026-12-13, gunbc.design_ruling srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13 and srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13); its search now resolves to zero with or without the
-// probe charge, so a full slot charge cannot cost it one, and that is asserted rather than omitted.
 test fn the_control_plane_reaches_the_commitment_only_where_memory_still_binds() -> Bool {
-  admitted_width_is_unestablished(host: operator_host_e2d4b7, control_plane: control_plane_probe_bytes)
-    && admitted_width_charging(host: operator_host_srv2, control_plane: control_plane_probe_bytes) == 0
-    && !a_full_slot_charge_costs_exactly_one_slot(host: operator_host_srv2)
+  admitted_width_is_unestablished(host: operator_host_srv2, control_plane: control_plane_probe_bytes)
     && a_full_slot_charge_costs_exactly_one_slot(host: operator_host_srv1)
     && a_full_slot_charge_costs_exactly_one_slot(host: operator_host_srv3)
     && a_full_slot_charge_costs_exactly_one_slot(host: operator_host_srv4)
@@ -1185,12 +1155,10 @@ fn a_full_slot_charge_costs_exactly_one_slot(host: HostIdentity) -> Bool {
 // reports saturation as -1 and an unestablished host as -2, so a row comparing it to a positive
 // literal would have read those two failure codes as "not 25" and reported them identically to a
 // width that merely moved. Requiring a positive width separates a search that answered from a search
-// that could not. srv2 answers ZERO since its split was authored (operator rulings 2026-12-13, gunbc.design_ruling srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13 and srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13) -- a resolved search, not
-// either failure code -- and ken is the host whose search cannot answer.
+// that could not.
 test fn the_uncharged_widths_are_what_the_charged_ones_are_measured_against() -> Bool {
   admitted_width_charging(host: operator_host_srv1, control_plane: byte_size(0)) > 0
-    && admitted_width_charging(host: operator_host_srv2, control_plane: byte_size(0)) == 0
-    && admitted_width_is_unestablished(host: operator_host_e2d4b7, control_plane: byte_size(0))
+    && admitted_width_is_unestablished(host: operator_host_srv2, control_plane: byte_size(0))
     && admitted_width_charging(host: operator_host_srv3, control_plane: byte_size(0)) > 0
     && admitted_width_charging(host: operator_host_srv4, control_plane: byte_size(0)) > 0
 }

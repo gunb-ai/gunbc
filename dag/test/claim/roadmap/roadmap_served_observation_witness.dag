@@ -12,7 +12,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
 }
 import gunbc.roadmap.roadmap_serve { roadmap_serve_route_specs, ObservationJsonHandler }
 import gunbc.roadmap.roadmap_served_observation {
-  ServedObservationKind, DailyPage, AttemptsJson, WorkflowJson, SessionsJson, ProjectionJson,
+  ServedObservationKind, DailyPage, AttemptsJson, WorkflowJson, SessionsJson,
   ServedObservationSurface,
   ServedObservationSnapshot,
   ServedObservationEntry,
@@ -43,8 +43,6 @@ import gunbc.roadmap.roadmap_served_observation {
   served_observation_entry_for,
   served_observation_standing_json_value,
   served_observation_standing_http_status,
-  served_observation_projection_surface_for_instance,
-  ServedObservationAccount,
   ServedObservationSource,
 }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
@@ -54,8 +52,6 @@ import std.measure { Second, second_count }
 import gunbc.roadmap.roadmap_event_carrier {
   AllEventsRead, AllEventsReadRefused, CarrierClosed, SnapshotCloseFailed,
 }
-import gunbc.roadmap.roadmap_event_log { RoadmapStandings, StandingsUnobserved }
-import std.algebra { string_contains }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -555,38 +551,6 @@ test fn standing_and_surface_consume_freshness_from_supplied_events() -> Bool {
     && marked_by_age.status == 409 && marked_by_age.body == fixture_daily_body
     && marked_unparseable.status == 409
     && unread_r.status == 503 && string_contains(s: unread_r.body, pattern: "ServedObservationFreshnessUnread")
-}
-
-// THE ACQUISITION REFUSAL CARRIES NO CLAIM REPORT (review 6323109805, nonblocking note). The projection has
-// TWO refusal shapes and they are not interchangeable. When the log WAS read and the timeline cannot be drawn,
-// the claim report rides the refused document (roadmap_work_item_projection_witness pins that, forked history
-// and all). When the log was NEVER admitted -- the carrier refused the snapshot and the tick holds
-// AllEventsReadRefused -- there is nothing to stand a claim report on, and the honest document is the refusal
-// ALONE: refused{step,reason} and no "claims" member at all. Driving the document builder with empty
-// envelopes is NOT this branch (that is a timeline refusal over a log that was read), so the row drives the
-// served surface exactly as the tick does: instance, clock text, one account whose events refuse.
-test fn the_acquisition_refusal_serves_no_claim_report() -> Bool {
-  match served_observation_projection_surface_for_instance(
-    instance: srv1_live_dashboard_instance(),
-    observed_at: "2026-12-14T09:00:00Z",
-    account: ServedObservationAccount {
-      source: fixture_source(),
-      standings: StandingsUnobserved { reason: "the account under this fixture never reached a standing read" },
-      events: AllEventsReadRefused { step: "snapshot", reason: "the carrier refused the event snapshot" },
-    },
-  ) {
-    ServedObservationSurface { kind: kind, status: status, body: body } =>
-      kind == ProjectionJson
-      && status == 503
-      && string_contains(s: body, pattern: "roadmap-work-item-projection/v1")
-      && string_contains(s: body, pattern: "\"refused\"")
-      && string_contains(s: body, pattern: "\"snapshot\"")
-      && string_contains(s: body, pattern: "the carrier refused the event snapshot")
-      // NO claim report on an unadmitted log -- not an empty one, not a stale one: absent.
-      && !string_contains(s: body, pattern: "\"claims\"")
-      && !string_contains(s: body, pattern: "meets_replan_criterion")
-      && !string_contains(s: body, pattern: "\"rows\"")
-  }
 }
 
 fn belt_horizon_fixture() -> Second {

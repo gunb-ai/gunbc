@@ -1,27 +1,21 @@
 module test.claim.printed_chassis_manufacturing_manifest_livetree_witness
 
-import std.types { String, Bool, Int, List }
-import gunbc.instruments.multi_module_compile_fixture {
-  measure_occurrences,
-  CompileFixtureRow,
-  CensusCmp,
-  census_relation_count_delta,
-  cmp_at_least,
-  cmp_eq,
-  delta_cmp_at_least,
-  inline_fixture_module,
-  row_census_pair,
-  row_count,
-  selector_located,
-  severity_blocking,
-  single_module_fixture,
+import gunbc.compile_diagnostic_census {
+  CompileDiagnosticCensus,
+  CompileDiagnosticCensusRow,
+  CensusObserved,
+  CensusNotRunnable,
+  census_blocking_rows,
+  census_rows_of_class,
+  census_total_count
 }
+import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// ReadsLiveTree IS TRUTHFUL AND IT NO LONGER MEANS NON-GATING. the runner's compiled-fixture route
-// resolves synthetic sources against the checkout at the claim's revision, so the declaration is the honest one. What
+// ReadsLiveTree IS TRUTHFUL AND IT NO LONGER MEANS NON-GATING. compile_dag_diagnostic_census
+// resolves synthetic sources against the live checkout, so the declaration is the honest one. What
 // changed is what it BUYS. It used to route the file to RequiredFloorDisposition DeclinedLiveTree --
 // discovered, declined, never run -- and an earlier draft of this annotation said exactly that.
 // v2.workflow.required_floor has since DELETED that arm at the root: the interpreter's
@@ -70,40 +64,44 @@ data forged_source: String = "module probe_manifest_forged_admitted\nimport prod
 
 data lawful_source: String = "module probe_manifest_lawful_admitted\nimport product.printed_chassis.manufacturing_manifest { AdmittedPrinterAsset }\nimport product.placement_supply { PhysicalAsset, PhysicalAssetIdentity }\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\nfn lawful(value: AdmittedPrinterAsset) -> AdmittedPrinterAsset {\n  value\n}\n"
 
-// EVERY ASSERTION BELOW READS AN EXECUTED RUNNER ROW. An unrunnable fixture reports UNOBSERVED,
-// which is never an admitted read -- the negative-count discipline of the fold route (a harness that
-// never ran satisfies no witness) carries over unchanged.
-fn seal_violation_row(source: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
-    selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedPrinterAsset", severity: severity_blocking()),
-    cmp: cmp,
-    k: k,
-  measure: measure_occurrences())
+fn rows_of_subject(rows: List<CompileDiagnosticCensusRow>, wanted: String) -> List<CompileDiagnosticCensusRow> {
+  rows |> filter(r => r.subject_name == wanted)
+}
+
+// -1 on the NotRunnable arm, so a harness that never ran satisfies no witness below: every assertion
+// here compares against a non-negative quantity.
+fn seal_violation_count(source: String) -> Int {
+  match compile_dag_diagnostic_census(source) {
+    CensusObserved { rows: rows } => census_total_count(
+      rows: rows_of_subject(
+        rows: census_rows_of_class(
+          rows: census_blocking_rows(rows: rows),
+          wanted: "SoleConstructorViolation"
+        ),
+        wanted: "AdmittedPrinterAsset"
+      )
+    )
+    CensusNotRunnable { cause: _ } => 0 - 1
+  }
 }
 
 // THE SEAL THE MANIFEST'S HEADER CLAIMS, MEASURED RATHER THAN ASSERTED. That header bills
 // AdmittedPrinterAsset as a value only a join against the authority can mint; if a foreign module
 // can write the record literal, admit_printer_asset is a validator every consumer may bypass and the
 // claimed rung is inflated. Review 59176 flagged exactly that the claim had no evidence naming it.
-test fn w_a_foreign_record_literal_of_the_admitted_printer_refuses() -> CompileFixtureRow {
-  seal_violation_row(source: forged_source, cmp: cmp_at_least(), k: 1)
+test fn w_a_foreign_record_literal_of_the_admitted_printer_refuses() -> Bool {
+  seal_violation_count(source: forged_source) >= 1
 }
 
 // The positive control. Same imports, same closure, no record literal: it proves the type resolves
 // and is legally nameable from a foreign module, so the red above is the literal being refused
 // rather than the import failing.
-test fn w_lawful_foreign_use_of_the_admitted_printer_is_unsealed() -> CompileFixtureRow {
-  seal_violation_row(source: lawful_source, cmp: cmp_eq(), k: 0)
+test fn w_lawful_foreign_use_of_the_admitted_printer_is_unsealed() -> Bool {
+  seal_violation_count(source: lawful_source) == 0
 }
 
 // The differential. The two counts above could both be satisfied by a census dominated by the shared
 // closure; the subtraction states that the forged literal is the whole difference.
-test fn w_the_printer_seal_is_the_only_difference_between_the_sources() -> CompileFixtureRow {
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: forged_source)),
-    source_b: lawful_source,
-    relation: census_relation_count_delta(selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedPrinterAsset", severity: severity_blocking()), cmp: delta_cmp_at_least(), k: 1,
-  measure: measure_occurrences())
-  )
+test fn w_the_printer_seal_is_the_only_difference_between_the_sources() -> Bool {
+  seal_violation_count(source: forged_source) - seal_violation_count(source: lawful_source) >= 1
 }
