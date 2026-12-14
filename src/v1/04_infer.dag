@@ -4575,8 +4575,11 @@ fn v1_union_string_names(base: List<String>, extra: List<String>) -> List<String
 // a second place for the relation to drift -- the exact failure the ruling was written against.
 // So the memo settles against THIS exported authority instead: one relation, consulted, not
 // restated, at every memo probe on both routes.
-// THE FIELD GRAIN IS THE CHECKER'S OWN PROVENANCE-FREE VIEW of a typed node: name, ident, the
-// ORDERED child forest, the ORDERED param forest. Spans, occurrence identity and inferred
+// THE FIELD GRAIN IS THE CHECKER'S OWN VIEW of a typed node at a keyed position: name, ident OR
+// the established declaration identity (std.decl_ref's display key the checker stamps -- and
+// node_with_declaration CLEARS ident when it stamps, so the declaration arm is that identity's
+// only home: same-leaf nodes with different declarations MUST NOT share a memo id), the ORDERED
+// child forest, the ORDERED param forest. Spans, occurrence identity and inferred
 // annotations are deliberately absent, so two renderings of one instantiation agree; everything the
 // checker can observe at a keyed position splits the identity. ORDER IS PART OF THE IDENTITY (the
 // #17676 collision lesson): a permutation of ordered children is a different type to the checker
@@ -4614,8 +4617,11 @@ fn key_retention_instantiation_identity(entries: List<KeyRetentionInstantiationE
   folded.digest as String
 }
 
-// The provenance-free grain documented at `key_retention_instantiation_identity`: name, ident,
-// ORDERED children, ORDERED params -- each step a declared combine. ORDER IS SIGNIFICANT: the
+// The node grain documented at `key_retention_instantiation_identity`: name, ident-or-established-
+// declaration-identity, ORDERED children, ORDERED params -- each step a declared combine. A node
+// the checker stamped with a declaration folds that identity (display key, std.decl_ref) in place
+// of its cleared ident, so two same-leaf nodes with different declarations -- different
+// realizations -- cannot share a digest (round-5 P1-1(b)). ORDER IS SIGNIFICANT: the
 // fold is positional, so a permutation of ordered children -- which the bare occurrence
 // content_hash does NOT separate (its step fold sorts labelled children; the #17676 collision
 // witness) -- lands on a different digest here, as `node_equal_ignoring_provenance` demands.
@@ -4631,8 +4637,27 @@ fn key_retention_node_hash(n: Node) -> Fnv1a64Structural {
     Present { value: v } => content_hash_combine_structural(left: kind_base, right: content_hash_atom(value: to_string(value: v) as NonEmptyStr))
     Absent => content_hash_combine_structural(left: kind_base, right: content_hash_atom(value: ^v1_key_retention_absent_ident))
   }
+  // THE ESTABLISHED DECLARATION IDENTITY RIDES THE FOLD (round-5 P1-1(b), 2026-12-14): a leaf the
+  // checker stamps carries its identity in `declaration`, NOT in `ident` -- node_with_declaration
+  // CLEARS ident when it stamps -- so without this arm two same-leaf nodes bearing DIFFERENT
+  // declarations share a memo id while the realization answers differently (the empty-stack
+  // counterexample `store<K>(m, key, sample: NodeOccurrence)` instantiated at NodeOccurrence vs a
+  // same-leaf plain key type). The identity consumed is the one the checker itself established and
+  // every key path already reads -- std.decl_ref declaration_ref_display_key. No new identity, no
+  // restated relation (single_authority): the fold just consumes it. A node with no stamped
+  // declaration folds the absent marker; its ident arm carries whatever identity it has.
+  let with_decl = match n.declaration {
+    Present { value: d } => content_hash_combine_structural(
+      left: with_ident,
+      right: content_hash_combine_structural(
+        left: content_hash_atom(value: ^v1_key_retention_decl_begin),
+        right: content_hash_atom(value: declaration_ref_display_key(ref: d) as NonEmptyStr)
+      )
+    )
+    Absent => content_hash_combine_structural(left: with_ident, right: content_hash_atom(value: ^v1_key_retention_absent_declaration))
+  }
   let children_folded = n.children |> fold(
-    init: content_hash_combine_structural(left: with_ident, right: content_hash_atom(value: ^v1_key_retention_children_begin)),
+    init: content_hash_combine_structural(left: with_decl, right: content_hash_atom(value: ^v1_key_retention_children_begin)),
     f: (acc, c) => content_hash_combine_structural(left: acc, right: key_retention_node_hash(n: c))
   )
   n.params |> fold(

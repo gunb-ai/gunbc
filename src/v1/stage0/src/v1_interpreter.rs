@@ -18438,6 +18438,44 @@ mod key_retention_memo_identity_tests {
         );
     }
 
+    // SAME LEAF, DIFFERENT DECLARATION SPLITS THE IDENTITY (round-5 P1-1(b), 2026-12-14):
+    // `node_with_declaration` CLEARS `ident` when it stamps, so the carried declaration is a
+    // stamped node's identity's only home. Two same-leaf nodes (`Key`) bearing DIFFERENT
+    // declarations are different realizations -- the realization judgment answers them
+    // differently (one is the admitted key type, the other a plain one) -- so they must NOT
+    // share a memo id. Discriminating: deleting the declaration arm of the fold lands both on
+    // the absent-declaration atom with ident already cleared, and the digests collide. The
+    // positive pair (same declaration, separate allocations) keeps equal ones sharing.
+    #[test]
+    fn same_leaf_different_declaration_splits_the_identity() {
+        let stamp = |module_path: &str, decl_name: &str| {
+            let mut n = (*leaf("Key")).clone();
+            n.declaration = Some(crate::std_decl_ref::decl_ref(
+                module_path.to_string(),
+                decl_name.to_string(),
+            ));
+            Rc::new(n)
+        };
+        let left = stamp("v2.std.node", "NodeOccurrence");
+        let right = stamp("v2.compiler.emit_info", "NodeOccurrence");
+        let right_again = stamp("v2.compiler.emit_info", "NodeOccurrence");
+        assert_ne!(
+            Rc::as_ptr(&left),
+            Rc::as_ptr(&right),
+            "fixtures must be distinct allocations"
+        );
+        assert_ne!(
+            key_retention_node_hash(left.clone()).digest,
+            key_retention_node_hash(right.clone()).digest,
+            "same leaf, different established declarations are different realizations and must not share a memo entry"
+        );
+        assert_eq!(
+            key_retention_node_hash(right_again).digest,
+            key_retention_node_hash(right).digest,
+            "the same declaration rendered twice must share one memo entry"
+        );
+    }
+
     // THE ASSOCIATION IS THE IDENTITY: {K: Edge, V: String} and {K: String, V: Edge} are
     // different instantiations (not an unordered set of substituted types).
     #[test]
@@ -19095,11 +19133,21 @@ mod key_retention_call_entry_tests {
         );
     }
 
-    // CONTROL (a), round 5 (side-chat P1-1): ONE callee at TWO instantiations from one shape
-    // of call site. Push-time resolution records RESOLVED instantiations, so the memo ids of
-    // the admitted (NodeOccurrence) and plain (Int) activations DIFFER -- the raw-record ids
-    // collided here and the allocation-keyed memo could serve one instantiation's answer to
-    // the other. The fixture asserts both answers; this control observes the ids.
+    // CONTROL (a), round 5 amendment (side-chat P1-1): ONE forwarded occurrence under TWO
+    // caller instantiations, both executing THE SAME CALL EXPRESSION -- the single call to
+    // `kgr_store_and_overwrite` in `kgr_one_call_site_relay`'s body. What is observed is the
+    // PRODUCTION instantiation component of THAT callee's eval-call-memo key
+    // (`EvalRecomputeKey::instantiation`, produced by `key_retention_instantiation_ids` from
+    // the frame the production push installed): keyed by the callee definition node found in
+    // the resolved graph, NOT by any test-recomputed hash. Under one call expression the args
+    // component already differs by value, so the only component that can separate the two
+    // entries for this fn_ptr is the resolved instantiation vector. Discriminating in both
+    // directions: delete the instantiation component and no non-empty vector is recorded (the
+    // filter yields nothing); record RAW forwarding entries and the two activations hash the
+    // relay's binder node -- identical vectors, the set collapses to one. The old control read
+    // the allocation-keyed memo across all functions (whose keys carry argument allocation ids
+    // and whose roster never admits this callee) at two DIFFERENT call expressions; it passed
+    // with the instantiation component deleted. This one cannot.
     #[test]
     fn two_instantiations_of_one_callee_get_distinct_memo_ids() {
         let mut root = std::env::current_dir().expect("a test process has a working directory");
@@ -19133,23 +19181,26 @@ mod key_retention_call_entry_tests {
             matches!(value, Value::Bool(true)),
             "the admitted arm keeps the representative and the plain arm keeps the ordinary insert"
         );
-        let ids: Vec<Vec<u64>> = ctx
-            .allocation_keyed_memo
+        // The callee's DEFINITION node, as the resolved graph holds it -- the very Rc the
+        // production call path hands to `eval_recompute_key` as `fn_node`.
+        let callee_ptr = ctx
+            .modules
+            .iter()
+            .flat_map(|m| m.items.iter())
+            .find(|item| item.name == "kgr_store_and_overwrite" && item.body.is_some())
+            .map(|item| Rc::as_ptr(item) as usize)
+            .expect("the fixture defines kgr_store_and_overwrite as a function item");
+        let vecs: std::collections::HashSet<Vec<u64>> = ctx
+            .eval_call_memo
             .borrow()
             .map
-            .iter()
-            .filter_map(|(k, _)| {
-                if k.1.is_empty() {
-                    None
-                } else {
-                    Some(k.1.clone())
-                }
-            })
+            .keys()
+            .filter(|k| k.fn_ptr == callee_ptr && !k.instantiation.is_empty())
+            .map(|k| k.instantiation.clone())
             .collect();
-        let distinct: std::collections::HashSet<Vec<u64>> = ids.iter().cloned().collect();
         assert!(
-            distinct.len() >= 2,
-            "one callee at two instantiations must produce at least two DISTINCT resolved-record memo ids, got {ids:?}"
+            vecs.len() >= 2,
+            "ONE call expression executed under two caller instantiations must record the production instantiation component (EvalRecomputeKey::instantiation) for THAT callee twice, distinctly; deleting the component empties it and raw (unresolved) forwarding entries collapse the two activations onto one vector (got {vecs:?})"
         );
     }
 
@@ -19173,6 +19224,48 @@ mod key_retention_call_entry_tests {
         // innermost frame (the mechanism the round-4 tail control measured at peak 1) -- so
         // the claim is the entry's existence plus the equality-sensitive lookups above,
         // which only pass when every recursion level kept THE representative from the entry.
+        assert!(
+            peak >= 1,
+            "the recursion installed no demanded key-retention entry at all"
+        );
+    }
+
+    // CONTROL (b) TAIL, per activation (side-chat round 5 amendment): every activation --
+    // including the recursive ones -- writes to a FRESH, UNADMITTED map created in its own
+    // body, and each activation's equality-sensitive `kept` verdict folds into the returned
+    // Bool. A recursive activation that failed to resolve its forwarded key through its own
+    // installed record would reach the boundary with a binder no record answers (located
+    // refusal -> the run errors) or answer through the plain structural bridge (re-key ->
+    // `kept` false), and the Bool flips. The peak count is NOT the observation (tail frame
+    // reuse legitimately continues later activations inside the innermost frame); the
+    // observation is per-activation, below the point where any outer insert could have
+    // admitted the map.
+    #[test]
+    fn tail_recursion_per_activation_keeps_the_representative_at_every_activation() {
+        let (value, peak) = kgr_run("kgr_tail_recursion_per_activation_keeps_the_representative");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "every tail activation kept the representative through ITS OWN resolved record on a fresh unadmitted map"
+        );
+        assert!(
+            peak >= 1,
+            "the recursion installed no demanded key-retention entry at all"
+        );
+    }
+
+    // CONTROL (b) NON-TAIL, per activation (side-chat round 5 amendment: "add ordinary
+    // (non-tail) recursion as its own control"): the self-call runs FIRST and this level's
+    // writes execute AFTER it returns -- the child's frame is popped and this activation's
+    // frame is still installed -- over a fresh unadmitted map built in this body. Same
+    // per-activation fold: a recursive activation whose forwarded key went unresolved flips
+    // the Bool, and no outer activation's insert can have admitted these maps.
+    #[test]
+    fn non_tail_recursion_per_activation_keeps_the_representative_at_every_activation() {
+        let (value, peak) = kgr_run("kgr_non_tail_recursion_per_activation_keeps_the_representative");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "every non-tail activation kept the representative through ITS OWN resolved record on a fresh unadmitted map"
+        );
         assert!(
             peak >= 1,
             "the recursion installed no demanded key-retention entry at all"

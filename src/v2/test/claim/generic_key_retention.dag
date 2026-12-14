@@ -11,6 +11,8 @@ import test.fixture.generic_key_retention {
   kgr_two_instantiations_one_call_site_distinct_results,
   kgr_generic_overwrite_keeps_the_original_representative,
   kgr_two_binders_with_nested_forwarding_keep_both_representatives,
+  kgr_tail_recursion_per_activation_keeps_the_representative,
+  kgr_non_tail_recursion_per_activation_keeps_the_representative,
   kgr_unadmitted_instantiation_keeps_ordinary_behaviour
 }
 
@@ -79,9 +81,12 @@ test fn function_value_through_a_callable_parameter_with_permuted_arguments_keep
   kgr_function_value_through_a_callable_parameter_with_permuted_arguments_keeps_the_representative()
 }
 
-// The two-instantiations arm (side-chat control (a), round 5): one callee, two instantiations
-// at one shape of call site; the admitted and plain arms answer differently, and the dt control
-// beside this one observes their memo ids differ (resolved-record ids -- push-time resolution).
+// The two-instantiations arm (side-chat control (a), round 5 amendment): ONE forwarded
+// occurrence under TWO caller instantiations, both executing the SAME call expression -- the
+// single call to the callee in `kgr_one_call_site_relay`'s body. The admitted and plain arms
+// answer differently; the dt control beside this one observes the PRODUCTION instantiation
+// component of that callee's eval-call-memo key (the resolved record from the push) taking two
+// distinct values under the one call expression.
 
 test fn two_instantiations_one_call_site_distinct_results() -> Bool {
   kgr_two_instantiations_one_call_site_distinct_results()
@@ -93,6 +98,20 @@ test fn two_instantiations_one_call_site_distinct_results() -> Bool {
 
 test fn recursive_self_forwarding_keeps_the_representative() -> Bool {
   kgr_recursive_self_forwarding_keeps_the_representative()
+}
+
+// The per-activation recursion arms (side-chat controls (b), round 5 amendment): TAIL and
+// NON-TAIL self-recursion where every activation writes to a fresh, unadmitted map built in its
+// own body, so the discriminating verdict is produced AT the recursive activation by that
+// activation's installed frame record -- not upstream where an outer insert admitted the map
+// before the recursion began.
+
+test fn tail_recursion_per_activation_keeps_the_representative() -> Bool {
+  kgr_tail_recursion_per_activation_keeps_the_representative()
+}
+
+test fn non_tail_recursion_per_activation_keeps_the_representative() -> Bool {
+  kgr_non_tail_recursion_per_activation_keeps_the_representative()
 }
 
 // A DEMANDED callee under a NOT-DEMANDED generic caller (round 5): the relay installs no frame;

@@ -370,12 +370,28 @@ fn kgr_unadmitted_instantiation_keeps_ordinary_behaviour() -> Bool {
     && kgr_probe_single_key_rank_is_written(written)
 }
 
-// CONTROL 6a (side-chat control (a), round 5): ONE callee, TWO instantiations, one shape of
-// call site. The admitted (NodeOccurrence) arm keeps the first representative through the
-// overwrite; the plain (Int) arm keeps today's ordinary insert -- two entries, authored
-// values. The dt control pairs this with the memo: the resolved-record ids (round-5 push-time
-// resolution) must DIFFER between the two, so neither instantiation can serve the other from
-// the allocation-keyed memo (raw-record ids collided here -- side-chat P1-1 round 4).
+// The ONE SHAPE OF CALL SITE (side-chat P1-1 round 5): both instantiations of the callee
+// execute at THE SAME call expression -- the single call to `kgr_store_and_overwrite` written
+// in this relay's body. The relay writes, so it is demanded and installs its own frame; the
+// callee's binder arrives RAW (forwarded from the relay's own parameter `T`), so the callee's
+// recorded entry can only be the caller frame's resolved instantiation -- exactly the
+// production component the dt control observes. Two direct calls at the top level would be two
+// call expressions; "one shape of call site" is not one here, and the review (round 5) named
+// that as the defect.
+fn kgr_one_call_site_relay<T>(m: Map<T, Int>, first: T, equivalent: T) -> Map<T, Int> {
+  let seeded = map_insert(m: m, key: first, value: 1)
+  kgr_store_and_overwrite(m: seeded, first: first, equivalent: equivalent)
+}
+
+// CONTROL 6a (side-chat control (a), round 5 amendment): ONE forwarded occurrence under TWO
+// caller instantiations, both executing the SAME call expression to the callee. The admitted
+// (NodeOccurrence) caller keeps the first representative through the overwrite; the plain
+// (Int) caller keeps today's ordinary insert -- two entries, authored values. The dt control
+// beside this one observes the PRODUCTION instantiation component of that callee's memo key:
+// under the same call expression (same callee definition node, same call node) the only
+// component that can separate the two entries is the resolved instantiation vector -- delete
+// the resolution or the component and the two vectors collide (raw records hashed the binder
+// node: identical), or empty out and the control's non-empty demand fails.
 fn kgr_two_instantiations_one_call_site_distinct_results() -> Bool {
   let stored = kgr_occurrence(
     name: ^kgr_memo,
@@ -389,8 +405,8 @@ fn kgr_two_instantiations_one_call_site_distinct_results() -> Bool {
     child_at: 500,
     decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 599 } } }
   )
-  let admitted = kgr_store_and_overwrite(m: empty_map(), first: stored, equivalent: equivalent)
-  let plain = kgr_store_and_overwrite(m: empty_map(), first: 1, equivalent: 2)
+  let admitted = kgr_one_call_site_relay(m: empty_map(), first: stored, equivalent: equivalent)
+  let plain = kgr_one_call_site_relay(m: empty_map(), first: 1, equivalent: 2)
   map_lookup(m: admitted, key: stored) == Present { value: 9 }
     && kgr_single_entry_holds_the_first_key(entries: admitted)
     && map_lookup(m: plain, key: 1) == Present { value: 7 }
@@ -464,6 +480,120 @@ fn kgr_recursive_self_forwarding_keeps_the_representative() -> Bool {
   let written = kgr_store_recursive(m: empty_map(), key: stored, equivalent: equivalent, remaining: 3)
   map_lookup(m: written, key: stored) == Present { value: 9 }
     && kgr_single_entry_holds_the_first_key(entries: written)
+}
+
+// CONTROL 6b-both-kinds (side-chat controls (b), round 5 amendment): the DISCRIMINATING
+// OBSERVATION SITS AT THE RECURSIVE ACTIVATION. In `kgr_store_recursive` the map is admitted at
+// the FIRST activation, so the deeper operations answer through the admitted-carrier path and a
+// broken recursive-frame resolution would go unseen (peak counts are not an observation either).
+// Here EVERY activation writes to its OWN FRESH, UNADMITTED map -- one seed per activation, all
+// created empty at the entry and consumed by exactly the activation that inserts into them --
+// and each activation's equality-sensitive `kept` verdict folds into the returned Bool. A
+// recursive activation that failed to resolve its forwarded key would reach the boundary with a
+// binder no record answers (located refusal -> the run errors) or answer through the plain
+// structural bridge (re-key -> `kept` false), and the result flips. The seeds ride PARAMETERS
+// (`Map<K, Int>`): the map key's declaring identity is then the activation's own binder, which
+// its installed frame answers -- the delivered establishment shape. (Creating the fresh map with
+// `empty_map()` INSIDE the generic body keys it by `std.algebra::empty_map::<K>`, an identity no
+// frame holds -- the boundary's located refusal fires. That shape is an open capability horizon,
+// not this control's claim.) The tail shape keeps the recursive call as the last expression of
+// its arm (the accumulation rides `so_far` down, so nothing follows the call); the non-tail shape
+// runs the self-call FIRST and performs this level's writes AFTER it returns, with the child's
+// frame popped and this frame still installed.
+
+fn kgr_per_activation_seed<K>(remaining: Int, seed0: Map<K, Int>, seed1: Map<K, Int>, seed2: Map<K, Int>, seed3: Map<K, Int>) -> Map<K, Int> {
+  match remaining == 3 {
+    true => seed0
+    false => match remaining == 2 {
+      true => seed1
+      false => match remaining == 1 {
+        true => seed2
+        false => seed3
+      }
+    }
+  }
+}
+
+fn kgr_tail_recursive_per_activation<K>(key: K, equivalent: K, seed0: Map<K, Int>, seed1: Map<K, Int>, seed2: Map<K, Int>, seed3: Map<K, Int>, remaining: Int, so_far: Bool) -> Bool {
+  let my_seed = kgr_per_activation_seed(remaining: remaining, seed0: seed0, seed1: seed1, seed2: seed2, seed3: seed3)
+  let local = map_insert(m: my_seed, key: key, value: 7)
+  let overwritten = map_insert(m: local, key: equivalent, value: 9)
+  let kept = map_lookup(m: overwritten, key: key) == Present { value: 9 }
+    && kgr_single_entry_holds_the_first_key(entries: overwritten)
+  let all = so_far && kept
+  match remaining > 0 {
+    true => kgr_tail_recursive_per_activation(key: key, equivalent: equivalent, seed0: seed0, seed1: seed1, seed2: seed2, seed3: seed3, remaining: remaining - 1, so_far: all)
+    false => all
+  }
+}
+
+fn kgr_non_tail_recursive_per_activation<K>(key: K, equivalent: K, seed0: Map<K, Int>, seed1: Map<K, Int>, seed2: Map<K, Int>, seed3: Map<K, Int>, remaining: Int) -> Bool {
+  let my_seed = kgr_per_activation_seed(remaining: remaining, seed0: seed0, seed1: seed1, seed2: seed2, seed3: seed3)
+  match remaining > 0 {
+    true => {
+      let deeper = kgr_non_tail_recursive_per_activation(key: key, equivalent: equivalent, seed0: seed0, seed1: seed1, seed2: seed2, seed3: seed3, remaining: remaining - 1)
+      let local = map_insert(m: my_seed, key: key, value: 7)
+      let overwritten = map_insert(m: local, key: equivalent, value: 9)
+      let kept = map_lookup(m: overwritten, key: key) == Present { value: 9 }
+        && kgr_single_entry_holds_the_first_key(entries: overwritten)
+      kept && deeper
+    }
+    false => {
+      let local = map_insert(m: my_seed, key: key, value: 7)
+      let overwritten = map_insert(m: local, key: equivalent, value: 9)
+      map_lookup(m: overwritten, key: key) == Present { value: 9 }
+        && kgr_single_entry_holds_the_first_key(entries: overwritten)
+    }
+  }
+}
+
+fn kgr_tail_recursion_per_activation_keeps_the_representative() -> Bool {
+  let stored = kgr_occurrence(
+    name: ^kgr_tail_rec,
+    at: 9,
+    child_at: 900,
+    decl: NotADeclaration
+  )
+  let equivalent = kgr_occurrence(
+    name: ^kgr_tail_rec,
+    at: 9,
+    child_at: 900,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 999 } } }
+  )
+  kgr_tail_recursive_per_activation(
+    key: stored,
+    equivalent: equivalent,
+    seed0: empty_map(),
+    seed1: empty_map(),
+    seed2: empty_map(),
+    seed3: empty_map(),
+    remaining: 3,
+    so_far: true
+  )
+}
+
+fn kgr_non_tail_recursion_per_activation_keeps_the_representative() -> Bool {
+  let stored = kgr_occurrence(
+    name: ^kgr_nt_rec,
+    at: 10,
+    child_at: 1000,
+    decl: NotADeclaration
+  )
+  let equivalent = kgr_occurrence(
+    name: ^kgr_nt_rec,
+    at: 10,
+    child_at: 1000,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 1099 } } }
+  )
+  kgr_non_tail_recursive_per_activation(
+    key: stored,
+    equivalent: equivalent,
+    seed0: empty_map(),
+    seed1: empty_map(),
+    seed2: empty_map(),
+    seed3: empty_map(),
+    remaining: 3
+  )
 }
 
 // CONTROL 5 -- the function-value arity join (side-chat P1-2): a DEMANDED generic fn is bound as a
