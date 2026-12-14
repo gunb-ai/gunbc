@@ -1,0 +1,26 @@
+module v2.test.fixture.native_test_realization_call_counterpart
+
+// THE SLICE'S SUBJECT, BROKEN COUNTERPART (roadmap node native-test-verdict-realization first slice; PR 2).
+// Identical to v2.test.fixture.native_test_realization_call_probe in every way but ONE: the HELPER's arms are
+// swapped, so `give_back(true)` answers false and the test that reaches it is false.
+//
+// WHY THE BREAK IS IN THE HELPER AND NOT IN THE TEST. The node's red_control is that a broken counterpart of
+// the TEST fails under cargo test; for a subject whose content is a CALL, the interesting break is the one that
+// can only be seen by executing the call -- a counterpart whose own body was written false would fail without
+// the helper ever answering anything. Same test name, same test body, same module shape: the only difference
+// between this pair and the sound one is what the reached declaration returns, so a cargo failure here is
+// cargo answering the helper's body through the call.
+//
+// WHY A PLAIN `fn`: as in the sound fixture -- the `#[test]` wrapper is the realization step's to write
+// (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12).
+
+fn give_back(flag: Bool) -> Bool {
+  match flag {
+    true => false
+    false => true
+  }
+}
+
+fn the_call_to_the_helper_answers_true() -> Bool {
+  give_back(true)
+}

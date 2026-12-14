@@ -44,22 +44,30 @@ import v2.std.text { string_eq }
 // declarations. A pass here establishes the rung's capability -- cargo holding a live pass/fail verdict over
 // v2-EMITTED Rust for the kernel Bool's arms -- and nothing more.
 //
-// THE SLICE'S SUBJECT IS NOT RUN HERE and is not discharged by this module: the subject is
-// v2.test.claim.logic.native_bool_arm_interpretation::bool_arms_match_the_host_values over its module-local
-// helper negate_by_arms, and a test that CALLS its helper is refused today by the target route at the CALLEE
-// with target_value_expr_reason_transform_shape_invalid (measured 2026-12-13 on the fresh door across eight
-// ladder fixtures; located at v2.std.compilers.target_model target_value_expr_local_reference_leaf, which
-// reads a parameter reference and a lexical reference and no resolved-declaration shape). The probe is
-// call-free for exactly that reason: the wall's repair -- the resolved-declaration channel into the target
-// route, with the callee and the arm pattern as its two readers -- is the follow-up PR, and the subject's
-// executed pair lands with it. That follow-up is the slice's acceptance; this module is its precondition.
+// THE SLICE'S SUBJECT RUNS HERE TOO, from the second pair below: ONE TEST PLUS THE ONE HELPER IT REACHES
+// (v2.test.fixture.native_test_realization_call_probe::the_call_to_the_helper_answers_true over its
+// same-module `give_back`), with its broken counterpart breaking the HELPER so the failure can only be seen
+// by executing the call. Before PR 2 this pair did not run: the emit refused with
+// target_value_expr_reason_transform_shape_invalid located at the callee's authored leaf
+// (v2:test/fixture/native_test_realization_call_probe.dag bytes 1577..1586, measured 2026-12-13 on the door at
+// sha256 86ddb5644e7add5881010e29b5e30db4e88e7147443137993efcd2197af35680), because the fold spelled its callee
+// from the occurrence and had no admitted way to read the declaration resolve had already recorded. The
+// resolved-declaration channel (v2.std.compilers.target_model resolved_declaration_channel, filled by
+// v2.compiler.self_host.closure_emission closure_resolved_declaration_channel) is what makes the subject
+// emit; its reader controls, executed without a door, are
+// v2.test.claim.compiler.target_declared_callee_channel.
+//
+// THE LITERAL PAIR STAYS, AND IS NOT THE SUBJECT: it is the rung's precondition (cargo holding a verdict over
+// v2-emitted Rust for the kernel Bool's arms), and it stays green unchanged by PR 2. A pass on the LITERAL
+// pair alone still discharges nothing about a call; read which pair a row names before reading its verdict.
 //
 // The roster is PLAN-DRIVEN, and a plan-driven roster needs its own coverage control: the claim requires the
 // module's SOURCE to declare every test the roster binds (module_source_declares_all_tests), so a row that
-// would bind a cargo verdict to no function at all is a refusal here rather than a vacuous pass. When the
-// subject pair returns -- its fns are `test fn`, which the CLI's entry route refuses today, the reason the
-// probe's are plain fns -- the equality of the source's `test fn` count with the roster's rows
-// (source_test_fn_count) rejoins this check.
+// would bind a cargo verdict to no function at all is a refusal here rather than a vacuous pass. Every
+// subject in this module -- the probes and the call pair alike -- declares PLAIN fns, for the shared reason
+// that a `test fn` would let the hermetic floor discover and run it and so answer in the interpreter instead
+// (the CLI's entry route refuses `test fn` entries today). A subject that declares `test fn` re-admits the
+// equality of the source's `test fn` count with the roster's rows (source_test_fn_count) into this check.
 //
 // THE DOOR: `target/v2-native-cli/v2-native-cli-gen-one` -- the executable the //gunbc/instruments:v2-native-cli
 // lane built from the v2 closure (its sha256 is recorded with the run's receipt, and the product's generator
@@ -76,6 +84,19 @@ data broken_test: String = "bool_arms_match_the_host_values_is_broken"
 data door_binary: String = "target/v2-native-cli/v2-native-cli-gen-one"
 data sound_crate_dir: String = "target/native-test-verdict-realization/sound"
 data broken_crate_dir: String = "target/native-test-verdict-realization/broken"
+
+// THE SUBJECT PAIR (the node's first_slice: one test plus the one helper it reaches). Its own module count is
+// ONE -- both declarations live in the subject module -- and `reached` names the helper, which the step
+// requires to appear as a function definition in some packaged member
+// (v2.compiler.self_host.native_test_verdict_realization NativeTestSubjectPlan / declaration_is_carried), so
+// the helper cannot be asserted into existence by the plan.
+data call_sound_module: String = "v2.test.fixture.native_test_realization_call_probe"
+data call_broken_module: String = "v2.test.fixture.native_test_realization_call_counterpart"
+data call_test: String = "the_call_to_the_helper_answers_true"
+data call_helper: String = "give_back"
+data call_sound_crate_dir: String = "target/native-test-verdict-realization/call-sound"
+data call_broken_crate_dir: String = "target/native-test-verdict-realization/call-broken"
+data call_sound_module_source: String = "src/v2/test/fixture/native_test_realization_call_probe.dag"
 data source_roots: String = "--source-root dag --source-root src/v2"
 data sound_module_source: String = "src/v2/test/fixture/native_test_realization_literal_probe.dag"
 
@@ -435,48 +456,6 @@ test fn the_broken_counterpart_fails_under_cargo_test_on_the_same_route() -> Boo
   }
 }
 
-// EXPLORATORY, DELETED BEFORE COMMIT: the run's own numbers, written to a file so a DID-NOT-HOLD is
-// diagnosed from what the run reported rather than guessed at from outside. It asserts nothing about the
-// subject and discharges nothing; it is a receipt reader, and it is wet for exactly that reason.
-fn diag_bool(b: Bool) -> String {
-  if b { "true" } else { "false" }
-}
-
-fn diag_receipts(receipts: List<NativeTestVerdictReceipt>) -> String {
-  fold_list(
-    xs: receipts,
-    empty: "",
-    cons: fn(acc, r) { acc + "  receipt[" + receipt_content_text(receipt: r) + "]\n" }
-  )
-}
-
-fn diag_of(run: NativeTestVerdictRealization) -> String {
-  match run {
-    NativeTestVerdictRefused { cause: c } => join(["refused: ", c as String, "\n"], "")
-    NativeTestVerdictsRealized {
-      roster: roster,
-      receipts: receipts,
-      cargo_summary: summary,
-      cargo_success: success,
-      members: members,
-      carried_modules: carried,
-      recorded_refusals: recorded
-    } =>
-      join(
-        [
-          "realized rows=", to_string(length(xs: roster.rows)),
-          " receipts=", to_string(length(xs: receipts)),
-          " members=", to_string(length(xs: members)),
-          " carried=", to_string(length(xs: carried)),
-          " recorded=", to_string(length(xs: recorded)),
-          " success=", diag_bool(b: success),
-          " summary=[", summary, "]\n"
-        ],
-        ""
-      ) + diag_receipts(receipts: receipts)
-  }
-}
-
 fn rows_on_disk_match(manifest: List<PerTestEmittedFnBinding>, roster: List<PerTestEmittedFnBinding>) -> Bool {
   length(xs: manifest) == length(xs: roster)
     && for_all(xs: roster, predicate: fn(r) {
@@ -525,5 +504,138 @@ fn file_at(files: List<RealizationFile>, path: String) -> Optional<String> {
   match list_find_first(xs: files, predicate: fn(f) { string_eq(a: f.path as String, b: path) }) {
     Present { value: f } => Present { value: f.content }
     Absent => Absent
+  }
+}
+
+// ---------------------------------------------------------------------------
+// THE SUBJECT PAIR: ONE TEST PLUS THE ONE HELPER IT REACHES.
+// ---------------------------------------------------------------------------
+
+fn call_sound_plans() -> List<NativeTestSubjectPlan> {
+  [
+    NativeTestSubjectPlan {
+      module: call_sound_module as NonEmptyStr,
+      test: call_test as NonEmptyStr,
+      reached: [call_helper as NonEmptyStr]
+    }
+  ]
+}
+
+fn call_broken_plans() -> List<NativeTestSubjectPlan> {
+  [
+    NativeTestSubjectPlan {
+      module: call_broken_module as NonEmptyStr,
+      test: call_test as NonEmptyStr,
+      reached: [call_helper as NonEmptyStr]
+    }
+  ]
+}
+
+fn call_sound_run() -> NativeTestVerdictRealization {
+  realize_native_test_verdicts(
+    input: NativeTestRealizationInput {
+      door_command: door_command(module: call_sound_module),
+      door_binary: door_binary,
+      repository_root: ".",
+      crate_dir: call_sound_crate_dir,
+      crate_name: "native_test_verdict_call_sound",
+      module: call_sound_module as NonEmptyStr,
+      target_spelling: "rust",
+      plans: call_sound_plans()
+    }
+  )
+}
+
+fn call_broken_run() -> NativeTestVerdictRealization {
+  realize_native_test_verdicts(
+    input: NativeTestRealizationInput {
+      door_command: door_command(module: call_broken_module),
+      door_binary: door_binary,
+      repository_root: ".",
+      crate_dir: call_broken_crate_dir,
+      crate_name: "native_test_verdict_call_broken",
+      module: call_broken_module as NonEmptyStr,
+      target_spelling: "rust",
+      plans: call_broken_plans()
+    }
+  )
+}
+
+// (4) THE SUBJECT, VERDICTED. The door emitted the subject module's Rust THROUGH THE CALL (the fold read the
+// callee from the resolved-declaration channel, not from the occurrence's spelling); the step wrote the test
+// target and the manifest together; cargo exited 0; the single roster row is reported and reports a pass,
+// bound under that test's semantic identity. A door that refused the call, a fold that bound the callee by
+// name to something else (the emitted call would not compile), or a cargo that did not run makes this false.
+test fn the_v2_emitted_call_subject_test_passes_under_cargo_test() -> Bool {
+  match call_sound_run() {
+    NativeTestVerdictRefused { cause: _ } => false
+    NativeTestVerdictsRealized {
+      roster: roster,
+      receipts: receipts,
+      cargo_success: success,
+      members: members,
+      carried_modules: carried,
+      recorded_refusals: recorded,
+      files_written: files
+    } =>
+      success
+        && length(xs: roster.rows) == 1
+        && length(xs: receipts) == 1
+        && members_hold(members: members, module: call_sound_module)
+        && members_hold(members: carried, module: call_sound_module)
+        && a_file_carries(files: files, module: call_sound_module)
+        && for_all(xs: carried, predicate: fn(m) { !(recorded_hold(members: recorded, module: m as String)) })
+        && for_all(xs: receipts, predicate: fn(r) { receipt_reports_pass(receipt: r) })
+  }
+}
+
+// (5) WHAT THE DOOR EMITTED FOR THE PAIR IS ON DISK, AND THE MANIFEST BINDS THE TEST TO IT. The helper is a
+// function DEFINITION in the crate (so the call has a target that exists, and the plan's `reached` was
+// satisfied by an emitted declaration rather than by the plan's own word), the manifest on disk reads back
+// with the row the step minted, and the bytes are the door's.
+test fn the_call_subject_emits_the_helper_the_manifest_binds() -> Bool {
+  match call_sound_run() {
+    NativeTestVerdictRefused { cause: _ } => false
+    NativeTestVerdictsRealized { roster: roster, files_written: files } =>
+      match roster_manifest_read(crate_dir: call_sound_crate_dir) {
+        RosterManifestUnreadable { cause: _ } => false
+        RosterManifestOnDisk { module: manifest_module, rows: manifest } =>
+          match emitted_file_read(crate_dir: call_sound_crate_dir, module: call_sound_module) {
+            Absent => false
+            Present { value: on_disk } =>
+              string_eq(a: serialize_content_hash(hash: roster.module) as String, b: manifest_module as String)
+                && rows_on_disk_match(manifest: manifest, roster: roster.rows)
+                && exists(
+                     xs: roster.rows,
+                     predicate: fn(r) {
+                       string_eq(a: r.test as String, b: call_test)
+                         && string_eq(a: r.emitted_fn as String, b: call_test)
+                     }
+                   )
+                && string_contains(s: on_disk, pattern: "fn give_back")
+                && match file_at(files: files, path: join(["src/", module_file_stem(module: call_sound_module), "_emitted.rs"], "")) {
+                     Absent => false
+                     Present { value: written } => string_eq(a: on_disk, b: written)
+                   }
+          }
+      }
+  }
+}
+
+// (6) THE BROKEN COUNTERPART OF THE SUBJECT FAILS UNDER CARGO TEST, ON THE SAME ROUTE. The only difference
+// between the two modules is what the REACHED HELPER returns, so cargo's failure is cargo answering the
+// helper's body through the emitted call -- not a broken test body, not a hand-edited `.rs`, and not a route
+// that refused instead of running (each of those makes this false).
+test fn the_broken_call_counterpart_fails_under_cargo_test_on_the_same_route() -> Bool {
+  match call_broken_run() {
+    NativeTestVerdictRefused { cause: _ } => false
+    NativeTestVerdictsRealized { roster: roster, receipts: receipts, cargo_success: success } =>
+      !success
+        && length(xs: roster.rows) == 1
+        && length(xs: receipts) == 1
+        && match receipts {
+             Cons { head: receipt, tail: _ } => !receipt_reports_pass(receipt: receipt) && string_contains(s: receipt_content_text(receipt: receipt), pattern: "failed")
+             Empty => false
+           }
   }
 }

@@ -1,0 +1,401 @@
+module v2.test.claim.compiler.target_declared_callee_channel
+
+import std.algebra { empty_map, map_insert, map_lookup, list_find_first }
+import std.decl_ref { DeclarationRef, decl_ref }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceId, OccurrenceMinted }
+import std.optional { Absent, Optional, Present, optional_absent, optional_present }
+import v2.compiler.target_serialize { translate_project_transform_in_arrow_scope }
+import v2.extdeps.languages.dag { dag_value_expression_projection }
+import v2.extdeps.languages.typescript {
+  ts_binding_spellings,
+  ts_source_text_authority,
+  ts_fn_add_lex_rules
+}
+import v2.std.arrow_signature { declared_signature }
+import v2.std.compilers.lexing { ModeledLexRules }
+import v2.std.compilers.target_model {
+  PrimitiveRealizationsUnwired,
+  ProducedDeclUnwired,
+  ResolvedDeclarationChannel,
+  TargetModel,
+  TargetValueExpression,
+  TargetValueExprCallableApply,
+  resolved_declaration_channel,
+  target_model_emit_transforms_empty,
+  target_operator_realizations_catalog_node,
+  value_expr_projection_bundle_node,
+  target_project_arrow_body_to_value_expression
+}
+import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
+import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
+import v2.std.node {
+  Arrow,
+  Atom,
+  Authored,
+  ComputationNode,
+  Conj,
+  Edge,
+  NotADeclaration,
+  Node,
+  Positional,
+  ArrowBodyEdge,
+  Symbol,
+  TypeNode,
+  core_edge,
+  node_synthetic,
+  symbol_lexeme
+}
+import v2.std.qualified_name {
+  QualifiedName,
+  declaration_reference_node,
+  qualified_name_from_string_segments
+}
+
+// THE DECLARED-CALLEE CHANNEL, AT THE FOLD'S OPERATOR-CHILD ARM.
+// v2.std.compilers.target_model target_project_transform_callable_apply_in_arrow_scope used to read its
+// callee with target_transform_surface_op_atom, which is target_transform_positional_operand_binding(index: 0):
+// the authored leaf of the call's own spelling. Resolution had already answered that occurrence --
+// v2.compiler.resolve records each authored reference's declaration as an OccurrenceResolutionRecord under
+// ResolvedTree.occurrence_resolutions, keyed by the reference's minted OccurrenceId and naming a
+// std.decl_ref DeclarationRef { module_path, decl_name } -- and the fold ignored it. A fold that names a
+// callee by spelling cannot tell two same-named declarations in two modules apart, so the v2 arrow-body fold
+// had no admitted way to obtain a DECLARED callee (gunbc.integration_concern's
+// v2_arrow_body_fold_cannot_obtain_a_declared_callee row; the seed emitter reaches a declared callee by a
+// different projection, through the symbol index it is handed at src/v1/05_emit.dag).
+//
+// THE CHANNEL. v2.std.compilers.target_model resolved_declaration_channel mints the one carrier:
+// ResolvedDeclarationChannel { emitting_module, declarations: Map<OccurrenceId, DeclarationRef> }, filled
+// once on the self-host route (v2.compiler.self_host.closure_emission closure_resolved_declaration_channel)
+// and threaded through v2.compiler.program_partition's four emit signatures to the transform handler, which
+// forwards it to v2.compiler.target_serialize translate_project_transform_in_arrow_scope. Capture is allowed
+// at exactly one boundary (the handler closure inside emit_partition_arrow_body_behavior_source, which reads
+// it from a PARAMETER of its enclosing function); every function below that takes it as a required explicit
+// argument, so no caller -- production or hand-built -- obtains a channel by omission.
+//
+// WHAT IS ADMITTED, AT ONE GRAIN (ruled, not grown here): a path-shaped operator child -- a MARKED
+// declaration reference (v2.std.qualified_name declaration_reference_path_optional, the marker resolve
+// mints) -- whose authored occurrence has a record for the EMITTING module. Its callee name is then minted
+// from the record's DeclarationRef and from nothing else. Everything else keeps today's refusal, and the
+// three new refusals are each their own reason so an unwired route, an unanswered occurrence and a foreign
+// declaration are tellable apart from a shape failure:
+//   translate_reason_callable_callee_channel_absent          -- no channel reached the fold
+//   translate_reason_callable_callee_unresolved              -- no authored occurrence, or no record for it
+//   translate_reason_callable_callee_foreign_declaration     -- the record names another module's declaration
+// The last one is the same-named-function-in-two-modules case: a module-qualified emitted reference needs the
+// model's module-path reference shape and the packaging decision to carry the foreign body, both recorded as
+// the next step and not built here, so the fold REFUSES at the call rather than silently binding the local
+// spelling.
+//
+// WHY A HAND-BUILT CLOSURE CARRIES THE ABSENT ROW. The ruling rests on capture being confined to the one
+// function-value boundary, so the case where the channel is absent must be executed through a HAND-BUILT
+// handler closure that passes optional_absent() literally at the call (probe_run_without_channel below) --
+// by execution, not by a grep. An unwired caller must refuse with the typed channel-absent reason, never
+// with transform_shape_invalid and never by falling through to a by-name bind.
+//
+// THE POSITIVE ROW IS A READER CONTROL, NOT AN EMIT VERDICT. It asserts what the reader returns at the fold;
+// the executed verdict through EMITTED code for a real test that reaches a helper is the wet pair in
+// dag/test/claim/native_test_verdict_realization_wet.dag (gunbc.design_ruling::
+// native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12: an interpreter's answer about a
+// call is not a native test verdict).
+//
+// The reason symbols are compared by lexeme, the existing idiom for a target_value_expr_diagnostic reason:
+// the producer spells them bare in v2.compiler.target_serialize and this file re-declares each as data. A
+// reason renamed at the producer makes the matching row here read false and fail, which is the failure this
+// idiom wants.
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// The authored spine leaf and the DECLARED name differ on purpose: the positive row's callee can only come
+// from the record, because the spelling this call carries is the other one.
+data probe_alias_leaf: Symbol = "alias_in_source"
+data probe_declared_name: Symbol = "declared_helper"
+data probe_emitting_module_path: String = "a.m"
+data probe_foreign_module_path: String = "a.other"
+data probe_arg_name: Symbol = "count"
+data probe_param_name: Symbol = "value"
+data probe_type_int: Symbol = "Int"
+
+data probe_reason_channel_absent: Symbol = "translate_reason_callable_callee_channel_absent"
+data probe_reason_unresolved: Symbol = "translate_reason_callable_callee_unresolved"
+data probe_reason_foreign: Symbol = "translate_reason_callable_callee_foreign_declaration"
+data probe_reason_shape_invalid: Symbol = "target_value_expr_reason_transform_shape_invalid"
+
+// The reference's own authored occurrence: the key the channel is searched by.
+data probe_reference_occurrence: Int = 7777
+// Another authored occurrence, present in a channel this call does not carry.
+data probe_other_occurrence: Int = 8888
+
+
+fn probe_atom(id: Symbol) -> Node {
+  node_synthetic(kind: TypeNode { connective: Atom { identity: id } }, children: [])
+}
+
+fn probe_positional(target: Node) -> Edge {
+  Edge { label: Positional, target: target, declaration: NotADeclaration }
+}
+
+fn probe_named(name: Symbol, target: Node) -> Edge {
+  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
+}
+
+fn probe_minted(value: Int) -> NodeOccurrenceIdentity {
+  OccurrenceMinted { id: OccurrenceId { value: value } }
+}
+
+// A MARKED DECLARATION REFERENCE, by the one producer v2.compiler.resolve's route uses. Its spine leaf is the
+// authored alias; nothing here reads that leaf after the channel is consulted.
+fn probe_reference(occurrence: Int) -> Node {
+  declaration_reference_node(
+    qn: qualified_name_from_string_segments(segments: ["a", "m", "alias_in_source"]),
+    occurrence_id: probe_minted(value: occurrence)
+  )
+}
+
+// A CALL, in the shape the parsed tree carries: a Transform whose positional children are the callee and then
+// the actuals (target_project_transform_callable_apply_in_arrow_scope drops the head itself).
+fn probe_call(callee: Node) -> Node {
+  node_synthetic(
+    kind: ComputationNode { behavior: Transform },
+    children: [
+      probe_positional(target: callee),
+      probe_positional(target: probe_atom(id: ^probe_arg_name))
+    ]
+  )
+}
+
+fn probe_unmarked_path() -> Node {
+  node_synthetic(
+    kind: TypeNode { connective: Conj },
+    children: [
+      probe_positional(target: probe_atom(id: ^probe_alias_leaf))
+    ]
+  )
+}
+
+fn probe_fn(param: Symbol, body: Node) -> Node {
+  let signature = declared_signature(
+    params: [probe_named(name: param, target: probe_atom(id: ^probe_type_int))],
+    source: probe_atom(id: ^probe_type_int)
+  )
+  node_synthetic(
+    kind: TypeNode { connective: Arrow },
+    children: [
+      signature.domain,
+      probe_positional(target: probe_atom(id: ^probe_type_int)),
+      signature.order,
+      core_edge(marker: ArrowBodyEdge, target: body)
+    ]
+  )
+}
+
+fn probe_target_model() -> TargetModel {
+  TargetModel {
+    primitive_realizations: PrimitiveRealizationsUnwired,
+    produced_decl_support: ProducedDeclUnwired,
+    bundle: node_synthetic(
+      kind: TypeNode { connective: Conj },
+      children: [
+        probe_named(
+          name: ^target_model_edge_value_expression_projection,
+          target: value_expr_projection_bundle_node(projection: dag_value_expression_projection())
+        ),
+        probe_named(
+          name: ^target_model_edge_operator_realizations,
+          target: target_operator_realizations_catalog_node(rows: [])
+        )
+      ]
+    ),
+    lex: ModeledLexRules { root: ts_fn_add_lex_rules() },
+    binding_spellings: ts_binding_spellings(),
+    token_class_emit_transforms: target_model_emit_transforms_empty,
+    authority_source_text: ts_source_text_authority(),
+    runtime_row: target_emit_host_runtime_row_unconfigured
+  }
+}
+
+// THE HAND-BUILT CLOSURE THAT MUST NOT GET A CHANNEL BY OMISSION. The fold's entry is the route the
+// self-host uses (v2.std.compilers.target_model target_project_arrow_body_to_value_expression's Transform
+// arm hands the body to this handler); the handler is built BY HAND here and passes the channel explicitly
+// at the call. probe_run_without_channel passes optional_absent() LITERALLY, which is what an unwired
+// caller -- a hand-built closure, a route with no ResolvedTree -- does, and is the case the capture ruling
+// rests on: it must refuse with the typed channel-absent reason, never with transform_shape_invalid and
+// never by falling through to a by-name bind.
+fn probe_run_without_channel(body: Node) -> Outcome<TargetValueExpression> {
+  target_project_arrow_body_to_value_expression(
+    arrow: probe_fn(param: ^probe_param_name, body: body),
+    target: probe_target_model(),
+    source_bool_form: dag_value_expression_projection().bool_literal_form,
+    handle_transform: fn(a, b, t) {
+      translate_project_transform_in_arrow_scope(
+        arrow: a,
+        body: b,
+        target: t,
+        resolved_declarations: optional_absent()
+      )
+    }
+  )
+}
+
+fn probe_run(body: Node, channel: Optional<ResolvedDeclarationChannel>) -> Outcome<TargetValueExpression> {
+  target_project_arrow_body_to_value_expression(
+    arrow: probe_fn(param: ^probe_param_name, body: body),
+    target: probe_target_model(),
+    source_bool_form: dag_value_expression_projection().bool_literal_form,
+    handle_transform: fn(a, b, t) {
+      translate_project_transform_in_arrow_scope(
+        arrow: a,
+        body: b,
+        target: t,
+        resolved_declarations: channel
+      )
+    }
+  )
+}
+
+fn probe_reason_is(result: Outcome<TargetValueExpression>, reason: Symbol) -> Bool {
+  match result {
+    Accepted { value: _, diagnostics: _ } => false
+    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+  }
+}
+
+fn probe_channel(
+  emitting_module: String,
+  occurrence: Int,
+  module_path: String,
+  declared_name: Symbol
+) -> Optional<ResolvedDeclarationChannel> {
+  optional_present(
+    value: resolved_declaration_channel(
+      emitting_module: emitting_module,
+      declarations: map_insert(
+        empty_map(),
+        OccurrenceId { value: occurrence },
+        decl_ref(module_path: module_path, decl_name: symbol_lexeme(sym: declared_name))
+      )
+    )
+  )
+}
+
+fn probe_is_callee_edge(edge: Edge) -> Bool {
+  match edge.label {
+    Authored { name: label } => label == ^target_value_expr_field_callee
+    _ => false
+  }
+}
+
+fn probe_callee_edge_target(apply_node: Node) -> Optional<Node> {
+  match list_find_first(xs: apply_node.children, predicate: fn(edge) { probe_is_callee_edge(edge: edge) }) {
+    Present { value: edge } => optional_present(value: edge.target)
+    Absent => optional_absent()
+  }
+}
+
+fn probe_callee_of(result: Outcome<TargetValueExpression>) -> Optional<Symbol> {
+  match result {
+    Accepted { value: expression, diagnostics: _ } =>
+      if expression.kind == TargetValueExprCallableApply {
+        match probe_callee_edge_target(apply_node: expression.node) {
+          Present { value: target } =>
+            match target.kind {
+              TypeNode { connective: Atom { identity: callee } } => optional_present(value: callee)
+              _ => optional_absent()
+            }
+          Absent => optional_absent()
+        }
+      } else {
+        optional_absent()
+      }
+    Rejected { diagnostics: _ } => optional_absent()
+  }
+}
+
+test fn an_unwired_route_refuses_the_declared_callee_typed_holds() -> Bool {
+  // Executed through the hand-built closure above, which passes optional_absent() literally: an unwired
+  // caller must meet the typed channel-absent reason, not transform_shape_invalid and not a by-name bind.
+  let result = probe_run_without_channel(body: probe_call(callee: probe_reference(occurrence: probe_reference_occurrence)))
+  probe_reason_is(result: result, reason: ^probe_reason_channel_absent)
+    && match probe_callee_of(result: result) { Absent => true, Present { value: _ } => false }
+}
+
+test fn a_record_for_another_occurrence_refuses_typed_holds() -> Bool {
+  // The channel is PRESENT and well-formed, but the call's own occurrence has no record in it: the fold may
+  // not answer that call from a neighbouring occurrence, and may not fall back to the spelling.
+  let result = probe_run(
+    body: probe_call(callee: probe_reference(occurrence: probe_reference_occurrence)),
+    channel: probe_channel(
+      emitting_module: probe_emitting_module_path,
+      occurrence: probe_other_occurrence,
+      module_path: probe_emitting_module_path,
+      declared_name: ^probe_declared_name
+    )
+  )
+  probe_reason_is(result: result, reason: ^probe_reason_unresolved)
+}
+
+test fn no_record_for_the_occurrence_refuses_typed_holds() -> Bool {
+  // Present channel, no rows at all: the same typed refusal as an unanswered occurrence, and still not the
+  // shape refusal -- the two are tellable apart.
+  let result = probe_run(
+    body: probe_call(callee: probe_reference(occurrence: probe_reference_occurrence)),
+    channel: optional_present(
+      value: resolved_declaration_channel(
+        emitting_module: probe_emitting_module_path,
+        declarations: empty_map()
+      )
+    )
+  )
+  probe_reason_is(result: result, reason: ^probe_reason_unresolved)
+}
+
+test fn a_foreign_declaration_refuses_at_the_call_typed_holds() -> Bool {
+  // Same-named function in two modules: the record names a declaration of ANOTHER module, so emitting the
+  // bare reference here would silently bind the local spelling instead. The fold refuses at the call; the
+  // module-qualified reference is the recorded next step, not built here.
+  let result = probe_run(
+    body: probe_call(callee: probe_reference(occurrence: probe_reference_occurrence)),
+    channel: probe_channel(
+      emitting_module: probe_emitting_module_path,
+      occurrence: probe_reference_occurrence,
+      module_path: probe_foreign_module_path,
+      declared_name: ^probe_declared_name
+    )
+  )
+  probe_reason_is(result: result, reason: ^probe_reason_foreign)
+    && match probe_callee_of(result: result) { Absent => true, Present { value: _ } => false }
+}
+
+test fn a_same_module_record_binds_the_declared_name_holds() -> Bool {
+  // The reader's positive leg: the callee is the record's DECLARED name, while the authored spine this call
+  // carries spells the alias. A by-name bind could only produce the alias.
+  let result = probe_run(
+    body: probe_call(callee: probe_reference(occurrence: probe_reference_occurrence)),
+    channel: probe_channel(
+      emitting_module: probe_emitting_module_path,
+      occurrence: probe_reference_occurrence,
+      module_path: probe_emitting_module_path,
+      declared_name: ^probe_declared_name
+    )
+  )
+  match probe_callee_of(result: result) {
+    Present { value: callee } => callee == ^probe_declared_name && callee != ^probe_alias_leaf
+    Absent => false
+  }
+}
+
+test fn an_unmarked_path_keeps_the_shape_refusal_holds() -> Bool {
+  // Nothing widened: a Conj operator child WITHOUT resolve's declaration-reference marker keeps today's
+  // target_value_expr_reason_transform_shape_invalid, which is how the three declared-callee refusals stay
+  // tellable apart from a shape failure.
+  let result = probe_run(
+    body: probe_call(callee: probe_unmarked_path()),
+    channel: probe_channel(
+      emitting_module: probe_emitting_module_path,
+      occurrence: probe_reference_occurrence,
+      module_path: probe_emitting_module_path,
+      declared_name: ^probe_declared_name
+    )
+  )
+  probe_reason_is(result: result, reason: ^probe_reason_shape_invalid)
+}

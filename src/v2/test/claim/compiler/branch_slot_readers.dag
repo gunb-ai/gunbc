@@ -8,6 +8,7 @@ module v2.test.claim.compiler.branch_slot_readers
 // at that consumer's own interface with a then arm different from the else arm, so a reader that takes the
 // wrong slot answers differently; the shared-node controls make the condition the same node as an arm.
 
+import std.optional { optional_absent }
 import std.algebra { Cons, Empty, PartialFunction }
 import std.types { List }
 import std.occurrence_identity { OccurrenceSynthetic }
@@ -359,7 +360,7 @@ fn bsr_project(body: Node) -> Outcome<TargetValueExpression> {
     arrow: bsr_fn(body: body),
     target: bsr_target_model(),
     source_bool_form: dag_value_expression_projection().bool_literal_form,
-    handle_transform: fn(a, b, t) { translate_project_transform_in_arrow_scope(arrow: a, body: b, target: t) }
+    handle_transform: fn(a, b, t) { translate_project_transform_in_arrow_scope(arrow: a, body: b, target: t, resolved_declarations: optional_absent()) }
   )
 }
 
