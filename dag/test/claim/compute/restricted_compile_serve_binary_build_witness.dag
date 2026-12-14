@@ -21,7 +21,7 @@ import gunbc.compute.restricted_compile_time_rule { restricted_compile_times_for
 import gunbc.compute.restricted_compile_setup {
   restricted_compile_serve_binary_producers, restricted_compile_serve_binary_producer_in, RestrictedCompileServeBinaryProducerRow,
   ServeBinaryProducerSelected, ServeBinaryProducerUndeclared, ServeBinaryProducerAmbiguous, ServeBinaryNamedAtApply, ServeBinaryBuiltWithTheBundle,
-  restricted_compile_serve_binary_build_for, RestrictedCompileServeBinaryBuild, ServeBinaryNotBuiltHere, ServeBinaryBuildPlanned, ServeBinaryBuildRefused,
+  restricted_compile_serve_binary_build_for, RestrictedCompileServeBinaryBuild, ServeBinaryNotBuiltHere, ServeBinaryBuildPlanned, ServeBinaryBuildRefused, ServeBinaryBuildMiss, ServeBinaryBuildReuse,
   restricted_compile_serve_binary_scratch, restricted_compile_setup_plan, restricted_compile_setup_plan_of, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable,
   RestrictedCompileSetupStep, SetupServeBinaryBuild, SetupServeBinary, ServeBinaryFromApplyArgument, ServeBinaryFromTheBuild,
   restricted_compile_apply_serve_binary_refusal, restricted_compile_setup_step_line,
@@ -83,6 +83,9 @@ test fn ken_builds_its_serve_binary_with_the_x86_64_build_row() -> Bool {
       match w_real_build(host: operator_host_e2d4b7) {
         ServeBinaryNotBuiltHere => false
         ServeBinaryBuildRefused { reason: _ } => false
+        // The public builder never yields a gate outcome; those are the gate's own, tested in the reuse witness.
+        ServeBinaryBuildMiss { scratch: _, command: _, built: _, store: _, axes: _ } => false
+        ServeBinaryBuildReuse { store: _, axes: _ } => false
         ServeBinaryBuildPlanned { scratch, command, built } =>
           bundle.version as String == "v1-416a20162f34-x86_64-unknown-linux-gnu"
             && scratch == restricted_compile_serve_binary_scratch(instance: instance)
