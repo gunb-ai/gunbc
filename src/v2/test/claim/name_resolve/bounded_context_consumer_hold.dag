@@ -109,15 +109,15 @@ fn rcch_lookup_identity_v() -> Bool {
               let lb = v2.std.symbol_index.symbol_index_lookup(index: b.symbol_index, qualified_path: k)
               let lf = v2.std.symbol_index.symbol_index_lookup(index: f.symbol_index, qualified_path: k)
               match lb {
-                std.optional.Present { value: nb } =>
+                Present { value: nb } =>
                   match lf {
-                    std.optional.Present { value: nf } => if rcch_digest_of(n: nb) == rcch_digest_of(n: nf) { acc + 1 } else { acc - 1000000 }
-                    std.optional.Absent => acc - 1000000
+                    Present { value: nf } => if rcch_digest_of(n: nb) == rcch_digest_of(n: nf) { acc + 1 } else { acc - 1000000 }
+                    Absent => acc - 1000000
                   }
-                std.optional.Absent =>
+                Absent =>
                   match lf {
-                    std.optional.Absent => acc
-                    std.optional.Present { value: _ } => acc - 1000000
+                    Absent => acc
+                    Present { value: _ } => acc - 1000000
                   }
               }
             }
@@ -205,8 +205,8 @@ fn rcch_lexical_selection_identity_v() -> Bool {
 // (v2.lens.reference_deps admission_from_module_root) from the subject's own full root.
 fn rcch_importer_subject_resolves_both_v() -> Bool {
   match v2.test.claim.name_resolve.bounded_context_census_entries.read_full(home: rcch_importer_home) {
-    std.optional.Absent => false
-    std.optional.Present { value: t } =>
+    Absent => false
+    Present { value: t } =>
       match v2.lens.reference_deps.admission_from_module_root(root: t.root) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
         v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
@@ -317,28 +317,30 @@ data rcch_census_subject_home: String = "v2.lens.simulated_relationship"
 
 fn rcch_qn_third_from_front(key: v2.std.qualified_name.QualifiedName) -> Bool {
   match v2.std.qualified_name.qualified_name_last_segment(qn: key) {
-    std.optional.Present { value: s3 } => {
+    Present { value: s3 } => {
       let k2 = v2.std.qualified_name.qualified_name_init(qn: key)
       match v2.std.qualified_name.qualified_name_last_segment(qn: k2) {
-        std.optional.Present { value: s2 } => {
+        Present { value: s2 } => {
           let k1 = v2.std.qualified_name.qualified_name_init(qn: k2)
           match v2.std.qualified_name.qualified_name_last_segment(qn: k1) {
-            std.optional.Present { value: s1 } =>
+            Present { value: s1 } =>
               v2.std.node.symbol_eq(a: s1, b: v2.std.node.symbol_intern_lexeme(lexeme: "v2"))
                 && v2.std.node.symbol_eq(a: s2, b: v2.std.node.symbol_intern_lexeme(lexeme: "lens"))
                 && v2.std.node.symbol_eq(a: s3, b: v2.std.node.symbol_intern_lexeme(lexeme: "simulated_relationship"))
-            std.optional.Absent => false
+            Absent => false
           }
         }
-        std.optional.Absent => false
+        Absent => false
       }
     }
-    std.optional.Absent => false
+    Absent => false
   }
 }
 
 fn rcch_census_subject_in_live_roster_v() -> Bool {
   let keys = rcch_census_keys()
+  let _mk = rcch_mark(field: "c5_keys", value: to_string(value: std.algebra.length(xs: keys)))
+  let _ml = rcch_mark(field: "c5_any_last", value: to_string(value: std.algebra.fold_list(xs: keys, empty: 0, cons: fn(acc, k) { if acc > 0 { acc } else { match v2.std.qualified_name.qualified_name_last_segment(qn: k) { Present { value: _ } => 1 Absent => 0 } } })))
   std.algebra.fold_list(
     xs: keys,
     empty: false,
@@ -359,8 +361,8 @@ fn rcch_census_subject_in_live_roster_v() -> Bool {
 // (still-crab-611's twin semantics for the scope leg).
 fn rcch_census_subject_refused_in_bounded_v() -> Bool {
   match v2.test.claim.name_resolve.bounded_context_census_entries.read_full(home: rcch_census_subject_home) {
-    std.optional.Absent => false
-    std.optional.Present { value: t } =>
+    Absent => false
+    Present { value: t } =>
       match v2.lens.reference_deps.admission_from_module_root(root: t.root) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
         v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
@@ -378,8 +380,8 @@ fn rcch_census_subject_refused_in_bounded_v() -> Bool {
 
 fn rcch_census_subject_resolves_in_full_v() -> Bool {
   match v2.test.claim.name_resolve.bounded_context_census_entries.read_full(home: rcch_census_subject_home) {
-    std.optional.Absent => false
-    std.optional.Present { value: t } =>
+    Absent => false
+    Present { value: t } =>
       match v2.lens.reference_deps.admission_from_module_root(root: t.root) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
         v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
@@ -416,6 +418,60 @@ fn census_subject_resolves_in_full() -> std.process.ProcessExit {
     std.process.ExitSuccess
   } else {
     std.process.exit_failure(reason: "rcch: census-side subject did not resolve on the full side")
+  }
+}
+
+// Probe (diagnostic, not in claim_all): step-by-step residency refusal with door accessors, the
+// executed scope-leg idiom. Marks name the last completed step when evaluation refuses.
+fn rcch_probe_bounded_residency_v() -> Bool {
+  match v2.test.claim.name_resolve.bounded_context_census_entries.read_full(home: rcch_census_subject_home) {
+    Absent => false
+    Present { value: t } => {
+      let _m1 = rcch_mark(field: "p_read_ok", value: "true")
+      match v2.lens.reference_deps.admission_from_module_root(root: t.root) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => {
+          let _m2 = rcch_mark(field: "p_admission_rejected", value: "true")
+          false
+        }
+        v2.std.diagnostic.Accepted { value: adm, diagnostics: _ } => {
+          let _m3 = rcch_mark(field: "p_admission_ok", value: to_string(value: std.algebra.length(xs: adm.imports)))
+          match rcch_bounded_context() {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => {
+              let _m4 = rcch_mark(field: "p_ctx_rejected", value: "true")
+              false
+            }
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => {
+              let _m5 = rcch_mark(field: "p_ctx_ok", value: "true")
+              match v2.compiler.name_resolve.resolve_in_context(context: rcch_bounded_context(), admission: adm) {
+                v2.compiler.name_resolve.ContextResolved { resolved: r, context: _ } => {
+                  let _m6 = rcch_mark(field: "p_resolved_shape", value: "true")
+                  let nf = v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.outcome_diagnostics(o: r), reason: ^resolve_module_not_found)
+                  let _m7 = rcch_mark(field: "p_not_found", value: to_string(value: nf))
+                  match v2.std.diagnostic.outcome_accepted_value(o: r) {
+                    Present { value: _ } => {
+                      let _m8 = rcch_mark(field: "p_accepted", value: "true")
+                      false
+                    }
+                    Absent => {
+                      let _m9 = rcch_mark(field: "p_rejected", value: "true")
+                      nf
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn probe_bounded_residency() -> std.process.ProcessExit {
+  if rcch_probe_bounded_residency_v() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "rcch: probe_bounded_residency false; read the marks")
   }
 }
 
