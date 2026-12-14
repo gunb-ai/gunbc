@@ -352,6 +352,12 @@ pub fn collect_type_node_import_surface_occurrences(
         } else {
             Rc::new(vec![])
         };
+        if (((peeled.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemTypeDeclaration)
+            && (peeled.connective.clone() != Connective::NoConnective))
+            && (name.clone() != "".to_string()))
+        {
+            return own.clone();
+        }
         let children_are_applied_arguments = (((name.clone() != "".to_string())
             && (peeled.connective.clone() == Connective::NoConnective))
             && ((peeled.children.clone().len() as i64) > 0));

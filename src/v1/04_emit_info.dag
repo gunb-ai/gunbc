@@ -202,11 +202,26 @@ type TypeSurfaceOccurrence {
 // body rendered the marker type (E0573). The authored node still reaches its resolved form through inferred_names,
 // so one walk covers both, with no second descent. Non-argument children (a product's fields) keep child_type_node,
 // so a field key is never read as a type name.
+//
+// THE WALK STOPS AT A DECLARATION'S OWN EXPANSION. Resolve hands every use of a declared record or
+// coproduct the ONE expansion v1.compiler.infer topo_resolve_types made for it, by reference, and that
+// expansion holds each field's declaration the same way -- so beneath an occurrence lies the declaration's
+// whole transitive closure. An occurrence is rendered by its declaration's name; what the declaration's
+// fields need is that declaration's own fact, established once per declaration (TypeSummary
+// field_import_surface_names, and the declaring module's own emission). Descending re-derived it at every
+// expression, parameter and summary field of that type. The boundary is read from the parse constructor's
+// positive authority directly -- module_item_kind, beside the connective -- the same conjunction
+// v1.compiler.emit_core_support is_type_def_item states downstream (this module cannot import it: the
+// emitter sits below infer_items, which sits below here). An anonymous structural type or a generic
+// application's instantiated expansion is not a declaration item and is still walked. Measured on #17995
+// by a perf capture attached to the seed's in-process compile of the self-host entry: this walk carried
+// the emit growth once v1.compiler.infer_cycle stopped misclassifying types recursive, which had cut it.
 fn collect_type_node_import_surface_occurrences(n: Node, applied_argument: Bool, source_indices: Map<String, NewlineIndex>) -> List<TypeSurfaceOccurrence> {
   let peeled = normalize_access_type_node(n: n)
   let name = authored_name_at(source_indices: source_indices, node: peeled)
   let is_tv = if peeled.inferred != none { is_type_variable(inferred: peeled.inferred.value) } else { false }
   let own = if name != "" && name != "Dynamic" && !is_tv { [TypeSurfaceOccurrence { name: name, applied_argument: applied_argument }] } else { [] }
+  if peeled.module_item_kind == ModuleItemTypeDeclaration && peeled.connective != NoConnective && name != "" { return own }
   let children_are_applied_arguments = name != "" && peeled.connective == NoConnective && peeled.children |> count > 0
   let child_names = peeled.children |> flat_map(ch =>
     let walked = if children_are_applied_arguments { ch } else { child_type_node(ch: ch) }
