@@ -9014,7 +9014,7 @@ fn builtin_call_application_plan(func_name: String, typed_args: List<Node>, scop
       let subst = build_type_substitution(
         param_templates: templates,
         arg_types: operand_args |> map(ta => expression_value_type(e: arg_value(n: ta))),
-        receiver: receiver, enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names, base_subst: empty_map(), source_indices: source_indices)
+        receiver: receiver, base_subst: empty_map(), source_indices: source_indices)
       sig.params |> enumerate |> flat_map(pair => {
         let param = pair.second
         let matched = typed_args |> enumerate |> filter(ap =>
@@ -12100,7 +12100,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                         Present { value: acc } => fold_override_map(key: "FoldAccumulator", value: acc)
                         Absent => empty_override_map()
                       }
-                      resolve_type_variables_from_template(template: t, arg_types: call_arg_types, receiver_type: first_arg_type, overrides: fold_overrides, enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names, source_indices: scope.type_env.source_indices)
+                      resolve_type_variables_from_template(template: t, arg_types: call_arg_types, receiver_type: first_arg_type, overrides: fold_overrides, source_indices: scope.type_env.source_indices)
                     } else {
                       KernelTypeBuild { ty: base_result_type, diagnostics: [] }
                     }
@@ -12504,7 +12504,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                     Present { value: acc } => fold_override_map(key: "FoldAccumulator", value: acc)
                     Absent => empty_override_map()
                   }
-                  resolve_type_variables_from_template(template: t, arg_types: mc_arg_types, receiver_type: recv_rt, overrides: mc_fold_overrides, enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names, source_indices: scope.type_env.source_indices)
+                  resolve_type_variables_from_template(template: t, arg_types: mc_arg_types, receiver_type: recv_rt, overrides: mc_fold_overrides, source_indices: scope.type_env.source_indices)
                 } else {
                   KernelTypeBuild { ty: base_result_type, diagnostics: [] }
                 }
