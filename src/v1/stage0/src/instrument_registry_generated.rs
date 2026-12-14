@@ -12,207 +12,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-records-neither-resolve-nor-typing"
-                    .to_string(),
-            },
-            TargetProducer::InterpretedServeProgram {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                case: "records-neither-resolve-nor-typing",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-launch-to-ready".to_string(),
-            },
-            TargetProducer::InterpretedServeProgram {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                case: "launch-to-ready",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-resting-memory".to_string(),
-            },
-            TargetProducer::InterpretedServeProgram {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                case: "resting-memory",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-answers-the-same-call".to_string(),
-            },
-            TargetProducer::InterpretedServeProgram {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                case: "answers-the-same-call",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-held-records".to_string(),
-            },
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-held-records",
-                case: "records-neither-resolve-nor-typing",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-held-launch-to-ready".to_string(),
-            },
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-held-launch-to-ready",
-                case: "launch-to-ready",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-held-resting-memory".to_string(),
-            },
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-held-resting-memory",
-                case: "resting-memory",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-held-answers-without-readings".to_string(),
-            },
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-held-answers-without-readings",
-                case: "answers-the-same-call",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-red-launch-to-ready-ms-removed".to_string(),
-            },
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-red-launch-to-ready-ms-removed",
-                case: "launch-to-ready",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-red-launch-to-ready-sha-short".to_string(),
-            },
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-red-launch-to-ready-sha-short",
-                case: "launch-to-ready",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-red-launch-to-ready-route-other"
-                    .to_string(),
-            },
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-red-launch-to-ready-route-other",
-                case: "launch-to-ready",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-red-resting-memory-sampling-twice"
-                    .to_string(),
-            },
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-red-resting-memory-sampling-twice",
-                case: "resting-memory",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-red-records-lookup-row-removed".to_string(),
-            },
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-red-records-lookup-row-removed",
-                case: "records-neither-resolve-nor-typing",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-red-records-lookup-row-twice".to_string(),
-            },
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-red-records-lookup-row-twice",
-                case: "records-neither-resolve-nor-typing",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-red-records-load-ms-unreadable".to_string(),
-            },
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-red-records-load-ms-unreadable",
-                case: "records-neither-resolve-nor-typing",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target:
-                    "interpreted-serve-restart-cost-red-records-reuse-receipt-reports-resolving"
-                        .to_string(),
-            },
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-red-records-reuse-receipt-reports-resolving",
-                case: "records-neither-resolve-nor-typing",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-red-records-receipt-capture-failed"
-                    .to_string(),
-            },
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-red-records-receipt-capture-failed",
-                case: "records-neither-resolve-nor-typing",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-restart-cost-red-records-receipt-capture-silent"
-                    .to_string(),
-            },
-            TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                fixture: "cost-red-records-receipt-capture-silent",
-                case: "records-neither-resolve-nor-typing",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
                 target: "heads-reading-differential".to_string(),
             },
             TargetProducer::HeadsReadingDifferential,
@@ -429,6 +228,15 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "constructor-tag-demand".to_string(),
+            },
+            TargetProducer::NativeClaimProgram {
+                entry: "dag/gunbc/instruments/constructor_tag_demand_native.dag",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
                 target: "roster-kind-index-key-realization".to_string(),
             },
             TargetProducer::NativeClaimProgram {
@@ -577,7 +385,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             },
             TargetProducer::InterpretedServeProgram {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
-                case: "parity",
             },
         ),
         (
@@ -587,7 +394,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             },
             TargetProducer::InterpretedServeProgram {
                 entry: "dag/test/fixture/serve_seam_ingress.dag",
-                case: "parity",
             },
         ),
         (
@@ -598,7 +404,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "held",
-                case: "parity",
             },
         ),
         (
@@ -609,7 +414,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-status",
-                case: "parity",
             },
         ),
         (
@@ -620,7 +424,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-body",
-                case: "parity",
             },
         ),
         (
@@ -631,7 +434,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-no-reuse-line",
-                case: "parity",
             },
         ),
         (
@@ -642,7 +444,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-no-commit-line",
-                case: "parity",
             },
         ),
         (
@@ -653,7 +454,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-boot-exit",
-                case: "parity",
             },
         ),
         (
@@ -664,7 +464,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "freshness-409-fresh",
-                case: "parity",
             },
         ),
         (
@@ -675,7 +474,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "freshness-409-stored",
-                case: "parity",
             },
         ),
         (
@@ -686,7 +484,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-freshness-503",
-                case: "parity",
             },
         ),
         (
@@ -697,7 +494,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-freshness-410",
-                case: "parity",
             },
         ),
         (
@@ -708,7 +504,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "clock-only-differs",
-                case: "parity",
             },
         ),
         (
@@ -719,7 +514,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-instance-other-member",
-                case: "parity",
             },
         ),
         (
@@ -730,7 +524,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-clock-prefixed-member",
-                case: "parity",
             },
         ),
         (
@@ -741,7 +534,26 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-clock-wrong-parent",
-                case: "parity",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-clock-nested-member".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-clock-nested-member",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-body-utf8-octet-offset".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-body-utf8-octet-offset",
             },
         ),
         (
@@ -752,7 +564,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-clock-other-route",
-                case: "parity",
             },
         ),
         (
@@ -763,7 +574,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-freshness-other-route",
-                case: "parity",
             },
         ),
         (
@@ -774,7 +584,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-reuse-receipt-reports-resolving",
-                case: "parity",
             },
         ),
         (
@@ -785,7 +594,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-transport-truncated",
-                case: "parity",
             },
         ),
         (
