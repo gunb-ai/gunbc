@@ -262,7 +262,9 @@ fn canned_receipt_lines(entry: String, fixture: String, arm: String) -> List<Str
     "R [pre-entry] phase=resolve_entry_graph_inclusive ms=612004 files=1781",
     "R [pre-entry] phase=closure_typecheck ms=40311 functions=21604",
   ]
-  if arm == "1" {
+  if starts_with(text: fixture, prefix: "cost-") {
+    cost_canned_receipt_lines(fixture: fixture, arm: arm, announce: announce)
+  } else if arm == "1" {
     if fixture == "red-no-commit-line" {
       [announce, store_miss]
     } else {
@@ -274,6 +276,45 @@ fn canned_receipt_lines(entry: String, fixture: String, arm: String) -> List<Str
     concat([announce], concat(reuse_facts, resolve_rows))
   } else {
     concat([announce], reuse_facts)
+  }
+}
+
+fn cost_canned_receipt_lines(fixture: String, arm: String, announce: String) -> List<String> {
+  let resolve_rows = [
+    "R [pre-entry] phase=resolve_entry_graph_inclusive ms=612004 files=1781",
+    "R [pre-entry] phase=closure_typecheck ms=40311 functions=21604",
+  ]
+  let cpu_row = "R [pre-entry] process_cpu user_ms=495931 sys_ms=7742 max_rss_kib=9881044"
+  let reuse_facts = [
+    "R [resolved-program] reuse key=",
+    "R [resolved-program] resolve 0 modules, typing 0 functions",
+  ]
+  let lookup_row = "R [pre-entry] phase=stored_program_lookup ms=4127 scale=closure"
+  let load_row = "R [pre-entry] phase=stored_program_load ms=883 scale=closure"
+  if arm == "1" {
+    concat(
+      concat(
+        [announce, "R [resolved-program] miss key=", "R [resolved-program] committed entry key="],
+        resolve_rows,
+      ),
+      [cpu_row],
+    )
+  } else if fixture == "cost-red-records-lookup-row-removed" {
+    concat(concat([announce], reuse_facts), concat([load_row], [cpu_row]))
+  } else if fixture == "cost-red-records-lookup-row-twice" {
+    concat(concat([announce], reuse_facts), concat([lookup_row, lookup_row, load_row], [cpu_row]))
+  } else if fixture == "cost-red-records-load-ms-unreadable" {
+    concat(
+      concat([announce], reuse_facts),
+      concat(
+        ["R [pre-entry] phase=stored_program_lookup ms=unreadable scale=closure", load_row],
+        [cpu_row],
+      ),
+    )
+  } else if fixture == "cost-red-records-reuse-says-resolve" {
+    concat(concat([announce], reuse_facts), concat(resolve_rows, concat([lookup_row, load_row], [cpu_row])))
+  } else {
+    concat(concat([announce], reuse_facts), concat([lookup_row, load_row], [cpu_row]))
   }
 }
 
