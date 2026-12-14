@@ -1,0 +1,32 @@
+module v2.test.claim.compiler.discriminant_seam_probe
+
+// THE DISCRIMINANT SEAM ANSWERS STRUCTURALLY (gunbc#17565 side chat, 2026-12-09). The qualified call
+// std.reflection.discriminant resolves to the declaration whose primitive identity
+// dag/std/primitive_projection.dag already carries, and the emit path lowers it by IDENTITY to the one
+// structural tag lowering: compile-time tag for a known zero-field constructor, a synthesized match
+// over the declared variants for a coproduct (patterns bind { .. } / (_): the payload is never
+// traversed), and the type-name answer for a record -- the interpreter's own two answers, so there is
+// one authority for the tag. The former Debug-prefix host realization was a second authority (custom
+// Debug, bool, Option Some/None all read a wrong tag) and is deleted; its bridge row is gone, so this
+// probe also proves the seam needs no bridge row at all. ZERO imports (import-cut rule): every head is
+// a full path or a local name.
+
+type ProbeFact
+  = ProbeWidth {}
+  | ProbeNamed { name: String }
+  | ProbeHeavy { payload: List<String>, rows: List<Int> }
+
+test fn dbp_unit_variant_discriminant_is_the_variant_name() -> Bool {
+  std.reflection.discriminant(v: ProbeWidth {}) == "ProbeWidth"
+}
+
+test fn dbp_struct_variant_discriminant_is_the_variant_name() -> Bool {
+  std.reflection.discriminant(v: ProbeNamed { name: "n" }) == "ProbeNamed"
+}
+
+// THE PAYLOAD-SIZE CONTROL, answer side: a constructor carrying two large payloads answers its own
+// name; the emit side is pinned by //v2/test/claim/compiler/discriminant_tag_emission_control:all,
+// which reads the emitted text and requires the match to bind the arm without touching payloads.
+test fn dbp_heavy_payload_variant_discriminant_is_the_variant_name() -> Bool {
+  std.reflection.discriminant(v: ProbeHeavy { payload: ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"], rows: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }) == "ProbeHeavy"
+}

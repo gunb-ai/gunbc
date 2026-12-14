@@ -185,10 +185,18 @@ import gunbc.roadmap.roadmap_site_surface_render {
   roadmap_site_daily_url_path,
 }
 import gunbc.roadmap.roadmap_served_observation {
-  DailyPage, AttemptsJson, WorkflowJson, SessionsJson, StandingsJson, ProjectionJson,
+  DailyPage, AttemptsJson, WorkflowJson, SessionsJson, StandingsJson, ProjectionJson, ClaimBalanceJson,
   served_observation_surface_response_for_instance,
   served_attempt_revision_observations, served_current_revision_hex,
   served_observation_standing_response_for_instance,
+}
+// THE TYPED READINESS PROBE, mounted as one route beside /healthz and answered by the module that
+// owns the question (gunbc.roadmap.roadmap_serve_readiness). It is NOT a second healthz: /healthz
+// stays the startup fingerprint, answered from rendered bytes before the evaluator; /readyz is read
+// FRESH — the index on disk, the event law, the clock — and so is answered by the evaluator, which is
+// why it is the deploy's judgement and not a five-second lab probe.
+import gunbc.roadmap.roadmap_serve_readiness {
+  roadmap_serve_readiness_path, roadmap_serve_readiness_response_over,
 }
 import gunbc.roadmap.roadmap_event_carrier {
   RoadmapEventCarrierLayout,
@@ -349,6 +357,7 @@ type RoadmapServeHandler
   | SpecimenPageHandler
   | DispatchJsonHandler
   | HealthzHandler
+  | RoadmapServeReadinessHandler
   | DashboardInstanceHandler
   | ProviderReadinessHandler
   | BeltDispatchHandler
@@ -359,6 +368,7 @@ type RoadmapServeHandler
   | ObservationJsonHandler
   | StandingsJsonHandler
   | ProjectionJsonHandler
+  | ClaimBalanceJsonHandler
   | BeltStopHandler
   | BeltPublishHandler
   | ApprovalBrokerCutoverHandler { route: ApprovalBrokerHandler }
@@ -436,6 +446,7 @@ fn roadmap_serve_own_route_specs() -> List<ServedRouteSpec<RoadmapServeHandler>>
     ServedRouteSpec { method: GET, raw: specimen_route_path, handler: SpecimenPageHandler },
     ServedRouteSpec { method: GET, raw: roadmap_site_dispatch_url_path as String, handler: DispatchJsonHandler },
     ServedRouteSpec { method: GET, raw: roadmap_site_health_path as String, handler: HealthzHandler },
+    ServedRouteSpec { method: GET, raw: roadmap_serve_readiness_path as String, handler: RoadmapServeReadinessHandler },
     ServedRouteSpec { method: GET, raw: "/instance.json", handler: DashboardInstanceHandler },
     ServedRouteSpec { method: GET, raw: "/provider.json", handler: ProviderReadinessHandler },
     ServedRouteSpec { method: GET, raw: "/sessions.json", handler: SessionsJsonHandler },
@@ -444,6 +455,7 @@ fn roadmap_serve_own_route_specs() -> List<ServedRouteSpec<RoadmapServeHandler>>
     ServedRouteSpec { method: GET, raw: "/observation.json", handler: ObservationJsonHandler },
     ServedRouteSpec { method: GET, raw: "/standings.json", handler: StandingsJsonHandler },
     ServedRouteSpec { method: GET, raw: "/projection.json", handler: ProjectionJsonHandler },
+    ServedRouteSpec { method: GET, raw: "/claim-balance.json", handler: ClaimBalanceJsonHandler },
     ServedRouteSpec { method: GET, raw: roadmap_dispatch_asset_path, handler: DispatchAssetHandler },
     ServedRouteSpec { method: POST, raw: "/dispatch/\{node_id\}", handler: BeltDispatchHandler },
     ServedRouteSpec { method: GET, raw: "/issue/\{node_id\}", handler: IssueDetailPageHandler },
@@ -1922,6 +1934,10 @@ fn roadmap_serve_invoke_over(
     SpecimenPageHandler => serve_page_response(page: specimen_page())
     DispatchJsonHandler => serve_text_response(status: 200, content_type: application_json_utf8, body: roadmap_site_dispatch_json_body_over(plan: plan()))
     HealthzHandler => roadmap_serve_healthz_response(release_revision: release_revision)
+    // THE TYPED READINESS ANSWER, judged under the plan THIS entry was given: a refused plan is a
+    // refused readiness, never a ready one (roadmap_serve_readiness_probe's first gate).
+    RoadmapServeReadinessHandler =>
+      roadmap_serve_readiness_response_over(instance: instance, plan: plan())
     DashboardInstanceHandler =>
       serve_text_response(
         status: 200,
@@ -1955,6 +1971,7 @@ fn roadmap_serve_invoke_over(
     ObservationJsonHandler => served_observation_standing_response_for_instance(instance: instance)
     StandingsJsonHandler => serve_standings_response_for_instance(instance: instance)
     ProjectionJsonHandler => serve_projection_response_for_instance(instance: instance)
+    ClaimBalanceJsonHandler => serve_claim_balance_response_for_instance(instance: instance)
     BeltStopHandler => serve_stop_handler_response_for_instance(instance: instance, params: params, request: request)
     BeltPublishHandler => serve_publish_handler_response_for_instance(instance: instance, params: params, request: request)
     ApprovalBrokerCutoverHandler { route: r } =>
@@ -2097,6 +2114,17 @@ fn serve_projection_response_for_instance(
   instance: HostDashboardInstance,
 ) -> ServeHttpResponse {
   served_observation_surface_response_for_instance(instance: instance, kind: ProjectionJson)
+}
+
+// GET /claim-balance.json: the claim ledger's balance over the event log — open claims, re-claims over
+// an open claim, and unestablished histories, kept distinct — served BESIDE /standings.json from the
+// same tick's stored observation (gunbc.roadmap.roadmap_claim_balance_document). A log the carrier could
+// not read is served as the surface's own refusal body, never as a ledger of zeroes; before the tick has
+// produced it the surface read refuses (a located 503), never a fabricated document.
+fn serve_claim_balance_response_for_instance(
+  instance: HostDashboardInstance,
+) -> ServeHttpResponse {
+  served_observation_surface_response_for_instance(instance: instance, kind: ClaimBalanceJson)
 }
 
 fn serve_sessions_response_for_instance(

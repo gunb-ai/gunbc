@@ -1,5 +1,6 @@
 module product.printing.print_recipe
 import std.types { String, NonEmptyStr, List, Int, Bool }
+import extdeps.printing.chitu_platecycler_c1m { platecycler_c1m_plate_capacity }
 import extdeps.printing.fdm { FilamentMaterial, Pla, Petg }
 import std.measure { Micrometer, micrometer, micrometre_per_second, micrometre_per_second_squared, percent }
 import extdeps.printing.orca_slicer {
@@ -26,6 +27,29 @@ type PrintRecipe {
   process: NonEmptyStr
   process_name: NonEmptyStr
   process_overrides: List<OrcaProcessSetting>
+  machine_gcode: MachineGcodeSource
+}
+
+// WHERE THE MACHINE'S START AND END G-CODE COME FROM. A bare A1 mini runs its system profile's own; a
+// printer carrying the ChituSystems PlateCycler C1M runs the pinned plate-swap pair
+// (extdeps.printing.maerc_chitu_plateswap_gcode), whose end pushes the finished plate off the bed and
+// seats the next. The two are not interchangeable: the swap's motion on a bare printer travels past the
+// print area with soft endstops off, and the stock start on a cycler printer can unhook the bed. Which
+// printer carries a cycler is gunbc.fleet.printer_plate_cycler's reading, and a request pairs them.
+type MachineGcodeSource = MachineGcodeOfProfile | MachineGcodeForPlateCycler
+
+fn recipe_needs_plate_cycler(r: PrintRecipe) -> Bool {
+  match r.machine_gcode { MachineGcodeOfProfile => false MachineGcodeForPlateCycler => true }
+}
+
+// HOW MANY PLATES ONE JOB MAY PRINT UNDER A RECIPE. One plate under any recipe. Several only under a
+// recipe whose end G-code swaps the plate, since otherwise the next plate prints onto the last, and no
+// more than the PlateCycler C1M's tray holds. The answer is the refusal's text, or none when admitted.
+fn plate_job_refusal(plate_count: Int, recipe: PrintRecipe) -> String? {
+  if plate_count == 0 { Present { value: "A print request names at least one plate" } }
+  else if plate_count > 1 && !recipe_needs_plate_cycler(r: recipe) { Present { value: "Several plates are one job only under a recipe that swaps the plate between them" } }
+  else if plate_count > platecycler_c1m_plate_capacity { Present { value: "More plates than the PlateCycler C1M's tray holds" } }
+  else { none }
 }
 
 // The speed, acceleration, wall and infill policy of the unpowered cassette prototypes, read as the
@@ -62,6 +86,7 @@ data a1_mini_pla_prototype_v1: PrintRecipe = PrintRecipe {
   process: "0.20mm Standard @BBL A1M",
   process_name: "Cassette unpowered prototype 0.20 PLA supported",
   process_overrides: a1_mini_slow_strong_process,
+  machine_gcode: MachineGcodeOfProfile,
 }
 
 // Same process policy over Orca's own PETG temperatures and flow limit. Fit, heat and service
@@ -74,11 +99,13 @@ data a1_mini_petg_functional_v1: PrintRecipe = PrintRecipe {
   process: "0.20mm Standard @BBL A1M",
   process_name: "Functional 0.20 PETG supported",
   process_overrides: a1_mini_slow_strong_process,
+  machine_gcode: MachineGcodeOfProfile,
 }
 
-// v1 with a 2 mm brim. The 4 mm brim of v1 pushes a part deeper than 171 mm off the A1 mini's bed, and the
-// cassette tray panels are laid out for 2 mm (cassette_layout proposed_panel_print_policy): the r08 panel P3
-// is 174.15 mm deep (printer-01 request altra-r08-p3-1, run 42762907363, refused at readback).
+// v1 with a 2 mm brim. The 4 mm brim of v1 pushes a part deeper than 171 mm off the A1 mini's bed: the r08
+// panel P3, laid out for 2 mm, is 174.15 mm deep (printer-01 request altra-r08-p3-1, run 42762907363, refused at
+// readback). Since r09 the tray's layout reads its brim from this recipe (recipe_brim_width, consumed by
+// cassette_layout process_print_policy), so the two cannot disagree.
 data a1_mini_petg_functional_v2: PrintRecipe = PrintRecipe {
   name: "a1-mini-petg-functional-v2",
   material: Petg,
@@ -87,9 +114,34 @@ data a1_mini_petg_functional_v2: PrintRecipe = PrintRecipe {
   process: "0.20mm Standard @BBL A1M",
   process_name: "Functional 0.20 PETG supported 2 mm brim",
   process_overrides: a1_mini_slow_strong_process_with_brim(width: micrometer(count: 2000)),
+  machine_gcode: MachineGcodeOfProfile,
 }
 
-data print_recipes: List<PrintRecipe> = [a1_mini_pla_prototype_v1, a1_mini_petg_functional_v1, a1_mini_petg_functional_v2]
+// v2 on a printer carrying the PlateCycler C1M: the same filament, process and brim, with the cycler's
+// start and end G-code in the machine profile, so every plate ends by ejecting itself and seating the next.
+data a1_mini_petg_functional_v2_platecycler: PrintRecipe = PrintRecipe {
+  name: "a1-mini-petg-functional-v2-platecycler",
+  material: Petg,
+  machine: "Bambu Lab A1 mini 0.4 nozzle",
+  filament: "Generic PETG @BBL A1M",
+  process: "0.20mm Standard @BBL A1M",
+  process_name: "Functional 0.20 PETG supported 2 mm brim",
+  process_overrides: a1_mini_slow_strong_process_with_brim(width: micrometer(count: 2000)),
+  machine_gcode: MachineGcodeForPlateCycler,
+}
+
+// THE BRIM A RECIPE DEPOSITS, read from its own process overrides: the one figure a part laid out for this recipe
+// must leave room for on the bed (gunbc.recurring_failure_mode a_part_laid_out_for_one_brim_is_sliced_with_another).
+// A recipe that does not set it leaves the base profile's brim in force, which this repository has not read, so
+// the answer is absent rather than a guess.
+fn recipe_brim_width(r: PrintRecipe) -> Micrometer? {
+  flat_map(r.process_overrides, s => match s {
+    OrcaLengthSetting { key: k, length: l } => match k { OrcaBrimWidth => [l] OrcaRaftFirstLayerExpansion => [] }
+    _ => []
+  }).first()
+}
+
+data print_recipes: List<PrintRecipe> = [a1_mini_pla_prototype_v1, a1_mini_petg_functional_v1, a1_mini_petg_functional_v2, a1_mini_petg_functional_v2_platecycler]
 
 fn print_recipe_from_wire(s: String) -> PrintRecipe? {
   filter(print_recipes, r => (r.name as String) == s).first()

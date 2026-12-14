@@ -1,7 +1,7 @@
 module gunbc.fleet.printer_actuation
 import extdeps.shell.exec {ProcessOutputAbsent,ProcessRefused}
 import std.scoped_authorization {AuthorizationRefused}
-import extdeps.languages.json.emit {JsonNull,JsonBool,JsonArray,JsonObject}
+import extdeps.languages.json.emit {JsonValue,JsonNull,JsonBool,JsonArray,JsonObject}
 import extdeps.languages.json.parse {JsonMemberAbsent,JsonMemberNotAnObject,JsonMemberDuplicated,JsonDocumentUnreadable}
 
 import extdeps.printing.bambu_lab_lan_protocol {BambuAmsTray,bambu_completed_or_idle_state,bambu_start_error_nonblocking}
@@ -115,6 +115,26 @@ fn printer_state_generation(text: String) -> String? {
       _ => none
     }
     JsonDocumentUnreadable { gap: _ } => none
+  }
+}
+
+// WHAT A REFUSED START READ, so a busy printer's standing names the state and error that kept it
+// from starting instead of leaving a person to guess. Absent or non-scalar fields read as "unread".
+fn report_field_reading(p: JsonValue, key: String) -> String {
+  match json_object_unique_member(v: p, key: key) {
+    JsonMemberFound { value: JsonString { value: v } } => v
+    JsonMemberFound { value: JsonNumber { lexeme: n } } => n as String
+    JsonMemberFound {value:JsonNull}=>"unread" JsonMemberFound {value:JsonBool {value:_}}=>"unread" JsonMemberFound {value:JsonArray {elements:_}}=>"unread" JsonMemberFound {value:JsonObject {members:_}}=>"unread" JsonMemberAbsent=>"unread" JsonMemberNotAnObject=>"unread" JsonMemberDuplicated {count:_}=>"unread"
+  }
+}
+
+fn report_readiness_reading(text: String) -> String {
+  match parse_json_document(s: text) {
+    JsonDocumentParsed { value: root } => match json_object_unique_member(v: root, key: "print") {
+      JsonMemberFound { value: p } => join(["gcode_state=", report_field_reading(p: p, key: "gcode_state"), " print_error=", report_field_reading(p: p, key: "print_error")], "")
+      JsonMemberAbsent=>"report has no print object" JsonMemberNotAnObject=>"report has no print object" JsonMemberDuplicated {count:_}=>"report has no print object"
+    }
+    JsonDocumentUnreadable { gap: _ } => "report unreadable"
   }
 }
 

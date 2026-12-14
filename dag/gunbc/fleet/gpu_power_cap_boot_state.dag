@@ -499,7 +499,14 @@ type CapCardReach
 // card held 2.2-2.8 GHz without collapsing and h11's R9700 cannot be locked at all until the kernel carries the
 // amdgpu OverDrive bit (gunbc.integration_concern::amdgpu_ppfeaturemask_lacks_the_overdrive_bit_a_clock_ceiling_needs),
 // so a lock is recorded only where one was actually applied.
-type SmClockCeiling
+//
+// WHY THE NAME SAYS APPLIED LOCK. This is the SM-clock ceiling as the operator ACTUALLY LEFT THE CARD on the
+// host -- the low,high pair `nvidia-smi -lgc` wrote and how the sweep justified it (or why it was left unlocked).
+// It is the as-built record of a hand-applied mechanism, not the single ceiling a pricing candidate proposes;
+// that other fact lives at gunbc.serving.gpu_power_cap_pricing::SmClockCeilingSetting. The two are different
+// facts, so they carry different names (gunbc.design_argument::single_authority: one name per fact, decided by
+// meaning, not a rename to dodge a collision).
+type AppliedSmClockLock
   = SmClockLocked {
       low: Hertz
       high: Hertz
@@ -546,7 +553,7 @@ type HandAppliedCapMechanism {
   // model emits; false is srv3's state -- its digest was READ at the final pass, but the bytes never were, and
   // `cap_mechanisms_with_unread_lines` keeps that from reading as verified.
   lines_read: Bool
-  sm_clock: SmClockCeiling
+  sm_clock: AppliedSmClockLock
   // Present when the effecting lines are in a script behind the unit, rather than in the unit file itself.
   runs_script: Optional<HandAppliedScript>
   read_on: NonEmptyStr

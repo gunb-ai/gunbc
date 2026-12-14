@@ -1,5 +1,7 @@
 module test.claim.infer_discriminant_identity_waiver
 
+import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least, measure_occurrences }
+
 
 // WHY HERE, AND WHAT THE PROBES DISCRIMINATE. The v1 seed tag-probe waiver
 // (v1.compiler.infer payload_arm_tag_reference_waiver_results) recognized the sanctioned
@@ -81,35 +83,68 @@ data homonym_source: String = "module probe_dl_homonym\nimport v2.std.compilers.
 data local_binding_source: String = "module probe_dl_local\nimport v2.std.compilers.target_model { CanonicalOperation }\nfn f() -> String { let discriminant = fn(v) { \"\" }\n  discriminant(AlgebraPrimitive {}) }\n"
 
 // A POSITIVE admits only when the WHOLE probe has ZERO blocking diagnostics of ANY class.
-fn accepted_by_identity(source: String) -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: source), holds: fn(n) { n == 0 }))
+// RUNNER-ROUTE PORT (L1-pre floor preservation, node
+// diagnostic-census-fixtures-are-compiled-by-the-test-runner, sharp-cat-865): the two helpers below
+// were retargeted from gunbc.compile_census_probe (total_blocking_census / blocking_class_census --
+// sums of the seed fold's r.count over the blocking rows) onto the runner row route over
+// single_module_fixture(inline_fixture_module(...)) of the SAME string sources. Mirror, per helper:
+//   accepted_by_identity  ==  row_count(AllBlocking, CountEq 0, measure_occurrences())  -- the fold's
+//     total_blocking_census sum, occurrence axis, Eq 0 (rows and occurrences agree at 0);
+//   refuses_with_one_missing_field  ==  ONE rows_all identity conjoining, in the original conjunct
+//     order, row_count(Classes["MissingField"] at Blocking, CountEq 1, measure_occurrences()) and
+//     row_count(AllBlocking, CountEq 1, measure_occurrences()) -- the original AND of the two census
+//     sums, which together pin "exactly one blocker and it is MissingField".
+// The ProcessExit probe carriers (census_exit / census_verdict / census_verdict_all) become the rows
+// themselves; claim names and identities are unchanged. Before/after verdict tables by claim identity
+// and the subject-side red control are in the PR.
+fn accepted_by_identity(source: String) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+    measure: measure_occurrences()
+  )
 }
 
 // A NEGATIVE refuses only when its EXACTLY ONE blocker is a MissingField (no unrelated blockers).
-fn refuses_with_one_missing_field(source: String) -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_verdict_all([
-    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_class_census(source: source, wanted_class: "MissingField"), holds: fn(n) { n == 1 }),
-    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: source), holds: fn(n) { n == 1 })
+fn refuses_with_one_missing_field(source: String) -> CompileFixtureRow {
+  let fixture = single_module_fixture(source: inline_fixture_module(content: source))
+  rows_all(rows: [
+    row_count(
+      fixture: fixture,
+      selector: selector_classes(classes: ["MissingField"], severity: severity_blocking()),
+      cmp: cmp_eq(),
+      k: 1,
+      measure: measure_occurrences()
+    ),
+    row_count(
+      fixture: fixture,
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(),
+      k: 1,
+      measure: measure_occurrences()
+    ),
   ])
 }
 
 // GREEN-at-head (RED-on-main), population B: the full-path empty-record-arm tag probe is ACCEPTED (0 total blocking).
-test fn fullpath_discriminant_tag_probe_is_accepted_by_identity() -> std.process.ProcessExit {
+test fn fullpath_discriminant_tag_probe_is_accepted_by_identity() -> CompileFixtureRow {
   accepted_by_identity(source: fullpath_seam_source)
 }
 
 // GREEN-at-head, population C: the bare ambient head is ACCEPTED -- by the BOUNDED legacy exception arm.
-test fn bare_ambient_discriminant_tag_probe_is_accepted_by_bounded_exception() -> std.process.ProcessExit {
+test fn bare_ambient_discriminant_tag_probe_is_accepted_by_bounded_exception() -> CompileFixtureRow {
   accepted_by_identity(source: bare_ambient_source)
 }
 
 // CONTROL: a homonym `discriminant` from another declaration still refuses exactly one MissingField.
-test fn homonym_discriminant_tag_probe_still_refuses() -> std.process.ProcessExit {
+test fn homonym_discriminant_tag_probe_still_refuses() -> CompileFixtureRow {
   refuses_with_one_missing_field(source: homonym_source)
 }
 
 // CONTROL: a local binding named `discriminant` still refuses (Q2 subsumption proof).
-test fn local_binding_discriminant_tag_probe_still_refuses() -> std.process.ProcessExit {
+test fn local_binding_discriminant_tag_probe_still_refuses() -> CompileFixtureRow {
   refuses_with_one_missing_field(source: local_binding_source)
 }
 
