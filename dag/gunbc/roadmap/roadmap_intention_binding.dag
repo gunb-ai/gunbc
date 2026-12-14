@@ -384,8 +384,13 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   // boundary cites "Serves gunbc.plans.derived_types_keep_their_name" (the v1 emit cast_realization_refusal on the
   // host_effect_realize closure). Layer 0 -- it shares no prerequisite edge with the root/nonempty/brands chain.
   serves(node: "generic-casts-in-host-effect-realize-closure-realize", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
-  serves(node: "cons-pattern-binders-take-the-scrutinee-element-type", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
+  // cons leaf is layer 1: its prerequisite parent is record-literal-field-admits-container-element-inhabitant
+  // (edge child: cons, parent: field-check), so it sits one layer below the field-check fix it depends on.
+  serves(node: "cons-pattern-binders-take-the-scrutinee-element-type", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 1),
   serves(node: "cast-realization-judges-a-callable-element-operand", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
+  // record-literal-field-admits-container-element-inhabitant is the prerequisite parent of the cons leaf
+  // (edge child: cons, parent: this) per the operator field-check-first decision; layer 0, cons moves to layer 1.
+  serves(node: "record-literal-field-admits-container-element-inhabitant", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
   // op-return-types-render-from-authored-output-types serves the same plan as a fifth sibling: its
   // boundary cites "Serves gunbc.plans.derived_types_keep_their_name" (the v1 emit return / client-stub type
   // renderer discarding a zero-parameter alias's name). Layer 0 -- it shares no prerequisite edge with the
