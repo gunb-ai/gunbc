@@ -25,6 +25,7 @@ import std.judgment_contract { output_native_compiler_executable, output_native_
 import std.materialization_provider { ArtifactRequest, NativeCompilerArtifactRequest }
 import v2.compiler.self_host.generation { PreMaterializationIdentity }
 import std.content_hash { Fnv1a64Structural, content_hash_atom }
+import v2.std.node { symbol_identity_digest }
 import std.materialization_object {
   ArtifactPayload, StoreLookup, StoreLookupHit, StoreLookupMiss, StoreLookupRefused,
   StoreCommitSettled, StoreCommitRefused, store_lookup_payload,
@@ -55,7 +56,11 @@ fn restricted_compile_compiler_artifact_axis(v: String) -> Fnv1a64Structural {
 }
 
 // THE CANONICAL REQUEST OVER ALL SIX AXES. The key is the provider's request_key over this PreMaterializationIdentity,
-// derived here and nowhere else. No hand-built key, no omitted axis, no caller-authored identity.
+// derived here and nowhere else. No hand-built key, no omitted axis, no caller-authored identity. The five observed
+// axes fold their observed value via content_hash_atom; required_lens_contract is the ONE declared axis -- there is
+// no lens contract governing a seed cargo build today -- so the caller passes a DECLARED named symbol (not an
+// observation) and it is folded via symbol_identity_digest, the same idiom the self_host witness uses for a declared
+// axis. It is a declared 'none required', never an invented hash.
 fn restricted_compile_compiler_artifact_request(axes: CompilerArtifactAxes) -> ArtifactRequest {
   NativeCompilerArtifactRequest {
     generation: PreMaterializationIdentity {
@@ -64,7 +69,7 @@ fn restricted_compile_compiler_artifact_request(axes: CompilerArtifactAxes) -> A
       target_model: restricted_compile_compiler_artifact_axis(v: axes.target_model),
       toolchain: restricted_compile_compiler_artifact_axis(v: axes.toolchain),
       build_configuration: restricted_compile_compiler_artifact_axis(v: axes.build_configuration),
-      required_lens_contract: restricted_compile_compiler_artifact_axis(v: axes.required_lens_contract),
+      required_lens_contract: symbol_identity_digest(sym: axes.required_lens_contract),
     }
   }
 }
