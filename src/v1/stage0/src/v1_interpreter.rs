@@ -2616,6 +2616,10 @@ struct AllocationKeyedMemoEntry {
     result: Value,
     arg_weaks: Vec<CompositeWeak>,
     fn_weak: std::rc::Weak<Node>,
+    /// Bytes this entry contributes to `AllocationKeyedMemo::bytes` (portable payload plus
+    /// `ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES`). Kept on the entry so a re-store under
+    /// the same key nets the old accounting out instead of double-charging the budget.
+    accounted: usize,
 }
 
 #[derive(Default)]
@@ -2677,19 +2681,28 @@ const ALLOCATION_KEYED_MEMO_ROSTER_SPELLINGS: [&str; 6] = [
 /// same policy and does not share the constants:
 /// - The entry cap sizes THIS memo's legitimate population: admitted callees are the six
 ///   v2.std.node readers, and every distinct LIVE argument allocation that is called more than
-///   once deserves a key. Floor-shaped work (normalize over whole trees, one claim's worth at
-///   a time) asks thousands of distinct carriers per run at most; 4096 bounds the population
-///   against a fold that mints an unbounded stream of one-call carriers, past which storing
-///   is waste anyway (each such entry is never hit again).
+///   once deserves a key. With honest per-entry accounting (below) the COUNT is no longer
+///   the binding limit -- the byte budget is -- so this is insurance against a pathological
+///   map only: a fold that mints an unbounded stream of one-call carriers. The earlier 4096
+///   starved the memo on the lc route (244,027 refused_cap against 4,741 hits, manager
+///   msg_9c32a26a); main has no count limit at all.
 /// - The byte budget guards a different hazard than cross-claim's: the five digest/Bool/Int
-///   callees return at most a few hundred bytes, so the cap alone bounds them; the budget
-///   exists for FOLD_NODE, whose result is the fold's R and can be any value the program
-///   builds. 256 MiB is orders of magnitude above any legitimate fold result stored by one
-///   context, and its harm class is the same ctx-lifetime retention regression
-///   (the 2026-07-10 20 GiB class) the cross-claim budget cites -- same harm, its own line
-///   of defence, sized by this memo's result shape rather than cross-claim's fill population.
-const ALLOCATION_KEYED_MEMO_ENTRY_CAP: usize = 4096;
+///   callees return at most a few hundred bytes; the budget exists for FOLD_NODE, whose
+///   result is the fold's R and can be any value the program builds. 256 MiB is orders of
+///   magnitude above any legitimate fold result stored by one context, and its harm class is
+///   the same ctx-lifetime retention regression (the 2026-07-10 20 GiB class) the cross-claim
+///   budget cites -- same harm, its own line of defence, sized by this memo's result shape
+///   rather than cross-claim's fill population. Every stored byte is now counted, including
+///   a fixed per-entry map/key/weak overhead, so the budget binds the WHOLE retention and
+///   the count merely follows.
+const ALLOCATION_KEYED_MEMO_ENTRY_CAP: usize = 1_000_000;
 const ALLOCATION_KEYED_MEMO_BYTE_BUDGET: usize = 256 * 1024 * 1024;
+/// Per-entry overhead the portable sizing cannot see (HashMap slot, the key's `Vec<usize>`
+/// allocation, the arg-witness and fn weaks, the entry struct). 192 bytes is a conservative
+/// per-entry upper bound for these shapes; counting it makes the byte budget an honest cap
+/// on total retained memory rather than payload-only, which is what lets the count limit
+/// stand down.
+const ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES: usize = 192;
 
 /// Origin-free mirror of `Value`, used as the cross-claim memo's storage shape.
 ///
@@ -16976,63 +16989,85 @@ fn allocation_keyed_memo_put(ctx: &InterpContext, k: &AllocationKeyedMemoKey, re
         return;
     }
     let sized = portable_value_from_ctx(ctx, &result).map(|pv| portable_value_size_bytes(&pv));
-    if memo.map.len() >= ALLOCATION_KEYED_MEMO_ENTRY_CAP {
-        memo.refused_entry_cap += 1;
-        return;
-    }
-    match sized {
-        Some(add) => {
-            if memo.bytes.saturating_add(add) > ALLOCATION_KEYED_MEMO_BYTE_BUDGET {
-                memo.refused_byte_budget += 1;
-                if alloc_memo_stats_on() {
-                    eprintln!(
-                        "[amr-memo] budget_refusal qn={:?} entries={} stores={} bytes={} refused_budget={} tree_refusals={}",
-                        qn,
-                        memo.map.len(),
-                        memo.stores,
-                        memo.bytes,
-                        memo.refused_byte_budget,
-                        memo.refused_tree_payload,
-                    );
-                }
-                return;
-            }
-            memo.bytes = memo.bytes.saturating_add(add);
-        }
+    // Every stored byte is counted, portable payload plus the fixed per-entry overhead, so
+    // the byte budget caps the WHOLE retention and the count cap can stand down to insurance
+    // (manager msg_9c32a26a: the budget, not the count, binds).
+    let accounted = match sized {
+        Some(add) => add.saturating_add(ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES),
         // A result that cannot be measured at all is refused: the budget
-        // cannot bound what it cannot size. (Unreachable for scalars;
-        // retained as the stated backstop.)
+        // cannot bound what it cannot size. (Unreachable for scalars and tree-free
+        // composites; retained as the stated backstop.)
         None => {
             memo.non_portable_stores += 1;
             return;
         }
-    }
-    let entry = AllocationKeyedMemoEntry {
-        result,
-        arg_weaks: k.arg_weaks.clone(),
-        fn_weak: k.fn_weak.clone(),
     };
-    let added = match memo.map.get_mut(&k.key) {
-        Some(existing) => {
+    // A re-store under an EXISTING key consumes no new slot: it never pays the count cap,
+    // and its accounting nets the old entry out instead of double-charging the budget.
+    let mut replaced = true;
+    let existing_freed = memo.map.get(&k.key).map(|e| e.accounted);
+    if let Some(freed) = existing_freed {
+        if memo.bytes.saturating_sub(freed).saturating_add(accounted)
+            > ALLOCATION_KEYED_MEMO_BYTE_BUDGET
+        {
+            // The fresh answer does not fit even with the old one freed: keep the old entry
+            // (still in budget, still witness-validated) and count the refusal.
+            memo.refused_byte_budget += 1;
+            return;
+        }
+        memo.bytes = memo.bytes.saturating_sub(freed).saturating_add(accounted);
+        let entry = AllocationKeyedMemoEntry {
+            result,
+            arg_weaks: k.arg_weaks.clone(),
+            fn_weak: k.fn_weak.clone(),
+            accounted,
+        };
+        if let Some(existing) = memo.map.get_mut(&k.key) {
             *existing = entry;
-            false
         }
-        None => {
-            memo.map.insert(k.key.clone(), entry);
-            true
+    } else {
+        replaced = false;
+        if memo.map.len() >= ALLOCATION_KEYED_MEMO_ENTRY_CAP {
+            memo.refused_entry_cap += 1;
+            return;
         }
-    };
+        if memo.bytes.saturating_add(accounted) > ALLOCATION_KEYED_MEMO_BYTE_BUDGET {
+            memo.refused_byte_budget += 1;
+            if alloc_memo_stats_on() {
+                eprintln!(
+                    "[amr-memo] budget_refusal qn={:?} entries={} stores={} bytes={} refused_budget={} tree_refusals={}",
+                    qn,
+                    memo.map.len(),
+                    memo.stores,
+                    memo.bytes,
+                    memo.refused_byte_budget,
+                    memo.refused_tree_payload,
+                );
+            }
+            return;
+        }
+        memo.bytes = memo.bytes.saturating_add(accounted);
+        memo.map.insert(
+            k.key.clone(),
+            AllocationKeyedMemoEntry {
+                result,
+                arg_weaks: k.arg_weaks.clone(),
+                fn_weak: k.fn_weak.clone(),
+                accounted,
+            },
+        );
+    }
     memo.stores += 1;
     if let Some(ref q) = qn {
         let e = memo.stores_by_qn.entry(q.clone()).or_insert((0, 0));
         e.0 += 1;
-        e.1 += sized.unwrap_or(0);
+        e.1 += accounted;
     }
     if alloc_memo_stats_on() {
         eprintln!(
             "[amr-memo] store qn={:?} new={} entries={} stores={} bytes={} hits={} misses={} stale={} refused_budget={} tree_refusals={} by_qn={:?}",
             qn,
-            added,
+            !replaced,
             memo.map.len(),
             memo.stores,
             memo.bytes,
@@ -36721,6 +36756,7 @@ mod allocation_keyed_memo_test {
     use super::{
         allocation_keyed_memo_get, allocation_keyed_memo_key, allocation_keyed_memo_put,
         Cardinality, Connective, ExecutionMode, ExprData, InterpContext, Node, Value,
+        ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES,
     };
 
     fn fn_node(name: &str) -> Rc<Node> {
@@ -36949,6 +36985,45 @@ mod allocation_keyed_memo_test {
         assert_eq!(
             tree_refusals, 1,
             "the tree-holding composite is refused and counted"
+        );
+    }
+
+    /// The byte budget is the binding limit and it is HONEST: a re-store under the same key
+    /// nets the old entry's accounting out (payload + fixed per-entry overhead) instead of
+    /// double-charging, and never pays the count cap. With main having no count limit, the
+    /// memo's retention must be bounded by bytes alone (manager msg_9c32a26a).
+    #[test]
+    fn re_store_under_one_key_nets_the_accounting_and_pays_no_count_cap() {
+        let node = fn_node("well_formed");
+        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let arg = record_arg(&ctx);
+        let args = args_of(&arg);
+        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        allocation_keyed_memo_put(&ctx, &k, Value::Int(3));
+        let (entries1, _h, _m, _s, stores1, cap1, bud1, _np, bytes1) =
+            ctx.allocation_keyed_memo_counts();
+        assert_eq!((entries1, stores1, cap1, bud1), (1, 1, 0, 0));
+        assert!(
+            bytes1 >= ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES,
+            "the per-entry overhead is counted: bytes={bytes1}"
+        );
+        // Same key, equal-size payload: a replacement must not grow the accounted bytes.
+        allocation_keyed_memo_put(&ctx, &k, Value::Int(7));
+        let (entries2, _h, _m, _s, stores2, cap2, bud2, _np, bytes2) =
+            ctx.allocation_keyed_memo_counts();
+        assert_eq!(
+            (entries2, stores2, cap2, bud2),
+            (1, 2, 0, 0),
+            "the re-store replaces in place: one entry, two store events"
+        );
+        assert_eq!(
+            bytes2, bytes1,
+            "the replacement netted the old accounting out -- no double-charge"
+        );
+        assert_eq!(
+            allocation_keyed_memo_get(&ctx, &k),
+            Some(Value::Int(7)),
+            "the entry answers with the freshest store"
         );
     }
 }
