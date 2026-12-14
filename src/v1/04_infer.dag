@@ -125,7 +125,7 @@ import v1.compiler.infer_types {
   callable_inferred,
   normalize_access_type_node,
   node_type_shape, node_type_compatible, canonical_template_name, join_element_type, is_unit_like, node_type_equals, prefer_specific_type, alias_identity_in_judgment, alias_names_identity_in_judgment,
-  is_declared_container_alias_spelling, structural_carrier_template_name,
+  is_declared_container_alias_spelling, container_alias_canonical_spelling, structural_carrier_template_name,
   is_product_type,
   node_type_deps,
   method_receiver_element_node,
@@ -143,7 +143,7 @@ import v1.compiler.infer_method {
 }
 import v1.compiler.infer_cycle { detect_type_cycles_kahn }
 import v1.compiler.coercion { provenance_realizes_natively }
-import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target, generic_actual_position_type, is_unsolved_type_variable, settled_type, settled_type_of_declaration, declaration_named_by_type_name, type_reference_declaration_ref, declaration_ref_of_declaration_node, settled_head_of_declaration, kernel_settled_name, transparent_alias_rhs, alias_rhs_head_of_declaration,  overlay_skips_kernel_name, parameterized_alias_rhs, is_where_refinement_node,
+import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target, generic_actual_position_type, is_unsolved_type_variable, settled_type, settled_type_of_declaration, declaration_named_by_type_name, declaration_named_in_module, type_reference_declaration_ref, declaration_ref_of_declaration_node, settled_head_of_declaration, kernel_settled_name, transparent_alias_rhs, alias_rhs_head_of_declaration,  overlay_skips_kernel_name, parameterized_alias_rhs, is_where_refinement_node,
   text_representation_by_identity, text_crossing_by_identity, host_text_into_structural_sequence, text_representations_cross, text_representation_is_text_arm, text_representation_is_unidentified,
   TypeEnv, TypeBinding, TypeEnvCache, empty_type_env_cache, merge_type_env_cache,
   merge_type_env_cache_guarded, GuardedTypeEnvCacheMerge, TypeEnvCacheMergeConflict,
@@ -157,7 +157,7 @@ import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target
   qualify_borrowed_type_names, qualify_borrowed_inferred, qualified_all_but_last,
   env_with_type_variable_bindings, census_declaration_type_env, declaration_substitution_basis, GlobalBareCandidate, node_with_inferred, node_with_children,
   ServiceCensusEntry, qualify_decl_reference_positions,
-  lookup_binding_by_name, lookup_binding_on_chain, node_is_kernel_mint_named, binding_declares_name, type_reference_declaration_ref, carried_declaration_ref, declaration_ref_of_type_node, declaration_ref_of_declaration_node, type_reference_declaration, declaration_provenance_of_ref, declaration_node_of_ref, type_reference_declaration_reading, TypeReferenceDeclarationReading, TypeReferenceNamesDeclaration, TypeReferenceIsKernelType, TypeReferenceIsTypeVariable, TypeReferenceUnidentified,
+  lookup_binding_by_name, lookup_binding_on_chain, node_is_kernel_mint_named, binding_declares_name, type_reference_declaration_ref, carried_declaration_ref, declaration_ref_of_type_node, declaration_ref_of_declaration_node, type_reference_declaration, declaration_provenance_of_ref, declaration_node_of_ref, type_reference_declaration_reading, text_identity_std_algebra_free_monoid, TypeReferenceDeclarationReading, TypeReferenceNamesDeclaration, TypeReferenceIsKernelType, TypeReferenceIsTypeVariable, TypeReferenceUnidentified,
   listed_import_required_bare_call_blocked,
   effective_visible_binding, unit_variant_index_shadow_insert,
   build_unit_variant_index, UnitVariantContribution
@@ -2289,7 +2289,7 @@ fn template_field_carrier(sf: Node) -> Node? {
 // as a fold accumulator's type, say) also has children, but they are its variants, and reading them
 // as type arguments bound `T` to the variant `Ok` -- `expected 'Coproduct(Result)', got 'String'`.
 // An application carries no connective; a declaration carries Disj or Conj.
-type RecordLitExpectedInstantiation { template_fields: List<Node>, owner_subst: Map<String, Node> }
+type RecordLitExpectedInstantiation { template_fields: List<Node>, owner_subst: Map<String, Node>, owner_decl: DeclarationRef? }
 
 // THE OWNER'S PARAMETERS AS THE EXPECTED APPLICATION BINDS THEM, with the template fields they apply to.
 // record_lit_instantiated_fields substitutes them into every field; infer_record_fields_lambdas_last starts
@@ -2330,7 +2330,8 @@ fn record_lit_expected_instantiation(type_name: String?, expected: Node?, scope:
                             Present { value: arg } => map_insert(acc, slot, child_type_node(ch: arg))
                             Absent => acc
                           }
-                        )
+                        ),
+                        owner_decl: declaration_ref_of_declaration_node(decl: decl, source_indices: si, env: scope.type_env)
                       } }
                   }
                 }
@@ -2350,6 +2351,55 @@ fn record_lit_instantiated_fields(type_name: String?, expected: Node?, scope: In
   }
 }
 
+// A SELF-REFERENCE INSIDE A GENERIC RECORD KNOWS ITS OWN DECLARATION BY CONSTRUCTION.
+// When a record's own field names the record (FreeMonoid.Cons.tail: FreeMonoid<T>), the field is
+// built without a carried declaration -- the cyclic case drops it (that node carries declaration
+// none and ident none, while every other FreeMonoid node in the same compile carries it). The
+// inhabitance judgment needs the carried declaration to canonicalize the carrier (FreeMonoid ->
+// List) by IDENTITY, and the consumer must never re-elect a head by name (that is exactly what let
+// a foreign FreeMonoid be judged as std's). So we stamp it HERE, on the ORIGINAL template field,
+// BEFORE substitute_generics -- never on the substituted result. substitute_generics replaces a
+// bare `T` field with the caller's WHOLE actual node; stamping after it and reading the result's
+// name would restamp a caller-supplied foreign same-leaf-name actual with the owner's declaration.
+// Stamping the template first is safe on two counts. (1) The self-reference is judged on the
+// template's own head, so a bare `T` (no children, not a reference to the owner) is never a stamp
+// candidate, and a caller-supplied foreign actual is never inspected against the owner's identity.
+// (2) A genuine self-reference is an application head (children > 0), and substitute_generics_apply
+// carries n.declaration through its application rebuild, so the stamp survives instantiation. The
+// stamp fires only when the head carries NO declaration yet (it never overwrites one) and when the
+// head's authored name, resolved in the OWNER's declaring module (the module that authored the
+// template) through the symbol index -- never the constructing module's env -- is the owner
+// declaration itself. The type head's `declaration` is what the field check reads; the field NODE's
+// `ident` (its field-name identity) is left untouched.
+fn stamp_record_self_ref_template_head(t: Node, owner_decl: DeclarationRef?, env: TypeEnv) -> Node {
+  match owner_decl {
+    Absent => t
+    Present { value: od } =>
+      if t.connective != NoConnective || (t.children |> count) == 0 {
+        t
+      } else {
+        match t.declaration {
+          Present { value: _ } => t
+          Absent =>
+            match declaration_named_in_module(name: t.name, module_path: od.module_path, env: env) {
+              Present { value: r } =>
+                if declaration_ref_eq(a: r, b: od) {
+                  Node {
+                    ident: t.ident, occurrence_identity: t.occurrence_identity, name: t.name, span: t.span, ident_span: t.ident_span,
+                    children: t.children, connective: t.connective, params: t.params, inferred: t.inferred,
+                    return_cardinality: t.return_cardinality, uses: t.uses, body: t.body, transport: t.transport,
+                    properties: t.properties, type_annotation: t.type_annotation,
+                    is_self_recursive: t.is_self_recursive, has_non_tail_self_call: t.has_non_tail_self_call,
+                    match_pattern: t.match_pattern, module_item_kind: t.module_item_kind, declaration_marker: t.declaration_marker, declaration: Present { value: od }, expr_data: t.expr_data
+                  }
+                } else { t }
+              Absent => t
+            }
+        }
+      }
+  }
+}
+
 // The template fields with the expected application's arguments substituted for the owner's parameters.
 fn record_lit_fields_under_instantiation(inst: RecordLitExpectedInstantiation, scope: InferScope) -> List<Node> {
   let si = scope.type_env.source_indices
@@ -2361,7 +2411,7 @@ fn record_lit_fields_under_instantiation(inst: RecordLitExpectedInstantiation, s
                           occurrence_identity: OccurrenceSynthetic, name: sf.name, span: sf.span, ident_span: sf.ident_span,
                           children: sf.children, connective: sf.connective, params: sf.params,
                           inferred: match applied {
-                            Present { value: t } => Present { value: Resolved { node: substitute_generics(n: t, subst: subst, source_indices: si) } }
+                            Present { value: t } => Present { value: Resolved { node: substitute_generics(n: stamp_record_self_ref_template_head(t: t, owner_decl: inst.owner_decl, env: scope.type_env), subst: subst, source_indices: si) } }
                             Absent => Present { value: CompilerError { message: concat("record_lit_instantiated_fields: template field ", concat(sf.name, " has no resolved type form; the resolver invariant was broken")), span: sf.span } }
                           },
                           return_cardinality: sf.return_cardinality, uses: sf.uses, body: sf.body,
@@ -14489,6 +14539,54 @@ type RecordFieldInferContext { caller_instantiation: RecordLitExpectedInstantiat
 // ONE FIELD OF A RECORD LITERAL. sibling_bound_expected, when Present, is the field's declared type under
 // the record type's parameters as its already-inferred sibling fields bound them, and is the field's
 // expected type; Absent keeps the expectation the literal's own expected type gives.
+// THE RECORD-LITERAL FIELD ARM CANONICALIZES THE DECLARED CARRIER HEAD BEFORE THE ELEMENT JUDGMENT,
+// BUT ONLY BY ESTABLISHED DECLARATION IDENTITY. A field whose declared type resolves to the std.algebra
+// FreeMonoid carrier fails node_is_collection -- which keys on is_declared_container_alias_spelling over the
+// AUTHORED head -- so application_pair is false and the kernel-collection element arm never judges the field,
+// admitting a disagreeing element at the terminal. Canonicalize the head to its container alias spelling so the
+// ONE existing element arm (declared_type_obligation_diags gated by application_pair) judges it. The head is
+// canonicalized ONLY when its RESOLVED DECLARATION is established to be std.algebra FreeMonoid -- judged through
+// its declaration and never its spelling. The head is first peeled through the existing nominal-alias authority
+// (expand_nominal_alias_rhs) and then read with type_reference_declaration_reading + declaration_ref_eq against
+// text_identity_std_algebra_free_monoid (the same authority the kernel uses at src/v1/04_env.dag:2209); the raw application
+// node's ident_span is a use site, so the declaration is read off the peeled node, not the authored application. A user-declared
+// FreeMonoid<T> homonym has a different declaration: the peel-then-read gate answers false (measured on lJ: peel_gate false)
+// and it is NOT canonicalized -- it keeps its own identity. The roster container_alias_canonical_spelling is asked of the
+// ESTABLISHED carrier name (text_identity_std_algebra_free_monoid().decl_name), never the authored head spelling, so it
+// cannot be steered by a homonym that merely sounds like FreeMonoid. The rewrite is a LOCAL view for the inhabitance
+// judgment: the typed value is not modified and emitter lowering is unchanged. No new arm, no new relation.
+fn canonicalize_field_container_head(n: Node) -> Node {
+  if n.connective != NoConnective || (n.children |> count) == 0 {
+    n
+  } else {
+    // Identity comes from the CARRIED declaration on the type head, never from a name lookup in
+    // the constructing module's environment. A field whose head carries no declaration is not
+    // canonicalized here; the produced side and the field check fail closed on it (they do not
+    // re-elect the head by spelling, which is what let a foreign FreeMonoid be judged as std's).
+    let head_is_std_free_monoid = match n.declaration {
+      Present { value: d } => declaration_ref_eq(a: d, b: text_identity_std_algebra_free_monoid())
+      Absent => false
+    }
+    if !head_is_std_free_monoid {
+      n
+    } else {
+      match container_alias_canonical_spelling(algebra: text_identity_std_algebra_free_monoid().decl_name) {
+        Absent => n
+        Present { value: canon } =>
+          Node {
+            ident: Absent,
+            occurrence_identity: OccurrenceSynthetic, name: canon, span: kernel_span(name: canon), ident_span: Present { value: kernel_span(name: canon) },
+            children: n.children, connective: n.connective, params: n.params, inferred: n.inferred,
+            return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
+            properties: n.properties, type_annotation: n.type_annotation,
+            is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call,
+            match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
+          }
+      }
+    }
+  }
+}
+
 fn infer_record_field_init(fi: Node, sibling_bound_expected: Node?, ctx: RecordFieldInferContext) -> FieldInferResult {
   let construction_field_names = ctx.construction_field_names
   let expected = ctx.expected
@@ -14580,6 +14678,8 @@ fn infer_record_field_init(fi: Node, sibling_bound_expected: Node?, ctx: RecordF
     Present { value: expected_node } =>
       let got_node = resolved_type(n: ar_typed)
       let got_value = expression_value_type(e: ar_typed)
+      let expected_field_container = canonicalize_field_container_head(n: expected_node)
+      let produced_field_container = canonicalize_field_container_head(n: got_node)
       let field_cardinality_diags = if direct_call_formal_has_unbound_type_variable(n: field_conformance_type) {
         []
       } else {
@@ -14605,10 +14705,10 @@ fn infer_record_field_init(fi: Node, sibling_bound_expected: Node?, ctx: RecordF
           span: ar_typed.span,
           module_name: scope.module_name
         )]
-      } else if application_pair(declared: expected_node, produced: got_node, source_indices: scope.type_env.source_indices) {
+      } else if application_pair(declared: expected_field_container, produced: produced_field_container, source_indices: scope.type_env.source_indices) {
         declared_type_obligation_diags(
           obligation: DeclaredTypeObligation {
-            position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_node, span: ar_typed.span
+            position: PositionRecordLiteralField, subject: fi_name, declared: expected_field_container, produced: produced_field_container, span: ar_typed.span
           },
           scope: scope)
       } else if ground_scalar_at_declared_container(declared: expected_node, produced: got_node, source_indices: scope.type_env.source_indices) {
