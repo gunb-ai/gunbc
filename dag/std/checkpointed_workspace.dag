@@ -1275,8 +1275,15 @@ fn workspace_finalize_plan(
   match existing_receipt {
     FinalizeReceiptPresent { candidate: prior } =>
       WorkspaceFinalizeReceiptAlreadyWritten { invocation: invocation, candidate: prior }
-    FinalizeReceiptFault { fault: f } =>
-      WorkspaceFinalizeReceiptUnreadable { invocation: invocation, fault: f }
+    FinalizeReceiptFault { fault: _ } =>
+      WorkspaceFinalizePlanned {
+        plan: WorkspaceFinalizePlan {
+          invocation: invocation,
+          candidate: candidate,
+          receipt_head: workspace_finalize_receipt_name(invocation: invocation),
+          expected: ExpectHeadAbsent,
+        }
+      }
     FinalizeReceiptAbsent =>
       match ending {
         // THE OBSERVED COMPLETION IS ASKED FIRST: with no observation that this invocation completed,
