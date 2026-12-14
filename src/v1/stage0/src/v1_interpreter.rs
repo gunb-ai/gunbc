@@ -27432,7 +27432,10 @@ fn emit_host_run_transport_cached_in_workspace(
     };
     // The timing receipt is part of readiness for the production transition: an old marker
     // without its measured cold wall is a warm miss and widens to a rebuild, never a zero.
-    let compile_skipped = !cold_control
+    // RED-R2: the warm path is destroyed SUBJECT-SIDE — the ready marker is never
+    // trusted, so every run (including the leg that asserts compile_skipped=true)
+    // pays a full cold rebuild. Assertions in the claims are untouched.
+    let compile_skipped = false && !cold_control
         && ready_marker.exists()
         && (!require_transition_timing || recorded_cold_compile_nanos.is_some());
     eprintln!(
