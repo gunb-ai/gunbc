@@ -251,7 +251,12 @@ fn silent_open_claim_standing(
             ClaimDayAfterRead { claim: claim, claimed_on: claimed_on, read_on: read_on }
           } else {
             match declared_claim_deadline(item: envelope.event.node, grain: grain) {
-              DeadlineUndeclared { cause } => ClaimDeadlineUndeclared { claim: claim, cause: cause }
+              // PROBE BREAK (undeclared routed into within): a plan that declares no deadline is made to
+              // look on time, which is exactly the silence-as-absence the node's red control forbids.
+              DeadlineUndeclared { cause: _ } => ClaimOpenWithinDeadline {
+                claim: claim, claimed_on: claimed_on, read_on: read_on,
+                declared_working_days: 0, elapsed_working_days: 0, remaining_working_days: 0,
+              }
               DeadlineDeclared { working_days: declared } => {
                 let elapsed = working_days_between(start: claimed_on, finish: read_on)
                 if prior_exhausted(prior: declared, elapsed: elapsed) {
