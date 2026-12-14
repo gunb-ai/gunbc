@@ -125,7 +125,7 @@ import v1.compiler.infer_types {
   callable_inferred,
   normalize_access_type_node,
   node_type_shape, node_type_compatible, canonical_template_name, join_element_type, is_unit_like, node_type_equals, prefer_specific_type, alias_identity_in_judgment, alias_names_identity_in_judgment,
-  is_declared_container_alias_spelling, structural_carrier_template_name,
+  is_declared_container_alias_spelling, container_alias_canonical_spelling, structural_carrier_template_name,
   is_product_type,
   node_type_deps,
   method_receiver_element_node,
@@ -157,7 +157,7 @@ import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target
   qualify_borrowed_type_names, qualify_borrowed_inferred, qualified_all_but_last,
   env_with_type_variable_bindings, census_declaration_type_env, declaration_substitution_basis, GlobalBareCandidate, node_with_inferred, node_with_children,
   ServiceCensusEntry, qualify_decl_reference_positions,
-  lookup_binding_by_name, lookup_binding_on_chain, node_is_kernel_mint_named, binding_declares_name, type_reference_declaration_ref, carried_declaration_ref, declaration_ref_of_type_node, declaration_ref_of_declaration_node, type_reference_declaration, declaration_provenance_of_ref, declaration_node_of_ref, type_reference_declaration_reading, TypeReferenceDeclarationReading, TypeReferenceNamesDeclaration, TypeReferenceIsKernelType, TypeReferenceIsTypeVariable, TypeReferenceUnidentified,
+  lookup_binding_by_name, lookup_binding_on_chain, node_is_kernel_mint_named, binding_declares_name, type_reference_declaration_ref, carried_declaration_ref, declaration_ref_of_type_node, declaration_ref_of_declaration_node, type_reference_declaration, declaration_provenance_of_ref, declaration_node_of_ref, type_reference_declaration_reading, text_identity_std_algebra_free_monoid, TypeReferenceDeclarationReading, TypeReferenceNamesDeclaration, TypeReferenceIsKernelType, TypeReferenceIsTypeVariable, TypeReferenceUnidentified,
   listed_import_required_bare_call_blocked,
   effective_visible_binding, unit_variant_index_shadow_insert,
   build_unit_variant_index, UnitVariantContribution
@@ -14489,6 +14489,51 @@ type RecordFieldInferContext { caller_instantiation: RecordLitExpectedInstantiat
 // ONE FIELD OF A RECORD LITERAL. sibling_bound_expected, when Present, is the field's declared type under
 // the record type's parameters as its already-inferred sibling fields bound them, and is the field's
 // expected type; Absent keeps the expectation the literal's own expected type gives.
+// THE RECORD-LITERAL FIELD ARM CANONICALIZES THE DECLARED CARRIER HEAD BEFORE THE ELEMENT JUDGMENT,
+// BUT ONLY BY ESTABLISHED DECLARATION IDENTITY. A field whose declared type resolves to the std.algebra
+// FreeMonoid carrier fails node_is_collection -- which keys on is_declared_container_alias_spelling over the
+// AUTHORED head -- so application_pair is false and the kernel-collection element arm never judges the field,
+// admitting a disagreeing element at the terminal. Canonicalize the head to its container alias spelling so the
+// ONE existing element arm (declared_type_obligation_diags gated by application_pair) judges it. The head is
+// canonicalized ONLY when its RESOLVED DECLARATION is established to be std.algebra FreeMonoid -- judged through
+// its declaration and never its spelling. The head is first peeled through the existing nominal-alias authority
+// (expand_nominal_alias_rhs) and then read with type_reference_declaration_reading + declaration_ref_eq against
+// text_identity_std_algebra_free_monoid (the same authority the kernel uses at src/v1/04_env.dag:2209); the raw application
+// node's ident_span is a use site, so the declaration is read off the peeled node, not the authored application. A user-declared
+// FreeMonoid<T> homonym has a different declaration: the peel-then-read gate answers false (measured on lJ: peel_gate false)
+// and it is NOT canonicalized -- it keeps its own identity. The roster container_alias_canonical_spelling is asked of the
+// ESTABLISHED carrier name (text_identity_std_algebra_free_monoid().decl_name), never the authored head spelling, so it
+// cannot be steered by a homonym that merely sounds like FreeMonoid. The rewrite is a LOCAL view for the inhabitance
+// judgment: the typed value is not modified and emitter lowering is unchanged. No new arm, no new relation.
+fn canonicalize_field_container_head(n: Node, env: TypeEnv, module_name: String, source_indices: Map<String, NewlineIndex>) -> Node {
+  if n.connective != NoConnective || (n.children |> count) == 0 {
+    n
+  } else {
+    let peeled_head = expand_nominal_alias_rhs(n: n, env: env, module_name: module_name)
+    let head_is_std_free_monoid = match type_reference_declaration_reading(n: peeled_head, source_indices: source_indices, env: env) {
+      TypeReferenceNamesDeclaration { declaration: d } => declaration_ref_eq(a: d, b: text_identity_std_algebra_free_monoid())
+      _ => false
+    }
+    if !head_is_std_free_monoid {
+      n
+    } else {
+      match container_alias_canonical_spelling(algebra: text_identity_std_algebra_free_monoid().decl_name) {
+        Absent => n
+        Present { value: canon } =>
+          Node {
+            ident: Absent,
+            occurrence_identity: OccurrenceSynthetic, name: canon, span: kernel_span(name: canon), ident_span: Present { value: kernel_span(name: canon) },
+            children: n.children, connective: n.connective, params: n.params, inferred: n.inferred,
+            return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
+            properties: n.properties, type_annotation: n.type_annotation,
+            is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call,
+            match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
+          }
+      }
+    }
+  }
+}
+
 fn infer_record_field_init(fi: Node, sibling_bound_expected: Node?, ctx: RecordFieldInferContext) -> FieldInferResult {
   let construction_field_names = ctx.construction_field_names
   let expected = ctx.expected
@@ -14580,6 +14625,8 @@ fn infer_record_field_init(fi: Node, sibling_bound_expected: Node?, ctx: RecordF
     Present { value: expected_node } =>
       let got_node = resolved_type(n: ar_typed)
       let got_value = expression_value_type(e: ar_typed)
+      let expected_field_container = canonicalize_field_container_head(n: expected_node, env: scope.type_env, module_name: scope.module_name, source_indices: scope.type_env.source_indices)
+      let produced_field_container = canonicalize_field_container_head(n: got_node, env: scope.type_env, module_name: scope.module_name, source_indices: scope.type_env.source_indices)
       let field_cardinality_diags = if direct_call_formal_has_unbound_type_variable(n: field_conformance_type) {
         []
       } else {
@@ -14605,10 +14652,10 @@ fn infer_record_field_init(fi: Node, sibling_bound_expected: Node?, ctx: RecordF
           span: ar_typed.span,
           module_name: scope.module_name
         )]
-      } else if application_pair(declared: expected_node, produced: got_node, source_indices: scope.type_env.source_indices) {
+      } else if application_pair(declared: expected_field_container, produced: produced_field_container, source_indices: scope.type_env.source_indices) {
         declared_type_obligation_diags(
           obligation: DeclaredTypeObligation {
-            position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_node, span: ar_typed.span
+            position: PositionRecordLiteralField, subject: fi_name, declared: expected_field_container, produced: produced_field_container, span: ar_typed.span
           },
           scope: scope)
       } else if ground_scalar_at_declared_container(declared: expected_node, produced: got_node, source_indices: scope.type_env.source_indices) {
