@@ -40,7 +40,7 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import extdeps.uri { Https, Uri }
 import v2.lens.enforcement.receipts { enforcement_red_probe_body_leaf }
-import v2.lens.module_graph { ModuleDeclarationFact, module_declaration_facts_for }
+import v2.lens.module_graph { ModuleDeclarationFact }
 import v2.std.decl_index {
   DeclFact,
   FnItem,
@@ -57,14 +57,21 @@ import v2.std.decl_ref_resolution_host {
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE MODULE ROWS FOR THE CITED MODULE, the keyed way: `extdeps.cron` names its module, the layout
-// derives its one file, the compiler's front end reads it (v2.lens.module_graph
-// module_declaration_facts_for). The whole witness-layer host census this used to read
-// (module_declaration_facts_live over witness_layer_roots) is deleted with
-// gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated; the resolver law
-// always narrowed to the cited module, and now the feed is taken no wider than that. If the file cannot
-// be read or parsed the feed is empty, the resolver answers ModuleAbsent and this claim goes RED --
-// unreadable never answers as retired.
+// THE MODULE ROWS FOR THE CITED MODULE, SUPPLIED AS DATA (gunbc.design_argument::witness_one_interface,
+// accepted by keen-otter-775 msg_198ff389: no second witness claims a live-tree read of the same
+// join). The
+// whole witness-layer host census this used to read (module_declaration_facts_live over
+// witness_layer_roots) is deleted with gunbc.plans.interpreter_back_doors /
+// running-program-closure-is-compiler-generated, and even the keyed one-file read moved out: this
+// claim's subject is the resolver's DISPOSITION over a given shape -- two facts, one qualified name,
+// over a module the roster says exists -- so both facts arrive as inputs. The one remaining read of
+// this real file through the keyed door lives in the pool_residency instrument's pinned roster leg
+// (gunbc.instruments.reference_derived_pool_residency manifest_fixture_modules), which reads each
+// named module at exactly the one file its name derives. A wrong hand-in is a wrong fact here, not a
+// wrong read.
+data cron_subject_rows: List<ModuleDeclarationFact> = [
+  ModuleDeclarationFact { module: "extdeps.cron", path: "dag/extdeps/cron.dag" }
+]
 
 // RED 4 -- a name declared twice in the target module: Ambiguous. No natural duplicate exists in the pool,
 // so the arm is authored through the same resolver fold the live census drives, over a synthetic fact
@@ -74,7 +81,7 @@ test fn duplicate_subject_name_refuses_ambiguous() -> Bool {
     DeclFact { qualified_name: "extdeps.cron.dp_m3b_duplicate_subject", name: "dp_m3b_duplicate_subject", kind: FnItem, node: enforcement_red_probe_body_leaf, rel_path: "synthetic/a.dag" },
     DeclFact { qualified_name: "extdeps.cron.dp_m3b_duplicate_subject", name: "dp_m3b_duplicate_subject", kind: FnItem, node: enforcement_red_probe_body_leaf, rel_path: "synthetic/b.dag" },
   ]
-  match resolve_declaration_ref(ref: decl_ref(module_path: "extdeps.cron", decl_name: "dp_m3b_duplicate_subject"), facts: facts, modules: module_declaration_facts_for(module_names: ["extdeps.cron"])) {
+  match resolve_declaration_ref(ref: decl_ref(module_path: "extdeps.cron", decl_name: "dp_m3b_duplicate_subject"), facts: facts, modules: cron_subject_rows) {
     DeclarationRefAmbiguous { reference: _, candidates: c } => length(xs: c) == 2
     _ => false
   }

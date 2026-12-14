@@ -67,7 +67,7 @@ import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, own
 import extdeps.posix.identity { PosixOwnerNames }
 import gunbc.roadmap.dashboard_instance_directories { dashboard_instance_directory_demands }
 import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance,
+  HostDashboardInstance, dashboard_instance_store_root,
   srv1_live_dashboard_instance,
   ProdRoleRealization,
   ProdRoleHolder,
@@ -1652,7 +1652,7 @@ fn deployment_srv1_host_directories() -> List<OwnedDirectoryTarget> {
       group_adoption: ForeignOwnershipRefuses,
     },
   ]
-  match srv1_live_dashboard_instance().materialization_store_root {
+  match dashboard_instance_store_root(instance: srv1_live_dashboard_instance()) {
     Absent => host
     Present { value: store } => concat(host, [
       OwnedDirectoryDeclared {

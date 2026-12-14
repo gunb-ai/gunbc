@@ -478,7 +478,7 @@ type CensusPairRelation
   = HistogramsEqual
   | BlockingHistogramsEqual
   | DifferByExactlyKey { key: CensusRelationKey }
-  | CountDelta { selector: CensusSelector, cmp: CensusDeltaCmp, k: Int }
+  | CountDelta { selector: CensusSelector, cmp: CensusDeltaCmp, k: Int, measure: CensusMeasure }
 
 // THE COMPARATORS the red-minus-baseline blocking delta uses in the corpus (`== 0`, `== 1`, `>= 1`,
 // `> 0`, `<= 0`). `AtMost` is present only for the `<= 0` not-positive use, which is genuinely different
@@ -493,7 +493,7 @@ type CensusDeltaCmp
 // used. Nothing else parses. A located `== k` at one `(class, subject)` is `Count { Located, Eq, k }`.
 type CensusPredicate
   = ExactBlocking { rows: List<ExpectedCensusRow> }
-  | Count { selector: CensusSelector, cmp: CensusCmp, k: Int }
+  | Count { selector: CensusSelector, cmp: CensusCmp, k: Int, measure: CensusMeasure }
   | SelectorCountsEq { selector_a: CensusSelector, cmp: CensusCmp, selector_b: CensusSelector }
   | PrimaryBlockingClass { expected_class: NonEmptyStr }
 
@@ -540,6 +540,17 @@ type SubjectFilter
 type CensusCmp
   = CountEq
   | CountAtLeast
+
+// WHAT A COUNT IS TAKEN OVER: the sum of the selected rows' OCCURRENCE counts (`MeasureOccurrences`,
+// the census fold's `count` field grouped per `(class, subject)` row), or the NUMBER OF SELECTED ROWS
+// (`MeasureRows`, the shape the seed route's `count(census_blocking_rows(...))` filtered-row cardinality
+// spelled). The two agree at `Eq 0` and `AtLeast 1` and diverge at `Eq k` (k >= 1), at deltas and at
+// cross-fixture row equality, so the measure is spelled at EVERY `row_count`/`census_relation_count_delta`
+// call: there is no sugar default and a missing measure is a runner parse refusal, never a silent
+// widening to occurrences.
+type CensusMeasure
+  = MeasureOccurrences
+  | MeasureRows
 
 // WHAT THE COMPILE IS EXPECTED TO DECIDE. `EmittedTextExpected` is the accepted arm: zero blocking
 // diagnostics AND the named emitted file carries every `includes` and none of `excludes`.
@@ -947,9 +958,10 @@ fn exact_blocking(rows: List<ExpectedCensusRow>) -> CensusPredicate {
 fn count_predicate(
   selector: CensusSelector,
   cmp: CensusCmp,
-  k: Int
+  k: Int,
+  measure: CensusMeasure
 ) -> CensusPredicate {
-  Count { selector: selector, cmp: cmp, k: k }
+  Count { selector: selector, cmp: cmp, k: k, measure: measure }
 }
 
 // `count(sel_a) cmp count(sel_b)` over ONE fixture. Both selectors are summed over the SAME observed
@@ -1119,18 +1131,30 @@ fn cmp_at_least() -> CensusCmp {
   CountAtLeast
 }
 
+fn measure_occurrences() -> CensusMeasure {
+  MeasureOccurrences
+}
+
+fn measure_rows() -> CensusMeasure {
+  MeasureRows
+}
+
 // THE COUNTED ROW. `fixture` is compiled with the census fold, the selector's sum is taken, and `cmp`
 // decides it against `k`. A census that cannot be taken is the runner's typed CensusNotRunnable, never a
 // sum read as clean.
+// `measure` says what the count is taken over -- occurrence sums or selected-row cardinality -- and is
+// spelled at every call: the seed route used both, and they diverge at `Eq k` (k >= 1), at deltas and at
+// cross-fixture row equality.
 fn row_count(
   fixture: RunnerFixtureManifest,
   selector: CensusSelector,
   cmp: CensusCmp,
-  k: Int
+  k: Int,
+  measure: CensusMeasure
 ) -> CompileFixtureRow {
   compile_fixture_row_for(
     fixture: fixture,
-    expectation: CensusExpected { predicate: count_predicate(selector: selector, cmp: cmp, k: k) }
+    expectation: CensusExpected { predicate: count_predicate(selector: selector, cmp: cmp, k: k, measure: measure) }
   )
 }
 
@@ -1182,8 +1206,8 @@ fn row_blocking_classes_eq(
     fixture: fixture,
     selector: selector_classes(classes: classes, severity: severity_blocking()),
     cmp: cmp_eq(),
-    k: k
-  )
+    k: k,
+    measure: measure_occurrences())
 }
 
 fn row_blocking_classes_at_least(
@@ -1195,8 +1219,8 @@ fn row_blocking_classes_at_least(
     fixture: fixture,
     selector: selector_classes(classes: classes, severity: severity_blocking()),
     cmp: cmp_at_least(),
-    k: k
-  )
+    k: k,
+    measure: measure_occurrences())
 }
 
 fn row_located_blocking_eq(
@@ -1213,8 +1237,8 @@ fn row_located_blocking_eq(
       severity: severity_blocking()
     ),
     cmp: cmp_eq(),
-    k: k
-  )
+    k: k,
+    measure: measure_occurrences())
 }
 
 // THE GENERIC SUGAR, one severity axis. These carry the `Severity` the corpus's `any_class_census`
@@ -1230,8 +1254,8 @@ fn row_classes_eq(
     fixture: fixture,
     selector: selector_classes(classes: classes, severity: severity),
     cmp: cmp_eq(),
-    k: k
-  )
+    k: k,
+    measure: measure_occurrences())
 }
 
 fn row_classes_at_least(
@@ -1244,8 +1268,8 @@ fn row_classes_at_least(
     fixture: fixture,
     selector: selector_classes(classes: classes, severity: severity),
     cmp: cmp_at_least(),
-    k: k
-  )
+    k: k,
+    measure: measure_occurrences())
 }
 
 fn row_located_eq(
@@ -1263,8 +1287,8 @@ fn row_located_eq(
       severity: severity
     ),
     cmp: cmp_eq(),
-    k: k
-  )
+    k: k,
+    measure: measure_occurrences())
 }
 
 // ONE CLAIM, TWO COMPILES. `fixture` is source_a (the row's own module) and `source_b` is the second
@@ -1309,14 +1333,17 @@ fn census_relation_differ_by_exactly_key(
 fn census_relation_count_delta(
   selector: CensusSelector,
   cmp: CensusDeltaCmp,
-  k: Int
+  k: Int,
+  measure: CensusMeasure
 ) -> CensusPairRelation {
-  CountDelta { selector: selector, cmp: cmp, k: k }
+  CountDelta { selector: selector, cmp: cmp, k: k, measure: measure }
 }
 
-// `total blocking delta` is the `AllBlocking` selector over `CountDelta` -- sugar, not a distinct arm.
+// `total blocking delta` is the `AllBlocking` selector over `CountDelta` with the OCCURRENCE measure --
+// sugar, not a distinct arm. The measure is spelled here rather than defaulted: the rows-measure twin
+// is `census_relation_count_delta(selector_all_blocking(), cmp, k, measure_rows())`.
 fn census_relation_total_blocking_delta(cmp: CensusDeltaCmp, k: Int) -> CensusPairRelation {
-  CountDelta { selector: selector_all_blocking(), cmp: cmp, k: k }
+  CountDelta { selector: selector_all_blocking(), cmp: cmp, k: k, measure: measure_occurrences() }
 }
 
 fn delta_cmp_eq() -> CensusDeltaCmp {

@@ -193,6 +193,14 @@ import gunbc.roadmap.roadmap_served_observation {
   served_attempt_revision_observations, served_current_revision_hex,
   served_observation_standing_response_for_instance,
 }
+// THE TYPED READINESS PROBE, mounted as one route beside /healthz and answered by the module that
+// owns the question (gunbc.roadmap.roadmap_serve_readiness). It is NOT a second healthz: /healthz
+// stays the startup fingerprint, answered from rendered bytes before the evaluator; /readyz is read
+// FRESH — the index on disk, the event law, the clock — and so is answered by the evaluator, which is
+// why it is the deploy's judgement and not a five-second lab probe.
+import gunbc.roadmap.roadmap_serve_readiness {
+  roadmap_serve_readiness_path, roadmap_serve_readiness_response_over,
+}
 import gunbc.roadmap.roadmap_event_carrier {
   RoadmapEventCarrierLayout,
   roadmap_event_carrier_layout_for_instance,
@@ -354,6 +362,7 @@ type RoadmapServeHandler
   | SpecimenPageHandler
   | DispatchJsonHandler
   | HealthzHandler
+  | RoadmapServeReadinessHandler
   | DashboardInstanceHandler
   | ProviderReadinessHandler
   | BeltDispatchHandler
@@ -443,6 +452,7 @@ fn roadmap_serve_own_route_specs() -> List<ServedRouteSpec<RoadmapServeHandler>>
     ServedRouteSpec { method: GET, raw: specimen_route_path, handler: SpecimenPageHandler },
     ServedRouteSpec { method: GET, raw: roadmap_site_dispatch_url_path as String, handler: DispatchJsonHandler },
     ServedRouteSpec { method: GET, raw: roadmap_site_health_path as String, handler: HealthzHandler },
+    ServedRouteSpec { method: GET, raw: roadmap_serve_readiness_path as String, handler: RoadmapServeReadinessHandler },
     ServedRouteSpec { method: GET, raw: "/instance.json", handler: DashboardInstanceHandler },
     ServedRouteSpec { method: GET, raw: "/provider.json", handler: ProviderReadinessHandler },
     ServedRouteSpec { method: GET, raw: "/sessions.json", handler: SessionsJsonHandler },
@@ -1934,6 +1944,10 @@ fn roadmap_serve_invoke_over(
     SpecimenPageHandler => serve_page_response(page: specimen_page())
     DispatchJsonHandler => serve_text_response(status: 200, content_type: application_json_utf8, body: roadmap_site_dispatch_json_body_over(plan: plan()))
     HealthzHandler => roadmap_serve_healthz_response(release_revision: release_revision)
+    // THE TYPED READINESS ANSWER, judged under the plan THIS entry was given: a refused plan is a
+    // refused readiness, never a ready one (roadmap_serve_readiness_probe's first gate).
+    RoadmapServeReadinessHandler =>
+      roadmap_serve_readiness_response_over(instance: instance, plan: plan())
     DashboardInstanceHandler =>
       serve_text_response(
         status: 200,

@@ -217,42 +217,6 @@ pub fn primitive_filesystem_read() -> Rc<PrimitiveIdentity> {
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
 }
 
-pub fn primitive_module_declaration_facts() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("module_declaration_facts".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_import_resolution_facts() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("import_resolution_facts".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_reference_resolution_facts() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("reference_resolution_facts".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_dependency_resolution_facts() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("dependency_resolution_facts".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
 pub fn never_type_declaration() -> Rc<DeclarationRef> {
     thread_local! {
         static CACHED: Rc<DeclarationRef> = {
@@ -774,30 +738,6 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(
-            primitive_module_declaration_facts(),
-            "v2.lens.module_graph".to_string(),
-            "module_declaration_facts".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_import_resolution_facts(),
-            "v2.lens.module_graph".to_string(),
-            "import_resolution_facts".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_reference_resolution_facts(),
-            "v2.lens.module_graph".to_string(),
-            "reference_resolution_facts".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_dependency_resolution_facts(),
-            "v2.lens.module_graph".to_string(),
-            "dependency_resolution_facts".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
             primitive_compile_dag_diagnostic_census(),
             "gunbc.compile_diagnostic_census".to_string(),
             "compile_dag_diagnostic_census".to_string(),
@@ -976,6 +916,40 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             }),
         ),
     ])
+}
+
+pub fn primitive_projection_row_for_primitive(
+    primitive: Rc<PrimitiveIdentity>,
+) -> Option<Rc<PrimitiveProjection>> {
+    {
+        let matching = primitive_projection_roster().iter().cloned().fold(
+            0,
+            |acc: i64, row: Rc<PrimitiveProjection>| {
+                if (row.primitive.slug.clone() == primitive.slug.clone()) {
+                    v1_rt::int_add(acc, 1)
+                } else {
+                    acc
+                }
+            },
+        );
+        if (matching.clone() == 1) {
+            primitive_projection_roster().iter().cloned().fold(
+                std::option::Option::None,
+                |acc: _, row: Rc<PrimitiveProjection>| match acc.clone() {
+                    Some(_) => acc.clone(),
+                    std::option::Option::None => {
+                        if (row.primitive.slug.clone() == primitive.slug.clone()) {
+                            Some(row.clone())
+                        } else {
+                            acc.clone()
+                        }
+                    }
+                },
+            )
+        } else {
+            std::option::Option::None
+        }
+    }
 }
 
 pub fn primitive_projection_row_for_declaration(

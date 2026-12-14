@@ -12,7 +12,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   selector_located,
   severity_blocking,
   cmp_eq,
-  cmp_at_least,
+  cmp_at_least, measure_occurrences,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -34,14 +34,14 @@ test fn the_harness_runs_and_a_clean_source_emits_neither_wall_class() -> Compil
       single_module_fixture(inline_fixture_module(harness_control_source)),
       selector_classes(["SoleConstructorViolation"], severity_blocking()),
       cmp_eq(),
-      0
-    ),
+      0,
+    measure: measure_occurrences()),
     row_count(
       single_module_fixture(inline_fixture_module(harness_control_source)),
       selector_classes(["ConstructorCallAdmissionRefused"], severity_blocking()),
       cmp_eq(),
-      0
-    )
+      0,
+    measure: measure_occurrences())
   ])
 }
 
@@ -51,8 +51,8 @@ test fn an_outside_caller_of_the_hold_acquire_is_refused() -> CompileFixtureRow 
     single_module_fixture(inline_fixture_module(forged_probe_source)),
     selector_located("ConstructorCallAdmissionRefused", "boot_run_acquire_unit_hold", severity_blocking()),
     cmp_at_least(),
-    1
-    )
+    1,
+    measure: measure_occurrences())
 }
 
 test fn an_outside_caller_of_the_boot_handoff_is_refused() -> CompileFixtureRow {
@@ -60,6 +60,6 @@ test fn an_outside_caller_of_the_boot_handoff_is_refused() -> CompileFixtureRow 
     single_module_fixture(inline_fixture_module(forged_probe_source)),
     selector_located("ConstructorCallAdmissionRefused", "oob_boot_handoff", severity_blocking()),
     cmp_at_least(),
-    1
-    )
+    1,
+    measure: measure_occurrences())
 }

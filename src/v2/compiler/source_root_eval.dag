@@ -16,7 +16,7 @@ import v2.workflow.v2_native_route {
   native_route_live_control_module,
   native_route_live_control_true_declaration,
   native_route_package_text_module,
-  required_v2_native_job_name
+  native_route_job_name
 }
 import gunbc.native_route_universe {
   native_route_default_pattern,
@@ -66,11 +66,9 @@ import std.integer {
 import v2.compiler.emit {
   emit,
 }
-import v2.compiler.eval {
-  eval,
-  eval_default_interpretation,
-  inputs_root_only,
-}
+// THE v2.compiler.eval IMPORT IS GONE HERE (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12):
+// this route no longer evaluates a native test body. The evaluator module itself is untouched and
+// still consumed by refinement discharge, the emit-versus-eval comparison and the compile Eval mode.
 import v2.compiler.infer {
   InferredTree,
 }
@@ -270,12 +268,14 @@ import v2.compiler.native_test_vocabulary {
   NativeTestRefused,
   NativeTestReturnedFalse,
   NativeTestReturnedOther,
+  NativeTestTyped,
   NativeTestStage,
   NativeTestStageContext,
   NativeTestStageEntry,
   NativeTestStageEval,
   NativeTestStagePrepare,
   NativeTestVerdict,
+  native_test_execution_unavailable_located,
   native_test_refused_after,
   native_test_refused_located,
   NativeRouteMemberRow,
@@ -456,10 +456,8 @@ import v2.std.cross_tree.resolution {
   source_root_index_empty,
   source_root_index_insert,
 }
-import v2.extdeps.runtimes.v2_evaluator {
-  v2_eval_runtime_bool_is_false,
-  v2_eval_runtime_bool_is_true,
-}
+// THE v2.extdeps.runtimes.v2_evaluator IMPORT IS GONE HERE (same ruling): no runtime Bool from the
+// evaluator reaches this route's verdicts any more. See the v2.compiler.eval import note above.
 import v2.std.text {
   String,
 }
@@ -1562,43 +1560,26 @@ fn native_test_entry_refused(
   }
 }
 
-fn native_test_eval_body(
+// THE EXECUTION REQUEST, LOCATED. gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12
+// cut this route's own use of the v2.compiler.eval tree-walker: a request for an EXECUTION verdict
+// (the runtime true/false that used to be produced here) no longer descends into the interpreter. It
+// refuses at NativeTestStageExecutionUnavailable with a reason naming native-test-verdict-realization
+// as the owner of the verdict. This replaced the body that called `eval`; the evaluator module itself
+// is NOT deleted -- refinement discharge, the emit-versus-eval comparison and the compile Eval mode
+// still consume it. Per gunbc.plans.demand_engine_program D1 (#17921) the interpreter remains the
+// production semantic handler for those routes until emitted Rust implements the complete judgment and
+// refusal contract, after which it is the offline differential oracle and NOT a fallback. It is only THIS
+// route's use of it, for a native test verdict, that is gone.
+fn native_test_exec_body(
   prepared: NativeTestPreparedModule,
-  declaration: Symbol,
-  body: Node
+  declaration: Symbol
 ) -> NativeTestObservation {
-  match eval(
-    tree: prepared.inferred,
-    interpretation: eval_default_interpretation(),
-    inputs: inputs_root_only(root: body)
-  ) {
-    Rejected { diagnostics: d } =>
-      native_test_observation_refused(
-        module: prepared.module,
-        declaration: declaration,
-        stage: NativeTestStageEval,
-        diagnostics: d
-      )
-    Accepted { value: rv, diagnostics: _ } =>
-      if v2_eval_runtime_bool_is_true(value: rv) {
-        NativeTestObservation {
-          module: prepared.module,
-          declaration: declaration,
-          verdict: NativeTestPassed
-        }
-      } else if v2_eval_runtime_bool_is_false(value: rv) {
-        NativeTestObservation {
-          module: prepared.module,
-          declaration: declaration,
-          verdict: NativeTestReturnedFalse
-        }
-      } else {
-        NativeTestObservation {
-          module: prepared.module,
-          declaration: declaration,
-          verdict: NativeTestReturnedOther
-        }
-      }
+  NativeTestObservation {
+    module: prepared.module,
+    declaration: declaration,
+    verdict: native_test_execution_unavailable_located(
+      at: declaration_locus(declaration: qualified_name_snoc(qn: prepared.module, segment: declaration))
+    )
   }
 }
 
@@ -1648,11 +1629,17 @@ fn native_test_eval_one(
                     diagnostics: d
                   )
                 Accepted { value: body, diagnostics: _ } =>
-                  native_test_eval_body(
-                    prepared: prepared,
+                  // TYPING'S OWN SUCCESS (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12):
+                  // this identity reached its arrow body inside the module's ACCEPTED inferred tree,
+                  // with no refusal minted for it on the way. That is NativeTestTyped -- not a pass.
+                  // The body was located for THIS declaration only, so the success is per-identity and
+                  // is not read off "an Arrow exists somewhere in the tree"; an identity whose prepare
+                  // refused never reaches this branch (its row is minted at the refusing stage).
+                  NativeTestObservation {
+                    module: prepared.module,
                     declaration: declaration,
-                    body: body
-                  )
+                    verdict: NativeTestTyped
+                  }
               }
             TypeNode { connective: Atom { identity: _ } } => native_test_eval_one_not_arrow(prepared: prepared, declaration: declaration)
             TypeNode { connective: Conj } => native_test_eval_one_not_arrow(prepared: prepared, declaration: declaration)
@@ -1661,6 +1648,29 @@ fn native_test_eval_one(
             ComputationNode { behavior: _ } => native_test_eval_one_not_arrow(prepared: prepared, declaration: declaration)
           }
       }
+  }
+}
+
+// THE EXECUTION REQUEST. The live-verdict control pair used to ask this route for a runtime true/false
+// by way of the evaluator; gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12 cut that use.
+// An execution request now shares the typing route's preamble (so a genuine prepare/entry refusal --
+// a scope that will not resolve, a declaration the scope does not hold, a declaration that is not an
+// arrow -- is still located exactly where the route stopped), and where that route would have reported
+// its typed success, execution REFUSES at NativeTestStageExecutionUnavailable naming native-test-verdict-realization
+// as the owner of the verdict. A refusal is returned unchanged: a prepare/entry refusal is not the cut,
+// it is the real front-end answer, and it stays the verdict it was.
+fn native_test_exec_one(
+  prepared: NativeTestPreparedModule,
+  declaration: Symbol
+) -> NativeTestObservation {
+  let typed = native_test_eval_one(prepared: prepared, declaration: declaration)
+  match typed.verdict {
+    NativeTestTyped =>
+      native_test_exec_body(prepared: prepared, declaration: declaration)
+    NativeTestRefused { stage: _, diagnostics: _ } => typed
+    NativeTestPassed => typed
+    NativeTestReturnedFalse => typed
+    NativeTestReturnedOther => typed
   }
 }
 
@@ -4807,11 +4817,11 @@ fn native_lane_controls(context: NativeTestContext) -> NativeLaneControls {
       }
     Accepted { value: prepared, diagnostics: _ } =>
       {
-        let false_observation = native_test_eval_one(
+        let false_observation = native_test_exec_one(
           prepared: prepared,
           declaration: symbol_intern_lexeme(lexeme: native_route_live_control_false_declaration)
         )
-        let true_observation = native_test_eval_one(
+        let true_observation = native_test_exec_one(
           prepared: prepared,
           declaration: symbol_intern_lexeme(lexeme: native_route_live_control_true_declaration)
         )
@@ -4858,7 +4868,7 @@ fn native_lane_receipt(
   facts: NativeLaneHostFacts
 ) -> NativeRouteReceipt {
   NativeRouteReceipt {
-    job: required_v2_native_job_name,
+    job: native_route_job_name,
     tested_tree: facts.tested_tree,
     preparation_seed_identity: facts.preparation_seed_identity,
     emitted_closure_identity: facts.emitted_closure_identity,
@@ -5355,6 +5365,8 @@ fn native_demand_settled_label(state: DemandState<NativeDemandValue>) -> String 
                     NativeTestPassed => "resolve_refused"
                     NativeTestReturnedFalse => "resolve_refused"
                     NativeTestReturnedOther => "resolve_refused"
+                    // A resolve-stage row never reaches typing; the arm is for exhaustiveness.
+                    NativeTestTyped => "resolve_refused"
                   }
               }
           }

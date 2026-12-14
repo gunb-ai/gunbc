@@ -37,6 +37,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, dashboard_instance_dispatch_attempt_state_root, dashboard_instance_dispatch_worktree_root,
   WorkerIsServiceUser, WorkerDedicatedAccount,
 }
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Test }
 
 // THE EXECUTOR AXIS, AND WHY THE HARNESS ARM BELONGS HERE AND NOT IN ProviderKind.
 //
@@ -170,21 +171,21 @@ fn dispatch_model_driven_privilege_confinement_properties(launch_route: UnitLaun
   }
 }
 
-// LAB ONLY: a service-user worker compiles in its own process, and the compute subject's `git worktree add`
-// under core.sharedRepository=group chmods the new worktree directory to a setgid mode. compute/subject is
-// not a setgid parent, so the umask route below cannot avoid the chmod, and RestrictSUIDSGID=yes refuses it
-// with EPERM ("could not create leading directories of .../src/.git: Operation not permitted"). The
-// service-user worker keeps NoNewPrivileges and the bounding set; a dedicated worker keeps the full set.
+// A SERVICE-USER WORKER COMPILES IN ITS OWN PROCESS, AND THE COMPUTE SUBJECT'S `git worktree add`
+// under core.sharedRepository=group chmods the new worktree directory to a setgid mode.
+// compute/subject is not a setgid parent, so the umask route cannot avoid the chmod, and
+// RestrictSUIDSGID=yes refuses it with EPERM. The service-user worker keeps NoNewPrivileges and the
+// bounding set; a dedicated worker keeps the full set.
+// Planned cutover: lab-workers-validate-on-the-remote-compile-route.
 fn dispatch_worker_privilege_confinement_properties(instance: HostDashboardInstance, launch_route: UnitLaunchManagerRoute) -> List<SystemdRunProperty> {
-  match instance.worker {
-    WorkerDedicatedAccount => dispatch_model_driven_privilege_confinement_properties(launch_route: launch_route)
-    WorkerIsServiceUser => {
-      let base = [NamedUnitSetting { property: NoNewPrivilegesProperty, value: "yes" as NonEmptyStr }]
-      match launch_route {
-        UnitRunOnSystemManager => concat(base, [EmptyCapabilityBoundingSet])
-        UnitRunOnUserManager => base
-      }
+  if instance.stage == Test && instance.worker == WorkerIsServiceUser {
+    let base = [NamedUnitSetting { property: NoNewPrivilegesProperty, value: "yes" as NonEmptyStr }]
+    match launch_route {
+      UnitRunOnSystemManager => concat(base, [EmptyCapabilityBoundingSet])
+      UnitRunOnUserManager => base
     }
+  } else {
+    dispatch_model_driven_privilege_confinement_properties(launch_route: launch_route)
   }
 }
 
@@ -358,15 +359,17 @@ fn dispatch_worker_unit_stream_properties(
   )
 }
 
-// LAB ONLY (operator 2026-12-05: unsandboxed is fine for the lab): a service-user worker compiles and tests
-// in its own process (compute_provide), exactly as the operator does by hand. Each layer of the dedicated
-// worker's filesystem sandbox refused one step of that in turn -- ProtectSystem=strict left the compute root
-// read-only, then RestrictSUIDSGID refused the shared-repository chmod of the compute subject's worktree --
-// so a service-user worker carries none of it. A dedicated worker keeps the full set.
+// A SERVICE-USER WORKER RUNS UNSANDBOXED (operator 2026-12-05: unsandboxed is fine for the lab):
+// it compiles and tests in its own process, exactly as the operator does by hand. Each layer of the
+// dedicated worker's filesystem sandbox refused one step of that in turn -- ProtectSystem=strict left
+// the compute root read-only, ProtectHome=read-only hid the config, PrivateTmp=yes broke tmp.
+// A dedicated worker keeps the full set.
+// Planned cutover: lab-workers-validate-on-the-remote-compile-route.
 fn dispatch_worker_filesystem_sandbox_properties(instance: HostDashboardInstance, set: List<HandedEntry>) -> List<SystemdRunProperty> {
-  match instance.worker {
-    WorkerIsServiceUser => []
-    WorkerDedicatedAccount => [
+  if instance.stage == Test && instance.worker == WorkerIsServiceUser {
+    []
+  } else {
+    [
       NamedUnitSetting { property: ProtectSystemProperty, value: "strict" as NonEmptyStr },
       NamedUnitSetting { property: ProtectHomeProperty, value: "read-only" as NonEmptyStr },
       NamedUnitSetting { property: PrivateTmpProperty, value: "yes" as NonEmptyStr },

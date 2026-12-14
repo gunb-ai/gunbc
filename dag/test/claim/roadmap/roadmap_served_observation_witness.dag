@@ -12,7 +12,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
 }
 import gunbc.roadmap.roadmap_serve { roadmap_serve_route_specs, ObservationJsonHandler }
 import gunbc.roadmap.roadmap_served_observation {
-  ServedObservationKind, DailyPage, AttemptsJson, WorkflowJson, SessionsJson,
+  ServedObservationKind, DailyPage, AttemptsJson, WorkflowJson, SessionsJson, ProjectionJson,
   ServedObservationSurface,
   ServedObservationSnapshot,
   ServedObservationEntry,
@@ -43,13 +43,19 @@ import gunbc.roadmap.roadmap_served_observation {
   served_observation_entry_for,
   served_observation_standing_json_value,
   served_observation_standing_http_status,
+  served_observation_projection_surface_for_instance,
+  ServedObservationAccount,
+  ServedObservationSource,
 }
+import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import extdeps.languages.json.emit { serialize_json }
 import gunbc.live_deploy.belt_cadence { belt_standings_refresh_staleness_horizon, belt_standings_refresh_backstop, belt_tick_run_bound }
 import std.measure { Second, second_count }
 import gunbc.roadmap.roadmap_event_carrier {
   AllEventsRead, AllEventsReadRefused, CarrierClosed, SnapshotCloseFailed,
 }
+import gunbc.roadmap.roadmap_event_log { RoadmapStandings, StandingsUnobserved }
+import std.algebra { string_contains }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.roadmap.roadmap_served_observation { planning_unclaimed_frontier }
 import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused }
@@ -71,9 +77,41 @@ test fn planning_dispatch_uses_the_ready_frontier_and_removes_current_claim_hold
   }
 }
 
+// The source the tick of this fixture read: the bound pair it rendered under and the acceptance log
+// head its standings rows were folded at.
+fn fixture_source() -> ServedObservationSource {
+  ServedObservationSource {
+    source_head: "0123456789abcdef0123456789abcdef01234567",
+    release_identity: "7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a",
+    acceptance_log_head: "9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f",
+    acceptance_log_refusal: "",
+  }
+}
+
+// The clock as a supplied value: a claim pins the instant, never reads the host's clock.
+fn fixture_clock_at(secs: Int) -> ClockUnixMillisRead {
+  ClockUnixMillisObserved { millis: secs * 1000 }
+}
+
+// The four source members spelled as the wire spells them, for the two controls that hand-write an
+// index document rather than round-tripping the encoder. They are inserted before "surfaces"; the
+// reader's decode is member-lookup, not positional, so only the NAMES and the all-or-nothing rule
+// matter, and these two controls tamper with something else (a digest, a status) while leaving the
+// source members the schema requires honestly present.
+fn fixture_source_wire_members() -> String {
+  let s = fixture_source()
+  join([
+    "\"source_head\":\"", s.source_head, "\",",
+    "\"release_identity\":\"", s.release_identity, "\",",
+    "\"acceptance_log_head\":\"", s.acceptance_log_head, "\",",
+    "\"acceptance_log_refusal\":\"", s.acceptance_log_refusal, "\",",
+  ], "")
+}
+
 fn fixture_snapshot() -> ServedObservationSnapshot {
   ServedObservationSnapshot {
     observed_at: "2026-09-04T18:00:00Z",
+    source: fixture_source(),
     surfaces: [
       ServedObservationSurface { kind: DailyPage, status: 200, body: fixture_daily_body },
       ServedObservationSurface { kind: AttemptsJson, status: 200, body: "{\"attempts\":[]}" },
@@ -127,6 +165,7 @@ test fn red_control_tampered_index_is_unreadable() -> Bool {
   let tampered = join([
     "{\"schema\":\"", served_observation_schema, "\",",
     "\"observed_at\":\"2026-09-04T18:00:00Z\",",
+    fixture_source_wire_members(),
     "\"surfaces\":[{\"kind\":\"daily_page\",\"status\":\"200\",\"digest\":\"forged\"}],",
     "\"snapshot_identity\":\"", identity, "\"}",
   ], "")
@@ -141,6 +180,7 @@ test fn red_control_status_outside_the_closed_set_is_unreadable() -> Bool {
   let widened = join([
     "{\"schema\":\"", served_observation_schema, "\",",
     "\"observed_at\":\"2026-09-04T18:00:00Z\",",
+    fixture_source_wire_members(),
     "\"surfaces\":[{\"kind\":\"daily_page\",\"status\":\"418\",\"digest\":\"x\"}],",
     "\"snapshot_identity\":\"unused\"}",
   ], "")
@@ -325,6 +365,7 @@ test fn a_refused_daily_render_is_served_as_plain_text_not_html() -> Bool {
 test fn a_surface_the_producer_did_not_render_is_a_typed_503() -> Bool {
   let index = ServedObservationIndex {
     observed_at: "2026-09-04T18:00:00Z",
+    source: fixture_source(),
     entries: [ServedObservationEntry { kind: DailyPage, status: 200, digest: "d" }],
   }
   let read = ServedObservationPresent { index: index }
@@ -336,7 +377,7 @@ test fn a_surface_the_producer_did_not_render_is_a_typed_503() -> Bool {
 }
 
 test fn standing_publishes_observed_at_and_identity_when_present() -> Bool {
-  let body = serialize_json(v: served_observation_standing_json_value(read: fixture_read(), freshness: ObservationCurrent))
+  let body = serialize_json(v: served_observation_standing_json_value(read: fixture_read(), freshness: ObservationCurrent, now: fixture_clock_at(0)))
   served_observation_standing_http_status(read: fixture_read(), freshness: ObservationCurrent) == 200
     && string_contains(s: body, pattern: "\"observed_at\": \"2026-09-04T18:00:00Z\"")
     && string_contains(s: body, pattern: served_observation_identity_hex(index: fixture_index()))
@@ -482,8 +523,8 @@ test fn standing_and_surface_consume_freshness_from_supplied_events() -> Bool {
   let stale_by_age = ObservationStaleByAge { observed_at: "2026-10-10T18:00:00Z", horizon: belt_horizon_fixture() }
   let unparseable = ObservationUnparseable { observed_at: "2026-10-10T99:99:99Z" }
   let unread = ObservationFreshnessUnread { reason: "snapshot: fixture" }
-  let standing_stale = serialize_json(v: served_observation_standing_json_value(read: fixture_read(), freshness: stale))
-  let standing_by_age = serialize_json(v: served_observation_standing_json_value(read: fixture_read(), freshness: stale_by_age))
+  let standing_stale = serialize_json(v: served_observation_standing_json_value(read: fixture_read(), freshness: stale, now: fixture_clock_at(0)))
+  let standing_by_age = serialize_json(v: served_observation_standing_json_value(read: fixture_read(), freshness: stale_by_age, now: fixture_clock_at(0)))
   let body = served_observation_body_response(
     entry: fixture_entry(kind: DailyPage),
     body: ServedObservationBodyPresent { body: fixture_daily_body },
@@ -529,6 +570,38 @@ test fn standing_and_surface_consume_freshness_from_supplied_events() -> Bool {
     && marked_by_age.status == 409 && marked_by_age.body == fixture_daily_body
     && marked_unparseable.status == 409
     && unread_r.status == 503 && string_contains(s: unread_r.body, pattern: "ServedObservationFreshnessUnread")
+}
+
+// THE ACQUISITION REFUSAL CARRIES NO CLAIM REPORT (review 6323109805, nonblocking note). The projection has
+// TWO refusal shapes and they are not interchangeable. When the log WAS read and the timeline cannot be drawn,
+// the claim report rides the refused document (roadmap_work_item_projection_witness pins that, forked history
+// and all). When the log was NEVER admitted -- the carrier refused the snapshot and the tick holds
+// AllEventsReadRefused -- there is nothing to stand a claim report on, and the honest document is the refusal
+// ALONE: refused{step,reason} and no "claims" member at all. Driving the document builder with empty
+// envelopes is NOT this branch (that is a timeline refusal over a log that was read), so the row drives the
+// served surface exactly as the tick does: instance, clock text, one account whose events refuse.
+test fn the_acquisition_refusal_serves_no_claim_report() -> Bool {
+  match served_observation_projection_surface_for_instance(
+    instance: srv1_live_dashboard_instance(),
+    observed_at: "2026-12-14T09:00:00Z",
+    account: ServedObservationAccount {
+      source: fixture_source(),
+      standings: StandingsUnobserved { reason: "the account under this fixture never reached a standing read" },
+      events: AllEventsReadRefused { step: "snapshot", reason: "the carrier refused the event snapshot" },
+    },
+  ) {
+    ServedObservationSurface { kind: kind, status: status, body: body } =>
+      kind == ProjectionJson
+      && status == 503
+      && string_contains(s: body, pattern: "roadmap-work-item-projection/v1")
+      && string_contains(s: body, pattern: "\"refused\"")
+      && string_contains(s: body, pattern: "\"snapshot\"")
+      && string_contains(s: body, pattern: "the carrier refused the event snapshot")
+      // NO claim report on an unadmitted log -- not an empty one, not a stale one: absent.
+      && !string_contains(s: body, pattern: "\"claims\"")
+      && !string_contains(s: body, pattern: "meets_replan_criterion")
+      && !string_contains(s: body, pattern: "\"rows\"")
+  }
 }
 
 fn belt_horizon_fixture() -> Second {

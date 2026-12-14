@@ -1,0 +1,64 @@
+module gunbc.integration_concern.parse_verdict_receipt_reuse_is_gated_on_parse_compiler_identity_so_parse_touching_prs_may_full_walk
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap }
+
+// RAISED BY WORK ITEM node://fn-arrow-skeleton-is-compiler-output (2026-12-13), on gunb-ai/gunbc#17820,
+// while reasoning about two v2-bootstrap cutoffs (manager request msg_21f3da3d; filing directed by
+// msg_b546cab8). OBSERVATIONS ONLY -- no fix proposed here, no CI configuration examined.
+//
+// THE MECHANISM, cited by line. The parse-population walk reuses a stored Accepted receipt only when
+// BOTH the module's own content digest matches AND the compiler identity that stamped the receipt
+// matches the compiler performing the reuse -- the per-receipt filter is v2.cli.parse_verdict_reuse::
+// parse_verdict_receipt_consume, lines 59-61 ('a receipt may enter the digest recording only when its
+// compiler matches the compiler performing the reuse'), with the typed miss MissIdentityMismatch at
+// v2.cli.population_verbs line 390, and the content key being the module's OWN source digest at
+// v2.cli.population_verbs line 432 (source_digest = content_hash_atom(member.content)). Fan-in
+// therefore does not propagate staleness; IDENTITY does. The compared identity is the PARSE-COMPILER
+// identity -- the tokenize, parse and receipt-schema roots plus their import closure, their emitted
+// Rust, the runtime and rustc (native_lane_runner.rs, approximately lines 3752-3824) -- which is a
+// part of, not equal to, the whole build slice of the gunbc binary. The supported conditional, stated
+// exactly: WHEN the parse-compiler identity of a run differs from the identity embedded in the restored
+// basis's receipts, that basis cannot establish reuse and the readable members re-parse. A PR that
+// changes the parse-compiler identity may therefore full-walk the population regardless of diff size;
+// a PR that changes other parts of the build slice is not covered by that conclusion.
+//
+// THE SIGHTINGS: the v2-bootstrap check on gunb-ai/gunbc#17820 hit the 90-minute JOB limit twice --
+// a54f705a728 ran 04:28-05:58Z and b846f1f11ca ran 07:24-08:55Z -- both JOB cutoffs occurring while the
+// step 'Walk parse-population reusing the nearest published ancestor's receipts' was active; a main JOB
+// over the same window took ~71 minutes. The rerun of the second cutoff (run 49081620845) was started
+// at load ~17. Concurrency cancellations are excluded from this account (a54f705a728's second attempt
+// was a real concurrency cancel and is not counted).
+data parse_verdict_receipt_reuse_is_gated_on_parse_compiler_identity_so_parse_touching_prs_may_full_walk: IntegrationConcern = IntegrationConcern {
+  identity: "parse_verdict_receipt_reuse_is_gated_on_parse_compiler_identity_so_parse_touching_prs_may_full_walk",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "gunbc.parse_verdict_schema", decl_name: "parse_verdict_standing"),
+    requirement: "A pull request that changes the parse-compiler identity still has to get its parse verdicts recorded within the fixed CI budget. With reuse gated per receipt on the stamping compiler identity (v2.cli.parse_verdict_reuse::parse_verdict_receipt_consume:59-61; MissIdentityMismatch at v2.cli.population_verbs:390), a PR whose run carries a parse-compiler identity differing from the restored basis re-parses the readable population members -- against a fixed ~90-minute JOB budget that a same-window main JOB (~71 minutes, load-dependent) already nearly consumes. The gap observed on #17820: two JOB cutoffs while the walk step was active. Whether receipts stamped by a PR run's own identity are ever PUBLISHED somewhere a later run restores them, and whether any restore route accepts them, is UNRESOLVED here -- population_parse_accepted already stamps receipts with the current identity; this row records neither publication nor restoration as established either way.",
+    standing: RequirementEstablished {
+      by: CitesDeclaration { declaration: decl_ref(module_path: "v2.cli.population_verbs", decl_name: "population_parse_standing") }
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "gunbc.parse_verdict_schema", decl_name: "parse_verdict_standing"),
+    tail: [
+      decl_ref(module_path: "v2.cli.population_verbs", decl_name: "population_parse_standing"),
+      decl_ref(module_path: "v2.cli.population_verbs", decl_name: "population_parse_accepted"),
+    ],
+  },
+  question: "Which budget model serves parse-compiler-changing PRs: is the ~90-minute JOB budget sized only for main-style runs (making such PRs dependent on quiet-window runs), or is the intended design that a PR run may publish and reuse receipts stamped by its OWN compiler identity after a first full attempt -- and is either route (publication of PR-identity receipts, their restoration) meant to exist at all today? OBSERVATION ONLY here -- no CI configuration was examined and no fix is proposed; triage must decide, with the operator's standing no-budget-increase ruling on the table.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "b846f1f11ca",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.parse_verdict_schema", decl_name: "parse_verdict_standing") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v2.cli.population_verbs", decl_name: "population_parse_standing") },
+        ],
+      },
+      account: "Found by eager-wren-249 on gunb-ai/gunbc#17820 while reasoning about v2-bootstrap cutoffs at the manager's request. Two ~90-minute JOB cutoffs (a54f705a728 04:28-05:58Z, b846f1f11ca 07:24-08:55Z, both occurring while 'Walk parse-population reusing the nearest published ancestor's receipts' was active) against a ~71-minute main JOB in the same window. The #17820 run's BUILD-SLICE identity (sha256:3e875d09968c...) differs from main's BUILD-SLICE identity (sha256:c382723c02ae...), locally measured -- BUILD-SLICE hashes, not parse-compiler identities; the supported conditional above is what connects identity divergence to re-parsing. Run 49081620845 (manager rerun of the b846f1f11ca cutoff, started at load ~17) is the live data point.",
+    },
+    tail: [],
+  },
+  disposition: Open,
+}

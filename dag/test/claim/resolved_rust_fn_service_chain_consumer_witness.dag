@@ -13,7 +13,8 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_resolved_rust_fn_lacking,
   selector_all_rows,
   cmp_eq,
-  rows_all
+  rows_all,
+  measure_occurrences
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -98,7 +99,7 @@ fn cross_module_no_service_manifest() -> RunnerFixtureManifest {
 test fn shallow_service_chain_f0_carries_leaf_service_parameter() -> CompileFixtureRow {
   rows_all(rows: [
     row_completed_emission(shallow_chain_manifest()),
-    row_count(shallow_chain_manifest(), selector_all_rows(), cmp_eq(), 0),
+    row_count(shallow_chain_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
     row_resolved_rust_fn_containing(shallow_chain_manifest(), "setsw.chain", "f0", "setsw_probe"),
   ])
 }
@@ -109,7 +110,7 @@ test fn shallow_service_chain_f0_carries_leaf_service_parameter() -> CompileFixt
 test fn no_service_sibling_f0_lacks_service_parameter() -> CompileFixtureRow {
   rows_all(rows: [
     row_completed_emission(no_service_sibling_manifest()),
-    row_count(no_service_sibling_manifest(), selector_all_rows(), cmp_eq(), 0),
+    row_count(no_service_sibling_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
     row_resolved_rust_fn_lacking(no_service_sibling_manifest(), "setsw.chain", "f0", "setsw_probe"),
   ])
 }
@@ -120,7 +121,7 @@ test fn no_service_sibling_f0_lacks_service_parameter() -> CompileFixtureRow {
 test fn cross_module_service_chain_top_carries_leaf_service_parameter() -> CompileFixtureRow {
   rows_all(rows: [
     row_completed_emission(cross_module_chain_manifest()),
-    row_count(cross_module_chain_manifest(), selector_all_rows(), cmp_eq(), 0),
+    row_count(cross_module_chain_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
     row_resolved_rust_fn_containing(cross_module_chain_manifest(), "setsw.top", "f0", "setsw_probe"),
   ])
 }
@@ -130,7 +131,7 @@ test fn cross_module_service_chain_top_carries_leaf_service_parameter() -> Compi
 test fn cross_module_no_service_sibling_top_lacks_service_parameter() -> CompileFixtureRow {
   rows_all(rows: [
     row_completed_emission(cross_module_no_service_manifest()),
-    row_count(cross_module_no_service_manifest(), selector_all_rows(), cmp_eq(), 0),
+    row_count(cross_module_no_service_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
     row_resolved_rust_fn_lacking(cross_module_no_service_manifest(), "setsw.top", "f0", "setsw_probe"),
   ])
 }

@@ -101,7 +101,7 @@ import gunbc.executor_privileged_operation {
 }
 import gunbc.host.user_session_runtime { user_session_unit_setenv, user_session_runtime_dir }
 import gunbc.roadmap.roadmap_dashboard_instance {
-  dashboard_instance_worker_user, srv1_dashboard_lab_id,
+  dashboard_instance_worker_user, dashboard_instance_spawn_mode, srv1_dashboard_lab_id,
   HostDashboardInstance, srv1_live_dashboard_instance,
   dashboard_instance_for_instance_root,
   DashboardInstanceForInstanceRoot, DashboardInstanceInstanceRootUnknown,
@@ -1425,7 +1425,7 @@ fn attempt_system_unit_instance_is_paused(instance: HostDashboardInstance?) -> B
   match instance {
     Absent => false
     Present { value: inst } =>
-      match inst.belt_spawn_mode {
+      match dashboard_instance_spawn_mode(instance: inst) {
         Paused => true
         ManualReady => false
         AutomaticReady => false

@@ -69,6 +69,22 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   serves(node: "ci-cost-floor-preparation-cut", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 1),
   serves(node: "ci-required-checks-never-compile-or-run-the-stage0-test-targets", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 1),
   serves(node: "ci-redesigned-around-cost", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 2),
+  serves(node: "ci-emit-call-relations", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 0),
+  serves(node: "ci-emit-bound-propagation", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 1),
+  serves(node: "ci-parse-publication-proof", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 0),
+  serves(node: "ci-emit-shared-inputs", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 0),
+  serves(node: "ci-emit-type-surfaces", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 0),
+  serves(node: "ci-emit-fragment-facts", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 1),
+  serves(node: "ci-workspace-final-files", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 0),
+  serves(node: "ci-parse-reuse-output", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 0),
+  serves(node: "ci-parse-digest-demand", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 1),
+  serves(node: "ci-reference-constructor-filter", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 0),
+  serves(node: "ci-reference-target-parse", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 0),
+  serves(node: "ci-front-end-inputs", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 1),
+  serves(node: "ci-native-hit-evidence", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 0),
+  serves(node: "ci-native-entry-reuse", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 2),
+  serves(node: "ci-cargo-unit-overlap", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 0),
+  serves(node: "ci-runner-variance", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 0),
   // #gunbc.plans.interpreter_back_doors::interpreter_back_doors_plan. Layers are prerequisite depth (plan section 2).
   serves(node: "interpreter-file-lookups-read-through-the-parser", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 0),
   serves(node: "nullary-inhabitants-is-compiler-generated", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 1),
@@ -391,6 +407,13 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   // boundary cites "Serves gunbc.plans.derived_types_keep_their_name" (the v1 emit cast_realization_refusal on the
   // host_effect_realize closure). Layer 0 -- it shares no prerequisite edge with the root/nonempty/brands chain.
   serves(node: "generic-casts-in-host-effect-realize-closure-realize", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
+  // cons leaf is layer 1: its prerequisite parent is record-literal-field-admits-container-element-inhabitant
+  // (edge child: cons, parent: field-check), so it sits one layer below the field-check fix it depends on.
+  serves(node: "cons-pattern-binders-take-the-scrutinee-element-type", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 1),
+  serves(node: "cast-realization-judges-a-callable-element-operand", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
+  // record-literal-field-admits-container-element-inhabitant is the prerequisite parent of the cons leaf
+  // (edge child: cons, parent: this) per the operator field-check-first decision; layer 0, cons moves to layer 1.
+  serves(node: "record-literal-field-admits-container-element-inhabitant", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
   // op-return-types-render-from-authored-output-types serves the same plan as a fifth sibling: its
   // boundary cites "Serves gunbc.plans.derived_types_keep_their_name" (the v1 emit return / client-stub type
   // renderer discarding a zero-parameter alias's name). Layer 0 -- it shares no prerequisite edge with the
@@ -460,9 +483,22 @@ type IntentionTerminals {
 }
 
 data intention_terminals: List<IntentionTerminals> = [
-  // pipeline_runs_in_seconds: every bound item reaches the CI redesign along prerequisite edges, except the claim-run
-  // cut, which ends its own line.
-  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.pipeline_runs_in_seconds", decl_name: "pipeline_runs_in_seconds_plan"), terminals: [nid(s: "ci-redesigned-around-cost"), nid(s: "claim-run-fixed-cost")] },
+  // The redesign, claim startup and the independent CI improvements each close their own line.
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.pipeline_runs_in_seconds", decl_name: "pipeline_runs_in_seconds_plan"), terminals: [
+    nid(s: "ci-redesigned-around-cost"),
+    nid(s: "claim-run-fixed-cost"),
+    nid(s: "ci-emit-bound-propagation"),
+    nid(s: "ci-parse-publication-proof"),
+    nid(s: "ci-emit-shared-inputs"),
+    nid(s: "ci-emit-fragment-facts"),
+    nid(s: "ci-workspace-final-files"),
+    nid(s: "ci-parse-digest-demand"),
+    nid(s: "ci-reference-constructor-filter"),
+    nid(s: "ci-front-end-inputs"),
+    nid(s: "ci-native-entry-reuse"),
+    nid(s: "ci-cargo-unit-overlap"),
+    nid(s: "ci-runner-variance"),
+  ] },
   // The six keyed-read prerequisites became terminals when layer zero was decoupled from them
   // (gunbc.design_ruling::layer_zero_is_decoupled_from_its_keyed_read_prerequisites_2026_12_11): each now owns
   // the checks layer zero withheld at it, and no longer reaches a terminal through layer zero.
@@ -533,7 +569,7 @@ data intention_terminals: List<IntentionTerminals> = [
   // The generic-casts sibling has no prerequisite edge into the root <- nonempty <- brands chain (no
   // dependency on the v2 brands realization), so it is its own terminal of the intention; without a
   // terminal of its own it would sit off every path and bindings_all_on_a_path would refuse it.
-  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.derived_types_keep_their_name", decl_name: "derived_types_keep_their_name_plan"), terminals: [nid(s: "brands-reached-by-checked-constructors"), nid(s: "generic-casts-in-host-effect-realize-closure-realize"), nid(s: "op-return-types-render-from-authored-output-types")] },
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.derived_types_keep_their_name", decl_name: "derived_types_keep_their_name_plan"), terminals: [nid(s: "brands-reached-by-checked-constructors"), nid(s: "generic-casts-in-host-effect-realize-closure-realize"), nid(s: "cons-pattern-binders-take-the-scrutinee-element-type"), nid(s: "cast-realization-judges-a-callable-element-operand"), nid(s: "op-return-types-render-from-authored-output-types")] },
   // demand_engine_program: the one-file bar is the intention's first done-when and the sink of its work items;
   // demand identity's one production per key, its cross-root decision, and the deletion of what it replaces are done-when (5), with no edge to the one-file bar.
   // Since 2026-12-01 (gunbc.design_ruling::ci_reuse_is_planned_in_the_demand_engine_program_2026_12_01) heal's lines of work,
