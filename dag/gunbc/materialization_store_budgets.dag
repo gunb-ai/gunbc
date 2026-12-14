@@ -5,7 +5,7 @@ import std.cache_interface { ReplaceExisting, LeastRecentlyUsed }
 import std.types { List, NonEmptyStr }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 import std.measure { ByteSize, byte_size }
-import std.cache_identity { typed_module_artifact_kind, compute_work_artifact_kind, source_subject_artifact_kind, resolved_graph_artifact_kind }
+import std.cache_identity { typed_module_artifact_kind, compute_work_artifact_kind, source_subject_artifact_kind, resolved_graph_artifact_kind, native_compiler_artifact_kind }
 import std.materialization_store_grant { MaterializationStoreRoot, DurableHostVolume, PersistentInstanceWorkspace, FrameJobWorkspace, WitnessScratchRoot }
 import gunbc.persistent_instance_roots { MacbookLocal, Srv2Deploy, RestrictedCompileServing }
 import extdeps.realization.materialization_store_local { LocalStoreFamilyBudget, local_store_budget_sum, materialization_store_local_facts_at }
@@ -47,6 +47,17 @@ data materialization_store_durable_family_budgets: List<LocalStoreFamilyBudget> 
 // repeat of a recent tree missing because its record was evicted.
 data materialization_store_source_subject_budget_policy: ByteSize = byte_size(count: 268435456)
 
+// POLICY, NAMED AS POLICY: 2 GiB for native compiler artifacts (std.materialization_provider
+// NativeCompilerArtifactRequest; gunbc.compute.restricted_compile_compiler_artifact, node
+// remote-compile-reuses-the-compiler-build L2b). One record is the compiled seed binary plus its cargo build
+// diagnostics, keyed by the whole-source-subject compiler generation; the executable part dominates and a release
+// gunbc binary is a few hundred megabytes, so the budget holds a handful of recent compiler generations before
+// least-recently-used ones are replaced. Without this family declared on the serving scope the materialization
+// ladder answers RefusedNoProvider for a compiler artifact, so the route could neither commit a miss nor reuse a
+// hit -- it is the reason the serve-binary reuse exists at all. REVISION TRIGGER: a compiler-artifact commit
+// refused StoreCommitDidNotFit, or a repeat of a recently built generation missing because its record was evicted.
+data materialization_store_native_compiler_budget_policy: ByteSize = byte_size(count: 2147483648)
+
 // POLICY, NAMED AS POLICY: 4 GiB for resolved programs (std.materialization_provider ResolveClosureRequest;
 // gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05). One entry is the resolved program of
 // one `gunbc run` scope -- an entry and the functions it names over one read set -- so a host holds a
@@ -87,6 +98,7 @@ fn materialization_store_family_budgets_for(root: MaterializationStoreRoot) -> L
       match scope {
         RestrictedCompileServing => concat(materialization_store_durable_family_budgets, [
           LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: source_subject_artifact_kind, budget: materialization_store_source_subject_budget_policy },
+          LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: native_compiler_artifact_kind, budget: materialization_store_native_compiler_budget_policy },
         ])
         MacbookLocal => materialization_store_durable_family_budgets
         Srv1Lab => materialization_store_durable_family_budgets
