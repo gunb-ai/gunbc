@@ -76,18 +76,18 @@ fn ri_declared_path(i: v2.compiler.resolve.ResolvedReferenceIdentity) -> Optiona
   }
 }
 
-fn ri_verdict(ok: Bool) -> v2.std.process.ProcessExit {
+fn ri_verdict(ok: Bool) -> std.process.ProcessExit {
   if ok {
-    v2.std.process.ExitSuccess
+    std.process.ExitSuccess
   } else {
-    v2.std.process.exit_failure(reason: "ri cell refused")
+    std.process.exit_failure(reason: "ri cell refused")
   }
 }
 
 // R1 RED TWIN (on main's leaf arm this classifies KernelSymbol and the cell refuses): a REFERENCE
 // path other.m.String where nothing declares it. GREEN: a corpus declaration reference to that
 // path, never the kernel.
-fn other_m_string_is_never_kernel_string_holds() -> v2.std.process.ProcessExit {
+fn other_m_string_is_never_kernel_string_holds() -> std.process.ProcessExit {
   let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "other.m.String"))
   let ok = match ri_declared_path(i: i) {
     Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "other.m.String"
@@ -98,7 +98,7 @@ fn other_m_string_is_never_kernel_string_holds() -> v2.std.process.ProcessExit {
 
 // R3 RED TWIN: same shape for List, and the FOREIGN HOMONYM: a List in an unrelated module
 // referenced by its full path keeps its own representation and is refused the container lowering.
-fn other_m_list_is_never_kernel_list_holds() -> v2.std.process.ProcessExit {
+fn other_m_list_is_never_kernel_list_holds() -> std.process.ProcessExit {
   let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "other.m.List"))
   let ok = match ri_declared_path(i: i) {
     Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "other.m.List"
@@ -107,31 +107,39 @@ fn other_m_list_is_never_kernel_list_holds() -> v2.std.process.ProcessExit {
   ri_verdict(ok: ok)
 }
 
-fn std_other_list_homonym_is_never_kernel_holds() -> v2.std.process.ProcessExit {
+fn std_other_list_homonym_is_never_kernel_holds() -> std.process.ProcessExit {
   let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "std.other.List"))
   ri_verdict(ok: ri_is_kernel(i: i) == false)
 }
 
-// GREEN half of R3: the roster's OWN paths are kernel, read BY PATH, not by suffix.
-fn roster_declared_path_is_kernel_holds() -> v2.std.process.ProcessExit {
+// The roster's OWN paths are read BY PATH, not by suffix, and the carrier keeps the path intact.
+// A generic-head roster row (std.types.List) is a corpus DECLARATION the resolver carries by path
+// -- its kernel judgment is the declaration-side rule over the same rows, never a synthesized
+// kernel symbol here; the atom-binding rows (Int, Bool, the String host text) bind kernel
+// symbols, exercised by the roster_string_declaration_path cell below and, for a path, by:
+fn roster_declared_path_keeps_its_path_holds() -> std.process.ProcessExit {
   let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "std.types.List"))
-  ri_verdict(ok: ri_is_kernel(i: i))
+  let ok = match ri_declared_path(i: i) {
+    Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "std.types.List"
+    Absent => false
+  }
+  ri_verdict(ok: ok)
 }
 
-fn roster_string_declaration_path_is_kernel_holds() -> v2.std.process.ProcessExit {
+fn roster_string_declaration_path_is_kernel_holds() -> std.process.ProcessExit {
   let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "v2.std.node.String"))
   ri_verdict(ok: ri_is_kernel(i: i))
 }
 
 // The bare arm keeps today's population: a single-segment name in the closed set is kernel.
-fn bare_fixture_member_still_kernel_holds() -> v2.std.process.ProcessExit {
+fn bare_fixture_member_still_kernel_holds() -> std.process.ProcessExit {
   let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "String"))
   ri_verdict(ok: ri_is_kernel(i: i))
 }
 
 // A field and a variant with one name stay different: the carrier distinguishes them by their
 // containment paths, so two same-leaf paths never collapse to one identity.
-fn same_leaf_two_paths_stay_different_holds() -> v2.std.process.ProcessExit {
+fn same_leaf_two_paths_stay_different_holds() -> std.process.ProcessExit {
   let a = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "v2.test.ri.record.Tag"))
   let b = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "v2.test.ri.coproduct.Tag"))
   let ok = match ri_declared_path(i: a) {
@@ -149,18 +157,36 @@ fn same_leaf_two_paths_stay_different_holds() -> v2.std.process.ProcessExit {
 // model set -- the set the deleted leaf arm consulted for every path. The verdict recorded per
 // binary (rc per cell) is the measurement of how wide the leaf arm's population was in
 // production; no mechanism cell above depends on these answers.
-fn probe_production_set_string_true() -> v2.std.process.ProcessExit {
-  ri_verdict(ok: v2.extdeps.languages.dag.dag_language_model().canonical_symbols.member(ri_symbol(name: "String")))
+fn ri_production_namespace() -> v2.compiler.resolve.Namespace {
+  let empty = v2.compiler.resolve.empty_namespace()
+  v2.compiler.resolve.Namespace {
+    bindings: empty.bindings,
+    canonical_symbols: v2.extdeps.languages.dag.dag_language_model().canonical_symbols,
+    symbol_index: v2.std.symbol_index.empty_symbol_index(),
+    module_qn: ri_qn(dotted: ri_subject),
+    test_code: empty.test_code,
+    declared_in: ri_qn(dotted: ri_subject),
+    imported_origins: empty.imported_origins,
+    module_outcomes: empty.module_outcomes
+  }
 }
 
-fn probe_production_set_list_true() -> v2.std.process.ProcessExit {
-  ri_verdict(ok: v2.extdeps.languages.dag.dag_language_model().canonical_symbols.member(ri_symbol(name: "List")))
+fn ri_probe(name: String) -> Bool {
+  v2.compiler.resolve.namespace_has_canonical_symbol(namespace: ri_production_namespace(), name: ri_symbol(name: name))
 }
 
-fn probe_production_set_int_true() -> v2.std.process.ProcessExit {
-  ri_verdict(ok: v2.extdeps.languages.dag.dag_language_model().canonical_symbols.member(ri_symbol(name: "Int")))
+fn probe_production_set_string_true() -> std.process.ProcessExit {
+  ri_verdict(ok: ri_probe(name: "String"))
 }
 
-fn probe_production_set_tag_true() -> v2.std.process.ProcessExit {
-  ri_verdict(ok: v2.extdeps.languages.dag.dag_language_model().canonical_symbols.member(ri_symbol(name: "Tag")))
+fn probe_production_set_list_true() -> std.process.ProcessExit {
+  ri_verdict(ok: ri_probe(name: "List"))
+}
+
+fn probe_production_set_int_true() -> std.process.ProcessExit {
+  ri_verdict(ok: ri_probe(name: "Int"))
+}
+
+fn probe_production_set_tag_true() -> std.process.ProcessExit {
+  ri_verdict(ok: ri_probe(name: "Tag"))
 }
