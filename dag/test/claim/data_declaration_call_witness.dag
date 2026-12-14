@@ -1,0 +1,44 @@
+module test.claim.data_declaration_call_witness
+
+import std.types { String, List, Bool }
+
+// A `data` declaration CALLED WITH PARENS resolves to its own declaration in its own module. A data item
+// has no func_env.local signature, so `names()` resolves through the symbol index's global_bare census;
+// when the realized-index fold re-inserted every authored item with its full node (#17774), the name held
+// two unequal bindings in one module, the same-module tie refused, and the call lost its callee identity
+// and its List type. The failure surfaced one link downstream: `any` dispatches on its first argument's
+// type, so the module refused with "function 'any' not found in scope", and `count` with an undeclared
+// return type. Recurring failure mode: authored_declaration_reindexed_by_the_realized_index_fold.
+data names: List<String> = ["ref", "workflow_ref"]
+
+// The positive controls reach the same list through routes the defect did not touch: a bare data
+// reference (data_locals) and an ordinary function (func_env.local). They hold on both trees, so the
+// data-call claims' red is attributable to the data-call route and not to the list, `any` or `count`.
+fn names_fn() -> List<String> {
+  ["ref", "workflow_ref"]
+}
+
+test fn any_over_a_called_data_declaration_finds_a_member() -> Bool {
+  any(names(), c => c == "workflow_ref")
+}
+
+test fn any_over_a_called_data_declaration_rejects_a_non_member() -> Bool {
+  !any(names(), c => c == "absent_ref")
+}
+
+test fn count_over_a_called_data_declaration_is_its_length() -> Bool {
+  count(names()) == 2
+}
+
+test fn a_called_data_declaration_nested_in_a_lambda_resolves() -> Bool {
+  let kept = filter(["ref", "absent_ref", "workflow_ref"], p => any(names(), c => p == c))
+  count(kept) == 2
+}
+
+test fn control_bare_data_reference_agrees() -> Bool {
+  any(names, c => c == "workflow_ref") && !any(names, c => c == "absent_ref") && count(names) == 2
+}
+
+test fn control_function_call_agrees() -> Bool {
+  any(names_fn(), c => c == "workflow_ref") && !any(names_fn(), c => c == "absent_ref") && count(names_fn()) == 2
+}

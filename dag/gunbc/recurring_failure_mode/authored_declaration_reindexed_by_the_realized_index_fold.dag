@@ -1,0 +1,36 @@
+module gunbc.recurring_failure_mode.authored_declaration_reindexed_by_the_realized_index_fold
+
+import std.types { NonEmptyStr }
+import std.decl_ref { decl_ref }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data authored_declaration_reindexed_by_the_realized_index_fold: RecurringFailureMode = RecurringFailureMode {
+  identity: "authored_declaration_reindexed_by_the_realized_index_fold" as NonEmptyStr,
+
+  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: BelowCeiling { current: FoundOnRung { rung: Mitigatable }, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "the capability of the symbol index to tell a REPLACEMENT from a DUPLICATE when a driver indexes a second, unequal binding for one (module, name) pair: a replacement removes the binding it replaces, and any other second binding is refused at insertion with a located diagnostic naming both nodes, instead of being tracked silently as a global_bare ambiguity that surfaces later at an unrelated consumer" } },
+
+  receipts: [
+    "INVALID STATE: v1 typecheck_module_demanded (src/v1/04_infer.dag) indexes a declaration the closure's symbol index ALREADY holds. The closure index carries every authored item as the signature-only binding local_binding_for_item builds; re-inserting the same item's full, body-bearing node is a second, unequal binding for one name in one module, so symbol_index_track_global_bare turns that name's GlobalBareUniqueBinding into GlobalBareAmbiguousBinding, and global_bare_unique_chain_candidate refuses the same-module tie.",
+
+    "HARM, AND WHY IT SURFACED AT A STRANGER: functions resolve through func_env.local and bare data references through data_locals, so neither notices. A `data` declaration CALLED WITH PARENS has neither: it resolves through the census (call_target_for_direct_call, DeclarationOnly, census_declaration_identity, global_bare), so `names()` loses its callee identity and its List type. The refusal is then raised one link downstream: free `any(xs, p)` dispatches on its first argument's type, so the module refuses with `function 'any' not found in scope`, and `count(names())` refuses because its return type is undeclared in the closure. The diagnostic names `any`; the defect is the index.",
+
+    "SPECIMEN (introduced by gunb-ai/gunbc#17774, e7f99214feb): that change made compiler_realized_synthesized_items return the module's whole item list so a realized carrier is REPLACED rather than shadowed, and re-pointed the realized_index fold, written for synthesized items alone, at that list. Bisected by building the seed at each point and resolving `gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/runner/runner_host_file_converge.dag --function <undeclared>`: 88017447e50 and 280c053f381 (the parent) reach the undeclared-function refusal; e7f99214feb, 08c962bd08f and bdd870cc3d8 refuse at dag/gunbc/fleet/printer_federation.dag:50:53 `function 'any' not found in scope`. Field symptom: fleet-converge run 49207086832 (mode runner_host_file_observe, srv1). Population, the same resolution over every --entry of .github/workflows/fleet-converge.yml at bdd870cc3d8: 35 of 90 entries refused, all at that one site.",
+
+    "REPAIR: the pass's product carries two facts, RealizedModuleItems { items, minted }; the driver analyzes `items` and indexes `minted` (synthesized items and refusal carriers) alone, so an authored declaration is never re-inserted. Carrying the minted set as its own value, rather than filtering the full list after the fact by pointer equality to an authored item, keeps the discriminator where the pass already knows it. #17774's replacement still holds: `items` excludes every replaced carrier, and test.claim.running_program_source_closure_witness exercises the replaced carrier.",
+
+    "WHAT THE REPAIR DOES NOT CLOSE, STATED SO IT IS NOT READ AS CLOSED: a minted item that REPLACES an authored carrier (ArgumentFreeRow, v2.lens.module_graph running_program_source_closure and keyed_import_facts) is still inserted beside the carrier's signature-only binding, so that carrier's name is ambiguous in global_bare within its own module. It is unobserved because both carriers are functions, which resolve through func_env.local; a carrier spelled as `data` would reproduce this class. The trigger above is the capability that makes both shapes unwritable.",
+
+    "RUNG FOUND AT 1, mitigatable: the failure was loud and located (a typed refusal at resolve), never a wrong answer, but it reached production fleet runs. CURRENT 1: the regression witness test.claim.data_declaration_call_witness is red on the defect and green on the repair, and no required lane executes dag/test/claim witnesses (gunbc.rung_drop v1_required_lanes_withdrawn). CEILING 3, structurally guaranteed: whether two bindings of one (module, name) are a replacement or a duplicate is decidable at insertion from facts the driver already holds.",
+
+    "RECOGNITION RULE: an error naming a well-known generic (`any`, `count`, `filter`) as not in scope, or a callee with no established identity, in a module whose own code did not change, points at the receiver's TYPE, not the generic. Find what the receiver resolves through and ask whether its index entry was written twice.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "test.claim.data_declaration_call_witness", decl_name: "any_over_a_called_data_declaration_finds_a_member"),
+    decl_ref(module_path: "test.claim.data_declaration_call_witness", decl_name: "count_over_a_called_data_declaration_is_its_length"),
+    decl_ref(module_path: "test.claim.data_declaration_call_witness", decl_name: "control_bare_data_reference_agrees"),
+    decl_ref(module_path: "test.claim.running_program_source_closure_witness", decl_name: "the_compiled_in_closure_carries_every_imported_module"),
+  ],
+}

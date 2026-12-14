@@ -22803,7 +22803,20 @@ fn ground_kernel_views(items: List<Node>, env: TypeEnv, module_name: String) -> 
 // keep the old handler alive while proving parity, then delete it. Do NOT widen std.host_seam_realization
 // with these rows: registered primitive literal and compiler-synthesized item are two realization
 // kinds under one keying principle (declaration-identity realization); their rosters stay separate.
-fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>, program_source_closure: List<String>, program_import_facts: List<ImportFact>) -> List<Node> {
+// THE PASS'S PRODUCT IS TWO FACTS, NOT ONE LIST. `items` is the module's declarations after the pass:
+// the authored items it kept, with every realized name's authored carrier REPLACED by its minted item.
+// `minted` is exactly what the pass created (synthesized items and refusal carriers). The driver
+// analyzes `items` and indexes `minted` alone: every authored item is already in the closure's index as
+// the signature-only binding local_binding_for_item built, so re-inserting its full node puts a second,
+// unequal binding for one name in one module, global_bare turns ambiguous, and a `data` declaration
+// called with parens loses its callee identity (recurring failure mode
+// authored_declaration_reindexed_by_the_realized_index_fold).
+type RealizedModuleItems {
+  items: List<Node>
+  minted: List<Node>
+}
+
+fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>, program_source_closure: List<String>, program_import_facts: List<ImportFact>) -> RealizedModuleItems {
   let scope = RealizeScope { module_name: module_name, program_source_closure: program_source_closure, program_import_facts: program_import_facts, env: env }
   // Equality is row 1. It has no reflection callee, so its keys are enumerated from what THIS module
   // DECLARES: one key per eligible type-decl item. The pass then iterates keys and synthesizes one
@@ -22854,7 +22867,8 @@ fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, e
   let refusal_items = withheld_carriers |> map(k => refusal_carrier_declaration(module_name: module_name, decl_name: k.decl_name as String))
   let all_replaced = concat(replaced_names, refusal_names)
   let kept = items |> filter(item => !any(all_replaced, n => authored_name_at(source_indices: source_indices, node: item) == n))
-  concat(concat(kept, synthesized_items), refusal_items)
+  let minted = concat(synthesized_items, refusal_items)
+  RealizedModuleItems { items: concat(kept, minted), minted: minted }
 }
 
 // THE WITHHELD CARRIER'S REPLACEMENT: an fn declaration whose body is a call to a name that can
@@ -24128,7 +24142,8 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
   }
 
   let resolved_module_name = authored_name_at(source_indices: source_indices, node: resolved.module)
-  let module_items_out = compiler_realized_synthesized_items(items: realized_items, module_name: resolved_module_name, env: env, source_indices: source_indices, program_source_closure: program_source_closure, program_import_facts: program_import_facts)
+  let realized_module = compiler_realized_synthesized_items(items: realized_items, module_name: resolved_module_name, env: env, source_indices: source_indices, program_source_closure: program_source_closure, program_import_facts: program_import_facts)
+  let module_items_out = realized_module.items
   // THE REALIZED DECLARATIONS ARE INDEXED BEFORE ANYTHING IS ALLOWED TO READ THEM. A redirected call is an
   // ORDINARY call keyed by SourceDeclarationCall{owner, decl}, and the constructor-reference admission wall
   // reads a call target's declaration METADATA (admit_callers) out of the symbol index -- by that qualified
@@ -24145,7 +24160,7 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
   // Indexing the realized items is the one honest answer: same name, same node, same wall, now readable.
   // A synthesized fn carries no admit_callers, so it admits as any ordinary module fn does; nothing about
   // the wall's policy changes, only its view of this module's product.
-  let realized_index = fold(module_items_out, init: env.symbol_index, f: (index, item) =>
+  let realized_index = fold(realized_module.minted, init: env.symbol_index, f: (index, item) =>
     // Index the REALIZED NODE ITSELF, body included. symbol_index_insert_item strips the body
     // (local_binding_for_item builds a signature-only node), and the interpreter reads a called
     // declaration's body from the same qualified name: indexing a stripped copy made every realized
