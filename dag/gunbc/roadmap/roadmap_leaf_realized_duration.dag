@@ -453,6 +453,27 @@ fn realized_span(claim: FirstClaim, accepted_on: Iso8601CivilDate) -> RealizedSp
   }
 }
 
+// WHETHER A DECLARED WORKING-DAY PRIOR IS EXHAUSTED by an elapsed working-day count -- THE ONE place the
+// comparison is written. Two readers ask it and they must never disagree about when a held piece of work
+// is overdue:
+//   * gunbc.roadmap.roadmap_schedule_from_now::price_one_hold, which refuses to pin a still-held leaf at
+//     a zero-length bar and reports it as OverduePriorExhausted; and
+//   * gunbc.roadmap.roadmap_silent_claim::silent_claim_standing, which reports the same exhaustion of a
+//     CLAIM's declared prior as the replan classifier's silent-claim escalation source
+//     (node://dispatched-claims-close-with-one-terminal-entry stage 2 leaf 2: "a claim with no terminal
+//     entry past its deadline is reported as an escalation, never as nothing").
+// The bound is the Gantt's own, not a number minted here: the prior is exhausted once the working days
+// counted from (but NOT including) the claimed day -- what working_days_between counts, the count
+// realized_span hands back -- have REACHED the declared count. A leaf or claim declared for N working days
+// therefore stops being on time on the Nth working day after the day it was taken up. A second copy of
+// this subtraction is what review 38602 caught once already in this lineage, which is why both readers
+// call this rather than each writing `prior - elapsed <= 0` (gunbc.design_argument::single_authority).
+// Both arguments are the marked working-day Ints of feature:working-day-prior-carrier (dissolve-on:
+// std.measure grows a working-day family); this unit mints no competing working-day type.
+fn prior_exhausted(prior: Int, elapsed: Int) -> Bool {
+  prior - elapsed <= 0
+}
+
 // THE DURATION INPUT: every leaf the log realized, priced at its realized working-day count. A leaf claimed AFTER
 // the acceptance is not realized (its span would run backwards) and so is absent here, which leaves it at the
 // prior -- and its row says so rather than going quiet.

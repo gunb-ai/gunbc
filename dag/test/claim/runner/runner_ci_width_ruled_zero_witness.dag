@@ -4,8 +4,8 @@ import std.types { Bool, Int, String }
 import std.algebra { length }
 import std.optional { Absent, Present }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv14 }
-import gunbc.design_ruling { hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign }
+import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv3, operator_host_srv14 }
+import gunbc.design_ruling { hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign, srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13 }
 import std.measure { ByteSize, byte_size }
 import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
 import gunbc.runner.runner_slot_allocation {
@@ -62,10 +62,15 @@ fn no_cpu_offer_record_for(f: HostWidthFacts) -> HostWidthFacts {
 
 // THE ROW IS AUTHORIZED BY THE RULING, not by anything else. RED if the row is keyed on an offer's absence, an
 // envelope reading, or a hand-typed number instead of the ruling's own reference.
+// srv2's row (2026-12-13) is held to the same: keyed on the ruling that took srv2 out of CI, not on the
+// split's arithmetic coming out empty.
 test fn the_ruled_zero_row_is_authorized_by_the_ruling() -> Bool {
   ruled_zero_ci_widths.any(r =>
     (r.host as String) == (operator_host_srv14 as String)
       && r.ruling == hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign.reference)
+    && ruled_zero_ci_widths.any(r =>
+      (r.host as String) == (operator_host_srv2 as String)
+        && r.ruling == srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13.reference)
 }
 
 // MEMBERSHIP IS WHAT DECIDES: a host that keeps CI is not in the list.
@@ -140,7 +145,9 @@ test fn a_host_that_keeps_ci_keeps_a_positive_width() -> Bool {
 // slots) is; a hand zero for srv3 -- an UNRULED host -- is NOT; and a hand zero for butch CARRYING A NONZERO SLICE
 // CAP is NOT either, because a host ruled out of CI may not keep a CI envelope it no longer asked for. The
 // aggregate wall is asserted green in the same claim so the loosening cannot be tested in isolation from the rows
-// it actually folds over.
+// it actually folds over. srv2's real row is the second authorized zero since the operator ruled it out of CI on
+// 2026-12-13 (gunbc.design_ruling srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13);
+// before that row existed, its arithmetic zero failed this wall, which is how the ruling was asked for.
 fn hand_row(host: HostIdentity, slots: Int, slice_cap: ByteSize) -> HostRunnerSlotAllocation {
   HostRunnerSlotAllocation {
     host: host,
@@ -159,8 +166,13 @@ test fn the_allocation_wall_tolerates_only_the_authorized_zero() -> Bool {
     HostSlotAllocationAdmitted { allocation: a } => a.slots_per_host > 0 && runner_slot_allocation_zero_is_authorized(a: a)
     HostSlotAllocationWidthUnresolved { host: _, cause: _ } => false
   }
+  let srv2_row_is_authorized = match gunbc_committed_host_runner_slot_allocation(host: operator_host_srv2) {
+    HostSlotAllocationAdmitted { allocation: a } => a.slots_per_host == 0 && runner_slot_allocation_zero_is_authorized(a: a)
+    HostSlotAllocationWidthUnresolved { host: _, cause: _ } => false
+  }
   // 400 GiB: larger than any slice cap in the fleet, so it cannot be read as a plausible remainder.
   butch_row_is_authorized
+    && srv2_row_is_authorized
     && srv3_row_is_authorized
     && !runner_slot_allocation_zero_is_authorized(a: hand_row(host: operator_host_srv3, slots: 0, slice_cap: byte_size(count: 0)))
     && !runner_slot_allocation_zero_is_authorized(a: hand_row(host: operator_host_srv14, slots: 0, slice_cap: byte_size(count: 429496729600)))

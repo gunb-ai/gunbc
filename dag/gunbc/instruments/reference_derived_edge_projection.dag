@@ -60,13 +60,51 @@ fn refused_demands(diagnostics: v2.std.diagnostic.NonEmptyDiagnostics) -> Bool {
 // THE LEG. Every row of the projection, in sorted order, then the digest. A refusal is printed with
 // its cause and each demanded subject, and fails: an empty projection and a refused projection must
 // never look the same in a log.
+// THE SUBJECT, SUPPLIED (running-program-closure-is-compiler-generated, layer 1: the four
+// v2.lens.module_graph census builtins are deleted; a consumer that asks about one FILE reads it
+// through the compiler's keyed read). The fixture roster the deleted root census used to enumerate
+// under dag/test/fixture/reference_derived_graph is PINNED HERE AS DATA and each row is read by
+// name through v2.lens.module_graph module_declaration_facts_via_read -- the file the layout law
+// derives from the name, parsed by the compiler's own front end, one row per named module, no
+// directory listing anywhere. This is the same pinned-roster shape the
+// keyed_probe below already used (probe_names); the census leg now walks it instead of a root.
+data manifest_fixture_modules: List<String> = [
+  "test.fixture.reference_derived_graph.consumer_body_value",
+  "test.fixture.reference_derived_graph.consumer_both",
+  "test.fixture.reference_derived_graph.consumer_callee_only",
+  "test.fixture.reference_derived_graph.consumer_call_only",
+  "test.fixture.reference_derived_graph.consumer_field_bare_local",
+  "test.fixture.reference_derived_graph.consumer_import_only",
+  "test.fixture.reference_derived_graph.consumer_reference_only",
+  "test.fixture.reference_derived_graph.consumer_repeated_mention",
+  "test.fixture.reference_derived_graph.consumer_type_bare_local",
+  "test.fixture.reference_derived_graph.consumer_type_imported",
+  "test.fixture.reference_derived_graph.consumer_type_only",
+  "test.fixture.reference_derived_graph.provider",
+  "test.fixture.reference_derived_graph.unrelated_same_spelled",
+]
+
+fn manifest_importer_rows() -> List<v2.lens.module_graph.ModuleDeclarationFact> {
+  std.algebra.fold_list(
+    xs: manifest_fixture_modules,
+    empty: [],
+    cons: fn(acc, name) {
+      std.algebra.fold_list(
+        xs: v2.lens.module_graph.module_declaration_facts_via_read(module_name: name),
+        empty: acc,
+        cons: fn(inner, fact) { std.algebra.list_snoc_item(xs: inner, item: fact) }
+      )
+    }
+  )
+}
+
 fn manifest() -> std.process.ProcessExit {
   let _prefix_line = mark(field: "instrument", value: projection_prefix)
   let _roots_line = mark(field: "pool_roots", value: "dag")
   let _importer_roots_line = mark(field: "importer_roots", value: "dag/test/fixture/reference_derived_graph")
   let edges_outcome = v2.lens.module_graph.reference_derived_resolution_facts(
     pool_roots: governed_dag_roots,
-    importer_roots: manifest_importer_roots,
+    importers: manifest_importer_rows(),
     exclude_substrings: no_projection_excludes
   )
   let _peak = mark_peak(stage: "producer_route")

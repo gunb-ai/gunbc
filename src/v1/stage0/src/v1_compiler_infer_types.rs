@@ -97,7 +97,7 @@ use std::rc::Rc;
 
 pub fn is_type_variable(inferred: Rc<InferredNode>) -> bool {
     match (*inferred.clone()).clone() {
-        crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => true,
+        InferredNode::TypeVariable { id: _, .. } => true,
         _ => false,
     }
 }
@@ -131,7 +131,7 @@ pub fn type_variable_node(id: String) -> Rc<Node> {
 
 pub fn resolved_type(n: Rc<Node>) -> Rc<Node> {
     match n.inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => rt.clone(),
+        Some(InferredNode::Resolved { node: rt, .. }) => rt.clone(),
         _ => error_type(),
     }
 }
@@ -156,7 +156,7 @@ pub fn join_element_type(slot: Rc<Node>) -> Rc<Node> {
 
 pub fn is_type_expr_annotation(n: Rc<Node>) -> bool {
     match (*n.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::NoExprData => true,
+        ExprData::NoExprData => true,
         _ => false,
     }
 }
@@ -215,7 +215,7 @@ pub fn node_is_keyed_algebra_spelling(
 pub fn collection_carrier_node(n: Rc<Node>) -> Rc<Node> {
     if ((n.children.clone().len() as i64) == 0) {
         match n.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => rt.clone(),
+            Some(InferredNode::Resolved { node: rt, .. }) => rt.clone(),
             _ => n,
         }
     } else {
@@ -573,17 +573,17 @@ pub fn combine_resolution_verdicts(
 ) -> Rc<TypeResolutionVerdict> {
     {
         let stronger_of_next = match (*next.clone()).clone() {
-    crate::v1_compiler_infer_types::TypeResolutionVerdict::ContainerSpellingUnresolvable { name: _, .. } => next.clone(),
-    crate::v1_compiler_infer_types::TypeResolutionVerdict::UnderResolved => Rc::new(TypeResolutionVerdict::UnderResolved),
-    crate::v1_compiler_infer_types::TypeResolutionVerdict::DivergentExpression => next.clone(),
-    crate::v1_compiler_infer_types::TypeResolutionVerdict::FullyResolved => acc.clone(),
-};
+            TypeResolutionVerdict::ContainerSpellingUnresolvable { name: _, .. } => next.clone(),
+            TypeResolutionVerdict::UnderResolved => Rc::new(TypeResolutionVerdict::UnderResolved),
+            TypeResolutionVerdict::DivergentExpression => next.clone(),
+            TypeResolutionVerdict::FullyResolved => acc.clone(),
+        };
         match (*acc.clone()).clone() {
-    crate::v1_compiler_infer_types::TypeResolutionVerdict::ContainerSpellingUnresolvable { name: _, .. } => acc.clone(),
-    crate::v1_compiler_infer_types::TypeResolutionVerdict::UnderResolved => stronger_of_next,
-    crate::v1_compiler_infer_types::TypeResolutionVerdict::DivergentExpression => stronger_of_next,
-    crate::v1_compiler_infer_types::TypeResolutionVerdict::FullyResolved => stronger_of_next,
-}
+            TypeResolutionVerdict::ContainerSpellingUnresolvable { name: _, .. } => acc.clone(),
+            TypeResolutionVerdict::UnderResolved => stronger_of_next,
+            TypeResolutionVerdict::DivergentExpression => stronger_of_next,
+            TypeResolutionVerdict::FullyResolved => stronger_of_next,
+        }
     }
 }
 
@@ -605,12 +605,10 @@ pub fn callable_resolution_verdict(
             },
         );
         match n.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: ret, .. }) => {
-                combine_resolution_verdicts(
-                    params_verdict.clone(),
-                    type_resolution_verdict(ret.clone(), source_indices.clone()),
-                )
-            }
+            Some(InferredNode::Resolved { node: ret, .. }) => combine_resolution_verdicts(
+                params_verdict.clone(),
+                type_resolution_verdict(ret.clone(), source_indices.clone()),
+            ),
             _ => combine_resolution_verdicts(
                 params_verdict.clone(),
                 Rc::new(TypeResolutionVerdict::UnderResolved),
@@ -638,17 +636,57 @@ pub fn type_resolution_verdict(
                     if self_is_type_var.clone() {
                         Rc::new(TypeResolutionVerdict::UnderResolved)
                     } else {
-                        match (*crate::v1_std_core::authored_container_spelling_verdict(n.clone(), source_indices.clone())).clone() {
-    crate::v1_std_core::ContainerSpellingVerdict::ContainerSpellingUnknown { container_leaf: _, .. } => Rc::new(TypeResolutionVerdict::ContainerSpellingUnresolvable {
-    name: crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone()),
-}),
-    crate::v1_std_core::ContainerSpellingVerdict::ContainerSpellingDeclared { arity: expected, .. } => if ((n.children.clone().len() as i64) < expected.clone()) {
-                            Rc::new(TypeResolutionVerdict::UnderResolved)
-                        } else {
-                            n.children.clone().iter().cloned().fold(Rc::new(TypeResolutionVerdict::FullyResolved), |acc: Rc<TypeResolutionVerdict>, ch: Rc<Node>| combine_resolution_verdicts(acc, type_resolution_verdict(child_type_node(ch.clone()), source_indices.clone())))
-                        },
-    crate::v1_std_core::ContainerSpellingVerdict::NotAContainerSpelling => n.children.clone().iter().cloned().fold(Rc::new(TypeResolutionVerdict::FullyResolved), |acc: Rc<TypeResolutionVerdict>, ch: Rc<Node>| combine_resolution_verdicts(acc, type_resolution_verdict(child_type_node(ch.clone()), source_indices.clone()))),
-}
+                        match (*crate::v1_std_core::authored_container_spelling_verdict(
+                            n.clone(),
+                            source_indices.clone(),
+                        ))
+                        .clone()
+                        {
+                            ContainerSpellingVerdict::ContainerSpellingUnknown {
+                                container_leaf: _,
+                                ..
+                            } => Rc::new(TypeResolutionVerdict::ContainerSpellingUnresolvable {
+                                name: crate::v1_std_core::authored_name_at(
+                                    source_indices.clone(),
+                                    n.clone(),
+                                ),
+                            }),
+                            ContainerSpellingVerdict::ContainerSpellingDeclared {
+                                arity: expected,
+                                ..
+                            } => {
+                                if ((n.children.clone().len() as i64) < expected.clone()) {
+                                    Rc::new(TypeResolutionVerdict::UnderResolved)
+                                } else {
+                                    n.children.clone().iter().cloned().fold(
+                                        Rc::new(TypeResolutionVerdict::FullyResolved),
+                                        |acc: Rc<TypeResolutionVerdict>, ch: Rc<Node>| {
+                                            combine_resolution_verdicts(
+                                                acc,
+                                                type_resolution_verdict(
+                                                    child_type_node(ch.clone()),
+                                                    source_indices.clone(),
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                            ContainerSpellingVerdict::NotAContainerSpelling => {
+                                n.children.clone().iter().cloned().fold(
+                                    Rc::new(TypeResolutionVerdict::FullyResolved),
+                                    |acc: Rc<TypeResolutionVerdict>, ch: Rc<Node>| {
+                                        combine_resolution_verdicts(
+                                            acc,
+                                            type_resolution_verdict(
+                                                child_type_node(ch.clone()),
+                                                source_indices.clone(),
+                                            ),
+                                        )
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -661,20 +699,17 @@ pub fn is_fully_resolved(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match (*type_resolution_verdict(n, source_indices)).clone() {
-        crate::v1_compiler_infer_types::TypeResolutionVerdict::FullyResolved => true,
-        crate::v1_compiler_infer_types::TypeResolutionVerdict::UnderResolved => false,
-        crate::v1_compiler_infer_types::TypeResolutionVerdict::ContainerSpellingUnresolvable {
-            name: _,
-            ..
-        } => false,
-        crate::v1_compiler_infer_types::TypeResolutionVerdict::DivergentExpression => false,
+        TypeResolutionVerdict::FullyResolved => true,
+        TypeResolutionVerdict::UnderResolved => false,
+        TypeResolutionVerdict::ContainerSpellingUnresolvable { name: _, .. } => false,
+        TypeResolutionVerdict::DivergentExpression => false,
     }
 }
 
 pub fn type_is_divergent(n: Rc<Node>) -> bool {
     match n.inferred.clone() {
         Some(inf) => match (*inf.clone()).clone() {
-            crate::v1_std_core::InferredNode::Divergent => true,
+            InferredNode::Divergent => true,
             _ => false,
         },
         std::option::Option::None => false,
@@ -1397,47 +1432,42 @@ pub fn instantiate_algebra_type(
 ) -> Rc<KernelTypeBuild> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*template.clone()).clone() {
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => Rc::new(KernelTypeBuild {
+            AlgebraTypeTemplate::ReceiverSelf => Rc::new(KernelTypeBuild {
                 ty: base.clone(),
                 diagnostics: Rc::new(vec![]),
             }),
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverElement => {
+            AlgebraTypeTemplate::ReceiverElement => {
                 algebra_child_or_placeholder(base.clone(), 0, "T".to_string())
             }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverElementOrSelf => {
+            AlgebraTypeTemplate::ReceiverElementOrSelf => {
                 algebra_child_or_placeholder(base.clone(), 0, "T".to_string())
             }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverKey => {
+            AlgebraTypeTemplate::ReceiverKey => {
                 algebra_child_or_placeholder(base.clone(), 0, "K".to_string())
             }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverValue => {
+            AlgebraTypeTemplate::ReceiverValue => {
                 algebra_child_or_placeholder(base.clone(), 1, "V".to_string())
             }
-            crate::std_algebra::AlgebraTypeTemplate::NamedTemplate { name: n, .. } => {
-                Rc::new(KernelTypeBuild {
-                    ty: nominal_type_ref(n.clone()),
-                    diagnostics: Rc::new(vec![]),
-                })
-            }
-            crate::std_algebra::AlgebraTypeTemplate::AlgebraTypeVariable { id: var_id, .. } => {
+            AlgebraTypeTemplate::NamedTemplate { name: n, .. } => Rc::new(KernelTypeBuild {
+                ty: nominal_type_ref(n.clone()),
+                diagnostics: Rc::new(vec![]),
+            }),
+            AlgebraTypeTemplate::AlgebraTypeVariable { id: var_id, .. } => {
                 Rc::new(KernelTypeBuild {
                     ty: type_variable_node(var_id.clone()),
                     diagnostics: Rc::new(vec![]),
                 })
             }
-            crate::std_algebra::AlgebraTypeTemplate::ContainerOf {
+            AlgebraTypeTemplate::ContainerOf {
                 source: src,
                 element: inner,
                 ..
             } => {
                 let kind_name = match (*src.clone()).clone() {
-                    crate::std_algebra::ContainerSource::SameAsReceiver => {
-                        container_kind_canonical(crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            base.clone(),
-                        ))
-                    }
-                    crate::std_algebra::ContainerSource::Named { name: n, .. } => n.clone(),
+                    ContainerSource::SameAsReceiver => container_kind_canonical(
+                        crate::v1_std_core::authored_name_at(source_indices.clone(), base.clone()),
+                    ),
+                    ContainerSource::Named { name: n, .. } => n.clone(),
                 };
                 let inner_b =
                     instantiate_algebra_type(inner.clone(), base.clone(), source_indices.clone());
@@ -1450,7 +1480,7 @@ pub fn instantiate_algebra_type(
                     ),
                 })
             }
-            crate::std_algebra::AlgebraTypeTemplate::OptionalOf { inner: inner, .. } => {
+            AlgebraTypeTemplate::OptionalOf { inner: inner, .. } => {
                 let ib =
                     instantiate_algebra_type(inner.clone(), base.clone(), source_indices.clone());
                 Rc::new(KernelTypeBuild {
@@ -1458,7 +1488,7 @@ pub fn instantiate_algebra_type(
                     diagnostics: ib.diagnostics.clone(),
                 })
             }
-            crate::std_algebra::AlgebraTypeTemplate::WitnessOf { inner: inner, .. } => {
+            AlgebraTypeTemplate::WitnessOf { inner: inner, .. } => {
                 let ib =
                     instantiate_algebra_type(inner.clone(), base.clone(), source_indices.clone());
                 let built = make_container_type("Witness".to_string(), ib.ty.clone());
@@ -1467,7 +1497,7 @@ pub fn instantiate_algebra_type(
                     diagnostics: v1_rt::concat(ib.diagnostics.clone(), built.diagnostics.clone()),
                 })
             }
-            crate::std_algebra::AlgebraTypeTemplate::TupleOf { first, second, .. } => {
+            AlgebraTypeTemplate::TupleOf { first, second, .. } => {
                 let fb =
                     instantiate_algebra_type(first.clone(), base.clone(), source_indices.clone());
                 let sb =
@@ -1477,7 +1507,7 @@ pub fn instantiate_algebra_type(
                     diagnostics: v1_rt::concat(fb.diagnostics.clone(), sb.diagnostics.clone()),
                 })
             }
-            crate::std_algebra::AlgebraTypeTemplate::CallableOf {
+            AlgebraTypeTemplate::CallableOf {
                 params: p,
                 return_type: r,
                 ..
@@ -1639,67 +1669,96 @@ pub fn unify_template(
     template: Rc<AlgebraTypeTemplate>,
     concrete: Rc<Node>,
     receiver: Rc<Node>,
+    receiver_element_is_bare_inference_hole: bool,
     subst: Rc<HashMap<String, Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, Rc<Node>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*template.clone()).clone() {
-            crate::std_algebra::AlgebraTypeTemplate::AlgebraTypeVariable { id: var_id, .. } => {
+            AlgebraTypeTemplate::AlgebraTypeVariable { id: var_id, .. } => {
                 if (v1_rt::map_get(&subst, var_id.clone()) != std::option::Option::None) {
                     subst.clone()
                 } else {
                     v1_rt::rc_map_insert(subst.clone(), var_id.clone(), concrete.clone())
                 }
             }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => {
-                let s1 = match concrete.children.clone().first().cloned() {
-                    Some(k) => {
-                        if (v1_rt::map_get(&subst, "__key__".to_string())
-                            != std::option::Option::None)
-                        {
-                            subst.clone()
-                        } else {
-                            v1_rt::rc_map_insert(
-                                subst.clone(),
-                                "__key__".to_string(),
-                                child_type_node(k.clone()),
-                            )
+            AlgebraTypeTemplate::ReceiverSelf => {
+                let arity = crate::std_types::container_expected_arity(container_kind_canonical(
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), concrete.clone()),
+                ));
+                if (arity.clone() == Some(1)) {
+                    if !receiver_element_is_bare_inference_hole.clone() {
+                        subst.clone()
+                    } else {
+                        match concrete.children.clone().first().cloned() {
+                            Some(e) => {
+                                if (v1_rt::map_get(&subst, "__element__".to_string())
+                                    != std::option::Option::None)
+                                {
+                                    subst.clone()
+                                } else {
+                                    v1_rt::rc_map_insert(
+                                        subst.clone(),
+                                        "__element__".to_string(),
+                                        child_type_node(e.clone()),
+                                    )
+                                }
+                            }
+                            std::option::Option::None => subst.clone(),
                         }
                     }
-                    std::option::Option::None => subst.clone(),
-                };
-                match concrete.children.clone().get((1) as usize).cloned() {
-                    Some(v) => {
-                        if (v1_rt::map_get(&s1, "__value__".to_string())
-                            != std::option::Option::None)
-                        {
-                            s1.clone()
-                        } else {
-                            v1_rt::rc_map_insert(
-                                s1.clone(),
-                                "__value__".to_string(),
-                                child_type_node(v.clone()),
-                            )
+                } else {
+                    {
+                        let s1 = match concrete.children.clone().first().cloned() {
+                            Some(k) => {
+                                if (v1_rt::map_get(&subst, "__key__".to_string())
+                                    != std::option::Option::None)
+                                {
+                                    subst.clone()
+                                } else {
+                                    v1_rt::rc_map_insert(
+                                        subst.clone(),
+                                        "__key__".to_string(),
+                                        child_type_node(k.clone()),
+                                    )
+                                }
+                            }
+                            std::option::Option::None => subst.clone(),
+                        };
+                        match concrete.children.clone().get((1) as usize).cloned() {
+                            Some(v) => {
+                                if (v1_rt::map_get(&s1, "__value__".to_string())
+                                    != std::option::Option::None)
+                                {
+                                    s1.clone()
+                                } else {
+                                    v1_rt::rc_map_insert(
+                                        s1.clone(),
+                                        "__value__".to_string(),
+                                        child_type_node(v.clone()),
+                                    )
+                                }
+                            }
+                            std::option::Option::None => s1.clone(),
                         }
                     }
-                    std::option::Option::None => s1.clone(),
                 }
             }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverKey => {
+            AlgebraTypeTemplate::ReceiverKey => {
                 if (v1_rt::map_get(&subst, "__key__".to_string()) != std::option::Option::None) {
                     subst.clone()
                 } else {
                     v1_rt::rc_map_insert(subst.clone(), "__key__".to_string(), concrete.clone())
                 }
             }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverValue => {
+            AlgebraTypeTemplate::ReceiverValue => {
                 if (v1_rt::map_get(&subst, "__value__".to_string()) != std::option::Option::None) {
                     subst.clone()
                 } else {
                     v1_rt::rc_map_insert(subst.clone(), "__value__".to_string(), concrete.clone())
                 }
             }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverElementOrSelf => {
+            AlgebraTypeTemplate::ReceiverElementOrSelf => {
                 if (type_is_ordered_element_run(concrete.clone(), source_indices.clone())
                     && !type_is_kernel_string(concrete.clone(), source_indices.clone()))
                 {
@@ -1710,6 +1769,7 @@ pub fn unify_template(
                                 Rc::new(AlgebraTypeTemplate::ReceiverElement),
                                 child_type_node(child.clone()),
                                 receiver.clone(),
+                                receiver_element_is_bare_inference_hole.clone(),
                                 subst.clone(),
                                 source_indices.clone(),
                             ),
@@ -1721,12 +1781,13 @@ pub fn unify_template(
                         Rc::new(AlgebraTypeTemplate::ReceiverElement),
                         concrete.clone(),
                         receiver.clone(),
+                        receiver_element_is_bare_inference_hole.clone(),
                         subst.clone(),
                         source_indices.clone(),
                     )
                 }
             }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverElement => {
+            AlgebraTypeTemplate::ReceiverElement => {
                 if (v1_rt::map_get(&subst, "__element__".to_string()) != std::option::Option::None)
                 {
                     subst.clone()
@@ -1734,42 +1795,39 @@ pub fn unify_template(
                     v1_rt::rc_map_insert(subst.clone(), "__element__".to_string(), concrete.clone())
                 }
             }
-            crate::std_algebra::AlgebraTypeTemplate::CallableOf {
+            AlgebraTypeTemplate::CallableOf {
                 return_type: ret_template,
                 ..
             } => {
                 let produced = match concrete.connective.clone() {
-                    crate::v1_std_core::Connective::Arrow => {
-                        match concrete.inferred.clone().as_deref().cloned() {
-                            Some(crate::v1_std_core::InferredNode::Resolved {
-                                node: r, ..
-                            }) => r.clone(),
-                            _ => concrete.clone(),
-                        }
-                    }
+                    Connective::Arrow => match concrete.inferred.clone().as_deref().cloned() {
+                        Some(InferredNode::Resolved { node: r, .. }) => r.clone(),
+                        _ => concrete.clone(),
+                    },
                     _ => concrete.clone(),
                 };
                 unify_template(
                     ret_template.clone(),
                     produced,
                     receiver.clone(),
+                    receiver_element_is_bare_inference_hole.clone(),
                     subst.clone(),
                     source_indices.clone(),
                 )
             }
-            crate::std_algebra::AlgebraTypeTemplate::ContainerOf {
+            AlgebraTypeTemplate::ContainerOf {
                 source: src,
                 element: elem_template,
                 ..
             } => {
                 let expected_name = match (*src.clone()).clone() {
-                    crate::std_algebra::ContainerSource::SameAsReceiver => {
+                    ContainerSource::SameAsReceiver => {
                         container_kind_canonical(crate::v1_std_core::authored_name_at(
                             source_indices.clone(),
                             receiver.clone(),
                         ))
                     }
-                    crate::std_algebra::ContainerSource::Named { name: n, .. } => n.clone(),
+                    ContainerSource::Named { name: n, .. } => n.clone(),
                 };
                 if (container_kind_canonical(crate::v1_std_core::authored_name_at(
                     source_indices.clone(),
@@ -1783,6 +1841,7 @@ pub fn unify_template(
                             elem_template.clone(),
                             child_type_node(child.clone()),
                             receiver.clone(),
+                            receiver_element_is_bare_inference_hole.clone(),
                             subst.clone(),
                             source_indices.clone(),
                         ),
@@ -1790,7 +1849,7 @@ pub fn unify_template(
                     }
                 }
             }
-            crate::std_algebra::AlgebraTypeTemplate::OptionalOf {
+            AlgebraTypeTemplate::OptionalOf {
                 inner: inner_template,
                 ..
             } => match concrete.children.clone().first().cloned() {
@@ -1798,12 +1857,13 @@ pub fn unify_template(
                     inner_template.clone(),
                     child_type_node(child.clone()),
                     receiver.clone(),
+                    receiver_element_is_bare_inference_hole.clone(),
                     subst.clone(),
                     source_indices.clone(),
                 ),
                 std::option::Option::None => subst.clone(),
             },
-            crate::std_algebra::AlgebraTypeTemplate::TupleOf {
+            AlgebraTypeTemplate::TupleOf {
                 first: ft,
                 second: st,
                 ..
@@ -1813,6 +1873,7 @@ pub fn unify_template(
                         ft.clone(),
                         child_type_node(c.clone()),
                         receiver.clone(),
+                        receiver_element_is_bare_inference_hole.clone(),
                         subst.clone(),
                         source_indices.clone(),
                     ),
@@ -1823,6 +1884,7 @@ pub fn unify_template(
                         st.clone(),
                         child_type_node(c.clone()),
                         receiver.clone(),
+                        receiver_element_is_bare_inference_hole.clone(),
                         s2,
                         source_indices.clone(),
                     ),
@@ -1836,8 +1898,51 @@ pub fn unify_template(
 
 pub fn is_receiver_self(t: Rc<AlgebraTypeTemplate>) -> bool {
     match (*t.clone()).clone() {
-        crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => true,
+        AlgebraTypeTemplate::ReceiverSelf => true,
         _ => false,
+    }
+}
+
+pub fn receiver_element_is_bare_hole(
+    receiver: Rc<Node>,
+    roster: Rc<Vec<String>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    match receiver.children.clone().first().cloned() {
+        Some(c) => {
+            if ((c.children.clone().len() as i64) == 0) {
+                {
+                    let elem = child_type_node(c.clone());
+                    if (elem.inferred.clone() != std::option::Option::None) {
+                        if is_type_variable(elem.inferred.clone().clone().unwrap()) {
+                            ((Rc::new({
+                                let mut __result = Vec::new();
+                                for r in roster.iter().cloned() {
+                                    if (r.clone()
+                                        == crate::v1_std_core::authored_name_at(
+                                            source_indices.clone(),
+                                            elem.clone(),
+                                        ))
+                                    {
+                                        __result.push(r);
+                                    }
+                                }
+                                __result
+                            })
+                            .len() as i64)
+                                == 0)
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                }
+            } else {
+                false
+            }
+        }
+        std::option::Option::None => false,
     }
 }
 
@@ -1845,10 +1950,16 @@ pub fn build_type_substitution(
     param_templates: Rc<Vec<Rc<AlgebraTypeTemplate>>>,
     arg_types: Rc<Vec<Rc<Node>>>,
     receiver: Rc<Node>,
+    enclosing_declared_type_param_names: Rc<Vec<String>>,
     base_subst: Rc<HashMap<String, Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, Rc<Node>>> {
     {
+        let receiver_element_is_bare_inference_hole = receiver_element_is_bare_hole(
+            receiver.clone(),
+            enclosing_declared_type_param_names,
+            source_indices.clone(),
+        );
         let first_is_self = match param_templates.clone().first().cloned() {
             Some(t) => is_receiver_self(t.clone()),
             std::option::Option::None => false,
@@ -1920,6 +2031,7 @@ pub fn build_type_substitution(
                     pair.1.clone(),
                     arg_type.clone(),
                     receiver.clone(),
+                    receiver_element_is_bare_inference_hole.clone(),
                     subst,
                     source_indices.clone(),
                 )
@@ -1936,7 +2048,7 @@ pub fn apply_type_substitution(
 ) -> Rc<KernelTypeBuild> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*template.clone()).clone() {
-            crate::std_algebra::AlgebraTypeTemplate::AlgebraTypeVariable { id: var_id, .. } => {
+            AlgebraTypeTemplate::AlgebraTypeVariable { id: var_id, .. } => {
                 match v1_rt::map_get(&subst, var_id.clone()) {
                     Some(resolved) => Rc::new(KernelTypeBuild {
                         ty: resolved.clone(),
@@ -1948,7 +2060,7 @@ pub fn apply_type_substitution(
                     }),
                 }
             }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => {
+            AlgebraTypeTemplate::ReceiverSelf => {
                 let receiver_name_str = container_kind_canonical(
                     crate::v1_std_core::authored_name_at(source_indices.clone(), receiver.clone()),
                 );
@@ -2023,15 +2135,13 @@ pub fn apply_type_substitution(
                     })
                 }
             }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverElementOrSelf => {
-                apply_type_substitution(
-                    Rc::new(AlgebraTypeTemplate::ReceiverSelf),
-                    subst.clone(),
-                    receiver.clone(),
-                    source_indices.clone(),
-                )
-            }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverElement => {
+            AlgebraTypeTemplate::ReceiverElementOrSelf => apply_type_substitution(
+                Rc::new(AlgebraTypeTemplate::ReceiverSelf),
+                subst.clone(),
+                receiver.clone(),
+                source_indices.clone(),
+            ),
+            AlgebraTypeTemplate::ReceiverElement => {
                 match receiver.children.clone().first().cloned() {
                     Some(child) => Rc::new(KernelTypeBuild {
                         ty: child_type_node(child.clone()),
@@ -2066,42 +2176,37 @@ pub fn apply_type_substitution(
                     }
                 }
             }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverKey => {
-                match receiver.children.clone().first().cloned() {
-                    Some(child) => Rc::new(KernelTypeBuild {
-                        ty: child_type_node(child.clone()),
+            AlgebraTypeTemplate::ReceiverKey => match receiver.children.clone().first().cloned() {
+                Some(child) => Rc::new(KernelTypeBuild {
+                    ty: child_type_node(child.clone()),
+                    diagnostics: Rc::new(vec![]),
+                }),
+                std::option::Option::None => match v1_rt::map_get(&subst, "__key__".to_string()) {
+                    Some(key) => Rc::new(KernelTypeBuild {
+                        ty: key.clone(),
                         diagnostics: Rc::new(vec![]),
                     }),
                     std::option::Option::None => {
-                        match v1_rt::map_get(&subst, "__key__".to_string()) {
-                            Some(key) => Rc::new(KernelTypeBuild {
-                                ty: key.clone(),
+                        let rname = container_kind_canonical(crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            receiver.clone(),
+                        ));
+                        match crate::std_types::container_param_name(rname.clone(), 0) {
+                            Some(n) => Rc::new(KernelTypeBuild {
+                                ty: type_variable_node(n.clone()),
                                 diagnostics: Rc::new(vec![]),
                             }),
-                            std::option::Option::None => {
-                                let rname =
-                                    container_kind_canonical(crate::v1_std_core::authored_name_at(
-                                        source_indices.clone(),
-                                        receiver.clone(),
-                                    ));
-                                match crate::std_types::container_param_name(rname.clone(), 0) {
-                                    Some(n) => Rc::new(KernelTypeBuild {
-                                        ty: type_variable_node(n.clone()),
-                                        diagnostics: Rc::new(vec![]),
-                                    }),
-                                    std::option::Option::None => Rc::new(KernelTypeBuild {
-                                        ty: missing_kernel_container_profile_type(rname.clone()),
-                                        diagnostics: Rc::new(vec![
-                                            kernel_container_profile_miss_diagnostic(rname.clone()),
-                                        ]),
-                                    }),
-                                }
-                            }
+                            std::option::Option::None => Rc::new(KernelTypeBuild {
+                                ty: missing_kernel_container_profile_type(rname.clone()),
+                                diagnostics: Rc::new(vec![
+                                    kernel_container_profile_miss_diagnostic(rname.clone()),
+                                ]),
+                            }),
                         }
                     }
-                }
-            }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverValue => {
+                },
+            },
+            AlgebraTypeTemplate::ReceiverValue => {
                 match receiver.children.clone().get((1) as usize).cloned() {
                     Some(child) => Rc::new(KernelTypeBuild {
                         ty: child_type_node(child.clone()),
@@ -2136,25 +2241,23 @@ pub fn apply_type_substitution(
                     }
                 }
             }
-            crate::std_algebra::AlgebraTypeTemplate::NamedTemplate { name: n, .. } => {
-                Rc::new(KernelTypeBuild {
-                    ty: nominal_type_ref(n.clone()),
-                    diagnostics: Rc::new(vec![]),
-                })
-            }
-            crate::std_algebra::AlgebraTypeTemplate::ContainerOf {
+            AlgebraTypeTemplate::NamedTemplate { name: n, .. } => Rc::new(KernelTypeBuild {
+                ty: nominal_type_ref(n.clone()),
+                diagnostics: Rc::new(vec![]),
+            }),
+            AlgebraTypeTemplate::ContainerOf {
                 source: src,
                 element: inner,
                 ..
             } => {
                 let kind_name = match (*src.clone()).clone() {
-                    crate::std_algebra::ContainerSource::SameAsReceiver => {
+                    ContainerSource::SameAsReceiver => {
                         container_kind_canonical(crate::v1_std_core::authored_name_at(
                             source_indices.clone(),
                             receiver.clone(),
                         ))
                     }
-                    crate::std_algebra::ContainerSource::Named { name: n, .. } => n.clone(),
+                    ContainerSource::Named { name: n, .. } => n.clone(),
                 };
                 let inner_applied = apply_type_substitution(
                     inner.clone(),
@@ -2171,7 +2274,7 @@ pub fn apply_type_substitution(
                     ),
                 })
             }
-            crate::std_algebra::AlgebraTypeTemplate::OptionalOf { inner: inner, .. } => {
+            AlgebraTypeTemplate::OptionalOf { inner: inner, .. } => {
                 let ib = apply_type_substitution(
                     inner.clone(),
                     subst.clone(),
@@ -2183,7 +2286,7 @@ pub fn apply_type_substitution(
                     diagnostics: ib.diagnostics.clone(),
                 })
             }
-            crate::std_algebra::AlgebraTypeTemplate::WitnessOf { inner: inner, .. } => {
+            AlgebraTypeTemplate::WitnessOf { inner: inner, .. } => {
                 let ib = apply_type_substitution(
                     inner.clone(),
                     subst.clone(),
@@ -2196,7 +2299,7 @@ pub fn apply_type_substitution(
                     diagnostics: v1_rt::concat(ib.diagnostics.clone(), built.diagnostics.clone()),
                 })
             }
-            crate::std_algebra::AlgebraTypeTemplate::TupleOf {
+            AlgebraTypeTemplate::TupleOf {
                 first: ft,
                 second: st,
                 ..
@@ -2218,7 +2321,7 @@ pub fn apply_type_substitution(
                     diagnostics: v1_rt::concat(fb.diagnostics.clone(), sb.diagnostics.clone()),
                 })
             }
-            crate::std_algebra::AlgebraTypeTemplate::CallableOf {
+            AlgebraTypeTemplate::CallableOf {
                 params: p,
                 return_type: r,
                 ..
@@ -2290,24 +2393,16 @@ pub fn template_return_has_variables(template: Rc<AlgebraFieldTemplate>) -> bool
 
 pub fn has_type_variable(t: Rc<AlgebraTypeTemplate>) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match (*t.clone()).clone() {
-        crate::std_algebra::AlgebraTypeTemplate::AlgebraTypeVariable { id: _, .. } => true,
-        crate::std_algebra::AlgebraTypeTemplate::ContainerOf { element: inner, .. } => {
-            has_type_variable(inner.clone())
-        }
-        crate::std_algebra::AlgebraTypeTemplate::OptionalOf { inner: inner, .. } => {
-            has_type_variable(inner.clone())
-        }
-        crate::std_algebra::AlgebraTypeTemplate::WitnessOf { inner: inner, .. } => {
-            has_type_variable(inner.clone())
-        }
-        crate::std_algebra::AlgebraTypeTemplate::TupleOf {
+        AlgebraTypeTemplate::AlgebraTypeVariable { id: _, .. } => true,
+        AlgebraTypeTemplate::ContainerOf { element: inner, .. } => has_type_variable(inner.clone()),
+        AlgebraTypeTemplate::OptionalOf { inner: inner, .. } => has_type_variable(inner.clone()),
+        AlgebraTypeTemplate::WitnessOf { inner: inner, .. } => has_type_variable(inner.clone()),
+        AlgebraTypeTemplate::TupleOf {
             first: f,
             second: s,
             ..
         } => (has_type_variable(f.clone()) || has_type_variable(s.clone())),
-        crate::std_algebra::AlgebraTypeTemplate::CallableOf { return_type: r, .. } => {
-            has_type_variable(r.clone())
-        }
+        AlgebraTypeTemplate::CallableOf { return_type: r, .. } => has_type_variable(r.clone()),
         _ => false,
     })
 }
@@ -2317,6 +2412,7 @@ pub fn resolve_type_variables_from_template(
     arg_types: Rc<Vec<Rc<Node>>>,
     receiver_type: Rc<Node>,
     overrides: Rc<HashMap<String, Rc<Node>>>,
+    enclosing_declared_type_param_names: Rc<Vec<String>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<KernelTypeBuild> {
     {
@@ -2324,6 +2420,7 @@ pub fn resolve_type_variables_from_template(
             template.param_types.clone(),
             arg_types,
             receiver_type.clone(),
+            enclosing_declared_type_param_names,
             overrides,
             source_indices.clone(),
         );
@@ -2341,7 +2438,7 @@ pub fn callable_inferred(n: Rc<Node>) -> Rc<Node> {
         let is_callable = ((n.params.clone().len() as i64) > 0);
         if is_callable.clone() {
             match n.inferred.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::InferredNode::Resolved { node: ret, .. }) => {
+                Some(InferredNode::Resolved { node: ret, .. }) => {
                     if (ret.connective.clone() == Connective::Arrow) {
                         ret.clone()
                     } else {
@@ -2360,7 +2457,7 @@ pub fn callable_inferred(n: Rc<Node>) -> Rc<Node> {
 pub fn callable_return_type(n: Rc<Node>) -> Rc<Node> {
     if ((n.params.clone().len() as i64) == 0) {
         match n.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: ret, .. }) => ret.clone(),
+            Some(InferredNode::Resolved { node: ret, .. }) => ret.clone(),
             _ => error_type(),
         }
     } else {
@@ -2370,11 +2467,9 @@ pub fn callable_return_type(n: Rc<Node>) -> Rc<Node> {
             .as_deref()
             .cloned()
         {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: callable, .. }) => {
+            Some(InferredNode::Resolved { node: callable, .. }) => {
                 match callable.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::Resolved { node: ret, .. }) => {
-                        ret.clone()
-                    }
+                    Some(InferredNode::Resolved { node: ret, .. }) => ret.clone(),
                     _ => error_type(),
                 }
             }
@@ -2448,7 +2543,7 @@ pub fn node_type_shape(
         if __is_leaf.clone() {
             {
                 let __is_named_ref = match n.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+                    Some(InferredNode::Resolved { node: rt, .. }) => {
                         (((((rt.connective.clone() == Connective::NoConnective)
                             && ((rt.children.clone().len() as i64) == 0))
                             && (rt.ident_span.clone() != std::option::Option::None))
@@ -2481,7 +2576,7 @@ pub fn node_type_shape(
             if (n.connective.clone() == Connective::Arrow) {
                 {
                     let codomain_shape = match n.inferred.clone().as_deref().cloned() {
-                        Some(crate::v1_std_core::InferredNode::Resolved { node: ret, .. }) => {
+                        Some(InferredNode::Resolved { node: ret, .. }) => {
                             node_type_shape(ret.clone(), source_indices.clone())
                         }
                         _ => "?".to_string(),
@@ -2638,10 +2733,10 @@ pub enum TextNotAskedReason {
 
 pub fn text_crossing_in_judgment(left: Rc<Node>, right: Rc<Node>, text: Rc<TextJudgment>) -> bool {
     match (*text.clone()).clone() {
-        crate::v1_compiler_infer_types::TextJudgment::TextJudgedIn { env: e, .. } => {
+        TextJudgment::TextJudgedIn { env: e, .. } => {
             crate::v1_compiler_infer_env::text_crossing_by_identity(left, right, e.clone())
         }
-        crate::v1_compiler_infer_types::TextJudgment::TextNotAsked { reason: _, .. } => false,
+        TextJudgment::TextNotAsked { reason: _, .. } => false,
     }
 }
 
@@ -2652,9 +2747,7 @@ pub fn type_node_is_callable(n: Rc<Node>) -> bool {
 pub fn applied_field_type(field_type: Rc<Node>) -> Option<Rc<Node>> {
     if type_node_is_callable(field_type.clone()) {
         match field_type.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: codomain, .. }) => {
-                Some(codomain.clone())
-            }
+            Some(InferredNode::Resolved { node: codomain, .. }) => Some(codomain.clone()),
             _ => std::option::Option::None,
         }
     } else {
@@ -2682,13 +2775,9 @@ pub fn node_declaration_identity(
 pub fn whole_declaration_carried(n: Rc<Node>) -> Option<Rc<DeclarationRef>> {
     match n.declaration.clone() {
         Some(d) => match (*d.field.clone()).clone() {
-            crate::std_decl_ref::DeclField::WholeDeclaration => Some(d.clone()),
-            crate::std_decl_ref::DeclField::NamedField { field_name: _, .. } => {
-                std::option::Option::None
-            }
-            crate::std_decl_ref::DeclField::TypeParameter { name: _, .. } => {
-                std::option::Option::None
-            }
+            DeclField::WholeDeclaration => Some(d.clone()),
+            DeclField::NamedField { field_name: _, .. } => std::option::Option::None,
+            DeclField::TypeParameter { name: _, .. } => std::option::Option::None,
         },
         std::option::Option::None => std::option::Option::None,
     }
@@ -2713,9 +2802,7 @@ pub fn declaration_carried_through_resolution(
                         break std::option::Option::None;
                     } else {
                         match n.inferred.clone().as_deref().cloned() {
-                            Some(crate::v1_std_core::InferredNode::Resolved {
-                                node: r, ..
-                            }) => {
+                            Some(InferredNode::Resolved { node: r, .. }) => {
                                 let __tco_0 = r.clone();
                                 let __tco_1 = v1_rt::int_sub(hops, 1);
                                 __tco_loop_n = __tco_0;
@@ -2801,23 +2888,23 @@ pub fn applied_argument_heads_identical(
             }))
     } else {
         match left.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::CompilerError { .. }) => false,
-            Some(crate::v1_std_core::InferredNode::TypeVariable { id: left_id, .. }) => {
+            Some(InferredNode::CompilerError { .. }) => false,
+            Some(InferredNode::TypeVariable { id: left_id, .. }) => {
                 match right.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::TypeVariable {
-                        id: right_id, ..
-                    }) => type_variables_identical_by_owner(
-                        left.clone(),
-                        right.clone(),
-                        left_id.clone(),
-                        right_id.clone(),
-                    ),
+                    Some(InferredNode::TypeVariable { id: right_id, .. }) => {
+                        type_variables_identical_by_owner(
+                            left.clone(),
+                            right.clone(),
+                            left_id.clone(),
+                            right_id.clone(),
+                        )
+                    }
                     _ => false,
                 }
             }
             _ => match right.inferred.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::InferredNode::CompilerError { .. }) => false,
-                Some(crate::v1_std_core::InferredNode::TypeVariable { id: _, .. }) => false,
+                Some(InferredNode::CompilerError { .. }) => false,
+                Some(InferredNode::TypeVariable { id: _, .. }) => false,
                 _ => match whole_declaration_carried(left.clone()) {
                     Some(l) => match whole_declaration_carried(right.clone()) {
                         Some(r) => crate::std_decl_ref::declaration_ref_eq(l.clone(), r.clone()),
@@ -2869,7 +2956,7 @@ pub fn type_reference_identity_key(
 ) -> Option<String> {
     {
         let target = match n.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => rt.clone(),
+            Some(InferredNode::Resolved { node: rt, .. }) => rt.clone(),
             _ => n.clone(),
         };
         if (crate::v1_std_core::authored_name_at(source_indices.clone(), target.clone())
@@ -3145,7 +3232,7 @@ pub fn alias_identity_in_judgment(
     text: Rc<TextJudgment>,
 ) -> bool {
     match (*text.clone()).clone() {
-        crate::v1_compiler_infer_types::TextJudgment::TextJudgedIn { env: e, .. } => {
+        TextJudgment::TextJudgedIn { env: e, .. } => {
             crate::v1_compiler_infer_env::alias_settled_agree(
                 left,
                 right,
@@ -3161,7 +3248,7 @@ pub fn alias_identity_in_judgment(
                 },
             )
         }
-        crate::v1_compiler_infer_types::TextJudgment::TextNotAsked { reason: _, .. } => false,
+        TextJudgment::TextNotAsked { reason: _, .. } => false,
     }
 }
 
@@ -3172,7 +3259,7 @@ pub fn alias_names_identity_in_judgment(
     text: Rc<TextJudgment>,
 ) -> bool {
     match (*text.clone()).clone() {
-        crate::v1_compiler_infer_types::TextJudgment::TextJudgedIn { env: e, .. } => {
+        TextJudgment::TextJudgedIn { env: e, .. } => {
             crate::v1_compiler_infer_env::alias_names_settled_agree(
                 left,
                 right,
@@ -3188,7 +3275,7 @@ pub fn alias_names_identity_in_judgment(
                 },
             )
         }
-        crate::v1_compiler_infer_types::TextJudgment::TextNotAsked { reason: _, .. } => false,
+        TextJudgment::TextNotAsked { reason: _, .. } => false,
     }
 }
 
@@ -3198,32 +3285,32 @@ pub fn applied_argument_opaque_identity(left: Rc<Node>, right: Rc<Node>) -> Opti
             return Some(false);
         }
         match left.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::CompilerError { .. }) => Some(false),
-            Some(crate::v1_std_core::InferredNode::TypeVariable { id: left_id, .. }) => {
+            Some(InferredNode::CompilerError { .. }) => Some(false),
+            Some(InferredNode::TypeVariable { id: left_id, .. }) => {
                 match right.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::TypeVariable {
-                        id: right_id, ..
-                    }) => match left.declaration.clone() {
-                        Some(l) => match right.declaration.clone() {
-                            Some(r) => Some(crate::std_decl_ref::declaration_ref_eq(
-                                l.clone(),
-                                r.clone(),
-                            )),
-                            std::option::Option::None => Some(false),
-                        },
-                        std::option::Option::None => match right.declaration.clone() {
-                            Some(_) => Some(false),
-                            std::option::Option::None => {
-                                Some((left_id.clone() == right_id.clone()))
-                            }
-                        },
-                    },
+                    Some(InferredNode::TypeVariable { id: right_id, .. }) => {
+                        match left.declaration.clone() {
+                            Some(l) => match right.declaration.clone() {
+                                Some(r) => Some(crate::std_decl_ref::declaration_ref_eq(
+                                    l.clone(),
+                                    r.clone(),
+                                )),
+                                std::option::Option::None => Some(false),
+                            },
+                            std::option::Option::None => match right.declaration.clone() {
+                                Some(_) => Some(false),
+                                std::option::Option::None => {
+                                    Some((left_id.clone() == right_id.clone()))
+                                }
+                            },
+                        }
+                    }
                     _ => Some(false),
                 }
             }
             _ => match right.inferred.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::InferredNode::CompilerError { .. }) => Some(false),
-                Some(crate::v1_std_core::InferredNode::TypeVariable { id: _, .. }) => Some(false),
+                Some(InferredNode::CompilerError { .. }) => Some(false),
+                Some(InferredNode::TypeVariable { id: _, .. }) => Some(false),
                 _ => std::option::Option::None,
             },
         }
@@ -3251,7 +3338,7 @@ pub fn applied_argument_declared_agrees(
     text: Rc<TextJudgment>,
 ) -> bool {
     match (*text.clone()).clone() {
-        crate::v1_compiler_infer_types::TextJudgment::TextJudgedIn { env: e, .. } => {
+        TextJudgment::TextJudgedIn { env: e, .. } => {
             match crate::v1_compiler_infer_env::settled_type(
                 left.clone(),
                 source_indices.clone(),
@@ -3293,14 +3380,12 @@ pub fn applied_argument_declared_agrees(
                 },
             }
         }
-        crate::v1_compiler_infer_types::TextJudgment::TextNotAsked { reason: _, .. } => {
-            node_type_compatible(
-                left.clone(),
-                right.clone(),
-                source_indices.clone(),
-                text.clone(),
-            )
-        }
+        TextJudgment::TextNotAsked { reason: _, .. } => node_type_compatible(
+            left.clone(),
+            right.clone(),
+            source_indices.clone(),
+            text.clone(),
+        ),
     }
 }
 
@@ -3481,11 +3566,10 @@ pub fn callable_signatures_agree(
                 false
             } else {
                 match left.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::Resolved { node: left_ret, .. }) => {
+                    Some(InferredNode::Resolved { node: left_ret, .. }) => {
                         match right.inferred.clone().as_deref().cloned() {
-                            Some(crate::v1_std_core::InferredNode::Resolved {
-                                node: right_ret,
-                                ..
+                            Some(InferredNode::Resolved {
+                                node: right_ret, ..
                             }) => agree(left_ret.clone(), right_ret.clone()),
                             std::option::Option::None => false,
                             _ => false,
@@ -3521,7 +3605,7 @@ pub fn applied_head_identity_agrees(
         match both_stamped.clone() {
             Some(stamped_agree) => stamped_agree.clone(),
             std::option::Option::None => match (*text.clone()).clone() {
-                crate::v1_compiler_infer_types::TextJudgment::TextJudgedIn { env: e, .. } => {
+                TextJudgment::TextJudgedIn { env: e, .. } => {
                     match crate::v1_compiler_infer_env::settled_type(
                         left.clone(),
                         source_indices.clone(),
@@ -3543,9 +3627,7 @@ pub fn applied_head_identity_agrees(
                         },
                     }
                 }
-                crate::v1_compiler_infer_types::TextJudgment::TextNotAsked {
-                    reason: _, ..
-                } => false,
+                TextJudgment::TextNotAsked { reason: _, .. } => false,
             },
         }
     }
@@ -3809,7 +3891,7 @@ pub fn node_type_deps(
             false
         } else {
             match n.inferred.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+                Some(InferredNode::Resolved { node: rt, .. }) => {
                     (((((rt.connective.clone() == Connective::NoConnective)
                         && ((rt.children.clone().len() as i64) == 0))
                         && (rt.ident_span.clone() != std::option::Option::None))
@@ -3831,7 +3913,7 @@ pub fn node_type_deps(
         let n_name = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
         if __is_named_ref.clone() {
             match n.inferred.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+                Some(InferredNode::Resolved { node: rt, .. }) => {
                     Rc::new(vec![crate::v1_std_core::authored_name_at(
                         source_indices.clone(),
                         rt.clone(),
@@ -3846,10 +3928,9 @@ pub fn node_type_deps(
                     for child in n.children.clone().iter().cloned() {
                         __result.extend(
                             (*match child.inferred.clone().as_deref().cloned() {
-                                Some(crate::v1_std_core::InferredNode::Resolved {
-                                    node: rt,
-                                    ..
-                                }) => node_type_deps(rt.clone(), source_indices.clone()),
+                                Some(InferredNode::Resolved { node: rt, .. }) => {
+                                    node_type_deps(rt.clone(), source_indices.clone())
+                                }
                                 _ => {
                                     if (child.inferred.clone() == std::option::Option::None) {
                                         node_type_deps(child.clone(), source_indices.clone())
@@ -3867,7 +3948,7 @@ pub fn node_type_deps(
             } else {
                 if (n.inferred.clone() != std::option::Option::None) {
                     match n.inferred.clone().as_deref().cloned() {
-                        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+                        Some(InferredNode::Resolved { node: rt, .. }) => {
                             node_type_deps(rt.clone(), source_indices.clone())
                         }
                         _ => Rc::new(vec![]),
@@ -3912,14 +3993,12 @@ pub fn node_type_deps(
 
 pub fn infer_literal_node(lit: Rc<LiteralValue>) -> Rc<Node> {
     match (*lit.clone()).clone() {
-        crate::std_syntax::LiteralValue::LitStr { value: _, .. } => string_type(),
-        crate::std_syntax::LiteralValue::LitInt { value: _, .. } => int_type(),
-        crate::std_syntax::LiteralValue::LitFloat { value: _, .. } => float_type(),
-        crate::std_syntax::LiteralValue::LitBool { value: _, .. } => bool_type(),
-        crate::std_syntax::LiteralValue::LitNull => {
-            crate::v1_std_core::with_optional_cardinality(unit_type())
-        }
-        crate::std_syntax::LiteralValue::LitSymbol { value: _, .. } => symbol_type(),
+        LiteralValue::LitStr { value: _, .. } => string_type(),
+        LiteralValue::LitInt { value: _, .. } => int_type(),
+        LiteralValue::LitFloat { value: _, .. } => float_type(),
+        LiteralValue::LitBool { value: _, .. } => bool_type(),
+        LiteralValue::LitNull => crate::v1_std_core::with_optional_cardinality(unit_type()),
+        LiteralValue::LitSymbol { value: _, .. } => symbol_type(),
     }
 }
 
@@ -3975,36 +4054,36 @@ pub fn extract_optional_inner_node(n: Rc<Node>) -> Rc<Node> {
 
 pub fn algebra_field_kind_name(kind: AlgebraFieldKind) -> String {
     match kind.clone() {
-        crate::std_syntax::AlgebraFieldKind::AlgAdd => "add".to_string(),
-        crate::std_syntax::AlgebraFieldKind::AlgMul => "mul".to_string(),
-        crate::std_syntax::AlgebraFieldKind::AlgReciprocal => "reciprocal".to_string(),
-        crate::std_syntax::AlgebraFieldKind::AlgQuotient => "quotient".to_string(),
-        crate::std_syntax::AlgebraFieldKind::AlgRemainder => "remainder".to_string(),
-        crate::std_syntax::AlgebraFieldKind::AlgCompare => "compare".to_string(),
-        crate::std_syntax::AlgebraFieldKind::AlgMeet => "meet".to_string(),
-        crate::std_syntax::AlgebraFieldKind::AlgJoin => "join".to_string(),
+        AlgebraFieldKind::AlgAdd => "add".to_string(),
+        AlgebraFieldKind::AlgMul => "mul".to_string(),
+        AlgebraFieldKind::AlgReciprocal => "reciprocal".to_string(),
+        AlgebraFieldKind::AlgQuotient => "quotient".to_string(),
+        AlgebraFieldKind::AlgRemainder => "remainder".to_string(),
+        AlgebraFieldKind::AlgCompare => "compare".to_string(),
+        AlgebraFieldKind::AlgMeet => "meet".to_string(),
+        AlgebraFieldKind::AlgJoin => "join".to_string(),
     }
 }
 
 pub fn binop_algebra_fields(op: BinOp) -> Rc<Vec<AlgebraFieldKind>> {
     match op.clone() {
-        crate::std_syntax::BinOp::Add => Rc::new(vec![AlgebraFieldKind::AlgAdd]),
-        crate::std_syntax::BinOp::Sub => Rc::new(vec![AlgebraFieldKind::AlgAdd]),
-        crate::std_syntax::BinOp::Mul => Rc::new(vec![AlgebraFieldKind::AlgMul]),
-        crate::std_syntax::BinOp::Div => Rc::new(vec![
+        BinOp::Add => Rc::new(vec![AlgebraFieldKind::AlgAdd]),
+        BinOp::Sub => Rc::new(vec![AlgebraFieldKind::AlgAdd]),
+        BinOp::Mul => Rc::new(vec![AlgebraFieldKind::AlgMul]),
+        BinOp::Div => Rc::new(vec![
             AlgebraFieldKind::AlgReciprocal,
             AlgebraFieldKind::AlgQuotient,
         ]),
-        crate::std_syntax::BinOp::Mod => Rc::new(vec![AlgebraFieldKind::AlgRemainder]),
-        crate::std_syntax::BinOp::Eq => Rc::new(vec![AlgebraFieldKind::AlgCompare]),
-        crate::std_syntax::BinOp::Ne => Rc::new(vec![AlgebraFieldKind::AlgCompare]),
-        crate::std_syntax::BinOp::Lt => Rc::new(vec![AlgebraFieldKind::AlgCompare]),
-        crate::std_syntax::BinOp::Gt => Rc::new(vec![AlgebraFieldKind::AlgCompare]),
-        crate::std_syntax::BinOp::Le => Rc::new(vec![AlgebraFieldKind::AlgCompare]),
-        crate::std_syntax::BinOp::Ge => Rc::new(vec![AlgebraFieldKind::AlgCompare]),
-        crate::std_syntax::BinOp::And => Rc::new(vec![AlgebraFieldKind::AlgMeet]),
-        crate::std_syntax::BinOp::Or => Rc::new(vec![AlgebraFieldKind::AlgJoin]),
-        crate::std_syntax::BinOp::NullCoalesce => Rc::new(vec![]),
+        BinOp::Mod => Rc::new(vec![AlgebraFieldKind::AlgRemainder]),
+        BinOp::Eq => Rc::new(vec![AlgebraFieldKind::AlgCompare]),
+        BinOp::Ne => Rc::new(vec![AlgebraFieldKind::AlgCompare]),
+        BinOp::Lt => Rc::new(vec![AlgebraFieldKind::AlgCompare]),
+        BinOp::Gt => Rc::new(vec![AlgebraFieldKind::AlgCompare]),
+        BinOp::Le => Rc::new(vec![AlgebraFieldKind::AlgCompare]),
+        BinOp::Ge => Rc::new(vec![AlgebraFieldKind::AlgCompare]),
+        BinOp::And => Rc::new(vec![AlgebraFieldKind::AlgMeet]),
+        BinOp::Or => Rc::new(vec![AlgebraFieldKind::AlgJoin]),
+        BinOp::NullCoalesce => Rc::new(vec![]),
     }
 }
 
@@ -4073,15 +4152,15 @@ pub struct ArithmeticRequirement {
 
 pub fn arithmetic_requirement(op: BinOp) -> Option<Rc<ArithmeticRequirement>> {
     match op.clone() {
-        crate::std_syntax::BinOp::Add => Some(Rc::new(ArithmeticRequirement {
+        BinOp::Add => Some(Rc::new(ArithmeticRequirement {
             field: "add".to_string(),
             preserved: Rc::new(vec!["add".to_string()]),
         })),
-        crate::std_syntax::BinOp::Mul => Some(Rc::new(ArithmeticRequirement {
+        BinOp::Mul => Some(Rc::new(ArithmeticRequirement {
             field: "mul".to_string(),
             preserved: Rc::new(vec!["mul".to_string()]),
         })),
-        crate::std_syntax::BinOp::Sub => Some(Rc::new(ArithmeticRequirement {
+        BinOp::Sub => Some(Rc::new(ArithmeticRequirement {
             field: "negate".to_string(),
             preserved: Rc::new(vec!["add".to_string()]),
         })),
@@ -4091,11 +4170,11 @@ pub fn arithmetic_requirement(op: BinOp) -> Option<Rc<ArithmeticRequirement>> {
 
 pub fn unary_arithmetic_requirement(op: UnaryOpKind) -> Option<Rc<ArithmeticRequirement>> {
     match op.clone() {
-        crate::v1_std_core::UnaryOpKind::Neg => Some(Rc::new(ArithmeticRequirement {
+        UnaryOpKind::Neg => Some(Rc::new(ArithmeticRequirement {
             field: "negate".to_string(),
             preserved: Rc::new(vec![]),
         })),
-        crate::v1_std_core::UnaryOpKind::Not => std::option::Option::None,
+        UnaryOpKind::Not => std::option::Option::None,
     }
 }
 
@@ -4143,16 +4222,9 @@ pub fn operand_carrier_ref(
     env: Rc<TypeEnv>,
 ) -> Option<Rc<DeclarationRef>> {
     match (*operand_carrier_reading_settled(n, source_indices, env, 16)).clone() {
-        crate::v1_compiler_infer_types::OperandCarrierReading::OperandCarrierNamed {
-            carrier: d,
-            ..
-        } => Some(d.clone()),
-        crate::v1_compiler_infer_types::OperandCarrierReading::OperandCarrierUnnamed => {
-            std::option::Option::None
-        }
-        crate::v1_compiler_infer_types::OperandCarrierReading::OperandCarrierChainUnbounded => {
-            std::option::Option::None
-        }
+        OperandCarrierReading::OperandCarrierNamed { carrier: d, .. } => Some(d.clone()),
+        OperandCarrierReading::OperandCarrierUnnamed => std::option::Option::None,
+        OperandCarrierReading::OperandCarrierChainUnbounded => std::option::Option::None,
     }
 }
 
@@ -4162,12 +4234,9 @@ pub fn operand_carrier_chain_unbounded(
     env: Rc<TypeEnv>,
 ) -> bool {
     match (*operand_carrier_reading_settled(n, source_indices, env, 16)).clone() {
-        crate::v1_compiler_infer_types::OperandCarrierReading::OperandCarrierNamed {
-            carrier: _,
-            ..
-        } => false,
-        crate::v1_compiler_infer_types::OperandCarrierReading::OperandCarrierUnnamed => false,
-        crate::v1_compiler_infer_types::OperandCarrierReading::OperandCarrierChainUnbounded => true,
+        OperandCarrierReading::OperandCarrierNamed { carrier: _, .. } => false,
+        OperandCarrierReading::OperandCarrierUnnamed => false,
+        OperandCarrierReading::OperandCarrierChainUnbounded => true,
     }
 }
 
@@ -4292,9 +4361,11 @@ continue;
                                     let mut __result = Vec::new();
                                     for g in kernel_grounding_rows().iter().cloned() {
                                         if match (*g.extent.clone()).clone() {
-    crate::std_integer_interval::IntegerExtent::UnboundedIntegers => true,
-    _ => false,
-} { __result.push(g); }
+                                            IntegerExtent::UnboundedIntegers => true,
+                                            _ => false,
+                                        } {
+                                            __result.push(g);
+                                        }
                                     }
                                     __result
                                 })
@@ -4331,10 +4402,16 @@ pub fn operand_is_type_variable(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     env: Rc<TypeEnv>,
 ) -> bool {
-    match (*crate::v1_compiler_infer_env::type_reference_declaration_reading(n, source_indices, env)).clone() {
-    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsTypeVariable { id: _, .. } => true,
-    _ => false,
-}
+    match (*crate::v1_compiler_infer_env::type_reference_declaration_reading(
+        n,
+        source_indices,
+        env,
+    ))
+    .clone()
+    {
+        TypeReferenceDeclarationReading::TypeReferenceIsTypeVariable { id: _, .. } => true,
+        _ => false,
+    }
 }
 
 pub fn operand_identity_unknown(
@@ -4349,10 +4426,10 @@ pub fn operand_identity_unknown(
 
 pub fn operand_is_text(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
     match crate::v1_compiler_infer_env::text_representation_by_identity(n, env) {
-        crate::std_coercion::TextRepresentation::HostText => true,
-        crate::std_coercion::TextRepresentation::CodePointSequence => true,
-        crate::std_coercion::TextRepresentation::NotText => false,
-        crate::std_coercion::TextRepresentation::TextRepresentationUnidentified => false,
+        TextRepresentation::HostText => true,
+        TextRepresentation::CodePointSequence => true,
+        TextRepresentation::NotText => false,
+        TextRepresentation::TextRepresentationUnidentified => false,
     }
 }
 
@@ -4623,34 +4700,30 @@ pub fn infer_binop_type_node(
         .as_deref()
         .cloned()
         {
-            Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticCarrierSelected {
-                carrier: c,
-                ..
-            }) => infer_arithmetic_binop_type_node(
-                op.clone(),
-                arithmetic_carrier_type(
-                    c.clone(),
-                    left_type.clone(),
-                    right_type.clone(),
+            Some(ArithmeticCarrierSelection::ArithmeticCarrierSelected { carrier: c, .. }) => {
+                infer_arithmetic_binop_type_node(
+                    op.clone(),
+                    arithmetic_carrier_type(
+                        c.clone(),
+                        left_type.clone(),
+                        right_type.clone(),
+                        source_indices.clone(),
+                        env.clone(),
+                    ),
                     source_indices.clone(),
-                    env.clone(),
-                ),
-                source_indices.clone(),
-            ),
-            Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticCarrierAmbiguous {
-                candidates: _,
-                ..
+                )
+            }
+            Some(ArithmeticCarrierSelection::ArithmeticCarrierAmbiguous {
+                candidates: _, ..
             }) => Rc::new(BinOpInferred {
                 result_type: error_type(),
                 algebra_field: std::option::Option::None,
             }),
-            Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticNoCarrier) => {
-                Rc::new(BinOpInferred {
-                    result_type: error_type(),
-                    algebra_field: std::option::Option::None,
-                })
-            }
-            Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticCarrierUndecided) => {
+            Some(ArithmeticCarrierSelection::ArithmeticNoCarrier) => Rc::new(BinOpInferred {
+                result_type: error_type(),
+                algebra_field: std::option::Option::None,
+            }),
+            Some(ArithmeticCarrierSelection::ArithmeticCarrierUndecided) => {
                 Rc::new(BinOpInferred {
                     result_type: error_type(),
                     algebra_field: std::option::Option::None,
@@ -4682,26 +4755,20 @@ pub fn infer_neg_type_node(
         .as_deref()
         .cloned()
         {
-            Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticCarrierSelected {
-                carrier: c,
-                ..
-            }) => arithmetic_carrier_type(
-                c.clone(),
-                operand_type.clone(),
-                std::option::Option::None,
-                source_indices.clone(),
-                env.clone(),
-            ),
-            Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticCarrierAmbiguous {
-                candidates: _,
-                ..
+            Some(ArithmeticCarrierSelection::ArithmeticCarrierSelected { carrier: c, .. }) => {
+                arithmetic_carrier_type(
+                    c.clone(),
+                    operand_type.clone(),
+                    std::option::Option::None,
+                    source_indices.clone(),
+                    env.clone(),
+                )
+            }
+            Some(ArithmeticCarrierSelection::ArithmeticCarrierAmbiguous {
+                candidates: _, ..
             }) => error_type(),
-            Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticNoCarrier) => {
-                error_type()
-            }
-            Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticCarrierUndecided) => {
-                error_type()
-            }
+            Some(ArithmeticCarrierSelection::ArithmeticNoCarrier) => error_type(),
+            Some(ArithmeticCarrierSelection::ArithmeticCarrierUndecided) => error_type(),
             std::option::Option::None => operand_type.clone(),
         },
     }
@@ -4713,39 +4780,39 @@ pub fn infer_arithmetic_binop_type_node(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<BinOpInferred> {
     match op.clone() {
-        crate::std_syntax::BinOp::Eq => Rc::new(BinOpInferred {
+        BinOp::Eq => Rc::new(BinOpInferred {
             result_type: bool_type(),
             algebra_field: std::option::Option::None,
         }),
-        crate::std_syntax::BinOp::Ne => Rc::new(BinOpInferred {
+        BinOp::Ne => Rc::new(BinOpInferred {
             result_type: bool_type(),
             algebra_field: std::option::Option::None,
         }),
-        crate::std_syntax::BinOp::Lt => Rc::new(BinOpInferred {
+        BinOp::Lt => Rc::new(BinOpInferred {
             result_type: bool_type(),
             algebra_field: std::option::Option::None,
         }),
-        crate::std_syntax::BinOp::Gt => Rc::new(BinOpInferred {
+        BinOp::Gt => Rc::new(BinOpInferred {
             result_type: bool_type(),
             algebra_field: std::option::Option::None,
         }),
-        crate::std_syntax::BinOp::Le => Rc::new(BinOpInferred {
+        BinOp::Le => Rc::new(BinOpInferred {
             result_type: bool_type(),
             algebra_field: std::option::Option::None,
         }),
-        crate::std_syntax::BinOp::Ge => Rc::new(BinOpInferred {
+        BinOp::Ge => Rc::new(BinOpInferred {
             result_type: bool_type(),
             algebra_field: std::option::Option::None,
         }),
-        crate::std_syntax::BinOp::And => Rc::new(BinOpInferred {
+        BinOp::And => Rc::new(BinOpInferred {
             result_type: bool_type(),
             algebra_field: std::option::Option::None,
         }),
-        crate::std_syntax::BinOp::Or => Rc::new(BinOpInferred {
+        BinOp::Or => Rc::new(BinOpInferred {
             result_type: bool_type(),
             algebra_field: std::option::Option::None,
         }),
-        crate::std_syntax::BinOp::NullCoalesce => Rc::new(BinOpInferred {
+        BinOp::NullCoalesce => Rc::new(BinOpInferred {
             result_type: extract_optional_inner_node(left_type.clone()),
             algebra_field: std::option::Option::None,
         }),
@@ -4755,7 +4822,7 @@ pub fn infer_arithmetic_binop_type_node(
             if is_product.clone() {
                 match first_matching_algebra_field(left_type.clone(), candidates, source_indices) {
                     Some(m) => match m.field_node.inferred.clone().as_deref().cloned() {
-                        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+                        Some(InferredNode::Resolved { node: rt, .. }) => {
                             match applied_field_type(rt.clone()) {
                                 Some(applied) => Rc::new(BinOpInferred {
                                     result_type: applied.clone(),

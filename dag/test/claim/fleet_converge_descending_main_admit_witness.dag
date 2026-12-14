@@ -16,12 +16,14 @@ module test.claim.fleet_converge_descending_main_admit_witness
 // (2) gunbc.fleet.fleet_converge_plan_cli.admit_apply_revision_at_plan_wet, the expected-revision
 // cross-check inside fleet_converge_apply_wet, whose refusal text (apply_revision_refusal_text) is
 // the sink for the verdict's cause. The producer side is fleet_converge_plan_cli's receipt
-// construction, which records import_closure_live over that same derived entry.
+// construction, whose closure rows come from the compiled-in list the loading compiler supplied
+// (v2.lens.module_graph running_program_source_closure — the head of this item).
 //
 // WHAT THE CLAIMS COVER, per gunbc.design_argument::witness_one_interface: the decision at its one
 // interface (observed merge base + changed paths + recorded triple in, typed admission out), the
-// receipt wire at its one interface (bytes out, receipt back in), and the producer's own computation
-// live (import_closure_live over the derived entry). Negative arms are named claims, not prose.
+// receipt wire at its one interface (bytes out, receipt back in), and the producer's edge source on
+// the real keyed door at depth 1 over the producer's own entry file (one bounded read of the entry
+// through module_import_names). Negative arms are named claims, not prose.
 
 import std.types { Bool, List, String }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
@@ -30,7 +32,7 @@ import std.optional { Optional, Present, Absent }
 import std.algebra { contains, string_contains }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import v2.std.text { string_eq }
-import v2.lens.module_graph { import_closure_live }
+import v2.lens.module_graph { module_import_names }
 import extdeps.languages.json.emit {
   serialize_json,
   json_object,
@@ -103,7 +105,9 @@ data main_m: String = "2222222222222222222222222222222222222222"
 data unrelated_merge_base: String = "3333333333333333333333333333333333333333"
 
 // The closure as the plan CLI records it: the import closure of the plan CLI entry. The claims use
-// a fixture closure of the same SHAPE; the live claim below runs import_closure_live itself.
+// a fixture closure of the same SHAPE; the keyed-door claim below
+// (the_producer_entry_keyed_read_covers_the_plan_cli_direct_chain) reads the producer entry's own
+// file through the real door and checks the chain members against the real read.
 data plan_closure_fixture: List<String> = [
   "dag/gunbc/fleet/fleet_converge_plan_cli.dag",
   "dag/gunbc/fleet/fleet_converge_receipt.dag",
@@ -533,18 +537,23 @@ test fn a_v1_receipt_carrying_closure_members_is_refused() -> Bool {
   }
 }
 
-// THE PRODUCER'S COMPUTATION, LIVE: the derived entry resolves to a real module whose live import
-// closure reaches the modules the plan CLI actually imports — the closure is model data, not a list
-// anyone typed. This is the same call the plan CLI makes when it mints the receipt.
-test fn the_derived_entry_import_closure_is_live_and_covers_the_plan_cli_chain() -> Bool {
-  let closure = import_closure_live(
-    entry_path: derived_entry,
-    pool_roots: fleet_converge_plan_cli_pool_roots,
-  )
-  contains(xs: closure, item: derived_entry, eq: string_eq)
-    && contains(xs: closure, item: "dag/gunbc/fleet/fleet_converge_receipt.dag", eq: string_eq)
-    && contains(xs: closure, item: "dag/gunbc/fleet/fleet_converge_plan_revision.dag", eq: string_eq)
-    && contains(xs: closure, item: "dag/gunbc/fleet/fleet_plan_apply_ci_step.dag", eq: string_eq)
+// THE PRODUCER'S EDGE SOURCE, ON THE REAL DOOR (bounded, per the msg_3bd534de restructure of
+// fleet-scale live folds): the plan CLI's OWN file is read ONCE through the keyed door
+// (module_import_names -> v2.compiler.module_file_read module_source_read, the one reader) and the
+// chain members the plan's receipts must be able to name are asserted against what the real read
+// reports — model data checked against the real edge source, not against a hand-typed list. WHAT
+// THIS DOES NOT CATCH: a closure edge deeper than depth 1 (an import of an import); the full
+// fleet-scale fold equality is withheld on both trees with the measured cause (per-file keyed-read
+// cost x frontier breadth over ~240 modules killed by the 24GiB cgroup envelope) — see the PR body
+// and the witness module running_program_source_closure_witness. Base identity (RENAMED FROM
+// the_derived_entry_import_closure_is_live_and_covers_the_plan_cli_chain, which ran the whole
+// fleet-scale fold here): the meaning forked from live-fleet-covers to real-read-covers-direct,
+// so it carries a new identity on record.
+test fn the_producer_entry_keyed_read_covers_the_plan_cli_direct_chain() -> Bool {
+  let direct = module_import_names(module_name: "gunbc.fleet.fleet_converge_plan_cli")
+  contains(xs: direct, item: "gunbc.fleet.fleet_converge_plan_revision", eq: string_eq)
+    && contains(xs: direct, item: "gunbc.fleet.fleet_converge_receipt", eq: string_eq)
+    && contains(xs: direct, item: "gunbc.fleet.fleet_plan_apply_ci_step", eq: string_eq)
 }
 
 // THE DERIVATION ITSELF: the entry the whole route reads is the plan CLI's source file, reached
@@ -699,10 +708,15 @@ fn route_fixture_receipt(
   }
 }
 
-// MINT A REAL v2 PLAN RECEIPT FOR A ROUTE CASE: the closure is the plan's OWN modeled content —
-// import_closure_live over the derived entry and the derived pool roots — never a hand-typed list,
-// and the entry/roots come from the ONE name-to-path authority (fleet_converge_plan_cli_entry /
-// fleet_converge_plan_cli_pool_roots). An underived attribution refuses rather than minting.
+// MINT A REAL v2 PLAN RECEIPT FOR A ROUTE CASE: the entry and roots come from the ONE name-to-path
+// authority (fleet_converge_plan_cli_entry / fleet_converge_plan_cli_pool_roots); the closure PATHS
+// are a SUPPLIED fixture value at this claim boundary (gunbc.design_argument::witness_one_interface
+// — these claims decide receipt dispositions, they do not owe the fold), taken as the derived entry
+// plus the plan CLI's own direct chain members as read by the real keyed door in
+// the_producer_entry_keyed_read_covers_the_plan_cli_direct_chain above. The one bounded inhabitance
+// claim on the real keyed fold lives in v2.compiler.import_closure_live (the live-join fixture
+// claim); the fleet-scale fold over the producer entry is withheld on both trees with the measured
+// cause (PR body). An underived attribution refuses rather than minting.
 fn mint_route_receipt_wet(out_path: String, plan_revision: String) -> ProcessExit {
   match fleet_converge_plan_cli_entry {
     Absent => exit_failure(
@@ -711,10 +725,12 @@ fn mint_route_receipt_wet(out_path: String, plan_revision: String) -> ProcessExi
     Present { value: entry_path } => {
       let closure = Present {
         value: FleetConvergePlanSourceClosure {
-          paths: import_closure_live(
-            entry_path: entry_path,
-            pool_roots: fleet_converge_plan_cli_pool_roots,
-          ),
+          paths: [
+            entry_path,
+            "dag/gunbc/fleet/fleet_converge_receipt.dag",
+            "dag/gunbc/fleet/fleet_converge_plan_revision.dag",
+            "dag/gunbc/fleet/fleet_plan_apply_ci_step.dag",
+          ],
           entry_path: entry_path,
           pool_roots: fleet_converge_plan_cli_pool_roots,
         },
