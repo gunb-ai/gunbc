@@ -369,9 +369,15 @@ fn rcch_census_subject_refused_in_bounded_v() -> Bool {
           match rcch_bounded_context() {
             v2.std.diagnostic.Rejected { diagnostics: _ } => false
             v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
-              match v2.compiler.name_resolve.resolve_in_context(context: rcch_bounded_context(), admission: admission).resolved {
-                v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^resolve_module_not_found)
-                v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+              match v2.compiler.name_resolve.resolve_in_context(context: rcch_bounded_context(), admission: admission) {
+                v2.compiler.name_resolve.ContextResolved { resolved: r, context: _ } => {
+                  let nf = v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.outcome_diagnostics(o: r), reason: ^resolve_module_not_found)
+                  let _mr = rcch_mark(field: "c6_not_found", value: to_string(value: nf))
+                  match v2.std.diagnostic.outcome_accepted_value(o: r) {
+                    Present { value: _ } => false
+                    Absent => nf
+                  }
+                }
               }
           }
       }
@@ -388,9 +394,15 @@ fn rcch_census_subject_resolves_in_full_v() -> Bool {
           match rcch_full_context() {
             v2.std.diagnostic.Rejected { diagnostics: _ } => false
             v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
-              match v2.compiler.name_resolve.resolve_in_context(context: rcch_full_context(), admission: admission).resolved {
-                v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
-                v2.std.diagnostic.Rejected { diagnostics: d } => !v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^resolve_module_not_found)
+              match v2.compiler.name_resolve.resolve_in_context(context: rcch_full_context(), admission: admission) {
+                v2.compiler.name_resolve.ContextResolved { resolved: r, context: _ } => {
+                  let nf = v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.outcome_diagnostics(o: r), reason: ^resolve_module_not_found)
+                  let _mr = rcch_mark(field: "c7_not_found", value: to_string(value: nf))
+                  match v2.std.diagnostic.outcome_accepted_value(o: r) {
+                    Present { value: _ } => true
+                    Absent => !nf
+                  }
+                }
               }
           }
       }
