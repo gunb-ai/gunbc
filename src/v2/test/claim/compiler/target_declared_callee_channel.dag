@@ -27,7 +27,7 @@ import v2.std.compilers.target_model {
   value_expr_projection_bundle_node,
   target_project_arrow_body_to_value_expression
 }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal, diagnostics_fatal_reason, node_locus }
 import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
 import v2.std.node {
   Arrow,
@@ -116,12 +116,14 @@ data probe_emitting_module_path: String = "a.m"
 data probe_foreign_module_path: String = "a.other"
 data probe_arg_name: Symbol = "count"
 data probe_param_name: Symbol = "value"
+data probe_unbound_arg_name: Symbol = "nowhere_bound_argument"
 data probe_type_int: Symbol = "Int"
 
 data probe_reason_channel_absent: Symbol = "translate_reason_callable_callee_channel_absent"
 data probe_reason_unresolved: Symbol = "translate_reason_callable_callee_unresolved"
 data probe_reason_foreign: Symbol = "translate_reason_callable_callee_foreign_declaration"
 data probe_reason_shape_invalid: Symbol = "target_value_expr_reason_transform_shape_invalid"
+data probe_reason_scope_binding_invalid: Symbol = "target_value_expr_reason_body_scope_binding_invalid"
 
 // The reference's own authored occurrence: the key the channel is searched by.
 data probe_reference_occurrence: Int = 7777
@@ -156,12 +158,22 @@ fn probe_reference(occurrence: Int) -> Node {
 
 // A CALL, in the shape the parsed tree carries: a Transform whose positional children are the callee and then
 // the actuals (target_project_transform_callable_apply_in_arrow_scope drops the head itself).
+// THE ARGUMENT IS A DECLARED PARAMETER by default, so the six channel rows below answer the CALLEE and
+// nothing else; probe_call_with lets one row put an unreadable atom in that position instead.
+data probe_param_arg: Node = probe_atom(id: ^probe_param_name)
+// An atom that is neither a declared parameter of the arrow nor a literal the target realizes.
+data probe_unbound_arg: Node = probe_atom(id: ^probe_unbound_arg_name)
+
 fn probe_call(callee: Node) -> Node {
+  probe_call_with(callee: callee, arg: probe_param_arg)
+}
+
+fn probe_call_with(callee: Node, arg: Node) -> Node {
   node_synthetic(
     kind: ComputationNode { behavior: Transform },
     children: [
       probe_positional(target: callee),
-      probe_positional(target: probe_atom(id: ^probe_arg_name))
+      probe_positional(target: arg)
     ]
   )
 }
@@ -400,4 +412,30 @@ test fn an_unmarked_path_keeps_the_shape_refusal_holds() -> Bool {
     )
   )
   probe_reason_is(result: result, reason: ^probe_reason_shape_invalid)
+}
+
+// THE RED THE ARGUMENT WIDENING COULD HIDE. Admitting a literal into argument position must not admit
+// an atom that is neither a declared parameter nor a literal the TARGET realizes: the channel answers
+// this call's callee, so the only failure left is the argument, and it is located AT THE ARGUMENT --
+// not at the call, not at the arrow (gunbc.design_argument::fail_closed; fierce-dove-781's control on
+// admitting the literal argument, 2026-12-14).
+test fn a_call_argument_that_is_neither_parameter_nor_literal_refuses_at_the_argument_holds() -> Bool {
+  let result = probe_run(
+    body: probe_call_with(
+      callee: probe_reference(occurrence: probe_reference_occurrence),
+      arg: probe_unbound_arg
+    ),
+    channel: probe_channel(
+      emitting_module: probe_emitting_module_path,
+      occurrence: probe_reference_occurrence,
+      module_path: probe_emitting_module_path,
+      declared_name: ^probe_declared_name
+    )
+  )
+  match result {
+    Accepted { value: _, diagnostics: _ } => false
+    Rejected { diagnostics: d } =>
+      diagnostics_fatal(d: d).reason == ^probe_reason_scope_binding_invalid
+        && diagnostics_fatal(d: d).at == node_locus(node: probe_unbound_arg)
+  }
 }

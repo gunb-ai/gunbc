@@ -15610,36 +15610,19 @@ fn target_project_callable_arg_in_arrow_scope(
     Absent =>
   match arg.kind {
     TypeNode { connective: Atom { identity: id } } =>
-      // AN ARGUMENT IS A SUBEXPRESSION, NOT ONLY A PARAMETER. An atom in an argument position is a
-      // parameter reference when the arrow declares it and a LITERAL when the target realizes it -- the
-      // same order the body atom projector keeps (v2.std.compilers.target_model
-      // target_value_expr_project_atom_in_arrow_scope), and for the same reason: consulting the
-      // parameter list alone made `give_back(true)` in a no-parameter test declaration refuse, because
-      // a kernel literal is never a declared parameter. The miss is still fatal when the atom is
-      // neither: it refuses at the argument with the scope's own reason rather than emitting a name
-      // that resolved nowhere (gunbc.design_argument::fail_closed).
-      match target_value_expr_arrow_body_scope_binding(
+      // AN ARGUMENT IS A SUBEXPRESSION, NOT ONLY A PARAMETER. The same decision the body atom makes
+      // (target_value_expr_project_atom_reference_or_literal_in_arrow_scope): a declared parameter when
+      // the arrow declares it, otherwise a literal the target realizes. Consulting the parameter list
+      // alone made `give_back(true)` in a no-parameter test declaration refuse, because a kernel literal
+      // is never a declared parameter; the miss stays fatal when the atom is neither.
+      target_value_expr_project_atom_reference_or_literal_in_arrow_scope(
         arrow: arrow,
         body: body,
-        binding: id,
-        target: target
-      ) {
-        Accepted { value: scoped, diagnostics: _ } =>
-          outcome_accepted(target_value_expression_binding_ref(binding: scoped))
-        Rejected { diagnostics: _ } =>
-          target_value_expr_project_atom_literal_or(
-            node: arg,
-            source_bool_form: source_bool_form,
-            on_no_literal: fn(_) {
-              outcome_rejected(
-                target_value_expr_diagnostic(
-                  reason: ^target_value_expr_reason_body_scope_binding_invalid,
-                  node: arg
-                )
-              )
-            }
-          )
-      }
+        atom: arg,
+        id: id,
+        target: target,
+        source_bool_form: source_bool_form
+      )
     TypeNode { connective: Conj } => target_project_callable_arg_in_arrow_scope_otherwise(arrow: arrow, arg: arg, target: target, source_bool_form: source_bool_form, handle_transform: handle_transform)
     TypeNode { connective: Disj } => target_project_callable_arg_in_arrow_scope_otherwise(arrow: arrow, arg: arg, target: target, source_bool_form: source_bool_form, handle_transform: handle_transform)
     TypeNode { connective: Arrow } => target_project_callable_arg_in_arrow_scope_otherwise(arrow: arrow, arg: arg, target: target, source_bool_form: source_bool_form, handle_transform: handle_transform)
@@ -15898,6 +15881,44 @@ fn target_value_expr_project_pick_literal_atom_or(
   }
 }
 
+// WHAT THIS ATOM IS, DECIDED ONCE. An atom in a body and an atom in an argument position are the same
+// question, so they get one answer: a declared parameter of the arrow, else a literal the TARGET
+// realizes (never a spelling read off the atom here), else nothing -- and nothing is refused AT THE
+// NODE rather than emitted as a name that resolved nowhere (gunbc.design_argument::fail_closed). Both
+// target_value_expr_project_atom_in_arrow_scope and target_project_callable_arg_in_arrow_scope call
+// this; writing the order out twice is how the next case gets fixed in only one of them.
+fn target_value_expr_project_atom_reference_or_literal_in_arrow_scope(
+  arrow: Node,
+  body: Node,
+  atom: Node,
+  id: Symbol,
+  target: TargetModel,
+  source_bool_form: TargetBoolLiteralShape
+) -> Outcome<TargetValueExpression> {
+  match target_value_expr_arrow_body_scope_binding(
+    arrow: arrow,
+    body: body,
+    binding: id,
+    target: target
+  ) {
+    Accepted { value: scoped, diagnostics: _ } =>
+      outcome_accepted(target_value_expression_binding_ref(binding: scoped))
+    Rejected { diagnostics: _ } =>
+      target_value_expr_project_atom_literal_or(
+        node: atom,
+        source_bool_form: source_bool_form,
+        on_no_literal: fn(_) {
+          outcome_rejected(
+            target_value_expr_diagnostic(
+              reason: ^target_value_expr_reason_body_scope_binding_invalid,
+              node: atom
+            )
+          )
+        }
+      )
+  }
+}
+
 fn target_value_expr_project_atom_in_arrow_scope(
   arrow: Node,
   node: Node,
@@ -15909,30 +15930,14 @@ fn target_value_expr_project_atom_in_arrow_scope(
     f: fn(projection) {
       match node.kind {
         TypeNode { connective: Atom { identity: id } } =>
-          match target_value_expr_arrow_body_scope_binding(
+          target_value_expr_project_atom_reference_or_literal_in_arrow_scope(
             arrow: arrow,
             body: node,
-            binding: id,
-            target: target
-          ) {
-            Accepted { value: scoped, diagnostics: d } =>
-              outcome_accepted(
-                target_value_expression_binding_ref(binding: scoped)
-              )
-            Rejected { diagnostics: _ } =>
-              target_value_expr_project_atom_literal_or(
-                node: node,
-                source_bool_form: source_bool_form,
-                on_no_literal: fn(_) {
-                  outcome_rejected(
-                    target_value_expr_diagnostic(
-                      reason: ^target_value_expr_reason_body_scope_binding_invalid,
-                      node: node
-                    )
-                  )
-                }
-              )
-          }
+            atom: node,
+            id: id,
+            target: target,
+            source_bool_form: source_bool_form
+          )
         TypeNode { connective: Conj } => target_value_expr_transform_shape_invalid(node: node)
         TypeNode { connective: Disj } => target_value_expr_transform_shape_invalid(node: node)
         TypeNode { connective: Arrow } => target_value_expr_transform_shape_invalid(node: node)
