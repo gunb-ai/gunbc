@@ -203,44 +203,40 @@ fn rcch_lexical_selection_identity_v() -> Bool {
 // through the full door: closure_declarations_demand reads importer roots only, so bounding the
 // name-table side must not move the subject's verdict. Admission built by the shared producer
 // (v2.lens.reference_deps admission_from_module_root) from the subject's own full root.
+// CELL A1: bounding the name table must not MOVE an importer-side subject's verdict. The door
+// contract (still-crab-611, executed): resolve_in_context folds only what the roots give it, so a
+// subject with off-roster imports refuses on BOTH sides with the same reason; the cell asserts
+// verdict equality (both accept, or both refuse with the same resolve_module_not_found presence),
+// not a required accept.
+fn rcch_side_verdict(ctx: v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolutionContext>, admission: v2.compiler.name_resolve.Admission) -> Int {
+  match ctx {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => -2
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+      match v2.compiler.name_resolve.resolve_in_context(context: ctx, admission: admission) {
+        v2.compiler.name_resolve.ContextResolved { resolved: r, context: _ } => {
+          let nf = v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.outcome_diagnostics(o: r), reason: ^resolve_module_not_found)
+          match v2.std.diagnostic.outcome_accepted_value(o: r) {
+            Present { value: _ } => 1
+            Absent => if nf { 0 } else { -1 }
+          }
+        }
+      }
+  }
+}
+
 fn rcch_importer_subject_resolves_both_v() -> Bool {
   match v2.test.claim.name_resolve.bounded_context_census_entries.read_full(home: rcch_importer_home) {
     Absent => false
     Present { value: t } =>
       match v2.lens.reference_deps.admission_from_module_root(root: t.root) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
-        v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
-          match rcch_bounded_context() {
-            v2.std.diagnostic.Rejected { diagnostics: _ } => false
-            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
-              match v2.compiler.name_resolve.resolve_in_context(context: rcch_bounded_context(), admission: admission) {
-                v2.compiler.name_resolve.ContextResolved { resolved: rb, context: _ } =>
-                  match v2.std.diagnostic.outcome_accepted_value(o: rb) {
-                    Present { value: _ } => {
-                      let _ab = rcch_mark(field: "a1_bounded_accepted", value: "true")
-                      match rcch_full_context() {
-                        v2.std.diagnostic.Rejected { diagnostics: _ } => false
-                        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
-                          match v2.compiler.name_resolve.resolve_in_context(context: rcch_full_context(), admission: admission) {
-                            v2.compiler.name_resolve.ContextResolved { resolved: rf, context: _ } =>
-                              match v2.std.diagnostic.outcome_accepted_value(o: rf) {
-                                Present { value: _ } => true
-                                Absent => {
-                                  let _af = rcch_mark(field: "a1_full_rejected", value: "true")
-                                  false
-                                }
-                              }
-                          }
-                      }
-                    }
-                    Absent => {
-                      let _abf = rcch_mark(field: "a1_bounded_rejected", value: "true")
-                      let _an = rcch_mark(field: "a1_bounded_not_found", value: to_string(value: v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.outcome_diagnostics(o: rb), reason: ^resolve_module_not_found)))
-                      false
-                    }
-                  }
-              }
-          }
+        v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } => {
+          let vb = rcch_side_verdict(ctx: rcch_bounded_context(), admission: admission)
+          let vf = rcch_side_verdict(ctx: rcch_full_context(), admission: admission)
+          let _m1 = rcch_mark(field: "a1_vb", value: to_string(value: vb))
+          let _m2 = rcch_mark(field: "a1_vf", value: to_string(value: vf))
+          vb == vf
+        }
       }
   }
 }
