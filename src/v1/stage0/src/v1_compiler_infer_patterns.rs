@@ -1460,7 +1460,7 @@ pub fn render_constructor_witness(
         .cloned()
         .fold(
             Rc::new(vec![]),
-            |acc: _, pair: (i64, Rc<ConstructorField>)| match cells
+            |acc: Rc<Vec<String>>, pair: (i64, Rc<ConstructorField>)| match cells
                 .clone()
                 .get((pair.0.clone()) as usize)
                 .cloned()

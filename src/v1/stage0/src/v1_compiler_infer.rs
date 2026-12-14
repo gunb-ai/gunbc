@@ -7631,30 +7631,28 @@ pub fn equality_collection_key_rows(
 
 pub fn equality_item_declared_types(item: Rc<Node>) -> Rc<Vec<Rc<Node>>> {
     {
-        let fields =
-            item.children
-                .clone()
-                .iter()
-                .cloned()
-                .fold(Rc::new(vec![]), |acc: _, ch: Rc<Node>| {
+        let fields = item.children.clone().iter().cloned().fold(
+            Rc::new(vec![]),
+            |acc: Rc<Vec<Rc<Node>>>, ch: Rc<Node>| {
+                v1_rt::concat(
+                    acc,
                     v1_rt::concat(
-                        acc,
-                        v1_rt::concat(
-                            Rc::new(vec![crate::v1_compiler_infer_types::child_type_node(
-                                ch.clone(),
-                            )]),
-                            Rc::new({
-                                let mut __result = Vec::new();
-                                for f in ch.children.clone().iter().cloned() {
-                                    __result.push(crate::v1_compiler_infer_types::child_type_node(
-                                        f.clone(),
-                                    ));
-                                }
-                                __result
-                            }),
-                        ),
-                    )
-                });
+                        Rc::new(vec![crate::v1_compiler_infer_types::child_type_node(
+                            ch.clone(),
+                        )]),
+                        Rc::new({
+                            let mut __result = Vec::new();
+                            for f in ch.children.clone().iter().cloned() {
+                                __result.push(crate::v1_compiler_infer_types::child_type_node(
+                                    f.clone(),
+                                ));
+                            }
+                            __result
+                        }),
+                    ),
+                )
+            },
+        );
         let params = Rc::new({
             let mut __result = Vec::new();
             for p in item.params.clone().iter().cloned() {
@@ -13420,6 +13418,7 @@ pub fn builtin_call_application_plan(
                     __result
                 }),
                 receiver.clone(),
+                scope.enclosing_declared_type_param_names.clone(),
                 v1_rt::rc_empty_map::<String, Rc<Node>>(),
                 source_indices.clone(),
             );
@@ -19158,7 +19157,7 @@ let fold_overrides = match refined_call_fold_acc_type.clone() {
     Some(acc) => fold_override_map("FoldAccumulator".to_string(), acc.clone()),
     std::option::Option::None => empty_override_map(),
 };
-crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), call_arg_types, first_arg_type.clone(), fold_overrides, scope.type_env.source_indices.clone())
+crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), call_arg_types, first_arg_type.clone(), fold_overrides, scope.enclosing_declared_type_param_names.clone(), scope.type_env.source_indices.clone())
 }
                                 } else {
                                     Rc::new(KernelTypeBuild {
@@ -19819,7 +19818,7 @@ let mc_fold_overrides = match refined_fold_acc_type.clone() {
     Some(acc) => fold_override_map("FoldAccumulator".to_string(), acc.clone()),
     std::option::Option::None => empty_override_map(),
 };
-crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), mc_arg_types, recv_rt.clone(), mc_fold_overrides, scope.type_env.source_indices.clone())
+crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), mc_arg_types, recv_rt.clone(), mc_fold_overrides, scope.enclosing_declared_type_param_names.clone(), scope.type_env.source_indices.clone())
 }
                 } else {
                     Rc::new(KernelTypeBuild {
@@ -31231,13 +31230,12 @@ pub fn graph_has_rest_service(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     {
-        let items =
-            modules
-                .iter()
-                .cloned()
-                .fold(Rc::new(vec![]), |acc: _, m: Rc<ResolvedModule>| {
-                    v1_rt::concat(acc, crate::v1_std_core::module_items(m.module.clone()))
-                });
+        let items = modules.iter().cloned().fold(
+            Rc::new(vec![]),
+            |acc: Rc<Vec<Rc<Node>>>, m: Rc<ResolvedModule>| {
+                v1_rt::concat(acc, crate::v1_std_core::module_items(m.module.clone()))
+            },
+        );
         ((Rc::new({
             let mut __result = Vec::new();
             for i in items.iter().cloned() {
@@ -32122,16 +32120,15 @@ pub fn realization_names(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, bool>> {
     {
-        let items =
-            modules
-                .iter()
-                .cloned()
-                .fold(Rc::new(vec![]), |acc: _, m: Rc<ResolvedModule>| {
-                    v1_rt::concat(acc, crate::v1_std_core::module_items(m.module.clone()))
-                });
+        let items = modules.iter().cloned().fold(
+            Rc::new(vec![]),
+            |acc: Rc<Vec<Rc<Node>>>, m: Rc<ResolvedModule>| {
+                v1_rt::concat(acc, crate::v1_std_core::module_items(m.module.clone()))
+            },
+        );
         let declaration_index = items.iter().cloned().fold(
             v1_rt::rc_empty_map::<String, Rc<Vec<_>>>(),
-            |idx: _, item: _| {
+            |idx: _, item: Rc<Node>| {
                 crate::v1_compiler_resolve::get_declared_names(item.clone(), source_indices.clone())
                     .iter()
                     .cloned()
@@ -32192,14 +32189,17 @@ pub fn realization_declared_names(
         let by_item = modules
             .iter()
             .cloned()
-            .fold(Rc::new(vec![]), |acc: _, m: Rc<ResolvedModule>| {
-                v1_rt::concat(acc, crate::v1_std_core::module_items(m.module.clone()))
-            })
+            .fold(
+                Rc::new(vec![]),
+                |acc: Rc<Vec<Rc<Node>>>, m: Rc<ResolvedModule>| {
+                    v1_rt::concat(acc, crate::v1_std_core::module_items(m.module.clone()))
+                },
+            )
             .iter()
             .cloned()
             .fold(
                 v1_rt::rc_empty_map::<String, bool>(),
-                |acc: Rc<HashMap<String, bool>>, item: _| {
+                |acc: Rc<HashMap<String, bool>>, item: Rc<Node>| {
                     v1_rt::rc_map_insert(
                         acc,
                         crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone()),
@@ -44308,23 +44308,21 @@ pub fn typecheck_module_demanded(
             }
             __result
         });
-        let source_edges =
-            realized_items
-                .iter()
-                .cloned()
-                .fold(Rc::new(vec![]), |acc: _, item: Rc<Node>| {
-                    v1_rt::concat(acc, realization_edges(item.clone(), source_indices.clone()))
-                });
-        let typed_edges =
-            typed_items
-                .iter()
-                .cloned()
-                .fold(Rc::new(vec![]), |acc: _, item: Rc<Node>| {
-                    v1_rt::concat(
-                        acc,
-                        realization_typed_edges(item.clone(), source_indices.clone()),
-                    )
-                });
+        let source_edges = realized_items.iter().cloned().fold(
+            Rc::new(vec![]),
+            |acc: Rc<Vec<Rc<RealizationEdge>>>, item: Rc<Node>| {
+                v1_rt::concat(acc, realization_edges(item.clone(), source_indices.clone()))
+            },
+        );
+        let typed_edges = typed_items.iter().cloned().fold(
+            Rc::new(vec![]),
+            |acc: Rc<Vec<Rc<RealizationEdge>>>, item: Rc<Node>| {
+                v1_rt::concat(
+                    acc,
+                    realization_typed_edges(item.clone(), source_indices.clone()),
+                )
+            },
+        );
         let audit_diags = realization_audit(
             realization,
             v1_rt::concat(source_edges.clone(), typed_edges.clone()),
