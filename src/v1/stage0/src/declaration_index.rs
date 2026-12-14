@@ -109,7 +109,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::std_occurrence_identity::{OccurrenceCategory, OccurrenceTransport};
+use crate::std_occurrence_identity::{
+    OccurrenceCategory, OccurrenceId, OccurrenceProjection, OccurrenceTransport,
+    ReferenceOccurrence,
+};
 use crate::v1_rt::VecCompat;
 use crate::v1_std_core::{
     authored_name_at, expr_literal_string_optional, import_is_all, import_specific_names_at,
@@ -769,72 +772,63 @@ fn collect_reference_occurrences(
     })
 }
 
-/// The parser's own authored type references, read back out of the transport it already
-/// produced for this file.
-///
-/// THIS RECONSTRUCTS NOTHING. `stamp_parsed_inferred` stamps a declared type as
-/// `ParsedOccurrenceReference { TypeOccurrence }`; the spelling is the index entry's
-/// `OccurrenceProjection.authored_name`, the enclosing declaration the second element of the
-/// reference's `containment.ancestors`. Every value is looked up, none derived from the `Node`.
-///
-/// WHY `ancestors[1]` IS THE ENCLOSING DECLARATION. `stamp_parsed_node` pushes its own
-/// occurrence onto the ancestor list before descending, so ancestors run outermost-first from
-/// the stamp root; the sweep stamps one file per transport rooted at its module node, so `[0]`
-/// is the module and `[1]` the module-scope item containing the reference. Fewer than two
-/// ancestors means not inside a module-scope declaration: SKIPPED, not attributed to the empty
-/// string, which would key a row no consumer can join and read as a real reference belonging to
-/// a declaration that does not exist.
-///
-/// THE CATEGORY FILTER IS THE POINT. Only `TypeOccurrence` references are taken; folding in the
-/// transport's lexical-value, field and namespace-segment occurrences would reintroduce the
-/// over-collection `referenced` is criticised for, with the parser's authority attached --
-/// worse than the walk.
+/// A record borrows one parser transport. Keep its ID lookup local to the same
+/// lifetime, copying names only when a fact needs to outlive the parse.
+struct ModuleOccurrences<'a> {
+    transport: &'a OccurrenceTransport,
+    by_id: HashMap<OccurrenceId, &'a OccurrenceProjection>,
+}
+
+fn module_occurrences(transport: &OccurrenceTransport) -> ModuleOccurrences<'_> {
+    let mut by_id = HashMap::with_capacity(transport.index.entries.len());
+    for entry in transport.index.entries.iter() {
+        let projection = entry.projection.as_ref();
+        by_id.insert(projection.occurrence, projection);
+    }
+    ModuleOccurrences { transport, by_id }
+}
+
+// The parser stamps outermost first. The module is ancestor 0 and its item is 1.
+fn enclosing_item_name<'a>(
+    occurrences: &ModuleOccurrences<'a>,
+    reference: &ReferenceOccurrence,
+) -> Option<&'a str> {
+    let item = reference.containment.ancestors.get(1)?;
+    Some(occurrences.by_id.get(item)?.authored_name.as_str())
+}
+
+fn projected_type_references<'a>(
+    occurrences: &'a ModuleOccurrences<'_>,
+) -> impl Iterator<Item = (&'a ReferenceOccurrence, &'a OccurrenceProjection)> {
+    occurrences
+        .transport
+        .references
+        .iter()
+        .filter(|r| r.category == OccurrenceCategory::TypeOccurrence)
+        .filter_map(|r| Some((r.as_ref(), *occurrences.by_id.get(&r.occurrence)?)))
+}
+
+/// Use the parser's type references. Re-reading identifiers from the tree
+/// would also pick up field labels and namespace segments.
 fn authored_type_references_from_transport(
-    transport: &Rc<OccurrenceTransport>,
+    occurrences: &ModuleOccurrences<'_>,
     declared: &BTreeSet<String>,
 ) -> BTreeSet<(String, String)> {
-    let mut by_id: HashMap<i64, String> = HashMap::new();
-    for entry in transport.index.entries.iter() {
-        by_id.insert(
-            entry.projection.occurrence.value,
-            entry.projection.authored_name.clone(),
-        );
-    }
-
     let mut out = BTreeSet::new();
-    for reference in transport.references.iter() {
-        if reference.category != OccurrenceCategory::TypeOccurrence {
+    for (reference, projection) in projected_type_references(occurrences) {
+        let spelling = &projection.authored_name;
+        if spelling.is_empty() {
             continue;
         }
-        let spelling = match by_id.get(&reference.occurrence.value) {
-            Some(name) if !name.is_empty() => name.clone(),
-            _ => continue,
+        let Some(enclosing) = enclosing_item_name(occurrences, reference) else {
+            continue;
         };
-        let enclosing = match reference.containment.ancestors.get(1) {
-            Some(ancestor) => match by_id.get(&ancestor.value) {
-                Some(name) if !name.is_empty() => name.clone(),
-                _ => continue,
-            },
-            None => continue,
-        };
-        // ONLY REFERENCES ENCLOSED BY A DECLARATION THIS MODULE DECLARES -- load-bearing: its
-        // absence broke a live arm in the dangerous direction.
-        //
-        // The transport stamps an IMPORT MEMBER NAME as a `TypeOccurrence` reference too,
-        // enclosed by the import's target: `import probe.other { gadget }` yields
-        // `("probe.other", "gadget")` on the fixture that caught it. Folded in, every import is
-        // "bound through" by its own member and `UnusedSubjectMembershipRemoved` can never fire
-        // again -- the wall permanently quiet about unused membership while looking more
-        // precise. Strictly worse than the false green this change closes: one wrong verdict
-        // versus a disposition that can no longer fire.
-        //
-        // A module-scope declaration name is the right filter, not a proxy: the key IS
-        // `(enclosing declaration, spelling)`, and an import is not a declaration. Anything
-        // enclosed by something this module does not declare is dropped rather than attributed.
-        if !declared.contains(&enclosing) {
+        // Import members are type occurrences too. Counting the import itself
+        // as a use would hide every unused member from the namespace check.
+        if !declared.contains(enclosing) {
             continue;
         }
-        out.insert((enclosing, spelling));
+        out.insert((enclosing.to_owned(), spelling.to_owned()));
     }
     out
 }
@@ -899,37 +893,17 @@ fn subtree_extent(node: &Rc<Node>, file: &str, extent: &mut Option<(i64, i64)>) 
 /// transport sees authored type positions the `Node` walk can miss, and a region that stops short
 /// of its last field type would compare equal across a retype of that field.
 fn widen_regions_by_type_occurrences(
-    transport: &Rc<OccurrenceTransport>,
+    occurrences: &ModuleOccurrences<'_>,
     regions: &mut [InterfaceRegion],
 ) {
-    let mut by_id: HashMap<i64, (String, Rc<SourceSpan>)> = HashMap::new();
-    for entry in transport.index.entries.iter() {
-        by_id.insert(
-            entry.projection.occurrence.value,
-            (
-                entry.projection.authored_name.clone(),
-                entry.projection.diagnostic_span.clone(),
-            ),
-        );
-    }
-    for reference in transport.references.iter() {
-        if reference.category != OccurrenceCategory::TypeOccurrence {
-            continue;
-        }
-        let Some((_, span)) = by_id.get(&reference.occurrence.value) else {
-            continue;
-        };
-        let Some((enclosing, _)) = reference
-            .containment
-            .ancestors
-            .get(1)
-            .and_then(|ancestor| by_id.get(&ancestor.value))
-        else {
+    for (reference, projection) in projected_type_references(occurrences) {
+        let span = &projection.diagnostic_span;
+        let Some(enclosing) = enclosing_item_name(occurrences, reference) else {
             continue;
         };
         for region in regions
             .iter_mut()
-            .filter(|r| &r.declaration == enclosing && r.file == span.file)
+            .filter(|r| r.declaration == enclosing && r.file == span.file)
         {
             region.start = region.start.min(span.start);
             region.end = region.end.max(span.end);
@@ -1184,28 +1158,14 @@ fn unpositioned_interface_parts_skipping(
 /// `interface_type_references` restricted to INPUT positions: an occurrence inside the
 /// declaring function's return-type extent is an output and is left out.
 fn input_interface_type_references(
-    transport: &Rc<OccurrenceTransport>,
+    occurrences: &ModuleOccurrences<'_>,
     regions: &[InterfaceRegion],
     output_extents: &BTreeMap<String, (String, i64, i64)>,
 ) -> BTreeSet<(String, String)> {
-    let mut by_id: HashMap<i64, (String, Rc<SourceSpan>)> = HashMap::new();
-    for entry in transport.index.entries.iter() {
-        by_id.insert(
-            entry.projection.occurrence.value,
-            (
-                entry.projection.authored_name.clone(),
-                entry.projection.diagnostic_span.clone(),
-            ),
-        );
-    }
     let mut out = BTreeSet::new();
-    for reference in transport.references.iter() {
-        if reference.category != OccurrenceCategory::TypeOccurrence {
-            continue;
-        }
-        let Some((spelling, span)) = by_id.get(&reference.occurrence.value) else {
-            continue;
-        };
+    for (_, projection) in projected_type_references(occurrences) {
+        let spelling = &projection.authored_name;
+        let span = &projection.diagnostic_span;
         if spelling.is_empty() {
             continue;
         }
@@ -1228,27 +1188,13 @@ fn input_interface_type_references(
 /// `(declaration, spelling)`. Attribution is by span containment in the regions this module's
 /// own items declare, so an import member (enclosed by no item) is never attributed.
 fn interface_type_references(
-    transport: &Rc<OccurrenceTransport>,
+    occurrences: &ModuleOccurrences<'_>,
     regions: &[InterfaceRegion],
 ) -> BTreeSet<(String, String)> {
-    let mut by_id: HashMap<i64, (String, Rc<SourceSpan>)> = HashMap::new();
-    for entry in transport.index.entries.iter() {
-        by_id.insert(
-            entry.projection.occurrence.value,
-            (
-                entry.projection.authored_name.clone(),
-                entry.projection.diagnostic_span.clone(),
-            ),
-        );
-    }
     let mut out = BTreeSet::new();
-    for reference in transport.references.iter() {
-        if reference.category != OccurrenceCategory::TypeOccurrence {
-            continue;
-        }
-        let Some((spelling, span)) = by_id.get(&reference.occurrence.value) else {
-            continue;
-        };
+    for (_, projection) in projected_type_references(occurrences) {
+        let spelling = &projection.authored_name;
+        let span = &projection.diagnostic_span;
         if spelling.is_empty() {
             continue;
         }
@@ -1263,11 +1209,11 @@ fn interface_type_references(
 /// `ModuleDeclarationRecord::value_occurrences`. Scope is read from containment: a value
 /// declaration shadows every same-spelled reference whose ancestor path extends its own.
 fn value_occurrences_from_transport(
-    transport: &Rc<OccurrenceTransport>,
+    occurrences: &ModuleOccurrences<'_>,
     declared: &BTreeSet<String>,
 ) -> BTreeSet<(String, String)> {
     lexical_reads_from_transport(
-        transport,
+        occurrences,
         declared,
         OccurrenceCategory::LexicalValueOccurrence,
     )
@@ -1278,27 +1224,24 @@ fn value_occurrences_from_transport(
 /// scope binds -- a `let convert = ...`, a function-typed parameter named `convert` -- is a call
 /// of that local, not of any global, and is dropped.
 fn call_occurrences_from_transport(
-    transport: &Rc<OccurrenceTransport>,
+    occurrences: &ModuleOccurrences<'_>,
     declared: &BTreeSet<String>,
 ) -> BTreeSet<(String, String)> {
-    lexical_reads_from_transport(transport, declared, OccurrenceCategory::CallableOccurrence)
+    lexical_reads_from_transport(
+        occurrences,
+        declared,
+        OccurrenceCategory::CallableOccurrence,
+    )
 }
 
 /// ONE scope authority for both read channels: references of `category`, enclosed by a
 /// declaration this module declares, minus any a same-spelled `LexicalValueOccurrence`
 /// declaration shadows by containment prefix.
 fn lexical_reads_from_transport(
-    transport: &Rc<OccurrenceTransport>,
+    occurrences: &ModuleOccurrences<'_>,
     declared: &BTreeSet<String>,
     category: OccurrenceCategory,
 ) -> BTreeSet<(String, String)> {
-    let mut by_id: HashMap<i64, String> = HashMap::new();
-    for entry in transport.index.entries.iter() {
-        by_id.insert(
-            entry.projection.occurrence.value,
-            entry.projection.authored_name.clone(),
-        );
-    }
     let path = |ancestors: &im::Vector<crate::std_occurrence_identity::OccurrenceId>| -> Vec<i64> {
         ancestors.iter().map(|a| a.value).collect()
     };
@@ -1308,23 +1251,25 @@ fn lexical_reads_from_transport(
     // level) so the arm body's reads extend it. Read raw, the scope was one step too deep and a
     // field-pattern binder shadowed nothing -- its arm-body read then planned every module
     // spelling a same-named global through the flat channel.
-    let field_bindings: HashSet<i64> = transport
+    let field_bindings: HashSet<i64> = occurrences
+        .transport
         .declarations
         .iter()
         .filter(|d| d.category == OccurrenceCategory::FieldOccurrence)
         .map(|d| d.occurrence.value)
         .collect();
-    let binders: Vec<(String, Vec<i64>)> = transport
+    let binders: Vec<(&str, Vec<i64>)> = occurrences
+        .transport
         .declarations
         .iter()
         .filter(|d| d.category == OccurrenceCategory::LexicalValueOccurrence)
         .filter_map(|d| {
-            let name = by_id.get(&d.occurrence.value)?;
+            let name = occurrences.by_id.get(&d.occurrence)?.authored_name.as_str();
             let mut scope = path(&d.containment.ancestors);
             while scope.last().is_some_and(|id| field_bindings.contains(id)) {
                 scope.pop();
             }
-            Some((name.clone(), scope))
+            Some((name, scope))
         })
         .collect();
     // A call node carries its callee as its own name, and its children are ONLY its arguments;
@@ -1337,7 +1282,8 @@ fn lexical_reads_from_transport(
     // reference, so "call node" alternates with depth: `g` in `f(g(1))` has the argument node as
     // its parent and IS a call. Decided shallowest first, so every parent is decided before its
     // child.
-    let mut callable: Vec<_> = transport
+    let mut callable: Vec<_> = occurrences
+        .transport
         .references
         .iter()
         .filter(|r| r.category == OccurrenceCategory::CallableOccurrence)
@@ -1355,7 +1301,7 @@ fn lexical_reads_from_transport(
         }
     }
     let mut out = BTreeSet::new();
-    for reference in transport.references.iter() {
+    for reference in occurrences.transport.references.iter() {
         if reference.category != category {
             continue;
         }
@@ -1368,18 +1314,15 @@ fn lexical_reads_from_transport(
         {
             continue;
         }
-        let Some(spelling) = by_id
-            .get(&reference.occurrence.value)
+        let Some(spelling) = occurrences
+            .by_id
+            .get(&reference.occurrence)
+            .map(|p| p.authored_name.as_str())
             .filter(|n| !n.is_empty())
         else {
             continue;
         };
-        let Some(enclosing) = reference
-            .containment
-            .ancestors
-            .get(1)
-            .and_then(|ancestor| by_id.get(&ancestor.value))
-        else {
+        let Some(enclosing) = enclosing_item_name(occurrences, reference) else {
             continue;
         };
         if !declared.contains(enclosing) {
@@ -1388,9 +1331,9 @@ fn lexical_reads_from_transport(
         let reference_path = path(&reference.containment.ancestors);
         let shadowed = binders
             .iter()
-            .any(|(name, scope)| name == spelling && reference_path.starts_with(scope));
+            .any(|(name, scope)| *name == spelling && reference_path.starts_with(scope));
         if !shadowed {
-            out.insert((enclosing.clone(), spelling.clone()));
+            out.insert((enclosing.to_owned(), spelling.to_owned()));
         }
     }
     out
@@ -1473,7 +1416,8 @@ pub fn record_from_module(
         declared.insert(name);
     }
 
-    widen_regions_by_type_occurrences(transport, &mut interface_regions);
+    let occurrences = module_occurrences(transport);
+    widen_regions_by_type_occurrences(&occurrences, &mut interface_regions);
     let declaration_interfaces: BTreeMap<String, String> = interface_regions
         .iter()
         .map(|region| {
@@ -1580,12 +1524,12 @@ pub fn record_from_module(
         referenced,
         matched_arms,
         called,
-        called_occurrences: call_occurrences_from_transport(transport, &declared),
-        value_occurrences: value_occurrences_from_transport(transport, &declared),
-        authored_type_references: authored_type_references_from_transport(transport, &declared),
-        interface_references: interface_type_references(transport, &interface_regions),
+        called_occurrences: call_occurrences_from_transport(&occurrences, &declared),
+        value_occurrences: value_occurrences_from_transport(&occurrences, &declared),
+        authored_type_references: authored_type_references_from_transport(&occurrences, &declared),
+        interface_references: interface_type_references(&occurrences, &interface_regions),
         input_interface_references: input_interface_type_references(
-            transport,
+            &occurrences,
             &interface_regions,
             &output_extents,
         ),

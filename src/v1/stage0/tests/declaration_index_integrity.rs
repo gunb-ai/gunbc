@@ -1557,3 +1557,20 @@ fn a_second_citation_of_an_enrolled_target_in_another_declaration_still_refuses(
         "both inverse arms must key on the declaration too, or they desynchronize"
     );
 }
+
+#[test]
+fn an_import_member_only_counts_as_a_type_read_inside_a_declaration() {
+    let dir = scratch_root("type_occurrence_owner");
+    author(
+        &dir,
+        "reader.dag",
+        "module probe.reader\n\nimport probe.types { Used, Unused }\n\n\
+         fn identity(x: Used) -> Used { x }\n",
+    );
+    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+    let record = plant(&sweep.index, "probe.reader");
+    assert_eq!(
+        record.authored_type_references,
+        [("identity".into(), "Used".into())].into()
+    );
+}
