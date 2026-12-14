@@ -1978,7 +1978,14 @@ fn lookup_inferred_facts_in_entries(
   }
 }
 
-fn facts_partial_function_of_index(index: Map<Node, List<InferredFacts>>) -> PartialFunction<Node, InferredFacts> {
+// ROADMAP NODE emitted-container-heads-take-full-paths: the return head is a FULL PATH to the
+// declaration it NAMES (std.algebra.PartialFunction, std/algebra.dag:222), not the bare leaf. The bare
+// spelling keeps today's keyed path (that population is PR5/6's); this qualified spelling takes the
+// resolved-identity path, so the Rc decision reads the declaration's identity (build_shared_types'
+// identity arm). Before that fix the bare and qualified spellings of this one declaration emitted
+// differently -- the E0282/E0308 class in gunbc.recurring_failure_mode::qualifying_a_type_reference_changes_the_emitted_rc_wrap_and_breaks_the_self_build.
+// The construction below stays the bare record literal (a value position, not a type reference).
+fn facts_partial_function_of_index(index: Map<Node, List<InferredFacts>>) -> std.algebra.PartialFunction<Node, InferredFacts> {
   PartialFunction {
     lookup: fn(key) {
       lookup_inferred_facts_in_entries(entries: index, key: key)

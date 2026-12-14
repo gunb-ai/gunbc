@@ -2,10 +2,6 @@ module gunbc.fleet.fleet_intent_network
 
 import std.types { NonEmptyStr }
 import gunbc.fleet.fleet_tailnet { fleet_tailnet_domain }
-import extdeps.dhcp.v4 { StaticDhcpReservation, Active }
-import extdeps.network.ipv4 { ipv4_address }
-import extdeps.network.mac { mac_address }
-import extdeps.router.verizon_cr1000a { Cr1000aDhcpLeaseRow }
 import gunbc.fleet.fleet_asset_identity { printer_01, printer_02 }
 import product.network_topology {
   NetworkAttachmentRole,
@@ -276,37 +272,20 @@ data operator_lan_gateway_endpoint: NetworkEndpoint = NetworkEndpoint {
 data printer_01_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
   label: "printer-01-lan",
   subject: EndpointAsset { asset: printer_01 },
-  address: "192.168.1.234",
+  address: "192.168.0.41",
   role: FabricationAppliance,
   locality: Lan,
 }
 
-// BOTH PRINTER RESERVATIONS, TRANSCRIBED FROM THE OPERATOR'S LIVE CR1000A TABLE ON 2026-09-04. The
-// table reports Static, Active and expiry Never for both bindings. These rows carry MAC and status;
-// each endpoint projects the same address into the topology until NetworkEndpoint.address reaches
-// the grounded IpAddress carrier named by the dissolve-on row.
-data printer_01_lan_reservation: Cr1000aDhcpLeaseRow = Cr1000aDhcpLeaseRow {
-  mac_address: mac_address(octet1: 104, octet2: 238, octet3: 143, octet4: 102, octet5: 42, octet6: 40),
-  ipv4_address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 234),
-  lease: StaticDhcpReservation {
-    reservation_label: "printer-01" as NonEmptyStr,
-    status: Active,
-  },
-}
-
-data printer_02_lan_reservation: Cr1000aDhcpLeaseRow = Cr1000aDhcpLeaseRow {
-  mac_address: mac_address(octet1: 104, octet2: 238, octet3: 143, octet4: 96, octet5: 172, octet6: 20),
-  ipv4_address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 235),
-  lease: StaticDhcpReservation {
-    reservation_label: "printer-02" as NonEmptyStr,
-    status: Active,
-  },
-}
-
+// THE PRINTER ADDRESSES ARE THE OPERATOR'S STATEMENT OF 2026-12-13, after the operator moved: printer-01
+// at 192.168.0.41 and printer-02 at 192.168.0.42 (to nimble-stag-233). Not a router-table read. The
+// reservation rows transcribed from the previous site's Verizon CR1000A table on 2026-09-04
+// (192.168.1.234 and .235, static, MAC-bound) described that router and are deleted with the move;
+// whether the new addresses are static reservations is unread.
 data printer_02_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
   label: "printer-02-lan",
   subject: EndpointAsset { asset: printer_02 },
-  address: "192.168.1.235",
+  address: "192.168.0.42",
   role: FabricationAppliance,
   locality: Lan,
 }

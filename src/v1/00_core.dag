@@ -431,6 +431,12 @@ type CompilerDiagnostic
   | ReferenceDerivedImportExportUnproven { name: String, referencing_module: String, provider_module: String, span: SourceSpan }
   | UnlistedVariantValueUse { name: String, span: SourceSpan }
   | AmbiguousReference { name: String, candidates: List<String>, span: SourceSpan }
+  // A leaf the shared/Rc decision serves as shared through the residual spelling route, but whose two
+  // declarations DISAGREE on that answer (one marked shared by the one marking rule, one not). This is
+  // NOT a name-resolution ambiguity -- qualifying a reference cannot fix it, and AmbiguousReference's
+  // "qualify by containment path" text would send an author the wrong way -- so it is refused under its
+  // own message. Located at a declaration of the leaf (build_shared_types (1b) guard).
+  | SharedTypeSharingDisagreement { name: String, declarers: List<String>, span: SourceSpan }
   | AmbiguousAnonymousRecordLiteral { candidates: List<String>, span: SourceSpan }
   | EffectfulSelfRecursionUnrealized { name: String, span: SourceSpan }
   | ModuleFilenameCollision { filename: String, modules: List<String>, span: SourceSpan }
@@ -542,7 +548,6 @@ type CompilerDiagnostic
       summary: String,
       span: SourceSpan
     }
-
 
 // SEVERITY AND GATE DISPOSITION ARE TWO FACTS ABOUT A DIAGNOSTIC, NOT ONE.
 // They were three hand-maintained allowlists -- is_error_diagnostic, is_interpreter_blocking_diagnostic
@@ -745,6 +750,7 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> SourceSpan {
     ReferenceDerivedImportExportUnproven { name: _, referencing_module: _, provider_module: _, span: s } => s
     UnlistedVariantValueUse { name: _, span: s } => s
     AmbiguousReference { name: _, candidates: _, span: s } => s
+    SharedTypeSharingDisagreement { name: _, declarers: _, span: s } => s
     AmbiguousAnonymousRecordLiteral { candidates: _, span: s } => s
     EffectfulSelfRecursionUnrealized { name: _, span: s } => s
     ModuleFilenameCollision { filename: _, modules: _, span: s } => s
@@ -872,6 +878,7 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
       concat("the provider of '", n, "' is present but its export could not be established: module '", rm, "' references the name, the registry maps it to '", p, "', and that module's transitive export surface does not establish it. The remedy is NOT an import -- the provider is already in the closure -- it is that the emitter cannot prove an export the provider may well hold")
     UnlistedVariantValueUse { name: n, span: _ } => concat("unlisted variant value use '", n, "' (a coproduct arm referenced but not in any import's name list)")
     AmbiguousReference { name: n, candidates: cs, span: _ } => concat("ambiguous reference '", n, "': ", to_string(value: cs |> count), " candidates: ", join(cs, separator: ", "), " — qualify by containment path, alias, or rename")
+    SharedTypeSharingDisagreement { name: n, declarers: ds, span: _ } => concat("declarers of '", n, "' disagree on whether it is a shared (Rc-wrapped) type: ", join(ds, separator: ", "), " — a leaf the emitter shares must be shared at every declaration; give the disagreeing declaration the same representation")
     AmbiguousAnonymousRecordLiteral { candidates: cs, span: _ } => concat("ambiguous anonymous record literal shape matches ", to_string(value: cs |> count), " structs: ", join(cs, separator: ", "), " — add a nominal type")
     EffectfulSelfRecursionUnrealized { name: n, span: _ } => concat("effectful declaration '", n, "' calls itself outside tail position: the Rust realization lowers tail calls to a loop, but non-tail async recursion has no realization. Put the recursive call in tail position or move it into a pure helper.")
     ModuleFilenameCollision { filename: f, modules: ms, span: _ } => concat("module filename collision: ", to_string(value: ms |> count), " modules render one emitted file name '", f, "': ", join(ms, separator: ", "), " — module_to_filename maps '.' to '_', so these names are indistinguishable at the emitted path; rename one module segment")
@@ -1039,6 +1046,7 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     ReferenceDerivedImportExportUnproven { name: _, referencing_module: _, provider_module: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
     UnlistedVariantValueUse { name: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
     AmbiguousReference { name: _, candidates: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    SharedTypeSharingDisagreement { name: _, declarers: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     AmbiguousAnonymousRecordLiteral { candidates: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     EffectfulSelfRecursionUnrealized { name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     ModuleFilenameCollision { filename: _, modules: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
@@ -2421,7 +2429,6 @@ fn transport_auth_basic(t: Node, source_indices: Map<String, NewlineIndex>) -> N
   find_property(props: t.properties, prop_name: transport_auth_basic_key, source_indices: source_indices)
 }
 
-
 fn transport_tls_posture(t: Node, source_indices: Map<String, NewlineIndex>) -> String? {
   match find_property(props: t.properties, prop_name: transport_tls_key, source_indices: source_indices) {
     Present { value: n } => Present { value: authored_name_at(source_indices: source_indices, node: n) }
@@ -2891,12 +2898,35 @@ type NewlineIndex {
   char_codes: List<Int>
 }
 
-fn build_newline_index(file: String, source: String) -> NewlineIndex {
-  let char_codes = source |> chars
+// THE ONE NEWLINE-INDEX CONSTRUCTOR. It consumes CHARACTERS, never text: the offsets it folds and
+// the char_codes it carries are both read off the list it is handed, so nothing here converts. That
+// is what lets the ingest route build its index from the tokenizer's converted characters instead of
+// converting the same source a second time (roadmap row v1-source-chars-converted-once, whose
+// carrier v1.compiler.tokenize carries those characters out on `V1LexArtifact`). A caller holding
+// only text converts ONCE itself and passes the result: that is what the wrapper below does, and it
+// is the only place the conversion for an index happens.
+fn newline_index_from_chars(file: String, char_codes: List<Int>) -> NewlineIndex {
   let offsets = char_codes |> enumerate |> fold(init: [], f: (acc, pair) =>
     if pair.second == 10 { list_push(acc, pair.first) } else { acc }
   )
   NewlineIndex { file: file, offsets: offsets, char_codes: char_codes }
+}
+
+// The text-side wrapper over the ONE constructor above: it converts the source and hands the
+// characters down, doing no index work of its own. Correct for a caller that holds text and nothing
+// else -- v1.compiler.infer's synthetic kernel entries, and the claim fixtures that build a single
+// file's index. A caller on the ingest route must NOT reach for it: the tokenizer has already
+// converted those bytes, and converting them again is the repeated work
+// gunbc.roadmap::v1-source-chars-converted-once removes.
+fn build_newline_index(file: String, source: String) -> NewlineIndex {
+  // THE THIN TEXT-INPUT WRAPPER: it converts because it is handed text, then delegates to the one
+  // constructor. The ingest route does not go through here -- it hands the lex's own characters to
+  // newline_index_from_chars, which converts nothing (node://v1-source-chars-converted-once).
+  // Counted at the site: a caller that reaches for this wrapper on a source whose lex already
+  // converted it pays a second conversion, and that is what the ingest route must not do.
+  // Zero effect unless the seed is built with the text_lookup_work_counter feature.
+  let _ = record_host_text_chars_conversion()
+  newline_index_from_chars(file: file, char_codes: chars(source))
 }
 
 fn byte_to_line_col(index: NewlineIndex, offset: Int) -> LineCol {

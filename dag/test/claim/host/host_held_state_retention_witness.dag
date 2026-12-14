@@ -1,0 +1,1083 @@
+module test.claim.host.host_held_state_retention_witness
+
+// THE THREE PROPERTIES OF A COLLECTOR, EXECUTED OVER SUPPLIED READINGS (DESIGN
+// test_strategy::witness_one_interface -- reach the production code through the one interface it is designed
+// to be driven through). The interface here is gunbc.host.host_held_state_collector's decision surface: the
+// screen, the comparison, the plan, the merge, and the failed-unit admission. No filesystem, no manager, no wet
+// route: every reading is a value this file supplies, and the claim still runs the production function that
+// decides what a collector may remove, so a change to that decision is caught by evaluation and not by a
+// checker census.
+//
+// THE CONTROLS, AND WHAT EACH ONE FAILS ON. (1) an entry inside its retention is KEPT; (2) an entry past its
+// retention is COLLECTED AND REPORTED; (3) an entry the host will not state is REPORTED AND NEVER REMOVED. The
+// discriminating red flips exactly two arms -- the unreadable arm of the comparison, which sends unreadable
+// entries into the removal set, and the unreadable arm of the unit admission, which resets a failed unit the
+// manager will not state. It leaves the age comparison intact, so controls (1) and (2) and the boundary,
+// clock-behind, cap, screen and keep-arms below all stay green and exactly the two "never remove what you could
+// not read" claims go red. A red that inverted the comparison instead would have failed every control at once
+// and discriminated nothing.
+//
+// THE WET SIBLING IS A SEPARATE LEAF: test.claim.host.host_held_state_collector_wet_witness drives these same
+// production functions over a real directory the claim made with mktemp, including the listing, the stat and
+// the removal. This file is the decision; that file is the host.
+
+import std.types { Bool, String, List, NonEmptyStr, Int, EpochSecs, checked_int_to_epoch_secs }
+import std.optional { Present, Absent }
+import std.measure { second }
+import std.integer { nat_to_int }
+import std.nat { nat_range_inclusive }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import gunbc.persistent_instance_roots {
+  ExitSpoolDoneStage, FailedAttemptUnit, HostHeldStateRetention,
+  host_held_state_retention, host_held_state_uncollected_reason,
+  ComputeSeatPartitionedExitSpoolDone, ExitSpoolRefusedStage, ExitSpoolWithheldStage,
+  host_held_state_exit_spool_done_retention_days, host_held_state_failed_attempt_unit_retention_days,
+  host_held_state_collection_max_entries_per_run,
+  RoadmapEventSnapshotWorktree, host_held_state_roadmap_event_snapshot_retention_days,
+}
+import gunbc.host.host_held_state_collector {
+  HostHeldStateEntryReading, HostHeldStateEntryReadable, HostHeldStateEntryUnreadable,
+  HostHeldStateEntryDecision, HostHeldStateKeepInsideRetention, HostHeldStateKeepClockBehind,
+  HostHeldStateReleasePastRetention, HostHeldStateReportUnreadable,
+  HostHeldStateAction, HostStateReleaseAction, HostStateCapAction, HostStateKeepAction, HostStateUnreadableAction,
+  HostStateEffect, HostStateEffectRan, HostStateEffectRefused, HostStateEffectNotAttempted,
+  HostHeldStateScreen, HostHeldStateCandidate, HostHeldStateScreened,
+  HostHeldStateScreenKind, ScreenCandidate, ScreenReportedUnreadable, ScreenKept, host_held_state_action_wire,
+  HostHeldStateUnitAdmission, HostHeldStateUnitCollectable, HostHeldStateUnitKeep, HostHeldStateUnitReportUnreadable,
+  HostStateCollectionMode, HostStateDryRun,
+  host_held_state_decide, host_held_state_release_plan, host_held_state_screen, host_held_state_merge,
+  host_held_state_unit_admission, host_held_state_retention_seconds, host_held_state_action_name,
+  host_held_state_effect_run, host_held_state_entry_time, host_held_state_snapshot_root,
+  host_held_state_release_plan_within, host_held_state_allowance_left,
+  HostHeldStateUnitListing, HostHeldStateUnitsRead, HostHeldStateUnitsUnreadable,
+  HostHeldStateAccountAttribution, HostHeldStateAccountMatched, HostHeldStateAccountMismatched, HostHeldStateAccountUnreadable,
+  HostHeldStatePrincipal, HostHeldStatePrincipalRead, HostHeldStatePrincipalUnreadable,
+  host_held_state_account_attribution, host_held_state_attributed_unit_section,
+  HostHeldStateRouteGate, HostHeldStateRouteMayAskUserManager, HostHeldStateRouteRefused,
+  host_held_state_unit_route_gate,
+  HostHeldStateDryRunOutcome, HostHeldStateDryRunWritten, HostHeldStateDryRunRefused,
+  host_held_state_dry_run_exit,
+}
+import gunbc.roadmap.roadmap_event_carrier { roadmap_event_snapshot_stem }
+import gunbc.roadmap.roadmap_attempt_exit_spool {
+  AttemptExitRecord, RoadmapAttemptExit, ComputeAttemptExit, ComputeExitAttemptNamed,
+  AttemptWorkerRole, AttemptReviewerRole, AttemptProcessExitedWith,
+  attempt_reviewer_role_prefix,
+}
+import gunbc.systemd_unit_names { dispatch_review_unit_name }
+import extdeps.systemd.service_exec { ServiceResultExitCode, ServiceResultSuccess }
+import extdeps.posix.identity { PosixOwnerNames }
+import gunbc.roadmap.roadmap_dispatch_actuator {
+  AttemptUnitObservation, AttemptUnitAbsent, AttemptUnitActive, AttemptUnitFinished, AttemptUnitUnreadable,
+}
+
+// THE FIXTURES. One exit record of THIS instance's attempt, one of a compute seat's, and the instant a run
+// would read. The entry name is the seven-part wire name the stop hook mints (node, attempt, role, invocation,
+// Result, ExitCode, Exit-Status); the record beside it is what that name decodes to, so the claims assert on
+// the same values the decoder produces rather than on a shape of their own devising.
+data witness_node_id: String = "roadmap-authority"
+data witness_attempt_key: String = "a1b2c3d4"
+data witness_invocation_id: String = "0123456789abcdef0123456789abcdef"
+// THE INSTANT THIS FILE'S RUN READS. A literal crossing to the refined carrier is the sanctioned form; a
+// computed epoch goes through checked_int_to_epoch_secs below, which is why `readable` does not cast.
+data witness_epoch: Int = 1766000000
+
+fn run_instant() -> EpochSecs {
+  match checked_int_to_epoch_secs(n: witness_epoch) {
+    Present { value: e } => e
+    Absent => 0
+  }
+}
+
+// One day, as the retention rows count it.
+fn a_day() -> Int {
+  86400
+}
+
+// THE UNIT-ADMISSION FIXTURES ARE REVIEWER RECORDS, and that is a fact about the class, not a convenience.
+// A worker unit is launched on the SYSTEM manager (gunbc.roadmap.roadmap_attempt_occurrence's prefix row puts
+// "gunbc-attempt-" there) and this collector's only unit effect is a USER-manager reset-failed, so the records
+// whose units this class can lawfully clear are the reviewer's, the auditor's and the obligation's -- which is
+// also what the srv1 host actually holds. The unit each fixture carries is the one the reviewer launcher mints
+// for this node, attempt and criterion (gunbc.systemd_unit_names::dispatch_review_unit_name), so the fixture is
+// the same value the spool's own decoder derives for that entry name, not one of this file's devising.
+fn failed_record() -> AttemptExitRecord {
+  AttemptExitRecord {
+    subject: RoadmapAttemptExit {
+      node_id: witness_node_id, attempt_key: witness_attempt_key,
+      role: AttemptReviewerRole { criterion_key: witness_criterion_key, head_sha: witness_review_head_sha },
+    },
+    unit: witness_review_unit(),
+    invocation_id: witness_invocation_id,
+    result: ServiceResultExitCode,
+    end: AttemptProcessExitedWith { status: 1 },
+    entry_name: reviewer_failed_entry_name(),
+  }
+}
+
+fn succeeded_record() -> AttemptExitRecord {
+  AttemptExitRecord {
+    subject: RoadmapAttemptExit {
+      node_id: witness_node_id, attempt_key: witness_attempt_key,
+      role: AttemptReviewerRole { criterion_key: witness_criterion_key, head_sha: witness_review_head_sha },
+    },
+    unit: witness_review_unit(),
+    invocation_id: witness_invocation_id,
+    result: ServiceResultSuccess,
+    end: AttemptProcessExitedWith { status: 0 },
+    entry_name: reviewer_succeeded_entry_name(),
+  }
+}
+
+fn compute_record() -> AttemptExitRecord {
+  AttemptExitRecord {
+    subject: ComputeAttemptExit { identity: "0123456789abcdef", attempt: ComputeExitAttemptNamed { reference: "a1b2c3d4" } },
+    unit: "gunbc-compute-0123456789abcdef" as NonEmptyStr,
+    invocation_id: witness_invocation_id,
+    result: ServiceResultExitCode,
+    end: AttemptProcessExitedWith { status: 1 },
+    entry_name: compute_entry_name(),
+  }
+}
+
+data witness_criterion_key: String = "leaf-a"
+data witness_review_head_sha: String = "0123456789abcdef0123456789abcdef01234567"
+
+// A REVIEWER ENTRY NAME, seven parts as the stop hook mints them, the role part spelled with the spool's own
+// reviewer prefix: review.<criterion>.<head>.
+fn reviewer_failed_entry_name() -> String {
+  join([
+    witness_node_id, "+", witness_attempt_key, "+",
+    attempt_reviewer_role_prefix, witness_criterion_key, ".", witness_review_head_sha, "+",
+    witness_invocation_id, "+exit-code+exited+1",
+  ], "")
+}
+
+fn reviewer_succeeded_entry_name() -> String {
+  join([
+    witness_node_id, "+", witness_attempt_key, "+",
+    attempt_reviewer_role_prefix, witness_criterion_key, ".", witness_review_head_sha, "+",
+    witness_invocation_id, "+success+exited+0",
+  ], "")
+}
+
+// THE UNIT THE REVIEWER LAUNCHER MINTS for this node, attempt and criterion.
+fn witness_review_unit() -> NonEmptyStr {
+  dispatch_review_unit_name(node_id: witness_node_id, attempt_key: witness_attempt_key, criterion_key: witness_criterion_key)
+}
+
+// A WORKER UNIT'S NAME, whose prefix the same prefix row routes to the SYSTEM manager.
+fn witness_attempt_unit() -> NonEmptyStr {
+  "gunbc-attempt-roadmap-authority-a1b2c3d4.service" as NonEmptyStr
+}
+
+fn failed_entry_name() -> String {
+  join([witness_node_id, "+", witness_attempt_key, "+worker+", witness_invocation_id, "+exit-code+exited+1"], "")
+}
+
+fn succeeded_entry_name() -> String {
+  join([witness_node_id, "+", witness_attempt_key, "+worker+", witness_invocation_id, "+success+exited+0"], "")
+}
+
+fn compute_entry_name() -> String {
+  join(["0123456789abcdef+", witness_attempt_key, "+", witness_invocation_id, "+exit-code+exited+1"], "")
+}
+
+// A POLICY OF THIS FILE'S OWN CHOOSING, for the controls that need a bound they can reach: one second of
+// retention and a per-run bound of two. The production rows are asserted separately, below, and are never
+// bent to make a control pass.
+fn short_policy(bound: Int) -> HostHeldStateRetention {
+  HostHeldStateRetention {
+    class: ExitSpoolDoneStage,
+    retention: second(count: 1),
+    max_entries_per_run: bound,
+  }
+}
+
+// AN ENTRY OF A GIVEN AGE, as the host would state it. The epoch is COMPUTED here, so it crosses to the
+// refined carrier through the sanctioned checked route, never a cast of a non-literal
+// (gunbc.recurring_failure_mode::the_checker_admits_a_cast_the_evaluator_refuses). A fixture whose epoch came
+// out negative is a broken fixture, and it reports itself as unreadable rather than as an age.
+fn readable(name: String, age_seconds: Int) -> HostHeldStateEntryReading {
+  match checked_int_to_epoch_secs(n: witness_epoch - age_seconds) {
+    Present { value: mtime } => HostHeldStateEntryReadable { name: name, mtime_epoch: mtime }
+    Absent => HostHeldStateEntryUnreadable { name: name, reason: "the witness fixture named a negative epoch" }
+  }
+}
+
+// ── CONTROL 1: AN ENTRY INSIDE ITS RETENTION IS KEPT ────────────────────────────────────────────
+//
+// Not "no release action happens to be there": the decision is the KEEP arm, the plan is the KEEP action, and
+// an entry the retention did not release has no route to an effect. Positive control, green at head.
+test fn an_entry_inside_its_retention_is_kept() -> Bool {
+  let policy = host_held_state_retention(class: ExitSpoolDoneStage)
+  let inside = readable(name: "inside", age_seconds: 100)
+  match host_held_state_decide(reading: inside, now: run_instant(), policy: policy) {
+    HostHeldStateKeepInsideRetention { name, age_seconds } =>
+      name == "inside"
+        && age_seconds == 100
+        && count(host_held_state_release_plan(readings: [inside], now: run_instant(), policy: policy)) == 1
+        && all(host_held_state_release_plan(readings: [inside], now: run_instant(), policy: policy), a => match a {
+             HostStateKeepAction { entry, reason } => entry == "inside" && string_contains(s: reason, pattern: "inside its retention")
+             HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => false
+             HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+             HostStateUnreadableAction { entry: _, reason: _ } => false
+           })
+    HostHeldStateKeepClockBehind { name: _, age_seconds: _ } => false
+    HostHeldStateReleasePastRetention { name: _, age_seconds: _ } => false
+    HostHeldStateReportUnreadable { name: _, reason: _ } => false
+  }
+}
+
+// ── CONTROL 2: AN ENTRY PAST ITS RETENTION IS COLLECTED AND REPORTED ────────────────────────────
+//
+// The release carries the age the decision saw, and the plan carries it into the report with its effect not
+// yet attempted -- a plan performs no effect. Positive control, green at head.
+test fn an_entry_past_its_retention_is_released_and_reported() -> Bool {
+  let policy = short_policy(bound: 200)
+  let released = readable(name: "past", age_seconds: 10)
+  match host_held_state_decide(reading: released, now: run_instant(), policy: policy) {
+    HostHeldStateReleasePastRetention { name, age_seconds } =>
+      name == "past"
+        && age_seconds == 10
+        && match host_held_state_release_plan(readings: [released], now: run_instant(), policy: policy) |> first() {
+             Present { value: HostStateReleaseAction { entry, age_seconds: planned_age, effect } } =>
+               entry == "past" && planned_age == 10 && match effect {
+                 HostStateEffectNotAttempted { because } => string_contains(s: because, pattern: "a plan performs no effect")
+                 HostStateEffectRan => false
+                 HostStateEffectRefused { cause: _ } => false
+               }
+             Present { value: _ } => false
+             Absent => false
+           }
+    HostHeldStateKeepInsideRetention { name: _, age_seconds: _ } => false
+    HostHeldStateKeepClockBehind { name: _, age_seconds: _ } => false
+    HostHeldStateReportUnreadable { name: _, reason: _ } => false
+  }
+}
+
+// ── CONTROL 3: AN UNREADABLE ENTRY IS REPORTED, NEVER REMOVED ───────────────────────────────────
+//
+// THE DISCRIMINATING CLAIM. The host refused to state this entry's age, so there is no age to compare and no
+// release to make: the decision is the report arm and the plan carries an unreadable action, which is not a
+// release action and therefore reaches no effect route. At the red this entry is sent into the removal set and
+// this claim goes red while controls 1 and 2 stay green.
+test fn an_unreadable_entry_is_reported_and_never_removed() -> Bool {
+  let policy = host_held_state_retention(class: ExitSpoolDoneStage)
+  let unreadable = HostHeldStateEntryUnreadable { name: "unreadable", reason: "stat exited 1: No such file or directory" }
+  match host_held_state_decide(reading: unreadable, now: run_instant(), policy: policy) {
+    HostHeldStateReportUnreadable { name, reason } =>
+      name == "unreadable"
+        && string_contains(s: reason, pattern: "stat exited 1")
+        && match host_held_state_release_plan(readings: [unreadable], now: run_instant(), policy: policy) |> first() {
+             Present { value: HostStateUnreadableAction { entry, reason: planned_reason } } =>
+               entry == "unreadable"
+                 && string_contains(s: planned_reason, pattern: "No such file or directory")
+                 && string_contains(s: host_held_state_action_wire_of(entry: entry, reason: planned_reason), pattern: "REPORTED, NOT REMOVED")
+             Present { value: _ } => false
+             Absent => false
+           }
+    HostHeldStateKeepInsideRetention { name: _, age_seconds: _ } => false
+    HostHeldStateKeepClockBehind { name: _, age_seconds: _ } => false
+    HostHeldStateReleasePastRetention { name: _, age_seconds: _ } => false
+  }
+}
+
+// The report renders an unreadable entry as a refusal to touch, not as a removal and not as an absence: the
+// line an operator reads is asserted, not just the arm it came from.
+fn host_held_state_action_wire_of(entry: String, reason: String) -> String {
+  host_held_state_action_wire(action: HostStateUnreadableAction { entry: entry, reason: reason })
+}
+
+// ── THE BOUNDARY OF THE COMPARISON ──────────────────────────────────────────────────────────────
+//
+// `age >= retention` releases, so an entry that has stood its retention exactly is past it and one second
+// short is not. Both sides of the boundary are asserted because an off-by-one at the boundary is the ordinary
+// way a retention figure silently becomes a different figure, and a control pinned only in the middle of the
+// range would not see it.
+test fn an_entry_at_exactly_its_retention_is_released() -> Bool {
+  let policy = short_policy(bound: 200)
+  match host_held_state_decide(reading: readable(name: "exact", age_seconds: 1), now: run_instant(), policy: policy) {
+    HostHeldStateReleasePastRetention { name, age_seconds } => name == "exact" && age_seconds == 1
+    HostHeldStateKeepInsideRetention { name: _, age_seconds: _ } => false
+    HostHeldStateKeepClockBehind { name: _, age_seconds: _ } => false
+    HostHeldStateReportUnreadable { name: _, reason: _ } => false
+  }
+}
+
+test fn an_entry_one_second_short_is_kept() -> Bool {
+  let policy = short_policy(bound: 200)
+  match host_held_state_decide(reading: readable(name: "short", age_seconds: 0), now: run_instant(), policy: policy) {
+    HostHeldStateKeepInsideRetention { name, age_seconds } => name == "short" && age_seconds == 0
+    HostHeldStateReleasePastRetention { name: _, age_seconds: _ } => false
+    HostHeldStateKeepClockBehind { name: _, age_seconds: _ } => false
+    HostHeldStateReportUnreadable { name: _, reason: _ } => false
+  }
+}
+
+// A DAY OF THE PRODUCTION ROW, at the figure the row carries: 29 days 23:59:59 is kept and 30 days is released.
+// This is the same boundary at the figure an operator actually approved, so the row cannot be edited into a
+// different rule without a control moving.
+test fn the_done_stage_row_releases_only_after_its_declared_thirty_days() -> Bool {
+  let policy = host_held_state_retention(class: ExitSpoolDoneStage)
+  let just_short = readable(name: "twenty-nine-days", age_seconds: 30 * a_day() - 1)
+  let just_past = readable(name: "thirty-days", age_seconds: 30 * a_day())
+  match host_held_state_decide(reading: just_short, now: run_instant(), policy: policy) {
+    HostHeldStateKeepInsideRetention { name: _, age_seconds: _ } =>
+      match host_held_state_decide(reading: just_past, now: run_instant(), policy: policy) {
+        HostHeldStateReleasePastRetention { name, age_seconds } => name == "thirty-days" && age_seconds == 30 * a_day()
+        HostHeldStateKeepInsideRetention { name: _, age_seconds: _ } => false
+        HostHeldStateKeepClockBehind { name: _, age_seconds: _ } => false
+        HostHeldStateReportUnreadable { name: _, reason: _ } => false
+      }
+    HostHeldStateReleasePastRetention { name: _, age_seconds: _ } => false
+    HostHeldStateKeepClockBehind { name: _, age_seconds: _ } => false
+    HostHeldStateReportUnreadable { name: _, reason: _ } => false
+  }
+}
+
+// AN ENTRY DATED AHEAD OF THE CLOCK THE RUN READ is kept, and kept by the arm that says why: this clock has not
+// observed its retention elapsing, and releasing it would release an entry the host's own statement dates to
+// the future. A collector that read "obviously not old" from a negative age and released anyway would fail here.
+test fn an_entry_dated_ahead_of_the_clock_is_kept_and_never_released() -> Bool {
+  let policy = host_held_state_retention(class: ExitSpoolDoneStage)
+  let ahead = match checked_int_to_epoch_secs(n: witness_epoch + 3600) {
+    Present { value: mtime } => HostHeldStateEntryReadable { name: "ahead", mtime_epoch: mtime }
+    Absent => HostHeldStateEntryUnreadable { name: "ahead", reason: "the witness fixture named a negative epoch" }
+  }
+  match host_held_state_decide(reading: ahead, now: run_instant(), policy: policy) {
+    HostHeldStateKeepClockBehind { name, age_seconds } =>
+      name == "ahead"
+        && age_seconds == -3600
+        && all(host_held_state_release_plan(readings: [ahead], now: run_instant(), policy: policy), a => match a {
+             HostStateKeepAction { entry, reason } => entry == "ahead" && string_contains(s: reason, pattern: "ahead of the instant this run read")
+             HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => false
+             HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+             HostStateUnreadableAction { entry: _, reason: _ } => false
+           })
+    HostHeldStateKeepInsideRetention { name: _, age_seconds: _ } => false
+    HostHeldStateReleasePastRetention { name: _, age_seconds: _ } => false
+    HostHeldStateReportUnreadable { name: _, reason: _ } => false
+  }
+}
+
+// ── THE PER-RUN BOUND ───────────────────────────────────────────────────────────────────────────
+//
+// A bound that is silent is a bound nobody can audit. Two hundred and one released entries with a bound of two
+// produce two release actions and one hundred ninety-nine cap actions, each carrying its age -- and a cap action
+// is NOT a release action, so no held-back entry reaches an effect this run. They are the next run's.
+test fn the_per_run_bound_holds_back_the_rest_and_reports_each() -> Bool {
+  let policy = short_policy(bound: 2)
+  let entries = [
+    readable(name: "past-0", age_seconds: 10),
+    readable(name: "past-1", age_seconds: 11),
+    readable(name: "past-2", age_seconds: 12),
+    readable(name: "past-3", age_seconds: 13),
+    readable(name: "past-4", age_seconds: 14),
+  ]
+  let plan = host_held_state_release_plan(readings: entries, now: run_instant(), policy: policy)
+  let releases = filter(plan, a => match a { HostStateReleaseAction { entry: _ } => true _ => false })
+  let caps = filter(plan, a => match a { HostStateCapAction { entry: _ } => true _ => false })
+  count(plan) == 5 && count(releases) == 2 && count(caps) == 3
+    && all(caps, c => match c { HostStateCapAction { entry, age_seconds, reason } => string_contains(s: reason, pattern: "per-run bound of 2") && age_seconds >= 10 _ => false })
+}
+
+// THE SAME BOUND, COUNTED ONCE FOR THE WHOLE RUN AND NOT ONCE PER CLASS. The aggregate run drains three classes;
+// if each class started its own count, one run could authorize 200 unit resets PLUS 200 done-record removals
+// PLUS 200 snapshot removals while its report promised "at most 200 removals per run" -- three times the reach the
+// policy declares and three times what an operator approves against. This control spans classes: one hundred fifty
+// entries each in the done-stage class and the snapshot class, both past retention, planned through the run's own
+// two functions -- host_held_state_allowance_left, which decides what a later class may still release, and
+// host_held_state_release_plan_within, which applies that allowance. Exactly two hundred are released and the
+// other one hundred are reported as capped, each with its age. The single-class bound control above cannot see
+// this defect: it exercises one class, where a per-class count and a run-wide count agree.
+//
+// THE RED THAT DISCRIMINATES IT resets the allowance per class -- host_held_state_allowance_left handing every
+// class the whole figure -- which leaves the age comparison and the single-class bound intact and turns only this
+// claim red.
+test fn the_per_run_bound_is_counted_once_for_the_whole_run_not_once_per_class() -> Bool {
+  let bound = host_held_state_collection_max_entries_per_run
+  // ONE HUNDRED FIFTY ELIGIBLE ENTRIES IN EACH OF TWO CLASSES, against a run bound of two hundred: the first
+  // class takes the whole of what it has (150), the second may release only the fifty the run has left, and the
+  // other one hundred of its entries are the run's to report as capped. A per-class count would release all 300.
+  let class_size = 150
+  let done_policy = host_held_state_retention(class: ExitSpoolDoneStage)
+  let snapshot_policy = host_held_state_retention(class: RoadmapEventSnapshotWorktree)
+  let first_class = map(nat_range_inclusive(lo: 0, hi: 149), n =>
+    readable(name: join(["done-", to_string(value: nat_to_int(n: n))], ""), age_seconds: 30 * a_day() + 3600))
+  let second_class = map(nat_range_inclusive(lo: 0, hi: 149), n =>
+    readable(name: join(["snapshot-", to_string(value: nat_to_int(n: n))], ""), age_seconds: 3 * a_day()))
+  let first_plan = host_held_state_release_plan_within(readings: first_class, now: run_instant(), policy: done_policy, allowance: bound)
+  let first_released = count(filter(first_plan, a => match a { HostStateReleaseAction { entry: _ } => true _ => false }))
+  let second_allowance = host_held_state_allowance_left(used: first_released, bound: bound)
+  let second_plan = host_held_state_release_plan_within(readings: second_class, now: run_instant(), policy: snapshot_policy, allowance: second_allowance)
+  let second_released = count(filter(second_plan, a => match a { HostStateReleaseAction { entry: _ } => true _ => false }))
+  let second_caps = filter(second_plan, a => match a { HostStateCapAction { entry: _ } => true _ => false })
+  first_released == class_size
+    && second_released == bound - class_size
+    && count(second_caps) == class_size - (bound - class_size)
+    && all(second_caps, c => match c {
+         HostStateCapAction { entry: _, age_seconds, reason: _ } => age_seconds >= 3 * a_day()
+         HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => false
+         HostStateKeepAction { entry: _, reason: _ } => false
+         HostStateUnreadableAction { entry: _, reason: _ } => false
+       })
+}
+
+// NO CLASS MAY EXCEED THE RUN'S FIGURE EITHER, AND THE RUN MAY NOT EXCEED IT BY ACCIDENT OF COUNTING. A class's
+// own declared figure and the run's figure are the same number today; the bound that bites is the smaller, so a
+// later revision that raises one figure without the other cannot silently widen the run.
+// BOTH SIDES OF THE min ARE EXERCISED, AND NEITHER LEG IS CREDITED FOR THE OTHER.
+// LEG ONE (tight allowance): the run's remaining allowance is the smaller bound, so the class's own larger figure
+// must not let it through. LEG TWO (small class figure): the class figure is the smaller bound while the run's
+// allowance is ample, so an implementation that used the allowance ALONE would release every eligible entry here
+// and this leg goes red. One leg alone cannot tell min(class, allowance) from "allowance alone": with only the
+// tight leg, the class figure never binds, which is why both are required in this one control.
+test fn the_smaller_of_the_class_figure_and_the_run_allowance_is_the_bound_that_bites() -> Bool {
+  let entries = map(nat_range_inclusive(lo: 0, hi: 9), n =>
+    readable(name: join(["past-", to_string(value: nat_to_int(n: n))], ""), age_seconds: 10 + nat_to_int(n: n)))
+  // LEG ONE: the class figure is 200 and the allowance is 3 -- the allowance bites.
+  let run_side = short_policy(bound: 200)
+  let tight = host_held_state_release_plan_within(readings: entries, now: run_instant(), policy: run_side, allowance: 3)
+  let tight_released = count(filter(tight, a => match a { HostStateReleaseAction { entry: _ } => true _ => false }))
+  let tight_caps = count(filter(tight, a => match a { HostStateCapAction { entry: _ } => true _ => false }))
+  // LEG TWO: the class figure is 4 and the allowance is 500 -- only min() can keep six entries uncollected.
+  let class_size = 4
+  let class_side = short_policy(bound: class_size)
+  let wide = host_held_state_release_plan_within(readings: entries, now: run_instant(), policy: class_side, allowance: 500)
+  let wide_released = count(filter(wide, a => match a { HostStateReleaseAction { entry: _ } => true _ => false }))
+  let wide_caps = filter(wide, a => match a { HostStateCapAction { entry: _ } => true _ => false })
+  tight_released == 3
+    && tight_caps == 7
+    && wide_released == class_size
+    && count(wide_caps) == 10 - class_size
+    && all(wide_caps, c => match c {
+         HostStateCapAction { entry: _, age_seconds, reason: _ } => age_seconds >= 10
+         HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => false
+         HostStateKeepAction { entry: _, reason: _ } => false
+         HostStateUnreadableAction { entry: _, reason: _ } => false
+       })
+}
+
+// ── THE FAILED-UNIT CENSUS IS ATTRIBUTED ONLY TO THE ACCOUNT WHOSE MANAGER WAS READ ─────────────
+//
+// `systemctl --user` answers for the user manager of the account RUNNING the collector, never for the account
+// that owns some instance's directories. So a census of failed units is a fact about the declared instance ONLY
+// when the running principal is the account the instance's own declaration names as its owner. The defect this
+// pair of controls holds shut is subtle and fully plausible: the listing SUCCEEDS, returns no rows -- because
+// this account has no failed units -- and the report prints "this account's user manager holds none" as a fact
+// about an instance whose manager was never contacted. A connection failure would not discriminate it: an
+// unreadable manager is already refused. The wrong account must answer successfully and say nothing.
+//
+// The comparison and the presentation are both pure, so this is claimed over supplied values: the principal the
+// host would state, the declared owner from the same field the report reads, and the listing the manager
+// returned. The wet sibling runs the real comparison against this account's own manager.
+data witness_instance_owner: String = "briansrls"
+
+fn witness_declared_owner() -> PosixOwnerNames {
+  PosixOwnerNames { user: witness_instance_owner as NonEmptyStr, group: witness_instance_owner as NonEmptyStr }
+}
+
+// THE COMPARISON: the stated principal against the declared owner's USER. A manager belongs to a user; the group
+// half of the pair governs directories, not units, so only the user is compared.
+test fn the_account_attribution_compares_the_running_principal_with_the_declared_owner_user() -> Bool {
+  let matched = host_held_state_account_attribution(
+    principal: HostHeldStatePrincipalRead { name: witness_instance_owner as NonEmptyStr },
+    declared_owner: witness_declared_owner(),
+  )
+  let foreign = host_held_state_account_attribution(
+    principal: HostHeldStatePrincipalRead { name: "some-other-principal" as NonEmptyStr },
+    declared_owner: witness_declared_owner(),
+  )
+  let unreadable = host_held_state_account_attribution(
+    principal: HostHeldStatePrincipalUnreadable { reason: "whoami exited 1" },
+    declared_owner: witness_declared_owner(),
+  )
+  match matched {
+    HostHeldStateAccountMatched { principal } => principal as String == witness_instance_owner
+    HostHeldStateAccountMismatched { principal: _, declared: _ } => false
+    HostHeldStateAccountUnreadable { reason: _ } => false
+  }
+    && match foreign {
+         HostHeldStateAccountMismatched { principal, declared } =>
+           principal as String == "some-other-principal" && string_contains(s: declared, pattern: witness_instance_owner)
+         HostHeldStateAccountMatched { principal: _ } => false
+         HostHeldStateAccountUnreadable { reason: _ } => false
+       }
+    && match unreadable {
+         HostHeldStateAccountUnreadable { reason } => string_contains(s: reason, pattern: "whoami exited 1")
+         HostHeldStateAccountMatched { principal: _ } => false
+         HostHeldStateAccountMismatched { principal: _, declared: _ } => false
+       }
+}
+
+// A WRONG ACCOUNT WHOSE MANAGER ANSWERS SUCCESSFULLY AND EMPTY IS STILL UNOBSERVED FOR THE INSTANCE. The listing
+// is not the failure here -- it succeeded, with no rows -- so the ONLY thing that can stop the report claiming
+// "this instance has no failed units" is the account check.
+test fn a_wrong_account_answering_the_manager_successfully_and_empty_leaves_the_census_unobserved() -> Bool {
+  let section = host_held_state_attributed_unit_section(
+    attribution: HostHeldStateAccountMismatched {
+      principal: "some-other-principal" as NonEmptyStr,
+      declared: "briansrls:briansrls",
+    },
+    listing: HostHeldStateUnitsRead { rows: [] },
+    admitted: [],
+  )
+  string_contains(s: section, pattern: "failed-unit class: UNOBSERVED for this instance")
+    && string_contains(s: section, pattern: "some-other-principal")
+    && string_contains(s: section, pattern: "not the declared owner briansrls:briansrls")
+    && !string_contains(s: section, pattern: "holds none")
+}
+
+// THE UNREADABLE PRINCIPAL IS UNOBSERVED TOO, AND FOR THE SAME REASON: whatever the manager said, it cannot be
+// attributed to the instance if nobody can say who asked.
+test fn an_unreadable_running_principal_leaves_the_census_unobserved() -> Bool {
+  let section = host_held_state_attributed_unit_section(
+    attribution: HostHeldStateAccountUnreadable { reason: "the principal could not be stated" },
+    listing: HostHeldStateUnitsRead { rows: [] },
+    admitted: [],
+  )
+  string_contains(s: section, pattern: "failed-unit class: UNOBSERVED")
+    && string_contains(s: section, pattern: "the principal could not be stated")
+    && !string_contains(s: section, pattern: "holds none")
+}
+
+// THE POSITIVE CONTROL OF THE SAME PRESENTATION: when the account matches, the census IS the instance's and the
+// empty answer is reported as an observed empty census -- the wording the two controls above forbid. Without
+// this, an attribution that always said UNOBSERVED would pass them both.
+test fn the_matched_account_reports_its_empty_census_as_observed() -> Bool {
+  let section = host_held_state_attributed_unit_section(
+    attribution: HostHeldStateAccountMatched { principal: witness_instance_owner as NonEmptyStr },
+    listing: HostHeldStateUnitsRead { rows: [] },
+    admitted: [],
+  )
+  string_contains(s: section, pattern: "failed-unit class: listed through")
+    && string_contains(s: section, pattern: "this account's user manager holds none")
+    && !string_contains(s: section, pattern: "UNOBSERVED")
+}
+
+// ── THE SCREEN: NAMES THE DECODERS REFUSE ARE REPORTED AND NEVER REMOVED ────────────────────────
+//
+// The other half of control 3: an entry can be unreadable because the host will not state its age, or because
+// its NAME says nothing this collector may act on. Both end in "reported, not removed", and neither is allowed
+// to become a path. These are the claims that keep the rm argv out of reach of a foreign or traversing name.
+test fn a_name_the_spool_decoder_refuses_is_reported_and_never_removed() -> Bool {
+  match host_held_state_screen(class: ExitSpoolDoneStage, root_dir: "/instance/attempt-exit-spool/done", name: "not-a-record") {
+    HostHeldStateScreened { name, kind: k, reason } =>
+      name == "not-a-record" && k == ScreenReportedUnreadable && string_contains(s: reason, pattern: "not an admissible exit-spool entry name")
+    HostHeldStateCandidate { name: _, path: _ } => false
+  }
+}
+
+test fn a_traversing_name_is_reported_and_never_removed() -> Bool {
+  let traversal = join([witness_node_id, "/../../etc+", witness_attempt_key, "+worker+", witness_invocation_id, "+exit-code+exited+1"], "")
+  match host_held_state_screen(class: ExitSpoolDoneStage, root_dir: "/instance/attempt-exit-spool/done", name: traversal) {
+    HostHeldStateScreened { name, kind: k, reason } =>
+      name == traversal
+        && k == ScreenReportedUnreadable
+        && string_contains(s: reason, pattern: "not an admissible exit-spool entry name")
+        && !string_contains(s: host_held_state_candidate_path_or_none(name: traversal), pattern: "/etc")
+    HostHeldStateCandidate { name: _, path: _ } => false
+  }
+}
+
+// A path is only ever built for a name BOTH decoders admitted -- the spool's own, which re-mints every part
+// through path_segment_is_safe, and the exit record's. This is the positive side of the same guard: the
+// admitted name reaches a path under the done directory and nowhere else.
+test fn an_admitted_record_name_reaches_a_path_under_the_done_directory() -> Bool {
+  match host_held_state_screen(class: ExitSpoolDoneStage, root_dir: "/instance/attempt-exit-spool/done", name: failed_entry_name()) {
+    HostHeldStateCandidate { name, path } =>
+      name == failed_entry_name()
+        && path == join(["/instance/attempt-exit-spool/done/", failed_entry_name()], "")
+        && starts_with(s: path, prefix: "/instance/attempt-exit-spool/done/")
+        && string_contains(s: name, pattern: "+worker+")
+    HostHeldStateScreened { name: _, kind: _, reason: _ } => false
+  }
+}
+
+// A RECORD NAMING A COMPUTE SEAT IDENTITY is reported and never removed by either class: its records live in
+// that uid's own partitioned store, which this instance's root neither owns nor drains. It is declared
+// uncollected in the carrier, and this is the claim that keeps the declaration true.
+test fn a_record_naming_a_compute_seat_is_reported_and_never_removed() -> Bool {
+  match host_held_state_screen(class: ExitSpoolDoneStage, root_dir: "/instance/attempt-exit-spool/done", name: compute_entry_name()) {
+    HostHeldStateScreened { name, kind: k, reason } =>
+      name == compute_entry_name()
+        && k == ScreenReportedUnreadable
+        && string_contains(s: reason, pattern: "compute seat identity 0123456789abcdef")
+    HostHeldStateCandidate { name: _, path: _ } => false
+  }
+}
+
+fn host_held_state_candidate_path_or_none(name: String) -> String {
+  match host_held_state_screen(class: ExitSpoolDoneStage, root_dir: "/instance/attempt-exit-spool/done", name: name) {
+    HostHeldStateCandidate { name: _, path } => path
+    HostHeldStateScreened { name: _, kind: _, reason: _ } => ""
+  }
+}
+
+// ── THE FAILED-UNIT CLASS'S OWN SCREEN AND ADMISSION ────────────────────────────────────────────
+//
+// A record whose stop hook recorded a CLEAN result names no failed standing, so the failed-unit class keeps it
+// without even ageing it -- and the done-stage class still ages it, because a clean exit record is still state
+// the instance left behind. The two answers differ by class, which is the point: the classes are not one class
+// with a flag.
+test fn a_clean_exit_record_is_kept_by_the_failed_unit_class_and_aged_by_the_done_class() -> Bool {
+  match host_held_state_screen(class: FailedAttemptUnit, root_dir: "/instance/attempt-exit-spool/done", name: succeeded_entry_name()) {
+    HostHeldStateScreened { name, kind: k, reason } =>
+      name == succeeded_entry_name()
+        && k == ScreenKept
+        && string_contains(s: reason, pattern: "reads the clean result success")
+        && match host_held_state_screen(class: ExitSpoolDoneStage, root_dir: "/instance/attempt-exit-spool/done", name: succeeded_entry_name()) {
+             HostHeldStateCandidate { name: n, path: _ } => n == succeeded_entry_name()
+             HostHeldStateScreened { name: _, kind: _, reason: _ } => false
+           }
+    HostHeldStateCandidate { name: _, path: _ } => false
+  }
+}
+
+// THE UNIT ADMISSION, THE FOUR ANSWERS THE MANAGER CAN GIVE. The record is what makes the failure a fact; the
+// manager's live reading is a guard on the effect, never the reason for it.
+
+test fn a_failed_unit_the_manager_states_ended_is_collectable() -> Bool {
+  match host_held_state_unit_admission(record: failed_record(), loaded: AttemptUnitFinished { exit_status: "1" }) {
+    HostHeldStateUnitCollectable { unit, detail } =>
+      (unit as String) == (witness_review_unit() as String)
+        && string_contains(s: detail, pattern: "reads the failed result exit-code")
+        && string_contains(s: detail, pattern: "the manager states it ended")
+    HostHeldStateUnitKeep { unit: _, reason: _ } => false
+    HostHeldStateUnitReportUnreadable { unit: _, reason: _ } => false
+  }
+}
+
+test fn a_failed_unit_the_manager_still_shows_active_is_kept() -> Bool {
+  match host_held_state_unit_admission(record: failed_record(), loaded: AttemptUnitActive) {
+    HostHeldStateUnitKeep { unit, reason } =>
+      unit == (witness_review_unit() as String) && string_contains(s: reason, pattern: "reads ACTIVE in its user manager")
+    HostHeldStateUnitCollectable { unit: _, detail: _ } => false
+    HostHeldStateUnitReportUnreadable { unit: _, reason: _ } => false
+  }
+}
+
+// THE SECOND DISCRIMINATING CLAIM, and the unit guard's twin of control 3. A unit the manager will not state is
+// reported and nothing is reset on it: a collector that reset-failed a unit because it could not prove the
+// unit was live would be guessing at a process on a machine that runs prod. At the red this arm sends the unit
+// into the collectable set and this claim goes red; every other unit-admission claim above and below stays
+// green.
+test fn a_failed_unit_the_manager_will_not_state_is_reported_and_never_touched() -> Bool {
+  match host_held_state_unit_admission(record: failed_record(), loaded: AttemptUnitUnreadable { reason: "systemctl --user show refused" }) {
+    HostHeldStateUnitReportUnreadable { unit, reason } =>
+      unit == (witness_review_unit() as String)
+        && string_contains(s: reason, pattern: "will not state the standing")
+        && string_contains(s: reason, pattern: "nothing is reset on a unit whose state cannot be read")
+    HostHeldStateUnitCollectable { unit: _, detail: _ } => false
+    HostHeldStateUnitKeep { unit: _, reason: _ } => false
+  }
+}
+
+// A unit the manager holds NO state for has no failed standing left to clear: kept, not collected, and not
+// reported as a failure either. This is the arm that keeps a drained host's report free of phantom refusals.
+test fn a_unit_the_manager_holds_no_state_for_is_kept() -> Bool {
+  match host_held_state_unit_admission(record: failed_record(), loaded: AttemptUnitAbsent) {
+    HostHeldStateUnitKeep { unit, reason } =>
+      unit == (witness_review_unit() as String) && string_contains(s: reason, pattern: "no failed standing left to clear")
+    HostHeldStateUnitCollectable { unit: _, detail: _ } => false
+    HostHeldStateUnitReportUnreadable { unit: _, reason: _ } => false
+  }
+}
+
+// A CLEAN RECORD IS NEVER COLLECTED BY THIS CLASS, whatever the manager says about the unit -- the manager's
+// answer is not reached before the record is asked, because the record is the exit evidence
+// (gunbc.roadmap.roadmap_attempt_exit_spool) and a unit loaded in the manager is not evidence of a failure.
+test fn a_clean_record_collects_no_unit_even_when_the_manager_shows_it_ended() -> Bool {
+  match host_held_state_unit_admission(record: succeeded_record(), loaded: AttemptUnitFinished { exit_status: "0" }) {
+    HostHeldStateUnitKeep { unit, reason } =>
+      unit == (witness_review_unit() as String) && string_contains(s: reason, pattern: "collects no standing for a unit that did not fail")
+    HostHeldStateUnitCollectable { unit: _, detail: _ } => false
+    HostHeldStateUnitReportUnreadable { unit: _, reason: _ } => false
+  }
+}
+
+// ── WHICH MANAGER THE UNIT RUNS ON, ASKED BEFORE ANY MANAGER IS ASKED ANYTHING ──────────────────
+//
+// The standing rule "never system scope, never a unit belonging to a running lab or prod process" is only real
+// if the collector asks WHICH MANAGER RUNS THE UNIT before it asks that manager anything -- because
+// `attempt_unit_observation` reads either manager and answers the same vocabulary, so a read of the system
+// manager would otherwise look like evidence to a route whose only effect is a user-manager reset. The gate is
+// pure (the prefix row is a declaration), so it is claimed here rather than only in a wet run.
+
+// A WORKER UNIT IS NEVER RESET BY THIS COLLECTOR. Its prefix is the attempt launcher's, and that launcher puts
+// it on the system manager; the collector's only unit effect is `systemctl --user reset-failed`, so the unit is
+// refused with the reason, and it is refused before the system manager was asked whether the unit was live --
+// reading a running prod or lab process's manager is not this collector's business either.
+test fn a_unit_the_attempt_launcher_runs_on_the_system_manager_is_never_reset() -> Bool {
+  match host_held_state_unit_route_gate(unit: witness_attempt_unit()) {
+    HostHeldStateRouteRefused { reason } =>
+      string_contains(s: reason, pattern: "SYSTEM manager")
+        && string_contains(s: reason, pattern: "system scope is out of its bounds")
+    HostHeldStateRouteMayAskUserManager => false
+  }
+}
+
+// A NAME NO LAUNCHER CLAIMS HAS NO MANAGER TO ASK, so it is refused rather than defaulted to the user side.
+// Defaulting an unclaimed name to the user manager is how a reading of the WRONG manager comes to look like
+// evidence about a unit (the note on the prefix row names this as the srv1 lease wedge); the gate refuses it.
+test fn a_unit_no_launcher_prefix_claims_is_refused_before_any_read() -> Bool {
+  match host_held_state_unit_route_gate(unit: "nginx.service" as NonEmptyStr) {
+    HostHeldStateRouteRefused { reason } =>
+      string_contains(s: reason, pattern: "no launcher prefix claims") && string_contains(s: reason, pattern: "none is reset")
+    HostHeldStateRouteMayAskUserManager => false
+  }
+}
+
+// THE POSITIVE CONTROL OF THE GATE: the reviewer unit, whose prefix the user-manager row claims, reaches the
+// live read. Without this the two refusals above would pass with a gate that refused everything.
+test fn a_unit_the_user_manager_runs_reaches_the_live_read() -> Bool {
+  match host_held_state_unit_route_gate(unit: witness_review_unit()) {
+    HostHeldStateRouteMayAskUserManager => true
+    HostHeldStateRouteRefused { reason: _ } => false
+  }
+}
+
+// ── EVERY EFFECT THE DRY RUN REPORTS IS "NOT ATTEMPTED" ─────────────────────────────────────────
+//
+// WHAT THIS INSPECTS, SAID PLAINLY: the effect DISPOSITION the production effect fold RETURNS for each released
+// entry -- HostStateEffectNotAttempted, with the dry-run reason, and never a HostStateEffectRan or a refusal. It
+// does not inspect the source of the production dispatcher and cannot: a mutation that deleted an entry while
+// returning "not attempted" would pass this claim and is caught instead by the wet sibling, which checks that
+// its own entries survive the dry run. What it does prove is that no dry-run action carries a host answer, so
+// the report the operator approves against says "would remove" and never "removed".
+test fn a_dry_run_reports_no_effect_attempted_for_any_entry() -> Bool {
+  let policy = short_policy(bound: 200)
+  let readings = [readable(name: "past-a", age_seconds: 10), readable(name: "past-b", age_seconds: 20)]
+  let plan = host_held_state_release_plan(readings: readings, now: run_instant(), policy: policy)
+  let run_actions = host_held_state_effect_run(
+    class: ExitSpoolDoneStage,
+    root_dir: "/instance/attempt-exit-spool/done",
+    mode: HostStateDryRun,
+    now: run_instant(),
+    actions: plan,
+  )
+  count(run_actions) == 2
+    && all(run_actions, a => match a {
+         HostStateReleaseAction { entry, age_seconds: _, effect } =>
+           (entry == "past-a" || entry == "past-b")
+             && match effect {
+                  HostStateEffectNotAttempted { because } => string_contains(s: because, pattern: "this run is a dry run")
+                  HostStateEffectRan => false
+                  HostStateEffectRefused { cause: _ } => false
+                }
+         HostStateKeepAction { entry: _, reason: _ } => false
+         HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+         HostStateUnreadableAction { entry: _, reason: _ } => false
+       })
+}
+
+// ── THE MERGE CANNOT LOSE AN ENTRY ──────────────────────────────────────────────────────────────
+//
+// The report is assembled from two pure halves, so the assembly is where an entry could vanish -- and an entry
+// that vanishes from the report is an entry nobody sees being kept OR removed. One action per name, in listing
+// order, screened names and planned names alike; a candidate the plan carries no decision for is REPORTED, not
+// dropped, and not removed.
+test fn the_merge_carries_one_action_per_name_and_reports_any_without_a_decision() -> Bool {
+  let policy = short_policy(bound: 200)
+  let screened = [
+    HostHeldStateScreened { name: "junk", kind: ScreenReportedUnreadable, reason: "the name is not an exit record this build can decode" },
+    HostHeldStateCandidate { name: "past-a", path: "/instance/attempt-exit-spool/done/past-a" },
+    HostHeldStateScreened { name: "clean", kind: ScreenKept, reason: "its exit record reads the clean result success" },
+  ]
+  let plan = host_held_state_release_plan(readings: [readable(name: "past-a", age_seconds: 10)], now: run_instant(), policy: policy)
+  let merged = host_held_state_merge(screened: screened, plan: plan)
+  count(merged) == 3
+    && match merged |> first() {
+         Present { value: a } => host_held_state_action_name(action: a) == "junk"
+         Absent => false
+       }
+    && match merged |> skip(n: 1) |> first() {
+         Present { value: a } => host_held_state_action_name(action: a) == "past-a"
+         Absent => false
+       }
+    && match merged |> skip(n: 2) |> first() {
+         Present { value: a } => host_held_state_action_name(action: a) == "clean"
+         Absent => false
+       }
+    && match merged |> first() {
+         Present { value: HostStateUnreadableAction { entry: _, reason: _ } } => true
+         Present { value: _ } => false
+         Absent => false
+       }
+    && match merged |> skip(n: 1) |> first() {
+         Present { value: HostStateReleaseAction { entry, age_seconds: _, effect: _ } } => entry == "past-a"
+         Present { value: _ } => false
+         Absent => false
+       }
+    && match merged |> skip(n: 2) |> first() {
+         Present { value: HostStateKeepAction { entry, reason: _ } } => entry == "clean"
+         Present { value: _ } => false
+         Absent => false
+       }
+    && match host_held_state_merge(screened: [HostHeldStateCandidate { name: "undecided", path: "/x/undecided" }], plan: []) |> first() {
+         Present { value: HostStateUnreadableAction { entry, reason } } => entry == "undecided" && string_contains(s: reason, pattern: "an entry with no decision is never removed")
+         Present { value: _ } => false
+         Absent => false
+       }
+}
+
+// ── THE DECLARED FIGURES, AND THE CLASS THAT IS DELIBERATELY UNCOLLECTED ────────────────────────
+//
+// A retention figure is policy, and policy changes only by a named revision trigger (the rows in
+// gunbc.persistent_instance_roots carry theirs). Pinning the figures here is what makes a silent edit to one of
+// them a failing claim rather than a quieter collector; and the uncollected class has to keep naming the reason
+// it has no collector, because a closed set that reads as complete while a class sits in it uncollected is the
+// failure this node exists to prevent.
+// ── THE ROADMAP SERVE PATH'S LEAKED SNAPSHOT WORKTREES (LEAF D) ─────────────────────────────────
+//
+// THE CLASS THE R6 FINDING FOUND. The roadmap serve path opens a private event snapshot under /tmp, reads it
+// inside one bounded read, and is meant to remove it itself. When the removal does not happen the leak is
+// recorded NOWHERE (gunbc.roadmap.roadmap_served_observation), and eighteen such directories had accumulated on
+// srv1 by 2026-12-12. The collector's per-run report is what makes that leak visible from now on, and a leak it
+// cannot remove stays reported until it is gone. What is claimed here is the class's decision surface — its
+// name admission, its age decision, and the retention row against the read bound it is compared with. The drain
+// that lists a real directory, stats it and removes from it is the wet sibling's, over a root the claim makes.
+//
+// THE ONE PREMISE, STATED ONCE. "A snapshot this old is not read by a running instance" rests on nothing but
+// the retention being far above the bound on that read: the bound is the dashboard serve wall limit
+// (gunbc.live_deploy.spec::dashboard_serve_wall_limit, 119_999 ms), so the claim below pins the retention above
+// whole seconds rounded UP from that figure. A directory's mtime says nothing about who is READING it — it
+// moves when entries are added, removed or renamed — so the re-stat in the effect is a guard against a
+// concurrent WRITER and is never claimed as a reader guard.
+
+data witness_snapshot_digest: String = "0123456789abcdef"
+data witness_snapshot_suffix: String = "Ab3dEfGhIj"
+
+// A name the carrier itself would mint: the stem, a 16-character lower-hex namespace digest, a dot, and
+// mktemp's ten-character alnum suffix (gunbc.roadmap.roadmap_event_carrier::roadmap_event_snapshot_path_is_private).
+fn private_snapshot_name() -> String {
+  join(["gunbc-roadmap-event-snapshot.", witness_snapshot_digest, ".", witness_snapshot_suffix], "")
+}
+
+// THE SERVE READ BOUND, IN WHOLE SECONDS ROUNDED UP: 119_999 ms -> 120. The figure is named with its source
+// above; the claim compares against it so a narrowing of the retention that would cross the bound fails here.
+data witness_serve_read_bound_seconds: Int = 120
+
+test fn the_snapshot_retention_is_days_above_the_serve_read_bound() -> Bool {
+  let retention = host_held_state_retention_seconds(policy: host_held_state_retention(class: RoadmapEventSnapshotWorktree))
+  host_held_state_roadmap_event_snapshot_retention_days == 1
+    && retention == 1 * a_day()
+    && retention > witness_serve_read_bound_seconds
+    && host_held_state_retention(class: RoadmapEventSnapshotWorktree).max_entries_per_run == host_held_state_collection_max_entries_per_run
+}
+
+// The root is DERIVED from the carrier's stem, not restated: a collector whose root drifted from where the
+// carrier writes would list a directory that holds no leak, and the claim below is what catches that drift.
+test fn the_snapshot_root_is_the_directory_the_carrier_writes_into() -> Bool {
+  host_held_state_snapshot_root() == "/tmp"
+    && starts_with(s: roadmap_event_snapshot_stem, prefix: join([host_held_state_snapshot_root(), "/"], ""))
+}
+
+// CONTROL 3 FOR THIS CLASS, SPLIT INTO ITS TWO WAYS OF BEING UNREADABLE. A name outside the private shape is
+// reported and never removed -- and the shape is what keeps this collector from touching a directory it does not
+// own, including the eighteen already on srv1 and anything a foreign principal placed in the same directory.
+test fn a_snapshot_name_outside_the_private_shape_is_reported_and_never_removed() -> Bool {
+  let foreign = [
+    // the shape the leak had before the private-repository carrier: the stem and something, no digest and no
+    // mktemp suffix. This is the family the srv1 pile of 2026-12-12 belongs to.
+    "gunbc-roadmap-event-snapshot.deadbeef",
+    // right shape, wrong digest width and wrong suffix width.
+    "gunbc-roadmap-event-snapshot.deadbeef.Ab3dEfGhIj",
+    "gunbc-roadmap-event-snapshot.0123456789abcdef.Ab3d",
+    // a traversing name that BEGINS like a snapshot: the shape check is what keeps it from becoming a path.
+    join(["gunbc-roadmap-event-snapshot.", witness_snapshot_digest, ".", witness_snapshot_suffix, "/../../../etc"], ""),
+    // and something plainly not the serve path's.
+    "systemd-private-0123456789abcdef-timedated.service",
+  ]
+  all(foreign, n => match host_held_state_screen(class: RoadmapEventSnapshotWorktree, root_dir: "/tmp", name: n) {
+    HostHeldStateScreened { name: seen, kind: k, reason } =>
+      seen == n && k == ScreenReportedUnreadable && string_contains(s: reason, pattern: "not the private event-snapshot shape")
+    HostHeldStateCandidate { name: _, path: _ } => false
+  })
+}
+
+// AN ADMITTED NAME BECOMES A PATH ONLY UNDER THE ROOT THE CARRIER NAMES. The second half is the property that
+// makes a mis-set root safe: with any other root the same name is reported instead of admitted, so a collector
+// pointed at a directory that holds no leak removes nothing from it -- it reports that directory's every entry.
+test fn a_private_snapshot_name_is_admitted_only_under_the_root_the_carrier_names() -> Bool {
+  match host_held_state_screen(class: RoadmapEventSnapshotWorktree, root_dir: "/tmp", name: private_snapshot_name()) {
+    HostHeldStateCandidate { name, path } =>
+      name == private_snapshot_name() && path == join(["/tmp/", private_snapshot_name()], "")
+    HostHeldStateScreened { name: _, kind: _, reason: _ } => false
+  }
+    && match host_held_state_screen(class: RoadmapEventSnapshotWorktree, root_dir: "/var/tmp", name: private_snapshot_name()) {
+         HostHeldStateScreened { name: seen, kind: k, reason: _ } =>
+           seen == private_snapshot_name() && k == ScreenReportedUnreadable
+         HostHeldStateCandidate { name: _, path: _ } => false
+       }
+}
+
+// THE CLASS'S OWN THREE CONTROLS, over its own retention row: a fresh snapshot is kept, a leaked one is
+// released and reported with its age, and one the host will not state is reported and never removed. The last
+// of the three is a discriminating control: the red sends it into the removal set.
+test fn a_snapshot_inside_its_retention_is_kept() -> Bool {
+  let policy = host_held_state_retention(class: RoadmapEventSnapshotWorktree)
+  let fresh = readable(name: private_snapshot_name(), age_seconds: 60)
+  match host_held_state_decide(reading: fresh, now: run_instant(), policy: policy) {
+    HostHeldStateKeepInsideRetention { name, age_seconds } =>
+      name == private_snapshot_name() && age_seconds == 60
+    HostHeldStateKeepClockBehind { name: _, age_seconds: _ } => false
+    HostHeldStateReleasePastRetention { name: _, age_seconds: _ } => false
+    HostHeldStateReportUnreadable { name: _, reason: _ } => false
+  }
+}
+
+test fn a_snapshot_past_its_retention_is_released_and_reported() -> Bool {
+  let policy = host_held_state_retention(class: RoadmapEventSnapshotWorktree)
+  let leaked = readable(name: private_snapshot_name(), age_seconds: 2 * a_day())
+  match host_held_state_decide(reading: leaked, now: run_instant(), policy: policy) {
+    HostHeldStateReleasePastRetention { name, age_seconds } =>
+      name == private_snapshot_name()
+        && age_seconds == 2 * a_day()
+        && all(host_held_state_release_plan(readings: [leaked], now: run_instant(), policy: policy), a => match a {
+             HostStateReleaseAction { entry, age_seconds: seen, effect } =>
+               entry == private_snapshot_name()
+                 && seen == 2 * a_day()
+                 && match effect {
+                      HostStateEffectNotAttempted { because } => string_contains(s: because, pattern: "a plan performs no effect")
+                      HostStateEffectRan => false
+                      HostStateEffectRefused { cause: _ } => false
+                    }
+             HostStateKeepAction { entry: _, reason: _ } => false
+             HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+             HostStateUnreadableAction { entry: _, reason: _ } => false
+           })
+    HostHeldStateKeepInsideRetention { name: _, age_seconds: _ } => false
+    HostHeldStateKeepClockBehind { name: _, age_seconds: _ } => false
+    HostHeldStateReportUnreadable { name: _, reason: _ } => false
+  }
+}
+
+test fn an_unreadable_snapshot_is_reported_and_never_removed() -> Bool {
+  let policy = host_held_state_retention(class: RoadmapEventSnapshotWorktree)
+  let unreadable = HostHeldStateEntryUnreadable { name: private_snapshot_name(), reason: "stat refused: the entry vanished between the listing and the read" }
+  match host_held_state_decide(reading: unreadable, now: run_instant(), policy: policy) {
+    HostHeldStateReportUnreadable { name, reason } =>
+      name == private_snapshot_name()
+        && string_contains(s: reason, pattern: "stat refused")
+        && match host_held_state_release_plan(readings: [unreadable], now: run_instant(), policy: policy) |> first() {
+             Present { value: HostStateUnreadableAction { entry, reason: r } } =>
+               entry == private_snapshot_name() && string_contains(s: r, pattern: "stat refused")
+             Present { value: _ } => false
+             Absent => false
+           }
+    HostHeldStateKeepInsideRetention { name: _, age_seconds: _ } => false
+    HostHeldStateKeepClockBehind { name: _, age_seconds: _ } => false
+    HostHeldStateReleasePastRetention { name: _, age_seconds: _ } => false
+  }
+}
+
+// THE SAME DISPOSITION READ ON THIS CLASS, WHICH IS A DIFFERENT ROOT AND A DIFFERENT EFFECT ARM: every effect
+// the snapshot dry run reports is not attempted. Claimed separately because the arms differ, and because this is
+// the mode the first srv1 pass runs in. Like its sibling above, this inspects the RETURNED disposition; the wet
+// sibling is what shows nothing was removed from a real root.
+test fn a_snapshot_dry_run_reports_no_effect_attempted() -> Bool {
+  let policy = host_held_state_retention(class: RoadmapEventSnapshotWorktree)
+  let leaked = readable(name: private_snapshot_name(), age_seconds: 3 * a_day())
+  let plan = host_held_state_release_plan(readings: [leaked], now: run_instant(), policy: policy)
+  let run_actions = host_held_state_effect_run(
+    class: RoadmapEventSnapshotWorktree,
+    root_dir: "/tmp",
+    mode: HostStateDryRun,
+    now: run_instant(),
+    actions: plan,
+  )
+  count(run_actions) == 1
+    && all(run_actions, a => match a {
+         HostStateReleaseAction { entry, age_seconds: _, effect } =>
+           entry == private_snapshot_name()
+             && match effect {
+                  HostStateEffectNotAttempted { because } => string_contains(s: because, pattern: "this run is a dry run")
+                  HostStateEffectRan => false
+                  HostStateEffectRefused { cause: _ } => false
+                }
+         HostStateKeepAction { entry: _, reason: _ } => false
+         HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+         HostStateUnreadableAction { entry: _, reason: _ } => false
+       })
+}
+
+test fn the_retention_rows_carry_the_declared_figures() -> Bool {
+  host_held_state_exit_spool_done_retention_days == 30
+    && host_held_state_failed_attempt_unit_retention_days == 7
+    && host_held_state_collection_max_entries_per_run == 200
+    && host_held_state_retention_seconds(policy: host_held_state_retention(class: ExitSpoolDoneStage)) == 30 * a_day()
+    && host_held_state_retention_seconds(policy: host_held_state_retention(class: FailedAttemptUnit)) == 7 * a_day()
+    && host_held_state_roadmap_event_snapshot_retention_days == 1
+    && host_held_state_retention_seconds(policy: host_held_state_retention(class: RoadmapEventSnapshotWorktree)) == 1 * a_day()
+    && host_held_state_retention(class: ExitSpoolDoneStage).max_entries_per_run == 200
+    && match host_held_state_retention(class: FailedAttemptUnit) {
+         HostHeldStateRetention { class: c, retention: _, max_entries_per_run: _ } => c == FailedAttemptUnit
+       }
+}
+
+test fn the_uncollected_classes_are_declared_with_their_reasons() -> Bool {
+  string_contains(s: host_held_state_uncollected_reason(class: ComputeSeatPartitionedExitSpoolDone), pattern: "uid-partitioned")
+    && string_contains(s: host_held_state_uncollected_reason(class: ComputeSeatPartitionedExitSpoolDone), pattern: "compute seat")
+    && string_contains(s: host_held_state_uncollected_reason(class: ExitSpoolRefusedStage), pattern: "the drain refused and already reported")
+    && string_contains(s: host_held_state_uncollected_reason(class: ExitSpoolWithheldStage), pattern: "neither done nor refused")
+}
+
+
+// THE ENTRY'S EXIT MAPPING. The run route (`gunbc run --entry ... --function ...`) maps ONLY a ProcessExit to an
+// exit status: an entry returning any other type is refused by the host before the verdict reaches a terminal.
+// That was found by running the entry on its own route at 3de918cb4a5, where the dry-run entry returned its
+// outcome value and the route printed "error: function `host_held_state_dry_run_report` returned
+// `HostHeldStateDryRunOutcome`, not `ProcessExit`... status: refused" and exited 2 after writing the report -- and
+// the whole wet dry-run set stayed green over it, because a claim is asked a Bool and is never asked what the
+// ENTRY's host will accept from it. So the mapping the entry is made of is claimed here, over supplied outcomes,
+// and the route itself is evidenced by execution on the dev host.
+
+fn rw_exit_is_success(exit: ProcessExit) -> Bool {
+  match exit {
+    ExitSuccess => true
+    ExitFailure { code: _, reason: _ } => false
+  }
+}
+
+fn rw_exit_reason(exit: ProcessExit) -> String {
+  match exit {
+    ExitSuccess => ""
+    ExitFailure { code: _, reason: r } => r
+  }
+}
+
+// THE POSITIVE: a report written by a run that actually ran is the document an operator approves against, and
+// the entry's verdict is success. Fails if the success arm ever stops being success.
+test fn the_dry_run_entry_reports_success_for_a_written_report_from_a_run_that_ran() -> Bool {
+  rw_exit_is_success(exit: host_held_state_dry_run_exit(outcome: HostHeldStateDryRunWritten {
+    report_path: "/tmp/gunbc-host-held-state-dry-run-srv1-live-1797000000.report",
+    ran: true,
+  }))
+}
+
+// A REFUSAL IS A FAILURE THAT CARRIES ITS REASON. The refusal reason must survive to the exit, not flatten to a
+// bare non-zero: the operator reads it to learn the route never read the host at all. Fails on a mapping that
+// answers success, and on one that drops the reason.
+test fn the_dry_run_entry_maps_a_refusal_to_a_failure_that_carries_the_reason() -> Bool {
+  let verdict = host_held_state_dry_run_exit(outcome: HostHeldStateDryRunRefused {
+    reason: "no declared instance is named srv1-typo; this route reads only the roots a declared instance declares",
+  })
+  !rw_exit_is_success(exit: verdict)
+    && string_contains(s: rw_exit_reason(exit: verdict), pattern: "no declared instance is named srv1-typo")
+}
+
+// A WRITTEN REPORT FROM A REFUSED RUN IS NOT A SUCCESS. The file exists, but it names a class UNOBSERVED, and it
+// is the document an operator would approve an srv1 removal against -- so the exit must say the run did not
+// observe what it was asked to. THIS IS THE ARM THE LEAF-C RED INVERTS.
+test fn the_dry_run_entry_maps_a_written_report_from_a_refused_run_to_a_failure() -> Bool {
+  let verdict = host_held_state_dry_run_exit(outcome: HostHeldStateDryRunWritten {
+    report_path: "/tmp/gunbc-host-held-state-dry-run-srv1-live-1797000001.report",
+    ran: false,
+  })
+  !rw_exit_is_success(exit: verdict)
+    && string_contains(s: rw_exit_reason(exit: verdict),
+         pattern: "gunbc-host-held-state-dry-run-srv1-live-1797000001.report")
+    && string_contains(s: rw_exit_reason(exit: verdict), pattern: "UNOBSERVED")
+}

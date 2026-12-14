@@ -168,7 +168,7 @@ import gunbc.roadmap.roadmap_operator_acceptance {
 }
 import gunbc.roadmap.roadmap_status { TicketFields, line_ticket, red_observation_validate, red_kind_parse, RedKind, RedKindOutcome, KindNamed, KindUnrecognized, RedObsBuilt, RedObsRefused, RedObservationCause, RedAtAbsent, GreenAtAbsent, RedAtMalformed, GreenAtMalformed, RedAtEqualsGreenAt, MainNamesBase, MainNamesRef, ProbeNoBase, ProbeNoRef, RedBaseMalformed, RedBaseEqualsRedAt, ProbeRefMalformed }
 import gunbc.roadmap.roadmap_spawner { doc_all_nodes }
-import gunbc.roadmap.roadmap_model { RoadmapNode }
+import gunbc.roadmap.roadmap_model { RoadmapNode, ClaimGrain }
 import extdeps.github.pulls
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, json_object_unique_member, JsonMemberFound }
 import extdeps.languages.json.emit { JsonValue, JsonString, JsonObject, JsonArray, JsonNumber, JsonBool }
@@ -185,10 +185,18 @@ import gunbc.roadmap.roadmap_site_surface_render {
   roadmap_site_daily_url_path,
 }
 import gunbc.roadmap.roadmap_served_observation {
-  DailyPage, AttemptsJson, WorkflowJson, SessionsJson, StandingsJson, ProjectionJson,
+  DailyPage, AttemptsJson, WorkflowJson, SessionsJson, StandingsJson, ProjectionJson, ClaimBalanceJson,
   served_observation_surface_response_for_instance,
   served_attempt_revision_observations, served_current_revision_hex,
   served_observation_standing_response_for_instance,
+}
+// THE TYPED READINESS PROBE, mounted as one route beside /healthz and answered by the module that
+// owns the question (gunbc.roadmap.roadmap_serve_readiness). It is NOT a second healthz: /healthz
+// stays the startup fingerprint, answered from rendered bytes before the evaluator; /readyz is read
+// FRESH — the index on disk, the event law, the clock — and so is answered by the evaluator, which is
+// why it is the deploy's judgement and not a five-second lab probe.
+import gunbc.roadmap.roadmap_serve_readiness {
+  roadmap_serve_readiness_path, roadmap_serve_readiness_response_over,
 }
 import gunbc.roadmap.roadmap_event_carrier {
   RoadmapEventCarrierLayout,
@@ -349,6 +357,7 @@ type RoadmapServeHandler
   | SpecimenPageHandler
   | DispatchJsonHandler
   | HealthzHandler
+  | RoadmapServeReadinessHandler
   | DashboardInstanceHandler
   | ProviderReadinessHandler
   | BeltDispatchHandler
@@ -359,6 +368,7 @@ type RoadmapServeHandler
   | ObservationJsonHandler
   | StandingsJsonHandler
   | ProjectionJsonHandler
+  | ClaimBalanceJsonHandler
   | BeltStopHandler
   | BeltPublishHandler
   | ApprovalBrokerCutoverHandler { route: ApprovalBrokerHandler }
@@ -436,6 +446,7 @@ fn roadmap_serve_own_route_specs() -> List<ServedRouteSpec<RoadmapServeHandler>>
     ServedRouteSpec { method: GET, raw: specimen_route_path, handler: SpecimenPageHandler },
     ServedRouteSpec { method: GET, raw: roadmap_site_dispatch_url_path as String, handler: DispatchJsonHandler },
     ServedRouteSpec { method: GET, raw: roadmap_site_health_path as String, handler: HealthzHandler },
+    ServedRouteSpec { method: GET, raw: roadmap_serve_readiness_path as String, handler: RoadmapServeReadinessHandler },
     ServedRouteSpec { method: GET, raw: "/instance.json", handler: DashboardInstanceHandler },
     ServedRouteSpec { method: GET, raw: "/provider.json", handler: ProviderReadinessHandler },
     ServedRouteSpec { method: GET, raw: "/sessions.json", handler: SessionsJsonHandler },
@@ -444,6 +455,7 @@ fn roadmap_serve_own_route_specs() -> List<ServedRouteSpec<RoadmapServeHandler>>
     ServedRouteSpec { method: GET, raw: "/observation.json", handler: ObservationJsonHandler },
     ServedRouteSpec { method: GET, raw: "/standings.json", handler: StandingsJsonHandler },
     ServedRouteSpec { method: GET, raw: "/projection.json", handler: ProjectionJsonHandler },
+    ServedRouteSpec { method: GET, raw: "/claim-balance.json", handler: ClaimBalanceJsonHandler },
     ServedRouteSpec { method: GET, raw: roadmap_dispatch_asset_path, handler: DispatchAssetHandler },
     ServedRouteSpec { method: POST, raw: "/dispatch/\{node_id\}", handler: BeltDispatchHandler },
     ServedRouteSpec { method: GET, raw: "/issue/\{node_id\}", handler: IssueDetailPageHandler },
@@ -723,6 +735,32 @@ fn serve_after_human_write(
   }
 }
 
+// WHAT THE DISPATCH DECLARES, decided from the request's own form BEFORE anything launches: the same
+// three coordinates the assign route takes (leaf_stage, leaf_piece, leaf_member), through the one parser
+// (gunbc.roadmap.roadmap_event_log roadmap_claim_grain_parse) and the one grain guard
+// (gunbc.roadmap.roadmap_decomposition roadmap_claimed_grain_admissible) every other Claimed producer asks.
+// It is a function of the request's TEXT, so the route's declaration law is witnessable without a server,
+// a filesystem or a plan read — and the route has no other way to reach a launch: the three arms below are
+// the only doors, and a dispatch that cannot say which leaf it dispatches is refused with the guard's own
+// reason rather than launching one nobody declared (ruling gunbc.design_ruling::automatic_dispatch_declares_the_leaf_it_dispatches_2026_12_11).
+// THE BLANK IS NOT A FOURTH ARM: three blank fields parse as Pathless and the GUARD decides whether that
+// is the item's fact, so "no leaf declared" is answered by the decomposition authority, never by this file.
+type ServeDispatchClaimDeclaration
+  = ServeDispatchLeafDeclared { grain: ClaimGrain }
+  | ServeDispatchLeafMalformed { field: String, why: String }
+  | ServeDispatchLeafRefused { reason: String }
+
+fn serve_dispatch_claim_declaration(node_id: String, leaf_stage: String, leaf_piece: String, leaf_member: String) -> ServeDispatchClaimDeclaration {
+  let node = node_id as NonEmptyStr as RoadmapNodeId
+  match roadmap_claim_grain_parse(node: node, leaf_stage: leaf_stage, leaf_piece: leaf_piece, leaf_member: leaf_member) {
+    Malformed { field, why } => ServeDispatchLeafMalformed { field: field, why: why }
+    Parsed { grain } => match roadmap_claimed_grain_admissible(node: node, grain: grain) {
+      Refused { reason } => ServeDispatchLeafRefused { reason: roadmap_claimed_grain_refusal_text(reason: reason) }
+      Admitted { grain: admitted } => ServeDispatchLeafDeclared { grain: admitted }
+    }
+  }
+}
+
 // THE PLAN IS A THUNK, NOT A VALUE. roadmap_plan_projection reads fabric storage. Passing plan()
 // as an argument forced that Get before human_write_admission, so an AuthAbsent POST was
 // HostEffectRefused (NoMockResponse) instead of 403 — the unauthenticated RED unobserved.
@@ -751,10 +789,32 @@ fn serve_dispatch_handler_response_over(
             body: join(["dispatch executor ", word, " is not a known executor; accepted: ", join(known, ", "), "\n"], ""),
           )
         DispatchExecutorRequestDecoded { request: executor } =>
-          serve_dispatch_with_follow_ups(
-            instance: instance,
-            r: belt_dispatch_node_for_instance_over(instance: instance, plan: plan, node_id: node_id, request: LaunchAutonomous, executor: executor, cause: Operator),
-          )
+          // THE DECLARATION IS ASKED BEFORE THE DISPATCH, and its refusals are the route's own languages:
+          // a malformed coordinate is the caller's malformed request (400), a grain the decomposition
+          // refuses is the standing's refusal (403, the guard's words), and only a declared leaf reaches
+          // the launch. Mirrors the assign route's shape exactly, so a caller that knows one route knows
+          // this one's answers.
+          match serve_dispatch_claim_declaration(
+            node_id: node_id,
+            leaf_stage: issue_form_field(body: request.body, name: "leaf_stage"),
+            leaf_piece: issue_form_field(body: request.body, name: "leaf_piece"),
+            leaf_member: issue_form_field(body: request.body, name: "leaf_member"),
+          ) {
+            ServeDispatchLeafMalformed { field, why } => serve_text_response(
+              status: 400,
+              content_type: text_plain_utf8,
+              body: join(["dispatch refused: the leaf index '", field, "' is malformed: ", why], ""),
+            )
+            ServeDispatchLeafRefused { reason } => serve_text_response(
+              status: 403,
+              content_type: text_plain_utf8,
+              body: join(["dispatch refused: ", reason], ""),
+            )
+            ServeDispatchLeafDeclared { grain } => serve_dispatch_with_follow_ups(
+              instance: instance,
+              r: belt_dispatch_node_for_instance_over(instance: instance, plan: plan, node_id: node_id, request: LaunchAutonomous { grain: grain }, executor: executor, cause: Operator),
+            )
+          }
       }
     }
   })
@@ -1874,6 +1934,10 @@ fn roadmap_serve_invoke_over(
     SpecimenPageHandler => serve_page_response(page: specimen_page())
     DispatchJsonHandler => serve_text_response(status: 200, content_type: application_json_utf8, body: roadmap_site_dispatch_json_body_over(plan: plan()))
     HealthzHandler => roadmap_serve_healthz_response(release_revision: release_revision)
+    // THE TYPED READINESS ANSWER, judged under the plan THIS entry was given: a refused plan is a
+    // refused readiness, never a ready one (roadmap_serve_readiness_probe's first gate).
+    RoadmapServeReadinessHandler =>
+      roadmap_serve_readiness_response_over(instance: instance, plan: plan())
     DashboardInstanceHandler =>
       serve_text_response(
         status: 200,
@@ -1907,6 +1971,7 @@ fn roadmap_serve_invoke_over(
     ObservationJsonHandler => served_observation_standing_response_for_instance(instance: instance)
     StandingsJsonHandler => serve_standings_response_for_instance(instance: instance)
     ProjectionJsonHandler => serve_projection_response_for_instance(instance: instance)
+    ClaimBalanceJsonHandler => serve_claim_balance_response_for_instance(instance: instance)
     BeltStopHandler => serve_stop_handler_response_for_instance(instance: instance, params: params, request: request)
     BeltPublishHandler => serve_publish_handler_response_for_instance(instance: instance, params: params, request: request)
     ApprovalBrokerCutoverHandler { route: r } =>
@@ -2049,6 +2114,17 @@ fn serve_projection_response_for_instance(
   instance: HostDashboardInstance,
 ) -> ServeHttpResponse {
   served_observation_surface_response_for_instance(instance: instance, kind: ProjectionJson)
+}
+
+// GET /claim-balance.json: the claim ledger's balance over the event log — open claims, re-claims over
+// an open claim, and unestablished histories, kept distinct — served BESIDE /standings.json from the
+// same tick's stored observation (gunbc.roadmap.roadmap_claim_balance_document). A log the carrier could
+// not read is served as the surface's own refusal body, never as a ledger of zeroes; before the tick has
+// produced it the surface read refuses (a located 503), never a fabricated document.
+fn serve_claim_balance_response_for_instance(
+  instance: HostDashboardInstance,
+) -> ServeHttpResponse {
+  served_observation_surface_response_for_instance(instance: instance, kind: ClaimBalanceJson)
 }
 
 fn serve_sessions_response_for_instance(

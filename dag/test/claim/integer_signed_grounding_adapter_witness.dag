@@ -6,7 +6,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, RunnerFixtureManifest, CensusSelector,
   inline_fixture_module_at, manifest_fixture,
   row_count, selector_all_blocking, selector_classes, severity_blocking,
-  cmp_eq, cmp_at_least,
+  cmp_eq, cmp_at_least, measure_occurrences,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -49,19 +49,19 @@ test data the_canonical_signed_coproduct_compiles_clean: CompileFixtureRow =
   row_count(
     fixture: compile_integer(integer_source: "module std.integer\n\nimport std.nat { Nat }\n\ntype Int = NonNegative { n: Nat } | Negative { pred: Nat }\n"),
     selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 0)
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
 test data a_product_carrier_under_the_signed_row_refuses: CompileFixtureRow =
   row_count(
     fixture: compile_integer(integer_source: "module std.integer\n\nimport std.nat { Nat }\n\ntype Int {\n  n: Nat\n}\n"),
     selector: grounding_selector(),
-    cmp: cmp_at_least(), k: 1)
+    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 
 test data an_opaque_carrier_under_the_signed_row_refuses: CompileFixtureRow =
   row_count(
     fixture: compile_integer(integer_source: "module std.integer\n\ntype Int\n"),
     selector: grounding_selector(),
-    cmp: cmp_at_least(), k: 1)
+    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 
 // Arms named by the row but declared in the other order still compile clean: the adapter finds each
 // arm by the constructor the row names.
@@ -69,4 +69,4 @@ test data the_coproduct_declared_in_the_other_order_compiles_clean: CompileFixtu
   row_count(
     fixture: compile_integer(integer_source: "module std.integer\n\nimport std.nat { Nat }\n\ntype Int = Negative { pred: Nat } | NonNegative { n: Nat }\n"),
     selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 0)
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())

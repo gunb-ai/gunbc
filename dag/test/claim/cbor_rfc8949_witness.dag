@@ -101,6 +101,29 @@ test fn appendix_a_map_decode() -> Bool {
     )
 }
 
+// DETERMINISTIC MAP KEY ORDER (§4.2.1). THE RED INPUT is {"b": 1, "a": 2} -- a2 61 62 01 61 61 02 --
+// whose keys are written 61 62 then 61 61, the second sorting BELOW the first, so the document is not
+// the deterministic encoding of any map: it refuses at the second key's initial byte (offset 4; the
+// map head occupies offset 0 and the first key starts at 1) and names that key's index in the map (1).
+// THE BRACKET is the same map written in order -- a2 61 61 01 61 62 82 02 03, the row Appendix A
+// carries and appendix_a_map_decode pins -- which still decodes: a wall that refused every map would
+// look like a wall that works, so the pair is the claim. The comparison is over the OCTETS each key was
+// written in, not over the decoded values, because §4.2.1 orders encodings: a key written with a
+// non-shortest argument sorts where its bytes say it sorts, and here it refuses rather than being
+// re-sorted into a value order the sender never wrote.
+test fn out_of_order_map_keys_refuse() -> Bool {
+  let swapped = [162, 97, 98, 1, 97, 97, 2]
+  let ordered = [162, 97, 97, 1, 97, 98, 130, 2, 3]
+  match cbor_refuses(octets: swapped) {
+    Present { value: extdeps.standards.rfc_8949.CborMapKeyOrderRefused { at: 4, entry: 1 } } =>
+      match cbor_refuses(octets: ordered) {
+        Absent => true
+        _ => false
+      }
+    _ => false
+  }
+}
+
 // 0xc11a514b67b0 -> 1(1363896240): a tagged unsigned.
 test fn appendix_a_tagged_decode() -> Bool {
   cbor_decodes_to(octets: [193, 26, 81, 75, 103, 176], expected: CborTagged { tag: 1, item: CborUnsigned { value: 1363896240 } })

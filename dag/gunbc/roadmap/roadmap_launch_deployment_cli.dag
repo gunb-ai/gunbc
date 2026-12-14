@@ -33,6 +33,9 @@ import gunbc.fleet.fleet_converge_receipt {
   read_fleet_converge_plan_receipt_at, FleetConvergePlanReceiptDecoded, FleetConvergePlanReceiptUnreadable,
   read_fleet_converge_apply_receipt_at, FleetConvergeApplyReceiptDecoded, FleetConvergeApplyReceiptUnreadable,
 }
+import gunbc.fleet.fleet_plan_artifact_location {
+  resolve_fleet_converge_plan_artifact_dir, Resolved, EnvAbsent, EnvEmpty,
+}
 import gunbc.fleet.fleet_converge_plan_cli { observe_host_short_wet }
 import gunbc.live_deploy.apply_receipt {
   live_deploy_apply_receipt_artifact_path_for,
@@ -90,7 +93,9 @@ import gunbc.live_deploy.unit_standing {
 }
 import gunbc.deploy_transition { ActuationStanding, ActuationPermitted, ActuationInhibited, ActuationStandingUnreadable, transition_actuation_standing }
 import gunbc.deploy_transition_store { transition_inhibition_store }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, prod_role_realization_refusal_detail }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  HostDashboardInstance, prod_role_realization_refusal_detail, dashboard_instance_spawn_mode,
+}
 import gunbc.roadmap.roadmap_belt_actuate {
   belt_tick_receipt_read_for_instance, BeltTickReceiptPresent, BeltTickReceiptAbsent, BeltTickReceiptUnreadable,
   belt_footprint_admission_for_instance, belt_provider_preflight_for_instance,
@@ -638,7 +643,7 @@ fn rlm_launch_deployment_receipt_bound(
     candidate_tree_oid: candidate_tree,
     host: rlm_receipt_host,
     active_instance: instance.instance_id as String,
-    spawn_mode: instance.belt_spawn_mode,
+    spawn_mode: dashboard_instance_spawn_mode(instance: instance),
     service_principal: spec.service.service_user as String,
     repository: gunbc_repository.full_name,
     workflow_path: rlm_workflow_file_path(),
@@ -650,9 +655,13 @@ fn rlm_launch_deployment_receipt_bound(
   let routed_base = rlm_routed_base_url(spec: spec)
   let opened = window_snapshot(context: context, instance: instance, routed_base: routed_base)
   let origin_main = read_remote_main_hex()
-  let plan = match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path) {
-    FleetConvergePlanReceiptDecoded { receipt: p } => PlanReceiptRead { receipt: p }
-    FleetConvergePlanReceiptUnreadable { reason: why } => PlanReceiptUnreadable { reason: why }
+  let plan = match resolve_fleet_converge_plan_artifact_dir() {
+    EnvAbsent { env_name } => PlanReceiptUnreadable { reason: join(["ArtifactDirEnvAbsent: ", env_name], "") }
+    EnvEmpty { env_name } => PlanReceiptUnreadable { reason: join(["ArtifactDirEnvEmpty: ", env_name], "") }
+    Resolved { dir } => match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path(dir: dir)) {
+      FleetConvergePlanReceiptDecoded { receipt: p } => PlanReceiptRead { receipt: p }
+      FleetConvergePlanReceiptUnreadable { reason: why } => PlanReceiptUnreadable { reason: why }
+    }
   }
   let apply = match read_fleet_converge_apply_receipt_at(path: fleet_converge_apply_receipt_path) {
     FleetConvergeApplyReceiptDecoded { receipt: a } => ApplyReceiptRead { receipt: a }

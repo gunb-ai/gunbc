@@ -5588,10 +5588,32 @@ fn parse_caret_expr(tokens: TokenStream, ctx: ParseContext) -> ExprResult {
       if has_err(err: r2.err) { return ExprResult { expr: dummy_expr, tokens: r2.tokens, ctx: r.ctx, err: r2.err } }
       let call_span = make_file_span(file: span.file, start: span.start, end: r2.token.span.end)
       let callee_mint = mint_parsed_node_identity(ctx: r.ctx, at: AtToken { span: span })
-      let callee = make_named_expr_node(occurrence_identity: callee_mint.identity, name: "discriminant", expr_data: ExprVar { binding_kind: none }, children: [], inferred: none, span: call_span, name_span: kernel_span(name: "discriminant"))
-      let call_mint = mint_parsed_node_identity(ctx: callee_mint.ctx, at: FromToken { start: span, to: r2.tokens })
-      let call = make_call_expr(occurrence_identity: call_mint.identity, lhs: callee, args: [r.expr], span: call_span, source_indices: ctx.source_indices)
-      ExprResult { expr: call, tokens: r2.tokens, ctx: call_mint.ctx, err: none }
+      // CANONICAL QUALIFIED REFERENCE AT THE MINT (route B, stern-ant-257 ruling msg_d0a1d1f3). A compiler-minted
+      // `^(v)` is sugar for a call to std.reflection::discriminant. Under names_without_imports the FULL PATH IS
+      // the reference that carries its declaration, so the parser emits the SAME dotted callee an author writes
+      // (`std.reflection.discriminant(v)` -- population B of the identity waiver, which resolves by identity and is
+      // immune to a same-spelled local because the dotted name never equals the bare `discriminant` body-local key).
+      // The path is built from THE ONE primitive-projection row -- std.primitive_projection
+      // .primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant).declaration
+      // (module_path + "." + decl_name) -- never re-spelled, so the lowered reference and the declaration identity
+      // are one fact. Absent (no projection row) REFUSES with a location; it never guesses a spelling.
+      match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant) {
+        Absent => ExprResult {
+          expr: parse_recovery_expr(span: span, message: "no std.reflection::discriminant primitive projection row"),
+          tokens: r2.tokens, ctx: r.ctx,
+          err: Present { value: parse_error(msg: "no std.reflection::discriminant primitive projection row for primitive_discriminant", span: span) }
+        }
+        Present { value: projection_row } => {
+          let caret_callee_path = concat(concat(projection_row.declaration.module_path, "."), projection_row.declaration.decl_name)
+          let callee = make_named_expr_node(occurrence_identity: callee_mint.identity, name: caret_callee_path, expr_data: ExprVar { binding_kind: none }, children: [], inferred: none, span: call_span, name_span: kernel_span(name: caret_callee_path))
+          let call_mint = mint_parsed_node_identity(ctx: callee_mint.ctx, at: FromToken { start: span, to: r2.tokens })
+          // ONE CARRIER, NOT TWO (condition 5): the identity travels in the qualified path itself, so the call carries
+          // NO separate SourceDeclarationCall stamp -- a second carrier would be a second authority for one call (route A's
+          // mistake). The call is built through the one make_call_expr builder (stern-ant-257 review msg_a2a3003c).
+          let call = make_call_expr(occurrence_identity: call_mint.identity, lhs: callee, args: [r.expr], span: call_span, source_indices: ctx.source_indices)
+          ExprResult { expr: call, tokens: r2.tokens, ctx: call_mint.ctx, err: none }
+        }
+      }
     }
     _ => {
       let found = match next_shape {
@@ -5945,6 +5967,9 @@ fn try_constraint_annotations(tokens: TokenStream, ctx: ParseContext) -> Constra
   }
 }
 
+// ONE CALL-EXPR BUILDER. Every ordinary authored call passes `call_semantics: none` and is byte-identical
+// to before. The compiler-minted caret discriminant is built by parse_caret_expr as the canonical qualified
+// reference `std.reflection.discriminant` (from the one row), so it carries no extra semantics through here.
 fn make_call_expr(occurrence_identity: NodeOccurrenceIdentity, lhs: Node, args: List<Node>, span: SourceSpan, source_indices: Map<String, NewlineIndex>) -> Node {
   match lhs.expr_data {
     ExprVar { binding_kind: _ } => make_named_expr_node(occurrence_identity: occurrence_identity, name: expr_var_name_at(texpr: lhs, source_indices: source_indices), expr_data: ExprCall { call_semantics: none, descent_evidence: none }, children: args, inferred: none, span: lhs.span, name_span: node_name_span(n: lhs))

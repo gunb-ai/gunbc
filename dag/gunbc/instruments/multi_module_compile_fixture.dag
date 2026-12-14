@@ -478,7 +478,7 @@ type CensusPairRelation
   = HistogramsEqual
   | BlockingHistogramsEqual
   | DifferByExactlyKey { key: CensusRelationKey }
-  | CountDelta { selector: CensusSelector, cmp: CensusDeltaCmp, k: Int }
+  | CountDelta { selector: CensusSelector, cmp: CensusDeltaCmp, k: Int, measure: CensusMeasure }
 
 // THE COMPARATORS the red-minus-baseline blocking delta uses in the corpus (`== 0`, `== 1`, `>= 1`,
 // `> 0`, `<= 0`). `AtMost` is present only for the `<= 0` not-positive use, which is genuinely different
@@ -493,7 +493,9 @@ type CensusDeltaCmp
 // used. Nothing else parses. A located `== k` at one `(class, subject)` is `Count { Located, Eq, k }`.
 type CensusPredicate
   = ExactBlocking { rows: List<ExpectedCensusRow> }
-  | Count { selector: CensusSelector, cmp: CensusCmp, k: Int }
+  | Count { selector: CensusSelector, cmp: CensusCmp, k: Int, measure: CensusMeasure }
+  | SelectorCountsEq { selector_a: CensusSelector, cmp: CensusCmp, selector_b: CensusSelector }
+  | PrimaryBlockingClass { expected_class: NonEmptyStr }
 
 // THE SEVERITY partition a selector sums over. `any_class_census` (a class filter with NO severity
 // filter) is `Either`; the blocking projections are `Blocking`; an advisory-only wall is `Advisory`. It
@@ -514,12 +516,41 @@ type CensusSelector
   | Classes { classes: List<String>, severity: Severity }
   | Located { diagnostic_class: NonEmptyStr, subject_name: String, severity: Severity }
   | NotLocated { diagnostic_class: NonEmptyStr, subject_name: String, severity: Severity }
+  | Filtered { class_filter: ClassFilter, subject_filter: SubjectFilter, severity: Severity }
+
+// THE TWO AXES of `Filtered`, each independently open or closed. `Located` is `ClassIs` x `SubjectIs`,
+// the class-scoped complement is `ClassIs` x `SubjectIsNot`, a subject-only blocking wall is `ClassAny`
+// x `SubjectIs`, and a class counted anywhere is `ClassIs` x `SubjectAny`. `Any` is a constructor, not
+// an omitted field, so "no filter on this axis" is a thing a claim SAYS rather than a default it falls
+// into; an axis the runner cannot parse is a refusal, never a silent widening.
+type ClassFilter
+  = ClassAny
+  | ClassIs { diagnostic_class: NonEmptyStr }
+
+// The subject axis additionally admits the COMPLEMENT form, which is what makes "a row of this class
+// sits somewhere OTHER than this subject" expressible without a second selector or a literal count.
+type SubjectFilter
+  = SubjectAny
+  | SubjectContains { subject_substring: NonEmptyStr }
+  | SubjectIs { subject_name: String }
+  | SubjectIsNot { subject_name: String }
 
 // THE COMPARATORS a single-census `Count` uses. An observed sum is non-negative, so the corpus's `<= 0`
 // bodies are `Eq { 0 }`; there is no `AtMost` because none is used.
 type CensusCmp
   = CountEq
   | CountAtLeast
+
+// WHAT A COUNT IS TAKEN OVER: the sum of the selected rows' OCCURRENCE counts (`MeasureOccurrences`,
+// the census fold's `count` field grouped per `(class, subject)` row), or the NUMBER OF SELECTED ROWS
+// (`MeasureRows`, the shape the seed route's `count(census_blocking_rows(...))` filtered-row cardinality
+// spelled). The two agree at `Eq 0` and `AtLeast 1` and diverge at `Eq k` (k >= 1), at deltas and at
+// cross-fixture row equality, so the measure is spelled at EVERY `row_count`/`census_relation_count_delta`
+// call: there is no sugar default and a missing measure is a runner parse refusal, never a silent
+// widening to occurrences.
+type CensusMeasure
+  = MeasureOccurrences
+  | MeasureRows
 
 // WHAT THE COMPILE IS EXPECTED TO DECIDE. `EmittedTextExpected` is the accepted arm: zero blocking
 // diagnostics AND the named emitted file carries every `includes` and none of `excludes`.
@@ -927,9 +958,29 @@ fn exact_blocking(rows: List<ExpectedCensusRow>) -> CensusPredicate {
 fn count_predicate(
   selector: CensusSelector,
   cmp: CensusCmp,
-  k: Int
+  k: Int,
+  measure: CensusMeasure
 ) -> CensusPredicate {
-  Count { selector: selector, cmp: cmp, k: k }
+  Count { selector: selector, cmp: cmp, k: k, measure: measure }
+}
+
+// `count(sel_a) cmp count(sel_b)` over ONE fixture. Both selectors are summed over the SAME observed
+// rows of a single compile (never a second fold), so this is the shape for "the number of rows of class
+// X equals the number located at key Y" and its `>=` twin, expressed without a literal count.
+fn selector_counts_eq_predicate(
+  selector_a: CensusSelector,
+  cmp: CensusCmp,
+  selector_b: CensusSelector
+) -> CensusPredicate {
+  SelectorCountsEq { selector_a: selector_a, cmp: cmp, selector_b: selector_b }
+}
+
+// The primary-blocking-class predicate: the census's FIRST blocking row has `diagnostic_class ==
+// expected_class`. Mirrors `guarantee_probe_corpus::observation_is_blocking_refusal` (via
+// `census_primary_observation`, which picks the first blocking row); count ignored, other classes
+// allowed after the primary, no blocking row means not-a-refusal (DidNotHold).
+fn primary_blocking_class_predicate(expected_class: NonEmptyStr) -> CensusPredicate {
+  PrimaryBlockingClass { expected_class: expected_class }
 }
 
 fn selector_all_blocking() -> CensusSelector {
@@ -971,6 +1022,95 @@ fn selector_not_located(
   }
 }
 
+// THE ONE GENERALIZED SELECTION: rows at `severity` passing a class filter AND a subject filter. Every
+// named selector below is a thin call to this one, so no two spellings of the same question can drift
+// apart. An unrunnable census stays the runner's typed CensusNotRunnable, never a sum read as clean.
+fn selector_filtered(
+  class_filter: ClassFilter,
+  subject_filter: SubjectFilter,
+  severity: Severity
+) -> CensusSelector {
+  Filtered {
+    class_filter: class_filter,
+    subject_filter: subject_filter,
+    severity: severity
+  }
+}
+
+fn class_any() -> ClassFilter {
+  ClassAny
+}
+
+fn class_is(diagnostic_class: String) -> ClassFilter {
+  ClassIs { diagnostic_class: diagnostic_class as NonEmptyStr }
+}
+
+fn subject_any() -> SubjectFilter {
+  SubjectAny
+}
+
+fn subject_is(subject_name: String) -> SubjectFilter {
+  SubjectIs { subject_name: subject_name }
+}
+
+fn subject_is_not(subject_name: String) -> SubjectFilter {
+  SubjectIsNot { subject_name: subject_name }
+}
+
+// Substring match on the census row's SUBJECT FIELD only -- never cause text (the census row carries
+// no cause field, so a phrase cannot leak from a diagnostic message). Non-empty by construction: an
+// empty phrase would match every subject and silently widen the claim to the whole census.
+fn subject_contains(subject_substring: String) -> SubjectFilter {
+  SubjectContains { subject_substring: subject_substring as NonEmptyStr }
+}
+
+// CLASS-SCOPED complement of `selector_located`: rows of `diagnostic_class` at `severity` whose subject
+// is NOT `subject_name`. Unlike `selector_not_located` (which spans EVERY class and so is an "only these
+// rows" selector), this keeps the class filter and only relaxes the subject, so
+// `selector_classes_not_located(c, s, Blocking) >= 1` means "at least one blocking row of class `c`
+// sits at some subject other than `(c, s)`" -- the class-scoped strict `count(c) > located-at-(c,s)`.
+fn selector_classes_not_located(
+  diagnostic_class: String,
+  subject_name: String,
+  severity: Severity
+) -> CensusSelector {
+  selector_filtered(
+    class_filter: class_is(diagnostic_class: diagnostic_class),
+    subject_filter: subject_is_not(subject_name: subject_name),
+    severity: severity
+  )
+}
+
+// SUBJECT-ONLY blocking wall: any blocking (or advisory, or either) row whose subject is `subject_name`,
+// whatever its class. `selector_located` cannot ask this -- it requires a class -- and pinning a class
+// would narrow the predicate, which is what this exists to avoid.
+fn selector_subject_located(
+  subject_name: String,
+  severity: Severity
+) -> CensusSelector {
+  selector_filtered(
+    class_filter: class_any(),
+    subject_filter: subject_is(subject_name: subject_name),
+    severity: severity
+  )
+}
+
+// SUBJECT SUBSTRING wall: rows at `severity` whose subject CONTAINS `subject_substring`, whatever their
+// class. This is the shape a naming phrase inside a subject needs (the subject is a type key such as
+// `Primitive(String)`, and the claim is about rows whose key carries a phrase). The match is against
+// the census row's SUBJECT FIELD only -- never cause text. Exact counts stay exact: pair this with
+// `cmp_eq()` and a k, as every census-fold consumer did.
+fn selector_subject_contains(
+  subject_substring: String,
+  severity: Severity
+) -> CensusSelector {
+  selector_filtered(
+    class_filter: class_any(),
+    subject_filter: subject_contains(subject_substring: subject_substring),
+    severity: severity
+  )
+}
+
 fn severity_blocking() -> Severity {
   SeverityBlocking
 }
@@ -991,18 +1131,66 @@ fn cmp_at_least() -> CensusCmp {
   CountAtLeast
 }
 
+fn measure_occurrences() -> CensusMeasure {
+  MeasureOccurrences
+}
+
+fn measure_rows() -> CensusMeasure {
+  MeasureRows
+}
+
 // THE COUNTED ROW. `fixture` is compiled with the census fold, the selector's sum is taken, and `cmp`
 // decides it against `k`. A census that cannot be taken is the runner's typed CensusNotRunnable, never a
 // sum read as clean.
+// `measure` says what the count is taken over -- occurrence sums or selected-row cardinality -- and is
+// spelled at every call: the seed route used both, and they diverge at `Eq k` (k >= 1), at deltas and at
+// cross-fixture row equality.
 fn row_count(
   fixture: RunnerFixtureManifest,
   selector: CensusSelector,
   cmp: CensusCmp,
-  k: Int
+  k: Int,
+  measure: CensusMeasure
 ) -> CompileFixtureRow {
   compile_fixture_row_for(
     fixture: fixture,
-    expectation: CensusExpected { predicate: count_predicate(selector: selector, cmp: cmp, k: k) }
+    expectation: CensusExpected { predicate: count_predicate(selector: selector, cmp: cmp, k: k, measure: measure) }
+  )
+}
+
+// A single-fixture selector-to-selector count comparison. `count(fixture, sel_a) cmp count(fixture,
+// sel_b)`, both sums off the SAME compile's observed rows -- no second fold, no literal count. Mirrors
+// row_count's shape (a CensusExpected row over the fixture), carrying the SelectorCountsEq predicate.
+fn row_selector_counts_eq(
+  fixture: RunnerFixtureManifest,
+  selector_a: CensusSelector,
+  cmp: CensusCmp,
+  selector_b: CensusSelector
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: CensusExpected {
+      predicate: selector_counts_eq_predicate(
+        selector_a: selector_a,
+        cmp: cmp,
+        selector_b: selector_b
+      )
+    }
+  )
+}
+
+// A single-fixture PRIMARY-blocking-class row: holds iff the fixture compile's first blocking row is
+// `expected_class`. This is the runner-route replacement for a guarantee probe's
+// ExpectBlockingRefusal{c} premise, which the count selectors cannot express (they sum, no order).
+fn row_primary_blocking_class(
+  fixture: RunnerFixtureManifest,
+  expected_class: NonEmptyStr
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: CensusExpected {
+      predicate: primary_blocking_class_predicate(expected_class: expected_class)
+    }
   )
 }
 
@@ -1018,8 +1206,8 @@ fn row_blocking_classes_eq(
     fixture: fixture,
     selector: selector_classes(classes: classes, severity: severity_blocking()),
     cmp: cmp_eq(),
-    k: k
-  )
+    k: k,
+    measure: measure_occurrences())
 }
 
 fn row_blocking_classes_at_least(
@@ -1031,8 +1219,8 @@ fn row_blocking_classes_at_least(
     fixture: fixture,
     selector: selector_classes(classes: classes, severity: severity_blocking()),
     cmp: cmp_at_least(),
-    k: k
-  )
+    k: k,
+    measure: measure_occurrences())
 }
 
 fn row_located_blocking_eq(
@@ -1049,8 +1237,8 @@ fn row_located_blocking_eq(
       severity: severity_blocking()
     ),
     cmp: cmp_eq(),
-    k: k
-  )
+    k: k,
+    measure: measure_occurrences())
 }
 
 // THE GENERIC SUGAR, one severity axis. These carry the `Severity` the corpus's `any_class_census`
@@ -1066,8 +1254,8 @@ fn row_classes_eq(
     fixture: fixture,
     selector: selector_classes(classes: classes, severity: severity),
     cmp: cmp_eq(),
-    k: k
-  )
+    k: k,
+    measure: measure_occurrences())
 }
 
 fn row_classes_at_least(
@@ -1080,8 +1268,8 @@ fn row_classes_at_least(
     fixture: fixture,
     selector: selector_classes(classes: classes, severity: severity),
     cmp: cmp_at_least(),
-    k: k
-  )
+    k: k,
+    measure: measure_occurrences())
 }
 
 fn row_located_eq(
@@ -1099,8 +1287,8 @@ fn row_located_eq(
       severity: severity
     ),
     cmp: cmp_eq(),
-    k: k
-  )
+    k: k,
+    measure: measure_occurrences())
 }
 
 // ONE CLAIM, TWO COMPILES. `fixture` is source_a (the row's own module) and `source_b` is the second
@@ -1145,14 +1333,17 @@ fn census_relation_differ_by_exactly_key(
 fn census_relation_count_delta(
   selector: CensusSelector,
   cmp: CensusDeltaCmp,
-  k: Int
+  k: Int,
+  measure: CensusMeasure
 ) -> CensusPairRelation {
-  CountDelta { selector: selector, cmp: cmp, k: k }
+  CountDelta { selector: selector, cmp: cmp, k: k, measure: measure }
 }
 
-// `total blocking delta` is the `AllBlocking` selector over `CountDelta` -- sugar, not a distinct arm.
+// `total blocking delta` is the `AllBlocking` selector over `CountDelta` with the OCCURRENCE measure --
+// sugar, not a distinct arm. The measure is spelled here rather than defaulted: the rows-measure twin
+// is `census_relation_count_delta(selector_all_blocking(), cmp, k, measure_rows())`.
 fn census_relation_total_blocking_delta(cmp: CensusDeltaCmp, k: Int) -> CensusPairRelation {
-  CountDelta { selector: selector_all_blocking(), cmp: cmp, k: k }
+  CountDelta { selector: selector_all_blocking(), cmp: cmp, k: k, measure: measure_occurrences() }
 }
 
 fn delta_cmp_eq() -> CensusDeltaCmp {

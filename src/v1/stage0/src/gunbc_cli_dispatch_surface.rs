@@ -614,6 +614,34 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliSubcommandRow {
+    verb: "compiler-identity".to_string(),
+    variant: "CompilerIdentity".to_string(),
+    doc: Rc::new(vec!["Print the whole-source-subject compiler identity for a submitted tree and an observed toolchain.".to_string(), "The single derivation remote-compile-reuses-the-compiler-build keys NativeCompilerArtifactRequest on;".to_string(), "its body is the one shared fold. derive-never-pass-in: it takes only the tree to observe and the".to_string(), "observed toolchain, never a caller-chosen identity.".to_string()]),
+    operands: Rc::new(vec![]),
+    options: Rc::new(vec![Rc::new(CliOptionRow {
+    field: "subject_root".to_string(),
+    long: "subject-root".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: std::option::Option::None,
+}),
+    arity: CliOptionArity::CliRequired,
+    doc: Rc::new(vec!["Path to the submitted source tree whose whole src/v1 subject is observed".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "toolchain".to_string(),
+    long: "toolchain".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: std::option::Option::None,
+}),
+    arity: CliOptionArity::CliRequired,
+    doc: Rc::new(vec!["The observed toolchain identity that built the compiler".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+})]),
+    realization: Rc::new(CliArmRealization::CliDelegatesToHostFn {
+    symbol: "compiler_identity_verb".to_string(),
+}),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliSubcommandRow {
     verb: "stage0".to_string(),
     variant: "Stage0".to_string(),
     doc: Rc::new(vec!["Run a seed build or verification operation.".to_string()]),
@@ -666,7 +694,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }), Rc::new(CliSubcommandRow {
     verb: "converge".to_string(),
     variant: "Converge".to_string(),
-    doc: Rc::new(vec!["Plan or apply fleet convergence for the host this process runs on, through the same".to_string(), "plan -> hashed bundle -> lease -> apply -> receipt spine the fleet-converge workflow runs,".to_string(), "under an operator-local run binding. `--mode plan` writes /tmp/fleet-converge-plan and".to_string(), "prints the plan receipt; `--mode apply` takes that plan's run id and bundle hash;".to_string(), "`--mode deploy` is RETIRED (operator decision 2026-12-10): it refuses with".to_string(), "OperatorLocalDeployDissolved — the CI dashboard_deploy transaction is the one deploy path.".to_string()]),
+    doc: Rc::new(vec!["Plan or apply fleet convergence for the host this process runs on, through the same".to_string(), "plan -> hashed bundle -> lease -> apply -> receipt spine the fleet-converge workflow runs,".to_string(), "under an operator-local run binding. `--mode plan` writes the per-run artifact directory (GUNBC_FLEET_CONVERGE_PLAN_ARTIFACT_DIR) and".to_string(), "prints the plan receipt; `--mode apply` takes that plan's run id and bundle hash;".to_string(), "`--mode deploy` is RETIRED (operator decision 2026-12-10): it refuses with".to_string(), "OperatorLocalDeployDissolved — the CI dashboard_deploy transaction is the one deploy path.".to_string()]),
     operands: Rc::new(vec![]),
     options: Rc::new(vec![Rc::new(CliOptionRow {
     field: "host".to_string(),

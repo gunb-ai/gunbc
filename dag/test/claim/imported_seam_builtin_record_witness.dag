@@ -2,14 +2,20 @@ module test.claim.imported_seam_builtin_record_witness
 
 import std.types { Int, List, String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
-}
 import test.fixture.imported_seam_builtin_data_item { chars_of_ab_count, chars_of_cd_count }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
+  CompileFixtureRow,
+  cmp_eq,
+  inline_fixture_module,
+  row_count,
+  selector_all_blocking,
+  single_module_fixture,
+}
 
-// `compile_dag_diagnostic_census` walks the checkout, so the honest stamp on this file is
-// ReadsLiveTree, exactly as `test.claim.direct_call_argument_type_witness` states of its own
-// census claims. SubstrateInputsOnly here would be the stamp that buys execution by lying.
+// The runner fixture route resolves this file's fixture imports (std.host_text) against the live
+// checkout, so the honest stamp on this file is ReadsLiveTree, exactly as
+// `test.claim.direct_call_argument_type_witness` states of its own census claims.
+// SubstrateInputsOnly here would be the stamp that buys execution by lying.
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 // THE CALL-SITE SHAPE OF THE DEFICIT THE CHECKER NOW CLOSES. A head that is BOTH a builtin and a
@@ -80,18 +86,8 @@ data unimported_seam_builtin_head_source: String = "module probe_unimported_seam
 
 data imported_seam_builtin_head_source: String = "module probe_imported_seam_builtin_head\nimport std.host_text { chars }\nfn f() -> Int { count(chars(text: \"ab\")) }\n"
 
-fn blocking_total(c: CompileDiagnosticCensus) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } => {
-      let rs: List<CompileDiagnosticCensusRow> = rows
-      rs |> filter(r => r.blocking) |> fold(init: 0, f: (acc, r) => acc + r.count)
-    }
-  }
-}
-
 // THE FINDING, PINNED RATHER THAN ASSUMED AWAY: deleting the import does NOT make this head a
-// compile refusal. `blocking_total` over it is 0, measured -- the builtin arm of
+// compile refusal. The AllBlocking count over it is 0, measured on the runner route -- the builtin arm of
 // `call_target_for_direct_call` resolves the head, so PR 0's frontend refusal ("function 'chars'
 // not found in scope") never fires for a builtin-armed head. The two shapes are therefore
 // indistinguishable at the frontend and separated only by the record at the call: with the import the
@@ -107,10 +103,10 @@ fn blocking_total(c: CompileDiagnosticCensus) -> Int {
 // moves the refusal earlier, which would move the control below rather than passing silently.
 // The compile-time refusal for a builtin-armed head with no declaration in scope is the v1 counterpart
 // of the ambient tables #17423 deletes in v2, and it is recorded as an integration concern, not here.
-test fn the_bare_seam_head_is_resolved_by_the_builtin_arm_not_refused_by_the_frontend() -> Bool {
-  blocking_total(c: compile_dag_diagnostic_census(unimported_seam_builtin_head_source)) == 0
+test fn the_bare_seam_head_is_resolved_by_the_builtin_arm_not_refused_by_the_frontend() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: unimported_seam_builtin_head_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn the_same_head_with_its_declaration_imported_compiles_clean() -> Bool {
-  blocking_total(c: compile_dag_diagnostic_census(imported_seam_builtin_head_source)) == 0
+test fn the_same_head_with_its_declaration_imported_compiles_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: imported_seam_builtin_head_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }

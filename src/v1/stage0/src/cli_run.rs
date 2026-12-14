@@ -8586,6 +8586,7 @@ pub enum WitnessRuntimeCause {
     NoSuchField,
     TypeError,
     CallDepthExceeded,
+    TailDivergenceExceeded,
     CrossRepresentationEquality,
     StringRealizationStraddle,
     VariantRealizationRefused,
@@ -8633,6 +8634,7 @@ impl WitnessRuntimeCause {
             WitnessRuntimeCause::NoSuchField => "no-such-field",
             WitnessRuntimeCause::TypeError => "type-error",
             WitnessRuntimeCause::CallDepthExceeded => "call-depth-exceeded",
+            WitnessRuntimeCause::TailDivergenceExceeded => "tail-divergence-exceeded",
             WitnessRuntimeCause::CrossRepresentationEquality => "cross-representation-equality",
             WitnessRuntimeCause::StringRealizationStraddle => "string-realization-straddle",
             WitnessRuntimeCause::VariantRealizationRefused => "variant-realization-refused",
@@ -8671,6 +8673,7 @@ impl WitnessRuntimeCause {
             E::NoSuchField { .. } => WitnessRuntimeCause::NoSuchField,
             E::TypeError { .. } => WitnessRuntimeCause::TypeError,
             E::CallDepthExceeded { .. } => WitnessRuntimeCause::CallDepthExceeded,
+            E::TailDivergenceExceeded { .. } => WitnessRuntimeCause::TailDivergenceExceeded,
             E::CrossRepresentationEquality { .. } => {
                 WitnessRuntimeCause::CrossRepresentationEquality
             }
@@ -14403,6 +14406,21 @@ pub fn bind_seed_build_identity(identity: &'static str) {
         );
         std::process::exit(2);
     }
+    // THE EXECUTING BINARY REPORTS ITSELF (gunbc.roadmap.derived-reviewers-skip-only-on-established-reach,
+    // producer-identity obligation). The carried compiler identity -- the fold of the enforced build-slice
+    // identity of the sources this image was compiled from (build_slice_identity.rs, the same value
+    // `gunbc test` gates on and the resolved-program store keys its compiler axis on) and the toolchain
+    // that compiled it -- is stamped into the image at build time, so no caller can forge it: this bind
+    // OVERWRITES any inherited value with what the executing binary itself carries. The census consumer
+    // (roadmap_belt_actuate's `dependency_relation_producer_identity`) reads it back through the ordinary
+    // exec surface to complete its materialization key preimage, so a change anywhere in the producer's
+    // implementation closure (import tokenizer, parse, pool acquire, ...) invalidates materializations
+    // the hand-kept source list could not see. This is a readout of the existing enforced identity, not
+    // a new identity scheme.
+    std::env::set_var(
+        "GUNBC_CARRIED_COMPILER_IDENTITY",
+        crate::closure_identity::carried_compiler_identity(),
+    );
 }
 
 /// Why [`load_entry_for_functions`] produced no program. Two causes, kept apart because they end the
@@ -14783,6 +14801,19 @@ pub(crate) fn bootstrap_declaration_entry(module: &str) -> String {
         eprintln!("REFUSED: no repository source path for bootstrap module `{module}`: {cause}");
         std::process::exit(2);
     })
+}
+
+/// THE ONE body for `gunbc compiler-identity` (remote-compile-reuses-the-compiler-build L2). It is a
+/// thin delegation to the single shared derivation `native_product_cache::derive_producer_identity_for_subject`
+/// (the whole-source-subject observation + the one `compiler_identity_from_causes` fold). It takes only
+/// the tree to observe and the observed toolchain -- derive-never-pass-in: there is no caller-chosen
+/// identity here. The restricted remote-compile route reaches it via the CLI subcommand and keys
+/// `NativeCompilerArtifactRequest` on its output.
+pub fn compiler_identity_for_subject(
+    subject_root: &std::path::Path,
+    toolchain: &str,
+) -> Result<String, String> {
+    native_product_cache::derive_producer_identity_for_subject(subject_root, toolchain)
 }
 
 /// Generic, temporary launcher for a successor-authored bootstrap operation whose import closure
@@ -19576,7 +19607,15 @@ fn rel_path_for_layer_import(path: &Path) -> String {
     if path.is_relative() {
         return path.to_string_lossy().replace('\\', "/");
     }
-    repo_relative_path_normalized(path)
+    // An OUT-OF-TREE absolute path -- a temp fixture tree, or the graph-tree checkout of a
+    // witness instance whose repository lives under the scratch prefix -- has no
+    // workspace-relative spelling. The module index already accepts such a path's absolute
+    // spelling as its canonical, readable key (`module_index_path_key`, and the corpus uses
+    // that key at its own fact sites); the importer walk must key the SAME files the SAME way
+    // instead of aborting the process on the panic arm. A RELATIVE spelling anchored outside
+    // the process root stays the panicking refusal -- that one is the fabricated-key hazard
+    // this guard was written for.
+    module_index_path_key(path)
 }
 
 const TOP_LEVEL_DECL_KEYWORDS: [&str; 8] = [
@@ -19728,6 +19767,149 @@ pub fn dependency_resolution_facts(
     );
     let import_edges = import_resolution_facts(pool_roots, importer_roots, exclude_substrings);
     union_dedup_import_facts_reference_first(reference_edges, import_edges)
+}
+
+// THE PER-FILE UNION AND THE PROGRAM-CLOSURE WALK MOVED INTO THE COMPILER THAT
+// LOADED THE PROGRAM (gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated,
+// manager P1-1 ruling msg_f2535636). `dependency_resolution_facts_at` and
+// `program_source_closure` re-derived the entry's source closure BESIDE the loader -- a second
+// derivation, keyed by the census, silently incomplete for unreadable importers. The closure is
+// now the demand acquisition's admitted result itself: `close_over_layout` records the import
+// capture and the reference demands of its own parses, and
+// `cli_run/demand_acquire.rs::admitted_program_closure` walks THOSE tables per settle round and
+// hands the list to the realization pass. The 1949-vs-1950 census note this function carried is
+// retired with it: the admitted acquisition has one population, and the walk has one authority.
+/// THE SAME UNION, AS AN ACCOUNTED OUTCOME. The review census needs more than rows: it must be
+/// able to tell "this tree's modules import nothing" from "the acquisition refused," and it must
+/// never die at the module-index refusal boundary on the way. This composes the SAME authorities
+/// `dependency_resolution_facts` composes -- the try-variant of the module index, the one importer
+/// walk over that index, the reference producer and its accounted refusals -- and returns either
+/// the complete row list or ONE located refusal. Only a complete successful acquisition is rows;
+/// any refusal (index, an unreadable importer, an unaccounted reference file) is the outcome, and
+/// the consumer containing it decides. The reference half's edge list alone is never an answer:
+/// its refusals arrive here too, so one module's vanished edges cannot hide behind another's.
+pub enum DependencyAcquisition {
+    Complete(Vec<ImportResolutionFactRaw>),
+    Refused {
+        stage: String,
+        location: String,
+        cause: String,
+    },
+}
+
+pub fn dependency_resolution_facts_accounted(
+    pool_roots: &[String],
+    importer_roots: &[String],
+    exclude_substrings: &[String],
+) -> DependencyAcquisition {
+    let refused = |stage: &str, location: String, cause: String| DependencyAcquisition::Refused {
+        stage: stage.to_string(),
+        location,
+        cause,
+    };
+    // v2.lens.module_graph's reference-derived dependencies ride the SAME acquisition, and the
+    // reference half is observed FIRST: it is total (it never exits), so a file whose edges it
+    // cannot account for is reported at its OWN stage even when the module index would refuse
+    // the same file moments later. A reference-accounting refusal is carried, never parked
+    // beside the facts.
+    let reference_edges =
+        reference_resolution_facts(pool_roots, importer_roots, exclude_substrings);
+    if let Some(r) =
+        reference_accounting_refusals(pool_roots, importer_roots, exclude_substrings).first()
+    {
+        return refused("reference_accounting", r.path.clone(), r.cause.clone());
+    }
+    // The module index, asked the non-fatal way: a refusal is a located outcome, never a process
+    // exit. `refuse_module_index` stays exactly where it was for every other caller.
+    let index = match entry_resolve::try_build_module_path_index(&entry_resolve::pool_roots_abs(
+        pool_roots,
+    )) {
+        Ok(index) => index,
+        Err(refusals) => {
+            let first = refusals
+                .first()
+                .unwrap_or_else(|| unreachable!("nonempty refusal set"));
+            // rendered() carries the source path for every variant; the location is the refusal's
+            // own path when it carries one directly, and the rendered line otherwise.
+            let location = match first {
+                ModuleIndexRefusal::Unparseable(_) => first.rendered(),
+                ModuleIndexRefusal::HeaderAbsent { path }
+                | ModuleIndexRefusal::Unreadable { path, .. }
+                | ModuleIndexRefusal::RootUnreadable { path, .. }
+                | ModuleIndexRefusal::DirectoryNamedDag { path }
+                | ModuleIndexRefusal::ModuleCollision { path, .. } => path.clone(),
+            };
+            return refused("module_index", location, first.rendered());
+        }
+    };
+    let declared: HashSet<String> = index.into_iter().map(|(module, _path)| module).collect();
+    let imports =
+        entry_resolve::import_resolution_facts_walk(&declared, importer_roots, exclude_substrings);
+    if let Some((path, cause)) = imports.read_refusals.first() {
+        return refused("import_walk", path.clone(), cause.clone());
+    }
+    DependencyAcquisition::Complete(union_dedup_import_facts_reference_first(
+        reference_edges_as_import_facts(&reference_edges, /* strict */ true),
+        imports.facts,
+    ))
+}
+
+#[cfg(test)]
+mod dependency_acquisition_tests {
+    use super::*;
+
+    fn fixture_root(tag: &str) -> std::path::PathBuf {
+        // Under the workspace `target/` (gitignored), like the reference-producer fixtures: the
+        // census normalizes pool paths repo-relative and refuses one outside the workspace.
+        super::process_workspace_root()
+            .join("target")
+            .join(format!("gunbc-acct-{tag}-{}", std::process::id()))
+    }
+
+    fn write(root: &std::path::Path, rel: &str, content: &str) {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).expect("mkdir");
+        std::fs::write(&p, content).expect("write dag");
+    }
+
+    // RED CONTROL (side chat, review 6321508255 item 3): a candidate carrying a PHYSICAL
+    // `dag/gunbc/rung_drop/roster.dag` — the legacy artifact `acquire_dir_files` refuses — used to
+    // reach `reference_pool_names`' `unwrap_or_else(panic)` BEFORE the accounted outcome existed,
+    // so the process died instead of answering. The builder must now hand back ONE located
+    // refusal (the reference half, observed first, carries it) whose cause names the reserved
+    // derived-roster identity. On the pre-fix binary this test does not merely fail: the process
+    // panics, which is exactly the behavior this control was demanded for.
+    #[test]
+    fn a_poisoned_pool_directory_refuses_the_accounted_builder_rather_than_killing_it() {
+        let root = fixture_root("poisoned_roster");
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root, "dag/std/types.dag", "module std.types\n");
+        write(
+            &root,
+            "dag/gunbc/rung_drop/roster.dag",
+            "module gunbc.rung_drop.roster\n",
+        );
+        let pool = vec![root.to_string_lossy().into_owned()];
+        let acquisition = dependency_resolution_facts_accounted(&pool, &pool, &[]);
+        match acquisition {
+            DependencyAcquisition::Refused {
+                stage,
+                location: _,
+                cause,
+            } => {
+                assert_eq!(stage, "reference_accounting");
+                assert!(
+                    cause.contains("reserved derived-roster module identity"),
+                    "the refusal must carry the roster law's own words, got: {cause}"
+                );
+            }
+            DependencyAcquisition::Complete(rows) => panic!(
+                "a poisoned pool must never answer as a complete census ({} rows)",
+                rows.len()
+            ),
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 /// THE SAME UNION, KEYED BY IMPORTER, BUILT FROM THE SAME PER-FILE HALVES. `v2.lens.module_graph`

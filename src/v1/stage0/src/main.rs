@@ -627,6 +627,27 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         ))
     }
 
+    // `gunbc compiler-identity` (remote-compile-reuses-the-compiler-build L2a). Prints the whole-source-
+    // subject compiler identity for the submitted tree and the observed toolchain, computed by the ONE
+    // shared derivation `cli_run::compiler_identity_for_subject`. derive-never-pass-in: it reads the tree
+    // and the toolchain and mints the identity; there is no input through which a caller supplies it.
+    // The trait method is added to the generated dispatch mirror by the heal route.
+    fn compiler_identity_verb(&self, subject_root: String, toolchain: String) -> ! {
+        match v1_compiler::cli_run::compiler_identity_for_subject(
+            std::path::Path::new(&subject_root),
+            &toolchain,
+        ) {
+            Ok(identity) => {
+                println!("{identity}");
+                std::process::exit(0);
+            }
+            Err(cause) => {
+                eprintln!("REFUSED: {cause}");
+                std::process::exit(2);
+            }
+        }
+    }
+
     fn run_verb(
         &self,
         source_roots: Vec<String>,

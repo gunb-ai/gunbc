@@ -3,7 +3,7 @@ module test.claim.unresolved_type_application_witness
 import std.types { String }
 
 import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture, rows_all, row_count, selector_classes, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least,
+  CompileFixtureRow, inline_fixture_module, single_module_fixture, rows_all, row_count, selector_classes, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least, measure_occurrences,
 }
 
 data unresolved_application_source: String = "module probe_unresolved_type_application\nfn nope(x: Nope<Int>) -> Int {\n  0\n}\n"
@@ -15,9 +15,9 @@ test data w_an_application_of_a_type_nothing_declares_refuses: CompileFixtureRow
     row_count(
       fixture: single_module_fixture(inline_fixture_module(content: unresolved_application_source)),
       selector: selector_classes(classes: ["UnresolvedType"], severity: severity_blocking()),
-      cmp: cmp_at_least(), k: 1),
+      cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
     row_count(
       fixture: single_module_fixture(inline_fixture_module(content: declared_application_source)),
       selector: selector_all_blocking(),
-      cmp: cmp_eq(), k: 0),
+      cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
   ])

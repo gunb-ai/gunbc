@@ -54,6 +54,7 @@ pub use crate::v1_compiler_emit_go::emit_go;
 pub use crate::v1_compiler_emit_python::emit_python;
 pub use crate::v1_compiler_emit_rust::{ambiguous_leaf_value_ref_diagnostics, emit_rust_selected};
 use crate::v1_compiler_infer::DeclarationScope::{EveryDeclaration, ReachableFrom};
+pub use crate::v1_compiler_infer::ImportFact;
 pub use crate::v1_compiler_infer::{reconcile_scoped, DeclarationScope};
 pub use crate::v1_compiler_infer_items::{ResolvedGraph, TypedModule};
 pub use crate::v1_compiler_infer_types::algebra_field_kind_name;
@@ -100,19 +101,20 @@ use crate::v1_std_core::VarBindingKind::{
 };
 pub use crate::v1_std_core::{
     arg_name_at, arg_value, arm_body, arm_guard, arm_pattern, authored_name_at,
-    build_newline_index, diagnostic_to_message, diagnostic_to_span, empty_intern_table,
-    expr_call_func_at, expr_method_name_at, field_access_field_at, field_binding_name_at,
-    field_binding_pattern, field_init_node_name_at, field_init_node_value, field_node_cardinality,
+    diagnostic_to_message, diagnostic_to_span, empty_intern_table, expr_call_func_at,
+    expr_method_name_at, field_access_field_at, field_binding_name_at, field_binding_pattern,
+    field_init_node_name_at, field_init_node_value, field_node_cardinality,
     field_node_default_value, field_node_from_key, field_node_name_at, field_node_span,
     field_node_type_expr, foreach_variable_at, import_is_all, import_specific_names_at,
     is_error_diagnostic, is_interpreter_blocking_diagnostic, lambda_param_names_at,
-    make_error_node, module_imports, module_items, no_span, param_node_default_value,
-    param_node_name_at, param_node_span, param_node_type_expr, pre_intern_tokens,
-    record_lit_type_name_at, render_span_location, resource_use_name_at, resource_use_resource,
-    CallSemantics, CallTargetIdentity, Cardinality, CompileResult, CompilerDiagnostic, Connective,
-    DeclarationMarker, ErrorNode, ExprData, ExprErrorKind, FieldAccessStyle, FieldSummary,
-    FieldValueShape, InferredNode, InternTable, MatchPattern, MethodSemantics, NewlineIndex, Node,
-    ResolvedCallFormal, StringPart, TextFile, Token, UnaryOpKind, VarBindingKind,
+    make_error_node, module_imports, module_items, newline_index_from_chars, no_span,
+    param_node_default_value, param_node_name_at, param_node_span, param_node_type_expr,
+    pre_intern_tokens, record_lit_type_name_at, render_span_location, resource_use_name_at,
+    resource_use_resource, CallSemantics, CallTargetIdentity, Cardinality, CompileResult,
+    CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData, ExprErrorKind,
+    FieldAccessStyle, FieldSummary, FieldValueShape, InferredNode, InternTable, MatchPattern,
+    MethodSemantics, NewlineIndex, Node, ResolvedCallFormal, StringPart, TextFile, Token,
+    UnaryOpKind, VarBindingKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -337,6 +339,8 @@ pub struct CompilePipelineOptions {
     pub analyze_test_references: bool,
     pub analyze_equality_key_census: bool,
     pub declaration_scope: Rc<DeclarationScope>,
+    pub program_source_closure: Rc<Vec<String>>,
+    pub program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -913,6 +917,8 @@ pub fn default_compile_pipeline_options() -> Rc<CompilePipelineOptions> {
         analyze_test_references: true,
         analyze_equality_key_census: true,
         declaration_scope: Rc::new(DeclarationScope::EveryDeclaration),
+        program_source_closure: Rc::new(vec![]),
+        program_import_facts: Rc::new(vec![]),
     })
 }
 
@@ -923,6 +929,8 @@ pub fn run_settle_compile_options(scope: Rc<DeclarationScope>) -> Rc<CompilePipe
         analyze_test_references: false,
         analyze_equality_key_census: false,
         declaration_scope: scope.clone(),
+        program_source_closure: Rc::new(vec![]),
+        program_import_facts: Rc::new(vec![]),
     })
 }
 
@@ -3144,8 +3152,10 @@ pub fn parse_frontend_files(
                         s.path.clone(),
                         dag_parse_environment(),
                     );
-                    let si =
-                        crate::v1_std_core::build_newline_index(s.path.clone(), s.content.clone());
+                    let si = crate::v1_std_core::newline_index_from_chars(
+                        s.path.clone(),
+                        artifact.source_chars.clone(),
+                    );
                     Rc::new(FrontendPrepared {
                         tokens: artifact.tokens.clone(),
                         newline_index: si.clone(),
@@ -3347,9 +3357,9 @@ pub fn parse_revision_declarations_with_environment(
                 );
                 let p = Rc::new(FrontendPrepared {
                     tokens: artifact.tokens.clone(),
-                    newline_index: crate::v1_std_core::build_newline_index(
+                    newline_index: crate::v1_std_core::newline_index_from_chars(
                         s.path.clone(),
-                        s.content.clone(),
+                        artifact.source_chars.clone(),
                     ),
                 });
                 let parsed = crate::v1_compiler_parse::parse_with_table_in_occurrence_scope(
@@ -3598,6 +3608,8 @@ pub fn compile_frontend_with_options(
                     frontend.intern_table.clone(),
                     options.declaration_scope.clone(),
                     options.analyze_equality_key_census.clone(),
+                    options.program_source_closure.clone(),
+                    options.program_import_facts.clone(),
                 );
                 let typed = pass.graph.clone();
                 let _ = v1_rt::trace_mark("compile.reconcile.done".to_string());

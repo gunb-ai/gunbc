@@ -32,20 +32,16 @@ module test.claim.foreign_coproduct_at_declared_coproduct_witness
 // ::declared_type_wall_keyed_on_the_value_being_a_kernel (the dated 2026-11-19 receipt `#calm-moth-138`).
 
 import std.types { Bool, Int, String }
-import gunbc.compile_diagnostic_census { compile_dag_diagnostic_census, CensusObserved, CensusNotRunnable, census_blocking_rows, census_rows_of_class, census_total_count }
-
-fn blocking_of_class(source: String, wanted: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_rows_of_class(rows: census_blocking_rows(rows: rows), wanted: wanted))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
-fn blocking_total(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
+  CompileFixtureRow,
+  cmp_at_least,
+  cmp_eq,
+  inline_fixture_module,
+  row_count,
+  selector_all_blocking,
+  selector_classes,
+  severity_blocking,
+  single_module_fixture,
 }
 
 // A bare nominal COPRODUCT and a FOREIGN named coproduct, both spelled in the fixture (no v2.std.
@@ -128,81 +124,81 @@ data bare_foreign_coproduct_at_freemonoid_source: String = "module probe_bare_fo
 data bare_element_at_freemonoid_parameter_source: String = "module probe_bare_element_at_freemonoid_parameter\nimport std.types { String, Int }\nimport std.algebra { FreeMonoid, list_append }\ntype C = A { a: String } | B { b: String }\ntype Pack = One { n: String } | Two { m: String }\nfn probe(xs: FreeMonoid<C>, p: Pack) -> FreeMonoid<C> { list_append(left: xs, right: p) }\n"
 
 // --- RED: a foreign coproduct at a declared coproduct, one claim per position. ---
-test fn a_foreign_coproduct_at_a_declared_coproduct_return_refuses() -> Bool {
-  blocking_of_class(source: foreign_coproduct_return_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn a_foreign_coproduct_at_a_declared_coproduct_return_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: foreign_coproduct_return_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-test fn a_foreign_coproduct_at_a_declared_coproduct_parameter_refuses() -> Bool {
-  blocking_of_class(source: foreign_coproduct_argument_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn a_foreign_coproduct_at_a_declared_coproduct_parameter_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: foreign_coproduct_argument_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-test fn a_foreign_coproduct_at_a_declared_coproduct_record_field_refuses() -> Bool {
-  blocking_of_class(source: foreign_coproduct_record_field_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn a_foreign_coproduct_at_a_declared_coproduct_record_field_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: foreign_coproduct_record_field_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // THE APPLIED HEAD, THE SHAPE THAT WAS ACCEPTED. This is the defect zesty-ram-689 found: an applied
 // carrier over C at a declared C, the case whose foreign-coproduct lookup returned Absent.
-test fn an_applied_carrier_at_a_declared_coproduct_parameter_refuses() -> Bool {
-  blocking_of_class(source: applied_carrier_argument_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn an_applied_carrier_at_a_declared_coproduct_parameter_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: applied_carrier_argument_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // --- CONTROLS: the same coproduct at the same three positions stays clean. ---
-test fn a_coproduct_at_its_own_declared_coproduct_return_is_clean() -> Bool {
-  blocking_total(source: same_coproduct_return_source) == 0
+test fn a_coproduct_at_its_own_declared_coproduct_return_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: same_coproduct_return_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn a_coproduct_at_its_own_declared_coproduct_parameter_is_clean() -> Bool {
-  blocking_total(source: same_coproduct_argument_source) == 0
+test fn a_coproduct_at_its_own_declared_coproduct_parameter_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: same_coproduct_argument_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn a_coproduct_at_its_own_declared_coproduct_record_field_is_clean() -> Bool {
-  blocking_total(source: same_coproduct_record_field_source) == 0
+test fn a_coproduct_at_its_own_declared_coproduct_record_field_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: same_coproduct_record_field_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // --- CONTROLS: a declared alias, the applied-same coproduct, and a generic formal stay clean. ---
-test fn a_declared_alias_of_a_coproduct_at_the_coproduct_parameter_is_clean() -> Bool {
-  blocking_total(source: alias_coproduct_argument_source) == 0
+test fn a_declared_alias_of_a_coproduct_at_the_coproduct_parameter_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: alias_coproduct_argument_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn a_declared_alias_of_a_coproduct_at_the_coproduct_record_field_is_clean() -> Bool {
-  blocking_total(source: alias_coproduct_record_field_source) == 0
+test fn a_declared_alias_of_a_coproduct_at_the_coproduct_record_field_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: alias_coproduct_record_field_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn an_applied_coproduct_at_its_own_applied_declaration_is_clean() -> Bool {
-  blocking_total(source: applied_same_coproduct_argument_source) == 0
+test fn an_applied_coproduct_at_its_own_applied_declaration_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: applied_same_coproduct_argument_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn a_coproduct_value_at_a_generic_coproduct_parameter_is_clean() -> Bool {
-  blocking_total(source: generic_coproduct_argument_source) == 0
+test fn a_coproduct_value_at_a_generic_coproduct_parameter_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: generic_coproduct_argument_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // --- CONTROLS: list literals at FreeMonoid and List parameters stay clean. ---
-test fn a_one_element_list_literal_at_generic_freemonoid_is_clean() -> Bool {
-  blocking_total(source: list_lit_one_at_freemonoid_source) == 0
+test fn a_one_element_list_literal_at_generic_freemonoid_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: list_lit_one_at_freemonoid_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn a_multi_element_list_literal_at_generic_freemonoid_is_clean() -> Bool {
-  blocking_total(source: list_lit_multi_at_freemonoid_source) == 0
+test fn a_multi_element_list_literal_at_generic_freemonoid_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: list_lit_multi_at_freemonoid_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn a_list_literal_at_concrete_list_parameter_is_clean() -> Bool {
-  blocking_total(source: list_lit_at_concrete_list_source) == 0
+test fn a_list_literal_at_concrete_list_parameter_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: list_lit_at_concrete_list_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // Positive controls: same shapes with scalar elements, proving the pass is not accidental.
-test fn a_list_literal_at_freemonoid_scalar_is_clean() -> Bool {
-  blocking_total(source: list_lit_at_freemonoid_scalar_control_source) == 0
+test fn a_list_literal_at_freemonoid_scalar_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: list_lit_at_freemonoid_scalar_control_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn a_list_literal_at_concrete_list_scalar_is_clean() -> Bool {
-  blocking_total(source: list_lit_at_concrete_list_scalar_control_source) == 0
+test fn a_list_literal_at_concrete_list_scalar_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: list_lit_at_concrete_list_scalar_control_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 // RED control: a bare foreign coproduct (not a list literal) at a FreeMonoid RETURN position.
 // This is the second red; the discriminating one for the accepted list-literal controls below is
 // a_bare_element_at_a_freemonoid_parameter_refuses, which checks the SAME argument position.
-test fn a_bare_foreign_coproduct_at_freemonoid_refuses() -> Bool {
-  blocking_of_class(source: bare_foreign_coproduct_at_freemonoid_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn a_bare_foreign_coproduct_at_freemonoid_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: bare_foreign_coproduct_at_freemonoid_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // RED control: a bare foreign coproduct (NOT a list literal) at the FreeMonoid<T> concat PARAMETER of
@@ -210,11 +206,11 @@ test fn a_bare_foreign_coproduct_at_freemonoid_refuses() -> Bool {
 // carried a bare refusal until #16767 landed the brackets. Same argument position the
 // accepted list-literal controls check, so those controls cannot stay green with a wall weakened at
 // argument positions only (gunbc.design_argument::guarantee_ladder, gunbc.design_argument::fail_closed).
-test fn a_bare_element_at_a_freemonoid_parameter_refuses() -> Bool {
-  blocking_of_class(source: bare_element_at_freemonoid_parameter_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn a_bare_element_at_a_freemonoid_parameter_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: bare_element_at_freemonoid_parameter_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
 // --- NOT-IDLE. ---
-test fn the_harness_is_not_idle() -> Bool {
-  blocking_of_class(source: kernel_at_coproduct_argument_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn the_harness_is_not_idle() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: kernel_at_coproduct_argument_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }

@@ -1,9 +1,14 @@
 module gunbc.roadmap.roadmap_review_criteria
 
 import std.types { String, Bool, List }
+import std.algebra { trim, string_contains }
 import std.syllogism { Proposition }
+import std.optional { Absent, Optional, Present }
+import std.import_statement { ImportStatementsParsed, ImportStatementParseRefused, import_statement_parse_cause_label }
+import v2.workflow.parsed_import_statement_production { parsed_import_statements_live }
 import std.decl_ref { DeclarationRef, declaration_ref_display_key }
 import gunbc.design_argument { design_propositions, design_rows, DesignRow, PropositionReview, DefectReview, ConformanceReview, PropositionReviewDisposition, ReviewableOnChange, NotReviewableOnChange, ReviewAnswerAlgebra, YesIsADefect, ConformanceThreeValued, ConformanceDomain, conformance_domain_homes }
+import gunbc.source_layout { layout_module_name_for_storage_path }
 
 // ONE CRITERION PER DESIGN PROPOSITION, ONE REVIEWER PER CRITERION. A review that asks "is this
 // change good" is one judgment over every concern at once, and its verdict cannot say which concern
@@ -183,4 +188,508 @@ fn review_criteria_homes_match_their_algebra() -> Bool {
     YesIsADefect => count(c.homes) == 0
     ConformanceThreeValued => count(c.homes) > 0
   })
+}
+
+// ============================================================================================
+// REVIEWERS ARE DERIVED FROM THE CHANGE'S DEPENDENCY CLOSURE, NOT THE FULL ROSTER AND NOT ONLY
+// ITS CHANGED FILES (DESIGN section 3b's printing-press direction; the operator, 2026-12-07:
+// proper dependency management is always preferred if possible; node reviewers-derived-from-touched-domains).
+//
+// Every change used to get the whole roster -- 13 to 19 reviewers, most with nothing to say,
+// paid on every attempt. The full roster is the ceiling, not the plan. A change REACHES a
+// criterion through its dependency closure -- and the relation computed here is EXPLICITLY ONE HOP:
+// the changed modules themselves, plus the modules THEY import directly. It is not the transitive
+// closure `v2.lens.module_graph` walks; nothing here follows an import of an import.
+//
+// WHY ONE HOP IS THE RIGHT RELATION FOR "TOUCHES THE DOMAIN" IN THIS SLICE. A module's own obligations
+// are reviewed where that module lives: if a change edits a helper that leases, the helper's leasing is
+// reviewed with the helper, and the caller's diff -- which only names the helper in an `import` line --
+// adds no leasing obligation of its own. So "the changed file or its direct imports is a declared home"
+// is the positive fact a drop needs. The direction this under-approximates is a change that reaches a
+// home only through a second hop (it edits A, A imports leasing's module, the edit itself needs no
+// leasing review); the direction it over-approximates is an import that is declared and unused, which
+// keeps a reviewer that did not need to run. Only the first is dangerous, and it is bounded: the
+// transitive closure through the existing module graph is the owed follow-up (named in this PR), and
+// until it lands a reviewer the transitive closure would have kept is kept anyway by (b) below, since
+// a change touching anything no module maps to is Undecided rather than empty.
+// A criterion declares its review responsibilities as homes (the conformance domains' DeclarationRefs,
+// gunbc.design_argument::conformance). Reviewer selection follows the closure against the declared
+// responsibilities: a criterion whose homes the closure reaches is asked; one whose homes the one-hop
+// closure does not reach is skipped; a criterion the derivation cannot decide -- because
+// it declares no homes at all, or because the closure itself could not be computed -- KEEPS its
+// reviewer. Skipping is the thing that needs a positive fact (declared homes, a decided closure,
+// neither reached); an absence of evidence never skips, it keeps (fail_closed).
+//
+// THE CLOSURE IS A DECLARED INPUT TO THE REVIEW COMPUTATION, not a key scheme of its own. Under
+// std.computation_identity a review is a computation over its criterion and this closure; the
+// existing reuse authority (std.materialization_ladder) already binds an observation to the plan
+// revision it was produced under, so a reused review is invalidated when its declared inputs
+// change simply because the change to the closure moves the derived roster and so moves the
+// revision gunbc.roadmap.roadmap_review_function already keys on -- no new key scheme is minted
+// here, and neither tree/oracle revision nor diff/plan revision is treated as universal.
+// ============================================================================================
+
+// The change's dependency closure: the module names the change reaches through its imports. The
+// belt computes it over the change window (git diff --name-only for the changed files, and each
+// changed .dag file's own `import` lines, read at head); when it cannot read the closure it hands
+// back the undecided arm, which keeps every reviewer.
+type ChangeDependencyClosure
+  = ReachedModules { modules: List<String> }
+  | Undecided { cause: String }
+
+fn undecided_dependency_closure(cause: String) -> ChangeDependencyClosure {
+  Undecided { cause: cause }
+}
+
+// Whether the derivation is able to drop anything for this closure at all. An undecided closure
+// cannot drop anything; that is the whole arm.
+fn dependency_closure_is_decided(closure: ChangeDependencyClosure) -> Bool {
+  match closure {
+    ReachedModules { modules: _ } => true
+    Undecided { cause: _ } => false
+  }
+}
+
+// THE REACH THAT DROPS NOTHING: every module any criterion declares as a review home. This is the
+// full-roster arm of a comparison (gunbc.roadmap.roadmap_review_function), and it is spelled from the
+// criteria themselves rather than transcribed -- a roster that had to list its own homes would go stale the
+// first time a domain is added, and the stale list would silently look like the full roster while dropping
+// the new domain's reviewer.
+fn all_homes_dependency_closure() -> ChangeDependencyClosure {
+  ReachedModules { modules: distinct_strings(xs: flat_map(review_criteria, c => map(c.homes, h => h.module_path as String))) }
+}
+
+// The closure spelled for the review's preimage (gunbc.roadmap.roadmap_review_function): the reach, or
+// the reason it could not be established. The list order is the producer's own -- the order the change
+// window lists, which is deterministic for a given window -- and canonicalizing it is deliberately not
+// done here: a different spelling can only ever make two reviews look LESS alike, so a reordering costs a
+// re-review and never lets a stale review pass as current, which is the safe direction (fail_open).
+fn change_dependency_closure_text(closure: ChangeDependencyClosure) -> String {
+  match closure {
+    ReachedModules { modules } => join(["reached:", join(modules, ",")], "")
+    Undecided { cause } => join(["undecided:", cause], "")
+  }
+}
+
+// One criterion's selection outcome. Only `SkippedUnreached` drops a reviewer; both kept arms spawn
+// it, one because the closure reached a declared home and one because the derivation could not
+// decide and fail_closed keeps it rather than skipping it.
+type CriterionSelection
+  = ReachedHome { key: String, reached_homes: List<String> }
+  | KeptUndecidable { key: String, cause: String }
+  | SkippedUnreached { key: String }
+
+fn selection_keeps_reviewer(selection: CriterionSelection) -> Bool {
+  match selection {
+    ReachedHome { key: _, reached_homes: _ } => true
+    KeptUndecidable { key: _, cause: _ } => true
+    SkippedUnreached { key: _ } => false
+  }
+}
+
+fn selection_key(selection: CriterionSelection) -> String {
+  match selection {
+    ReachedHome { key, reached_homes: _ } => key
+    KeptUndecidable { key, cause: _ } => key
+    SkippedUnreached { key } => key
+  }
+}
+
+// THE DERIVATION FOR ONE CRITERION. A criterion declares no homes iff it is a defect (yes/no)
+// review: the review_criteria_homes_match_their_algebra fold above states exactly that a
+// ConformanceThreeValued criterion has homes and a YesIsADefect one has none. So "no homes to test
+// the closure against" and "the yes/no reviewers" are the same population, and it is the population
+// whose relevance the closure cannot speak to -- every such criterion is kept (this is the
+// control's "a domain the derivation cannot decide spawns its reviewer": a defect criterion is a
+// domain the closure cannot decide, so it keeps its reviewer; the conformance domains whose homes
+// the closure does not reach are the ones it can decide to drop).
+fn derive_criterion(criterion: ReviewCriterion, closure: ChangeDependencyClosure) -> CriterionSelection {
+  match closure {
+    Undecided { cause } =>
+      KeptUndecidable { key: criterion.key, cause: join(["the dependency closure is undecided: ", cause], "") }
+    ReachedModules { modules } =>
+      if count(criterion.homes) == 0 {
+        KeptUndecidable { key: criterion.key, cause: "the criterion declares no homes, so the closure cannot decide its reachability" }
+      } else {
+        let home_modules = map(criterion.homes, h => h.module_path as String)
+        let reached = filter(home_modules, m => any(modules, r => r == m))
+        if count(reached) > 0 { ReachedHome { key: criterion.key, reached_homes: reached } }
+        else { SkippedUnreached { key: criterion.key } }
+      }
+  }
+}
+
+fn derive_reviewers(closure: ChangeDependencyClosure) -> List<CriterionSelection> {
+  map(review_criteria, c => derive_criterion(criterion: c, closure: closure))
+}
+
+// THE DERIVED ROSTER for one change, in the same order as review_criteria so the plan a belt
+// realizes and the plan a fold judges stay the same object. A reviewer is kept iff its criterion is
+// reached or its selection is undecided.
+fn review_criteria_for_closure(closure: ChangeDependencyClosure) -> List<ReviewCriterion> {
+  let selections = derive_reviewers(closure: closure)
+  let kept_keys = map(filter(selections, s => selection_keeps_reviewer(selection: s)), s => selection_key(selection: s))
+  filter(review_criteria, c => any(kept_keys, k => k == c.key))
+}
+
+fn review_criterion_keys_for_closure(closure: ChangeDependencyClosure) -> List<String> {
+  map(review_criteria_for_closure(closure: closure), c => c.key)
+}
+
+// THE DERIVED ROSTER IS NEVER EMPTY AND NEVER LARGER THAN THE FULL ROSTER. It is never empty because
+// every defect criterion is kept-undecidable, so the selection always keeps at least the whole
+// yes/no population (an empty roster would read as "nothing left to ask", the very thing the fold
+// refuses). It is never larger because it is built by filtering review_criteria.
+fn derived_roster_is_between_the_defect_floor_and_the_full_ceiling(closure: ChangeDependencyClosure) -> Bool {
+  let derived = review_criteria_for_closure(closure: closure)
+  let defect_floor = filter(review_criteria, c => count(c.homes) == 0)
+  count(derived) >= count(defect_floor) && count(derived) <= count(review_criteria)
+}
+
+// ONE REVIEW COMPARED AGAINST THE FULL ROSTER'S FINDINGS. The node's first slice asks for the
+// derivation AND one compared review: the same change's subject, once through the derived roster and
+// once through the full roster, so the comparison is visible and not asserted. The derived plan is a
+// subset of the full roster on the same subject; the keys the comparison reports as dropped are the
+// reviewers the full roster would have paid for and this change did not reach. Compared by key, never
+// by prose: the two plans share subject and identity machinery.
+type FullRosterComparison {
+  kept: List<String>
+  dropped: List<String>
+  full_roster: List<String>
+}
+
+fn compare_review_against_full_roster(closure: ChangeDependencyClosure) -> FullRosterComparison {
+  let full_roster = map(review_criteria, c => c.key)
+  let kept = review_criterion_keys_for_closure(closure: closure)
+  FullRosterComparison {
+    kept: kept,
+    dropped: filter(full_roster, k => !any(kept, x => x == k)),
+    full_roster: full_roster,
+  }
+}
+
+// Every kept key is a real roster key and every dropped key is too, and the two partition the roster:
+// the comparison describes the roster, it does not invent keys beside it.
+fn full_roster_comparison_partitions_the_roster(closure: ChangeDependencyClosure) -> Bool {
+  let c = compare_review_against_full_roster(closure: closure)
+  let keys_real = all(c.kept, k => any(c.full_roster, r => r == k))
+    && all(c.dropped, k => any(c.full_roster, r => r == k))
+    && all(c.full_roster, r => any(c.kept, k => k == r) || any(c.dropped, k => k == r))
+  let disjoint = !any(c.kept, k => any(c.dropped, d => d == k))
+  keys_real && disjoint
+}
+
+// ------------------------------------------------------------------------------------------
+// THE CLOSURE PRODUCER'S PURE PART. The belt reads files on the host; the decisions below are here
+// so they are testable and have one home: WHAT a source imports, and WHEN a reach has been
+// established well enough to drop a reviewer.
+//
+// THE CLOSURE IS TRANSITIVE, AND AN UNCOMPLETED WALK KEEPS EVERY REVIEWER. A module is reached when
+// a changed file is that module, or when a reached module imports it -- the module the change
+// imports, and what THAT module imports, and so on to the fixpoint. So a change that touches only a
+// helper which imports the leasing home reaches leasing and gets that reviewer, with no changed file
+// in the domain at all; one hop is not enough to conclude anything about the rest, which is why the
+// walk does not stop at one hop. Reading that far is the belt's job, and this function is what makes
+// the reading honest: it decides Undecided unless EVERY module any read source names as an import has
+// had its own source among the reads too. A producer that stopped the walk early, could not read one
+// more module, or was refused by the parser does not get to drop anybody -- it gets the full roster.
+// Only an established reach may drop a reviewer, because the asymmetry is fail_open: a reviewer
+// dropped that should have run is a silent defect, while a reviewer kept that need not run only costs
+// a review.
+//
+// THE IMPORT SPELLING IS NOT SPELLED HERE. Import statements are read by the parser that owns that
+// syntax: std.import_statement's vocabulary, carried across the seam
+// v2.workflow.parsed_import_statement_production::parsed_import_statements_live, which is
+// v1.compiler.parse reading its own consumption. It admits whatever whitespace its own
+// `is_import_whitespace` admits between the keyword and the dotted path (space, tab, newline, carriage
+// return -- a tab-separated `import` line is an import statement, not a miss), and a statement it
+// cannot read is a REFUSAL it reports rather than a line it skips. A refusal decides Undecided here.
+// There is no second reader of import syntax on this path: no line splitting, no token filter, nothing
+// that can quietly drop a statement the parser would have accepted.
+//
+// THE PATH-TO-MODULE NAME IS NOT SPELLED HERE EITHER. The repository's storage policy owns it
+// (gunbc.source_layout::layout_module_name_for_storage_path, the inverse of the one name-to-path rule
+// `layout_module_storage_path`), and it covers every governed tree -- `dag/` AND `src/v2`, whose
+// namespace is elided so `v2.std.node` lives at `src/v2/std/node.dag`. A conformance home is a dotted
+// module path (gunbc.design_argument::conformance: std.*, gunbc.*, extdeps.*, v2.*), so the closure
+// must be able to name a module in any tree a home can live in; spelling a `dag/` prefix rule here
+// would silently read a change to a home module in another tree as reaching nothing and drop that
+// home's reviewer. A path no module maps to (Rust under `src/v1`, a workflow, a script) is an
+// UNESTABLISHED reach, never an empty one.
+// ------------------------------------------------------------------------------------------
+
+// One source offered to the import parser, named by the file it came from so a refusal is attributable.
+type ParseSource {
+  file: String
+  source: String
+}
+
+// One parsed source and the modules it imports.
+type ParseRow {
+  file: String
+  modules: List<String>
+}
+
+// Every source parsed, or the first refusal. A refusal is not "it imports nothing": the parse did not
+// read the file, so nothing at all is known about what it reaches.
+type ParseOutcome
+  = ParsedAll {
+      rows: List<ParseRow>
+    }
+  | ParseRefusedOf {
+      cause: String
+    }
+
+// A changed path the change window listed, with the text the producer read for it (at BOTH refs -- see
+// the belt: a union over base and head, so an import the change REMOVED still counts as a dependency
+// the review must cover rather than vanishing from the record).
+type ChangedRead {
+  path: String
+  read: Bool
+  source: String
+}
+
+// A module an import named, which the producer followed and read by name. Keeping the module alongside
+// the path is what lets the completeness check tell "this module was read" from "nobody looked at it".
+type FollowedRead {
+  module_name: String
+  path: String
+  read: Bool
+  source: String
+}
+
+// One file the producer was asked about, in either role: a single list is what the belt hands over, and
+// what a witness builds.
+type ClosureRead
+  = ChangedFileRead {
+      path: String
+      read: Bool
+      source: String
+    }
+  | ReachedModuleRead {
+      module_name: String
+      path: String
+      read: Bool
+      source: String
+    }
+
+fn changed_reads(reads: List<ClosureRead>) -> List<ChangedRead> {
+  map(filter(reads, r => is_changed_file_read(read: r)), r => match r {
+    ChangedFileRead { path: p, read: ok, source: s } => ChangedRead { path: p, read: ok, source: s }
+    ReachedModuleRead { module_name: _, path: _, read: _, source: _ } => ChangedRead { path: "", read: false, source: "" }
+  })
+}
+
+// Which role a read carries. A flat_map over an empty list would leave the element type to inference and
+// hand a caller a FreeMonoid where it asked for reads, so the roles are named instead of filtered away.
+fn is_changed_file_read(read: ClosureRead) -> Bool {
+  match read {
+    ChangedFileRead { path: _, read: _, source: _ } => true
+    ReachedModuleRead { module_name: _, path: _, read: _, source: _ } => false
+  }
+}
+
+fn is_reached_module_read(read: ClosureRead) -> Bool {
+  match read {
+    ChangedFileRead { path: _, read: _, source: _ } => false
+    ReachedModuleRead { module_name: _, path: _, read: _, source: _ } => true
+  }
+}
+
+// Whether the producer got the text. An unread read is not an empty source: the reach it stands for is
+// unestablished, and the law must be able to tell the two apart.
+fn closure_read_succeeded(read: ClosureRead) -> Bool {
+  match read {
+    ChangedFileRead { path: _, read: ok, source: _ } => ok
+    ReachedModuleRead { module_name: _, path: _, read: ok, source: _ } => ok
+  }
+}
+
+fn followed_reads(reads: List<ClosureRead>) -> List<FollowedRead> {
+  map(filter(reads, r => is_reached_module_read(read: r)), r => match r {
+    ChangedFileRead { path: _, read: _, source: _ } => FollowedRead { module_name: "", path: "", read: false, source: "" }
+    ReachedModuleRead { module_name: m, path: p, read: ok, source: s } => FollowedRead { module_name: m, path: p, read: ok, source: s }
+  })
+}
+
+// What one source imports, by ITS PARSER -- std.import_statement's vocabulary across the production
+// seam. A refusal carries the parser's own cause, so the reason a reach went Undecided is the reason
+// the parser gave, not a guess made here.
+fn imported_module_names_from_source(file: String, source: String) -> ImportReadOutcome {
+  match parsed_import_statements_live(file: file, source: source) {
+    ImportStatementsParsed { statements } => ImportsOf { modules: map(statements, s => s.imported_module) }
+    ImportStatementParseRefused { cause } => ImportsUnread { cause: import_statement_parse_cause_label(cause: cause) as String }
+  }
+}
+
+// What one source imports, ignoring the refusal (only legal where the refusal has already been handled:
+// the closure below refuses the whole reach on the first one, so nothing is concluded from a source the
+// parser could not read).
+fn imports_named_by(source: String) -> List<String> {
+  match imported_module_names_from_source(file: "<closure>", source: source) {
+    ImportsOf { modules } => modules
+    ImportsUnread { cause: _ } => []
+  }
+}
+
+type ImportReadOutcome
+  = ImportsOf {
+      modules: List<String>
+    }
+  | ImportsUnread {
+      cause: String
+    }
+
+// The imports of every read source, in one pass, first refusal reported -- the same absorbing order
+// the import vocabulary itself uses, because continuing past a source the parser could not read would
+// report a reach assembled from whichever files happened to be legible.
+fn parse_imports_of_all(sources: List<ParseSource>) -> ParseOutcome {
+  fold(sources, init: ParsedAll { rows: [] }, f: fn(acc, src) {
+    match acc {
+      ParseRefusedOf { cause } => acc
+      ParsedAll { rows } => match imported_module_names_from_source(file: src.file, source: src.source) {
+        ImportsUnread { cause } => ParseRefusedOf { cause: join([src.file, ": ", cause], "") }
+        ImportsOf { modules } => ParsedAll { rows: concat(rows, [ParseRow { file: src.file, modules }]) }
+      }
+    }
+  })
+}
+
+// Which of the read files are not the line-feed-terminated text the import parser reads. Empirically, a
+// carriage return makes that parser report "no imports" without refusing, so its silence about such a file
+// cannot be read as "imports nothing" (see dependency_closure_from_reads).
+fn carriage_return_sources(reads: List<ClosureRead>) -> List<String> {
+  flat_map(reads, r => match r {
+    ChangedFileRead { path: p, read: ok, source: s } => if ok && string_contains(s: s, pattern: "\r") { [p] } else { [] }
+    ReachedModuleRead { module_name: _, path: p, read: ok, source: s } => if ok && string_contains(s: s, pattern: "\r") { [p] } else { [] }
+  })
+}
+
+fn parse_sources_of(reads: List<ClosureRead>) -> List<ParseSource> {
+  concat(
+    map(changed_reads(reads: reads), c => ParseSource { file: c.path, source: c.source }),
+    map(followed_reads(reads: reads), f => ParseSource { file: f.path, source: f.source })
+  )
+}
+
+fn modules_named_by(rows: List<ParseRow>) -> List<String> {
+  flat_map(rows, r => r.modules)
+}
+
+fn own_module_names(changed: List<ChangedRead>) -> List<String> {
+  flat_map(changed, c => match layout_module_name_for_storage_path(path: c.path) {
+    Present { value: m } => [m]
+    Absent => []
+  })
+}
+
+// WHICH REACHED MODULES THE PRODUCER STILL OWES A READ FOR: every module the change itself is (a changed
+// path the storage policy names) and every module any read source imports, that has no read of its own
+// among the followed modules. This is the SINGLE authority for "the walk is finished": the belt loops on
+// it, and the closure decides Undecided while it is non-empty -- so a producer cannot drop a reviewer by
+// stopping the walk early, and a module named by an import nobody opened is a kept roster, never a skip.
+fn modules_owed_a_read(reads: List<ClosureRead>) -> List<String> {
+  modules_owed_for_rows(changed: changed_reads(reads: reads), followed: followed_reads(reads: reads), rows: parse_rows_of(reads: reads))
+}
+
+// The same question, asked of an already-parsed set of sources -- the form the closure uses so the
+// authority above and the law below cannot drift apart, and the parse is done once.
+fn modules_owed_for_rows(changed: List<ChangedRead>, followed: List<FollowedRead>, rows: List<ParseRow>) -> List<String> {
+  let wanted = distinct_strings(xs: concat(own_module_names(changed), modules_named_by(rows: rows)))
+  filter(wanted, m => !module_has_been_read(changed: changed, followed: followed, module_name: m))
+}
+
+// Whether a reached module has actually been opened: the change window itself is a read of the module the
+// changed file IS, and the walk is a read of every module it followed an import to. Anything else -- an
+// import named by a source nobody opened -- has not been read, and the reach past it is not established.
+fn module_has_been_read(changed: List<ChangedRead>, followed: List<FollowedRead>, module_name: String) -> Bool {
+  any(followed, f => f.module_name == module_name && f.read) || any(own_module_names(changed), n => n == module_name)
+}
+
+// The rows of the single parse pass the closure is built from, or [] when a source was refused -- legal
+// only because a refusal already decided the whole reach above the caller's use.
+fn parse_rows_of(reads: List<ClosureRead>) -> List<ParseRow> {
+  match parse_imports_of_all(sources: parse_sources_of(reads: reads)) {
+    ParsedAll { rows } => rows
+    ParseRefusedOf { cause: _ } => []
+  }
+}
+
+// THE PRODUCER'S DECISION FROM THE FILES THE BELT READ. FOUR ways this fails closed to Undecided -- each
+// one a reach the producer could not establish, so every reviewer is kept rather than dropped:
+//   (a) the change window listed NO changed file at all: nothing was established about what it reaches;
+//   (b) any changed path is one the storage policy maps to no module (Rust under `src/v1`, a workflow,
+//       a script, a fixture). Such a file can change the behaviour a conformance domain governs -- the
+//       compiler's own keying code is Rust -- and the import reading cannot see it, so reading it as
+//       "reached nothing" would drop every conformance reviewer on the strength of a fact never
+//       established. It is not an empty reach; it is an unknown one;
+//   (c) any source the walk needed could not be read -- a changed file whose text never arrived, or a
+//       module an import named that nobody opened -- or the import parser REFUSED it: its imports are
+//       then unknown, so the reach beyond it is unknown;
+//   (d) the transitive walk is unfinished: some module the change is or a read source imports has no read
+//       of its own, so what IT in turn reaches -- and whether a domain beyond it is reached -- is not
+//       established.
+//
+// Otherwise the reached modules are the changed files' own module names (so a change to a home module
+// itself reaches its domain, in any governed tree) together with the TRANSITIVE import closure of
+// everything read: the helper's imports count exactly as the changed file's own do.
+fn dependency_closure_from_reads(reads: List<ClosureRead>) -> ChangeDependencyClosure {
+  let changed = changed_reads(reads: reads)
+  let followed = followed_reads(reads: reads)
+  let unread_changed = filter(changed, c => !c.read)
+  let unmapped_changed = filter(changed, c => match layout_module_name_for_storage_path(path: c.path) {
+    Present { value: _ } => false
+    Absent => true
+  })
+  let unread_followed = filter(followed, f => !f.read)
+  if count(changed) == 0 {
+    Undecided { cause: "the change window listed no changed file, so nothing was established about what the change reaches" }
+  } else if count(unread_changed) > 0 {
+    let cause = match unread_changed.first() {
+      Present { value: c } => join(["the changed file ", c.path, " could not be read, so what it imports is not established"], "")
+      Absent => "a changed file could not be read"
+    }
+    Undecided { cause: cause }
+  } else if count(unmapped_changed) > 0 {
+    let cause = match unmapped_changed.first() {
+      Present { value: c } => join(["the changed file ", c.path, " is no module the storage policy names, so what it reaches is not established"], "")
+      Absent => "a changed file is no module the storage policy names"
+    }
+    Undecided { cause: cause }
+  } else if count(unread_followed) > 0 {
+    let cause = match unread_followed.first() {
+      Present { value: f } => join(["the reached module ", f.module_name, " (", f.path, ") could not be read, so what it imports is not established"], "")
+      Absent => "a reached module could not be read"
+    }
+    Undecided { cause: cause }
+  } else if count(carriage_return_sources(reads: reads)) > 0 {
+    // THE ONE CASE WHERE THE PARSE AUTHORITY'S SILENCE IS NOT EVIDENCE. A source whose lines end with a
+    // carriage return is read by the import parser as importing NOTHING, without refusing: its import
+    // statements are there and it does not see them. Trusting that silence would drop the reviewers of
+    // every domain the file really imports, so such a source is an unestablished reach -- the rule the node
+    // owes in general ("go Undecided whenever a line the parser would accept as an import is not read"): a
+    // parser that stays quiet about a line it did not read is not evidence of absence.
+    let cause = match carriage_return_sources(reads: reads).first() {
+      Present { value: s } => join(["the file ", s, " is not line-feed-terminated text the import parser reads, so its imports are not established"], "")
+      Absent => "a file the closure needed is not line-feed-terminated text"
+    }
+    Undecided { cause: cause }
+  } else {
+    match parse_imports_of_all(sources: parse_sources_of(reads: reads)) {
+      ParseRefusedOf { cause } =>
+        Undecided { cause: join(["the import parser refused a file the closure needed, so its imports are not established (", cause, ")"], "") }
+      ParsedAll { rows } => {
+        let owed = modules_owed_for_rows(changed: changed, followed: followed, rows: rows)
+        if count(owed) > 0 {
+          let cause = match owed.first() {
+            Present { value: m } => join(["the reached module ", m, " was never read, so what it in turn reaches is not established and no reviewer may be dropped"], "")
+            Absent => "a reached module was never read"
+          }
+          Undecided { cause: cause }
+        } else {
+          ReachedModules { modules: distinct_strings(xs: concat(own_module_names(changed), modules_named_by(rows: rows))) }
+        }
+      }
+    }
+  }
 }

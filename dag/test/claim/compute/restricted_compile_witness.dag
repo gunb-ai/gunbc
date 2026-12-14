@@ -48,8 +48,8 @@ import gunbc.compute.restricted_compile_time_rule {
   RestrictedCompileSlowestClock, RestrictedCompileHostUnclocked, RestrictedCompileNoHost,
   RestrictedCompileSecondsDerived, RestrictedCompileSecondsUnclocked, RestrictedCompileSecondsAboveLeaseMaximum,
   restricted_compile_build_work, restricted_compile_seconds_at, restricted_compile_slowest_clock, restricted_compile_slower,
-  restricted_compile_host_clock, restricted_compile_build_seconds, restricted_compile_request_seconds,
-  restricted_compile_times, restricted_compile_times_of, RestrictedCompileTimesDerived, RestrictedCompileTimesRefused,
+  restricted_compile_host_clock, restricted_compile_build_seconds_for_host, restricted_compile_request_seconds,
+  restricted_compile_times_for_host, restricted_compile_times_of, RestrictedCompileTimesDerived, RestrictedCompileTimesRefused, RestrictedCompileTimesMeasuring,
 }
 import gunbc.compute.restricted_compile_source {
   restricted_compile_tree_admission, RestrictedCompileTreeAdmitted, RestrictedCompileTreeRefused,
@@ -87,7 +87,7 @@ import gunbc.compute.restricted_compile_setup {
   restricted_compile_reload_findings, restricted_compile_systemd_finding, RestrictedCompileFinding, restricted_compile_reload_subject,
   restricted_compile_host_admitted, serving_forced_command_line,
   restricted_compile_resolved_program_runs, restricted_compile_run_stored_a_program,
-  SetupDirectory, SetupFile, SetupServeBinary, SetupApprovedFile, SetupResolvedPrograms,
+  SetupDirectory, SetupFile, SetupServeBinary, SetupApprovedFile, SetupResolvedPrograms, ServeBinaryNotBuiltHere,
 }
 import gunbc.compute.remote_build_hosts { RemoteBuildServingAccount }
 import gunbc.owned_directory { OwnedDirectoryDeclared, ForeignOwnershipRefuses }
@@ -188,11 +188,11 @@ test fn setup_admits_an_intended_host_before_its_row() -> Bool {
     && restricted_compile_host_admitted(host: "srv4")
     && restricted_compile_host_admitted(host: "srv3")
     && !restricted_compile_host_admitted(host: "srv1")
-    && (match restricted_compile_setup_plan(host: operator_host_srv1, bundle: w_bundle, units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
+    && (match restricted_compile_setup_plan(host: operator_host_srv1, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
       RestrictedCompileSetupUnplannable { reason: _ } => true
       RestrictedCompileSetupPlanned { steps: _ } => false
     })
-    && match restricted_compile_setup_plan(host: operator_host_srv3, bundle: w_bundle, units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
+    && match restricted_compile_setup_plan(host: operator_host_srv3, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
       RestrictedCompileSetupUnplannable { reason: _ } => false
       RestrictedCompileSetupPlanned { steps: _ } => true
     }
@@ -401,9 +401,9 @@ test fn the_time_rule_derives_todays_limits() -> Bool {
     RestrictedCompileSlowestClock { host, clock } => host as String == operator_host_srv4 as String && hertz_count(h: clock) == 1500000000
     _ => false
   }
-  let build = match restricted_compile_build_seconds() { RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 932  _ => false }
+  let build = all(remote_build_restricted_compile_intended_hosts(), h => match restricted_compile_build_seconds_for_host(host: h) { RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 932  _ => false })
   let request = match restricted_compile_request_seconds() { RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 2135  _ => false }
-  let rendered = match restricted_compile_times() {
+  let rendered = match restricted_compile_times_for_host(host: operator_host_srv14) {
     RestrictedCompileTimesDerived { times } =>
       second_count(s: times.leg_ceiling) == 2135 && times.command_seconds == 932
         && match serving_forced_command_line(host: operator_host_srv14, times: times) {
@@ -411,6 +411,7 @@ test fn the_time_rule_derives_todays_limits() -> Bool {
           Absent => false
         }
     RestrictedCompileTimesRefused { reason: _ } => false
+    RestrictedCompileTimesMeasuring { times: _, host: _, architecture: _, read_obligation: _ } => false
   }
   slowest && build && request && rendered
 }
@@ -497,8 +498,9 @@ test fn a_time_above_the_lease_maximum_refuses() -> Bool {
   let named = match restricted_compile_times_of(build: derived, request: restricted_compile_request_seconds()) {
     RestrictedCompileTimesRefused { reason } => string_contains(s: reason, pattern: "above the lease-derived per-command maximum of 2320 s")
     RestrictedCompileTimesDerived { times: _ } => false
+    RestrictedCompileTimesMeasuring { times: _, host: _, architecture: _, read_obligation: _ } => false
   }
-  let today = match restricted_compile_build_seconds() {
+  let today = match restricted_compile_build_seconds_for_host(host: operator_host_srv14) {
     RestrictedCompileSecondsDerived { seconds: _, clock: _ } => true
     _ => false
   }
@@ -1189,6 +1191,7 @@ fn w_setup_plan(shell_declared: Bool, keys: String?) -> List<String> {
     bundle: w_bundle,
     units: w_units(limits: restricted_compile_limit_maximums()),
     resolved_program_runs: restricted_compile_resolved_program_runs(host: operator_host_srv14, instance: remote_build_serving_instance(host: operator_host_srv14), times: w_times),
+    serve_binary_build: ServeBinaryNotBuiltHere,
   ) {
     RestrictedCompileSetupPlanned { steps } => map(steps, st => restricted_compile_setup_step_line(step: st))
     RestrictedCompileSetupUnplannable { reason: _ } => []
@@ -1235,7 +1238,7 @@ test fn the_setup_creates_what_the_route_needs() -> Bool {
     && any(lines, l => starts_with(s: l, prefix: "file /etc/systemd/user/"))
     && count(w_setup_plan(shell_declared: true, keys: Absent)) == 0
     && count(w_setup_plan(shell_declared: false, keys: Present { value: "k" })) == 0
-    && match restricted_compile_setup_plan(host: operator_host_srv1, bundle: w_bundle, units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
+    && match restricted_compile_setup_plan(host: operator_host_srv1, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
       RestrictedCompileSetupUnplannable { reason: _ } => true
       RestrictedCompileSetupPlanned { steps: _ } => false
     }
@@ -1277,7 +1280,7 @@ fn w_store_has_one_writer(steps: List<RestrictedCompileSetupStep>, units: List<R
   })
   let root_writes_inside = any(steps, st => match st {
     SetupFile { path, owner: _, mode: _, content: _ } => w_inside_store(path: path, store: store)
-    SetupServeBinary { install_path, owner: _, mode: _, repo_root: _ } => w_inside_store(path: install_path, store: store) || w_inside_store(path: concat(install_path, ".identity"), store: store)
+    SetupServeBinary { install_path, owner: _, mode: _, repo_root: _, source: _ } => w_inside_store(path: install_path, store: store) || w_inside_store(path: concat(install_path, ".identity"), store: store)
     SetupApprovedFile { path, copy: _, mode: _ } => w_inside_store(path: path, store: store)
     _ => false
   })
@@ -1330,7 +1333,7 @@ type WStorePreflight {
 }
 
 fn w_restricted_plan_steps(host: HostIdentity, units: List<RestrictedCompileUnitText>) -> List<RestrictedCompileSetupStep> {
-  match restricted_compile_setup_plan(host: host, bundle: w_bundle, units: units, times: w_times) {
+  match restricted_compile_setup_plan(host: host, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: units, times: w_times) {
     RestrictedCompileSetupPlanned { steps } => steps
     RestrictedCompileSetupUnplannable { reason: _ } => []
   }

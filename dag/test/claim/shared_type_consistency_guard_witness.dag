@@ -1,0 +1,552 @@
+module test.claim.shared_type_consistency_guard_witness
+
+// ZERO IMPORTS (series gunbc.plans.names_without_imports): every non-kernel name is a full path; the
+// kernel spellings Bool, Int, List, String are used bare where kernel_spelling admits them. This file
+// is a NEW witness, so an import block here would add net import names to the budget; none is used.
+
+// Rc-identity follow-up (roadmap node emitted-container-heads-take-full-paths).
+//
+// THE GUARD CELLS. The (1b) consistency guard, computed in build_shared_types, compares ONE declaration
+// at a time: it refuses, located (class SharedTypeSharingDisagreement), the leaf whose ONE declaration is
+// served shared by one rendering route and bare by the other -- the residual set serving a spelling that
+// declaration's own identity answer declines (the mint/membership-drift class, the (B) arm below). What it
+// NO LONGER refuses is a leaf whose TWO declarations answer differently: two declarations are two facts,
+// each answered once by its own shape, and type identity keys on the declaration a position resolves to,
+// never on the leaf spelling (gunbc.roadmap.roadmap::emitted-shared-types-key-on-declaration-identity,
+// operator decision msg_18da8df0, gunbc.design_argument::closed_grounded_substrate). The
+// declaration-identity cells at the bottom of this file hold both halves of that change. THE PAIR (manager msg_88fb0df5, restated for the declaration key by
+// msg_18da8df0): a foreign homonym whose marking AGREES with std's renders identically and builds
+// (w_homonym_foreign_value_ops_emit_own_representation); one whose marking DIFFERS -- a foreign constant,
+// all-scalar record literally named DeclarationRef beside the marked std.decl_ref one -- EMITS EACH BY ITS
+// OWN DECLARATION (w_homonym_marking_differs_emits_by_declaration_not_by_leaf): neither takes the
+// partner's Rc, and no SharedTypeSharingDisagreement row is minted for a difference between two
+// declarations. Under the leaf key that same closure was refused whole; its twin (single unmarked
+// declarer) renders bare, unchanged. The
+// collection-spelled Set cells exercise the same rule on the forced-collection population; whether the
+// lone constant Set refuses depends on std.types' Set roster row carrying a marked summary -- the gate
+// run reports the exact message and location for whichever the corpus is. Executed over the gate binary.
+
+// THE RED SUBJECT RESOLVES CLEANLY: its only blocking refusal is this guard's. An earlier spelling read
+// the field through a bare `s: Set` parameter, which binds the kernel Set and is refused ArityMismatch at
+// resolution; while the guard ran at the resolution boundary its row rode along beside that refusal, so
+// the row was green for a subject the compiler had already refused for another cause. Now that the guard
+// is the Rust emitter's, emission runs only for a resolved subject, so the subject must be one.
+data guard_red_source: String = "module guard_red_constant_set\ntype Set \{ card: Int \}\nfn card_of() -> Int \{ 1 \}\n"
+data guard_twin_source: String = "module guard_twin_generic_set\ntype Set<T> \{ card: T \}\nfn tag(s:Set<Int>)->Int\{0\}\n"
+
+fn blocking_rows(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
+  match census {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.census_blocking_rows(rows: rows)
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => []
+  }
+}
+
+fn blocking_rows_at(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, wanted_class: String, wanted_subject: String) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
+  match census {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.census_blocking_rows_of_class_at_subject(rows: rows, wanted_class: wanted_class, wanted_subject: wanted_subject)
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => []
+  }
+}
+
+// Every blocking row is this class, and there is at least one: a red some other refusal produced
+// cannot satisfy it.
+fn blocking_rows_are_only_sharing_disagreement(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus) -> Bool {
+  let blocking = blocking_rows(census)
+  (blocking |> count) > 0
+    && (gunbc.compile_diagnostic_census.census_rows_of_class(rows: blocking, wanted: "SharedTypeSharingDisagreement") |> count) == (blocking |> count)
+}
+
+// RED: the inconsistent leaf is refused, located, as a program diagnostic -- and nothing else is.
+test fn w_shared_type_consistency_guard_refuses_inconsistent_leaf() -> Bool {
+  let census = gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(guard_red_source)
+  (blocking_rows_at(census, "SharedTypeSharingDisagreement", "Set") |> count) >= 1
+    && blocking_rows_are_only_sharing_disagreement(census: census)
+}
+
+// TWIN: the consistent (generic) Set<T> is not refused.
+test fn w_shared_type_consistency_guard_allows_consistent_leaf() -> Bool {
+  let rows = blocking_rows(gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(guard_twin_source))
+  (rows |> count) == 0
+}
+
+// THE ROUTE PAIR: WHICH ROUTE OWNS THIS REFUSAL. One isolated three-module subject (no corpus pool):
+// fx.route.set_owner declares `Set` -- ONE declaration, a constant all-scalar record the marking rule
+// declines -- and fx.route.set_policy and fx.route.entry consume that module's functions, so the closure
+// has exactly one declaration of the spelling and reaches it through two modules.
+//   - The Rust emission of the subject IS refused, and only by this class: `Set` is a forced-collection
+//     carrier spelling, so the residual route serves it Rc while its own declaration's identity answer
+//     declines (shared_leaf_route_divergent: a summary-bearing identity absent from identity_shared) --
+//     ONE declaration rendered two ways, which is what the (1b) guard is for.
+//   - The resolution route -- the one `gunbc run` and the claim route take -- ACCEPTS it: no route that
+//     never renders Rc may be refused for how Rc would be rendered. Before the guard moved into
+//     v1.compiler.emit_rust emit_rust_selected this row was red (ClaimScopeCompileRefused carrying
+//     SharedTypeSharingDisagreement), which is the discriminating red; the Rust row is its paired
+//     control that the refusal still exists where its subject does.
+//
+// WHY THE SUBJECT CHANGED (this is #17932's cell, its subject restated by
+// gunbc.roadmap.roadmap::emitted-shared-types-key-on-declaration-identity, operator decision
+// msg_18da8df0). It was two modules declaring TWO unrelated `Cause` types -- one a payload coproduct the
+// marking rule marks, one unit-only it declines -- reached through functions that each consumed only
+// their own module's `Cause`, the shape that broke fleet-converge approval_broker_dark_install on main
+// cc8d1d185d9 (its corpus siblings: TeardownRefusalCause, ServingTopology, EntryKind). That subject is no
+// longer a disagreement at all: two declarations are two facts, each answered once by its own shape
+// (gunbc.design_argument::closed_grounded_substrate), and the emitter now renders each by its own
+// declaration -- w_two_declarations_of_one_leaf_closure_compiles_clean below is that subject, green.
+// Keeping the old subject here would have asked this cell to refuse the very emission the fix exists to
+// allow; the cell's AUTHORITY is unchanged (only the Rust realization refuses, and only this class), so
+// what moved is the subject, to the surviving single-declaration two-route class. #17932 stays credited:
+// it moved the refusal to the realization that owns the representation, and that move is what lets
+// resolution and `gunbc run` admit both of these subjects.
+data route_set_owner_source: String = "module fx.route.set_owner\n\ntype Set \{ card: Int \}\n\nfn owner_rank() -> Int \{\n  1\n\}\n"
+data route_set_policy_source: String = "module fx.route.set_policy\n\nimport fx.route.set_owner \{ owner_rank \}\n\nfn policy_rank() -> Int \{\n  owner_rank() + 1\n\}\n"
+data route_entry_source: String = "module fx.route.entry\n\nimport fx.route.set_policy \{ policy_rank \}\n\nfn total() -> Int \{\n  policy_rank() + 1\n\}\n"
+
+fn route_paths() -> List<String> {
+  ["fx/route/set_owner.dag", "fx/route/set_policy.dag", "fx/route/entry.dag"]
+}
+
+fn route_contents() -> List<String> {
+  [route_set_owner_source, route_set_policy_source, route_entry_source]
+}
+
+// Every blocking row is this class, and there is at least one: a refusal for some OTHER cause cannot
+// satisfy the row, so the red it pins is the red it means.
+fn rows_are_only_sharing_disagreement(rows: List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow>) -> Bool {
+  let blocking = gunbc.instruments.multi_module_compile_fixture.fixture_blocking_rows(rows)
+  (blocking |> count) > 0
+    && (gunbc.instruments.multi_module_compile_fixture.fixture_rows_of_class(blocking, "SharedTypeSharingDisagreement") |> count) == (blocking |> count)
+}
+
+test fn w_route_rust_emission_refuses_the_representation_disagreement() -> Bool {
+  match gunbc.instruments.multi_module_compile_fixture.compile_dag_multi_module_fixture(route_paths(), route_contents(), "fx/route/entry.dag") {
+    gunbc.instruments.multi_module_compile_fixture.FixtureCompileRefused { module_count: _, diagnostics: d, source_digest: _, compiler_digest: _ } => rows_are_only_sharing_disagreement(rows: d)
+    gunbc.instruments.multi_module_compile_fixture.FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
+    gunbc.instruments.multi_module_compile_fixture.FixtureInstrumentRefused { cause: _ } => false
+  }
+}
+
+// Its mate: the resolution route admits the very subject the Rust realization refuses. (Its former name
+// said two_declarations_of_one_leaf, because that was the subject; under the declaration key that subject
+// is admitted by BOTH routes, which w_two_declarations_of_one_leaf_closure_compiles_clean and
+// w_homonym_marking_differs_emits_by_declaration_not_by_leaf hold directly.)
+test fn w_route_resolution_admits_the_subject_rust_refuses() -> Bool {
+  gunbc.instruments.multi_module_compile_fixture.claim_scope_was_accepted(
+    gunbc.instruments.multi_module_compile_fixture.claim_scope_dag_multi_module_fixture(route_paths(), route_contents(), "fx.route.entry")
+  )
+}
+
+// THE FOREIGN-HOMONYM VALUE CONSTRUCTION/DESTRUCTION PAIR (manager condition 2a).
+// Two same-shaped programs differing only in which DeclarationRef the fns are
+// typed over: the std.decl_ref one (marked shared, Rc in the wrap witness) vs a
+// foreign homonym of the SAME leaf DeclarationRef with its OWN declaration (an
+// unwrapped plain record). Both CONSTRUCT (record literal + variant
+// construction) and DESTRUCTURE (match pattern + field read) values, beside the
+// std-typed equivalent. The value sites must take the Rc decision from the
+// referenced declaration, not the leaf: the std arm renders the Rc-wrapped
+// shared representation, the foreign arm renders its own (with .decl_name), and
+// each builds and runs under cargo.
+
+data homonym_std_source: String = "module probe.homonym.std_value_ops\nimport std.decl_ref \{ DeclarationRef, DeclField, WholeDeclaration, NamedField, TypeParameter, decl_ref, decl_field_ref \}\nimport std.types \{ Bool, Int, List, String \}\n\nfn build() -> DeclarationRef \{ decl_ref(module_path: \"m\", decl_name: \"d\") \}\nfn build_variant() -> DeclarationRef \{ decl_field_ref(module_path: \"m\", decl_name: \"d\", field_name: \"f\") \}\nfn read_name(r: DeclarationRef) -> String \{ r.decl_name \}\nfn match_field(r: DeclarationRef) -> Bool \{\n  match r.field \{\n    WholeDeclaration => true\n    NamedField \{ field_name: _ \} => false\n    TypeParameter \{ name: _ \} => false\n  \}\n\}\nfn collect(xs: List<DeclarationRef>) -> List<DeclarationRef> \{ xs \}\n"
+data homonym_foreign_source: String = "module fx.homonym.foreign_value_ops\nimport std.types \{ Bool, Int, List, String \}\n\ntype ForeignField = Whole | Named \{ name: String \}\ntype DeclarationRef \{\n  module_path: String\n  decl_name: String\n  field: ForeignField\n\}\n\nfn build() -> DeclarationRef \{ DeclarationRef \{ module_path: \"m\", decl_name: \"d\", field: Whole \} \}\nfn build_variant() -> DeclarationRef \{ DeclarationRef \{ module_path: \"m\", decl_name: \"d\", field: Named \{ name: \"f\" \} \} \}\nfn read_name(r: DeclarationRef) -> String \{ r.decl_name \}\nfn match_field(r: DeclarationRef) -> Bool \{\n  match r.field \{\n    Whole => true\n    Named \{ name: _ \} => false\n  \}\n\}\nfn collect(xs: List<DeclarationRef>) -> List<DeclarationRef> \{ xs \}\n"
+
+test data w_homonym_std_value_ops_emit_shared: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_std_source)), "src/probe_homonym_std_value_ops.rs", ["Rc<DeclarationRef>"], [])
+  // MARKING-AGREES cell (manager msg_88fb0df5): the foreign DeclarationRef's own summary is marked
+  // (its ForeignField enum field is a non-unit disjunction), agreeing with std's marked DeclarationRef,
+  // so it renders IDENTICALLY to the std arm -- its OWN pub struct, at the SAME Rc answer -- and builds.
+test data w_homonym_foreign_value_ops_emit_own_representation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_foreign_source)), "src/fx_homonym_foreign_value_ops.rs", ["pub struct DeclarationRef", "Rc<DeclarationRef>"], [])
+
+// MARKING-DIFFERS cell, RESTATED (operator decision msg_18da8df0,
+// gunbc.roadmap.roadmap::emitted-shared-types-key-on-declaration-identity): a foreign, constant,
+// all-scalar record literally named DeclarationRef beside the imported (marked)
+// std.decl_ref.DeclarationRef is TWO declarations, each answered once by its own shape -- not one
+// declaration answered twice. Under the leaf key this closure was REFUSED whole, the shape that made
+// #17857's activation witness unobservable; under the declaration key nothing refuses, and the foreign
+// module's bare spellings bind its OWN declaration (its own declaration shadows the import at that
+// spelling), so it renders its own plain record. Non-vacuity: the Set cell above shows a located refusal
+// IS reported when one exists, and w_shared_type_guard_still_refuses_one_declaration_two_answers shows
+// the carrier still refuses the ONE-declaration-two-answers shape this guard exists for.
+data homonym_const_clash_source: String = "module fx.homonym.const_clash\nimport std.decl_ref \{ decl_ref \}\nimport std.types \{ Int, String \}\n\ntype DeclarationRef \{ count: Int, rank: Int \}\n\nfn std_name() -> String \{ decl_ref(module_path: \"m\", decl_name: \"d\").decl_name \}\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ count: 1, rank: 2 \} \}\n"
+
+test fn w_homonym_marking_differs_emits_by_declaration_not_by_leaf() -> Bool {
+  // THE CENSUS MUST HAVE RUN (gunbc#17945 side chat, P1-2): CensusNotRunnable is a REFUTATION of this
+  // cell, not a zero. The old spelling routed it through blocking_rows_at, which maps NotRunnable to []
+  // and so greened the cell on NO OBSERVATION of its subject -- the false green the assertion flip
+  // introduced when the positive-count refusal was replaced. The class-and-subject discriminator is
+  // kept: the rows this cell rules out are exactly the SharedTypeSharingDisagreement rows naming
+  // DeclarationRef. Its positive counterpart is the byte row below, on the same subject.
+  match gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(homonym_const_clash_source) {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
+      (gunbc.compile_diagnostic_census.census_blocking_rows_of_class_at_subject(rows: rows, wanted_class: "SharedTypeSharingDisagreement", wanted_subject: "DeclarationRef") |> count) == 0
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => false
+  }
+}
+
+// THE POSITIVE OBSERVATION OF THE SAME SUBJECT (P1-2): the foreign all-scalar DeclarationRef compiles
+// and renders ITS OWN bare record -- pub struct with bare literal sites, no Rc anywhere in its file --
+// while the imported marked std.decl_ref.DeclarationRef keeps its Rc at its own sites (its file is the
+// std module's, asserted by the marking-agreeing cells above). Strings copied from one run of this
+// subject through the same host (pre-fix binary 79b384fe5fef); completion first, so the byte row cannot
+// green on a refused compile.
+test data w_homonym_marking_differs_foreign_compile_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(xdecl_manifest())
+
+test data w_homonym_marking_differs_foreign_declaration_renders_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_const_clash_source)), "src/fx_homonym_const_clash.rs", ["pub struct DeclarationRef {", "pub count: i64,", "pub fn make_local() -> DeclarationRef"], ["Rc<DeclarationRef>"])
+
+// Its TWIN: the same constant foreign homonym compiled WITHOUT the std import has one unmarked
+// declarer -- no disagreement exists -- renders bare (its own representation) and builds.
+data homonym_foreign_only_const_source: String = "module fx.homonym.foreign_only_const\nimport std.types \{ Int \}\n\ntype DeclarationRef \{ count: Int, rank: Int \}\n\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ count: 1, rank: 2 \} \}\nfn read_local(r: DeclarationRef) -> Int \{ r.count \}\n"
+
+test data w_homonym_marking_agrees_bare_renders_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_foreign_only_const_source)), "src/fx_homonym_foreign_only_const.rs", ["pub struct DeclarationRef"], ["Rc<DeclarationRef>"])
+
+// THE BARE-VS-DOTTED RETURN PAIR (the 1856 analog at unit scope). A fn whose
+// return is a marked shared std type (SourceSpan) spelled bare vs by full path
+// must emit the same Rc-wrapped SourceSpan at the return position: the shared
+// decision keys on the resolved declaration, not the authored leaf.
+
+data rcpair_bare_source: String = "module fx_rcpair_bare\nimport std.decl_ref \{ DeclarationRef, decl_ref \}\nimport std.types \{ Int \}\nfn head(s:DeclarationRef)->DeclarationRef\{ decl_ref(module_path:\"m\", decl_name:\"d\") \}\n"
+data rcpair_dotted_source: String = "module fx_rcpair_dotted\nimport std.decl_ref \{ DeclarationRef, decl_ref \}\nimport std.types \{ Int \}\nfn head(s:DeclarationRef)->std.decl_ref.DeclarationRef\{ decl_ref(module_path:\"m\", decl_name:\"d\") \}\n"
+
+test data w_rcpair_bare_emits_shared_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(rcpair_bare_source)), "src/fx_rcpair_bare.rs", ["Rc<DeclarationRef>"], [])
+test data w_rcpair_dotted_emits_shared_return_identically: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(rcpair_dotted_source)), "src/fx_rcpair_dotted.rs", ["Rc<DeclarationRef>"], [])
+
+// THE PARTIALFUNCTION PAIR (node://adhoc-2340aeea-457, the gate-1c952465 E0282 shape): the same
+// program with an APPLIED-GENERIC return -- the shared std.algebra.PartialFunction declaration, so
+// the Rc answer is forced -- spelled BARE and spelled by FULL PATH. Both must emit the Rc-wrapped
+// applied type: the qualified head's wrap decision is made on the resolved declaration
+// (render_rust_shared_type_with_optional_on_declaration), not on the authored spelling string,
+// which matched nothing in the leaf-keyed population and rendered the return bare over an Rc::new
+// body. Byte-identity of the emitted function between the two spellings, and against main's bare
+// emission, is the gate row (self-host emission diff of facts_partial_function_of_index).
+data pfpair_bare_source: String = "module fx_pfpair_bare\nimport std.algebra \{ PartialFunction \}\nimport std.optional \{ Present \}\nimport std.types \{ Int \}\nfn pf_of() -> PartialFunction<Int, Int> \{ PartialFunction \{ lookup: fn(_) \{ Present \{ value: 0 \} \} \} \}\n"
+data pfpair_dotted_source: String = "module fx_pfpair_dotted\nimport std.algebra \{ PartialFunction \}\nimport std.optional \{ Present \}\nimport std.types \{ Int \}\nfn pf_of() -> std.algebra.PartialFunction<Int, Int> \{ PartialFunction \{ lookup: fn(_) \{ Present \{ value: 0 \} \} \} \}\n"
+
+test data w_pfpair_bare_emits_shared_applied_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(pfpair_bare_source)), "src/fx_pfpair_bare.rs", ["Rc<PartialFunction<"], [])
+test data w_pfpair_dotted_emits_shared_applied_return_identically: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(pfpair_dotted_source)), "src/fx_pfpair_dotted.rs", ["Rc<PartialFunction<"], [])
+
+// THE CONTAINER PAIR (node://adhoc-2340aeea-457, first slice): the same program spelled BARE and
+// with EVERY container head by FULL PATH -- std.types.List/Map/Set each at a field, a parameter and a
+// return, plus nested std.types.Map<String, std.types.List<String>> at a field, a parameter and a
+// return. One same-named include list pins both spellings to the SAME emitted shapes (the full crate,
+// byte-identical between the twins, plus cargo build and run equal, is the gate row; on main the pair
+// was measured byte-identical and run-equal, binary 1393d2555eb7, and the PF pair below carries the
+// RED twin). empty_set/set_insert are corpus builtins used unbuilt (dag/std/graph.dag).
+data container_pair_bare_source: String = "module fx_container_pair_bare\nimport std.types \{ List, Map, Set, String, Int \}\nimport std.algebra \{ empty_map, map_insert \}\n\ntype Bag \{\n  tags: List<String>\n  index: Map<String, List<String>>\n  uniq: Set<String>\n\}\n\nfn make_bag() -> Bag \{\n  Bag \{\n    tags: [\"a\", \"b\"],\n    index: map_insert(empty_map(), \"a\", [\"x\"]),\n    uniq: set_insert(empty_set(), \"a\")\n  \}\n\}\n\nfn pick_tags(b: Bag) -> List<String> \{ b.tags \}\nfn pick_index(b: Bag) -> Map<String, List<String>> \{ b.index \}\nfn pick_uniq(b: Bag) -> Set<String> \{ b.uniq \}\n\nfn total(tags: List<String>, index: Map<String, List<String>>, uniq: Set<String>) -> Int \{\n  tags |> count\n\}\n"
+data container_pair_dotted_source: String = "module fx_container_pair_dotted\nimport std.types \{ List, Map, Set, String, Int \}\nimport std.algebra \{ empty_map, map_insert \}\n\ntype Bag \{\n  tags: std.types.List<String>\n  index: std.types.Map<String, std.types.List<String>>\n  uniq: std.types.Set<String>\n\}\n\nfn make_bag() -> Bag \{\n  Bag \{\n    tags: [\"a\", \"b\"],\n    index: map_insert(empty_map(), \"a\", [\"x\"]),\n    uniq: set_insert(empty_set(), \"a\")\n  \}\n\}\n\nfn pick_tags(b: Bag) -> std.types.List<String> \{ b.tags \}\nfn pick_index(b: Bag) -> std.types.Map<String, std.types.List<String>> \{ b.index \}\nfn pick_uniq(b: Bag) -> std.types.Set<String> \{ b.uniq \}\n\nfn total(tags: std.types.List<String>, index: std.types.Map<String, std.types.List<String>>, uniq: std.types.Set<String>) -> Int \{\n  tags |> count\n\}\n"
+
+fn container_pair_include_list() -> List<String> {
+  [
+    "pub tags: Rc<Vec<String>>,",
+    "pub index: Rc<HashMap<String, Rc<Vec<String>>>>,",
+    "pub uniq: Rc<BTreeSet<String>>,",
+    "pub fn pick_tags(b: Rc<Bag>) -> Rc<Vec<String>>",
+    "pub fn pick_index(b: Rc<Bag>) -> Rc<HashMap<String, Rc<Vec<String>>>>",
+    "pub fn pick_uniq(b: Rc<Bag>) -> Rc<BTreeSet<String>>",
+    "pub fn total(tags: Rc<Vec<String>>, index: Rc<HashMap<String, Rc<Vec<String>>>>, uniq: Rc<BTreeSet<String>>) -> i64"
+  ]
+}
+
+test data w_container_pair_bare_emits_container_lowering: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(container_pair_bare_source)), "src/fx_container_pair_bare.rs", container_pair_include_list(), [])
+test data w_container_pair_dotted_emits_the_same_lowering: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(container_pair_dotted_source)), "src/fx_container_pair_dotted.rs", container_pair_include_list(), [])
+
+// THE ALIAS-HOMONYM PAIR (manager ask-3, gate d7e2d39eca7). The corpus truth: dag/std/integer.dag declares
+// the transparent aliases `type NonNegativeInt = Nat` and `type PositiveInt = Nat where gt_zero` while
+// src/v2/std/refinement.dag declares RECORDS of the same two leaves. An alias owns no representation (no
+// TypeSummary: no constructor, no value site under its leaf), so it is not a declarer the (1b) guard may
+// count as disagreeing, and its reference sites answer through the TARGET (an alias's representation is
+// its target's). On the pre-fix head (c4daa01e4ef) the (B) arm counted the alias as an unmarked declarer
+// and the self-host refused, located, with exactly these two rows (manager's gate log: declarers
+// v2.std.refinement + std.integer at dag/std/integer.dag:270/271) -- that refusal is the accept cell's
+// RED twin. The render cell asserts the TARGET answer (i64 at the alias fields) and so does NOT hold on
+// main, which renders Rc there: executed cargo build of the constructing fixture (fx_aliashom_run, real
+// literals through the alias field and parameter) failed on the main binary with E0308 x3 at
+// fx_aliashom_run.rs:40/41/42 (expected Rc<i64>, found integer) -- main's Rc at alias sites is main being
+// wrong, so it is not the parity bar there (manager condition-1 ruling, msg of the 2322d7b273f round).
+// Byte-identity for self-host is unaffected: the self-host emitted crate (main binary, source_root_eval
+// closure) contains ZERO sites under these leaves outside v2_std_refinement.rs (executed grep), and every
+// such site that does exist (record aliases like ktfmt's KtfmtPositiveInt) targets a summary-owning
+// declaration whose identity answer is the leaf's answer today.
+
+data aliashom_consumer_source: String = "module fx_aliashom_consumer\nimport std.integer \{ PositiveInt, NonNegativeInt \}\nimport v2.std.refinement \{ make_positive_int \}\nimport std.types \{ Int, List \}\nimport v2.std.diagnostic \{ Locus \}\n\ntype Consumer \{\n  count: PositiveInt\n  plain: NonNegativeInt\n\}\n\nfn use_alias(c: Consumer, n: NonNegativeInt) -> List<PositiveInt> \{ [] \}\n"
+
+// The alias homonym beside the record homonym is ACCEPTED: no SharedTypeSharingDisagreement row for
+// either leaf (the guard fires on neither) -- the located refusals at dag/std/integer.dag:270/271 the
+// pre-fix head produced are exactly what this refuses to do. The program is corpus-shaped: the alias
+// names are bound by an import from their declaring module (a leaf-bound name, ktfmt's shape), and the
+// RECORD declarer enters the unit through a non-leaf import, so the leaf has both declarers present
+// without any ambiguous spelling.
+test fn w_aliashom_alias_beside_record_is_accepted() -> Bool {
+  let census = gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(aliashom_consumer_source)
+  (blocking_rows_at(census, "SharedTypeSharingDisagreement", "PositiveInt") |> count) == 0
+    && (blocking_rows_at(census, "SharedTypeSharingDisagreement", "NonNegativeInt") |> count) == 0
+}
+
+// The alias SITES answer through the TARGET (manager condition-1 ruling, executed): the alias fields
+// render their target's representation -- i64, bare, so record construction with integer literals BUILDS
+// (the leaf answer emitted Rc<i64> fields and the SAME construction failed cargo build with E0308 x3 at
+// fx_aliashom_run.rs:40/41/42 under the main binary 1393d2555eb7: main is wrong at alias sites, so it is
+// not the parity bar there). The container return keeps its Rc (container population); the Consumer
+// record itself stays Rc-wrapped (its field_type_map names the alias spellings, so it is not constant).
+  // Executed on the final head (binary sha256 739c9d6a8edb...): alias reference sites render the ALIAS
+  // NAME, which the emitted crate defines as pub type PositiveInt = i64 / pub type NonNegativeInt = i64
+  // at std_integer.rs:177/179 -- the target answer through the declaration. What must NOT appear is the
+  // leaf-key wrap: Rc<PositiveInt>, Rc<NonNegativeInt> (main's defect, cargo E0308 x3 at
+  // fx_aliashom_run.rs:40/41/42 on binary 1393d2555eb7). The value-flow build+run (7 -> 14, exit 0) is
+  // the executed half of condition-1, recorded in the PR; this cell is the shape half.
+test data w_aliashom_alias_sites_render_target_answer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(aliashom_consumer_source)), "src/fx_aliashom_consumer.rs", [
+    "pub count: PositiveInt,",
+    "pub plain: NonNegativeInt,",
+    "pub fn use_alias(c: Rc<Consumer>, n: NonNegativeInt) -> Rc<Vec<i64>>"
+  ], ["Rc<PositiveInt>", "Rc<NonNegativeInt>", "pub count: Rc<i64>", "pub plain: Rc<i64>", "n: Rc<i64>"])
+
+// THE QUALIFIED OPTIONAL CONSTRUCTION PAIR (manager msg_4ca0940c, msg_cc08a51f):
+// a Present/Absent construction spelled bare and by full path lowers to the SAME
+// Rust Option realization -- the mapping keys on the declaration identity
+// (std.optional::Present/Absent), so the authored spelling cannot fork it. The
+// unexercised emitter route (no stage0 module on main constructs the qualified
+// form) runs here for the first time.
+data optqual_source: String = "module fx.redctrl.optqual\nimport std.types \{ Int \}\nimport std.optional \{ Optional, Present, Absent \}\n\nfn mk_bare(x: Int) -> Optional<Int> \{\n  Present \{ value: x \}\n\}\n\nfn mk_qualified(x: Int) -> Optional<Int> \{\n  std.optional.Present \{ value: x \}\n\}\n\nfn mk_absent_bare() -> Optional<Int> \{\n  Absent\n\}\n\nfn mk_absent_qualified() -> Optional<Int> \{\n  std.optional.Absent\n\}\n"
+
+test data w_optqual_present_bare_and_dotted_emit_some: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(optqual_source)), "src/fx_redctrl_optqual.rs", [
+    "Some(x.clone())",
+    "std::option::Option::None"
+  ], ["Optional::Present", "Optional::Absent"])
+
+// THE FOREIGN-HOMONYM VARIANT CONTROL (manager msg_21fcdd15): a foreign coproduct whose
+// variants are LITERALLY named Present and Absent, constructed by full path, never rides
+// the Option mapping. Two half-cells:
+// (a) REFUSED BEFORE LOWERING, located: global variant-name uniqueness (the closure already
+//     declares Present/Absent under std.optional) refuses the foreign declaration at emit, so
+//     a leaf-first construction regression cannot reach Some(x) through a same-named variant
+//     today. If variant-name uniqueness is ever relaxed, this cell must be re-pointed at the
+//     construction arm itself.
+data foreign_opt_clash_source: String = "module fx.redctrl.foreign_opt\nimport std.types \{ Int \}\nimport std.optional \{ Optional \}\n\ntype Maybe<T> = Absent | Present \{ value: T \}\n\nfn mk_foreign_qualified(x: Int) -> Maybe<Int> \{\n  fx.redctrl.foreign_opt.Present \{ value: x \}\n\}\n\nfn mk_foreign_absent() -> Maybe<Int> \{\n  fx.redctrl.foreign_opt.Absent\n\}\n"
+
+test fn w_foreign_variant_homonym_is_refused_before_lowering() -> Bool {
+  let census = gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(foreign_opt_clash_source)
+  (blocking_rows_at(census, "VariantCollision", "Present") |> count) >= 1
+    && (blocking_rows_at(census, "VariantCollision", "Absent") |> count) >= 1
+}
+
+// (b) TWIN: the non-colliding foreign coproduct, constructed by full path, emits its OWN
+//     constructors -- never Some/None. The leaf cannot name the Option mapping for a variant
+//     it does not own.
+data foreign_opt_own_source: String = "module fx.redctrl.foreign_opt2\nimport std.types \{ Int \}\nimport std.optional \{ Optional \}\n\ntype Maybe<T> = FxAbsent | FxPresent \{ value: T \}\n\nfn mk_foreign_qualified(x: Int) -> Maybe<Int> \{\n  fx.redctrl.foreign_opt2.FxPresent \{ value: x \}\n\}\n\nfn mk_foreign_absent() -> Maybe<Int> \{\n  fx.redctrl.foreign_opt2.FxAbsent\n\}\n"
+
+test data w_foreign_variant_own_constructor_emits: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(foreign_opt_own_source)), "src/fx_redctrl_foreign_opt2.rs", [
+    "Maybe::FxPresent",
+    "Maybe::FxAbsent"
+  ], ["Some(", "Option::None"])
+
+// THE CLOSURE HALF OF THE PAIR. The same shape as the index above, AUTHORED AS A CLOSURE the tested
+// emitter compiles and renders: two modules declaring `Placement`, one the record the marking rule marks
+// and one the unit-only coproduct it declines. Before the fix this closure was refused whole -- every
+// claim in it unobservable, which is the harm #17857 reported -- so the rows below are the red_control
+// gunbc.roadmap.roadmap::emitted-shared-types-key-on-declaration-identity names: each declaration emits
+// by ITS OWN declaration (the marked one renders its Rc carriers, the unmarked one renders its own bare
+// arms) and nothing refuses. An emitted-file row can only hold on a compile that produced that file, so
+// the refusal and the absence of both rows are the same fact.
+data xdecl_unmarked_source: String = "module fx.xdecl.unmarked\ntype Placement = North | South | East | West\nfn turn() -> Placement \{ North \}\nfn is_north(p: Placement) -> Bool \{\n  match p \{\n    North => true\n    South => false\n    East => false\n    West => false\n  \}\n\}\n"
+// The entry module IMPORTS the peer, so both declarations sit in ONE closure -- without the
+// edge the peer is not in the closure at all and the cell would prove nothing. Its own Placement
+// is a record with a non-scalar field (marked by the rule); the peer\u2019s is a unit-only
+// coproduct (declined). The bare spellings here bind this module\u2019s declaration, not the peer\u2019s.
+data xdecl_marked_source: String = "module fx.xdecl.marked\nimport fx.xdecl.unmarked \{ turn, is_north \}\n\ntype LaneTag \{ name: String \}\ntype Placement \{ key: String, tag: LaneTag \}\nfn build() -> Placement \{ Placement \{ key: \"k\", tag: LaneTag \{ name: \"l\" \} \} \}\nfn read_tag(p: Placement) -> String \{ p.tag.name \}\nfn peer_turn_is_north() -> Bool \{ is_north(turn()) \}\nfn change(p: Placement) -> Placement \{ with(p, \{ key: \"next\" \}) \}\n"
+
+fn xdecl_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/xdecl/marked.dag", xdecl_marked_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/xdecl/unmarked.dag", xdecl_unmarked_source)
+  ], "fx/xdecl/marked.dag")
+}
+
+// THE CLOSURE COMPILES AT ALL. Before the fix this manifest was REFUSED whole -- SharedTypeSharingDisagreement
+// on `Placement`, every claim in the closure unobservable, which is the harm #17857 reported. Zero
+// BLOCKING diagnostics is the green half -- the severity the emitter refuses on; advisory rows are
+// reported, never refused, and the byte rows below pin the shape those advisories cannot mask. It is
+// not vacuous because the Set cell above shows a blocking row IS reported when the corpus holds one,
+// and the hermetic pair test.claim.shared_type_marking_key_witness shows the carrier still refuses
+// the shape it exists to refuse.
+test data w_two_declarations_of_one_leaf_closure_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(xdecl_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, gunbc.instruments.multi_module_compile_fixture.measure_rows())
+
+// THE POSITIVE OBSERVATIONS (gunbc#17945 side chat, P1-2). Zero census rows does not check the
+// generated Rust's representations, and the paragraph this file used to carry for omitting them read
+// the instrument's acquisition note BACKWARDS: a HermeticRenderedManifest renders EVERY module through
+// the ordinary compiler (multi_module_compile_fixture's own acquisition note; emit_host renders with
+// RenderEveryModule), so an emitted-bytes assertion CAN be written over a two-module closure. First the
+// completion control: the hermetic fold compiled the subject, reported zero blocking diagnostics, and
+// emitted files -- the census row above cannot green on an empty compile.
+test data w_two_declarations_of_one_leaf_emission_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(xdecl_manifest())
+
+// EACH DECLARATION BY ITS OWN EMITTED BYTES (side chat P1-1's proof: the constructor AND the `with`).
+// The strings were copied from one run of this subject through this host, recorded against the binary
+// BEFORE the reader fix (79b384fe5fef), which rendered `build()`'s literal BARE -- `Placement { key:
+// ..., tag: Rc::new(LaneTag { .. }) }` with no outer `Rc::new(` -- against its own `pub fn build() ->
+// Rc<Placement>` return, and `change()`'s spread as `..p.clone()` against its `Rc<Placement>` receiver:
+// the inverse Rc/bare mismatch (E0308 Rust) that the removed cross-declaration arm used to refuse
+// whole, invisible to a census-only assertion. Post-fix each of those value sites asks the one routed
+// authority (reference_is_shared_type) on the resolved reference it holds, so the marked declaration's
+// literal and spread wrap, and the bare homonym's arms do not.
+test data w_two_declarations_of_one_leaf_marked_declaration_renders_shared: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(xdecl_manifest(), "src/fx_xdecl_marked.rs", ["pub struct Placement {", "pub tag: Rc<LaneTag>,", "pub fn build() -> Rc<Placement>", "Rc::new(Placement {", "pub fn change(p: Rc<Placement>) -> Rc<Placement>", "..(*p).clone()"], ["..p.clone() }"])
+
+test data w_two_declarations_of_one_leaf_bare_declaration_renders_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(xdecl_manifest(), "src/fx_xdecl_unmarked.rs", ["pub enum Placement {", "pub fn turn() -> Placement"], ["Rc<Placement>", "Rc::new(Placement"])
+
+// THE ENUM TWIN (variant/pattern class, side-chat P1-1's full accounting): the SAME spelling declared
+// twice, one coproduct with a non-unit variant (marked: its payload field is Rc) and one unit-only
+// (declined), plus a variant-literal construction, a variant pattern over each, and a cross-module call
+// so BOTH declarations sit in one closure. Against the pre-fix binary (79b384fe5fef) this closure's
+// emitted workspace cargo-BUILDS RED with exactly one E0308 -- `make()` renders `Choice::Hot { payload:
+// Rc::new(Payload { .. }) }` BARE against its own `pub fn make() -> Rc<Choice>` return
+// (fx_enumtwin_marked.rs:36:5), the variant-ctor arm of the same inverse mismatch. Post-fix the variant
+// sites answer by their IDENTIFIED parent (VariantParentIdentified -> identity_shared; the
+// reference_is_shared_type authority where a reference node is held), so the marked side wraps and the
+// bare side -- whose own match over Idle/Away is its file's variant-pattern residual -- stays bare.
+data enumtwin_unmarked_source: String = "module fx.enumtwin.unmarked\ntype Choice = Idle | Away\nfn spin() -> Choice \{ Idle \}\nfn is_away(c: Choice) -> Bool \{\n  match c \{\n    Idle => false\n    Away => true\n  \}\n\}\n"
+data enumtwin_marked_source: String = "module fx.enumtwin.marked\nimport fx.enumtwin.unmarked \{ spin, is_away \}\n\ntype Payload \{ name: String \}\ntype Choice = Idle | Hot \{ payload: Payload \}\nfn make() -> Choice \{ Hot \{ payload: Payload \{ name: \"p\" \} \} \}\nfn describe(c: Choice) -> Bool \{\n  match c \{\n    Idle => false\n    Hot \{ payload: _ \} => true\n  \}\n\}\nfn peer_away() -> Bool \{ is_away(spin()) \}\n"
+
+fn enumtwin_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/enumtwin/marked.dag", enumtwin_marked_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/enumtwin/unmarked.dag", enumtwin_unmarked_source)
+  ], "fx/enumtwin/marked.dag")
+}
+
+// THE EMIT-BY-DECLARATION PAIR CELL (manager msg_d4a06397 green option, measured 22:5xZ): the enum
+// twin is a MIXED closure -- `Choice` has one marked Rc-shared declarer (fx.enumtwin.marked) and one
+// bare (fx.enumtwin.unmarked), so NO leaf answer exists for the spelling. Post-rewrite the pattern
+// readers answer by the occurrence's inference-carried parent identity -- analyze_rc_pattern's
+// Pattern::Variant arm binds parent_identity and match_rc_variant consumes it (Identified ->
+// identity_shared of the resolved declaration; KernelType -> false; unrecovered/before-inference ->
+// leaf fallback through type_summary_decided) -- so the marked match emits the SHARED branch
+// (`match (*c.clone()).clone() { Choice::Idle ... }` over its Rc<Choice> receiver) and the bare match
+// emits bare against its own declaration. No sharing-disagreement rows, emission completes, and the
+// emitted crate cargo-builds rc=0 (reviewed side-chat evidence, msg_a4014fa2(1)); the old leaf-qualified
+// refusal histogram ((SharedTypeSharingDisagreement, "Choice") x3) is pre-design behavior and is NOT
+// asserted -- under the red probe (name keying restored) the marking cross-declaration arm fires at
+// the DECLARATION span, blocking emission, so BOTH rows here flip red.
+test data w_enum_twin_variant_pattern_emits_by_declaration: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(enumtwin_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, gunbc.instruments.multi_module_compile_fixture.measure_rows())
+
+test data w_enum_twin_mixed_closure_emission_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(enumtwin_manifest())
+
+// ROUND-2 CONTROL (a) -- NESTED-OPTIONAL (side-chat r2 counterexample). `peek` matches a
+// `Choice?` scrutinee with a NESTED field-binding variant pattern: Present { value: Hot { payload: _ } }.
+// The old pattern guard walked item.children only and skipped nested field-binding patterns, and the
+// analyze_rc_pattern overload discarded parent_identity, so matches_option_rc_variant answered false
+// for the marked Choice and the whole Present arm was analyzed bare against the declaration's own
+// Rc<Choice> render. With identity threaded INTO the recursion (the inner Hot pattern carries its own
+// resolved parent identity), the optional arm takes the shared branch: the emitted body dereferences
+// the Rc scrutinee and matches Hot through Some/Present. Zero blocking + completion here; the exact
+// byte rows are pinned from the measured emission; the emitted crate cargo-builds rc=0 (PR-body
+// receipt). At the probe head the arm emits bare against Rc -> E0308 and completion fails.
+data enumopt_marked_source: String = "module fx.enumopt.marked\nimport fx.enumopt.unmarked \{ ping_idle \}\n\ntype Payload \{ name: String \}\ntype Choice = Idle | Hot \{ payload: Payload \}\nfn peek(c: Choice?) -> Bool \{\n  match c \{\n    Present \{ value: Hot \{ payload: _ \} \} => true\n    Present \{ value: Idle \} => false\n    Absent => false\n  \}\n\}\nfn idle_remote() -> Bool \{ ping_idle() \}\n"
+data enumopt_unmarked_source: String = "module fx.enumopt.unmarked\ntype Choice = Idle | Away\nfn ping() -> Choice \{ Idle \}\nfn ping_idle() -> Bool \{\n  match ping() \{\n    Idle => true\n    Away => false\n  \}\n\}\n"
+
+fn enumopt_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/enumopt/marked.dag", enumopt_marked_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/enumopt/unmarked.dag", enumopt_unmarked_source)
+  ], "fx/enumopt/marked.dag")
+}
+
+test data w_nested_optional_marked_match_emits_shared_branch: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(enumopt_manifest(), "src/fx_enumopt_marked.rs", ["pub fn peek(c: Option<Rc<Choice>>", "c.clone().as_deref().cloned()", "Some(Choice::Hot { payload: _, .. })", "pub fn idle_remote() -> bool", "crate::fx_enumopt_unmarked::ping_idle()"], ["match c {", "Some(Choice::Hot{"])
+
+test data w_nested_optional_closure_emission_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(enumopt_manifest())
+
+// ROUND-2 CONTROL (b) -- UNIQUE ANONYMOUS-RECORD CANDIDATE BY IDENTITY (side-chat r2 (b)).
+// fx.anonrec.marked's Widget { name, size, tag } is the ONLY struct carrying all three field names
+// (the bare homonym in fx.anonrec.unmarked carries name/size only), so the anonymous literal selects
+// it uniquely -- but the two declarations DISAGREE on sharing (the marked one has a record field, the
+// bare one is all-scalar), so `Widget` is absent from leaf_shared. The old unique-selection sites
+// projected cand.name back into the leaf-keyed residual and emitted the literal BARE against the
+// marked declaration's Rc<Widget> render. They now consume cand.key: the literal wraps by identity.
+// Zero blocking + completion; byte rows pinned from measurement; emitted crate cargo rc=0 in the PR
+// body; the probe head emits the bare literal against Rc -> E0308.
+data anonrec_marked_source: String = "module fx.anonrec.marked\n\ntype Tag \{ name: String \}\ntype Widget \{ name: String, tag: Tag \}\nfn make() -> Widget \{ \{ name: \"a\", tag: Tag \{ name: \"t\" \} \} \}\nfn read_it(w: Widget) -> String \{ w.tag.name \}\n"
+data anonrec_unmarked_source: String = "module fx.anonrec.unmarked\ntype Widget \{ name: String, size: String \}\nfn plain() -> Widget \{ Widget \{ name: \"b\", size: \"s\" \} \}\n"
+
+fn anonrec_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/anonrec/marked.dag", anonrec_marked_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/anonrec/unmarked.dag", anonrec_unmarked_source)
+  ], "fx/anonrec/marked.dag")
+}
+
+test data w_anonrec_unique_marked_candidate_wraps_by_identity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(anonrec_manifest(), "src/fx_anonrec_marked.rs", ["pub tag: Rc<Tag>", "pub fn make() -> Rc<Widget>", "Rc::new(Widget {", "Rc::new(Tag {", "pub fn read_it(w: Rc<Widget>)"], ["pub fn make() -> Widget {", "= Widget {"])
+
+test data w_anonrec_closure_emission_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(anonrec_manifest())
+
+// THE UNIVERSAL-BARE CONTROL: without the marked twin the same unmarked module is not a pair, every
+// site's bare answer IS its declaration's own answer, and the closure emits and completes -- the
+// refusal above is the mixed population's, not a blanket ban on matching this spelling.
+test data w_enum_twin_unmarked_only_emits_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(enumtwin_unmarked_source)), "src/fx_enumtwin_unmarked.rs", ["pub enum Choice", "pub fn spin() -> Choice"], ["Rc<Choice>", "Rc::new(Choice"])
+
+// WHICH CODE THESE TWO FIXTURE CELLS EXECUTE, so a pre-heal run is not misread as a broken fix. A
+// multi-module fixture emits through the host instrument -- the CHECKOUT BINARY's own emitter, which is
+// the compiled-in stage0 mirror src/v1/stage0/src/v1/05_emit_rust.rs -- not through this checkout's
+// src/v1/*.dag. Against a binary built before `heal_repair` reinstalled the mirrors (docs/runbooks/
+// stage0-regeneration.md) these two cells fail on a tree whose .dag is already declaration-keyed. The
+// pre-heal evidence for the .dag decision is test.claim.shared_type_marking_key_witness, whose cells
+// INTERPRET build_shared_types from source (--source-root src/v1); after heal, and only then, the two
+// verdicts must agree, and that agreement is part of the fixed-point evidence.
+
+// WHERE THE PAIR LIVES. The emitted-shape half is carried HERE, by the four rows above (completion and
+// the two per-declaration byte rows), and at corpus scale by the activation witness closure
+// dag/test/claim/live_deploy/release_pair_activation_exec_witness.dag, which emits and runs the corpus
+// homonym pairs; the marking half is asked of the production producer directly by
+// test.claim.shared_type_marking_key_witness on a two-declaration index. The name key itself is not kept
+// in production (manager msg_59d53ada); its half of the pair is the probe commit on the red-control branch
+// emitter/shared-types-key-on-declaration-identity-red-probe, parented on this head.
+
+// ROUND-3 CONTROL -- AN ALIAS OF A MARKED COPRODUCT IS ROUTED TO ITS DECLARATION (side-chat r3 P1).
+// fx.unrec.bare declines `Placement` (unit-only) and carries a same-spelling alias of it; the marked
+// twin in fx.unrec.marked carries the payload arm and its own alias. Pre-fix, the alias-typed match
+// landed in inference's "not a coproduct" Unrecovered arm and the emitter's leaf fallback answered
+// the SPLIT leaf bare: `match a.clone()` with fielded arms over `Rc<Placement>` (rustc E0308 at
+// fx_unrec_marked.rs:46:5, the unit arm alone refused). Now annotate_pattern_parent_enums follows
+// the alias through the identity authority to the coproduct head, so each alias position answers
+// its OWN declaration: the marked side derefs its Rc like the direct match, the bare side stays bare
+// with no Rc anywhere, and neither module renders a compile_error! (the located fail-closed arm of
+// the split-leaf route fires only where no declaration can be read). Byte rows pinned from
+// measurement; emitted crate cargo rc=0 recorded in the PR body; the probe head restores the name
+// key and the marked alias arm goes bare again.
+data unrec_bare_source: String = "module fx.unrec.bare\n\ntype Placement = Free | Fixed\n\ntype PlacementAlias = Placement\n\nfn is_fixed(p: Placement) -> Bool \{\n  match p \{\n    Free => false\n    Fixed => true\n  \}\n\}\n\nfn is_fixed_alias(a: PlacementAlias) -> Bool \{\n  match a \{\n    Free => false\n    Fixed => true\n  \}\n\}\n\nfn ping_fixed() -> Bool \{ is_fixed(Fixed) \}\n"
+data unrec_marked_source: String = "module fx.unrec.marked\nimport fx.unrec.bare \{ ping_fixed \}\n\ntype Site \{ label: String \}\n\ntype Placement = Free \{ site: Site \} | Fixed\n\ntype PlacementAlias = Placement\n\nfn match_direct(p: Placement) -> Bool \{\n  match p \{\n    Free \{ site: _ \} => true\n    Fixed => false\n  \}\n\}\n\nfn match_alias(a: PlacementAlias) -> Bool \{\n  match a \{\n    Free \{ site: _ \} => true\n    Fixed => false\n  \}\n\}\n\nfn local_beside() -> Bool \{ ping_fixed() \}\n"
+
+fn unrec_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/unrec/marked.dag", unrec_marked_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/unrec/bare.dag", unrec_bare_source)
+  ], "fx/unrec/marked.dag")
+}
+
+test data w_alias_of_marked_coproduct_emits_shared_by_declaration: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(unrec_manifest(), "src/fx_unrec_marked.rs", ["pub type PlacementAlias = Rc<Placement>", "pub fn match_alias(a: PlacementAlias)", "match (*a.clone()).clone()", "Placement::Free { site: _, .. }"], ["match a.clone() {", "compile_error!"])
+
+test data w_alias_of_bare_coproduct_stays_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(unrec_manifest(), "src/fx_unrec_bare.rs", ["pub fn is_fixed_alias(a: PlacementAlias)", "match a.clone()"], ["Rc<Placement>", "compile_error!"])
+
+test data w_unrec_closure_emission_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(unrec_manifest())

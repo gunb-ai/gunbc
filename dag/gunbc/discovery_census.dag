@@ -108,33 +108,45 @@ fn module_path_as_package_text(module_path: String) -> String {
   substring(s: joined, start: 1, end: joined.length())
 }
 
-fn site_label_text(site: DiscoveredSite) -> String {
+// THE MAPPING TAKES THE MODULE AND THE FUNCTION, NOT A SITE, because a claim's label is a function
+// of its identity alone: `reads_live_tree` decides selection eligibility, never the name. A
+// consumer that knows a claim's identity but not its live-tree disposition (the pattern selection
+// of `gunbc.compute.test_selection`, reading a snapshot's text) asks this and fabricates nothing.
+fn claim_label_text(module_path: String, function: String) -> String {
   concat(
-    concat(concat("//", module_path_as_package_text(module_path: site.module_path)), ":"),
-    site.function
+    concat(concat("//", module_path_as_package_text(module_path: module_path)), ":"),
+    function
   )
+}
+
+fn site_label_text(site: DiscoveredSite) -> String {
+  claim_label_text(module_path: site.module_path, function: site.function)
 }
 
 type SiteLabelParse
   = SiteLabelParsed { label: Label }
   | SiteLabelParseRefused { cause: CensusRefusal }
 
-fn site_label(site: DiscoveredSite) -> SiteLabelParse {
-  if site.module_path.length() == 0 {
-    SiteLabelParseRefused { cause: SiteModulePathEmpty { function: site.function } }
+fn claim_label(module_path: String, function: String) -> SiteLabelParse {
+  if module_path.length() == 0 {
+    SiteLabelParseRefused { cause: SiteModulePathEmpty { function: function } }
   } else {
-    match parse_label(text: site_label_text(site: site)) {
+    match parse_label(text: claim_label_text(module_path: module_path, function: function)) {
       LabelParsed { label: l } => SiteLabelParsed { label: l }
       LabelRefused { cause: c } =>
         SiteLabelParseRefused {
           cause: SiteLabelRefused {
-            module_path: site.module_path,
-            function: site.function,
+            module_path: module_path,
+            function: function,
             cause: c
           }
         }
     }
   }
+}
+
+fn site_label(site: DiscoveredSite) -> SiteLabelParse {
+  claim_label(module_path: site.module_path, function: site.function)
 }
 
 // THE SUBTREE THE CLAIM LABELS OCCUPY, AND THE CLAIM ROUTE'S UNIVERSE. Witness claims are authored
