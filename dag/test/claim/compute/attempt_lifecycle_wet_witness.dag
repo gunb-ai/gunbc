@@ -16,8 +16,8 @@ import extdeps.filesystem.filesystem_io {
 import std.types { Bool, Int, NonEmptyStr, String, FilePath }
 import std.algebra { trim }
 import std.measure { kibibyte, kibibyte_count }
-import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, WorkKey }
-import product.fabric.execution { ExecutionAttemptLineage, InfrastructureRetry }
+import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, WorkKey, DemandKey }
+import product.fabric.execution { ExecutionAttemptLineage, InfrastructureRetry, Attempt, InitialAttempt }
 import product.fabric.demand { ObservationReceiptRef }
 import std.durable_compare_and_set { CasGeneration, cas_generation_count, cas_generation_first }
 import gunbc.compute.work_provider_local {
@@ -68,7 +68,7 @@ import gunbc.compute.attempt_lifecycle {
   RecoveryTrigger, RecoveryMayTerminate, RecoveryTooEarly, RecoveryUnitNotEnded, RecoveryTerminalRecordMayRelease,
   recovery_trigger, recovery_trigger_fires, recovery_trigger_wire,
 }
-import test.claim.compute.attempt_lifecycle_legacy_fixture { legacy_attempt_record_json, legacy_attempt_identity, legacy_attempt_reference }
+import test.claim.compute.attempt_lifecycle_legacy_fixture { legacy_attempt_record_json, legacy_attempt_identity, legacy_attempt_reference, malformed_current_principal_nonstring, malformed_current_principal_duplicated }
 
 // WET CONTROLS FOR THE ATTEMPT LIFECYCLE. Every transition below is a real compare-and-set against
 // a real generation-file store in a real temporary directory. The exclusion being asserted is the
@@ -1172,5 +1172,72 @@ test fn a_retained_legacy_record_is_refused_as_a_current_record() -> Bool {
   match attempt_record_decode(text: legacy_attempt_record_json) {
     Absent => true
     Present { value: _ } => false
+  }
+}
+
+// P1-3a (execution-attempt-one-record): THE COMPATIBILITY READER IS NOT A DOWNGRADE PATH. A CURRENT-format
+// record carries a "principal" member. If that member is malformed -- non-string, or duplicated -- the old
+// presence test (attempt_member, which answers "absent" for missing, duplicated and non-string alike) let the
+// record fall into the legacy arm, quietly downgrading malformed current bytes to a legacy reading. The
+// genuine-absence judgment separates them: a principal that is PRESENT but malformed is not "genuinely absent",
+// so neither arm accepts it. Removing that judgment (back to attempt_member) is the discriminating red.
+test fn malformed_current_bytes_are_neither_legacy_nor_current() -> Bool {
+  // Present-but-malformed principal: refused as current (the principal is not a valid string) AND refused as
+  // legacy (it is not genuinely absent). Both the non-string and the duplicated shapes are covered -- these are
+  // the two shapes the old presence test collapsed onto "absent".
+  (match legacy_attempt_record_decode(text: malformed_current_principal_nonstring) { Absent => true Present { value: _ } => false })
+    && (match attempt_record_decode(text: malformed_current_principal_nonstring) { Absent => true Present { value: _ } => false })
+    && (match legacy_attempt_record_decode(text: malformed_current_principal_duplicated) { Absent => true Present { value: _ } => false })
+    && (match attempt_record_decode(text: malformed_current_principal_duplicated) { Absent => true Present { value: _ } => false })
+}
+
+// P2-4 (execution-attempt-one-record): THE DELIMITER CANNOT LIVE INSIDE THE KEY. ExecutionAttemptKey is a
+// branded nonempty string with no delimiter-exclusion invariant, so "key + '#'" is an EXACT component prefix
+// only if '#' cannot occur in the key. A prior key that itself contains '#' would let the receipt's first
+// component be shorter than the key (the receipt "a#b#oom" begins "a#b#" but its first component is "a", not
+// "a#b"). The admission refuses such a prior outright. Removing the delimiter-exclusion check is the
+// discriminating red.
+test fn a_prior_key_containing_the_delimiter_is_refused_as_a_cause() -> Bool {
+  let prior_id = FabricIdentity { principal: "witness-principal" as NonEmptyStr, key: "a#b" as ExecutionAttemptKey }
+  let r = attempt_record_with_lineage(
+    principal: "witness-principal" as NonEmptyStr, work_key: "work-1" as NonEmptyStr, attempt_key: "attempt-retry" as NonEmptyStr,
+    lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["a#b", "#oom-kill"], "") as ObservationReceiptRef },
+    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" })
+  match attempt_record_decode(text: attempt_record_wire(r: r)) { Absent => true Present { value: _ } => false }
+}
+
+// P1-1 (execution-attempt-one-record): THE THREE IDENTITIES ARE CONSERVED SEPARATELY ON THE DURABLE CODEC.
+// Attempt<P> (product/fabric/execution.dag:56-60) keeps the attempt identity, the Work identity and the
+// lineage identity as three INDEPENDENT FabricIdentity values and establishes NO equality between their
+// principals. The durable store writes the record with attempt_record_json and reads it with
+// attempt_record_decode -- the same codec the controller envelope embeds (controller_attempt_decode runs
+// attempt_record_decode on its embedded record, durable_attempt_controller.dag). Before the wire carried a
+// principal per identity, the decoder restored the Work and lineage principals FROM the attempt principal, so
+// a record whose three principals differ had its Work binding silently overwritten on read-back. This control
+// gives each identity its OWN distinct principal and requires all three to survive the round-trip intact: it
+// is the discriminating control for the "preserve the separate identity components on the wire" disposition
+// (the review's preferred option; it adds no same-principal invariant the canonical Attempt does not state).
+// The discriminating red restores the collapse -- decoding the Work/lineage principal from the attempt
+// principal -- and a record with three distinct principals would then read back a Work bound to the attempt.
+// ---------------------------------------------------------------------------
+test fn a_record_with_three_distinct_principals_conerves_each_on_the_durable_codec() -> Bool {
+  let r = AttemptRecord {
+    attempt: Attempt {
+      id: FabricIdentity { principal: "attempt-principal" as NonEmptyStr, key: "attempt-retry" as ExecutionAttemptKey },
+      work: FabricIdentity { principal: "work-principal" as NonEmptyStr, key: "work-1" as WorkKey },
+      lineage: InitialAttempt { initiating_demand: FabricIdentity { principal: "lineage-principal" as NonEmptyStr, key: "demand-1" as DemandKey } },
+      created_at: "5",
+    },
+    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100,
+    state: AttemptReserved, owner: DirectInvocation { why: "three distinct principals" },
+  }
+  match attempt_record_decode(text: attempt_record_wire(r: r)) {
+    Absent => false
+    Present { value: back } =>
+      // Each principal round-trips on its OWN; none is overwritten by the attempt principal.
+      (back.attempt.id.principal as String) == "attempt-principal"
+        && (back.attempt.work.principal as String) == "work-principal"
+        && (back.attempt.work.key as String) == "work-1"
+        && (match back.attempt.lineage { InitialAttempt { initiating_demand: d } => (d.principal as String) == "lineage-principal" _ => false })
   }
 }

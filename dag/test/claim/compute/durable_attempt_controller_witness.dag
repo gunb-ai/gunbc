@@ -8,7 +8,7 @@ import std.durable_exclusive_hold {
   DurableHoldSubject, DurableHoldRef, DurableHoldCompletionReport, SectionObservedComplete,
 }
 import std.measure { kibibyte }
-import product.fabric.identity { FabricIdentity, DemandKey, ExecutionAttemptKey }
+import product.fabric.identity { FabricIdentity, DemandKey, ExecutionAttemptKey, WorkKey }
 import gunbc.durable_handoff_host { host_request_submit, HostRequestAccepted, host_request_directories }
 import gunbc.compute.durable_attempt_controller {
   ControllerAttemptOpened, ControllerAttemptReattached, ControllerAttemptOpeningRefused, ControllerDelegation,
@@ -26,7 +26,7 @@ import gunbc.compute.attempt_lifecycle {
   attempt_claim_lease, AttemptPayloadAbsent, AttemptPayloadUnreadable, AttemptFenceUnreadable,
   AttemptFenceWrongSubject, AttemptClaimRecover, AttemptFenceRecoveryRefused,
   AttemptTerminal, AttemptRecovered, AttemptWorkEnded, AttemptFenceStateRefused, attempt_verdict_wire,
-  attempt_record_initial, attempt_record_reference,
+  attempt_record_initial, attempt_record_with_lineage, attempt_record_reference,
 }
 import gunbc.compute.work_request { WorkEndedFailed }
 import test.claim.fabric.work_restore_witness { base_wire }
@@ -36,7 +36,7 @@ import std.durable_compare_and_set { cas_generation_first, cas_attempt, ExpectSl
 import test.claim.fabric.fabric_terminal_contract_witness {
   fixture_grant, granted_lease_receipt, stale_receipt, foreign_attempt_receipt,
 }
-import product.fabric.execution { ReceiptGenerationStale }
+import product.fabric.execution { ReceiptGenerationStale, Attempt, InitialAttempt, InfrastructureRetry }
 import gunbc.durable_cas_file_store { slot_commit, admit_cas_attempt, CasAttemptAdmitted, DefaultAccessCreateOnly }
 import std.content_hash { content_hash_of_value }
 
@@ -507,6 +507,54 @@ test fn a_proposal_naming_a_different_work_is_refused() -> Bool {
         ControllerDelegationRefused { detail: _ } => true
         ControllerDelegated { delegation: _ } => false
       }
+    }
+    _ => false
+  }
+}
+
+// ---------------------------------------------------------------------------
+// P1-2 (execution-attempt-one-record): THE CONTROLLER ROUTE CONSUMES THE ONE LINEAGE AUTHORITY BEFORE THE
+// FIRST DURABLE PUBLICATION. controller_delegate persists the initial record before controller_attempt_open
+// ever reaches the generic payload route; the lineage admission law (attempt_lineage_cites_its_cause, the
+// SAME function the direct attempt_open uses -- no second law) therefore runs at delegation. A record whose
+// retry lineage does not cite its cause is refused, and because the guard fires before any slot_commit, the
+// delegation writes NOTHING: a lawful retry to the same slot afterwards still succeeds, which it could not
+// under ExpectSlotAbsent if the invalid delegation had left a durable record.
+// ---------------------------------------------------------------------------
+test fn the_controller_route_refuses_a_non_citing_retry_and_a_lawful_retry_still_succeeds() -> Bool {
+  let temporary = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_p12_lineage.XXXXXX")
+  if !temporary.success || (temporary.path as String) == "" { return false }
+  let root = temporary.path as String
+  if !fixture_prepare_root(root: root) { return false }
+  match host_request_submit(root: join([root, "/accepted"], "") as NonEmptyStr,
+    identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: base_wire() as NonEmptyStr) {
+    HostRequestAccepted { request } => match work_restore(wire: base_wire(), expected_principal: "gunbc" as NonEmptyStr) {
+      WorkRestored { work } => {
+        let store = controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr)
+        // An infrastructure retry that does NOT cite its cause (the receipt does not begin "<prior key>#"),
+        // bound to the ACCEPTED work so the Work guard admits it -- the refusal must come from lineage alone.
+        let prior = FabricIdentity { principal: work.id.principal, key: "prior-attempt" as ExecutionAttemptKey }
+        let unbound = attempt_record_with_lineage(
+          principal: work.id.principal, work_key: work.id.key as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr,
+          lineage: InfrastructureRetry { prior_attempt: prior, cause_receipt: "not-the-prior-key#lost" as NonEmptyStr },
+          unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
+          state: AttemptReserved, owner: DirectInvocation { why: "non-citing retry" })
+        let refused = match controller_delegate(store: store, request: request, attempt_key: "execution-one" as ExecutionAttemptKey, proposed: unbound) {
+          ControllerDelegationRefused { detail: _ } => true
+          ControllerDelegated { delegation: _ } => false
+        }
+        // The lawful retry: the same slot, a record whose lineage cites its cause. ExpectSlotAbsent succeeds
+        // only because the refused delegation committed no durable record under this reference.
+        let lawful = match bound_proposed("lawful retry", "reservation-one", "unit-one") {
+          Absent => false
+          Present { value: good } => match controller_delegate(store: store, request: request, attempt_key: "execution-one" as ExecutionAttemptKey, proposed: good) {
+            ControllerDelegated { delegation: _ } => true
+            ControllerDelegationRefused { detail: _ } => false
+          }
+        }
+        refused && lawful
+      }
+      WorkRestoreRefused { cause: _ } => false
     }
     _ => false
   }

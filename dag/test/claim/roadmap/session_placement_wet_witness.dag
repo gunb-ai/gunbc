@@ -2589,3 +2589,67 @@ test fn the_carry_moves_a_retained_legacy_slot_byte_identical_without_reencoding
            }
        }
 }
+
+// ---------------------------------------------------------------------------
+// P1-3(b) (execution-attempt-one-record): THE LEGACY CARRY IS RECURRING AND IDEMPOTENT. The root carry runs
+// again on a finished pass and must answer AlreadyCarried for bytes IT carried itself, not refuse because the
+// current reader cannot read the legacy bytes it wrote verbatim. The target-side read is the mirror of the
+// source-side reader: current bytes, else verbatim legacy bytes, else genuinely unreadable. A repeat carry of
+// exactly the same bytes returns AlreadyCarried; a seat holding a DIFFERENT attempt refuses naming both; a
+// seat holding neither-current-nor-legacy still refuses. No control invents a principal.
+// ---------------------------------------------------------------------------
+test fn a_repeated_legacy_carry_of_the_same_bytes_is_already_carried_not_refused() -> Bool {
+  let dir = fresh_dir(tag: "carry-legacy-repeat")
+  let planted = plant_legacy_bytes(root: old_slots_dir(dir: dir), reference: legacy_attempt_reference, bytes: legacy_attempt_record_json)
+  let first = match stores_at(dir: dir) {
+    Absent => AttemptSlotsCarryNoDeclaredRow { instance_id: "no-store" as NonEmptyStr }
+    Present { value: s } => attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir))
+  }
+  // The second pass: the source root still holds the old bytes and the target now holds the verbatim copy the
+  // first pass wrote. The recurring pass must report AlreadyCarried, not a refusal on its own carried bytes.
+  let second = match stores_at(dir: dir) {
+    Absent => AttemptSlotsCarryNoDeclaredRow { instance_id: "no-store" as NonEmptyStr }
+    Present { value: s } => attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir))
+  }
+  planted
+    && carried(c: first, reference: legacy_attempt_reference)
+    && already_carried(c: second, reference: legacy_attempt_reference)
+    // The target bytes are still the exact old-writer bytes -- the repeat did not re-encode or overwrite.
+    && match slot_store_at(dir: dir) {
+         Absent => false
+         Present { value: slots } =>
+           match attempt_slot_payload_bytes(store: slots, reference: legacy_attempt_reference as NonEmptyStr) {
+             SlotPayloadHeld { bytes: b } => b == legacy_attempt_record_json
+             _ => false
+           }
+       }
+}
+
+// A legacy seat in the current store binding a DIFFERENT attempt must refuse, naming both identities, and the
+// seat it refuses to overwrite keeps its own bytes. Same reference, two attempts is the operator's call, and
+// neither side is decided by inventing a principal the old bytes never carried.
+test fn a_legacy_carry_over_a_seat_binding_a_different_attempt_refuses_and_writes_nothing() -> Bool {
+  let dir = fresh_dir(tag: "carry-legacy-conflict")
+  let other = "{\"identity\": \"witnessnode:attemptz\", \"reference\": \"gunbc-attempt-witnessnode-attemptz.service\", \"unit\": \"gunbc-attempt-witnessnode-attemptz.service\", \"granted_kib\": 1048576, \"opened_at\": 1800, \"launch_deadline\": 9999999999, \"state\": \"reserved\", \"owner_kind\": \"direct\", \"owner_node\": \"\", \"owner_key\": \"legacy witness\", \"detail\": \"\"}"
+  let planted = plant_legacy_bytes(root: old_slots_dir(dir: dir), reference: legacy_attempt_reference, bytes: legacy_attempt_record_json)
+  let seeded = match stores_at(dir: dir) {
+    Absent => false
+    Present { value: s } => commit_legacy_slot(store: s.slots.slots, key: legacy_attempt_reference as NonEmptyStr, bytes: other as NonEmptyStr)
+  }
+  let carry = match stores_at(dir: dir) {
+    Absent => AttemptSlotsCarryNoDeclaredRow { instance_id: "no-store" as NonEmptyStr }
+    Present { value: s } => attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir))
+  }
+  planted
+    && seeded
+    && carry_refused_at(c: carry, reference: legacy_attempt_reference)
+    // The seat the carry refused to overwrite still binds the OTHER attempt, byte for byte.
+    && match slot_store_at(dir: dir) {
+         Absent => false
+         Present { value: slots } =>
+           match attempt_slot_payload_bytes(store: slots, reference: legacy_attempt_reference as NonEmptyStr) {
+             SlotPayloadHeld { bytes: b } => b == other
+             _ => false
+           }
+       }
+}

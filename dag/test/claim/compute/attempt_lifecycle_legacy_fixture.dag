@@ -24,3 +24,14 @@ data legacy_attempt_record_json: String = "{\"identity\": \"witnessnode:attempta
 // re-deriving the session unit spelling. These are READ OUT OF the fixture bytes, not re-invented.
 data legacy_attempt_identity: String = "witnessnode:attempta"
 data legacy_attempt_reference: String = "gunbc-attempt-witnessnode-attempta.service"
+
+// THE MALFORMED-CURRENT DOWNGOWN VECTOR. The compatibility reader must NOT become a downgrade path: bytes
+// that carry a "principal" member (a CURRENT-format marker) but whose principal is malformed must be refused
+// by BOTH arms, never swallowed into the legacy arm as "old bytes". These are the AUTHENTIC old-writer bytes
+// above -- byte-for-byte, identity/reference/unit/grant/window/state/owner unchanged -- with a corrupted
+// principal injected, to exercise the two shapes that made the old presence test (attempt_member) answer
+// "absent" for a PRESENT member: a NON-STRING principal, and a DUPLICATED principal. The injected member is
+// the deliberate corruption under test; it is not a claim the old writer emitted a principal.
+data malformed_current_principal_nonstring: String = "{\"principal\": 42, \"identity\": \"witnessnode:attempta\", \"reference\": \"gunbc-attempt-witnessnode-attempta.service\", \"unit\": \"gunbc-attempt-witnessnode-attempta.service\", \"granted_kib\": 1048576, \"opened_at\": 1800, \"launch_deadline\": 9999999999, \"state\": \"reserved\", \"owner_kind\": \"direct\", \"owner_node\": \"\", \"owner_key\": \"legacy witness\", \"detail\": \"\"}"
+
+data malformed_current_principal_duplicated: String = "{\"principal\": \"a\", \"identity\": \"witnessnode:attempta\", \"reference\": \"gunbc-attempt-witnessnode-attempta.service\", \"unit\": \"gunbc-attempt-witnessnode-attempta.service\", \"granted_kib\": 1048576, \"opened_at\": 1800, \"launch_deadline\": 9999999999, \"state\": \"reserved\", \"owner_kind\": \"direct\", \"owner_node\": \"\", \"owner_key\": \"legacy witness\", \"detail\": \"\", \"principal\": \"b\"}"
