@@ -7,8 +7,6 @@ import extdeps.git
 import extdeps.git.inspect
 import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex, git_sha1_object_id }
 import std.decl_ref { decl_ref }
-import gunbc.instruments.multi_module_compile_fixture { FixtureSource }
-
 // THE SUBJECT VECTOR AND THE TREE IT WAS READ FROM GET ONE PRODUCER, WHICH IS THIS MODULE'S WHOLE
 // CONTENT. The step-0 strip producer (deleted with the namespace-XL program, 2026-11-10) stripped and
 // compiled the (path, content) vector it was HANDED, and said so: "that the handed vector is the whole
@@ -79,6 +77,16 @@ type Step0SubjectPinRefusal
 // corpus, so a downstream population that names its members by path alone cannot join a removed
 // statement back to the blob it came from; the object id is what the revision itself uses to name
 // content, so it is carried rather than re-derived.
+// THE (path, content) PAIR THE STRIP PRODUCES, OWNED HERE. It was the seed instrument's
+// FixtureSource; L1 of diagnostic-census-fixtures-are-compiled-by-the-test-runner deleted that
+// instrument (gunbc.rung_drop::compile_dag_diagnostic_census_seed_route_retirement), and this
+// module -- which the drop declares as a member -- keeps the shape it always had rather than
+// reach across the drop for it: nothing outside this module names the type.
+type Step0FixtureSource {
+  path: NonEmptyStr
+  content: String
+}
+
 type Step0SubjectMember {
   path: NonEmptyStr
   blob: GitObjectId
@@ -479,7 +487,7 @@ fn step0_collected_population_identity(vector: Step0SubjectVector) -> Step0Popul
 // A REWRITTEN POPULATION HAS NO OBJECT IDS -- nothing has stored it -- so it is identified by path
 // and content. The two identities are NOT interchangeable and are never compared to one another:
 // each stage asserts that ITS input identity equals the identity the previous stage published.
-fn step0_source_population_identity(sources: List<FixtureSource>) -> Step0PopulationIdentity {
+fn step0_source_population_identity(sources: List<Step0FixtureSource>) -> Step0PopulationIdentity {
   step0_population_identity_of_rows(
     rows: sources |> map(source =>
       concat(source.path as String, concat(" ", source.content)) as NonEmptyStr
@@ -503,6 +511,6 @@ fn step0_subject_vector_paths(vector: Step0SubjectVector) -> List<String> {
 // path and content and not blob identity -- so it is spelled as a projection FROM the identified
 // population rather than as the collector's output type: production keeps the identities until the
 // strip has completed, and only the call that needs the narrower shape performs the narrowing.
-fn step0_subject_fixture_sources(vector: Step0SubjectVector) -> List<FixtureSource> {
-  vector.members |> map(member => FixtureSource { path: member.path, content: member.content })
+fn step0_subject_fixture_sources(vector: Step0SubjectVector) -> List<Step0FixtureSource> {
+  vector.members |> map(member => Step0FixtureSource { path: member.path, content: member.content })
 }

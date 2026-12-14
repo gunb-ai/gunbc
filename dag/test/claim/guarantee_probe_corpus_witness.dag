@@ -2,7 +2,7 @@ module test.claim.guarantee_probe_corpus_witness
 
 import extdeps.filesystem.filesystem_io
 import std.process { ProcessExit }
-import gunbc.compile_census_probe { any_class_census, blocking_class_census, census_int_text, census_verdict, census_verdict_all, census_premise, census_exit, CensusHeld, CensusDisagreed, CensusUnobserved }
+import gunbc.compile_census_probe { census_int_text, census_verdict, census_verdict_all, census_premise, census_exit, CensusHeld, CensusDisagreed, CensusUnobserved }
 import std.materialization_ladder { string_list_contains }
 import gunbc.guarantee_probe_corpus {
   guarantee_probe_corpus_charter_note,
@@ -101,7 +101,7 @@ import std.types { String, NonEmptyStr, Bool, Int, List }
 import std.algebra { fold_list }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.optional { Present, Absent }
-import test.claim.guarantee_floor_class_probe_witness { floor_class_executed_v1_compile_probe_ids }
+import test.claim.guarantee_floor_class_probe_witness { floor_class_dropped_v1_compile_probe_ids }
 import test.claim.infer_record_field_completeness_zero_field_witness { record_completeness_executed_v1_compile_probe_ids }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -130,16 +130,18 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // identity, not a second test family. v2 InferToEval executing evidence joins the registry from
 // src/v2/test/claim/infer_self_grounding_wall.dag.
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
 // The ids in THIS module's arm of the partition: the v1-compile probes whose executed leg is in this
 // file. The other two arms' entries come from the roster fn of the module that executes them, so this
 // is the only hand-authored piece of the arm and it is consumed by
 // #test.claim.guarantee_probe_corpus_witness::dark_suite_dispositions_cover_migrated_v1_probes and by its
 // naming face #test.claim.guarantee_probe_corpus_witness::dark_suite_partition_names_the_uncovered_rows.
-fn dag_native_here_probe_ids() -> List<String> {
+// TEMPORARILY DROPPED, NOT EXECUTING (L1, gunbc#17821): the six bare_none / sole_constructor legs that
+// passed the six ids below to a census route were pruned with the seed fold (named in
+// dag/gunbc/rung_drop/compile_dag_diagnostic_census_seed_route_retirement.dag class (i)); the three
+// direct_call_arg_type ids were executed by #test.claim.direct_call_argument_type_witness, which is a drop
+// member refusing by name at this head. None of these ids may stand in the EXECUTING arm while no claim
+// passes them to a row; they re-enter v1_compile_arm_membership() only with the claim that executes them.
+fn dag_native_here_dropped_v1_compile_probe_ids() -> List<String> {
   [
     bare_none_collection_red_probe as String,
     bare_none_green_probe as String,
@@ -153,28 +155,73 @@ fn dag_native_here_probe_ids() -> List<String> {
   ]
 }
 
-// THE SINGLE AUTHORITY for the arm's membership. Both the Bool partition leg and its naming face read THIS,
-// so the two cannot disagree about what they cover: a mutation that removes one roster from the arm reds both,
-// and the naming face is the one that prints which ids it then cannot place.
+// THE SINGLE AUTHORITY for the EXECUTING arm's membership. Both the Bool partition leg and its naming face
+// read THIS, so the two cannot disagree about what they cover: a mutation that removes one roster from the
+// arm reds both, and the naming face is the one that prints which ids it then cannot place. Since L1
+// (gunbc#17821) this arm holds ONLY ids whose executing claim runs at this head — today the record-field-
+// completeness roster, whose module was ported off the seed route by gunbc#17979 and executes on the
+// runner row route (7/7 HELD). Ids whose legs were pruned or refuse by name live in
+// v1_compile_partition_dropped_ids() below; keeping them HERE would let the partition stay HELD on
+// observations that no longer execute.
 fn v1_compile_arm_membership() -> List<String> {
+  record_completeness_executed_v1_compile_probe_ids()
+}
+
+// TEMPORARILY DROPPED OBSERVATIONS (not coverage, not execution): the ids the L1 root-delete took out of the
+// executing arm. They are still registered v1-compile rows; the partition EXCLUDES them from the uncovered
+// list (a row whose only executing leg was a retired seed-fold leg is a declared drop, not a hole), and the
+// dark-suite check asserts the dropped set is registered, duplicate-free and DISJOINT from the executing
+// arm, so a restored leg must move its id back into v1_compile_arm_membership() explicitly. Every id here
+// is a named class-(i) member of dag/gunbc/rung_drop/compile_dag_diagnostic_census_seed_route_retirement.dag
+// with a verdict-equal restoration obligation to the pre-delete revision.
+fn applied_alias_dropped_v1_compile_probe_ids() -> List<String> {
+  [
+    applied_alias_admits_wrong_instantiation_probe as String,
+    applied_alias_at_matching_formal_probe as String,
+    aliased_both_sides_different_instantiation_probe as String,
+    applied_form_spelled_directly_probe as String,
+    unparameterized_alias_at_target_formal_probe as String,
+  ]
+}
+
+fn v1_compile_partition_dropped_ids() -> List<String> {
   concat(
-    concat(
-      concat(dag_native_here_probe_ids(), floor_class_executed_v1_compile_probe_ids()),
-      record_completeness_executed_v1_compile_probe_ids()
-    ),
-    // The applied-generic-alias-at-formal rows are dag-native and their executed leg is in
-    // #test.claim.applied_generic_alias_at_formal_witness, which publishes no roster fn, so this is the
-    // one hand-authored piece of the arm besides dag_native_here_probe_ids(). It stays HERE because this
-    // fn is the arm's only authority; when that module grows a roster fn, move these five ids there and
-    // delete this piece — listing them in two places is exactly the fork this fn exists to prevent.
-    [
-      applied_alias_admits_wrong_instantiation_probe as String,
-      applied_alias_at_matching_formal_probe as String,
-      aliased_both_sides_different_instantiation_probe as String,
-      applied_form_spelled_directly_probe as String,
-      unparameterized_alias_at_target_formal_probe as String,
-    ]
+    concat(dag_native_here_dropped_v1_compile_probe_ids(), floor_class_dropped_v1_compile_probe_ids()),
+    applied_alias_dropped_v1_compile_probe_ids()
   )
+}
+
+// MIGRATION HISTORY AND CURRENT EXECUTION STANDING ARE DIFFERENT FACTS (L1 review, msg_f59c584f). The
+// twelve ids below carry MigratedToEnrolledDagProbe dispositions -- their migration history and Rust-
+// retention obligations (rust_retained_until) stay EXACTLY as filed in
+// #gunbc.guarantee_probe_corpus::guarantee_probe_dark_suite_dispositions; but their executing .dag claims
+// were pruned with the seed fold (call_shape / call_shape_duplicate / method_existence / declared_type_
+// conformance / sole_constructor families in the 39-claim list of
+// dag/gunbc/rung_drop/compile_dag_diagnostic_census_seed_route_retirement.dag), so NONE of them executes
+// at this head. The partition therefore ACCOUNTS for them as temporarily dropped -- a declared drop is
+// accounted for, not covered. Each returns to the executing arm with its restored claim.
+fn disposed_but_not_executing_v1_compile_probe_ids() -> List<String> {
+  [
+    call_deficit_red_probe as String,
+    call_shape_green_probe as String,
+    call_mislabel_red_probe as String,
+    call_surplus_red_probe as String,
+    call_duplicate_red_probe as String,
+    call_duplicate_green_probe as String,
+    method_missing_red_probe as String,
+    method_green_probe as String,
+    conformance_scalar_red_probe as String,
+    conformance_green_probe as String,
+    sole_ctor_forged_red_probe as String,
+    sole_ctor_green_probe as String,
+  ]
+}
+
+// EVERY TEMPORARILY DROPPED id the partition accounts for: the arm-rostered drops plus the disposed-but-
+// no-longer-executing ids. The uncovered law below excludes this whole set; a row in it is a DECLARED DROP
+// under the ledger's restoration obligations, never 'covered'.
+fn v1_compile_partition_all_dropped_ids() -> List<String> {
+  concat(v1_compile_partition_dropped_ids(), disposed_but_not_executing_v1_compile_probe_ids())
 }
 
 // THE SINGLE AUTHORITY for the hand-authored migration-gap allowlist. Both faces of the partition check
@@ -212,10 +259,12 @@ fn uncovered_v1_compile_row_ids() -> List<String> {
   let disposition_ids = disposition_probe_ids()
   let gap_ids = known_v1_migration_gap_ids()
   let arm_c_ids = v1_compile_arm_membership()
+  let dropped_ids = v1_compile_partition_all_dropped_ids()
   v1_compile_row_ids()
     |> filter(id => !string_list_contains(xs: disposition_ids, wanted: id)
       && !string_list_contains(xs: gap_ids, wanted: id)
-      && !string_list_contains(xs: arm_c_ids, wanted: id))
+      && !string_list_contains(xs: arm_c_ids, wanted: id)
+      && !string_list_contains(xs: dropped_ids, wanted: id))
 }
 
 fn measured_harness_source_material(paths: List<String>) -> NonEmptyStr {
@@ -395,348 +444,6 @@ test fn probe_set_digest_is_stable() -> Bool {
   a == b && a != ""
 }
 
-test fn bare_none_scalar_red_refuses_blocking_field_admission() -> ProcessExit {
-  let census = census_of(source: bare_none_scalar_red_source)
-  match active_probe_row(probe: bare_none_scalar_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: bare_none_scalar_red_source, wanted_class: "BareNoneNotAdmittedByFieldType"), holds: fn(n) { n == 1 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn bare_none_collection_red_refuses_blocking_field_admission() -> ProcessExit {
-  let census = census_of(source: bare_none_collection_red_source)
-  match active_probe_row(probe: bare_none_collection_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: bare_none_collection_red_source, wanted_class: "BareNoneNotAdmittedByFieldType"), holds: fn(n) { n == 2 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn bare_none_green_control_has_zero_diagnostics() -> Bool {
-  match active_probe_row(probe: bare_none_green_probe) {
-    Present { value: row } =>
-      probe_row_expectation_holds(census: census_of(source: bare_none_green_source), row: row)
-    Absent => false
-  }
-}
-
-test fn bare_none_generic_parameter_field_is_outside_the_wall_boundary() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_class_census(source: bare_none_generic_parameter_boundary_source, wanted_class: "BareNoneNotAdmittedByFieldType"), holds: fn(n) { n == 0 }))
-}
-
-test fn bare_none_red_does_not_satisfy_green_expectation() -> Bool {
-  let census = census_of(source: bare_none_scalar_red_source)
-  match active_probe_row(probe: bare_none_scalar_red_probe) {
-    Present { value: red_row } =>
-      match active_probe_row(probe: bare_none_green_probe) {
-        Present { value: green_row } =>
-          probe_row_expectation_holds(census: census, row: red_row)
-            && !probe_row_expectation_holds(census: census, row: green_row)
-        Absent => false
-      }
-    Absent => false
-  }
-}
-
-test fn call_mislabel_red_refuses_blocking_call_argument_name_unknown() -> ProcessExit {
-  let census = census_of(source: call_mislabel_source)
-  match active_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: call_mislabel_source, wanted_class: "CallArgumentNameUnknown"), holds: fn(n) { n >= 1 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn call_surplus_red_refuses_blocking_call_positional_surplus() -> Bool {
-  let census = census_of(source: call_surplus_source)
-  match active_probe_row(probe: call_surplus_red_probe) {
-    Present { value: row } => probe_row_expectation_holds(census: census, row: row)
-    Absent => false
-  }
-}
-
-test fn call_deficit_red_refuses_blocking_call_positional_deficit() -> ProcessExit {
-  let census = census_of(source: call_deficit_source)
-  match active_probe_row(probe: call_deficit_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: call_deficit_source, wanted_class: "CallPositionalDeficit"), holds: fn(n) { n >= 1 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn call_shape_green_control_has_zero_diagnostics() -> Bool {
-  match active_probe_row(probe: call_shape_green_probe) {
-    Present { value: row } =>
-      probe_row_expectation_holds(census: census_of(source: call_shape_green_source), row: row)
-    Absent => false
-  }
-}
-
-test fn formal_selection_out_of_order_named_args_compile_clean() -> Bool {
-  match census_of(source: formal_selection_out_of_order_green_source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows)) == 0
-    CensusNotRunnable { cause: _ } => false
-  }
-}
-
-test fn formal_selection_declaration_order_named_args_compile_clean() -> Bool {
-  match census_of(source: formal_selection_declaration_order_green_source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows)) == 0
-    CensusNotRunnable { cause: _ } => false
-  }
-}
-
-test fn formal_selection_named_then_positional_mixed_call_compile_clean() -> Bool {
-  match census_of(source: formal_selection_named_then_positional_green_source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows)) == 0
-    CensusNotRunnable { cause: _ } => false
-  }
-}
-
-test fn call_duplicate_red_refuses_blocking_call_argument_duplicate() -> ProcessExit {
-  let census = census_of(source: call_duplicate_red_source)
-  match active_probe_row(probe: call_duplicate_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: call_duplicate_red_source, wanted_class: "CallArgumentDuplicate"), holds: fn(n) { n >= 1 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn call_duplicate_mixed_positional_named_red_refuses_blocking_call_argument_duplicate() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_class_census(source: call_duplicate_mixed_red_source, wanted_class: "CallArgumentDuplicate"), holds: fn(n) { n >= 1 }))
-}
-
-test fn call_duplicate_named_then_positional_red_refuses_blocking_call_argument_duplicate() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_class_census(source: call_duplicate_named_then_positional_red_source, wanted_class: "CallArgumentDuplicate"), holds: fn(n) { n >= 1 }))
-}
-
-test fn call_duplicate_green_control_has_zero_diagnostics() -> Bool {
-  match active_probe_row(probe: call_duplicate_green_probe) {
-    Present { value: row } =>
-      probe_row_expectation_holds(census: census_of(source: call_duplicate_green_source), row: row)
-    Absent => false
-  }
-}
-
-test fn call_duplicate_two_anonymous_positional_params_never_collide() -> ProcessExit {
-  census_exit(census_verdict(census: any_class_census(source: call_duplicate_green_source, wanted_class: "CallArgumentDuplicate"), holds: fn(n) { n == 0 }))
-}
-
-// RED: the same zero-claim over a source that DOES carry the duplicate must disagree (exit 1), so the
-// claim above cannot be satisfied by an empty or unrun census.
-test fn the_zero_duplicate_claim_disagrees_on_a_source_with_a_duplicate() -> Bool {
-  match census_verdict(census: any_class_census(source: call_duplicate_red_source, wanted_class: "CallArgumentDuplicate"), holds: fn(n) { n == 0 }) {
-    CensusDisagreed { reason: _ } => true
-    CensusUnobserved { cause: _ } => false
-    CensusHeld {} => false
-  }
-}
-
-test fn call_duplicate_red_does_not_satisfy_mislabel_or_surplus_expectation() -> Bool {
-  let census = census_of(source: call_duplicate_red_source)
-  match active_probe_row(probe: call_duplicate_red_probe) {
-    Present { value: dup_row } =>
-      match active_probe_row(probe: call_mislabel_red_probe) {
-        Present { value: mislabel_row } =>
-          match active_probe_row(probe: call_surplus_red_probe) {
-            Present { value: surplus_row } =>
-              probe_row_expectation_holds(census: census, row: dup_row)
-                && !probe_row_expectation_holds(census: census, row: mislabel_row)
-                && !probe_row_expectation_holds(census: census, row: surplus_row)
-            Absent => false
-          }
-        Absent => false
-      }
-    Absent => false
-  }
-}
-
-test fn method_missing_red_refuses_blocking_method_not_found() -> ProcessExit {
-  let census = census_of(source: method_missing_source)
-  match active_probe_row(probe: method_missing_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: method_missing_source, wanted_class: "MethodNotFound"), holds: fn(n) { n >= 3 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn method_green_control_has_zero_diagnostics() -> Bool {
-  match active_probe_row(probe: method_green_probe) {
-    Present { value: row } =>
-      probe_row_expectation_holds(census: census_of(source: method_green_source), row: row)
-    Absent => false
-  }
-}
-
-test fn conformance_scalar_red_refuses_blocking_type_mismatch() -> ProcessExit {
-  let census = census_of(source: conformance_scalar_red_source)
-  match active_probe_row(probe: conformance_scalar_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: conformance_scalar_red_source, wanted_class: "TypeMismatch"), holds: fn(n) { n >= 2 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn conformance_green_control_has_zero_diagnostics() -> Bool {
-  match active_probe_row(probe: conformance_green_probe) {
-    Present { value: row } =>
-      probe_row_expectation_holds(census: census_of(source: conformance_green_source), row: row)
-    Absent => false
-  }
-}
-
-test fn sole_constructor_forged_literal_red_refuses() -> ProcessExit {
-  let census = census_of(source: sole_ctor_forged_source)
-  match active_probe_row(probe: sole_ctor_forged_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: sole_ctor_forged_source, wanted_class: "SoleConstructorViolation"), holds: fn(n) { n >= 1 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn sole_constructor_sanctioned_mint_green_control_has_zero_diagnostics() -> Bool {
-  match active_probe_row(probe: sole_ctor_green_probe) {
-    Present { value: row } =>
-      probe_row_expectation_holds(census: census_of(source: sole_ctor_green_source), row: row)
-    Absent => false
-  }
-}
-
-test fn sole_constructor_cross_module_cast_red_refuses() -> ProcessExit {
-  let census = census_of(source: sole_ctor_cast_source)
-  match active_probe_row(probe: sole_ctor_cast_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: sole_ctor_cast_source, wanted_class: "SoleConstructorViolation"), holds: fn(n) { n >= 1 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn sole_constructor_unadmitted_caller_red_refuses() -> ProcessExit {
-  let census = census_of(source: sole_ctor_unadmitted_caller_source)
-  match active_probe_row(probe: sole_ctor_unadmitted_caller_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: sole_ctor_unadmitted_caller_source, wanted_class: "ConstructorCallAdmissionRefused"), holds: fn(n) { n >= 1 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn sole_constructor_admitted_caller_green_control_has_zero_diagnostics() -> Bool {
-  match active_probe_row(probe: sole_ctor_admitted_caller_green_probe) {
-    Present { value: row } =>
-      probe_row_expectation_holds(census: census_of(source: sole_ctor_admitted_caller_source), row: row)
-    Absent => false
-  }
-}
-
-test fn sole_constructor_mint_fn_hole_still_compile_clean() -> Bool {
-  let census = census_of(source: sole_ctor_mint_fn_hole_source)
-  match active_probe_row(probe: sole_ctor_mint_fn_hole_probe) {
-    Present { value: row } =>
-      match census {
-        CensusNotRunnable { cause: _ } => false
-        CensusObserved { rows: rows } =>
-          census_total_count(rows: census_blocking_rows(rows: rows)) == 0
-            && !probe_row_expectation_holds(census: census, row: row)
-      }
-    Absent => false
-  }
-}
-
-test fn sole_constructor_forged_red_does_not_satisfy_green_expectation() -> Bool {
-  let census = census_of(source: sole_ctor_forged_source)
-  match active_probe_row(probe: sole_ctor_forged_red_probe) {
-    Present { value: red_row } =>
-      match active_probe_row(probe: sole_ctor_green_probe) {
-        Present { value: green_row } =>
-          probe_row_expectation_holds(census: census, row: red_row)
-            && !probe_row_expectation_holds(census: census, row: green_row)
-        Absent => false
-      }
-    Absent => false
-  }
-}
-
-test fn migrated_receipt_joins_its_v1_compile_path() -> Bool {
-  match active_v1_compile_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: row } =>
-      let receipt = build_v1_compile_receipt(
-        row: row,
-        census: census_of(source: call_mislabel_source),
-        subject_revision: synthetic_program_subject_revision(source: call_mislabel_source),
-        harness_revision: witness_harness_revision(probe: row.probe),
-      )
-      receipt_joins_v1_compile_path(receipt: receipt)
-        && receipt_matches_v1_compile_probe_row(receipt: receipt, row: row)
-        && (receipt.anchor.path as String) == (v1_compile_rust_path_id as String)
-    Absent => false
-  }
-}
-
-test fn blocking_refusal_observation_is_a_verdict() -> ProcessExit {
-  let census = census_of(source: method_missing_source)
-  match active_v1_compile_probe_row(probe: method_missing_red_probe) {
-    Present { value: row } =>
-      let receipt = build_v1_compile_receipt(
-        row: row,
-        census: census,
-        subject_revision: synthetic_program_subject_revision(source: method_missing_source),
-        harness_revision: witness_harness_revision(probe: row.probe),
-      )
-      census_verdict_all([
-        census_premise(name: "the receipt observation is a verdict", holds: observed_is_verdict(o: receipt.observed)),
-        census_premise(name: "the receipt matches the probe row", holds: receipt_matches_v1_compile_probe_row(receipt: receipt, row: row)),
-        census_verdict(census: blocking_class_census(source: method_missing_source, wanted_class: "MethodNotFound"), holds: fn(n) { observation_refused_count(o: receipt.observed) == n })
-      ])
-    Absent => census_exit(census_premise(name: "the active v1 compile probe row exists", holds: false))
-  }
-}
-
-test fn green_control_observation_is_accepted_clean() -> Bool {
-  match active_v1_compile_probe_row(probe: call_shape_green_probe) {
-    Present { value: row } =>
-      let receipt = build_v1_compile_receipt(
-        row: row,
-        census: census_of(source: call_shape_green_source),
-        subject_revision: synthetic_program_subject_revision(source: call_shape_green_source),
-        harness_revision: witness_harness_revision(probe: row.probe),
-      )
-      observation_is_clean(o: receipt.observed)
-        && receipt_matches_v1_compile_probe_row(receipt: receipt, row: row)
-    Absent => false
-  }
-}
-
 test fn advisory_demotion_would_not_satisfy_blocking_expectation() -> ProcessExit {
   let advisory_rows = [{
     diagnostic_class: "CallArgumentNameUnknown" as NonEmptyStr,
@@ -769,82 +476,6 @@ test fn not_runnable_never_satisfies_expectation() -> Bool {
 test fn probe_ids_are_canonically_ordered() -> Bool {
   probe_ids_are_lexicographically_ordered(ids: guarantee_probe_ids())
     && count(guarantee_probe_id_strings()) == count(guarantee_probe_ids())
-}
-
-test fn mislabel_red_does_not_satisfy_surplus_expectation() -> Bool {
-  let census = census_of(source: call_mislabel_source)
-  match active_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: mislabel_row } =>
-      match active_probe_row(probe: call_surplus_red_probe) {
-        Present { value: surplus_row } =>
-          probe_row_expectation_holds(census: census, row: mislabel_row)
-            && !probe_row_expectation_holds(census: census, row: surplus_row)
-        Absent => false
-      }
-    Absent => false
-  }
-}
-
-test fn surplus_red_does_not_satisfy_mislabel_expectation() -> Bool {
-  let census = census_of(source: call_surplus_source)
-  match active_probe_row(probe: call_surplus_red_probe) {
-    Present { value: surplus_row } =>
-      match active_probe_row(probe: call_mislabel_red_probe) {
-        Present { value: mislabel_row } =>
-          probe_row_expectation_holds(census: census, row: surplus_row)
-            && !probe_row_expectation_holds(census: census, row: mislabel_row)
-        Absent => false
-      }
-    Absent => false
-  }
-}
-
-test fn green_control_fails_blocking_refusal_expectation() -> Bool {
-  let census = census_of(source: call_shape_green_source)
-  match active_probe_row(probe: call_shape_green_probe) {
-    Present { value: green_row } =>
-      match active_probe_row(probe: call_mislabel_red_probe) {
-        Present { value: mislabel_row } =>
-          probe_row_expectation_holds(census: census, row: green_row)
-            && !probe_row_expectation_holds(census: census, row: mislabel_row)
-        Absent => false
-      }
-    Absent => false
-  }
-}
-
-test fn observation_fold_routes_blocking_refusal() -> Bool {
-  let obs = probe_observation_from_census(census: census_of(source: call_mislabel_source))
-  observation_is_blocking_refusal(o: obs, wanted: "CallArgumentNameUnknown" as NonEmptyStr)
-    && !observation_is_clean(o: obs)
-}
-
-test fn wrong_expectation_does_not_fabricate_clean_receipt() -> Bool {
-  let census = census_of(source: call_mislabel_source)
-  match active_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: registry_row } =>
-      match active_v1_compile_probe_row(probe: call_mislabel_red_probe) {
-        Present { value: row } =>
-          match active_probe_row(probe: call_surplus_red_probe) {
-            Present { value: wrong_row } =>
-              probe_row_expectation_holds(census: census, row: registry_row)
-                && !probe_row_expectation_holds(census: census, row: wrong_row)
-                && observation_is_blocking_refusal(
-                  o: probe_observation_from_census(census: census),
-                  wanted: "CallArgumentNameUnknown" as NonEmptyStr,
-                )
-                && observation_is_clean(o: build_v1_compile_receipt(
-                  row: row,
-                  census: census,
-                  subject_revision: synthetic_program_subject_revision(source: call_mislabel_source),
-                  harness_revision: witness_harness_revision(probe: row.probe),
-                ).observed) == false
-            Absent => false
-          }
-        Absent => false
-      }
-    Absent => false
-  }
 }
 
 test fn subject_revision_is_content_derived_not_fabricated_constant() -> Bool {
@@ -901,22 +532,6 @@ test fn synthetic_revisions_use_content_fingerprint_not_git_revision() -> Bool {
   match synthetic_program_subject_revision(source: call_mislabel_source) {
     ContentFingerprint { digest: _ } => true
     GitRevision { commit: _ } => false
-  }
-}
-
-test fn receipt_probe_set_digest_matches_executed_probe_set() -> Bool {
-  match active_v1_compile_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: row } =>
-      let executed = executed_probe_ids_for_probe(probe: row.probe)
-      let receipt = build_v1_compile_receipt(
-        row: row,
-        census: census_of(source: call_mislabel_source),
-        subject_revision: synthetic_program_subject_revision(source: call_mislabel_source),
-        harness_revision: witness_harness_revision(probe: row.probe),
-      )
-      receipt.anchor.probe_set_digest.digest == (probe_set_digest(probe_ids: executed).digest)
-        && !(receipt.anchor.probe_set_digest.digest == (probe_set_digest(probe_ids: guarantee_probe_ids()).digest))
-    Absent => false
   }
 }
 
@@ -1006,14 +621,18 @@ test fn dark_suite_dispositions_cover_migrated_v1_probes() -> Bool {
     })
   let disposed_ids_have_no_internal_duplicates =
     distinct_string_count(values: disposition_ids) == count(disposition_ids)
-  // MEMBERSHIP IS DERIVED, not asserted: this list holds only the ids whose leg runs in THIS module, and
-  // each remaining entry comes from the roster fn of the module that executes it —
-  // #test.claim.guarantee_floor_class_probe_witness::floor_class_executed_v1_compile_probe_ids and
-  // #test.claim.infer_record_field_completeness_zero_field_witness::record_completeness_executed_v1_compile_probe_ids.
-  // The conjuncts carry the arm, not this note: a probe executed in a witness and not rostered there reds
-  // dark_suite_dispositions_cover_migrated_v1_probes through uncovered_v1_compile_row_ids(), and an id
-  // listed in any roster without a registered v1-compile row reds
-  // arm_c_ids_are_registered_v1_compile_rows.
+  // MEMBERSHIP IS DERIVED, not asserted: since L1 (gunbc#17821) the EXECUTING arm is exactly
+  // #test.claim.infer_record_field_completeness_zero_field_witness::record_completeness_executed_v1_compile_probe_ids,
+  // the only roster whose legs run at this head. Ids whose executing legs were pruned with the seed fold or
+  // refuse by name (this module's pruned bare_none / sole_constructor legs,
+  // #test.claim.guarantee_floor_class_probe_witness::floor_class_dropped_v1_compile_probe_ids,
+  // #test.claim.direct_call_argument_type_witness and #test.claim.applied_generic_alias_at_formal_witness)
+  // are TEMPORARILY DROPPED in v1_compile_partition_dropped_ids() — never counted as executing.
+  // The conjuncts carry this, not this note: a probe executed in a witness and not rostered there reds
+  // dark_suite_dispositions_cover_migrated_v1_probes through uncovered_v1_compile_row_ids(), an id listed in
+  // the executing arm without a registered v1-compile row reds arm_c_ids_are_registered_v1_compile_rows, a
+  // dropped id that is not a registered row reds dropped_ids_are_registered_v1_compile_rows, and a dropped
+  // id that also stands in the executing arm reds dropped_ids_are_disjoint_from_the_executing_arm.
   let dag_native_v1_compile_probe_ids: List<String> = v1_compile_arm_membership()
   let known_gaps_are_not_disposed = known_v1_migration_gap_ids()
     |> all(gap => !string_list_contains(xs: disposition_ids, wanted: gap))
@@ -1027,6 +646,33 @@ test fn dark_suite_dispositions_cover_migrated_v1_probes() -> Bool {
     |> all(id => (v1_compile_row_ids() |> filter(registered => registered == id) |> count) == 1)
   let arm_c_has_no_duplicates = dag_native_v1_compile_probe_ids
     |> all(id => (dag_native_v1_compile_probe_ids |> filter(other => other == id) |> count) == 1)
+  let dropped_ids = v1_compile_partition_dropped_ids()
+  let disposed_dropped_ids = disposed_but_not_executing_v1_compile_probe_ids()
+  let disposed_dropped_ids_keep_their_dispositions = disposed_dropped_ids
+    |> all(id => string_list_contains(xs: disposition_ids, wanted: id))
+  let disposed_dropped_ids_are_registered_v1_compile_rows = disposed_dropped_ids
+    |> all(id => (v1_compile_row_ids() |> filter(registered => registered == id) |> count) == 1)
+  let disposed_dropped_ids_are_disjoint_from_the_executing_arm = disposed_dropped_ids
+    |> all(id => !string_list_contains(xs: dag_native_v1_compile_probe_ids, wanted: id))
+  // REVERSE JOIN (L1 review, msg_92a9569c): the roster must equal -- not merely sit inside -- the
+  // historical disposition population whose observation no longer executes. The executing arm is
+  // already disjoint from the dispositions (dag_native_ids_are_not_disposed_or_gaps), so that
+  // population is exactly the registered MigratedToEnrolledDagProbe ids; this arm closes the other
+  // direction, and the uniqueness arm makes it an equality of sets. Without it, deleting an id from
+  // disposed_but_not_executing_v1_compile_probe_ids() left both partition claims HELD.
+  let every_non_executing_disposition_is_rostered_as_dropped = disposition_ids
+    |> all(id => string_list_contains(xs: disposed_dropped_ids, wanted: id))
+  let disposed_roster_has_no_duplicates =
+    distinct_string_count(values: disposed_dropped_ids) == count(disposed_dropped_ids)
+  let dropped_ids_are_registered_v1_compile_rows = dropped_ids
+    |> all(id => (v1_compile_row_ids() |> filter(registered => registered == id) |> count) == 1)
+  let dropped_ids_are_disjoint_from_the_executing_arm = dropped_ids
+    |> all(id => !string_list_contains(xs: dag_native_v1_compile_probe_ids, wanted: id))
+  let dropped_has_no_duplicates = dropped_ids
+    |> all(id => (dropped_ids |> filter(other => other == id) |> count) == 1)
+  let dropped_ids_are_not_disposed_or_gaps = dropped_ids
+    |> all(id => !string_list_contains(xs: disposition_ids, wanted: id)
+      && !string_list_contains(xs: known_v1_migration_gap_ids(), wanted: id))
   disposed_ids_are_sound
     && disposed_ids_have_no_internal_duplicates
     && dispositions_name_the_finite_classification_gate
@@ -1034,6 +680,15 @@ test fn dark_suite_dispositions_cover_migrated_v1_probes() -> Bool {
     && dag_native_ids_are_not_disposed_or_gaps
     && arm_c_ids_are_registered_v1_compile_rows
     && arm_c_has_no_duplicates
+    && dropped_ids_are_registered_v1_compile_rows
+    && dropped_ids_are_disjoint_from_the_executing_arm
+    && dropped_has_no_duplicates
+    && dropped_ids_are_not_disposed_or_gaps
+    && disposed_dropped_ids_keep_their_dispositions
+    && disposed_dropped_ids_are_registered_v1_compile_rows
+    && disposed_dropped_ids_are_disjoint_from_the_executing_arm
+    && every_non_executing_disposition_is_rostered_as_dropped
+    && disposed_roster_has_no_duplicates
     && every_v1_compile_row_is_covered
 }
 
@@ -1054,10 +709,10 @@ test fn dark_suite_partition_names_the_uncovered_rows() -> ProcessExit {
   )
   census_exit(census_premise(
     name: concat(
-      "v1-compile rows covered by the three arms: want ",
+      "v1-compile rows accounted for by the arms and declared drops (a declared drop is accounted for, not covered): want ",
       concat(
         census_int_text(n: wanted),
-        concat(", got ", concat(census_int_text(n: wanted - count(uncovered)), concat("; uncovered rows: ", rendered)))
+        concat(", got ", concat(census_int_text(n: wanted - count(uncovered)), concat("; unaccounted rows: ", rendered)))
       )
     ),
     holds: count(uncovered) == 0
