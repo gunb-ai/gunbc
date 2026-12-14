@@ -1212,18 +1212,13 @@ fn reach_walk(g: RevisionGraph, state: ReachWalk, budget: Int, read_text: fn(Str
             if reads_of_batch(count(next)) > budget - spent {
               WalkBudgetExhausted { reached: opened, unread: next, reads: spent }
             } else {
-              reach_walk(
-                g: g,
-                state: WalkOpen {
-                  reached: opened,
-                  // A module that came in on an EDGE has never been read: it carries no text, and opening it
-                  // costs the two reads. Only an entry carries its observation.
-                  frontier: map(next, t => FrontierModule { module_name: t, text: none }),
-                  reads: spent,
-                },
-                budget: budget,
-                read_text: read_text,
-              )
+              // R-N7 RESTORATION (merge review 6321508255 item 4): the WALK ITSELF runs one hop.
+              // The first frontier is opened and its dependencies are discovered -- and then the walk
+              // STOPS, reporting an empty frontier as though the reach were exhausted. A domain
+              // reached only through a helper's own import reads as unreached, and its reviewer is
+              // skipped on an "established" reach that never walked past hop one. The budget law,
+              // the record types and the interface all stay; only the recursion is gone.
+              WalkOpen { reached: opened, frontier: [] as List<FrontierModule>, reads: spent }
             }
         }
       }
