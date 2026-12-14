@@ -8,7 +8,8 @@ import v2.compiler.self_host.generation {
   CandidateGeneration,
   GenerationIdentity,
   SeedGeneration,
-  SuccessorGeneration
+  SuccessorGeneration,
+  sha256_digest_text
 }
 import v2.compiler.self_host.promotion_admission {
   GenerationLensCoverage,
@@ -59,9 +60,13 @@ import std.occurrence_identity { OccurrenceSynthetic }
 import v2.std.diagnostic { outcome_accepted }
 import v2.std.node { Atom, Node, TypeNode }
 import v2.std.witness { Holds }
-import v2.std.node { Hash, combine_hash, symbol_identity_digest }
+
 import std.optional { Absent, Present }
-import std.content_hash { content_hash_atom, sha512_hex_digest }
+import std.content_hash {
+  content_hash_atom, sha512_hex_digest, Sha256Digest, content_hash_family,
+  as_content_hash_structural, as_content_hash_cryptographic,
+  Sha256Family, Fnv1a64StructuralFamily
+}
 import std.types { NonEmptyStr, List }
 
 // Test-side projection. The authority carrier deliberately exposes no is_* Bool over
@@ -88,8 +93,8 @@ data pa_candidate_artifact_hex: String = "8913ea1d5983297e05f1c0ca75a7f85d551f30
 
 data pa_successor_artifact_hex: String = "cf931ac453463355533c6e57f0bc87105ef261954875975dfcf463e4fcbf9af0f94c76a2bd7f538e84f3264cfaa5291f3b63f34ffd2f6f09214c329d5688c895"
 
-fn pa_digest(label: String) -> Hash {
-  symbol_identity_digest(sym: label)
+fn pa_digest(label: String) -> Sha256Digest {
+  sha256_digest_text(text: label)
 }
 
 fn pa_identity(closure_label: String, artifact_hex: String) -> GenerationIdentity {
@@ -284,7 +289,7 @@ fn pa_contract_material() -> List<CompileLens> {
 // THE AXIS THE FIXTURE IDENTITIES COMMIT TO, derived from the fixture material through the same
 // authority promotion uses. Authoring a literal here would make the binding check compare two
 // values this file chose, which is the defect the check exists to catch.
-fn pa_contract_axis() -> Hash {
+fn pa_contract_axis() -> Sha256Digest {
   contract_axis_of_roster_digest(
     digest: required_lens_roster_digest_of(lenses: pa_contract_material())
   )
@@ -310,7 +315,7 @@ fn pa_subtree_material() -> List<CompileLens> {
   [pa_lens_alpha(), pa_lens_beta_subtree()]
 }
 
-fn pa_subtree_contract_axis() -> Hash {
+fn pa_subtree_contract_axis() -> Sha256Digest {
   contract_axis_of_roster_digest(
     digest: required_lens_roster_digest_of(lenses: pa_subtree_material())
   )
@@ -1845,19 +1850,22 @@ test fn a_lens_reported_twice_in_one_coverage_is_refused() -> Bool {
 
 // ---- THE AXIS IS MINTED IN THE FAMILY ITS CARRIER REQUIRES ----
 //
-// `Hash` is `Fnv1a64Structural`, not the union `ContentHash`, and the axis this module derives flows
-// into `GenerationIdentity.required_lens_contract` and from there into `combine_hash` beside a real
-// structural digest inside `pre_materialization_digest`. Minting it with the union-level helper put
-// the wrong carrier in that slot -- the inverse of what the carrier wall states -- and no existing
-// witness could see it, because a value minted the wrong way still equals itself. This one compares
-// the axis to the structural mint of the same digest text, and then combines it, so the carrier is
-// checked where the materialization key actually consumes it.
-test fn the_contract_axis_is_a_structural_digest() -> Bool {
+// The required-lens-contract axis is one of the six PreMaterializationIdentity axes, so it carries
+// the same sha256 carrier every other axis carries and the persistent store admits. Minting it with
+// the structural atom -- the way this authority minted it before the axes became cryptographic --
+// puts the wrong family in the slot, the inverse of the carrier wall
+// `content_hash_family_grounding_note` states, and before the retype no equality control could see
+// it, because a value minted the wrong way still equals itself. This control pins the axis to the
+// sha256 mint of the same roster-digest text and checks the family of both carriers, so the presence
+// of the right family and the continued existence of the wrong one are both observed.
+test fn the_contract_axis_is_a_sha256_digest_of_the_roster_digest() -> Bool {
   let text = required_lens_roster_digest_of(lenses: pa_contract_material())
   let axis = contract_axis_of_roster_digest(digest: text)
   let structural = content_hash_atom(value: text as NonEmptyStr)
-  axis == structural
-    && combine_hash(a: axis, b: structural) == combine_hash(a: structural, b: structural)
+  axis == sha256_digest_text(text: text)
+    && content_hash_family(hash: as_content_hash_cryptographic(digest: axis)) == Sha256Family
+    && content_hash_family(hash: as_content_hash_structural(structural: structural)) ==
+       Fnv1a64StructuralFamily
 }
 
 // ---- A ROW IS NOT AN EXECUTION ----

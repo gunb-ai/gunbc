@@ -204,8 +204,8 @@ type ArtifactRequest
 // identity is NOT re-invented here. v2.compiler.self_host.generation is the sole authority for what
 // identifies a compiler generation, and this request carries that module's PRE-MATERIALIZATION
 // projection -- the CAUSAL axes (producer compiler, source closure, target model, toolchain,
-// build configuration, required lens contract) -- with the key derived by its own
-// pre_materialization_digest. An earlier
+// build configuration, required lens contract) -- each carried as a cryptographic Sha256Digest minted
+// at its source, keyed by the canonical_preimage_sha256 fold declared below. An earlier
 // shape keyed on {emitted closure, toolchain, target platform}, which dropped the producer compiler
 // and the build configuration: two generations differing only in those read as ONE computation, and
 // the differing artifact then reads as a same-key content CONFLICT rather than as a changed input.
@@ -915,9 +915,9 @@ fn resolve_closure_judgment_contract(closure_digest: Sha256Digest, scope: Sha256
 
 // THE ONE CRYPTOGRAPHIC FOLD FOR A COMPILER GENERATION (native-artifact-reuse-through-request-key, slice 1).
 // A NativeCompilerArtifactRequest used to key its store address on a STRUCTURAL Fnv fingerprint: its subject was
-// pre_materialization_digest and every generation axis was an identity_structural_component, so the persistent scope
-// refused the request an address (the guarantee witness a_compiler_request_has_no_persistent_address_while_its_generation_axes_are_fingerprints
-// asserted exactly that, and its own comment said it returns with the generation identity's migration, demand-m1c).
+// pre_materialization_digest (a structural fold, now deleted) and every generation axis was an identity_structural_component, so the persistent scope
+// refused the request an address -- the guarantee witness of that era asserted exactly that, and its own comment said
+// the positive control returns with the generation identity's migration, demand-m1c.
 // This is that migration. Each axis and the subject are now digested by canonical_preimage_sha256 — THE SAME fold the
 // persistent store's own address (evaluation_store_address / persist_evaluation_store_address) is built on — over a
 // length-prefixed canonical preimage, then carried as an identity_digest_component over as_content_hash_cryptographic.

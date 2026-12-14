@@ -15,6 +15,7 @@ import std.measure { byte_size }
 import std.materialization_provider {
   DeclaredInput, ArtifactRequest, ArtifactManifest,
   NativeCompilerArtifactRequest, UniverseArtifactRequest, NativeModuleVerdictBundleRequest,
+  ParseModuleRequest,
   NativeModuleVerdictBundleSubject,
   RealizationServed, RealizationCommitted, RealizationConvergedOnPriorCommit,
   provider_serve, persisted_probe, lookup_is_hit, lookup_fold, ProviderLookup,
@@ -126,6 +127,10 @@ fn fixture_sha256(seed: Fnv1a64Structural) -> Sha256Digest {
   }
 }
 
+fn gh(v: String) -> Sha256Digest {
+  fixture_sha256(seed: h(v: v))
+}
+
 fn fixture_digest(v: String) -> ContentHash {
   as_content_hash_cryptographic(digest: fixture_sha256(seed: h(v: v)))
 }
@@ -195,12 +200,12 @@ fn universe_req() -> ArtifactRequest {
 
 fn generation_axes() -> PreMaterializationIdentity {
   PreMaterializationIdentity {
-    producer_compiler: h(v: "tree-1"),
-    source_closure: h(v: "closure-1"),
-    target_model: h(v: "rust"),
-    toolchain: h(v: "rustc-1.93.0"),
-    build_configuration: h(v: "release"),
-    required_lens_contract: h(v: "lens-contract-1")
+    producer_compiler: gh(v: "tree-1"),
+    source_closure: gh(v: "closure-1"),
+    target_model: gh(v: "rust"),
+    toolchain: gh(v: "rustc-1.93.0"),
+    build_configuration: gh(v: "release"),
+    required_lens_contract: gh(v: "lens-contract-1")
   }
 }
 
@@ -660,12 +665,12 @@ test fn every_generation_causal_axis_is_load_bearing_on_the_compiler_key() -> Bo
   let base = generation_axes()
   let k = request_key(req: compiler_req())
   let variants = [
-    PreMaterializationIdentity { producer_compiler: h(v: "tree-2"), source_closure: base.source_closure, target_model: base.target_model, toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract },
-    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: h(v: "closure-2"), target_model: base.target_model, toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract },
-    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: h(v: "wasm"), toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract },
-    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: h(v: "rustc-1.94.0"), build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract },
-    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: base.toolchain, build_configuration: h(v: "debug"), required_lens_contract: base.required_lens_contract },
-    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: h(v: "lens-contract-2") },
+    PreMaterializationIdentity { producer_compiler: gh(v: "tree-2"), source_closure: base.source_closure, target_model: base.target_model, toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract },
+    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: gh(v: "closure-2"), target_model: base.target_model, toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract },
+    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: gh(v: "wasm"), toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract },
+    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: gh(v: "rustc-1.94.0"), build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract },
+    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: base.toolchain, build_configuration: gh(v: "debug"), required_lens_contract: base.required_lens_contract },
+    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: gh(v: "lens-contract-2") },
   ]
   let keys = variants |> map(g => request_key(req: NativeCompilerArtifactRequest { generation: g }))
   let same_again = request_key(req: NativeCompilerArtifactRequest { generation: generation_axes() }) == k
@@ -677,8 +682,8 @@ test fn every_generation_causal_axis_is_load_bearing_on_the_compiler_key() -> Bo
 // THE DECLARED-INPUT PROJECTION IS A SECOND CONSUMER OF THE SAME IDENTITY, AND THE AGGREGATE KEY
 // CANNOT SPEAK FOR IT. `request_declared_inputs` projects the generation's axes one named row at a
 // time, and `local_request_key` folds those rows -- so a row omitted from the projection is invisible
-// to the key-perturbation witness above, which moves anyway because `pre_materialization_digest`
-// carries the whole identity. That is exactly how the required-lens contract was left out of the
+// to the key-perturbation witness above, which moves anyway because the shared canonical-preimage
+// fold carries the whole identity. That is exactly how the required-lens contract was left out of the
 // native_compiler arm while every key control passed. This control reads the projection DIRECTLY:
 // the named row is present carrying the identity's own digest, and moving only the contract moves
 // only that row.
@@ -690,17 +695,17 @@ test fn the_declared_input_projection_carries_the_required_lens_contract() -> Bo
     target_model: base.target_model,
     toolchain: base.toolchain,
     build_configuration: base.build_configuration,
-    required_lens_contract: h(v: "lens-contract-2")
+    required_lens_contract: gh(v: "lens-contract-2")
   }
   let inputs = request_declared_inputs(req: NativeCompilerArtifactRequest { generation: base })
   let inputs_moved = request_declared_inputs(
     req: NativeCompilerArtifactRequest { generation: moved }
   )
   let named_present = (inputs |> filter(i =>
-    i.ref == "generation.required_lens_contract" && identity_component_canonical(component: i.component) == identity_component_canonical(component: identity_structural_component(digest: base.required_lens_contract))
+    i.ref == "generation.required_lens_contract" && identity_component_canonical(component: i.component) == identity_component_canonical(component: identity_digest_component(hash: as_content_hash_cryptographic(digest: base.required_lens_contract)))
   ) |> count()) == 1
   let named_moved = (inputs_moved |> filter(i =>
-    i.ref == "generation.required_lens_contract" && identity_component_canonical(component: i.component) == identity_component_canonical(component: identity_structural_component(digest: moved.required_lens_contract))
+    i.ref == "generation.required_lens_contract" && identity_component_canonical(component: i.component) == identity_component_canonical(component: identity_digest_component(hash: as_content_hash_cryptographic(digest: moved.required_lens_contract)))
   ) |> count()) == 1
   let others_unmoved = (inputs |> filter(i =>
     i.ref != "generation.required_lens_contract"
@@ -710,26 +715,43 @@ test fn the_declared_input_projection_carries_the_required_lens_contract() -> Bo
   named_present && named_moved && others_unmoved && same_row_count
 }
 
-// THE NATIVE COMPILER ARTIFACT IS NOT PERSISTABLE YET, AND SAYS WHY. Its generation identity
-// (v2.compiler.self_host.generation PreMaterializationIdentity) is six structural fingerprints and a
-// fingerprint fold of them, so the persistent scope refuses the request an address and names all
-// seven components; lookup and commit both answer the typed family refusal, never a miss -- a miss
-// would invite recomputing past a store that was never asked. The last conjunct is the positive
-// control: an admissible request over the same store is an ordinary miss. This replaces a claim
-// that the compiler's key ignored which store served it, which held only while a fingerprint
-// could key a store; it returns with the generation identity's migration (demand-m1c).
-test fn a_compiler_request_has_no_persistent_address_while_its_generation_axes_are_fingerprints() -> Bool {
+// THE NATIVE COMPILER ARTIFACT IS PERSISTABLE, AND IT IS SO BECAUSE ITS IDENTITY IS CRYPTOGRAPHIC
+// AT THE SOURCE. Its generation identity (v2.compiler.self_host.generation PreMaterializationIdentity)
+// carries six sha256 identities, the demand subject is sha256 over their canonical preimage, and the
+// store address is the store-address fold over that same subject digest -- so the persistent scope
+// admits the request: NO component is refused, a lookup over an absent object is an ordinary MISS
+// rather than the typed family refusal, and a commit over the declared pair PREPARES. This is the
+// flip of the guarantee that stood while the axes were FNV fingerprints (demand-m1c): the refusal
+// was a fact about the identity's family, not about the request's family being exempt -- and the
+// same standing guard still refuses structural atoms by name, asserted next through the parse
+// family, which still keys its subject structurally.
+test fn a_native_compiler_request_is_admitted_and_consulted_as_ordinary() -> Bool {
   let refused = evaluation_store_refused_components(req: compiler_req(), scope: PersistentStoreScope)
   let payloads = [
     ArtifactPayload { id: output_native_compiler_executable, content: "ELF-bytes-fixture" },
     ArtifactPayload { id: output_native_compiler_build_diagnostics, content: "" },
   ]
-  (refused |> count()) == 7
-    && (refused |> any(r => (r.ref as String) == "generation.source_closure"))
-    && (refused |> any(r => (r.ref as String) == "generation.producer_compiler"))
-    && store_lookup_refusal_tag(l: witness_lookup_decide(store: witness_store(), req: compiler_req(), read: StoreObjectAbsent)) == "store_address_refused"
-    && preparation_tag(p: witness_commit_prepare(req: compiler_req(), payloads: payloads, blobs: [])) == "store_address_refused"
-    && store_lookup_is_miss(l: witness_lookup_decide(store: witness_store(), req: bundle_req(), read: StoreObjectAbsent))
+  (refused |> count()) == 0
+    && store_lookup_is_miss(l: witness_lookup_decide(store: witness_store(), req: compiler_req(), read: StoreObjectAbsent))
+    && preparation_tag(p: witness_commit_prepare(req: compiler_req(), payloads: payloads, blobs: [])) == "prepared"
+}
+
+// THE REFUSAL GUARD STILL STANDS. A family that still mints structural atoms -- the parse family,
+// whose subject is identity_structural_component over an Fnv1a64Structural source digest -- is
+// refused by the persistent scope and named component by component. The compiler's admission is a
+// standing rule about the identity's family, proven by showing the rule still bites elsewhere.
+test fn a_structural_component_still_refuses_the_persistent_store() -> Bool {
+  let req = ParseModuleRequest {
+    source_digest: h(v: "parse-source-1"),
+    compiler: DeclaredInput {
+      ref: "compiler",
+      component: identity_digest_component(hash: as_content_hash_cryptographic(digest: gh(v: "compiler-1")))
+    }
+  }
+  let refused = evaluation_store_refused_components(req: req, scope: PersistentStoreScope)
+  (refused |> count()) == 1
+    && (refused |> any(r => (r.ref as String) == "subject"))
+    && store_lookup_refusal_tag(l: witness_lookup_decide(store: witness_store(), req: req, read: StoreObjectAbsent)) == "store_address_refused"
 }
 
 test fn store_hit_requires_evaluation_preimage() -> Bool {

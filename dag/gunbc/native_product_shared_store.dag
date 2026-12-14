@@ -13,7 +13,9 @@ import gunbc.fabric.fabric_blob_r2 {
 // The keyed relation is std.materialization_provider ArtifactRequest::NativeCompilerArtifactRequest.
 // The key the seed derives today is a SEED-LOCAL product key over that request's six causal axes
 // (v1_compiler.cli_run.native_product_cache assemble_key): a left-fold of six SHA-256 digests, NOT
-// pre_materialization_digest and NOT request_key, which are structural Fnv folds. The divergence has
+// request_key, which is a structural Fnv fold over the demand bucket (the provider's persistent
+// address itself is the canonical_preimage_sha256 fold over the subject, since
+// native-artifact-reuse-through-request-key slice 1 made the generation axes cryptographic). The divergence has
 // a stated reason (a collision serves a wrong compiler, so the store address must be cryptographic)
 // and is discharged when provider_serve becomes the only producer, at which point the address is
 // request_key's cryptographic realization. R2 is this key's REALIZATION (gunbc.design_argument::single_authority: interface,
