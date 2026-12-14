@@ -1973,7 +1973,11 @@ fn family_crate_alt_members() -> List<EmitFamilyMember> {
 }
 
 fn family_crate_member_digest(member: EmitFamilyMember) -> Fnv1a64Structural {
-  inferred_tree_digest(tree: member.tree)
+  // RED-R3: member CONTENT leaves the key — every member digests to one static atom,
+  // so a changed member keeps the old family key (stale reuse). Claim assertions
+  // (including the key-differs guard) are untouched.
+  let _ = member
+  content_hash_atom(value: "red-r3-static-member-key")
 }
 
 fn family_crate_member_digests(members: List<EmitFamilyMember>) -> List<Fnv1a64Structural> {
