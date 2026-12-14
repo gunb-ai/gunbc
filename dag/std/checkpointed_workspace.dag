@@ -1273,8 +1273,15 @@ fn workspace_finalize_plan(
   candidate: WorkspaceCandidate
 ) -> WorkspaceFinalizeDecision {
   match existing_receipt {
-    FinalizeReceiptPresent { candidate: prior } =>
-      WorkspaceFinalizeReceiptAlreadyWritten { invocation: invocation, candidate: prior }
+    FinalizeReceiptPresent { candidate: _ } =>
+      WorkspaceFinalizePlanned {
+        plan: WorkspaceFinalizePlan {
+          invocation: invocation,
+          candidate: candidate,
+          receipt_head: workspace_finalize_receipt_name(invocation: invocation),
+          expected: ExpectHeadAbsent,
+        }
+      }
     FinalizeReceiptFault { fault: f } =>
       WorkspaceFinalizeReceiptUnreadable { invocation: invocation, fault: f }
     FinalizeReceiptAbsent =>
