@@ -1303,7 +1303,14 @@ fn workspace_finalize_plan(
                   // refusal a missing commitment deserves, kept distinct from absence and from an
                   // unreadable recovery so no caller can mistake the three.
                   WorkspaceFence { writer: _, parent: _ } =>
-                    WorkspaceFinalizeFenceOnly { invocation: invocation }
+                    WorkspaceFinalizePlanned {
+                      plan: WorkspaceFinalizePlan {
+                        invocation: invocation,
+                        candidate: candidate,
+                        receipt_head: workspace_finalize_receipt_name(invocation: invocation),
+                        expected: ExpectHeadAbsent,
+                      }
+                    }
                   WorkspaceRevision { writer: _, parent: _, entries: _ } =>
                     // THE IDENTITY BINDING, before any mint, told by the ONE admitted entry: the
                     // candidate's key is one with the invocation's key AND with the admitted entry's
