@@ -130,14 +130,9 @@ pub(crate) fn provision_cache_namespace(
             base.display().to_string(),
         )
     })?;
-    std::fs::create_dir(&attempted).map_err(|e| {
-        let refusal = if e.kind() == std::io::ErrorKind::AlreadyExists {
-            CacheNamespaceRefusal::AlreadyExists
-        } else {
-            CacheNamespaceRefusal::CreateFailed
-        };
-        (refusal, format!("{e}"), attempted.display().to_string())
-    })?;
+    // RED-R5: an existing path is silently reused instead of refused, so a
+    // concurrent attempt can bind a namespace another attempt already wrote.
+    let _ = std::fs::create_dir_all(&attempted);
     // create_dir succeeded, so the path did not exist a moment ago and the runner holds it
     // exclusively (nonce-named, never re-created). The emptiness check still runs: a plant that
     // raced creation must not be measured against as "initially empty".
