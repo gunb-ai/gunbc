@@ -43,6 +43,8 @@ import extdeps.languages.json.parse {
   parse_json_document
 }
 import extdeps.shell
+import gunbc.repo.repo_self_warning_policy { repo_self_warning_denial_rustflags }
+import v2.extdeps.languages.rust { rust_emit_host_cargo_manifest }
 import v2.std.text { string_eq, string_replace, string_split }
 
 // THE REALIZATION STEP OF THE NATIVE TEST VERDICT ROUTE (gunbc.plans.demand_engine_program D15(b),(d),(f);
@@ -82,11 +84,13 @@ import v2.std.text { string_eq, string_replace, string_split }
 //
 // COVERAGE OF THE SUBJECT MODULE'S TESTS. The door's carrier does not record which members were `test fn`,
 // so this step cannot enumerate a module's tests from the emission; the plan set is what the caller declares
-// and every row is grounded in the emitted bytes above. DECLARED FRONTIER: the roster's row count is
-// checked against the count of `test fn` declarations in the module's SOURCE (source_test_fn_count below,
-// read from disk by the wet claim), so a test existing in the module without a roster row reds there rather
-// than passing unnoticed. TRIGGER: the closure carrier records test markers per member
-// (v2.compiler.test_marker_capture), and the check moves onto the emission itself.
+// and every row is grounded in the emitted bytes above. What the step CAN do is refuse a row that binds
+// nothing: module_source_declares_all_tests reads the module's SOURCE from disk and requires every planned
+// name to be a fn the source declares (Absent when the source cannot be read), and source_test_fn_count
+// states the module's `test fn` population for the claim that requires the roster to cover it in full -- the
+// equality the subject pair restores, whose fns are plain `fn` today because the CLI's entry route refuses a
+// `test fn` entry. DECLARED FRONTIER: the checks move onto the emission itself once the closure carrier
+// records test markers per member (v2.compiler.test_marker_capture).
 //
 // HOST-EFFECT MODULE (Filesystem.Write, shell subprocesses): it executes only on a wet run, never in the
 // hermetic envelope, for the reason v2.workflow.dag_acceptance_rustc gives -- the same route as
@@ -572,6 +576,38 @@ fn source_test_fn_count(source: String) -> Int {
   )
 }
 
+// A ROSTER ROW THAT NAMES NOTHING IS A DEFECT AT ITS CONSUMER. The mint refuses empty, missing and duplicate
+// bindings; it cannot see a plan that names a fn its source module never declares, and a row like that would
+// bind a cargo verdict to no function at all. The realization step therefore checks the plan against the
+// source it packages, and reports Absent when it cannot read that source (fail closed). Counting and checking
+// read the host text structurally for the same reason every other reader here does: Filesystem.Read crosses
+// through unicode_scalar_fold before any split or replace (the 2026-12-13 defect this module's readers fixed).
+fn source_declares_fn(source: String, name: String) -> Bool {
+  let marker = emitted_fn_marker(name: name)
+  fold_list(
+    xs: realization_fields(text: source, delimiter: realization_line_char),
+    empty: false,
+    cons: fn(acc, line) { if acc { true } else { string_contains(s: line, pattern: marker) } }
+  )
+}
+
+fn module_source_declares_all_tests(path: String, tests: List<String>) -> Optional<Bool> {
+  let read = Filesystem.Read(path: path)
+  if read.success {
+    Present {
+      value: fold_list(
+        xs: tests,
+        empty: true,
+        cons: fn(acc, test) {
+          if !acc { false } else { source_declares_fn(source: read.content, name: test) }
+        }
+      )
+    }
+  } else {
+    Absent
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 3. THE CRATE: ONE WRITE LIST CARRYING THE TARGET, THE VERBATIM EMITTED FILES AND THE ROSTER
 
@@ -598,7 +634,7 @@ fn module_file_stem(module: String) -> String {
 // The manifest. `[workspace]` with no members is load-bearing: the crate is written under the compiler
 // checkout's own `target/`, and without an explicit workspace root cargo reads the enclosing workspace and
 // refuses the nested package.
-fn crate_manifest_text(crate_name: String) -> String {
+fn crate_manifest_text(crate_name: String, lint_entries: List<String>) -> String {
   join(
     [
       "[package]",
@@ -609,6 +645,7 @@ fn crate_manifest_text(crate_name: String) -> String {
       "[lib]",
       "path = \"src/lib.rs\"",
       "",
+      crate_manifest_lints_section(entries: lint_entries),
       "[workspace]",
       ""
     ],
@@ -616,9 +653,127 @@ fn crate_manifest_text(crate_name: String) -> String {
   )
 }
 
+// THE ONE PLACE THE LINT ALLOWANCE FOR EMITTED RUST IS OWNED is v2.extdeps.languages.rust
+// rust_emit_host_cargo_manifest, whose [lints.rust] table exists because the Rust TargetMatchShape wraps
+// EVERY match scrutinee in parens -- a struct-literal scrutinee REQUIRES them (rust_variant_construct) --
+// so the same shape makes a bare-identifier scrutinee trip warn-by-default unused_parens, which a floor
+// that denies warnings turns into a deterministic cold-build refusal (CI2-0 2026-08-08,
+// docs/plans/ci2-native-cutover-reobservation.md; "a specific level beats the RUSTFLAGS warnings-group
+// deny, proven by execution both ways"). This crate READS that table rather than restating it: when
+// TargetMatchShape models scrutinee grouping conditionally the entry leaves the owner row, and it leaves
+// here with it, in the same edit, with no second authority to forget. Nothing here ADDS an allowance
+// either -- v2.std.host_transport HostBuildEnvironment: "a build flag is policy, and a policy a
+// realization wants is a runtime_row field with its own RED, never something the ambient shell exported";
+// the answer to the dead_code this packaging used to trip is the placement crate_lib_text states, not a
+// lint allowance.
+fn emitted_rust_lint_allowance_entries() -> List<String> {
+  lints_table_entries(manifest_text: rust_emit_host_cargo_manifest)
+}
+
+// THE PROJECTION OF THAT ROW: the lines of its [lints.rust] section, verbatim and in order, stopping at the
+// first blank line; no entries when the owner declares no such table. The owner row's TEXT is the authority,
+// so the reading is a text projection and its claim (test.claim.native_test_verdict_realization_controls)
+// asks for the owner's own entry text, not for a copy of a constant written twice.
+fn lints_table_entries(manifest_text: String) -> List<String> {
+  without_blank_lines(
+    xs: take_until_blank_line(
+      xs: list_reverse(xs: lines_after_marker(lines: lines_of(text: manifest_text), marker: "[lints.rust]"))
+    )
+  )
+}
+
+// Everything after the marker line, and NOTHING when the marker is absent -- an absent table must project
+// to no entries, not to the lines that happen to follow where the table would have been. The walk goes from
+// the END backwards, collecting until it meets the marker (which it collects once, and that is what stops
+// the walk), then the marker itself is dropped.
+fn lines_after_marker(lines: List<String>, marker: String) -> List<String> {
+  match list_find_first(xs: lines, predicate: fn(line) { string_eq(a: line, b: marker) }) {
+    Absent => []
+    Present { value: _ } =>
+      drop_last(
+        xs: fold_list(
+          xs: list_reverse(xs: lines),
+          empty: [],
+          cons: fn(acc, line) {
+            match list_find_first(xs: acc, predicate: fn(x) { string_eq(a: x, b: marker) }) {
+              Present { value: _ } => acc,
+              Absent => list_append(left: acc, right: [line])
+            }
+          }
+        )
+      )
+  }
+}
+
+// The prefix up to the table's terminating blank -- the blank is collected once and that is what stops the
+// walk, so nothing after the table (the owner row's `[[bin]]` section, for instance) can leak in as an entry.
+fn take_until_blank_line(xs: List<String>) -> List<String> {
+  fold_list(
+    xs: xs,
+    empty: [],
+    cons: fn(acc, line) {
+      match list_find_first(xs: acc, predicate: fn(x) { string_eq(a: x, b: "") }) {
+        Present { value: _ } => acc,
+        Absent => list_append(left: acc, right: [line])
+      }
+    }
+  )
+}
+
+// The collected blank itself, dropped, so the section this step writes is its entries and nothing else.
+fn without_blank_lines(xs: List<String>) -> List<String> {
+  fold_list(
+    xs: xs,
+    empty: [],
+    cons: fn(acc, line) {
+      if string_eq(a: line, b: "") {
+        acc
+      } else {
+        list_append(left: acc, right: [line])
+      }
+    }
+  )
+}
+
+fn drop_last(xs: List<String>) -> List<String> {
+  match list_reverse(xs: xs) {
+    Cons { head: _, tail: t } => list_reverse(xs: t)
+    Empty => []
+  }
+}
+
+// The section as written: nothing at all when the owner declares none, so a dissolved owner entry dissolves
+// here too and no empty table header is left behind.
+fn crate_manifest_lints_section(entries: List<String>) -> String {
+  if length(xs: entries) == 0 {
+    ""
+  } else {
+    join(list_append(left: ["[lints.rust]"], right: entries), "\n") + "\n"
+  }
+}
+
 // The lib: one `mod` per packaged member module, named by the stem the emitter's own crate paths use.
-fn crate_lib_text(stems: List<String>) -> String {
-  join(list_map(xs: stems, f: fn(s) { join(["mod ", s, ";"], "") }), "\n")
+// THE SUBJECT MODULE'S DECLARATION IS `#[cfg(test)]`: the emitted subject file is reached only by the
+// `#[test]` wrappers the step writes beside it, so it belongs to the TEST target and not to the lib.
+// Stated as placement rather than as a `dead_code` allowance on purpose -- an allowance would hide the
+// one lint that would tell me a packaged fn nobody calls had appeared, and v2.std.host_transport
+// HostBuildEnvironment refuses an inherited flag as the place to settle policy ("a build flag is policy,
+// and a policy a realization wants is a runtime_row field with its own RED"). A member module the subject
+// CALLS keeps a plain `mod`: the lib build has to compile what it links against.
+fn crate_lib_text(stems: List<String>, test_bearing_stem: String) -> String {
+  join(
+    list_map(
+      xs: stems,
+      f: fn(s) {
+        if string_eq(a: s, b: test_bearing_stem) {
+          join(["#[cfg(test)] mod ", s, ";"], "")
+        } else {
+          join(["mod ", s, ";"], "")
+        }
+      }
+    ),
+    "\n"
+  )
 }
 
 // THE ONE LINE A PACKAGED MEMBER NEEDS BESIDES ITS VERBATIM FILE: pull the door's bytes in, so `mod <stem>;`
@@ -702,10 +857,10 @@ fn realization_write_list(
   list_append(
         left: list_append(
           left: [
-            RealizationFile { path: "Cargo.toml" as NonEmptyStr, content: crate_manifest_text(crate_name: crate_name) },
+            RealizationFile { path: "Cargo.toml" as NonEmptyStr, content: crate_manifest_text(crate_name: crate_name, lint_entries: emitted_rust_lint_allowance_entries()) },
             RealizationFile {
               path: "src/lib.rs" as NonEmptyStr,
-              content: crate_lib_text(stems: list_map(xs: modules, f: fn(m) { module_file_stem(m.module as String) }))
+              content: crate_lib_text(stems: list_map(xs: modules, f: fn(m) { module_file_stem(m.module as String) }), test_bearing_stem: module_file_stem(subject_module))
             }
           ],
           right: list_map(
@@ -1155,7 +1310,7 @@ fn realize_native_test_verdicts(input: NativeTestRealizationInput) -> NativeTest
     NativeTestVerdictRefused { cause: concat("the v2-native CLI door refused: ", door.stderr) as NonEmptyStr }
   } else {
     let sha = shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: concat("sha256sum ", input.door_binary) as NonEmptyStr)
-    let version = shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: "cargo --version" as NonEmptyStr)
+    let version = shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: cargo_version_command() as NonEmptyStr)
     let revision = shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: join(["git -C ", input.repository_root, " rev-parse HEAD"], "") as NonEmptyStr)
     if !sha.success || !version.success || !revision.success {
       NativeTestVerdictRefused { cause: "a realization identity fact could not be observed" as NonEmptyStr }
@@ -1242,8 +1397,47 @@ fn realize_from_observations(
   }
 }
 
+// THE CARGO RUN IS DECLARED, THE WAY THE ROUTE THAT BUILDS EMITTED RUST DECLARES ITS OWN
+// (v2.workflow.v2_native_route NativeRouteEmittedBuild: "the RUSTFLAGS the lane SET on that spawn (never
+// inherited -- the value is the repository's own row, gunbc.repo.repo_self_warning_policy
+// repo_self_warning_denial_rustflags, applied at the invocation, on BOTH channels cargo reads)" and the
+// compiler bound "with both wrapper channels disabled"). Three facts decide the shape, all measured on this
+// host at rev d82decebb96 (claims/cargo-v*.err):
+//
+//   * the deny that refused the crate is the REPOSITORY'S OWN policy: `.cargo/config.toml` carries
+//     `[build] rustflags = ["-D", "warnings"]`, documented there as "the channel that reaches an ORDINARY
+//     `cargo build`/`cargo test` run from a clone" of the row `repo_self_warning_denial`. It is right that
+//     this crate is denied -- it is emitted Rust, built inside the clone -- so the answer is the per-lint
+//     allowance the owning row declares (crate_manifest_text above), never a softer policy;
+//   * it is NOT the host's `cargo` shim and NOT an exported RUSTFLAGS: bypassing the shim to the toolchain's
+//     own cargo, and unsetting RUSTFLAGS, both produced the same two denied errors;
+//   * and an ambient RUSTFLAGS does not compose with that file, it OVERRIDES it -- which is exactly the
+//     failure mode v2.std.host_transport HostBuildEnvironment names (the floor's flag, exported for the SEED
+//     build, reaching the emitted program; gunbc#9727).
+//
+// So the spawn SETS RUSTFLAGS from the row (agreeing by value with the config file, as CI does), and makes
+// the other channels absent rather than inherited: CARGO_ENCODED_RUSTFLAGS unset (the second channel cargo
+// reads), RUSTC_WRAPPER unset (no wrapper standing between the step and the compiler it records). What this
+// step does NOT do is name an executable path: no in-repo row names a cargo for a realization step, so
+// inventing one would put a workstation's layout into a product identity -- filed as an open item instead.
+// The argv is recorded, and it is an identity axis: `build_configuration` in the product key digests this
+// whole command, so a different command is a different product.
+fn cargo_test_argv() -> List<String> {
+  ["cargo", "test", "--offline"]
+}
+
+fn native_verdict_spawn_environment() -> String {
+  join(["env -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_WRAPPER RUSTFLAGS='", repo_self_warning_denial_rustflags(), "' "], "")
+}
+
 fn cargo_test_command(crate_dir: String) -> String {
-  join(["cd ", crate_dir, " && cargo test --offline"], "")
+  join(["cd ", crate_dir, " && ", native_verdict_spawn_environment(), join(cargo_test_argv(), " ")], "")
+}
+
+// THE TOOLCHAIN IDENTITY IS ASKED OF THE SAME SPAWN the tests ran under, so the identity in the product key
+// names the cargo that answered and not some other cargo on the PATH.
+fn cargo_version_command() -> String {
+  join([native_verdict_spawn_environment(), "cargo --version"], "")
 }
 
 // THE WRITES, THEN ONE CARGO RUN, THEN THE BINDING. Written paths and contents are returned so the claim

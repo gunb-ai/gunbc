@@ -24,6 +24,10 @@ import std.optional { Absent, Present, Optional }
 import std.types { Bool, List, NonEmptyStr, String }
 import v2.compiler.self_host.native_test_verdict_realization {
   BindingRefused,
+  crate_lib_text,
+  crate_manifest_lints_section,
+  emitted_rust_lint_allowance_entries,
+  lints_table_entries,
   CargoTestLine,
   CargoTestReported,
   DoorEmission,
@@ -48,9 +52,11 @@ import v2.compiler.self_host.native_test_verdict_realization {
   realization_roster,
   realization_write_list,
   roster_rows_of_plans,
+  source_declares_fn,
   source_test_fn_count,
   subject_evaluation_identity
 }
+import v2.extdeps.languages.rust { rust_emit_host_cargo_manifest }
 import v2.std.text { string_eq }
 
 // THE HERMETIC CONTROLS OF THE REALIZATION STEP (roadmap node native-test-verdict-realization, first
@@ -439,6 +445,21 @@ test fn the_source_test_population_is_counted_from_the_declarations() -> Bool {
   source_test_fn_count(source: two) == 2 && source_test_fn_count(source: no_test_source) == 0
 }
 
+// THE OTHER HALF OF THE SAME CONTROL, on the plan side (the wet claim's own coverage check). The mint
+// refuses a roster that is empty, blank or duplicate; it cannot see a row naming a fn the module never
+// declares. source_declares_fn is the reading that closes that gap, so it must tell a DECLARATION from a
+// call site: the same name appearing only as an applied callee is not a declaration, and a name in a
+// signature position is. Both cases are exercised, so neither a constant nor a bare substring scan
+// satisfies it.
+test fn a_roster_row_naming_an_undeclared_fn_is_told_from_a_declared_one() -> Bool {
+  let declared = join(["fn negate_by_arms(b: bool) -> bool { b }", "", ""], "\n")
+  let call_only = join(["fn other() -> bool { negate_by_arms(true) }", "", ""], "\n")
+  let unrelated = join(["fn helper() -> bool { true }", "", ""], "\n")
+  source_declares_fn(source: declared, name: "negate_by_arms")
+    && !source_declares_fn(source: call_only, name: "negate_by_arms")
+    && !source_declares_fn(source: unrelated, name: "negate_by_arms")
+}
+
 // (6) THE ACQUISITION PACKAGE, THE REFERENCE SET (D2, fierce-dove-781): a member the subject's emitted code
 // never references contributes no member to the package, no module to lib.rs and no file to the write list,
 // while a refused member the subject never reaches stays OUT of the refusal and is carried as a named record.
@@ -553,4 +574,86 @@ test fn a_file_in_the_package_carries_the_door_bytes_for_the_subject() -> Bool {
     xs: control_write_list(),
     predicate: fn(f) { !(string_eq(a: f.content, b: control_subject_text)) }
   ))
+}
+
+
+// ---------------------------------------------------------------------------
+// THE LINT ENVELOPE OF THE WRITTEN CRATE: READ FROM ITS OWNER, NOTHING INVENTED.
+//
+// Two facts are pinned here, and neither is a copy of a constant written twice.
+// 1. The written Cargo.toml carries exactly the [lints.rust] entries the ONE owner row declares
+//    (v2.extdeps.languages.rust rust_emit_host_cargo_manifest). That row exists because the Rust
+//    TargetMatchShape wraps every match scrutinee in parens -- a struct-literal scrutinee REQUIRES
+//    them (rust_variant_construct) -- so a bare-identifier scrutinee trips warn-by-default
+//    unused_parens, and a floor that denies warnings turns that into a deterministic cold-build
+//    refusal (CI2-0 2026-08-08, docs/plans/ci2-native-cutover-reobservation.md). Reading it means
+//    the entry leaves all carriers in one edit when TargetMatchShape groups scrutinees conditionally;
+//    restating it would leave a second authority to forget.
+// 2. This crate adds NOTHING of its own. In particular no `dead_code` allowance: the emitted subject
+//    file is compiled only for the test target (the placement crate_lib_text states), so rustc never
+//    sees it as a dead lib item, and v2.std.host_transport HostBuildEnvironment is explicit that a
+//    build flag is policy and "a policy a realization wants is a runtime_row field with its own RED,
+//    never something the ambient shell exported". allow(warnings) is refused outright: the owner row's
+//    own reason says every other lint class stays live so a real defect in emitted code still surfaces.
+// ---------------------------------------------------------------------------
+
+fn control_file_content(files: List<RealizationFile>, path: String) -> String {
+  match list_find_first(xs: files, predicate: fn(f) { string_eq(a: f.path as String, b: path) }) {
+    Present { value: f } => f.content
+    Absent => ""
+  }
+}
+
+// THE INHERITED PART, VERBATIM, AND NOTHING ELSE: every entry the owner row declares is in the written
+// manifest word for word; the section header is present because the owner declares entries; and no
+// allowance is invented -- no dead_code entry, no blanket allow(warnings). Dissolve-on: when the owner
+// row's entry is deleted because emitted Rust became lint-clean, `length(xs: entries) >= 1` goes red
+// here and says so; the expectation is deleted with its owner, not worked around.
+test fn the_written_manifest_carries_the_owner_row_allowances_and_invents_none() -> Bool {
+  let entries = emitted_rust_lint_allowance_entries()
+  let toml = control_file_content(files: control_write_list(), path: "Cargo.toml")
+  length(xs: entries) >= 1
+    && for_all(xs: entries, predicate: fn(e) { string_contains(s: toml, pattern: e) })
+    && string_contains(s: toml, pattern: "[lints.rust]")
+    && !string_contains(s: toml, pattern: "dead_code")
+    && !string_contains(s: toml, pattern: "allow(warnings)")
+}
+
+// THE PROJECTION ITSELF, on texts nobody else writes: a table of two entries projects to those two lines
+// in order, and a manifest with no such table projects to nothing -- so a dissolved owner entry leaves no
+// empty `[lints.rust]` header behind in this crate.
+test fn the_lints_table_projection_reads_entries_and_absence() -> Bool {
+  let two = lints_table_entries(
+    manifest_text: "[package]\nname = \"x\"\n\n[lints.rust]\na = \"allow\"\nb = \"warn\"\n\n[[bin]]\nname = \"x\"\n"
+  )
+  let absent = lints_table_entries(manifest_text: "[package]\nname = \"x\"\n\n[[bin]]\nname = \"x\"\n")
+  let joined = join(two, "|")
+  length(xs: two) == 2
+    && string_contains(s: joined, pattern: "a = \"allow\"")
+    && string_contains(s: joined, pattern: "b = \"warn\"")
+    && length(xs: absent) == 0
+    && string_eq(a: crate_manifest_lints_section(entries: []), b: "")
+    && string_eq(
+      a: crate_manifest_lints_section(entries: emitted_rust_lint_allowance_entries()),
+      b: crate_manifest_lints_section(entries: lints_table_entries(manifest_text: rust_emit_host_cargo_manifest))
+    )
+}
+
+// THE HONEST ANSWER TO dead_code IS PLACEMENT, NOT AN ALLOWANCE (quiet-bear-113, 2026-12-13): the emitted
+// subject file belongs to the TEST target, so its `mod` is declared `#[cfg(test)]`; a packaged helper module
+// that the subject's emitted code CALLS stays a plain `mod`, because the lib build must still compile it.
+// A helper silently moved under cfg(test) would make the lib build lie about what it compiles, so both
+// directions are asserted here.
+test fn the_subject_module_is_declared_only_for_the_test_target_and_a_called_helper_is_not() -> Bool {
+  let lib = control_file_content(files: control_write_list(), path: "src/lib.rs")
+  string_contains(s: lib, pattern: join(["#[cfg(test)] mod ", control_subject_stem, ";"], ""))
+    && !string_contains(s: lib, pattern: join(["#[cfg(test)] mod ", module_file_stem(module: control_fixture), ";"], ""))
+    && string_contains(s: lib, pattern: join(["mod ", module_file_stem(module: control_fixture), ";"], ""))
+    && string_eq(
+      a: lib,
+      b: crate_lib_text(
+        stems: list_map(xs: control_members(), f: fn(m) { module_file_stem(m.module as String) }),
+        test_bearing_stem: control_subject_stem
+      )
+    )
 }
