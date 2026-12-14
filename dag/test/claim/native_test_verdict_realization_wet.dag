@@ -212,6 +212,103 @@ test fn the_constructor_arm_route_refusal_is_recorded_at_resolve_today() -> Bool
   }
 }
 
+// THE VALUE-POSITION SUBJECT, and why it is here beside the arm subject: a bare `True` where a VALUE is
+// wanted asks the same question a bare `True` in an arm pattern asks -- which declared member is it -- so one
+// rule should answer both positions (fierce-dove-781 msg_a8e314b7 item 2: "a pattern-only repair is a leaf").
+// Same size as the executed pair's subject: the entry module alone, no import, over bare `Bool`. Measured at
+// rev 85019137835 with the pair's own door binary (86ddb5644e7add58...), asked with the argv the step spawns.
+data value_position_module: String = "v2.test.fixture.native_kernel_bool_value_position_probe"
+data value_position_fn: String = "gives_true"
+data value_position_crate_dir: String = "target/native-test-verdict-realization/value-position"
+// The file leaf, for the same reason as `ctor_module_file` above: the door's chain prints a storage path.
+data value_position_module_file: String = "native_kernel_bool_value_position_probe.dag"
+
+fn value_position_plans() -> List<NativeTestSubjectPlan> {
+  [NativeTestSubjectPlan {
+    module: value_position_module as NonEmptyStr,
+    test: value_position_fn as NonEmptyStr,
+    reached: []
+  }]
+}
+
+fn value_position_run() -> NativeTestVerdictRealization {
+  realize_native_test_verdicts(
+    input: NativeTestRealizationInput {
+      door_command: door_command(module: value_position_module),
+      door_binary: door_binary,
+      repository_root: ".",
+      crate_dir: value_position_crate_dir,
+      crate_name: "native_test_verdict_value_position",
+      module: value_position_module as NonEmptyStr,
+      target_spelling: "rust",
+      plans: value_position_plans()
+    }
+  )
+}
+
+// THE LASTING END-TO-END CONTROL for value position, the sibling of
+// `a_kernel_bool_constructor_arm_never_reaches_cargo_as_a_bool` and carrying the same two ways to pass and
+// the same ban on a silent omission. What it claims is durable and independent of WHERE the stop happens: no
+// bare kernel constructor in value position reaches cargo as a bool today.
+// DISSOLVE-ON: the day the kernel-member input lands for both positions, this subject becomes an executed
+// pair of its own and this claim is rewritten to that pair.
+test fn a_bare_kernel_constructor_in_value_position_never_reaches_cargo_as_a_bool() -> Bool {
+  match value_position_run() {
+    NativeTestVerdictRefused { cause: cause } =>
+      string_contains(s: cause as String, pattern: value_position_module_file)
+    NativeTestVerdictsRealized {
+      members: _,
+      carried_modules: _,
+      recorded_refusals: recorded,
+      files_written: files,
+      roster: roster,
+      product: _,
+      receipts: receipts,
+      keys: _,
+      cargo_summary: _,
+      cargo_success: _
+    } =>
+      recorded_hold(members: recorded, module: value_position_module)
+        && !a_file_carries(files: files, module: value_position_module)
+        && !any_row(rows: roster.rows, test: value_position_fn, emitted_fn: value_position_fn)
+        && !exists(xs: receipts, predicate: fn(r) {
+          string_contains(s: receipt_content_text(receipt: r), pattern: value_position_fn)
+        })
+  }
+}
+
+// =====================  PIN OF THE CURRENT DEFICIT  =====================
+// Where the route stops for a bare kernel constructor in VALUE position, TODAY. Measured verbatim from the
+// door's own diagnostic chain (claims/valpos3_20261214T014859Z, rev 85019137835, door 86ddb5644e7add58...):
+//   REFUSED: the closure did not emit; diagnostic chain:
+//   resolve_reason_unbound_symbol @ v2:test/fixture/native_kernel_bool_value_position_probe.dag
+//   bytes 1029..1033 "True" | unbound_name=True | FATAL AT ... bytes 1029..1033 "True"
+// The member never reaches the fold or the emitter either: resolve reports it as an UNBOUND NAME. Note the
+// asymmetry this records beside the arm pin above -- the two positions stop at the SAME stage (resolve) under
+// DIFFERENT reasons: a capitalized leaf in pattern position is read as a catch-all binder, the same leaf in
+// value position is read as an unbound name. Neither consults the kernel pairing's member list, which is why
+// the repair is stated as one missing INPUT to resolve's rule and not as a per-position patch.
+// DISSOLVE-ON: the kernel-member input landing; then both positions realize and this claim is rewritten.
+test fn the_value_position_route_refusal_is_recorded_at_resolve_today() -> Bool {
+  match value_position_run() {
+    NativeTestVerdictRefused { cause: cause } =>
+      string_contains(s: cause as String, pattern: "resolve_reason_unbound_symbol")
+        && string_contains(s: cause as String, pattern: value_position_module_file)
+    NativeTestVerdictsRealized {
+      members: _,
+      carried_modules: _,
+      recorded_refusals: _,
+      files_written: _,
+      roster: _,
+      product: _,
+      receipts: _,
+      keys: _,
+      cargo_summary: _,
+      cargo_success: _
+    } => false
+  }
+}
+
 fn broken_run() -> NativeTestVerdictRealization {
   realize_native_test_verdicts(
     input: NativeTestRealizationInput {
