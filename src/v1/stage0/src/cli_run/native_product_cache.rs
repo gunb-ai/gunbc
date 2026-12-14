@@ -244,13 +244,31 @@ pub(super) fn derive_producer_identity_for_subject(
     subject_root: &Path,
     toolchain: &str,
 ) -> Result<String, String> {
+    // Consumes the ONE observation, never a second. The fast lane and the route take the producer from
+    // this same function; the route's compiler-identity subcommand takes the whole-source-subject digest
+    // from `observe_subject_and_producer` directly. One subject observation per call, never derived twice.
+    Ok(observe_subject_and_producer(subject_root, toolchain)?.1)
+}
+
+/// THE ONE subject observation, exposed as BOTH of its outputs (remote-compile-reuses-the-compiler-build
+/// L2b, ruling msg_235da5db): the whole-source-subject digest `observe_whole_source_subject` produces for
+/// the admitted tree, AND the producer-compiler identity that folds that same digest. The restricted route
+/// keys `NativeCompilerArtifactRequest` with `source_closure` = the FIRST value and `producer_compiler` =
+/// the SECOND, both read from ONE `gunbc compiler-identity` exec -- so `source_closure` is the SAME
+/// observation the producer fold consumes, exposed as its own output and NEVER recomputed. The subject
+/// line is `sha256:`-prefixed for a uniform reader; the producer line is the fold's own encoding.
+pub(super) fn observe_subject_and_producer(
+    subject_root: &Path,
+    toolchain: &str,
+) -> Result<(String, String), String> {
     let source_subject = observe_whole_source_subject(subject_root)?;
-    Ok(crate::closure_identity::compiler_identity_from_causes(
+    let producer = crate::closure_identity::compiler_identity_from_causes(
         &crate::closure_identity::CompilerIdentityCause::WholeSourceSubject {
-            source_subject_identity: source_subject,
+            source_subject_identity: source_subject.clone(),
         },
         toolchain,
-    ))
+    );
+    Ok((format!("sha256:{source_subject}"), producer))
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -775,6 +793,12 @@ mod tests {
     // derivation, not to an independently recomputed value. PROVENANCE: sha256:9e22b7d0b51439f39ac6ff8197d850b928ac27dd9416eaf1944b2ae9fab71441
     // is observe_whole_source_subject over those two fixed files (sorted rel/len/bytes SHA-256), folded by
     // compiler_identity_from_causes(WholeSourceSubject{that digest}, "rustc 1.93.0; host: x86_64-unknown-linux-gnu").
+    // L2b (ruling msg_235da5db): the same subcommand also prints the whole-source-subject digest on its own
+    // line, which is the source_closure axis -- the SAME observation the producer fold consumes, exposed as
+    // its own output and never recomputed. PROVENANCE: sha256:1589e24e63145c3712b6e4b1e58e0cf4854c39059d1782605012eb3e36e72738
+    // is observe_whole_source_subject over the same two fixed files, un-folded (the "sha256:"-prefixed digest
+    // the route reads as source_closure), reproducible from the sorted [Cargo.toml="x", src/v1/a.rs="fn a(){}"]
+    // framing (u64-LE rel len, rel, u64-LE content len, content).
     #[test]
     fn the_subcommand_body_prints_the_pinned_fold_output_for_a_fixed_tree() {
         let tree = write_subject_tree("pin", &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
@@ -786,6 +810,26 @@ mod tests {
         assert_eq!(
             identity, "sha256:9e22b7d0b51439f39ac6ff8197d850b928ac27dd9416eaf1944b2ae9fab71441",
             "the subcommand body must print the pinned fold output for the fixed tree and toolchain"
+        );
+    }
+
+    // ONE EXEC, BOTH AXES (L2b, ruling msg_235da5db): the subcommand's ONE observation yields the producer
+    // identity AND the whole-source-subject source_closure digest -- two lines, one exec -- so the route never
+    // derives the subject twice. Both are pinned; a mutation to the subject observation moves BOTH lines and
+    // flips this control, while a change to only the toolchain fold moves line 1 alone.
+    #[test]
+    fn one_subcommand_exec_yields_the_pinned_producer_and_source_subject_for_a_fixed_tree() {
+        let tree = write_subject_tree("pin2", &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
+        let (source_subject, producer) =
+            observe_subject_and_producer(&tree, "rustc 1.93.0; host: x86_64-unknown-linux-gnu")
+                .unwrap();
+        assert_eq!(
+            producer, "sha256:9e22b7d0b51439f39ac6ff8197d850b928ac27dd9416eaf1944b2ae9fab71441",
+            "line 1 (producer_compiler) must be the pinned fold output"
+        );
+        assert_eq!(
+            source_subject, "sha256:1589e24e63145c3712b6e4b1e58e0cf4854c39059d1782605012eb3e36e72738",
+            "line 2 (source_closure) must be the same observation the producer fold consumed, un-folded"
         );
     }
 
