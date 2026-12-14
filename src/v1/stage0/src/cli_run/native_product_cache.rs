@@ -165,17 +165,13 @@ pub(super) fn derive_key(
     let toolchain = super::emitted_closure_compile_host::probe_toolchain_identity_for_key()?;
     let build_configuration =
         hex(super::emitted_closure_compile_host::probe_build_configuration_for_key().as_bytes());
-    // THE ONE FOLD (remote-compile-reuses-the-compiler-build L2, ruling A'). Both lanes derive
-    // producer_compiler through the whole-source-subject arm over the shared observation and the
-    // observed toolchain; the fast lane observes the workspace. The fast-lane key therefore moves
-    // (a one-time cold miss per committed artifact, authorized); it stays the same KEY LAW.
-    let source_subject = observe_whole_source_subject(workspace)?;
-    let producer_compiler = crate::closure_identity::compiler_identity_from_causes(
-        &crate::closure_identity::CompilerIdentityCause::WholeSourceSubject {
-            source_subject_identity: source_subject,
-        },
-        &toolchain,
-    );
+    // THE ONE FOLD (remote-compile-reuses-the-compiler-build L2, ruling A'; side-chat P1-1): the fast
+    // lane CONSUMES the shared derivation directly -- it does not recompose the observation and the
+    // compiler-identity fold itself. One composition, one home (`derive_producer_identity_for_subject`),
+    // which is what makes the cross-lane control a real control: a mutation to only the fast lane's
+    // producer derivation now moves `derive_key`'s producer axis and flips that control. The fast-lane
+    // key moves (a one-time cold miss per committed artifact, authorized); it stays the same KEY LAW.
+    let producer_compiler = derive_producer_identity_for_subject(workspace, &toolchain)?;
     Ok(assemble_key(AxisInputs {
         producer_compiler,
         source_closure,
@@ -690,26 +686,32 @@ mod tests {
     #[test]
     fn both_lanes_derive_the_same_producer_identity_for_one_tree_and_toolchain() {
         let tree = write_subject_tree("lanes", &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
-        let toolchain = "rustc 1.93.0; host: x86_64-unknown-linux-gnu";
-        // Restricted route: derived from the submitted tree.
-        let restricted = derive_producer_identity_for_subject(&tree, toolchain).unwrap();
-        // Fast lane: the SAME shared observation and the SAME fold, applied to the workspace (= tree).
-        let observed = observe_whole_source_subject(&tree).unwrap();
-        let fast = crate::closure_identity::compiler_identity_from_causes(
-            &crate::closure_identity::CompilerIdentityCause::WholeSourceSubject {
-                source_subject_identity: observed,
-            },
-            toolchain,
-        );
+        // Fast lane: drive the REAL production `derive_key` over the workspace (= tree). Its producer
+        // axis is produced only by the shared `derive_producer_identity_for_subject` (side-chat P1-1),
+        // so this control fails if the fast lane ever diverges from the one composition.
+        let toolchain =
+            crate::cli_run::emitted_closure_compile_host::probe_toolchain_identity_for_key()
+                .expect("probe the observed toolchain the fast lane folds on");
+        let fast_key = derive_key(&[], "dag/e", &tree).expect("derive the fast-lane key");
+        let fast_producer = &fast_key.axes[0];
         assert_eq!(
-            fast, restricted,
-            "the two lanes must agree on the producer identity"
+            fast_producer.0, "producer_compiler",
+            "axis 0 is the producer compiler"
         );
+        // Restricted route: the SAME shared derivation, given the tree and the toolchain derive_key
+        // observed. The fast lane's axis must BE this value (hex-folded), not an independent recompose.
+        let restricted = derive_producer_identity_for_subject(&tree, &toolchain).unwrap();
+        assert_eq!(
+            fast_producer.1,
+            hex(restricted.as_bytes()),
+            "the fast lane's producer axis must be the one shared derivation (one composition, not two)"
+        );
+        // A changed whole source subject must rekey the FAST lane too, through the real derive_key.
         std::fs::write(tree.join("src/v1/a.rs"), "fn a(){/*changed*/}").unwrap();
-        let changed = derive_producer_identity_for_subject(&tree, toolchain).unwrap();
+        let changed_key = derive_key(&[], "dag/e", &tree).expect("rederive after change");
         assert_ne!(
-            restricted, changed,
-            "a changed whole source subject must rekey"
+            fast_key.axes[0].1, changed_key.axes[0].1,
+            "a changed whole source subject must rekey the fast lane"
         );
     }
 
