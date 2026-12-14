@@ -1456,6 +1456,28 @@ fn closure_refusal(
 // refusal that named only its reason would let a one-module corpus and a forty-module corpus look
 // identical. Production has one mint: `declared_facts_closing_import_modules` below, the observed
 // door, which is the only discovery the route uses.
+fn facts_of_module_names(
+  names: FreeMonoid<String>
+) -> List<ModuleDeclarationFact> {
+  fold_list(
+    xs: names,
+    empty: no_declaration_facts,
+    cons: fn(acc, name) {
+      fold_list(
+        xs: module_declaration_facts_via_read(module_name: name),
+        empty: acc,
+        cons: fn(inner, fact) {
+          if fact_path_already_present(xs: inner, fact: fact) {
+            inner
+          } else {
+            list_snoc_item(xs: inner, item: fact)
+          }
+        }
+      )
+    }
+  )
+}
+
 fn declared_facts_closing_import_modules_minted(
   importers: List<ModuleDeclarationFact>,
   pool_roots: List<String>,
@@ -1486,7 +1508,7 @@ fn declared_facts_closing_import_modules_minted(
     // each step carried the door's rows for its key -- so `walked.facts` is exactly the census
     // the deleted facts_of_module_names(walked.reached) pass produced, one keyed read per
     // demanded module per walk instead of two.
-    outcome_accepted(value: walked.facts)
+    outcome_accepted(value: facts_of_module_names(names: walked.reached)) // MUTATION: re-read by name
   } else {
     closure_refusal(unanswered: walked.unresolved, unreadable: walked.unreadable)
   }
