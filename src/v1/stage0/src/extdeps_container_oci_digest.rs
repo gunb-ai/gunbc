@@ -212,17 +212,29 @@ pub enum OciContentDigest {
 
 pub fn oci_content_digest_wire_algorithm(d: Rc<OciContentDigest>) -> String {
     match (*d.clone()).clone() {
-        OciContentDigest::OciSha256Digest(_) => "sha256".to_string(),
-        OciContentDigest::OciSha512Digest(_) => "sha512".to_string(),
-        OciContentDigest::OciOtherDigest(body) => body.algorithm.clone(),
+        crate::extdeps_container_oci_digest::OciContentDigest::OciSha256Digest(_) => {
+            "sha256".to_string()
+        }
+        crate::extdeps_container_oci_digest::OciContentDigest::OciSha512Digest(_) => {
+            "sha512".to_string()
+        }
+        crate::extdeps_container_oci_digest::OciContentDigest::OciOtherDigest(body) => {
+            body.algorithm.clone()
+        }
     }
 }
 
 pub fn oci_content_digest_encoded_hex(d: Rc<OciContentDigest>) -> String {
     match (*d.clone()).clone() {
-        OciContentDigest::OciSha256Digest(digest) => digest.hex.clone(),
-        OciContentDigest::OciSha512Digest(digest) => digest.hex.clone(),
-        OciContentDigest::OciOtherDigest(body) => body.encoded.clone(),
+        crate::extdeps_container_oci_digest::OciContentDigest::OciSha256Digest(digest) => {
+            digest.hex.clone()
+        }
+        crate::extdeps_container_oci_digest::OciContentDigest::OciSha512Digest(digest) => {
+            digest.hex.clone()
+        }
+        crate::extdeps_container_oci_digest::OciContentDigest::OciOtherDigest(body) => {
+            body.encoded.clone()
+        }
     }
 }
 

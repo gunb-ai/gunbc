@@ -168,16 +168,20 @@ pub fn advance_annotation_line_state(
                     acc.clone()
                 } else {
                     match acc.current.clone() {
-                        AnnotationLineShape::BlankLine => Rc::new(AnnotationLineState {
-                            previous: acc.previous.clone(),
-                            current: if is_annotation.clone() {
-                                AnnotationLineShape::AnnotationOnlyLine
-                            } else {
-                                AnnotationLineShape::CodeLine
-                            },
-                        }),
-                        AnnotationLineShape::AnnotationOnlyLine => acc.clone(),
-                        AnnotationLineShape::CodeLine => acc.clone(),
+                        crate::std_source_annotation::AnnotationLineShape::BlankLine => {
+                            Rc::new(AnnotationLineState {
+                                previous: acc.previous.clone(),
+                                current: if is_annotation.clone() {
+                                    AnnotationLineShape::AnnotationOnlyLine
+                                } else {
+                                    AnnotationLineShape::CodeLine
+                                },
+                            })
+                        }
+                        crate::std_source_annotation::AnnotationLineShape::AnnotationOnlyLine => {
+                            acc.clone()
+                        }
+                        crate::std_source_annotation::AnnotationLineShape::CodeLine => acc.clone(),
                     }
                 }
             }
