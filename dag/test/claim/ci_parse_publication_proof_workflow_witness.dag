@@ -1,0 +1,42 @@
+module test.claim.ci_parse_publication_proof_workflow_witness
+
+import std.types { Bool, String, List }
+import std.algebra { string_contains, list_at_optional }
+import std.optional { Present, Absent }
+import extdeps.shell.exec
+import gunbc.parse_verdict_publish {
+  materialization_audit_publish_if, parse_verdict_publish_step_name, parse_verdict_save_step_name, parse_verdict_digest_step_name,
+}
+import gunbc.witness.compiler_gate_workflow { compiler_gate_build_step_name }
+import gunbc.emitted_subject_build_gate { emitted_subject_build_rows, emitted_subject_build_step_name }
+
+data parse_verdict_audit_workflow_file: String = ".github/workflows/witnesses.yml"
+
+data parse_verdict_audit_step_scan_program: String = "BEGIN{ sh=0; nc=0; coe=0; g=0; injob=0; n=0; p1=0; p2=0; p3=0; p4=0; p5=0 } /^  [A-Za-z0-9_.-]+:[ ]*$/ { injob = ($0 ~ /^  parse-verdict-audit:/) } injob && /^[ ]*- name: / { s=$0; sub(/^[ ]*- name: /,\"\",s); sub(/[ ]+$/,\"\",s); n++; if(s==N1&&p1==0)p1=n; if(s==N2&&p2==0)p2=n; if(s==N3&&p3==0)p3=n; if(s==N4&&p4==0)p4=n; if(s==N5&&p5==0)p5=n } injob && /^[ ]*id: emit_build_self_host$/ { sh++ } injob && /^[ ]*id: emit_build_v2_native_cli$/ { nc++ } injob && /^[ ]*continue-on-error: true/ { coe++ } injob && index($0,\"if: \" G)>0 { g++ } END{   mem = (p1>0 && p2>0 && p3>0 && p4>0 && p5>0) ? 1 : 0;   ord = (p1>0 && p1<p2 && p2<p3 && p3<p4 && p4<p5) ? 1 : 0;   print \"MEM=\" mem; print \"ORD=\" ord; print \"SH=\" sh; print \"NC=\" nc; print \"COE=\" coe; print \"G=\" g }"
+
+fn parse_verdict_native_cli_emit_step_name() -> String {
+  match list_at_optional(xs: emitted_subject_build_rows(), index: 1) {
+    Present { value: row } => emitted_subject_build_step_name(row: row),
+    Absent => ""
+  }
+}
+
+test fn the_assembled_audit_binds_membership_order_guards_and_failure() -> Bool {
+  let argv: List<String> = [
+    "-v", join(["N1=", compiler_gate_build_step_name], ""),
+    "-v", join(["N2=", parse_verdict_native_cli_emit_step_name()], ""),
+    "-v", join(["N3=", parse_verdict_publish_step_name], ""),
+    "-v", join(["N4=", parse_verdict_digest_step_name], ""),
+    "-v", join(["N5=", parse_verdict_save_step_name()], ""),
+    "-v", join(["G=", materialization_audit_publish_if()], ""),
+    parse_verdict_audit_step_scan_program,
+    parse_verdict_audit_workflow_file
+  ]
+  let out = shell.Exec.RunArgv(program: "awk", arguments: argv).stdout
+  string_contains(s: out, pattern: "MEM=1")
+    && string_contains(s: out, pattern: "ORD=1")
+    && string_contains(s: out, pattern: "SH=0")
+    && string_contains(s: out, pattern: "NC=1")
+    && string_contains(s: out, pattern: "COE=0")
+    && string_contains(s: out, pattern: "G=2")
+}

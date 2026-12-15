@@ -18,7 +18,7 @@ import gunbc.parse_verdict_publish {
   parse_verdict_digest_step_id, parse_verdict_population_digest_output,
 }
 import gunbc.parse_verdict_restore { parse_verdict_restore_receipts_key, parse_verdict_population_digest_statements }
-import v2.extdeps.languages.bash_build { bash_build_or_else, bash_build_assign_lit, bash_build_command_from_lits, bash_word_literal_texts }
+import v2.extdeps.languages.bash_build { bash_build_or_else, bash_build_assign_lit, bash_build_command_from_lits, bash_word_literal_texts, bash_build_assign, bash_build_word_cmdsubst, bash_build_word_lit }
 import v2.cli.parse_verdict_reuse { parse_verdict_receipt_lines }
 import gunbc.emitted_subject_build_gate { emitted_subject_v2_native_cli_step_id }
 import gunbc.witness.compiler_gate_workflow {
@@ -32,7 +32,6 @@ import gunbc.parse_verdict_schema {
   parse_verdict_stored_accepted_line,
 }
 import v2.std.read_set { ReadSetDigestAccepts, DigestAcceptsRecorded }
-import gunbc.required_ci_contract_epoch { RequiredCiEmittedSubjectObligation, required_ci_emitted_subject_obligations }
 
 fn audit_guard_tree() -> Expression {
   LogicalAnd {
@@ -171,6 +170,49 @@ fn mutant_or_else_with_fallback(word: String) -> Node {
   bash_build_or_else(left: bash_build_assign_lit(name: "N", text: "git rev-parse --verify --quiet HEAD:dag"), right: bash_build_command_from_lits(lits: [word]))
 }
 
+fn or_else_left_value_node(oe: Node) -> Node {
+  match list_at_optional(xs: oe.children, index: 1) {
+    Present { value: a } =>
+      match list_at_optional(xs: a.target.children, index: 2) {
+        Present { value: v } => v.target,
+        Absent => bash_build_word_lit(text: "")
+      }
+    Absent => bash_build_word_lit(text: "")
+  }
+}
+
+fn or_else_right_node(oe: Node) -> Node {
+  match list_at_optional(xs: oe.children, index: 2) {
+    Present { value: e } => e.target,
+    Absent => bash_build_command_from_lits(lits: [""])
+  }
+}
+
+fn cmdsubst_word_tag() -> String { stmt_tag_identity(n: bash_build_word_cmdsubst(body: bash_build_command_from_lits(lits: ["x"]))) }
+
+fn left_is_cmdsubst(oe: Node) -> Bool { stmt_tag_identity(n: or_else_left_value_node(oe: oe)) == cmdsubst_word_tag() }
+
+fn left_git_args_in_order(oe: Node) -> Bool {
+  join(bash_word_literal_texts(n: or_else_left_value_node(oe: oe), acc: []), "|||")
+    == join(["git", "rev-parse", "--verify", "--quiet", "HEAD:dag"], "|||")
+}
+
+fn right_is_singleton_true(oe: Node) -> Bool {
+  join(bash_word_literal_texts(n: or_else_right_node(oe: oe), acc: []), "|||") == "true"
+}
+
+fn proper_digest_left_value() -> Node {
+  bash_build_word_cmdsubst(body: bash_build_command_from_lits(lits: ["git", "rev-parse", "--verify", "--quiet", "HEAD:dag"]))
+}
+
+fn mutant_fallback_test_z_true() -> Node {
+  bash_build_or_else(left: bash_build_assign(name: "PARSE_VERDICT_ROOT_0", value: proper_digest_left_value()), right: bash_build_command_from_lits(lits: ["test", "-z", "true"]))
+}
+
+fn mutant_left_bare_literal() -> Node {
+  bash_build_or_else(left: bash_build_assign(name: "PARSE_VERDICT_ROOT_0", value: bash_build_word_lit(text: "git rev-parse --verify --quiet HEAD:dag")), right: bash_build_command_from_lits(lits: ["true"]))
+}
+
 fn consumer_standing_roundtrip(stamped_compiler: String, reader_compiler: String, base_identity: Optional<String>, module_path: String, recorded_digest: String, current_source_digest: String) -> String {
   let blob = parse_verdict_stored_accepted_line(module_path: module_path, source_digest: recorded_digest, compiler: stamped_compiler)
   match parse_verdict_standing(
@@ -196,13 +238,12 @@ fn walk_skips_on_main_guard_tree() -> Expression {
 type SaveRunScenario {
   walk: String,
   identity_producer: String,
-  other_entry: String,
   digest: String,
   seed_build: String,
 }
 
 data all_steps_succeeded: SaveRunScenario =
-  SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "success" }
+  SaveRunScenario { walk: "success", identity_producer: "success", digest: "success", seed_build: "success" }
 
 fn identity_segment(outcome: String) -> String {
   if outcome == "success" { "cid" } else { if outcome == "stale" { "stalecid" } else { "" } }
@@ -382,12 +423,31 @@ test fn the_complete_population_reuses_by_content() -> Bool {
 }
 
 test fn the_digest_step_masks_a_failed_root_lookup() -> Bool {
+  let head = digest_head_stmt()
   (digest_head_tag() == or_else_stmt_tag())
     && (digest_head_tag() != assign_stmt_tag())
     && (digest_head_tag() != "")
     && (digest_head_left_tag() == assign_stmt_tag())
+    && left_is_cmdsubst(oe: head)
+    && left_git_args_in_order(oe: head)
+    && right_is_singleton_true(oe: head)
     && (digest_head_right_words_contains(v: "true"))
     && (!digest_head_right_words_contains(v: "false"))
+}
+
+test fn w_RED_the_digest_operand_mutants_are_refused() -> Bool {
+  let head = digest_head_stmt()
+  let m_test_z = mutant_fallback_test_z_true()
+  let m_literal = mutant_left_bare_literal()
+  (
+    right_is_singleton_true(oe: head)
+    && left_is_cmdsubst(oe: head)
+    && left_git_args_in_order(oe: head)
+    && (right_is_singleton_true(oe: m_test_z) == false)
+    && (left_is_cmdsubst(oe: m_literal) == false)
+    && (left_git_args_in_order(oe: m_literal) == false)
+    && (right_is_singleton_true(oe: m_literal) == true)
+  )
 }
 
 test fn w_RED_a_pull_request_never_authorizes_the_save() -> Bool {
@@ -474,7 +534,7 @@ test fn w_RED_the_digest_mask_distinguishes_true_from_false_fallback() -> Bool {
 
 test fn w_RED_a_failed_required_prerequisite_never_authorizes_the_save() -> Bool {
   let pre = audit_trust_prefix()
-  let prerequisite_failed = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "failure" }
+  let prerequisite_failed = SaveRunScenario { walk: "success", identity_producer: "success", digest: "success", seed_build: "failure" }
   (shipped_save_runs_over(pre: pre, scenario: prerequisite_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
     && (proposed_save_runs(pre: pre, scenario: prerequisite_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
     && (shipped_save_runs_over(pre: pre, scenario: all_steps_succeeded, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
@@ -493,21 +553,21 @@ test fn w_RED_the_consumer_trust_is_content_not_ordering() -> Bool {
 
 test fn w_RED_a_skipped_walk_saves_an_unwalked_unit_through_the_assembled_job() -> Bool {
   let pre = audit_trust_prefix()
-  let walk_skipped = SaveRunScenario { walk: "skipped", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "success" }
+  let walk_skipped = SaveRunScenario { walk: "skipped", identity_producer: "success", digest: "success", seed_build: "success" }
   (shipped_save_runs_over(pre: pre, scenario: walk_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
     && (proposed_save_runs(pre: pre, scenario: walk_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
 }
 
 test fn the_failed_walk_skips_the_save_under_both_models() -> Bool {
   let pre = audit_trust_prefix()
-  let walk_failed = SaveRunScenario { walk: "failure", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "success" }
+  let walk_failed = SaveRunScenario { walk: "failure", identity_producer: "success", digest: "success", seed_build: "success" }
   (shipped_save_runs_over(pre: pre, scenario: walk_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
     && (proposed_save_runs(pre: pre, scenario: walk_failed, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
 }
 
 test fn w_RED_a_missing_identity_refuses_the_effective_save() -> Bool {
   let pre = audit_trust_prefix()
-  let missing = SaveRunScenario { walk: "success", identity_producer: "missing", other_entry: "success", digest: "success", seed_build: "success" }
+  let missing = SaveRunScenario { walk: "success", identity_producer: "missing", digest: "success", seed_build: "success" }
   (walk_effective_outcome(scenario: missing) == "failure")
     && (shipped_save_runs_over(pre: pre, scenario: missing, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
     && (proposed_save_runs(pre: pre, scenario: missing, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == false)
@@ -516,7 +576,7 @@ test fn w_RED_a_missing_identity_refuses_the_effective_save() -> Bool {
 
 test fn the_stale_identity_is_accepted_by_the_parser_and_the_consumer_only_catches_a_mismatch() -> Bool {
   let pre = audit_trust_prefix()
-  let stale = SaveRunScenario { walk: "success", identity_producer: "stale", other_entry: "success", digest: "success", seed_build: "success" }
+  let stale = SaveRunScenario { walk: "success", identity_producer: "stale", digest: "success", seed_build: "success" }
   (walk_effective_outcome(scenario: stale) == "success")
     && (shipped_save_runs_over(pre: pre, scenario: stale, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
     && (proposed_save_runs(pre: pre, scenario: stale, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
@@ -530,8 +590,8 @@ test fn w_RED_an_incomplete_population_saves_under_the_masked_digest_step() -> B
   let pre = audit_trust_prefix()
   let masked = digest_outcome_of(population_complete: false, mask_present: true)
   let unmasked = digest_outcome_of(population_complete: false, mask_present: false)
-  let sc_masked = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "success", digest: masked, seed_build: "success" }
-  let sc_unmasked = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "success", digest: unmasked, seed_build: "success" }
+  let sc_masked = SaveRunScenario { walk: "success", identity_producer: "success", digest: masked, seed_build: "success" }
+  let sc_unmasked = SaveRunScenario { walk: "success", identity_producer: "success", digest: unmasked, seed_build: "success" }
   (masked == "success")
     && (shipped_save_runs_over(pre: pre, scenario: sc_masked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
     && (proposed_save_runs(pre: pre, scenario: sc_masked, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
@@ -542,8 +602,8 @@ test fn w_RED_an_incomplete_population_saves_under_the_masked_digest_step() -> B
 
 test fn the_delayed_other_entry_is_ordering_not_trust() -> Bool {
   let pre = audit_trust_prefix()
-  let prerequisite_skipped = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "skipped" }
-  let prerequisite_failed = SaveRunScenario { walk: "success", identity_producer: "success", other_entry: "success", digest: "success", seed_build: "failure" }
+  let prerequisite_skipped = SaveRunScenario { walk: "success", identity_producer: "success", digest: "success", seed_build: "skipped" }
+  let prerequisite_failed = SaveRunScenario { walk: "success", identity_producer: "success", digest: "success", seed_build: "failure" }
   (shipped_save_runs_over(pre: pre, scenario: prerequisite_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref)
    == shipped_save_runs_over(pre: pre, scenario: all_steps_succeeded, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref))
     && (proposed_save_runs(pre: pre, scenario: prerequisite_skipped, event: github_event_name_schedule, branch_ref: materialization_default_branch_ref)
@@ -611,37 +671,3 @@ test fn the_trust_fingerprint_distinguishes_planted_prefixes() -> Bool {
   )
 }
 
-fn step_run_of(step: Step) -> String {
-  match step {
-    RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => r
-    UsesStep { name: _, id: _, uses: u, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => u
-  }
-}
-
-fn obligation_step_id(o: RequiredCiEmittedSubjectObligation) -> String {
-  o.row.step_id
-}
-
-test fn the_assembled_audit_binds_membership_order_guards_and_failure() -> Bool {
-  let obligations = required_ci_emitted_subject_obligations()
-  let all_emits = fold_list(xs: obligations, empty: "", cons: fn(a, b) { join([a, ";", obligation_step_id(o: b)], "") })
-  let audit_emits = fold_list(xs: obligations, empty: "", cons: fn(a, b) { if obligation_step_id(o: b) == emitted_subject_self_host_step_id { a } else { join([a, ";", obligation_step_id(o: b)], "") } })
-  let walk = parse_verdict_publish_walk_step_guarded(if_value: materialization_audit_publish_if())
-  let save = parse_verdict_publish_save_step_guarded(if_value: materialization_audit_publish_if())
-  let wrun = step_run_of(step: walk)
-  let key = parse_verdict_publish_cache_key()
-  (
-    string_contains(s: all_emits, pattern: emitted_subject_self_host_step_id)
-    && string_contains(s: all_emits, pattern: emitted_subject_v2_native_cli_step_id)
-    && string_contains(s: audit_emits, pattern: emitted_subject_v2_native_cli_step_id)
-    && (!string_contains(s: audit_emits, pattern: emitted_subject_self_host_step_id))
-    && (step_if_of(step: walk) == materialization_audit_publish_if())
-    && (step_if_of(step: save) == materialization_audit_publish_if())
-    && (step_continue_on_error_absent(step: walk))
-    && (step_continue_on_error_absent(step: save))
-    && string_contains(s: wrun, pattern: emitted_subject_v2_native_cli_step_id)
-    && string_contains(s: key, pattern: emitted_subject_v2_native_cli_step_id)
-    && string_contains(s: key, pattern: parse_verdict_digest_step_id)
-    && (digest_head_tag() == or_else_stmt_tag())
-  )
-}
