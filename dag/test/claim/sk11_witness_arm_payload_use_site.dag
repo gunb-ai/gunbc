@@ -1,0 +1,170 @@
+module test.claim.sk11_witness_arm_payload_use_site
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+// THE WITNESS ARM PAYLOAD IS BOUND FROM THE SCRUTINEE'S USE-SITE TYPE ARGUMENTS, NOT FROM THE
+// DECLARATION'S PARAMETER. The imported-producer shape (a producer whose return annotation is a
+// BARE `Witness<Bool>` naming an imported container -- src/v2/std/provenance.dag's exact shape)
+// once reached the qualified-arm fallback of v1.compiler.infer_patterns::lookup_variant_in_type
+// with a raw applied scrutinee and bound the arm payload as the container's own PARAMETER C:
+// `v + 1` on the Bool payload refused naming `Primitive(C)` where the qualified twin named
+// `Primitive(Bool)`, and a Bool condition on the C-typed payload was ACCEPTED -- the silent
+// widening (stern-ant-257 msg_e49b18e7, #17701 ruling 1). The repair: the fallback reads the
+// scrutinee's OWN recorded reference through v1.compiler.infer_env::declaration_node_of_ref
+// (identity, never spelling) and instantiates the written arguments through the one slot
+// authority, generic_use_slot_bindings taking the declaration FROM THE CALLER plus
+// expand_scrut_from_decl. Every one of these probes is a SINGLE module whose producer and client
+// share it, so the bare-head import the misbinding needs lives in the probe itself.
+//
+// WHY CENSUS KEYS AND NOT A TOTAL: the census rows carry the WHOLE closure's diagnostics, so an
+// acceptance is asserted as ZERO blocking rows AT THE KEYS THESE PROBES CAN PRODUCE
+// (VariantNotFound, ArithmeticWithoutCarrier add, UnresolvedType, NonExhaustiveMatch) -- a total
+// would be a property of the corpus, not of the probe (gunbc.compile_diagnostic_census, "THE ROW SET
+// IS THE WHOLE COMPILE'S").
+//
+// THE ARITHMETIC KEY NAMES THE OPERANDS IN ITS MESSAGE, and the class/subject key pins the
+// operand COUNT; the name-Bool half of the ruling is carried by the PAIR of rows: n3/qn3 refuse at
+// (ArithmeticWithoutCarrier, add) -- so the payload is a concrete non-Int type, not Int itself --
+// while every Bool-consumer use of the SAME payload (v + 1 refused, yet `if v`, `match v
+// { true, false }`, and `v == true` all accepted, rows below) is exactly what a Bool binding
+// produces and an unbound parameter C could not produce without the widening this PR closes
+// (the widening sighting is recorded on
+// gunbc.recurring_failure_mode.declared_type_wall_keyed_on_the_value_being_a_kernel).
+
+fn census_rows_of(source: String) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
+  match gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(source) {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => rows
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: c } => []
+  }
+}
+
+fn blocking_rows_of(source: String) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
+  match gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(source: source) {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => rows |> filter(r => r.blocking)
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => []
+  }
+}
+
+fn blocking_count_at(source: String, class_name: String, subject: String) -> Int {
+  blocking_rows_of(source)
+    |> filter(r => (r.diagnostic_class as String) == class_name && r.subject_name == subject)
+    |> count
+}
+
+fn blocking_class_count(source: String, class_name: String) -> Int {
+  gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_blocking_rows(rows: gunbc.compile_diagnostic_census.census_rows_of_class(rows: census_rows_of(source), wanted: class_name)))
+}
+
+fn blocking_total(source: String) -> Int {
+  gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_blocking_rows(rows: census_rows_of(source)))
+}
+
+fn no_blocking_at_probe_keys(source: String) -> Bool {
+  blocking_class_count(source, "VariantNotFound") == 0
+    && blocking_count_at(source, "ArithmeticWithoutCarrier", "add") == 0
+    && blocking_class_count(source, "UnresolvedType") == 0
+    && blocking_class_count(source, "NonExhaustiveMatch") == 0
+}
+
+// THE PRODUCERS. Imported shape: `import v2.std.witness { ... }` and a BARE `Witness<Bool>` in the
+// return annotation -- the shape the import cut retires, kept here because the misbinding is only
+// reachable through it. Qualified twin: no import block, the full path in the annotation.
+
+data imported_bool_producer_head: String = "module probe_sk11_wap_imported_producer\nimport v2.std.witness { Witness, witness_from_optional, witness_violates }\nimport std.optional { Present, Absent, optional_absent }\nimport v2.std.diagnostic { Diagnostic }\nfn my_bool_lookup(found: Bool, d: Diagnostic) -> Witness<Bool> {\n  if found {\n    witness_from_optional(opt: Present { value: true }, absent: d)\n  } else {\n    witness_violates(diagnostic: d)\n  }\n}\n"
+
+data qualified_bool_producer_head: String = "module probe_sk11_wap_qualified_producer\nfn my_bool_lookup(found: Bool, d: v2.std.diagnostic.Diagnostic) -> v2.std.witness.Witness<Bool> {\n  v2.std.witness.witness_violates(diagnostic: d)\n}\n"
+
+data qualified_event_producer_head: String = "module probe_sk11_wap_event_producer\nfn my_lookup(found: Bool, d: v2.std.diagnostic.Diagnostic) -> v2.std.witness.Witness<v2.std.provenance.OriginEvent> {\n  if found {\n    v2.std.witness.witness_from_optional(opt: std.optional.optional_present(value: v2.std.diagnostic.Textual { file: \"x\", extent: v2.std.diagnostic.WholeFile }), absent: d)\n  } else {\n    v2.std.witness.witness_violates(diagnostic: d)\n  }\n}\n"
+
+data int_on_bool_client: String = "fn probe_int_on_bool(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Int {\n  match my_bool_lookup(found: found, d: d) {\n    v2.std.witness.Holds { value: v } => v + 1\n    v2.std.witness.Violates { diagnostic: _ } => 0\n  }\n}\n"
+
+data bool_cond_client: String = "fn probe_bool_cond(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Int {\n  match my_bool_lookup(found: found, d: d) {\n    v2.std.witness.Holds { value: v } => if v { 1 } else { 0 }\n    v2.std.witness.Violates { diagnostic: _ } => 0\n  }\n}\n"
+
+data bool_scrut_client: String = "fn probe_bool_scrut(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Int {\n  match my_bool_lookup(found: found, d: d) {\n    v2.std.witness.Holds { value: v } => match v { true => 1, false => 0 }\n    v2.std.witness.Violates { diagnostic: _ } => 0\n  }\n}\n"
+
+data bool_eq_client: String = "fn probe_bool_eq(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Bool {\n  match my_bool_lookup(found: found, d: d) {\n    v2.std.witness.Holds { value: v } => v == true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
+
+test fn int_on_the_bool_payload_refuses_at_the_add_key() -> Bool {
+  let red_imported = concat(imported_bool_producer_head, int_on_bool_client)
+  let red_qualified = concat(qualified_bool_producer_head, int_on_bool_client)
+  blocking_count_at(red_imported, "ArithmeticWithoutCarrier", "add") == 1
+    && blocking_class_count(red_imported, "VariantNotFound") == 0
+    && blocking_count_at(red_qualified, "ArithmeticWithoutCarrier", "add") == 1
+    && blocking_class_count(red_qualified, "VariantNotFound") == 0
+}
+
+test fn the_bool_payload_admits_every_bool_consumer() -> Bool {
+  let imported_cond = concat(imported_bool_producer_head, bool_cond_client)
+  let imported_scrut = concat(imported_bool_producer_head, bool_scrut_client)
+  let imported_eq = concat(imported_bool_producer_head, bool_eq_client)
+  let qualified_cond = concat(qualified_bool_producer_head, bool_cond_client)
+  no_blocking_at_probe_keys(imported_cond)
+    && no_blocking_at_probe_keys(imported_scrut)
+    && no_blocking_at_probe_keys(imported_eq)
+    && no_blocking_at_probe_keys(qualified_cond)
+}
+
+// A FOREIGN COPRODUCT SPELLED `Witness` MUST NOT TAKE STDLIB'S PATH: the scrutinee's declaring
+// declaration is not v2.std.witness.Witness, so std's qualified arms refuse -- owner identity,
+// not the spelling "Witness". Its twin (own arms over the foreign container) is the pE-style row
+// below with the std container; the refusal here is what proves the answer is not spelling.
+
+data foreign_witness_source: String = "module probe_sk11_wap_foreign_witness\ntype Witness<A> = Holds { value: A } | Violates { diagnostic: A }\nfn make_foreign_witness() -> Witness<Int> {\n  Holds { value: 1 }\n}\nfn probe_pick_std_arms() -> Bool {\n  match make_foreign_witness() {\n    v2.std.witness.Holds { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
+
+test fn std_arms_over_a_foreign_witness_spelling_refuse() -> Bool {
+  blocking_count_at(foreign_witness_source, "VariantNotFound", "v2.std.witness.Holds") == 1
+    && blocking_count_at(foreign_witness_source, "VariantNotFound", "v2.std.witness.Violates") == 1
+}
+
+// THE ARM NAMES SOMETHING THE FULL PATH DOES NOT DECLARE: the refusal may not turn a name the
+// full path does not name into a binding, and Holds then never binds (non-exhaustive follows).
+
+data wrong_arm_client: String = "fn probe_wrong_arm(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Bool {\n  match my_lookup(found: found, d: d) {\n    v2.std.witness.NotAVar { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
+
+data imported_event_producer_head: String = "module probe_sk11_wap_imported_event_producer\nimport v2.std.witness { Witness, witness_from_optional, witness_violates }\nimport std.optional { Present, Absent, optional_absent }\nimport v2.std.diagnostic { Diagnostic }\nimport v2.std.provenance { OriginEvent }\nfn my_lookup(found: Bool, d: Diagnostic) -> Witness<OriginEvent> {\n  if found {\n    witness_from_optional(opt: Present { value: v2.std.diagnostic.Textual { file: \"x\", extent: v2.std.diagnostic.WholeFile } }, absent: d)\n  } else {\n    witness_violates(diagnostic: d)\n  }\n}\n"
+
+test fn an_arm_naming_what_the_path_does_not_declare_refuses_both_shapes() -> Bool {
+  let red_imported = concat(imported_event_producer_head, wrong_arm_client)
+  let red_qualified = concat(qualified_event_producer_head, wrong_arm_client)
+  blocking_count_at(red_imported, "VariantNotFound", "v2.std.witness.NotAVar") == 1
+    && blocking_count_at(red_imported, "NonExhaustiveMatch", "(non-exhaustive)") == 1
+    && blocking_count_at(red_qualified, "VariantNotFound", "v2.std.witness.NotAVar") == 1
+    && blocking_count_at(red_qualified, "NonExhaustiveMatch", "(non-exhaustive)") == 1
+}
+
+// THE ACCEPTED TWINS: std's qualified arms over a qualified producer bind; BARE arms over a
+// std.Witness parameter (the checker's accepted shape) and over the published provenance accessor
+// bind too -- the spelling-keyed synthesize selectors must keep answering through declaration
+// identity once the spelling binder is gone (the deletion follow-up's positive controls).
+
+data std_arms_over_event_client: String = "fn probe_pick(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Bool {\n  match my_lookup(found: found, d: d) {\n    v2.std.witness.Holds { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
+
+data pe_bare_arms_source: String = "module probe_sk11_wap_pe\nfn probe_witness_param_bare(w: v2.std.witness.Witness<Int>) -> Bool {\n  match w {\n    Holds { value: _ } => true\n    Violates { diagnostic: _ } => false\n  }\n}\n"
+
+data pg_bare_arms_source: String = "module probe_sk11_wap_pg\nfn probe_witness_bare(index: v2.std.provenance.SpanIndex, id: std.occurrence_identity.OccurrenceId) -> Bool {\n  match v2.std.provenance.span_index_lookup(index: index, id: id) {\n    Holds { value: _ } => true\n    Violates { diagnostic: _ } => false\n  }\n}\n"
+
+test fn accepted_twins_bind_without_a_single_probe_key() -> Bool {
+  let q18 = concat(qualified_event_producer_head, std_arms_over_event_client)
+  no_blocking_at_probe_keys(q18)
+    && no_blocking_at_probe_keys(pe_bare_arms_source)
+    && no_blocking_at_probe_keys(pg_bare_arms_source)
+}
+
+// A WRITTEN ARGUMENT THE OWNER POSITION CANNOT RESOLVE REFUSES LOUDLY AT THE PRODUCER, located:
+// it never keeps its authored node silently (stern-ant-257 msg_d0ea8558 condition (2)). The
+// qualifier is located at the PRODUCER's annotation line; the imported shape additionally shows
+// the client's arms unreadable -- 3 blocking there, measured at the head.
+
+data u1_qualified_source: String = "module probe_sk11_wap_u1\nfn my_lookup_unresolved(found: Bool, d: v2.std.diagnostic.Diagnostic) -> v2.std.witness.Witness<UndefinedType> {\n  v2.std.witness.witness_violates(diagnostic: d)\n}\nfn probe_pick_unresolved(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Bool {\n  match my_lookup_unresolved(found: found, d: d) {\n    v2.std.witness.Holds { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
+
+data u2_imported_source: String = "module probe_sk11_wap_u2\nimport v2.std.witness { Witness, witness_violates }\nimport v2.std.diagnostic { Diagnostic }\nfn my_lookup_unresolved(found: Bool, d: Diagnostic) -> Witness<UndefinedType> {\n  v2.std.witness.witness_violates(diagnostic: d)\n}\nfn probe_pick_unresolved(found: Bool, d: Diagnostic) -> Bool {\n  match my_lookup_unresolved(found: found, d: d) {\n    v2.std.witness.Holds { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
+
+test fn an_unresolvable_written_argument_refuses_loudly_at_the_producer() -> Bool {
+  blocking_count_at(u1_qualified_source, "UnresolvedType", "UndefinedType") == 1
+    && blocking_class_count(u1_qualified_source, "UnresolvedType") == 1
+    && blocking_count_at(u2_imported_source, "UnresolvedType", "UndefinedType") == 1
+    && blocking_class_count(u2_imported_source, "UnresolvedType") == 1
+    && blocking_count_at(u1_qualified_source, "VariantNotFound", "v2.std.witness.Holds") == 0
+    && blocking_count_at(u2_imported_source, "VariantNotFound", "v2.std.witness.Holds") == 0
+}
