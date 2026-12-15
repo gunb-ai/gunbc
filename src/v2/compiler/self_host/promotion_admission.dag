@@ -19,6 +19,7 @@ import v2.compiler.compile {
   RequiredLensCoverageRow,
   required_lens_join_cause_reason,
   required_lens_roster_digest_of,
+  required_lens_roster_digest_text,
   CompileLensRoot,
   CompileLensSubtree,
   RequiredLensCoverageClosed,
@@ -527,8 +528,8 @@ fn lens_coverage_uncovered_causes(
   )])
 }
 
-fn contract_axis_of_roster_digest(digest: String) -> Sha256Digest {
-  sha256_digest_text(text: digest)
+fn contract_axis_of_roster_material(material: String) -> Sha256Digest {
+  sha256_digest_text(text: material)
 }
 
 fn lens_contract_binding_cause(
@@ -536,7 +537,7 @@ fn lens_contract_binding_cause(
   derived: String,
   expected: GenerationIdentity
 ) -> List<PromotionRefusalCause> {
-  if contract_axis_of_roster_digest(digest: derived) == expected.required_lens_contract {
+  if contract_axis_of_roster_material(material: derived) == expected.required_lens_contract {
     freemonoid_empty()
   } else {
     list_snoc_item(
@@ -557,9 +558,10 @@ fn lens_coverage_causes(
     expected: expected
   )
   let derived = required_lens_roster_digest_of(lenses: coverage.contract_material)
+  let material = required_lens_roster_digest_text(lenses: coverage.contract_material)
   let binding = lens_contract_binding_cause(
     receipt: receipt,
-    derived: derived,
+    derived: material,
     expected: expected
   )
   if length(xs: binding) > 0 {

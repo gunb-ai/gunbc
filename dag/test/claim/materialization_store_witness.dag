@@ -25,6 +25,7 @@ import std.materialization_provider {
   evaluation_store_address_digest, evaluation_store_refused_components, PersistentStoreScope,
   addressed_request_with_supplied_digest,
   evaluation_store_address_preimage,
+  Admitted, IdentityComponentsRefused, ComponentStructuralFingerprintRefused,
   evaluation_identity_canonical, ResultContentIdentity, result_content_identity,
   output_module_test_verdicts, output_module_preparation_diagnostics,
   output_universe_test_identity_population, output_universe_module_import_closures,
@@ -45,7 +46,7 @@ import std.process { ProcessExit }
 import std.access { Permit, Deny }
 import std.effect_grant { Read, Write }
 import v2.compiler.self_host.generation { PreMaterializationIdentity, sha256_digest_text }
-import v2.compiler.self_host.promotion_admission { contract_axis_of_roster_digest }
+import v2.compiler.self_host.promotion_admission { contract_axis_of_roster_material }
 import std.materialization_object {
   ArtifactPayload, payload_part,
   OpenedMaterializationStore,
@@ -663,9 +664,32 @@ test fn a_structural_component_still_refuses_the_persistent_store() -> Bool {
 
 test fn the_promotion_contract_axis_mints_at_the_sha256_source() -> Bool {
   let text = "roster-digest-8f31919534d1585a005d999df89eea61"
-  let axis = contract_axis_of_roster_digest(digest: text)
+  let axis = contract_axis_of_roster_material(material: text)
   axis == sha256_digest_text(text: text)
     && content_hash_family(hash: as_content_hash_cryptographic(digest: axis)) == Sha256Family
+}
+
+test fn a_compiler_request_has_no_persistent_address_while_its_generation_axes_are_fingerprints() -> Bool {
+  let fingerprint_req = UniverseArtifactRequest {
+    tested_tree_identity: fixture_digest(v: "attribution-tree-1"),
+    route_binary: DeclaredInput {
+      ref: "route_binary_identity",
+      component: identity_structural_component(digest: h(v: "route-binary-fingerprint-1"))
+    }
+  }
+  let fingerprint_has_no_address = match evaluation_store_address(req: fingerprint_req) {
+    Admitted { address: _ } => false
+    IdentityComponentsRefused { components: refused, scope: sc } =>
+      sc == PersistentStoreScope
+        && (refused |> count()) == 1
+        && (refused |> any(r => r.ref == "route_binary_identity" && r.cause == ComponentStructuralFingerprintRefused))
+        && (refused |> any(r => (r.ref as String) == "subject")) == false
+  }
+  let compiler_has_address = match evaluation_store_address(req: compiler_req()) {
+    Admitted { address: _ } => true
+    IdentityComponentsRefused { components: _, scope: _ } => false
+  }
+  fingerprint_has_no_address && compiler_has_address
 }
 
 test fn store_hit_requires_evaluation_preimage() -> Bool {

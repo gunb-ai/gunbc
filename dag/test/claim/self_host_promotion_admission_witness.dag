@@ -13,7 +13,7 @@ import v2.compiler.self_host.generation {
 }
 import v2.compiler.self_host.promotion_admission {
   GenerationLensCoverage,
-  contract_axis_of_roster_digest,
+  contract_axis_of_roster_material,
   BehaviorAgrees,
   BehaviorDiverges,
   BehaviorDivergesExactly,
@@ -49,6 +49,7 @@ import v2.compiler.compile {
   CompileLens,
   RequiredLensCoverageRow,
   required_lens_roster_digest_of,
+  required_lens_roster_digest_text,
   CompileLensRoot,
   CompileLensSubtree,
   RequiredLensCoverageClosed,
@@ -261,8 +262,8 @@ fn pa_contract_material() -> List<CompileLens> {
 }
 
 fn pa_contract_axis() -> Sha256Digest {
-  contract_axis_of_roster_digest(
-    digest: required_lens_roster_digest_of(lenses: pa_contract_material())
+  contract_axis_of_roster_material(
+    material: required_lens_roster_digest_text(lenses: pa_contract_material())
   )
 }
 
@@ -282,8 +283,8 @@ fn pa_subtree_material() -> List<CompileLens> {
 }
 
 fn pa_subtree_contract_axis() -> Sha256Digest {
-  contract_axis_of_roster_digest(
-    digest: required_lens_roster_digest_of(lenses: pa_subtree_material())
+  contract_axis_of_roster_material(
+    material: required_lens_roster_digest_text(lenses: pa_subtree_material())
   )
 }
 
@@ -1648,8 +1649,8 @@ test fn a_lens_reported_twice_in_one_coverage_is_refused() -> Bool {
 }
 
 test fn the_contract_axis_is_a_sha256_digest_of_the_roster_digest() -> Bool {
-  let text = required_lens_roster_digest_of(lenses: pa_contract_material())
-  let axis = contract_axis_of_roster_digest(digest: text)
+  let text = required_lens_roster_digest_text(lenses: pa_contract_material())
+  let axis = contract_axis_of_roster_material(material: text)
   let structural = content_hash_atom(value: text as NonEmptyStr)
   axis == sha256_digest_text(text: text)
     && content_hash_family(hash: as_content_hash_cryptographic(digest: axis)) == Sha256Family

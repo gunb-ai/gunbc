@@ -689,18 +689,11 @@ fn native_compiler_axis_rows(generation: PreMaterializationIdentity) -> List<Nat
   ]
 }
 
-fn native_compiler_subject_preimage(generation: PreMaterializationIdentity) -> NonEmptyStr {
-  join(concat(
-    [length_prefixed_encode(s: "native_compiler_subject")],
-    native_compiler_axis_rows(generation: generation) |> map(r => length_prefixed_encode(s: r.digest.hex as String))
-  ), "") as NonEmptyStr
-}
-
 fn native_compiler_judgment_contract(generation: PreMaterializationIdentity) -> JudgmentContract {
   JudgmentContract {
     demand_identity: DemandIdentity {
       kind: native_compiler_artifact_kind,
-      subject: identity_digest_component(hash: as_content_hash_cryptographic(digest: canonical_preimage_sha256(preimage: native_compiler_subject_preimage(generation: generation)))),
+      subject: identity_digest_component(hash: as_content_hash_cryptographic(digest: canonical_preimage_sha256(preimage: "gunbc.native_compiler_artifact" as NonEmptyStr))),
       declared_inputs: native_compiler_axis_rows(generation: generation) |> map(r => DeclaredInput { ref: r.ref, component: native_compiler_axis_component(axis: r.digest) })
     },
     result: ResultContract {
