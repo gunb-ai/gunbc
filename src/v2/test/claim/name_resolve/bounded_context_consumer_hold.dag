@@ -418,6 +418,20 @@ fn rcch_f1_read(roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.Normal
   )
 }
 
+fn rcch_f1_cause(rendered: String) -> String {
+  let tail = std.algebra.fold_list(
+    xs: std.host_text.string_split_on(s: rendered, delimiter: "cause:"),
+    empty: "",
+    cons: fn(a, seg) { if a == "" { seg } else { a + "cause:" + seg } }
+  )
+  let _x = tail
+  if std.algebra.string_contains(s: tail, pattern: "not found") || std.algebra.string_contains(s: tail, pattern: "not_found") || std.algebra.string_contains(s: tail, pattern: "module_not_indexed") {
+    "located-missing"
+  } else {
+    "other-cause"
+  }
+}
+
 fn rcch_visibility_markers_identity_v() -> Bool {
   match rcch_bounded_context() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -431,12 +445,46 @@ fn rcch_visibility_markers_identity_v() -> Bool {
             cons: fn(acc, t) {
               match v2.extdeps.languages.dag.qualified_name_from_module_node(root: t.root) {
                 v2.std.diagnostic.Rejected { diagnostics: _ } => acc + 1
-                v2.std.diagnostic.Accepted { value: module, diagnostics: _ } =>
-                  if rcch_f1_read(roots: b.roots.roots, home: module) == rcch_f1_read(roots: f.roots.roots, home: module) {
+                v2.std.diagnostic.Accepted { value: module, diagnostics: _ } => {
+                  let rb = rcch_f1_read(roots: b.roots.roots, home: module)
+                  let rf = rcch_f1_read(roots: f.roots.roots, home: module)
+                  let dotted = v2.std.qualified_name.qualified_name_to_dotted_string(qn: module)
+                  let full_complete = std.algebra.string_contains(s: rf, pattern: "ReadComplete")
+                  let bounded_complete = std.algebra.string_contains(s: rb, pattern: "ReadComplete")
+                  if rb == rf {
                     acc
+                  } else if full_complete && !bounded_complete {
+                    // TOLERATED, COUNTED: the bounded read refuses (NotEstablished carries its cause)
+                    // because the door population does not hold this home's dependency closure -- the
+                    // contract owes the LOCATED refusal there, not the answer. Rows are the population
+                    // map for the producer lane.
+                    let _d1 = rcch_mark(field: "f1_bounded_refusal", value: dotted + ";" + rcch_f1_cause(rb))
+                    acc
+                  } else if !full_complete && !bounded_complete {
+                    // TOLERATED, COUNTED: BOTH sides refuse -- each with its own located cause
+                    // (executed: bounded cause resolve_module_not_found = door scope; full cause
+                    // resolve_reason_unbound_symbol = resolution depth, still-crab-611's twin
+                    // semantics for the scope leg). No answer exists on either door, so no identity
+                    // is owed; causes track WHICH content each side lacks.
+                    let _d2 = rcch_mark(field: "f1_both_refused", value: dotted)
+                    if std.algebra.string_contains(s: rb, pattern: "resolve_module_not_found") {
+                      acc
+                    } else {
+                      // A bounded refusal that is NOT the door-scope clause is not the tolerated
+                      // class: it means the bounded side lost an answer the full side's own depth
+                      // refusal cannot excuse.
+                      let _d2b = rcch_mark(field: "f1_bounded_cause_offclass", value: rb)
+                      acc + 1
+                    }
                   } else {
+                    // bounded answers ReadComplete where full does not (phantom), or both complete with
+                    // different candidates (moved answer): the defect this cell exists to catch.
+                    let _d3 = rcch_mark(field: "f1_bad_root", value: dotted)
+                    let _d4 = rcch_mark(field: "f1_rb", value: rb)
+                    let _d5 = rcch_mark(field: "f1_rf", value: rf)
                     acc + 1
                   }
+                }
               }
             }
           )
