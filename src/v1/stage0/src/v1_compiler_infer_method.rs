@@ -167,7 +167,7 @@ pub fn algebra_named_return(method: String) -> Rc<Node> {
     .cloned()
     {
         Some(t) => match (*t.return_type.clone()).clone() {
-            crate::std_algebra::AlgebraTypeTemplate::NamedTemplate { name: n, .. } => {
+            AlgebraTypeTemplate::NamedTemplate { name: n, .. } => {
                 crate::v1_compiler_infer_types::nominal_type_ref(n.clone())
             }
             _ => error_type(),
@@ -1035,73 +1035,6 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
     })]),
         returns: list_of_type_variable("ordinary_compile_structural_admission_elem".to_string()),
     }));
-                __m.insert("compile_dag_diagnostic_census".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "source".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
-        returns: crate::v1_compiler_infer_types::nominal_type_ref("gunbc.compile_diagnostic_census.CompileDiagnosticCensus".to_string()),
-    }));
-                __m.insert("compile_dag_multi_module_fixture".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "paths".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "contents".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "entry".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
-        returns: crate::v1_compiler_infer_types::nominal_type_ref("gunbc.instruments.multi_module_compile_fixture.MultiModuleCompileFixtureOutcome".to_string()),
-    }));
-                __m.insert("claim_scope_dag_multi_module_fixture".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "paths".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "contents".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "entry_module_path".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
-        returns: crate::v1_compiler_infer_types::nominal_type_ref("gunbc.instruments.multi_module_compile_fixture.ClaimScopeFixtureOutcome".to_string()),
-    }));
                 __m.insert("parsed_import_statements".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
         name: "file".to_string(),
@@ -1115,40 +1048,6 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
     }),
     })]),
         returns: crate::v1_compiler_infer_env::node_with_children(crate::v1_compiler_infer_types::nominal_type_ref("std.import_statement.ParsedImportObservation".to_string()), Rc::new(vec![crate::v1_compiler_infer_types::nominal_type_ref("v2.std.compilers.lexing.Token".to_string())])),
-    }));
-                __m.insert("dependency_resolution_facts_accounted".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "pool_roots".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "importer_roots".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "exclude_substrings".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }),
-    })]),
-        returns: list_of_element(string_type()),
     }));
                 __m.insert("is_xid_start".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -1304,13 +1203,10 @@ pub fn builtin_host_text_param_names(name: String) -> Rc<Vec<String>> {
                     let mut __result = Vec::new();
                     for p in sig.params.clone().iter().cloned() {
                         if match (*p.ty.clone()).clone() {
-                            crate::std_algebra::AlgebraTypeTemplate::NamedTemplate {
-                                name: n,
-                                ..
-                            } => (n.clone() == "String".to_string()),
-                            crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => {
-                                scalar_string_method.clone()
+                            AlgebraTypeTemplate::NamedTemplate { name: n, .. } => {
+                                (n.clone() == "String".to_string())
                             }
+                            AlgebraTypeTemplate::ReceiverSelf => scalar_string_method.clone(),
                             _ => false,
                         } {
                             __result.push(p);
@@ -1356,7 +1252,7 @@ pub fn builtin_receiver_self_host_text_param_names(name: String) -> Rc<Vec<Strin
                         let mut __result = Vec::new();
                         for p in sig.params.clone().iter().cloned() {
                             if match (*p.ty.clone()).clone() {
-                                crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => true,
+                                AlgebraTypeTemplate::ReceiverSelf => true,
                                 _ => false,
                             } {
                                 __result.push(p);
