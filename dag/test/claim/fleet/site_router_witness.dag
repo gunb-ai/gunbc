@@ -16,7 +16,7 @@ import gunbc.fleet.site_router {
   SiteRouterRead, SiteRouterReadTaken, SiteRouterReadRefused,
   SiteRouterObserveRefusal, SiteRouterUnread, EthernetFieldUnmodelled, PlatformFieldUnmodelled,
   SiteRouterPlatformWire,
-  SiteRouterDeviation, IdentityDiffers, RouterOsMajorDiffers, RouterOsReleaseDiffers, RouterBootFirmwareBehind, EthernetCountDiffers,
+  SiteRouterDeviation, IdentityDiffers, RouterOsMajorDiffers, RouterOsReleaseDiffers, RouterBootFirmwareBehind, ContainerModeOff, EthernetCountDiffers,
   site_router_intent, inspect_site_router,
   SetRouterIdentity, UpgradeRouterOs, UpgradeRouterBootFirmware, decide_site_router,
 }
@@ -41,11 +41,15 @@ fn factory_platform() -> SiteRouterPlatformWire {
 }
 
 fn platform_with_firmware(current: String, available: String) -> SiteRouterPlatformWire {
+  platform_with(current: current, available: available, container: "true")
+}
+
+fn platform_with(current: String, available: String, container: String) -> SiteRouterPlatformWire {
   SiteRouterPlatformWire {
     free_hdd_space: "800000000",
     total_hdd_space: "1073741824",
     packages: [RouterOsPackageWire { name: "routeros", version: "7.20.8", disabled: "false" }],
-    device_mode: RouterOsDeviceModeWire { mode: "advanced", container: "false" },
+    device_mode: RouterOsDeviceModeWire { mode: "advanced", container: container },
     routerboard: RouterOsRouterboardWire { current_firmware: current, upgrade_firmware: available },
   }
 }
@@ -179,11 +183,11 @@ test fn witness_an_unobserved_router_is_not_changed() -> Bool {
   }
 }
 
-// The platform read is decoded, not judged: a factory router's container mode reads false.
+// The platform read is decoded: container mode, storage and the package list reach the observation.
 test fn witness_the_platform_is_observed() -> Bool {
   match inspect_site_router(router: router_01, read: read(identity: "router-01", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"))) {
     GoalInspected { subject: _, goal: _, request: _, observed: o, assessment: _ } =>
-      !o.platform.container_mode && o.platform.free_hdd_space == "800000000" && length(xs: o.platform.packages) == 1
+      o.platform.container_mode && o.platform.free_hdd_space == "800000000" && length(xs: o.platform.packages) == 1
     _ => false
   }
 }
@@ -246,6 +250,30 @@ test fn witness_firmware_behind_on_the_pin_is_upgraded() -> Bool {
 // RED for one plan rebooting twice: off the pin, the firmware is not judged, so the plan is the OS upgrade alone.
 test fn witness_firmware_waits_for_the_pinned_release() -> Bool {
   let r = SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with_firmware(current: "7.20.8", available: "7.20.9") }
+  match decide_site_router(i: inspect_site_router(router: router_01, read: r)) {
+    Apply { plan: Cons { head: UpgradeRouterOs { channel: _, target_release: _ }, tail: Empty } } => true
+    _ => false
+  }
+}
+
+// CONTAINER MODE. On the pinned release and firmware, container mode off is the one deviation, and the
+// automatic plan REFUSES it: only someone at the router can confirm it (the attended entry asks).
+test fn witness_container_mode_off_is_refused_by_the_automatic_plan() -> Bool {
+  let r = SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with(current: "7.24.8", available: "7.24.8", container: "false") }
+  let deviation = match only_deviation(r: r) {
+    Present { value: ContainerModeOff } => true
+    _ => false
+  }
+  let refused = match decide_site_router(i: inspect_site_router(router: router_01, read: r)) {
+    Refuse { reason: x } => contains(x as String, "ContainerModeOff")
+    _ => false
+  }
+  deviation && refused
+}
+
+// Container mode waits for the release: off the pin it is not judged, so an upgrade is never blocked by it.
+test fn witness_container_mode_waits_for_the_pinned_release() -> Bool {
+  let r = SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with(current: "7.20.8", available: "7.20.8", container: "false") }
   match decide_site_router(i: inspect_site_router(router: router_01, read: r)) {
     Apply { plan: Cons { head: UpgradeRouterOs { channel: _, target_release: _ }, tail: Empty } } => true
     _ => false

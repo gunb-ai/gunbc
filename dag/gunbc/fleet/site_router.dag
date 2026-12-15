@@ -10,7 +10,7 @@ import std.resources { Network }
 import std.error_primitives { Never }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import extdeps.filesystem.filesystem_io { Filesystem }
-import std.algebra { length, non_empty_to_list }
+import std.algebra { length, non_empty_to_list, Empty }
 import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
 import std.goal_assessment {
   ObservationAttempt, ObservationEstablished, ObservationRefused,
@@ -51,6 +51,7 @@ type SiteRouterIntent sole_constructor {
   routeros_release: NonEmptyStr
   update_channel: NonEmptyStr
   ethernet_interfaces: Nat
+  container_mode: Bool
 }
 
 // THE PINNED RELEASE: the operator chose the current long-term release before the container steps
@@ -65,6 +66,9 @@ fn site_router_intent(router: PhysicalAssetIdentity) -> SiteRouterIntent {
     routeros_major_version: rb5009_facts.routeros_major_version,
     routeros_release: site_router_routeros_release,
     update_channel: routeros_long_term_channel,
+    // A site router runs Tailscale as a RouterOS container (gunbc-private site_tunnel_and_uplink_ruling,
+    // operator 2026-12-12), so container mode is part of every site router's goal.
+    container_mode: true,
     ethernet_interfaces: rb5009_facts.gigabit_ethernet_ports
       + rb5009_facts.multigigabit_ethernet_ports
       + rb5009_facts.sfp_plus_ports,
@@ -275,6 +279,8 @@ type SiteRouterDeviation
   | RouterOsMajorDiffers { desired: Nat, reported_version: String }
   | RouterOsReleaseDiffers { desired: NonEmptyStr, reported_version: String }
   | RouterBootFirmwareBehind { current: String, available: String }
+  // Container mode is off. Only someone at the router can turn it on, so no automatic plan remedies it.
+  | ContainerModeOff
   | EthernetCountDiffers { desired: Nat, reported: Nat }
 
 // The board name is carried, not judged: what RouterOS reports for this board is read on first
@@ -300,9 +306,14 @@ fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) 
   let firmware = if !(on_major && on_pin) { [] }
     else if observed.platform.current_firmware == observed.platform.upgrade_firmware { [] }
     else { [RouterBootFirmwareBehind { current: observed.platform.current_firmware, available: observed.platform.upgrade_firmware }] }
+  // Container mode is judged once the release and firmware are settled, so the reboot of an upgrade never
+  // lands inside the five-minute window someone at the router has to confirm it.
+  let container = if !(on_major && on_pin) || observed.platform.current_firmware != observed.platform.upgrade_firmware { [] }
+    else if observed.platform.container_mode == goal.container_mode { [] }
+    else { [ContainerModeOff] }
   let count = if length(xs: observed.ethernet) == goal.ethernet_interfaces { [] }
     else { [EthernetCountDiffers { desired: goal.ethernet_interfaces, reported: length(xs: observed.ethernet) }] }
-  identity + major + firmware + count
+  identity + major + firmware + container + count
 }
 
 fn assess_site_router(goal: SiteRouterIntent, observed: SiteRouterObserved) -> GoalAssessment<SiteRouterReceipt, SiteRouterDeviation, Never, Never> {
@@ -343,6 +354,7 @@ fn site_router_remedy(d: SiteRouterDeviation) -> SiteRouterRemedy {
     IdentityDiffers { desired: n, reported: _ } => SiteRouterRemedied { change: SetRouterIdentity { name: n } }
     RouterOsMajorDiffers { desired: _, reported_version: _ } => SiteRouterUnremedied { deviation: d }
     RouterBootFirmwareBehind { current: _, available: _ } => SiteRouterRemedied { change: UpgradeRouterBootFirmware }
+    ContainerModeOff => SiteRouterUnremedied { deviation: d }
     RouterOsReleaseDiffers { desired: r, reported_version: _ } => SiteRouterRemedied { change: UpgradeRouterOs { channel: routeros_long_term_channel, target_release: r } }
     EthernetCountDiffers { desired: _, reported: _ } => SiteRouterUnremedied { deviation: d }
   }
@@ -574,6 +586,44 @@ fn converge_router_01() -> ProcessExit uses net: Network {
         }
       }
     }
+  }
+}
+
+// THE ATTENDED ENTRY: gunbc run --source-root dag --entry dag/gunbc/fleet/site_router.dag --function enable_container_mode_router_01.
+// Run only while someone is at router-01, because the request waits on them: it sends ONE device-mode
+// request, and only when container mode is the router's sole deviation, then reads back for the
+// confirmation (the bounded readback above, ten minutes). It never sends a second request, because
+// RouterOS admits only a few unconfirmed ones.
+fn enable_container_mode_router_01() -> ProcessExit uses net: Network {
+  match read_site_router_credential(router: router_01) {
+    SiteRouterCredentialRefused { cause: c } => exit_failure(reason: c as String)
+    SiteRouterCredentialReady { password: p } => {
+      let base = router_01_lan_rest_base()
+      let username = routeros_factory_admin_username as String
+      let before = inspect_site_router(router: router_01, read: read_site_router(base: base, username: username, password: p))
+      if !container_mode_is_the_only_deviation(i: before) {
+        site_router_exit(line: concat("container mode not requested (it must be the only deviation): ", site_router_inspection_line(i: before)), ok: false)
+      } else {
+        let requested = routeros.Rest.UpdateDeviceModeContainer(base: base, username: username, password: p, container: "yes")
+        let after = read_back_site_router(router: router_01, base: base, username: username, password: p, remaining: site_router_readback_reads)
+        match after {
+          GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } =>
+            site_router_exit(line: concat("container mode confirmed; readback: ", site_router_inspection_line(i: after)), ok: true)
+          _ => site_router_exit(line: join(["container mode requested (", to_string(requested), "); readback: ", site_router_inspection_line(i: after)], ""), ok: false)
+        }
+      }
+    }
+  }
+}
+
+fn container_mode_is_the_only_deviation(i: SiteRouterInspection) -> Bool {
+  match i {
+    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalDiverged { deviations: ds } } =>
+      match ds.head {
+        ContainerModeOff => match ds.tail { Empty => true  _ => false }
+        _ => false
+      }
+    _ => false
   }
 }
 
