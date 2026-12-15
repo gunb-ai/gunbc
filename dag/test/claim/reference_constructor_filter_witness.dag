@@ -1,0 +1,48 @@
+module test.claim.reference_constructor_filter_witness
+
+import std.types { Bool }
+import std.algebra { Cons, Empty, string_contains }
+import v2.cli.population_verbs { PopulationReport }
+import v2.cli.reference_check { check_references, reference_check_refused_head }
+import v2.compiler.module_acquisition { SourceRootBinding }
+import v2.std.cross_tree.import_model { DagTree }
+
+fn constructor_filter_refused_report() -> PopulationReport {
+  check_references(bindings: Cons { head: SourceRootBinding { tree: DagTree, host_directory: "fixtures/reference_constructor_filter_refused/dag" }, tail: Empty })
+}
+
+test fn the_constructor_filter_root_refuses_with_the_expected_counts() -> Bool {
+  let r = constructor_filter_refused_report()
+  !r.held
+    && string_contains(s: r.text, pattern: reference_check_refused_head)
+    && string_contains(s: r.text, pattern: "2 marked reference(s), 0 resolved")
+    && string_contains(s: r.text, pattern: "2 run-step target(s)")
+}
+
+test fn a_marker_only_file_with_a_broken_reference_still_refuses() -> Bool {
+  let r = constructor_filter_refused_report()
+  string_contains(s: r.text, pattern: "fx/constructor_filter_marker_only.dag")
+    && string_contains(s: r.text, pattern: "constructor_filter_no_such_entry")
+    && string_contains(s: r.text, pattern: "no such declaration")
+}
+
+test fn a_real_call_with_whitespace_before_the_paren_is_checked() -> Bool {
+  let r = constructor_filter_refused_report()
+  string_contains(s: r.text, pattern: "gunbc/constructor_filter_space_paren.dag")
+    && string_contains(s: r.text, pattern: "RunStepTargetDeclarationAbsent")
+    && string_contains(s: r.text, pattern: "constructor_filter_entry_TYPO")
+}
+
+test fn a_constructor_in_a_comment_or_string_produces_no_call() -> Bool {
+  let r = constructor_filter_refused_report()
+  !string_contains(s: r.text, pattern: "constructor_filter_comment_string")
+}
+
+test fn a_file_carrying_both_kinds_reports_both_diagnostics() -> Bool {
+  let r = constructor_filter_refused_report()
+  string_contains(s: r.text, pattern: "fx/constructor_filter_both.dag")
+    && string_contains(s: r.text, pattern: "constructor_filter_ghost_decl")
+    && string_contains(s: r.text, pattern: "no such declaration")
+    && string_contains(s: r.text, pattern: "constructor_filter_ghost_function")
+    && string_contains(s: r.text, pattern: "RunStepTargetDeclarationAbsent")
+}
