@@ -16,6 +16,8 @@ import gunbc.auth.gcp_iam_converge {
 }
 import gunbc.auth.dedicated_federation_provision { DedicatedFederation, impersonation_cells, StandingPoolImpersonation, standing_impersonation_cell }
 import gunbc.auth.gcp_secret_access { secret_access_desired_cells }
+import gunbc.fleet.site_router_credential { site_router_admin_password_ref }
+import gunbc.fleet.fleet_asset_identity { router_01 }
 import gunbc.auth.gcp_iam_trust_roots { TrustRootCeremony, IamBootstrapApply, ApprovalMacKeyProvision, OrgAdminAppKeyAccessConverge, TrustRootCell, ceremony_trust_root_cells, CeremonyTrustRootSecret, ceremony_trust_root_secrets, ceremony_trust_root_secret }
 import gunbc.auth.gcp_iam_bootstrap_federation {
   iam_bootstrap_service_account, iam_bootstrap_service_account_id, gcp_iam_bootstrap_wif_pool_id, gcp_iam_bootstrap_wif_provider_id,
@@ -635,22 +637,40 @@ fn iam_bootstrap_delta_deny_rules() -> List<GcpDenyPolicyRule> {
     denied_permissions: iam_bootstrap_denied_permissions, exception_principals: none, exception_permissions: none, denial_condition: none } } }]
 }
 
-// ── WHO OWNS A DECLARED SECRET'S IAM: exactly two arms ───────────────────────────────────────
+// ── WHO OWNS A DECLARED SECRET'S IAM: three closed arms ──────────────────────────────────────
 // Operator, 2026-10-18 (relayed by warm-crane-219): "and not just for flex vast key, for ALL keys" --
 // no manual ceremony for any declared secret. So every secret any declarer names classifies into one of
 // two closed arms, and there is no third "applied by hand" arm. BootstrapRostered: its cells are in the
 // roster above, so the bootstrap delta binds them under one approval. CeremonyTrustRoot: the secrets of
 // gunbc.auth.gcp_iam_trust_roots, whose readers are what an approval is checked against or answered by,
 // so an approval-gated route must never own their IAM; only the first-time root ceremony binds them.
+//
+// THE THIRD ARM (operator, 2026-12-15, gunbc.design_ruling::operator_credential_only_secrets_2026_12_15):
+// OperatorCredentialOnly is a secret no service account reads. Its one reader is the operator's own
+// Google credential, which already reads every fleet secret, so it owes no cell and nothing is applied
+// by hand: it is not the "applied by hand" arm the 2026-10-18 ruling forbids. It exists for host custody
+// delivered without GitHub, whose service accounts are reached only through Actions tokens.
 type SecretIamOwner
   = BootstrapRostered
   | CeremonyTrustRoot { reason: NonEmptyStr }
+  | OperatorCredentialOnly { reason: NonEmptyStr }
+
+type OperatorCredentialOnlySecret { secret: NonEmptyStr, reason: NonEmptyStr }
+
+data operator_credential_only_router_reason: NonEmptyStr = "a site router's admin password: placed in host custody on the router's converging host by the operator's own credential, and read there by the fleet automation account, so no service account ever reads the store" as NonEmptyStr
+
+fn operator_credential_only_secrets() -> List<OperatorCredentialOnlySecret> {
+  [OperatorCredentialOnlySecret { secret: site_router_admin_password_ref(router: router_01).secret, reason: operator_credential_only_router_reason }]
+}
 
 // ABSENT IS THE RED: a declared secret neither rostered nor a trust root is one whose cells still need
 // an operator by hand, which the operator's ruling forbids.
 fn secret_iam_owner(secret: NonEmptyStr) -> SecretIamOwner? {
   match filter(ceremony_trust_root_secrets(), t => (t.secret as String) == (secret as String)).first() {
     Present { value: t } => Present { value: CeremonyTrustRoot { reason: t.reason } }
-    Absent => if any(iam_bootstrap_delta_bindings(), b => resource_secret_name(resource: b.resource) == (secret as String)) { Present { value: BootstrapRostered } } else { none }
+    Absent => match filter(operator_credential_only_secrets(), o => (o.secret as String) == (secret as String)).first() {
+      Present { value: o } => Present { value: OperatorCredentialOnly { reason: o.reason } }
+      Absent => if any(iam_bootstrap_delta_bindings(), b => resource_secret_name(resource: b.resource) == (secret as String)) { Present { value: BootstrapRostered } } else { none }
+    }
   }
 }

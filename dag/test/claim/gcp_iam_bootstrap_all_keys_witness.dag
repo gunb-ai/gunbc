@@ -21,7 +21,7 @@ import gunbc.auth.gcp_secret_access { GrantMemberResolved, GrantMemberUnresolved
 import gunbc.auth.gcp_iam_trust_roots { TrustRootCell, fleet_member_root_cells, TrustRootCeremony, IamBootstrapApply, ApprovalMacKeyProvision, OrgAdminAppKeyAccessConverge, ceremony_trust_root_secrets }
 import gunbc.auth.approval_mac_key_provision { approval_mac_key_ceremony_rows }
 import gunbc.fleet.org_actions_converge { org_admin_app_key_ceremony_grant }
-import gunbc.auth.gcp_iam_bootstrap_model { SecretIamOwner, BootstrapRostered, CeremonyTrustRoot, secret_iam_owner, secret_iam_root_cells, iam_bootstrap_root_ceremony_bindings, iam_bootstrap_delta_bindings, iam_bootstrap_capability_bindings_over, iam_bootstrap_role_name, BootstrapProject, BootstrapPool, BootstrapAccount, BootstrapSecret, BootstrapObserveSecret }
+import gunbc.auth.gcp_iam_bootstrap_model { SecretIamOwner, BootstrapRostered, CeremonyTrustRoot, OperatorCredentialOnly, secret_iam_owner, secret_iam_root_cells, iam_bootstrap_root_ceremony_bindings, iam_bootstrap_delta_bindings, iam_bootstrap_capability_bindings_over, iam_bootstrap_role_name, BootstrapProject, BootstrapPool, BootstrapAccount, BootstrapSecret, BootstrapObserveSecret }
 import extdeps.cloud.gcp.iam { GcpIamBindingCell, gcp_cell_in }
 import gunbc.auth.fleet_secret_accessor_roster { fleet_accessor_grant }
 import gunbc.auth.gcp_iam_converge { gcp_iam_converge_grant_set_secrets }
@@ -74,7 +74,7 @@ test fn every_declared_secret_is_rostered_or_a_ceremony_trust_root() -> Bool {
 
 // THE TRUST ROOTS ARE EXACTLY THE APPROVAL LOOP'S MAC KEYS AND THE UNDECIDED GATE APP'S KEY.
 test fn the_ceremony_trust_roots_are_the_approval_mac_keys_and_the_gate_app_key() -> Bool {
-  let roots = filter(declared_secrets(), s => match secret_iam_owner(secret: s as NonEmptyStr) { Present { value: o } => match o { CeremonyTrustRoot { reason: _ } => true  BootstrapRostered => false }  Absent => false })
+  let roots = filter(declared_secrets(), s => match secret_iam_owner(secret: s as NonEmptyStr) { Present { value: o } => match o { CeremonyTrustRoot { reason: _ } => true  BootstrapRostered => false  OperatorCredentialOnly { reason: _ } => false }  Absent => false })
   count(roots) == 4
     && all(["approval-capability-mac-key", "approval-submission-mac-key", "approval-store-receipt-mac-key", "ci-github-app-private-key"], k => any(roots, r => r == k))
 }
@@ -181,7 +181,7 @@ test fn bmc_grants_naming_two_principals_refuse_the_member() -> Bool {
 test fn the_live_trial_secret_classifies_bootstrap_rostered() -> Bool {
   any(declared_secrets(), s => s == "gunbc-bootstrap-live-trial")
     && match secret_iam_owner(secret: "gunbc-bootstrap-live-trial" as NonEmptyStr) {
-      Present { value: o } => match o { BootstrapRostered => true  CeremonyTrustRoot { reason: _ } => false }
+      Present { value: o } => match o { BootstrapRostered => true  CeremonyTrustRoot { reason: _ } => false  OperatorCredentialOnly { reason: _ } => false }
       Absent => false
     }
 }
@@ -294,4 +294,12 @@ test fn the_production_image_is_the_owner_declaration_over_the_base_roster() -> 
 // turns this red.
 test fn the_observe_secret_role_has_one_spelling_across_both_models() -> Bool {
   (iam_bootstrap_role_name(role: BootstrapObserveSecret) as String) == secret_custody_observer_role
+}
+
+// THE OPERATOR-CREDENTIAL-ONLY ARM IS EXACTLY THE ROUTER PASSWORD (gunbc.design_ruling::operator_credential_only_secrets_2026_12_15):
+// router-01's admin password is declared (by its custody row) and owned by no service account; no other
+// declared secret lands in the arm, so it cannot become a quiet "applied by hand" bucket.
+test fn the_operator_credential_only_secrets_are_exactly_the_router_password() -> Bool {
+  let only = filter(declared_secrets(), s => match secret_iam_owner(secret: s as NonEmptyStr) { Present { value: o } => match o { OperatorCredentialOnly { reason: _ } => true  BootstrapRostered => false  CeremonyTrustRoot { reason: _ } => false }  Absent => false })
+  count(only) == 1 && any(only, s => s == "router-01-admin-password")
 }
