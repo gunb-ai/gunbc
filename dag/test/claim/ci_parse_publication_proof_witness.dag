@@ -43,6 +43,23 @@ module test.claim.ci_parse_publication_proof_witness
 // argument for the proposed fix: bind an EXPLICIT steps.<walk-id>.outcome == 'success' term so
 // the save no longer leans on a positionally-prepended success() that a skipped walk leaves true.
 //
+// THE BOUNDARY IS OBSERVED, NOT HYPOTHETICAL. The scheduled audit itself was CANCELLED at 90 minutes before
+// saving on 2026-12-13 and 2026-12-14 (GitHub Actions runs 49146386573 and 49378878744), so "the scheduled audit
+// can expire before saving" is now a recorded fact, not a worry -- which sharpens why the save's trust in its
+// inputs must be a STATED condition, not a position the save can lose.
+//
+// THE DIGEST STEP MASKS AN INCOMPLETE POPULATION (a second hazard on the trust path). The emitted population-digest
+// step runs under `set -e` but suffixes each `git rev-parse --verify --quiet HEAD:<root>` with `|| 'true'`, so a root
+// missing from HEAD yields an EMPTY part and exit 0 -- an incomplete population STILL emits a digest and the step
+// reports success. An `outcome == 'success'` check on the digest step therefore CANNOT establish population
+// completeness. What establishes it: the WALK refuses a missing root (so a failed walk reddens the prepended
+// success()), and per-module the consumer's parse_verdict_standing decides each module by its own sealed SOURCE
+// DIGEST + the recording's compiler identity, so a module the masked-incomplete receipts never sealed is a typed
+// miss, never a verdict. The controls the_complete_population_reuses_by_content,
+// w_RED_an_incomplete_population_is_never_a_verdict_under_a_success_step and the_digest_step_masks_a_failed_root_lookup
+// EXECUTE this. The proposed fix must therefore gate the save on the WALK's outcome, NEVER the digest step's outcome
+// -- a step whose success is `|| 'true'`-masked is not trustable (it belongs to ci-parse-publication-guard).
+//
 // WHAT THE KEY CANNOT DO. A partial/unwalked unit is NOT made safe by the key: #18007 restores
 // by the compiler-identity PREFIX, so an empty digest gives <prefix><identity>- and the exact
 // match is not required for a prefix hit. Safety for a partial unit rests on the VERB's per-module
@@ -71,8 +88,8 @@ module test.claim.ci_parse_publication_proof_witness
 // truth table; w_RED_a_negated_ref_guard_mutant demonstrates that discrimination (its mutation of the
 // ref conjunct is shipped beside this file as ci_parse_publication_proof_mutant.diff).
 
-import std.types { Bool, String }
-import std.optional { Present, Absent }
+import std.types { Bool, String, Map }
+import std.optional { Present, Absent, Optional }
 import extdeps.github.actions {
   Step, RunStep, UsesStep,
   github_event_name_schedule, github_event_name_pull_request, github_event_name_workflow_dispatch,
@@ -88,9 +105,13 @@ import gunbc.parse_verdict_publish {
   parse_verdict_publish_cache_key, parse_verdict_publish_step_name, parse_verdict_save_step_name,
   parse_verdict_digest_step_id, parse_verdict_population_digest_output,
 }
-import gunbc.parse_verdict_restore { parse_verdict_restore_receipts_key }
+import gunbc.parse_verdict_restore { parse_verdict_restore_receipts_key, parse_verdict_population_digest_script }
 import gunbc.emitted_subject_build_gate { emitted_subject_v2_native_cli_step_id }
-import std.algebra { string_contains, list_head }
+import std.algebra { string_contains, list_head, empty_map, map_insert }
+import gunbc.parse_verdict_schema {
+  parse_verdict_standing, Reused, MissIdentityMismatch, MissIdentityAbsent, MissDigestUnseen,
+}
+import v2.std.read_set { ReadSetDigestAccepts, DigestAcceptsRecorded }
 
 // --------------------------------------------------------------------------
 // Helpers. Reads are pure: builders, the guard tree, the committed workflow text.
@@ -185,6 +206,64 @@ fn carries_no_status_function_call(text: String) -> Bool {
     && (string_contains(s: text, pattern: "cancelled(") == false)
 }
 
+// --------------------------------------------------------------------------
+// STANDING EXECUTION: the content trust the CONSUMER applies. The refusal rows drive the production
+// predicate gunbc.parse_verdict_schema::parse_verdict_standing directly, so a "must never be a verdict"
+// case is EXECUTED (returns a miss), not asserted over key text. A sealed recording of one member, path
+// "mod" at source digest "d" (the idiom read_set_restore_witness uses for the digest mode).
+fn one_accept() -> Map<String, String> {
+  map_insert(m: empty_map(), key: "mod", value: "d")
+}
+
+fn standing_under(head: String, base: Optional<String>, module_path: String, source_digest: String) -> String {
+  match parse_verdict_standing(
+    i_head: head, i_base: base, receipt_lines: DigestAcceptsRecorded { accepts: one_accept() },
+    module_path: module_path, source_digest: source_digest
+  ) {
+    Reused => "reused",
+    MissIdentityAbsent => "identity-absent",
+    MissIdentityMismatch => "identity-mismatch",
+    MissDigestUnseen => "digest-unseen",
+    _ => "other-miss"
+  }
+}
+
+// Evaluate a tree binding event_name, ref AND github.calibration_failed (the failed-calibration rows).
+fn guard_value_with_calibration(tree: Expression, event: String, branch_ref: String, calibration_failed: String) -> String {
+  match evaluate_expression(expression: tree, github_path: fn(path) {
+    match list_head(xs: path) {
+      Present { value: head } =>
+        if head == "event_name" { GithubPathValue { value: event } }
+        else { if head == "ref" { GithubPathValue { value: branch_ref } }
+               else { if head == "calibration_failed" { GithubPathValue { value: calibration_failed } }
+                      else { GithubPathUnmodeled } } }
+      Absent => GithubPathUnmodeled
+    }
+  }) {
+    ExpressionValue { value: v } => v
+    ExpressionEvaluationRefused { cause: _ } => "__guard_evaluation_refused__"
+  }
+}
+
+// A save guard a FAILED calibration would AUTHORIZE (OR github.calibration_failed == 'true'): the wrong-guard
+// contrast the failed-calibration row measures against the real guard.
+fn calibration_authorizing_save_guard_tree() -> Expression {
+  LogicalOr {
+    left: audit_guard_tree(),
+    right: Equals { left: ContextAccess { context: Github, path: ["calibration_failed"] }, right: StringLiteral { value: "true" } }
+  }
+}
+
+// A walk guard the scheduled-main run would SKIP (its own `if` false on main) while the save keeps schedule+main:
+// the SKIPPED-WALK model. Both guards are caller-supplied, i.e. builder-level -- the single assembly site feeds
+// them one value today, so this state cannot arise from the shipped builders; it is what a divergence would do.
+fn walk_skips_on_main_guard_tree() -> Expression {
+  LogicalAnd {
+    left: Equals { left: ContextAccess { context: Github, path: ["event_name"] }, right: StringLiteral { value: github_event_name_schedule } },
+    right: Equals { left: ContextAccess { context: Github, path: ["ref"] }, right: StringLiteral { value: "refs/heads/other" } }
+  }
+}
+
 // ==========================================================================
 // GREEN -- the positive authorization (the clock on main), the byte-bind, the
 // trusted content the key binds, and the positional-trust shape.
@@ -257,6 +336,27 @@ test fn the_publish_pair_is_bound_to_the_one_guard() -> Bool {
     && (step_name_of(step: save) == parse_verdict_save_step_name())
 }
 
+// THE POSITIVE CONTENT TRUST WORKS: a sealed member, current compiler identity == the recorded one, current
+// source digest == the sealed one -> Reused. This is the consumer's trust, decided by CONTENT alone -- no step
+// outcome, no ordering, no commit. The refusal rows below drive the SAME predicate to a miss on each wrong input.
+test fn the_complete_population_reuses_by_content() -> Bool {
+  standing_under(head: "g", base: Present { value: "g" }, module_path: "mod", source_digest: "d") == "reused"
+}
+
+// THE DIGEST STEP MASKS A FAILED ROOT LOOKUP (the boundary hazard, now with a cause -- see the preamble). The
+// emitted population-digest script runs under `set -e`, yet each per-root lookup is suffixed `|| 'true'`, so a
+// root missing from HEAD yields an EMPTY part with exit 0: an INCOMPLETE population still emits a digest and the
+// step reports success. So the save's trust in population completeness CANNOT come from the digest step's
+// OUTCOME -- it comes from the WALK (which refuses a missing root) and the per-module standing below. The fix
+// (gate the save on the WALK's outcome, never the digest's) belongs to ci-parse-publication-guard. This row goes
+// red if the masking is silently removed (changing the analysis) or if the fail-soft lookup never lands.
+test fn the_digest_step_masks_a_failed_root_lookup() -> Bool {
+  let s = parse_verdict_population_digest_script()
+  string_contains(s: s, pattern: "set -e")
+    && string_contains(s: s, pattern: "git' 'rev-parse' '--verify' '--quiet' 'HEAD:dag")
+    && string_contains(s: s, pattern: ") || 'true'")
+}
+
 // ==========================================================================
 // RED -- evaluated refusals (the truth table), the discriminating mutant, and
 // the skipped-walk / calibration guards.
@@ -321,6 +421,12 @@ test fn w_RED_the_publish_guard_carries_no_status_function() -> Bool {
 // that asymmetry is precisely why the proposed fix replaces the positional prepend with an explicit
 // steps.<walk-id>.outcome == 'success' term. A future edit that diverges the two builders' guards trips
 // the byte equality AND this asymmetry.
+// BUILDER-LEVEL LABEL (stated honestly): this row re-runs the two builders with ONE caller value, so it pins the
+// BUILDERS' equality -- it cannot see the single assembly site (compiler_gate_parse_verdict_audit_bound_steps)
+// pass two different values to the two steps. The consequence of such a divergence -- a skipped walk while the save
+// still authorizes -- is modeled by w_RED_a_skipped_walk_builder_level_can_publish_an_unwalked_unit, and the
+// assembly-site guarantee itself closes by construction once the save states steps.<walk-id>.outcome == 'success'
+// (node ci-parse-publication-guard).
 fn pull_request_tolerant_save_guard_tree() -> Expression {
   LogicalOr {
     left: audit_guard_tree(),
@@ -331,7 +437,7 @@ fn pull_request_tolerant_save_guard_tree() -> Expression {
   }
 }
 
-test fn w_RED_walk_and_save_publish_guards_are_built_from_one_value() -> Bool {
+test fn w_RED_walk_and_save_publish_guards_are_built_from_one_value_builder_level() -> Bool {
   let g = materialization_audit_publish_if()
   let walk_if = step_if_of(step: parse_verdict_publish_walk_step_guarded(if_value: g))
   let save_if = step_if_of(step: parse_verdict_publish_save_step_guarded(if_value: g))
@@ -356,4 +462,63 @@ test fn w_RED_no_fast_lane_calibration_term_gates_the_save() -> Bool {
   (string_contains(s: g, pattern: "fast_lane") == false)
     && (string_contains(s: g, pattern: "read_set") == false)
     && (string_contains(s: g, pattern: "decision") == false)
+    && (string_contains(s: g, pattern: "calibration") == false)
+}
+
+// A STALE OR FOREIGN COMPILER IDENTITY IS NEVER A VERDICT. The consumer's production predicate decides by the
+// recording's compiler identity, NOT by key text: a foreign head compiler invalidates the recording as STALE by
+// generator (a miss), nothing ever published is cold (a miss), and only the matching identity reuses. Executed on
+// parse_verdict_standing -- the refusal returns a miss, it is not asserted over the key string (#18007 restores by
+// the compiler-identity PREFIX, so the key text cannot carry this; the standing does).
+test fn w_RED_a_stale_or_foreign_compiler_identity_is_never_a_verdict() -> Bool {
+  (standing_under(head: "OTHER", base: Present { value: "g" }, module_path: "mod", source_digest: "d") == "identity-mismatch")
+    && (standing_under(head: "g", base: Absent, module_path: "mod", source_digest: "d") == "identity-absent")
+    && (standing_under(head: "g", base: Present { value: "g" }, module_path: "mod", source_digest: "d") == "reused")
+}
+
+// AN INCOMPLETE POPULATION IS NEVER A VERDICT UNDER A SUCCESSFUL STEP. The digest step masks a missing root with
+// `|| 'true'` (green row the_digest_step_masks_a_failed_root_lookup), so the step SUCCEEDS on an incomplete walk
+// -- step outcome cannot establish completeness. The consumer's per-module standing does: a module the masked
+// receipts never sealed is a miss, and a module whose source digest moved under the same compiler is a miss --
+// neither is Reused. This is the control that FAILS on the `|| true` masking: it would break the instant a
+// completeness claim were made from the digest step's outcome instead of the standing.
+test fn w_RED_an_incomplete_population_is_never_a_verdict_under_a_success_step() -> Bool {
+  string_contains(s: parse_verdict_population_digest_script(), pattern: ") || 'true'")
+    && (standing_under(head: "g", base: Present { value: "g" }, module_path: "unsealed_mod", source_digest: "d") == "digest-unseen")
+    && (standing_under(head: "g", base: Present { value: "g" }, module_path: "mod", source_digest: "MOVED") == "digest-unseen")
+}
+
+// A FAILED REQUIRED CALIBRATION NEVER AUTHORIZES THE SAVE. The real save guard names no calibration term, so its
+// authorization for schedule+main is INDEPENDENT of a calibration outcome (a failed calibration neither gates nor
+// strands the save). The contrast proves the refusal: a guard that a FAILED calibration would AUTHORIZE would fire
+// the save on a pull_request -- a context the real guard refuses -- i.e. a failed calibration authorizing a save.
+// Executed with the evaluator on both trees under the failed-calibration context.
+test fn w_RED_a_failed_required_calibration_never_authorizes_the_save() -> Bool {
+  (guard_value_with_calibration(tree: audit_guard_tree(), event: github_event_name_schedule, branch_ref: materialization_default_branch_ref, calibration_failed: "true") == "true")
+    && (guard_value_with_calibration(tree: audit_guard_tree(), event: github_event_name_pull_request, branch_ref: materialization_default_branch_ref, calibration_failed: "true") == "true") == false
+    && (guard_value_with_calibration(tree: calibration_authorizing_save_guard_tree(), event: github_event_name_pull_request, branch_ref: materialization_default_branch_ref, calibration_failed: "true") == "true")
+}
+
+// A SKIPPED WALK CANNOT LET THE SAVE PUBLISH AN UNWALKED UNIT (BUILDER-LEVEL MUTATION). The ticket's "delay the
+// other entry / distinguish a true trust dependency from ordering" bites here: the save's trust in the walk is
+// today the prepended success(), which a SKIPPED step leaves true. If the walk's guard (a caller-supplied `if_value`)
+// were built to SKIP on the scheduled-main run while the save's guard (the SAME value today) authorizes, the save
+// would publish a population the walk never walked. The evaluator shows walk-skip AND save-authorize holding at once
+// -- the asymmetry a stated steps.<walk-id>.outcome == 'success' term removes. The shipped builders cannot produce
+// this (the assembly feeds one value to both); this is the consequence of divergence, executed.
+test fn w_RED_a_skipped_walk_builder_level_can_publish_an_unwalked_unit() -> Bool {
+  (guard_value_under(tree: walk_skips_on_main_guard_tree(), event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == "true") == false
+    && (guard_value_under(tree: audit_guard_tree(), event: github_event_name_schedule, branch_ref: materialization_default_branch_ref) == "true")
+}
+
+// THE CONSUMER TRUSTS CONTENT, NOT ORDERING (the 'delay the other entry' case). The consumer (pull-request restore)
+// reads the SAME content key the producer (audit save) writes, and its trust is parse_verdict_standing over the
+// compiler identity + the sealed source digest -- there is NO step-outcome and NO ordering input to that predicate
+// at all. So delaying the producer (running the audit later, or its save landing after a pull request) cannot turn a
+// stale unit into a verdict: the consumer tracks content. Executed -- a foreign compiler identity is a miss while
+// matching content reuses, proving the dependency is content (satisfiable at any time), not position/ordering.
+test fn w_RED_the_consumer_trust_is_content_not_ordering() -> Bool {
+  (parse_verdict_publish_cache_key() == parse_verdict_restore_receipts_key())
+    && (standing_under(head: "OTHER", base: Present { value: "g" }, module_path: "mod", source_digest: "d") == "identity-mismatch")
+    && (standing_under(head: "g", base: Present { value: "g" }, module_path: "mod", source_digest: "d") == "reused")
 }
