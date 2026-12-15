@@ -32,6 +32,9 @@ import gunbc.live_deploy.deployment_execution_lease {
   LeaseCommandFailed,
   deployment_execution_lease_admit_child,
   deployment_execution_lease_bind,
+  deployment_execution_lease_self_image,
+  SelfImageObserved,
+  SelfImageUnobservable,
   LeaseBound,
   BindRefused,
   deployment_execution_lease_child_role_env,
@@ -756,13 +759,18 @@ fn release_pair_deliver_observe_and_deliver(base_root: String, serve_unit: Strin
         ),
       ) {
         RouteWrapAsOuter {} =>
-          match deployment_execution_lease_bind(
-            lock_path: lock_path,
-            host_identity: instance.host_identity,
-            deployment_name: instance.deployment.name,
-            instance_id: instance.instance_id,
-            base_root: base_root,
-          ) {
+          match deployment_execution_lease_self_image() {
+            SelfImageUnobservable { cause: cause } =>
+              exit_failure(reason: concat("pair-deliver: the outer's own process image could not be observed, so no mint token exists to name a private stage — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
+            SelfImageObserved { pid: pid, path: _, digest: _ } =>
+              match deployment_execution_lease_bind(
+                lock_path: lock_path,
+                host_identity: instance.host_identity,
+                deployment_name: instance.deployment.name,
+                instance_id: instance.instance_id,
+                base_root: base_root,
+                mint_token: pid,
+              ) {
             BindRefused { cause: cause } =>
               exit_failure(reason: concat("pair-deliver: the deployment-execution lease refused to bind — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
             LeaseBound {} =>
@@ -773,6 +781,7 @@ fn release_pair_deliver_observe_and_deliver(base_root: String, serve_unit: Strin
                 instance: instance,
                 lock_path: lock_path,
               )
+              }
           }
         RouteChildAdmitted { inode_identity: _ } =>
           release_pair_deliver_body(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root, instance: instance)
